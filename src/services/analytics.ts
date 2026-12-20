@@ -1,3 +1,4 @@
+import { CONVERSION_PENDING_LIMIT, isHostedEvent, readPendingConversions, writePendingConversions, type PendingConversion } from '../../shared/pending-conversions';
 import { acknowledgeProFunnel, replayProFunnel } from '../../shared/pro-funnel-replay';
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
 import { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
@@ -539,18 +540,18 @@ function handleCollectorOutcome(outcome: CollectorOutcome): void {
   if (outcome.eventName === 'checkout-success') clearPendingCheckoutSuccessMarker();
   if (outcome.eventName === 'dashboard-first-interaction') settleDashboardFirstInteraction();
   if (outcome.eventName === 'mission-returned-after-purchase') settleMissionReturnDelivery();
-  if (outcome.eventName === 'checkout-start' || outcome.eventName === 'checkout-handoff') {
-    const data = replayedProData(outcome.requestBody);
-    if (data) {
+  if (outcome.eventName === 'checkout-start' || outcome.eventName === 'checkout-handoff'
+    || outcome.eventName === 'checkout-hosted-return') {
+    const data = collectorEventData(outcome.requestBody);
+    if (data?.replayed === true && (data.surface === 'pro-page' || data.surface === 'pro-resume')) {
       acknowledgeProFunnel(outcome.eventName, data);
-      return;
+    } else if (data) {
+      forgetPendingConversion(outcome.eventName, data);
     }
+    return;
   }
   if (
-    outcome.eventName === 'checkout-handoff'
-    || outcome.eventName === 'checkout-hosted-return'
-    || outcome.eventName === 'checkout-start'
-    || outcome.eventName === 'checkout-failed'
+    outcome.eventName === 'checkout-failed'
     || outcome.eventName === 'pro-banner-click'
     || outcome.eventName === 'country-history-upsell-click'
   ) {
@@ -565,11 +566,11 @@ configureCollectorTransport({
   onOutcome: handleCollectorOutcome,
 });
 
-function replayedProData(requestBody: string | undefined): Record<string, unknown> | undefined {
+function collectorEventData(requestBody: string | undefined): Record<string, unknown> | undefined {
   if (!requestBody) return;
   try {
     const data = JSON.parse(requestBody)?.payload?.data;
-    if (data?.replayed === true && (data.surface === 'pro-page' || data.surface === 'pro-resume')) return data;
+    if (data && typeof data === 'object') return data;
   } catch {
     // A malformed tracker body cannot confirm delivery.
   }
@@ -724,27 +725,12 @@ function scheduleTrackRetry(call: Extract<QueuedUmamiCall, { kind: 'track' }>, e
   }, delay);
 }
 
-/**
- * Fallback for when no delivery signal exists for a critical event — the gate
- * could not be installed (non-writable `window.fetch`), or a test double /
- * alternate tracker issued no observable beacon. Without this the durable
- * marker would never clear and the conversion would replay on every reload for
- * the life of the tab.
- *
- * This deliberately preserves the pre-gate contract rather than claiming a
- * richer one: #4934 round-6's rule that only a REPLAYED checkout-start clears
- * the /pro handoff still holds here.
- */
+// Preserve legacy one-shot markers. Checkout starts, handoffs and hosted
+// returns stay pending when the tracker defers its fetch or no gate is available.
 function clearUnobservableCriticalMarker(call: Extract<QueuedUmamiCall, { kind: 'track' }>): void {
   if (call.event === 'dashboard-first-interaction') settleDashboardFirstInteraction();
   if (call.event === 'checkout-success') clearPendingCheckoutSuccessMarker();
   if (call.event === 'mission-returned-after-purchase') settleMissionReturnDelivery();
-  if ((call.event === 'checkout-start' || call.event === 'checkout-handoff') && call.data?.replayed === true
-      && (call.data.surface === 'pro-page' || call.data.surface === 'pro-resume')) {
-    acknowledgeProFunnel(call.event, call.data);
-  } else if (call.event === 'checkout-handoff' || call.event === 'checkout-hosted-return') {
-    forgetPendingConversion(call.event);
-  }
 }
 
 function sendUmamiCall(call: QueuedUmamiCall): boolean {
@@ -1607,51 +1593,6 @@ export function bucketProductIdForAnalytics(productId: string): string {
  * same exposure on a navigation. Entries are dropped once the collector
  * confirms the write, and replayed on the next boot otherwise.
  */
-const CONVERSION_PENDING_KEY = 'wm-conversion-pending';
-const CONVERSION_PENDING_LIMIT = 5;
-
-type PendingConversion = {
-  event: 'checkout-start' | 'checkout-handoff' | 'checkout-hosted-return' | 'checkout-failed' | 'pro-banner-click' | 'country-history-upsell-click';
-  data: Record<string, unknown>;
-};
-
-function isHostedEvent(event: PendingConversion['event']): boolean {
-  return event === 'checkout-handoff' || event === 'checkout-hosted-return';
-}
-
-function readPendingConversions(): PendingConversion[] {
-  let raw: string | null = null;
-  try {
-    raw = window.sessionStorage.getItem(CONVERSION_PENDING_KEY);
-  } catch {
-    return [];
-  }
-  if (!raw) return [];
-  try {
-    const items: unknown = JSON.parse(raw);
-    if (!Array.isArray(items)) return [];
-    return items.filter((item): item is PendingConversion => {
-      if (!item || typeof item !== 'object') return false;
-      const { event, data } = item as { event?: unknown; data?: unknown };
-      return (event === 'checkout-start' || event === 'checkout-handoff' || event === 'checkout-hosted-return'
-        || event === 'checkout-failed' || event === 'pro-banner-click'
-        || event === 'country-history-upsell-click')
-        && Boolean(data) && typeof data === 'object';
-    }).slice(-2 * CONVERSION_PENDING_LIMIT);
-  } catch {
-    return [];
-  }
-}
-
-function writePendingConversions(items: PendingConversion[]): void {
-  try {
-    if (items.length === 0) window.sessionStorage.removeItem(CONVERSION_PENDING_KEY);
-    else window.sessionStorage.setItem(CONVERSION_PENDING_KEY, JSON.stringify(items));
-  } catch {
-    // Storage denied — fall back to fire-and-hope, matching every other event.
-  }
-}
-
 function rememberPendingConversion(event: PendingConversion['event'], data: Record<string, unknown>): void {
   const landingPageFamily = withFunnelLandingPageFamily(event, data)?.landingPageFamily;
   const stored = landingPageFamily ? { ...data, landingPageFamily } : data;
@@ -1664,9 +1605,10 @@ function rememberPendingConversion(event: PendingConversion['event'], data: Reco
 }
 
 /** Drop one stored entry for this event once the collector confirms it. */
-function forgetPendingConversion(event: PendingConversion['event']): void {
+function forgetPendingConversion(event: PendingConversion['event'], delivered?: Record<string, unknown>): void {
   const items = readPendingConversions();
-  const index = items.findIndex((item) => item.event === event);
+  const index = items.findIndex((item) => item.event === event && (!delivered ||
+    Object.entries(sanitizePendingConversionData(event, item.data)).every(([key, value]) => delivered[key] === value)));
   if (index < 0) return;
   items.splice(index, 1);
   writePendingConversions(items);

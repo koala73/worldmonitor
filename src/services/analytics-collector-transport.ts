@@ -27,6 +27,7 @@
  *     awaited response — see `withCollectorDeadline` and `CollectorFailure.raced`.
  */
 
+import { hasCollectorReceipt } from '../../shared/collector-receipt';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { hasNativeAbortSignalAny, hasNativeAbortSignalTimeout } from '@/services/timeout-signal';
 import { isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
@@ -276,8 +277,6 @@ const RETRYABLE_CRITICAL_EVENT_STATUSES = new Set([408, 425, 429]);
  */
 const RETRYABLE_IDENTITY_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
-/** Fields Umami returns on a genuine write. Mirrors the CI monitor's receipt check. */
-const WRITE_RECEIPT_FIELDS = ['cache', 'sessionId', 'visitId'] as const;
 
 type CollectorRequest = {
   input: RequestInfo | URL;
@@ -528,10 +527,7 @@ export async function inspectCollectorResponse(response: Response): Promise<Coll
   } catch {
     receipt = null;
   }
-  const hasReceipt = receipt !== null && WRITE_RECEIPT_FIELDS.every(
-    (field) => typeof receipt?.[field] === 'string' && (receipt[field] as string).trim() !== '',
-  );
-  if (!hasReceipt) {
+  if (!hasCollectorReceipt(receipt)) {
     return {
       kind: 'missing-receipt',
       status: response.status,

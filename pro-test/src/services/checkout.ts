@@ -12,7 +12,8 @@
  * No Convex client needed — the edge endpoint handles relay.
  */
 
-import { acknowledgeProFunnel, persistFunnelEventForReplay, replayProFunnel } from '../../../shared/pro-funnel-replay';
+import { observeCheckoutReceipts, replayDashboardCheckout } from './checkout-receipts';
+import { persistFunnelEventForReplay, replayProFunnel } from '../../../shared/pro-funnel-replay';
 import * as Sentry from '@sentry/react';
 import { viewportAnalyticsFields } from '../../../shared/analytics-viewport';
 import {
@@ -142,7 +143,7 @@ let checkoutInFlight = false;
  * a short poll (500ms × 60 ≈ 30s, then give up — blocked tracker).
  * Analytics must never break checkout, hence the try/catch everywhere.
  */
-const FUNNEL_QUEUE_LIMIT = 20;
+const FUNNEL_QUEUE_LIMIT = 40;
 const FUNNEL_FLUSH_INTERVAL_MS = 500;
 const FUNNEL_FLUSH_MAX_ATTEMPTS = 60;
 const pendingFunnelEvents: Array<{ event: string; data?: Record<string, unknown> }> = [];
@@ -159,11 +160,11 @@ function getUmami(): { track: (event: string, data?: Record<string, unknown>) =>
 }
 
 function deliverStoredEvent(umami: NonNullable<ReturnType<typeof getUmami>>, event: string, data?: Record<string, unknown>): void {
-  // Do not block navigation. A rejected tracker call leaves its marker for the next boot.
-  void Promise.resolve(umami.track(event, data)).then(
-    () => acknowledgeProFunnel(event, data),
-    () => {},
-  );
+  if (event === 'checkout-start' || event === 'checkout-handoff') {
+    if (window.localStorage?.getItem('wm-analytics-opt-out') === '1') return;
+    observeCheckoutReceipts(bucketProductIdForAnalytics);
+  }
+  void Promise.resolve(umami.track(event, data)).catch(() => {});
 }
 
 function flushPendingFunnelEvents(): boolean {
@@ -569,6 +570,7 @@ export function consumeCheckoutCancellation(): void {
   replayProFunnel(bucketProductIdForAnalytics, trackFunnelEvent);
   const plan = cancelledCheckoutPlan(window.location.search, fallbackTiers);
   if (!plan) return;
+  replayDashboardCheckout(bucketProductIdForAnalytics, trackFunnelEvent);
   window.history.replaceState({ pricingProductId: plan.productId }, '', window.location.pathname + plan.hash);
   trackFunnelEvent('checkout-cancel-return', {
     productId: plan.productId, providerReferrer: Boolean(safeHostedCheckoutUrl(document.referrer)),

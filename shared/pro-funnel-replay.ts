@@ -9,7 +9,7 @@ function read(): Entry[] {
   try {
     const items: unknown = JSON.parse(window.sessionStorage.getItem(KEY) ?? '[]');
     if (!Array.isArray(items)) return [];
-    return items.slice(-LIMIT).filter((item) =>
+    return items.slice(-2 * LIMIT).filter((item) =>
       (item?.event === 'checkout-start' || item?.event === 'checkout-handoff')
       && item.data && typeof item.data === 'object' && !Array.isArray(item.data));
   } catch {
@@ -19,7 +19,7 @@ function read(): Entry[] {
 
 function save(items: Entry[]): void {
   try {
-    if (items.length) window.sessionStorage.setItem(KEY, JSON.stringify(items.slice(-LIMIT)));
+    if (items.length) window.sessionStorage.setItem(KEY, JSON.stringify(items));
     else window.sessionStorage.removeItem(KEY);
   } catch {
     // Browser storage is optional. Never block checkout.
@@ -28,7 +28,11 @@ function save(items: Entry[]): void {
 
 export function persistFunnelEventForReplay(event: string, data?: Record<string, unknown>): void {
   if ((event !== 'checkout-start' && event !== 'checkout-handoff') || !data || data.replayed === true) return;
-  save([...read(), { event, data }]);
+  const items = read();
+  const sameEvent = (item: Entry) => item.event === event;
+  if (items.filter(sameEvent).length >= LIMIT) items.splice(items.findIndex(sameEvent), 1);
+  items.push({ event, data });
+  save(items);
 }
 
 // Both return pages must revalidate tab storage before it reaches analytics.

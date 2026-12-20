@@ -271,7 +271,8 @@ test('/pro checkout-start survives the Dodo redirect via sessionStorage handoff 
   );
   assert.ok(pro.includes('replayProFunnel(bucketProductIdForAnalytics, trackFunnelEvent)'),
     'pricing boot must restore the pending events on cancellation');
-  assert.ok(pro.includes('acknowledgeProFunnel('),
+  const observer = read('pro-test/src/services/checkout-receipts.ts');
+  assert.ok(pro.includes('observeCheckoutReceipts(') && observer.includes('hasCollectorReceipt(') && observer.includes('acknowledgeProFunnel('),
     '/pro flush no longer clears the mirror — delivered events would double-replay on the dashboard');
   const analytics = read('src/services/analytics.ts');
   assert.ok(analytics.includes('replayProFunnel(bucketProductIdForAnalytics, track)'),
@@ -283,9 +284,9 @@ test('/pro checkout-start survives the Dodo redirect via sessionStorage handoff 
 
 test('/pro replay marker clears on DELIVERY, not on read (round-6)', () => {
   const analytics = read('src/services/analytics.ts');
-  assert.ok(analytics.includes("call.data?.replayed === true"),
+  assert.ok(analytics.includes("data?.replayed === true"),
     'sendUmamiCall no longer clears the pro-funnel marker on confirmed replay delivery');
-  assert.ok(analytics.includes('acknowledgeProFunnel(call.event, call.data)'),
+  assert.ok(analytics.includes('acknowledgeProFunnel(outcome.eventName, data)'),
     'delivery-time pro-funnel marker clear is missing');
   assert.ok(read('shared/pro-funnel-replay.ts').includes('save(sanitized)'),
     'replay no longer rewrites the marker with sanitized survivors — a pre-delivery reload would retry raw junk or nothing');

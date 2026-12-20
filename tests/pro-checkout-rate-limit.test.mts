@@ -240,15 +240,32 @@ it('replays the saved funnel on a pricing cancellation with a delayed tracker an
   delete browser.umami;
   let flush = () => {};
   browser.setInterval = (fn) => { flush = fn; return 1; };
+  const dashboard = { event: 'checkout-handoff', data: { productId, surface: 'dashboard' } };
+  window.sessionStorage.setItem('wm-conversion-pending', JSON.stringify([dashboard]));
   checkout.consumeCheckoutCancellation();
   const sent: string[] = [];
-  browser.umami = { track: async (name) => {
-    sent.push(name);
+  window.fetch = async (_, init) => {
+    const { name, data } = JSON.parse(String(init?.body)).payload;
     if (name === 'checkout-start') throw new Error('unavailable');
+    if (data.surface === 'dashboard') return Response.json({});
+    return Response.json({ cache: 'c', sessionId: 's', visitId: 'v' });
+  };
+  const writes: Promise<void>[] = [];
+  browser.umami = { track: async (name, data?: unknown) => {
+    sent.push(name);
+    const write = Promise.resolve().then(async () => {
+      await window.fetch('https://abacus.worldmonitor.app/api/send', {
+        method: 'POST', body: JSON.stringify({ type: 'event', payload: { name, data } }),
+      }).then(response => response.json()).catch(() => undefined);
+    });
+    writes.push(write);
+    return write;
   } };
   flush();
-  await Promise.resolve();
-  assert.deepEqual(sent, ['checkout-start', 'checkout-handoff', 'checkout-cancel-return']);
+  await Promise.all(writes);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(sent, ['checkout-start', 'checkout-handoff', 'checkout-handoff', 'checkout-cancel-return']);
   assert.deepEqual(JSON.parse(window.sessionStorage.getItem(key)!), [start]);
+  assert.deepEqual(JSON.parse(window.sessionStorage.getItem('wm-conversion-pending')!), [dashboard]);
   assert.equal(globalThis.__proRateLimitHarness.fetchCalls, 0);
 });
