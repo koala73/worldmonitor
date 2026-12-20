@@ -121,7 +121,9 @@ results page as Referer. `anre-results-2026-12-15.html` is that page's weekly
 retail section from the same fetch. The prefecture sheet's 7 Dec 2026 survey
 reads 182.7 yen/l high-octane, 171.8 regular and 161.5 diesel nationally, and
 kerosene at 2,630 yen per 18 litres at the pump and 2,822 delivered. Tokyo
-regular is 172.1 and Hokkaido regular is 172.6.
+regular is 172.1 and Hokkaido regular is 172.6. `anre-results-2026-12-20.html`
+is the same weekly section fetched on 2026-12-20, after the site moved its files
+to `/files/<serial>.xlsx`.
 
 `eppo-rows-2026-12-11.json` (#12061) holds the first sheet (rows 2 to 18) of
 EPPO's daily price-structure workbook `pt-price-st-2026-12-11.xlsx` as read on

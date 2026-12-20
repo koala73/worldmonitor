@@ -998,7 +998,9 @@ export const ANRE_FETCH_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
   Referer: ANRE_RESULTS_URL,
 };
-const ANRE_FILE = /href="([^"]*\/statistics\/petroleum_and_lpgas\/pl007\/xlsx\/(\d{2})(\d{2})(\d{2})\.xlsx)"/g;
+// "12月16日（水）結果詳細版". The label is the only date on the link: since the
+// 16 Dec 2026 release the file is /files/<serial>.xlsx, not YYMMDD.xlsx.
+const ANRE_FILE = /<a\b[^>]*\bhref="([^"]+\.xlsx)"[^>]*>\s*(\d{1,2})月(\d{1,2})日（[^）]*）\s*結果詳細版/g;
 const anreNorm = value => String(value ?? '').replace(/[\s\u3000]/g, '').replace(/[¥￥\\]/g, ''); // pragma: allowlist secret
 const anreDay = value => {
   if (value instanceof Date && Number.isFinite(value.getTime())) return validDay(value.toISOString().slice(0, 10));
@@ -1006,17 +1008,23 @@ const anreDay = value => {
   return null;
 };
 
-// Newest unsuffixed detail workbook on the results page. The file name is the
-// publication day, not the Monday the prices were surveyed.
-export function discoverAnreWorkbook(html) {
+// Newest detail workbook on the results page. Its label is the publication day,
+// not the Monday the prices were surveyed, and has no year: it is the latest
+// such day that has begun in Japan. parseAnrePrices checks it against the sheet.
+export function discoverAnreWorkbook(html, nowMs = Date.now()) {
   if (typeof html !== 'string') throw new Error('Invalid ANRE results page');
   // Comments are not published links. The page warns that a refresh can still
   // show an older copy, and a commented newer file must not win.
   const weekly = cleanHtml(html).split(/<h2\b[^>]*\bid=["']headline2["']/i)[0];
+  const today = new Date(nowMs + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const year = Number(today.slice(0, 4));
   let best;
   for (const match of weekly.matchAll(ANRE_FILE)) {
     let day;
-    try { day = ymd(2000 + Number(match[2]), match[3], match[4]); } catch { continue; }
+    try {
+      day = ymd(year, match[2], match[3]);
+      if (day > today) day = ymd(year - 1, match[2], match[3]);
+    } catch { continue; }
     const url = publicUrl(new URL(match[1], ANRE_RESULTS_URL).href, [ANRE_HOST]);
     if (!best || day > best.day) best = { day, url };
   }
@@ -1051,7 +1059,7 @@ function anreColumnUnit(rawHeader, product) {
   if (pack !== product.pack) throw new Error(`Changed ANRE ${product.name} unit`);
 }
 
-/** Parse the prefecture sheet of one weekly ANRE workbook. `publishedOn` is the file name's day. */
+/** Parse the prefecture sheet of one weekly ANRE workbook. `publishedOn` is the link label's day. */
 export function parseAnrePrices(rows, publishedOn, nowMs = Date.now()) {
   if (!Array.isArray(rows) || !rows.slice(0, 4).some(row => row?.some(cell => anreNorm(cell).includes('都道府県別')))) throw new Error('Unknown ANRE price sheet');
   const headerAt = rows.findIndex(row => row?.some(cell => anreNorm(cell).startsWith('レギュラー')));
