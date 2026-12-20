@@ -455,6 +455,18 @@ describe('reissueFirstTouchSetCookie', () => {
     }
   });
 
+  it('accepts a record from a clock ahead of the server and dates it by the server, so both can read it', () => {
+    const record = { referrer: 'google.com', capturedAt: NOW + 10 * 60_000 };
+    const setCookie = reissueFirstTouchSetCookie({ url, cookieHeader: cookie(record), now: NOW })!;
+    assert.deepEqual(
+      JSON.parse(decodeURIComponent(setCookie.split(';')[0]!.slice(ACQUISITION_COOKIE_NAME.length + 1))),
+      { referrer: 'google.com', capturedAt: NOW },
+    );
+    for (const now of [NOW, record.capturedAt]) {
+      assert.equal(firstTouchSetCookie({ url: 'https://www.worldmonitor.app/', cookieHeader: setCookie.split(';')[0]!, referrer: null, now }), null);
+    }
+  });
+
   it('drops fields the record format does not allow', () => {
     const setCookie = reissueFirstTouchSetCookie({
       url, now: NOW, cookieHeader: cookie({ referrer: 'direct', note: 'x'.repeat(3000), capturedAt: NOW }),

@@ -118,20 +118,12 @@ describe('first-touch acquisition at the edge', () => {
     const paths = [
       ...ENTRY_DOCUMENTS,
       ...EDGE_CACHED_FAMILIES.flatMap((family: string) => [`/${family}`, `/${family}/`]),
-      '/countries/iran/', '/blog/posts/x/', '/docs/documentation', '/docs/zh', '/chokepoints/strait-of-hormuz/',
+      '/countries/iran/', '/blog/posts/x/', '/docs/documentation', '/docs/zh', '/chokepoints/strait-of-hormuz/', '/nowhere-land',
     ];
     for (const path of paths) {
       const response = await middleware(request(`https://www.worldmonitor.app${path}`));
       assert.equal(response?.headers.get('set-cookie') ?? null, null, path);
     }
-  });
-
-  it('sets the cookie on the not-found page, which runs no script and is never stored', async () => {
-    failOnFetch();
-    const response = await middleware(request('https://www.worldmonitor.app/nowhere-land', { referer: 'https://news.example/a' }));
-    assert.equal(response?.status, 404);
-    assert.equal(response.headers.get('cache-control'), 'no-store');
-    assert.equal(acquisitionCookie(response)?.referrer, 'news.example');
   });
 
   it('adds the cookie to a redirect without dropping its Location', async () => {

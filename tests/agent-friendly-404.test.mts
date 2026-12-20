@@ -18,6 +18,7 @@ import {
   suggestNotFoundSection,
 } from '../src/config/agent-not-found.ts';
 import { CONTENT_CORPUS_PREFIXES } from '../scripts/discover-content-corpus-pages.mjs';
+import { FIRST_TOUCH_SCRIPT_TAG } from '../scripts/first-touch-script.mjs';
 import { indexableLandingPassthroughPrefixes } from '../shared/indexable-landing-locales.ts';
 
 const vercelConfig = JSON.parse(
@@ -271,12 +272,17 @@ describe('human 404 guides a lost reader to a real page', () => {
     }
   });
 
-  it('omits the suggestion when nothing is close, and never ships a script', () => {
+  it('omits the suggestion when nothing is close', () => {
     const body = buildHumanNotFoundHtml("/'to");
     assert.doesNotMatch(body, /Go to /);
     assert.doesNotMatch(buildHumanNotFoundHtml(), /Go to /);
-    assert.doesNotMatch(body, /<script\b/i);
     assert.match(body, /<meta name="robots" content="noindex">/);
+  });
+
+  it('runs only the first-touch script, so a visit that opens on a dead link keeps its source', () => {
+    for (const html of [buildHumanNotFoundHtml(), buildHumanNotFoundHtml('/countri/iran')]) {
+      assert.deepEqual(html.match(/<script\b[^>]*>[^<]*<\/script>/gi), [FIRST_TOUCH_SCRIPT_TAG]);
+    }
   });
 
   it('links every section to its final URL, never through a redirect', () => {

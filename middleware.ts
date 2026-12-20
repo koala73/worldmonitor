@@ -308,16 +308,15 @@ function reissueFirstTouch(request: Request): Response {
 
 /**
  * Record the first touch on a response Cloudflare never stores: a URL with a
- * query string, such as a campaign link, or the no-store not-found page, which
- * runs no script. Cloudflare does not store a response that sets a cookie, and
- * its rule (scripts/cloudflare-cache-rule.mjs) claims only URLs with no query,
- * so every other page must leave here without one (#12752). Those pages record
- * the visit in their own script, which also covers a page served from the
- * cache, where this code never runs.
+ * query string, such as a campaign link. Cloudflare does not store a response
+ * that sets a cookie, and its rule (scripts/cloudflare-cache-rule.mjs) claims
+ * only URLs with no query, so every other page must leave here without one
+ * (#12752). Those pages record the visit in their own script, which also covers
+ * a page served from the cache, where this code never runs.
  */
 function withFirstTouch(request: Request, response: Response | undefined): Response | undefined {
   const url = new URL(request.url);
-  if (!url.search && response?.status !== 404) return response;
+  if (!url.search) return response;
   if (!isHumanPageNavigation(request, url)) return response;
   const setCookie = firstTouchSetCookie({
     url: request.url,

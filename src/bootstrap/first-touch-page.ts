@@ -1,6 +1,7 @@
 /**
- * Entry of /tools/first-touch.js, built by scripts/first-touch-script.mjs for
- * the static pages that load no app bundle.
+ * Records the first touch on pages outside the dashboard bundle. The standalone
+ * app pages import it; scripts/first-touch-script.mjs also builds it into
+ * /tools/first-touch.js for the static pages.
  */
 import { captureFirstTouchAcquisitionFromPage } from '../../shared/acquisition-source';
 

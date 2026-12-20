@@ -52,6 +52,12 @@ describe('the first-touch script for pages with no app bundle', () => {
     assert.ok(read('blog-site/src/layouts/Base.astro').replaceAll('<script is:inline ', '<script ').includes(FIRST_TOUCH_SCRIPT_TAG));
   });
 
+  it('runs on the standalone app pages that load neither the dashboard bundle nor the static tag', () => {
+    for (const entry of ['src/verify-main.ts', 'src/mcp-upgrade-main.ts', 'src/mcp-grant-main.ts', 'src/desktop-sign-in-main.ts']) {
+      assert.match(read(entry), /^import '\.\/bootstrap\/first-touch-page';$/m, entry);
+    }
+  });
+
   it('is loaded by the docs, where Mintlify runs each .js file in its folder on every page', () => {
     const appended: { src?: string }[] = [];
     const run = (hostname: string) => vm.runInNewContext(read('docs/first-touch.js'), {
