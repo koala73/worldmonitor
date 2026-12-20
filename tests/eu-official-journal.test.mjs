@@ -63,6 +63,20 @@ describe('EU Official Journal parser (#12666)', () => {
     assert.deepEqual(columns._aliases, ['리성진', 'RI Song-jin', 'RI Seong Jin']);
   });
 
+  it('does not mistake the start of a name for an alias label', () => {
+    for (const name of ['Aliasghar TESTOV', 'Akademiya Test', 'Fkama Test', 'Local Namespace Test', 'JSC Akademiya Alias-Test']) {
+      const [record] = parse(ADDED + table(HEADER, ['1.', name, 'Nationality: Iranian', 'A reason.', '17.12.2026'])).records;
+      assert.equal(record.name, name);
+      assert.deepEqual(record._aliases, []);
+    }
+  });
+
+  it('drops label and language lines that stand alone', () => {
+    const [record] = parse(ADDED + table(HEADER, ['1.', ['Chen TEST', 'a.k.a.', 'Neak Test', '陈志 (Chinese)', 'Дмитрий ТЕСТ', '(Russian)', '(Burmese/Myanmar)'],
+      'Nationality: Chinese', 'A reason.', '17.12.2026'])).records;
+    assert.deepEqual(record._aliases, ['Neak Test', '陈志', 'Дмитрий ТЕСТ']);
+  });
+
   it('adds nothing from replaced or deleted entries, and reports the deletions', () => {
     const result = parse(p('Annex I is amended as follows:')
       + point('(1)', p('in the section ‘A. Persons’, entries 1, 3 and 43 are deleted;'))

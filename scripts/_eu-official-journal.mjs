@@ -152,11 +152,13 @@ function sectionTypeOf(text) {
 }
 
 const ALIAS_LABEL = String.raw`a\.?\s?k\.?\s?a\.?|f\.?\s?k\.?\s?a\.?|also known as|formerly(?: known as)?|alias(?:es|\(es\))?|local name|transliteration`;
-const NAME_LABEL_RE = new RegExp(String.raw`^\(?\s*(?:(?:${ALIAS_LABEL})\s*:?|(?:in\s+)?[A-Z][a-z]+(?:\s+spelling)?\s*:)\s*`, 'i');
-const INLINE_ALIAS_RE = new RegExp(String.raw`\s*[(,;]?\s*(?:\b(?:${ALIAS_LABEL})(?:\s*:|\s)|\b(?:Russian|Ukrainian|Belarusian|Arabic|Persian|Farsi|Chinese|Turkish)\s*:)`, 'i');
+const LANGUAGE = 'Russian|Ukrainian|Belarusian|Arabic|Persian|Farsi|Chinese|Turkish|Japanese|Korean|Khmer|Burmese(?:/Myanmar)?';
+const LANGUAGE_SUFFIX_RE = new RegExp(String.raw`\s*\((?:${LANGUAGE})\)\s*$`, 'i');
+const NAME_LABEL_RE = new RegExp(String.raw`^\(?\s*(?:(?:${ALIAS_LABEL})(?=[\s:]|$)\s*:?|(?:in\s+)?[A-Z][a-z]+(?:\s+spelling)?\s*:)\s*`, 'i');
+const INLINE_ALIAS_RE = new RegExp(String.raw`\s*[(,;]?\s*(?:\b(?:${ALIAS_LABEL})(?:\s*:|\s)|\b(?:${LANGUAGE})\s*:)`, 'i');
 
 function trimName(value) {
-  let name = clean(value).replace(/^[;,\s]+|[;,\s]+$/g, '');
+  let name = clean(value).replace(LANGUAGE_SUFFIX_RE, '').replace(/^[;,\s]+|[;,\s]+$/g, '');
   // "(Russian: Иван)" arrives as "Иван)": drop a bracket whose partner was the label's.
   if (name.endsWith(')') && !name.includes('(')) name = name.slice(0, -1).trim();
   if (name.startsWith('(') && !name.includes(')')) name = name.slice(1).trim();
@@ -167,8 +169,7 @@ function splitNames(paragraph) {
   const inline = INLINE_ALIAS_RE.exec(paragraph);
   const parts = inline && inline.index > 0
     ? [paragraph.slice(0, inline.index), paragraph.slice(inline.index).replace(/^[\s(,;]+/, '')] : [paragraph];
-  return parts.flatMap(part => part.replace(/\s+Address:.*$/, ''))
-    .flatMap(part => part.replace(NAME_LABEL_RE, '').split(/\s*;\s*/)).map(trimName).filter(name => name.length > 1);
+  return parts.flatMap(part => part.replace(/\s+Address:.*$/, '').replace(NAME_LABEL_RE, '').split(/\s*;\s*/)).map(trimName).filter(name => name.length > 1);
 }
 
 /** "Label: value" lines; a line with no label continues the one above it. */
@@ -249,10 +250,8 @@ function parseRow({ cells, columns, celex, tableNumber, program, sectionType }) 
 
 /**
  * Names one regulation adds to an asset-freeze list, and the entries it
- * deletes. `tables` counts every
- * listing table found, so a caller can tell "changes existing entries only"
- * from "names no one in a table". Throws when an "added" table cannot be read
- * in full: part of a list would look like all of it.
+ * deletes. `tables` counts the listing tables found. Throws when an "added"
+ * table cannot be read in full: part of a list would look like all of it.
  */
 export function parseEuOfficialJournalAct(xhtml, { celex, title }) {
   if (!CELEX_RE.test(celex)) throw new Error('EU_OJ_INVALID_CELEX');
