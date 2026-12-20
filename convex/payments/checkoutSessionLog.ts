@@ -63,8 +63,8 @@ export const recordCheckoutSessionCreated = internalMutation({
           tag = undefined;
         }
       } catch {
-        // Keep the session in this transaction. A second mutation would
-        // delay delivery of the already-created checkout link.
+        // sentry-coverage-ok: omit optional attribution and log only the
+        // coverage gap. Forwarding the raw error risks exposing preferences.
         console.warn("[checkout-session-log] attribution skipped: preference read failed");
         tag = undefined;
       }
