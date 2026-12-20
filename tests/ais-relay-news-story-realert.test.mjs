@@ -66,7 +66,7 @@ async function startUpstash(t) {
   const queued = [];
   const apiFanout = [];
   // `coverage` maps a publisher-coverage key to [family, last seen] pairs.
-  const state = { failLpush: false, failLpushCount: 0, failSetNx: false, failEval: false, failEvalCount: 0, truncateDel: false, truncateEval: false, failDel: false, onDedupWrite: null, coverage: new Map() };
+  const state = { failLpush: false, failLpushCount: 0, failSetNx: false, failEval: false, failEvalCount: 0, truncateDel: false, truncateEval: false, loseEvalReplies: 0, failDel: false, onDedupWrite: null, coverage: new Map() };
   const run = (command) => {
     const [name, key, value, ...rest] = command;
     if (name === 'GET') return store.has(key) ? store.get(key).value : null;
@@ -104,9 +104,10 @@ async function startUpstash(t) {
         const dedupKey = command[3];
         const msg = command[5];
         const ttl = Number(command[6]);
-        if (store.has(dedupKey)) return 'DUP';
+        const token = command[7];
+        if (store.has(dedupKey)) return store.get(dedupKey).value === token ? 'OK' : 'DUP';
         queued.push(JSON.parse(msg));
-        store.set(dedupKey, { value: '1', ttl });
+        store.set(dedupKey, { value: token, ttl });
         state.onDedupWrite?.(dedupKey);
         return 'OK';
       }
@@ -124,6 +125,14 @@ async function startUpstash(t) {
     if (state.truncateDel && Array.isArray(command) && command[0] === 'DEL') {
       // Apply the delete, then drop the connection after the headers, so the
       // response closes without ever ending.
+      run(command);
+      res.writeHead(200);
+      res.flushHeaders();
+      return setTimeout(() => res.socket?.destroy(), 20);
+    }
+    if (state.loseEvalReplies > 0 && Array.isArray(command) && command[0] === 'EVAL' && command[4] === EVENT_QUEUE) {
+      // Redis runs the script; only the reply is lost.
+      state.loseEvalReplies -= 1;
       run(command);
       res.writeHead(200);
       res.flushHeaders();
@@ -519,7 +528,7 @@ test('a failed queue write does not lose a copy of the story published in the sa
   // Both copies are in one digest build, so their publishes run concurrently.
   // The first fails both atomic EVAL and fail-open LPUSH; the second must not
   // have given up on the strength of a leaked claim.
-  upstash.state.failEvalCount = 1;
+  upstash.state.failEvalCount = 2; // the claim-and-push and its one retry
   upstash.state.failLpushCount = 1;
   await cycle([
     { title: CNN_TITLE, source: 'CNN World' },
@@ -544,7 +553,7 @@ test('a Redis response cut off mid-body does not stall later copies of the story
 
 test('a failed queue write leaves no claim behind for a copy published in the same cycle', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
-  upstash.state.failEvalCount = 1;
+  upstash.state.failEvalCount = 2; // the claim-and-push and its one retry
   upstash.state.failLpushCount = 1;
   await cycle([
     { title: CNN_TITLE, source: 'CNN World' },
@@ -610,4 +619,23 @@ test('a relay crash right when a dedup claim lands never drops the alert across 
   const restarted = await startRelay(t, { upstash: first.upstash });
   await restarted.cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
   assert.deepEqual(titles(first.upstash.alerts()), [CNN_TITLE], restarted.output());
+});
+
+test('a claim-and-push that ran but whose reply was lost queues the alert once', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  upstash.state.loseEvalReplies = 1;
+  await cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
+  assert.deepEqual(titles(upstash.alerts()), [CNN_TITLE], output());
+  // Known to be queued by this publish, so webhook subscribers get their copy.
+  // The tee is not awaited, so it can land after the cycle ends.
+  for (let i = 0; i < 100 && upstash.apiEvents().length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(titles(upstash.apiEvents()), [CNN_TITLE], output());
+});
+
+test('a lost reply for a story another publish holds stays a duplicate', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  await cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
+  upstash.state.loseEvalReplies = 1;
+  await cycle([{ title: EGYPT_INDEPENDENT_TITLE, source: 'Reuters' }]);
+  assert.deepEqual(titles(upstash.alerts()), [CNN_TITLE], output());
 });

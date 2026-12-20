@@ -722,11 +722,11 @@ it('pins the atomic notification claim-and-push script by exact bytes (#12785)',
   const gate = buildGate();
   assert.equal(gate.ALLOWED_EVAL_SCRIPTS.has(dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT), true);
   assert.equal(
-    accepts(gate, ['EVAL', dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT, '2', 'wm:notif:scan-dedup:test', 'wm:events:queue', '{}', '1800']),
+    accepts(gate, ['EVAL', dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT, '2', 'wm:notif:scan-dedup:test', 'wm:events:queue', '{}', '1800', 'token']),
     true,
   );
   assert.equal(
-    accepts(gate, ['EVAL', `${dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT} `, '2', 'wm:notif:scan-dedup:test', 'wm:events:queue', '{}', '1800']),
+    accepts(gate, ['EVAL', `${dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT} `, '2', 'wm:notif:scan-dedup:test', 'wm:events:queue', '{}', '1800', 'token']),
     false,
   );
   const relaySrc = readFileSync(resolve(repoRoot, 'scripts/ais-relay.cjs'), 'utf8');

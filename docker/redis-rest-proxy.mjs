@@ -1197,9 +1197,11 @@ const WRITE_REPORTS_SCRIPT = [
 // scripts/shared/notification-dedup.cjs (#12785). Atomic dedup check + queue
 // LPUSH + EX claim so a relay restart between claim and push cannot drop an alert.
 const NOTIFICATION_CLAIM_AND_PUSH_SCRIPT = [
-  "if redis.call('EXISTS', KEYS[1]) == 1 then return 'DUP' end",
+  "local held = redis.call('GET', KEYS[1])",
+  "if held == ARGV[3] then return 'OK' end",
+  "if held then return 'DUP' end",
   "redis.call('LPUSH', KEYS[2], ARGV[1])",
-  "redis.call('SET', KEYS[1], '1', 'EX', ARGV[2])",
+  "redis.call('SET', KEYS[1], ARGV[3], 'EX', ARGV[2])",
   "return 'OK'",
 ].join('\n');
 

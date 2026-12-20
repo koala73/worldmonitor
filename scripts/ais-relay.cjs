@@ -1198,11 +1198,16 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         dedupResult = 'duplicate';
       } else {
         msg = await message();
-        const evalResult = await upstashEval(
+        const claimAndPush = () => upstashEval(
           CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
           [dedupKey, 'wm:events:queue'],
-          [msg, ttlSeconds],
+          [msg, ttlSeconds, claimToken],
         );
+        const claimToken = crypto.randomUUID();
+        let evalResult = await claimAndPush();
+        // No answer does not mean it did not run. The fail-open push below would
+        // queue a second copy, so ask again: the token makes the retry safe.
+        if (evalResult !== 'OK' && evalResult !== 'DUP') evalResult = await claimAndPush();
         if (evalResult === 'OK') {
           dedupResult = 'new';
           queuedByEval = true;
