@@ -84,6 +84,18 @@ describe('MCP App card formatting names its locale (#12630)', () => {
       [2],
     );
     assert.deepEqual(
+      callsWithoutLocaleIncludingEmbedded('const S = `n.toLocaleString(void 0);\nd.toLocaleDateString(...[], { month: "short" });`;'),
+      [1, 2],
+    );
+    assert.deepEqual(
+      callsWithoutLocaleIncludingEmbedded('const S = "var a = 1;\\nn.toLocaleString();";'),
+      [1],
+    );
+    assert.deepEqual(
+      callsWithoutLocaleIncludingEmbedded('const S = `x = ${1};\\nd.toLocaleDateString(undefined, {});`;'),
+      [1],
+    );
+    assert.deepEqual(
       callsWithoutLocaleIncludingEmbedded('const S = `n.toLocaleString("en-US");`;'),
       [],
     );
