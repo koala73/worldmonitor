@@ -194,6 +194,7 @@ describe('conflict zone related news matching', () => {
         'Iranian drones hit Ukraine power grid',
         'North Korean troops killed fighting in Ukraine',
         'Russia launches missile barrage overnight',
+        'Russia shells Kherson',
       ],
       drop: ['Russia GDP grows', 'Russia bans foreign adoption agency', 'Putin says Russia backs Gaza ceasefire'],
     },

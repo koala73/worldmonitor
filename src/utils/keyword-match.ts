@@ -142,7 +142,7 @@ const CONFLICT_TOPIC_GROUPS: readonly (readonly string[])[] = [...HOTSPOT_TOPIC_
 
 const CONFLICT_WORDS = [
   'war', 'wars', 'conflict', 'fight', 'fighting', 'fighter', 'battle', 'clash', 'offensive', 'assault', 'raid', 'incursion',
-  'invasion', 'attack', 'attacked', 'strike', 'struck', 'airstrike', 'missile', 'rocket', 'drone', 'shelling', 'bomb', 'bombing',
+  'invasion', 'attack', 'attacked', 'strike', 'struck', 'airstrike', 'missile', 'rocket', 'drone', 'shelling', 'shells', 'shelled', 'bomb', 'bombing',
   'blast', 'explosion', 'gunmen', 'gunfire', 'kill', 'killed', 'dead', 'casualties', 'wounded', 'troop', 'soldier', 'military',
   'army', 'navy', 'militant', 'militia', 'insurgent', 'rebel', 'junta', 'ceasefire', 'truce', 'peace', 'hostage', 'prisoner',
   'blockade', 'sanction', 'nuclear', 'weapon', 'arms', 'escalation', 'escalate', 'retaliate', 'retaliation', 'terrorist',
