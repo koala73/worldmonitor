@@ -702,8 +702,9 @@ export function runGh(args, options = {}, { spawn = spawnSync, sleep = sleepSync
     const serverError = !result.signal && !result.error && result.status !== 0
       && /\bHTTP 5\d\d\b/.test(String(result.stderr));
     if (!serverError || attempt >= delays.length) break;
-    console.error(`gh ${args.join(' ')}: ${String(result.stderr).trim()}; retrying in ${delays[attempt]} ms`);
-    sleep(delays[attempt]);
+    const delay = Math.round(delays[attempt] * (0.5 + Math.random() * 0.5));
+    console.error(`gh ${args.join(' ')}: ${String(result.stderr).trim()}; retrying in ${delay} ms`);
+    sleep(delay);
   }
   if (result.signal) {
     const error = new Error(`gh ${args.join(' ')} timed out`);

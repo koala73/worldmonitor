@@ -1408,7 +1408,10 @@ echo '[[]]'
   it('gives up on a lasting outage and still reports the GitHub error', () => {
     const result = attempt(READ, [failure('gh: HTTP 503')]);
     assert.match(result.error.message, /failed \(1\): gh: HTTP 503/);
-    assert.deepEqual(result.sleeps, [1_000, 3_000, 8_000]);
+    assert.equal(result.sleeps.length, 3);
+    [1_000, 3_000, 8_000].forEach((max, index) => {
+      assert.ok(result.sleeps[index] >= max / 2 && result.sleeps[index] <= max, `sleep ${index}: ${result.sleeps[index]}`);
+    });
     assert.equal(result.calls, 4);
   });
 
