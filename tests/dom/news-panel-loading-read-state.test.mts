@@ -81,7 +81,8 @@ describe('NewsPanel loading and non-headline read state (#12795)', () => {
 
     expect(badge()?.style.display).toBe('inline-flex');
     expect(badge()?.textContent).toBe('1 NEW');
-    expect(rowFor(NEW_STORY.title)?.querySelector('.new-tag')).not.toBeNull();
+    expect(rowFor(NEW_STORY.title)?.querySelector('.new-tag')).toBeTruthy();
+    expect(rowFor(OLD_STORY.title)).toBeDefined();
     expect(rowFor(OLD_STORY.title)?.querySelector('.new-tag')).toBeNull();
     expect(readPersistedVisit()).toBe(PREV_VISIT_MS);
 
@@ -96,11 +97,19 @@ describe('NewsPanel loading and non-headline read state (#12795)', () => {
     expect(readPersistedVisit()).toBe(PREV_VISIT_MS);
 
     p.renderNews([OLD_STORY, NEW_STORY]);
+
+    // After first paint, subsequent content writes debounce for 150ms; while
+    // the loading view is still on screen, clicks must still be ignored.
+    expect(content().querySelector('.panel-loading')).not.toBeNull();
+    p.getElement().click();
+    expect(readPersistedVisit()).toBe(PREV_VISIT_MS);
+
     await settle();
 
     expect(badge()?.style.display).toBe('inline-flex');
     expect(badge()?.textContent).toBe('1 NEW');
-    expect(rowFor(NEW_STORY.title)?.querySelector('.new-tag')).not.toBeNull();
+    expect(rowFor(NEW_STORY.title)?.querySelector('.new-tag')).toBeTruthy();
+    expect(rowFor(OLD_STORY.title)).toBeDefined();
     expect(rowFor(OLD_STORY.title)?.querySelector('.new-tag')).toBeNull();
 
     p.getElement().click();

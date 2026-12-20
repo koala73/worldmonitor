@@ -96,6 +96,7 @@ export class NewsPanel extends Panel {
   private sortBtn: HTMLButtonElement | null = null;
   private lastRawClusters: ClusteredEvent[] | null = null;
   private lastRawItems: NewsItem[] | null = null;
+  private hasRenderedHeadlines = false;
   private relatedAssetTableRefreshPending = false;
   private refreshDegraded = false;
   private renderedBadgeState: 'none' | 'live' | 'cached' | 'unavailable' = 'none';
@@ -181,7 +182,7 @@ export class NewsPanel extends Panel {
   }
 
   private acknowledgeVisibleHeadlines(): void {
-    if (this.lastRawClusters !== null || this.lastRawItems !== null) {
+    if (this.hasRenderedHeadlines) {
       activityTracker.markAsSeen(this.panelId);
     }
   }
@@ -508,6 +509,7 @@ export class NewsPanel extends Panel {
   private clearRenderedHeadlines(): void {
     this.clearSearchReveal();
     this.renderRequestId += 1;
+    this.hasRenderedHeadlines = false;
     this.lastRawClusters = null;
     this.lastRawItems = null;
     this.relatedAssetContext.clear();
@@ -734,6 +736,7 @@ export class NewsPanel extends Panel {
       .join('');
 
     this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+      this.hasRenderedHeadlines = true;
       this.revealSearchItem();
       this.reportDataPainted(() => this.firstVisibleNewsItem());
     });
@@ -821,6 +824,7 @@ export class NewsPanel extends Panel {
       this.setContentNodes();
       if (this.isLocked) return;
       this.windowedList.setItems(prepared);
+      this.hasRenderedHeadlines = true;
       this.revealSearchItem();
       this.reportDataPainted(() => this.firstVisibleNewsItem());
     } else {
@@ -829,6 +833,7 @@ export class NewsPanel extends Panel {
         .map(p => this.renderClusterHtmlSafely(p.cluster, p.isNew, p.shouldHighlight, p.showNewTag))
         .join('');
       this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+        this.hasRenderedHeadlines = true;
         this.revealSearchItem();
         this.reportDataPainted(() => this.firstVisibleNewsItem());
       });
