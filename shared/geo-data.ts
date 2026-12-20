@@ -76,8 +76,8 @@ export interface ConflictZone {
   casualties?: ConflictFigure;
   displaced?: ConflictFigure;
   keywords?: string[];
-  /** Entries of `keywords` that also name a country in unrelated news. Alone they match only beside a conflict word. */
-  actorKeywords?: string[];
+  /** Entries of `keywords` that also name a country in unrelated news. Alone they match only beside a conflict word; group aliases for the same actor in a nested array. */
+  actorKeywords?: (string | string[])[];
   /** Other places or groups whose name contains a keyword (South Sudan for Sudan), removed before matching. */
   ignorePhrases?: string[];
   startDate?: string;
@@ -658,7 +658,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-08-26',
     },
     keywords: ['ukraine', 'russia', 'zelensky', 'putin', 'donbas', 'crimea'],
-    actorKeywords: ['russia', 'putin'],
+    actorKeywords: [['russia', 'putin']],
     startDate: 'Feb 24, 2022',
     location: 'Eastern Ukraine (Donetsk, Luhansk)',
     description: 'Interstate war between Russia and Ukraine following Russia\'s full-scale invasion launched on February 24, 2022, with Western military and economic support for Ukraine.',

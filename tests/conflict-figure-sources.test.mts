@@ -195,7 +195,7 @@ describe('conflict zone related news matching', () => {
         'North Korean troops killed fighting in Ukraine',
         'Russia launches missile barrage overnight',
       ],
-      drop: ['Russia GDP grows', 'Russia bans foreign adoption agency'],
+      drop: ['Russia GDP grows', 'Russia bans foreign adoption agency', 'Putin says Russia backs Gaza ceasefire'],
     },
     strait_hormuz: {
       keep: ['Israel warns Iran over Strait of Hormuz attack', 'Chinese tanker hit by drone in Strait of Hormuz'],
