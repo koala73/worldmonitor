@@ -370,9 +370,9 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     const previous = await baseline();
     const floors = parseNpaPriceFloors(await read(NPA_INDUSTRY_DATA_URL), nowMs);
     if (npaListingRegresses(listing.day, previous)) {
-      // Keep the newer saved prices, each with its own date, beside today's floors.
+      // Keep the newer saved prices, each with its own date, after the floors now in effect.
       console.warn(`NPA listing of ${listing.day} is older than the saved prices; keeping those`);
-      points = [...previous.observations.filter(p => p.metric !== 'fuel.price_floor'), ...floors];
+      points = [...floors, ...previous.observations.filter(p => p.metric !== 'fuel.price_floor')];
     } else {
       // The workbook keeps one sheet per day with the newest first; only that
       // sheet is read, and it must be the day the upload is named for.
