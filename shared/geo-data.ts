@@ -764,7 +764,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     },
     displaced: {
       value: '5.2 million inside Yemen',
-      source: 'UNHCR',
+      source: 'TFPM, via UNHCR',
       url: 'https://data.unhcr.org/en/country/yem',
       asOf: '2026-08-31',
     },
