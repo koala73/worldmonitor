@@ -84,7 +84,7 @@ npx convex run --prod entitlements:setAiRoutingPolicy \
 npx convex run --prod entitlements:clearAiRoutingPolicy '{"userId":"user_XXXX"}'
 ```
 
-Valid provider names: `anthropic`, `openrouter`, `openrouter-free`,
+Valid provider names: `anthropic`, `openrouter`,
 `openrouter-free-backup`, `ollama`, `generic`. Unknown names, an empty list and
 an empty reason are rejected. The policy is per user: for a customer without an
 Enterprise account, set it for every user id the customer signs in or holds

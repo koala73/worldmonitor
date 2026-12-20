@@ -73,12 +73,12 @@ function names(providers) {
 
 test('without the three env vars set, the resolved chain has no generic entry', () => {
   // Sanity baseline: pre-existing consumers (none of the new envs set) MUST
-  // see exactly the three named providers — this is the change-isolation
+  // see exactly the two named providers — this is the change-isolation
   // contract that keeps the array-shape tests in the other suites passing.
   const providers = resolveForecastLlmProviders();
   assert.deepEqual(
     names(providers),
-    ['openrouter', 'openrouter-free', 'openrouter-free-backup'],
+    ['openrouter', 'openrouter-free-backup'],
     'pre-existing default chain must remain bit-for-bit identical',
   );
 });
@@ -91,7 +91,7 @@ test('generic enters at the tail only when ALL three envs are set AND no named-p
   const providers = resolveForecastLlmProviders();
   assert.deepEqual(
     names(providers),
-    ['openrouter', 'openrouter-free', 'openrouter-free-backup', 'generic'],
+    ['openrouter', 'openrouter-free-backup', 'generic'],
     'generic is appended LAST and never inserted ahead of the named providers',
   );
   const generic = providers[providers.length - 1];
@@ -469,7 +469,7 @@ test('PER-79 generic-branch regression: named-provider keys always hide generic 
   const chain = resolveForecastLlmProviders().map((p) => p.name);
   assert.deepEqual(
     chain,
-    ['openrouter', 'openrouter-free', 'openrouter-free-backup', 'generic'],
+    ['openrouter', 'openrouter-free-backup', 'generic'],
     'with all three generic envs set and no named key, generic must enter LAST in the default chain',
   );
 });

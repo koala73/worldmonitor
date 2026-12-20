@@ -17,7 +17,7 @@ import centroidClearance from './data/country-centroid-clearance.json' with { ty
 
 const require = createRequire(import.meta.url);
 const { callLLM } = require('./lib/llm-chain.cjs');
-const { OPENROUTER_FREE_BACKUP_MODEL, OPENROUTER_FREE_PRIMARY_MODEL } = require('./lib/llm-model-policy.cjs');
+const { OPENROUTER_FREE_BACKUP_MODEL } = require('./lib/llm-model-policy.cjs');
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -37,10 +37,9 @@ export const EXTRACT_CACHE_TTL_SECONDS = 14 * 24 * 60 * 60;
 export const ITEMS_PER_CALL = 25;
 export const MAX_CALLS_PER_RUN = 4;
 
-export const EXTRACTION_PROVIDERS = ['openrouter', 'openrouter-free', 'openrouter-free-backup'];
+export const EXTRACTION_PROVIDERS = ['openrouter', 'openrouter-free-backup'];
 export const EXTRACTION_MODELS = {
   openrouter: 'deepseek/deepseek-v4.1-flash',
-  'openrouter-free': OPENROUTER_FREE_PRIMARY_MODEL,
   'openrouter-free-backup': OPENROUTER_FREE_BACKUP_MODEL,
 };
 

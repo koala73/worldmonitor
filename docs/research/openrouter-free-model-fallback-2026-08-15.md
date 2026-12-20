@@ -9,8 +9,8 @@
 ## Decision
 
 Use `google/gemma-4-26b-a4b-it:free` as the default zero-price fallback.
-Use `openai/gpt-oss-20b:free` as the backup. (Superseded: see the 2026-09-24
-addendum below.)
+Use `openai/gpt-oss-20b:free` as the backup. (Superseded: see the addenda
+below. Gemma was removed on 2026-12-20.)
 
 Do not use `nvidia/nemotron-3-super-120b-a12b:free` in production, despite its
 stronger technical profile. OpenRouter's endpoint notice says NVIDIA logs free
@@ -73,6 +73,24 @@ Rejected alternatives on 2026-11-03:
 - `dots-studio/dots-3-note-preview:free` expires on 2026-12-31, and
   `thinkingmachines/inkling*:free` expire on 2026-11-04.
 - `recursive/flint-v1.0:free` had no healthy endpoint.
+
+## Addendum 2026-12-20: Gemma removed, one free model left (#12696)
+
+`google/gemma-4-26b-a4b-it:free` is no longer in any fallback chain. It answered
+0 of 148 production calls in the 30 days to 2026-12-19. Every call returned HTTP
+429 from a quota that all OpenRouter free users share, so each fallback paid a
+wasted round trip.
+
+`nvidia/nemotron-3.5-super-vl:free` (provider name `openrouter-free-backup`) is
+now the only free model. No replacement passed on 2026-12-19 with production's
+request shape: `google/gemma-4-31b-it:free` returned 429 on 10 of 10 calls, and
+`z-ai/glm-5.3:free`, `prime-intellect/intellect-4:free`,
+`recursive/flint-v1.1:free` and `liquid/lfm-3-1.7b:free` returned 400 "Reasoning
+is mandatory".
+
+Text that users type still skips the NVIDIA model, so it now has no free
+fallback. It falls back to the Anthropic API when `ANTHROPIC_API_KEY` is set,
+then to Ollama or the generic provider when those are configured.
 
 ## Why this fits WorldMonitor
 
