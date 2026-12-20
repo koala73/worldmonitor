@@ -316,7 +316,7 @@ async function loadCheckoutModule(): Promise<{
     options?: { discountCode?: string; referralCode?: string; bypassPendingGuard?: boolean },
     behavior?: { fallbackToPricingPage?: boolean },
   ) => Promise<boolean>;
-  showCheckoutSuccess: (options?: { waitForEntitlement?: boolean }) => void;
+  showCheckoutSuccess: typeof import('../src/services/checkout').showCheckoutSuccess;
 }> {
   const result = await build({
     absWorkingDir: process.cwd(),
