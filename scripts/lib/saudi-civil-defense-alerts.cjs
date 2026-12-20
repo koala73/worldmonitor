@@ -10,16 +10,34 @@ const LEVELS = new Set(['critical', 'high', 'medium', 'low', 'info']);
 // Severity of the channel's early-warning template, set without the classifier.
 const EARLY_WARNING_SEVERITY = 'high';
 const BIDI_MARKS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+// Saudi regions and governorates the National Early Warning Platform names, in
+// both languages. Only these fill the template's variable place slot, so a
+// template frame carrying incident wording stays with the classifier. Add names
+// here as the channel uses them.
+const SAUDI_PLACES = [
+  'الرياض', 'مكة المكرمة', 'مكة', 'المدينة المنورة', 'المدينة', 'القصيم', 'الشرقية',
+  'عسير', 'تبوك', 'حائل', 'الحدود الشمالية', 'جازان', 'جيزان', 'نجران', 'الباحة',
+  'الجوف', 'شرورة',
+  'Riyadh', 'Riyadh Province', 'Makkah', 'Makkah Province', 'Makkah Al Mukarramah',
+  'Makkah Al-Mukarramah', 'Mecca', 'Madinah', 'Madinah Province', 'Al Madinah',
+  'Al Madinah Al Munawwarah', 'Medina', 'Qassim', 'Qassim Province', 'Al Qassim',
+  'Al Qassim Region', 'Eastern Province', 'Al Sharqiyah', 'Asir', 'Asir Province',
+  'Aseer', 'Tabuk', 'Tabuk Province', 'Hail', 'Hail Province', 'Northern Borders',
+  'Northern Borders Province', 'Jazan', 'Jazan Province', 'Jizan', 'Jizan Province',
+  'Najran', 'Najran Province', 'Al Bahah', 'Al Bahah Province', 'Al Baha', 'Al Jawf',
+  'Al Jawf Province', 'Al Jouf', 'Sharurah',
+];
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const PLACE_SLOT = [...SAUDI_PLACES].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
 // Whole fixed sentences, Arabic and English. A post must consist only of these
-// templates; extra text keeps it with the classifier. The variable slot is a
-// region or governorate phrase only, so incident wording cannot fill it.
+// templates; extra text keeps it with the classifier.
 const EARLY_WARNING_SENTENCES = [
-  /^تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في حالات الطوارئ (?:في )?(?:ال)?(?:منطقة|محافظة) [\u0621-\u064A]+(?: [\u0621-\u064A]+){0,3} للتحذير من خطر، اتبع الآتي:/,
-  /^A warning has been issued by the National Early Warning Platform in (?:the )?[A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*){0,4} to alert of a potential danger\. Please follow the instructions below:/,
+  new RegExp(`^تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في حالات الطوارئ (?:في )?(?:ال)?(?:منطقة|محافظة) (?:${PLACE_SLOT}) للتحذير من خطر، اتبع الآتي:`),
+  new RegExp(`^A warning has been issued by the National Early Warning Platform in (?:the )?(?:${PLACE_SLOT}) to alert of a potential danger\\. Please follow the instructions below:`),
 ];
 const ALL_CLEAR_SENTENCES = [
-  /^تنبيه زال الخطر عن (?:ال)?(?:منطقة|محافظة) [\u0621-\u064A]+(?: [\u0621-\u064A]+){0,3}، لسلامتك الاستمرار في اتباع تعليمات #الدفاع_المدني وتجنب التجمهر والتصوير نهائيًا\. في حالة الطوارئ اتصل بالرقم \(998\)\./,
-  /^Alert: The danger has passed in (?:the )?[A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*){0,4}\. For your safety, continue following #CivilDefense instructions and avoid gathering and filming\. In case of emergency, call \(998\)\./,
+  new RegExp(`^تنبيه زال الخطر عن (?:ال)?(?:منطقة|محافظة) (?:${PLACE_SLOT})، لسلامتك الاستمرار في اتباع تعليمات #الدفاع_المدني وتجنب التجمهر والتصوير نهائيًا\\. في حالة الطوارئ اتصل بالرقم \\(998\\)\\.`),
+  new RegExp(`^Alert: The danger has passed in (?:the )?(?:${PLACE_SLOT})\\. For your safety, continue following #CivilDefense instructions and avoid gathering and filming\\. In case of emergency, call \\(998\\)\\.`),
 ];
 
 function matchesWholeTemplate(text, sentences) {

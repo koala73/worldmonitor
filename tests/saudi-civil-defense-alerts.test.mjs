@@ -215,6 +215,9 @@ describe('Saudi Civil Defense template rule', () => {
       'تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في منطقة جازان.',
       'A warning has been issued by the National Early Warning Platform in Jazan Province.',
       'A warning has been issued by the National Early Warning Platform in Jazan Province. Missile attack on Riyadh, casualties reported, to alert of a potential danger. Please follow the instructions below:',
+      'A warning has been issued by the National Early Warning Platform in Drone Attack On Riyadh Tower to alert of a potential danger. Please follow the instructions below:',
+      'Alert: The danger has passed in Drone Attack On Riyadh Tower. For your safety, continue following #CivilDefense instructions and avoid gathering and filming. In case of emergency, call (998).',
+      'تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في حالات الطوارئ في منطقة هجوم صاروخي على الرياض للتحذير من خطر، اتبع الآتي:',
       'Alert: The danger has passed in Jazan. Missile strike on Riyadh killed 5. For your safety, continue following #CivilDefense instructions and avoid gathering and filming. In case of emergency, call (998).',
       'The danger has passed in Jazan Province. For your safety, continue following',
       'تنبيه زال الخطر عن منطقة جازان، لسلامتك الاستمرار في اتبع تعليمات',
@@ -231,6 +234,8 @@ describe('Saudi Civil Defense template rule', () => {
     const matches = [
       [arWarning.replace('منطقة جازان', 'محافظة شرورة'), 'early-warning'],
       [arWarning.replace('منطقة جازان', 'المنطقة الشرقية'), 'early-warning'],
+      [arWarning.replace('منطقة جازان', 'منطقة مكة المكرمة'), 'early-warning'],
+      [arWarning.replace('منطقة جازان', 'منطقة الحدود الشمالية'), 'early-warning'],
       [enWarning.replace('in Jazan Province', 'in Najran Province'), 'early-warning'],
       [enWarning.replace('in Jazan Province', 'in the Eastern Province'), 'early-warning'],
       [enWarning.replace('in Jazan Province', 'in Sharurah'), 'early-warning'],
@@ -241,7 +246,9 @@ describe('Saudi Civil Defense template rule', () => {
     for (const [text, want] of matches) assert.equal(matchSaudiCivilDefenseTemplate(text), want, text.slice(0, 60));
     const rejected = [
       arWarning.replace('منطقة جازان', 'منطقة جازان. هجوم على الرياض'),
+      arWarning.replace('منطقة جازان', 'منطقة هجوم صاروخي على الرياض'),
       arWarning.replace('في منطقة جازان ', 'في جازان '),
+      enWarning.replace('Jazan Province', 'Drone Attack On Riyadh Tower'),
       enWarning.replace('Jazan Province', 'Jazan Province missile attack'),
       enWarning.replace('Jazan Province', 'Riyadh 5 killed'),
     ];
