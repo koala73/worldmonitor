@@ -76,6 +76,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+const DISABLED_FEEDS_KEY_RE = /^worldmonitor-disabled-feeds(?:-(?:full|tech|finance|commodity|energy|happy))?$/;
+
+function isStringListJson(raw: string): boolean {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) && value.every(item => typeof item === 'string');
+  } catch {
+    return false;
+  }
+}
+
 function isMonitorList(value: unknown): boolean {
   return Array.isArray(value) && value.every(monitor =>
     isRecord(monitor)
@@ -133,10 +144,7 @@ function validateSetting(key: string, raw: string, policies: {
       }
     }
   }
-  if (/^worldmonitor-disabled-feeds(?:-(?:full|tech|finance|commodity|energy|happy))?$/.test(key)) {
-    const names: unknown = JSON.parse(raw);
-    if (!Array.isArray(names) || !names.every(name => typeof name === 'string')) invalid();
-  }
+  if (DISABLED_FEEDS_KEY_RE.test(key) && !isStringListJson(raw)) invalid();
 }
 
 function normalizeStoredJson(raw: string, normalize: (parsed: unknown) => unknown): string | null {
@@ -230,6 +238,8 @@ export function exportSettings(): void {
   let variant = 'full';
   for (const [key, value] of snapshot.entries) {
     if (key === 'worldmonitor-variant' && value) variant = value;
+    // Import rejects the whole file over a damaged source list (#12725), so leave one out.
+    if (DISABLED_FEEDS_KEY_RE.test(key) && !isStringListJson(value)) continue;
     if (isSettingsKey(key)) data[key] = key === PINNED_WEBCAMS_KEY ? normalizePinnedWebcamsPreference(value) : value;
   }
 

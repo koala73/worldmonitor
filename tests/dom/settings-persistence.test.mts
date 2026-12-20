@@ -144,6 +144,20 @@ describe('disabled feeds import (#12725)', () => {
     expect(localStorage.getItem('worldmonitor-disabled-feeds')).toBe(value);
     expect(localStorage.getItem('worldmonitor-disabled-feeds-tech')).toBe(value);
   });
+
+  it.each(['{}', '[1]', 'not JSON'])('exports a file that can be imported when the stored list is %s', async value => {
+    localStorage.setItem('worldmonitor-disabled-feeds', value);
+    localStorage.setItem('worldmonitor-disabled-feeds-tech', '["Reuters"]');
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:settings');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    exportSettings();
+    const text = await (create.mock.calls[0]![0] as Blob).text();
+    const { data } = JSON.parse(text) as { data: Record<string, string> };
+    expect(data['worldmonitor-disabled-feeds']).toBeUndefined();
+    expect(data['worldmonitor-disabled-feeds-tech']).toBe('["Reuters"]');
+    await expect(importSettings(new File([text], 'export.json'))).resolves.toMatchObject({ success: true });
+  });
 });
 
 it('restores earlier entries when a later quota write fails', async () => {
