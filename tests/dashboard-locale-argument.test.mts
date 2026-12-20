@@ -3,15 +3,14 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
-import ts from 'typescript';
 import { collectTsFiles } from '../scripts/lib/source-scan.mjs';
+import { callsWithoutLocale, fixesLocale, formatCalls } from './helpers/locale-argument-scan.mts';
 
 // Without a locale these calls format in the browser's language, so a Turkish
 // dashboard on an English browser mixes "100,000" with "2.500" (#12615). Pass
 // getLocale() for dashboard text, or 'en-US' where the text is English only.
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const FORMAT_METHODS = new Set(['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']);
 
 // Calls that fix a language on purpose, by file. Dashboard text uses getLocale().
 const FIXED_LOCALE_CALLS: Record<string, number> = {
@@ -36,42 +35,6 @@ const FIXED_LOCALE_CALLS: Record<string, number> = {
   'src/services/orbital/local-time.ts': 1,
   'src/utils/place-time-zone.ts': 1,
 };
-
-function lacksLocale(argument: ts.Expression | undefined): boolean {
-  // An options object in the locale's place is ignored.
-  if (!argument || ts.isObjectLiteralExpression(argument)) return true;
-  if (ts.isIdentifier(argument)) return argument.text === 'undefined';
-  return ts.isArrayLiteralExpression(argument) && argument.elements.length === 0;
-}
-
-/** `Intl`, or `globalThis.Intl` and the like. */
-const isIntl = (receiver: ts.Expression): boolean =>
-  (ts.isPropertyAccessExpression(receiver) ? receiver.name : receiver).getText() === 'Intl';
-
-const fixesLocale = (argument: ts.Expression | undefined): boolean => !!argument && ts.isStringLiteralLike(argument);
-
-/** Lines of the formatting calls whose locale argument matches. */
-function formatCalls(source: string, matches: (argument: ts.Expression | undefined) => boolean): number[] {
-  const file = ts.createSourceFile('scan.ts', source, ts.ScriptTarget.Latest, true);
-  const lines: number[] = [];
-  const visit = (node: ts.Node): void => {
-    if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && ts.isPropertyAccessExpression(node.expression)) {
-      const { expression: receiver, name } = node.expression;
-      const formats = FORMAT_METHODS.has(name.text)
-        || (isIntl(receiver) && name.text.endsWith('Format'));
-      // Reading the browser's time zone is not formatting.
-      const readsOptions = ts.isPropertyAccessExpression(node.parent) && node.parent.name.text === 'resolvedOptions';
-      if (formats && !readsOptions && matches(node.arguments?.[0])) {
-        lines.push(file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return lines;
-}
-
-const callsWithoutLocale = (source: string): number[] => formatCalls(source, lacksLocale);
 
 function dashboardSources(): { file: string; source: string }[] {
   const files = collectTsFiles(path.join(ROOT, 'src'), { readdirSync, lstatSync, join: path.join })
