@@ -62,6 +62,7 @@ export const EXCLUDED_DESKTOP_BUILD_ENV = {
   VITE_HORMUZ_CRISIS_START_DATE: 'editorial re-pin override; default pinned in code',
   VITE_TELEGRAM_BOT_USERNAME: "defaults to 'WorldMonitorBot' in code",
   VITE_E2E: 'test-harness flag, never set in real builds',
+  VITE_WELCOME_PRO_EXPERIMENT: "web homepage only (#12491); desktop does not enroll visitors",
   VITE_ANALYTICS_ENABLED: "self-host Docker build switch (#11477); only 'false' disables, so the unset desktop default keeps analytics on",
   VITE_LIVE_MEDIA_PANELS_ENABLED: "self-host Docker build switch (#11477); only 'false' disables, so the unset desktop default keeps the live media panels on",
 };

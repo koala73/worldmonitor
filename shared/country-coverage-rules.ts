@@ -32,6 +32,12 @@ export function googleNewsSearchFeedUrl(query: string): string {
   return feedUrl.toString();
 }
 
+/** One or more names for the same country, over the last 7 days. */
+export function countryHeadlineQuery(names: readonly string[]): string {
+  const quoted = names.slice(0, 6).map(name => `"${name.replace(/"/g, '')}"`);
+  return `${quoted.length > 1 ? `(${quoted.join(' OR ')})` : quoted[0] ?? ''} when:7d`;
+}
+
 /**
  * Country first, then search terms, de-duplicated case-insensitively, terms of
  * 3+ characters only, capped at 6, each quoted with any embedded quote stripped.

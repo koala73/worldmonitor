@@ -11613,6 +11613,20 @@
       ]
     },
     {
+      "host": "publications.europa.eu",
+      "provider": "Publications Office of the European Union (Official Journal)",
+      "kind": "structured",
+      "observed": true,
+      "license": "EU reuse notice (2011/833/EU); reuse permitted with source acknowledgement.",
+      "attribution": "Official Journal of the European Union, Publications Office; https://publications.europa.eu",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_eu-official-journal.mjs"
+        }
+      ]
+    },
+    {
       "host": "publiceyenews.com",
       "provider": "publiceyenews.com",
       "kind": "feed",

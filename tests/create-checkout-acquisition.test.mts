@@ -71,3 +71,15 @@ describe('/api/create-checkout acquisition relay', () => {
     assert.equal((await relayedBody({ referrer: 'bad host' })).acquisition, undefined);
   });
 });
+
+it('relays only a complete, recent welcome assignment without blocking checkout', async () => {
+  const assignment = { arm: 'value', channel: 'github-readme', vw: 'narrow-split', assignedAt: Date.now() };
+  assert.deepEqual((await relayedBody(undefined, { welcomeExperiment: assignment })).welcomeExperiment, assignment);
+  for (const invalid of [
+    { arm: 'other' }, { channel: 'GitHub' }, { vw: 'desktop' }, { email: 'private' },
+    { assignedAt: 1.5 }, { assignedAt: Date.now() + 60_000 }, { assignedAt: Date.now() - 31 * 86_400_000 },
+  ]) {
+    const body = await relayedBody(undefined, { welcomeExperiment: { ...assignment, ...invalid } });
+    assert.equal('welcomeExperiment' in body, false);
+  }
+});

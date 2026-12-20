@@ -2631,6 +2631,7 @@
       "scripts/_content-age-helpers.mjs",
       "scripts/_csl-sanctions.mjs",
       "scripts/_env-file.mjs",
+      "scripts/_eu-official-journal.mjs",
       "scripts/_eu-sanctions.mjs",
       "scripts/_html-entities.mjs",
       "scripts/_proxy-utils.cjs",
