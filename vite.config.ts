@@ -68,6 +68,7 @@ if (CLERK_JS_VERSION.split('.')[0] !== '6') {
 }
 
 const PANEL_CHUNK_NAMES = [
+  'panels-core',
   'panels-markets',
   'panels-energy',
   'panels-defense',
@@ -114,13 +115,16 @@ const LAZY_HTML_PRELOAD_RE = new RegExp(
 // clusters. New panel files must be assigned here before the build can split
 // them; otherwise they would silently fall back into an eager catch-all chunk.
 const PANEL_CLUSTER: Record<string, PanelChunkName> = {
+  // Core above-the-fold boot panels (kept tiny so initial desktop/mobile LCP
+  // does not wait for panels-intel, panels-markets, or LiveNews/XIntel/GdeltIntel)
+  CII: 'panels-core', Insights: 'panels-core', Market: 'panels-core', News: 'panels-core',
   // Markets / equities / crypto positioning
   AAIISentiment: 'panels-markets', CotPositioning: 'panels-markets',
   ETFFlows: 'panels-markets', EarningsCalendar: 'panels-markets', MaterialEvents: 'panels-markets',
   EconomicCalendar: 'panels-markets', FearGreed: 'panels-markets',
   Fx: 'panels-markets',
   GoldIntelligence: 'panels-markets', LiquidityShifts: 'panels-markets',
-  MacroSignals: 'panels-markets', Market: 'panels-markets',
+  MacroSignals: 'panels-markets',
   MarketBreadth: 'panels-markets', MarketImplications: 'panels-markets',
   NewsMarketCorrelation: 'panels-markets',
   NqCatalysts: 'panels-markets', NqPulse: 'panels-markets',
@@ -143,7 +147,7 @@ const PANEL_CLUSTER: Record<string, PanelChunkName> = {
   BreakthroughsTicker: 'panels-news', ClimateNews: 'panels-news',
   DailyMarketBrief: 'panels-news', GdeltIntel: 'panels-news',
   GoodThingsDigest: 'panels-news', LatestBrief: 'panels-news',
-  LiveNews: 'panels-news', News: 'panels-news',
+  LiveNews: 'panels-news',
   PositiveNewsFeed: 'panels-news', TelegramIntel: 'panels-news', XIntel: 'panels-news',
   // Macro / prices / trade
   BigMac: 'panels-economy', ConsumerPrices: 'panels-economy',
@@ -158,7 +162,7 @@ const PANEL_CLUSTER: Record<string, PanelChunkName> = {
   // Country briefs / signals / monitors / agent surfaces.
   // CorrelationPanel base lives here, so all *Correlation consumers MUST stay
   // in this cluster — splitting them across clusters caused TDZ on init.
-  ChatAnalyst: 'panels-intel', CII: 'panels-intel',
+  ChatAnalyst: 'panels-intel',
   Cascade: 'panels-intel', Correlation: 'panels-intel',
   CountryBrief: 'panels-intel',
   CountryDeepDive: 'panels-intel',
@@ -171,7 +175,7 @@ const PANEL_CLUSTER: Record<string, PanelChunkName> = {
   MilitaryCorrelation: 'panels-intel',
   Forecast: 'panels-intel',
   InvestigationWarRoom: 'panels-intel',
-  HeroSpotlight: 'panels-intel', Insights: 'panels-intel',
+  HeroSpotlight: 'panels-intel',
   LiveWebcams: 'panels-intel', McpData: 'panels-intel',
   Monitor: 'panels-intel', PinnedWebcams: 'panels-intel',
   Prediction: 'panels-intel', ProgressCharts: 'panels-intel',

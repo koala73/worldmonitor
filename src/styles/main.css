@@ -32462,18 +32462,32 @@ body.map-width-resizing {
   color: #e8e8e8;
 }
 
-/* Mission Pro preview (plan U4/U5) — sits inside .panel-content after free content. */
 .pro-preview {
-  margin: 10px 0 4px;
-  padding: 10px 12px;
+  margin: 0 0 6px;
   border: 1px solid var(--border-color, #2a3542);
   border-radius: 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+.pro-preview__summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-strong);
+  background: var(--bg-secondary);
+  border-radius: var(--radius-sm);
+}
+.pro-preview__summary::-webkit-details-marker { display: none; }
+.pro-preview__summary:hover { background: var(--overlay-light); }
+.pro-preview__hint { margin-inline-start: auto; color: var(--text-dim); font-size: var(--fs-sm); }
+.pro-preview__hint::after { content: ' ▾'; }
+.pro-preview details[open] .pro-preview__hint::after { content: ' ▴'; }
+.pro-preview__body { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; }
 .pro-preview--dismissed {
-  margin: 6px 0 0;
   padding: 0;
   border: none;
 }
@@ -32513,6 +32527,7 @@ body.map-width-resizing {
   font-size: 12px;
   opacity: 0.85;
 }
+.pro-preview__sample a { color: inherit; text-decoration: underline; }
 .pro-preview__row { display: flex; justify-content: space-between; gap: 12px; }
 .pro-preview__row-label { opacity: 0.75; }
 .pro-preview__row-value { font-variant-numeric: tabular-nums; white-space: nowrap; }

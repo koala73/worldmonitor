@@ -716,7 +716,7 @@ export class NewsPanel extends Panel {
       })
       .join('');
 
-    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+    this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
       this.revealSearchItem();
       this.reportDataPainted(() => this.firstVisibleNewsItem());
     });
@@ -811,7 +811,7 @@ export class NewsPanel extends Panel {
       const html = prepared
         .map(p => this.renderClusterHtmlSafely(p.cluster, p.isNew, p.shouldHighlight, p.showNewTag))
         .join('');
-      this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+      this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
         this.revealSearchItem();
         this.reportDataPainted(() => this.firstVisibleNewsItem());
       });

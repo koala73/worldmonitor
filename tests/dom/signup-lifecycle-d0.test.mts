@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { canShowD0ProOffer } from '@/services/d0-pro-offer';
+import * as entitlements from '@/services/entitlements';
+import { PENDING_CHECKOUT_KEY } from '@/services/checkout-boot-state';
+import productFacts from '../../shared/product-facts.generated.json';
 import type { BeatId } from '../../shared/beats';
 import {
   _resetD0PromptDecisionForTests,
@@ -145,6 +149,87 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     dismissBtn.click();
     expect(handle.isConnected).toBe(false);
     expect(deps.markAction).toHaveBeenLastCalledWith('dismissed');
+  });
+
+  it('checks signup age, account, cohort, checkout and entitlements at follow completion', () => {
+    vi.useFakeTimers();
+    const user = { id: 'new', createdAt: new Date() };
+    __setClerkInstanceForTests({ user } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const eligible = () => canShowD0ProOffer('new', 'treatment');
+    expect(canShowD0ProOffer('new', 'holdout')).toBe(false);
+    expect(canShowD0ProOffer('other', 'treatment')).toBe(false);
+    vi.spyOn(entitlements, 'getEntitlementVerificationStatus').mockReturnValue('ready').mockReturnValueOnce('pending');
+    expect(eligible()).toBe(false);
+    vi.advanceTimersByTime(300_000);
+    expect(eligible()).toBe(true);
+    const intent = JSON.stringify({ productId: 'chosen', savedAt: Date.now() });
+    sessionStorage.setItem(PENDING_CHECKOUT_KEY, intent);
+    try {
+      expect(eligible()).toBe(false);
+      expect(sessionStorage.getItem(PENDING_CHECKOUT_KEY)).toBe(intent);
+    } finally {
+      sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+    }
+    vi.spyOn(entitlements, 'isEntitled').mockReturnValueOnce(true);
+    expect(eligible()).toBe(false);
+    vi.spyOn(entitlements, 'getEntitlementState').mockReturnValueOnce({
+      digestTrialEndsAt: Date.now() + 1000,
+    } as entitlements.EntitlementState);
+    expect(eligible()).toBe(false);
+    expect(eligible()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(eligible()).toBe(false);
+  });
+
+  it.each([
+    ['country', 'UA', 'Ukraine', 'unlimited countries'],
+    ['beat', 'shipping', 'Shipping & Chokepoints', 'beats'],
+  ])('offers Pro only once after a successful %s follow, with a free exit', async (kind, id, name, benefit) => {
+    const deps = makeD0Deps({ canShowProOffer: () => true, onProOfferShown: vi.fn() });
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
+    const el = handle.element;
+    expect(el.querySelector('a')).toBeNull();
+    el.querySelector<HTMLButtonElement>(`[data-lifecycle-${kind}="${id}"]`)!.click();
+    await flush();
+    expect(el.textContent).toContain(`Keep following ${name} for free`);
+    expect(el.textContent).toContain(benefit);
+    const link = el.querySelector('a')!;
+    expect(link.href).toBe('https://www.worldmonitor.app/pro#pricing');
+    const monthly = productFacts.plans.find((p) => p.planKey === 'pro_monthly')!;
+    expect(link.textContent).toContain(`$${monthly.price?.toFixed(2)}/month`);
+    expect(link.dataset.umamiEvent).toBe('lifecycle-d0-follow-pro-click');
+    el.querySelector<HTMLButtonElement>('[data-lifecycle-country="US"]')!.click();
+    await flush();
+    expect(deps.onProOfferShown).toHaveBeenCalledTimes(1);
+    expect(el.querySelectorAll('a')).toHaveLength(1);
+    expect(el.querySelector('[data-lifecycle-start-trial]')).toBeNull();
+    el.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!.click();
+    expect(handle.isConnected).toBe(false);
+    expect(deps.markAction).toHaveBeenCalledWith(`${kind}_followed`);
+  });
+
+  it.each(['canShowProOffer', 'onProOfferShown'] as const)('finishes a saved follow when %s throws', async (callback) => {
+    const deps = makeD0Deps({ canShowProOffer: () => true, [callback]: () => { throw new Error('offer unavailable'); } });
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
+    const chip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
+    chip.click();
+    await flush();
+    expect(chip.disabled).toBe(false);
+    expect(chip.textContent).toBe('✓ Ukraine');
+    expect(handle.element.textContent).toContain('You now follow Ukraine.');
+    chip.click();
+    expect(deps.followCountry).toHaveBeenCalledTimes(1);
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!.click();
+    expect(handle.isConnected).toBe(false);
+  });
+
+  it('keeps the offer hidden after a failed follow', async () => {
+    const deps = makeD0Deps({ canShowProOffer: () => true, followBeat: async () => { throw new Error('offline'); } });
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="shipping"]')!.click();
+    await flush();
+    expect(handle.element.querySelector('a')).toBeNull();
+    handle.close();
   });
 
   it('continues with the free account without following anything', () => {
