@@ -3069,6 +3069,30 @@ describe("webhook processWebhookEvent", () => {
     );
   });
 
+  test("counts matching checkout attempts once per session and keeps success across late events", async () => {
+    const t = convexTest(schema, modules);
+    for (const sessionId of ["cks_a", "cks_b", "cks_other"]) {
+      await t.run((ctx) => ctx.db.insert("checkoutSessionEvents", {
+        userId: sessionId === "cks_other" ? "other" : "test-user-001",
+        sessionId, productId: "pdt_test", anonymous: false, occurredAt: BASE_TIMESTAMP,
+      }));
+    }
+    for (const [id, event] of [
+      ["cks_a", "payment.failed"], ["cks_a", "payment.succeeded"],
+      ["cks_a", "payment.processing"], ["cks_b", "payment.cancelled"],
+      ["cks_other", "payment.failed"],
+    ] as const) {
+      await processEvent(t, id + event, event, makePaymentPayload(event, {
+        checkout_session_id: id, payment_id: "pay_" + id,
+      }), BASE_TIMESTAMP);
+    }
+    expect(await t.query(internal.payments.checkoutSessionLog.countCheckoutSessions, {
+      sinceMs: BASE_TIMESTAMP, untilMs: BASE_TIMESTAMP + 1,
+    })).toMatchObject({
+      sessions: 3, attemptedSessions: 2, attemptedAccounts: 1, succeededSessions: 1, succeededAccounts: 1,
+    });
+  });
+
   // #4436 — Dodo delivers the 3DS/SCA-pending state as a `payment.processing`
   // event whose payload `data.status` (IntentStatus) is `requires_customer_action`
   // (`payment.requires_customer_action` is NOT a Dodo event type). Before the

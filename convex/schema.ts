@@ -1903,6 +1903,8 @@ export default defineSchema({
     productId: v.string(),
     // Dodo session id; joins to a payment's `checkout_session_id`.
     sessionId: v.optional(v.string()),
+    // Monotonic evidence from a matching payment webhook. Missing means unknown.
+    paymentObserved: v.optional(v.union(v.literal("attempt"), v.literal("succeeded"))),
     checkoutChannel: v.optional(v.string()),
     attributionSource: v.optional(v.string()),
     anonymous: v.boolean(),

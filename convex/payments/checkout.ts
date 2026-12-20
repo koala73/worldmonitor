@@ -479,6 +479,10 @@ async function _createCheckoutSession(
     metadata.wm_plan_key = planKey;
   }
   const isPass = Boolean(planKey && PRODUCT_CATALOG[planKey]?.pass);
+  const returnParams = new URL(returnUrl).searchParams;
+  // A desktop retry must retain the originating account confirmation.
+  const webCancellation = !isPass && !args.checkoutChannel
+    && returnParams.get("wm_checkout") === "return" && returnParams.get("wm_src") !== "desktop";
   if (args.referralCode) {
     // `affonso_referral` is the Dodo ↔ Affonso vendor-contracted metadata
     // key — Dodo forwards values on this exact key to Affonso's referral-
@@ -538,6 +542,9 @@ async function _createCheckoutSession(
         createDodoCheckoutSession({
           product_cart: [{ product_id: args.productId, quantity: 1 }],
           return_url: returnUrl,
+          ...(webCancellation
+            ? { cancel_url: `https://www.worldmonitor.app/pro?wm_checkout_cancel=${encodeURIComponent(args.productId)}` }
+            : {}),
           // Prefill the signed-in email and name so buyers don't retype them.
           // #2809 dropped this because Dodo made prefilled fields read-only;
           // the allow_customer_editing_* flags below keep both editable, so a
@@ -553,6 +560,8 @@ async function _createCheckoutSession(
           // full street address.
           minimal_address: true,
           feature_flags: {
+            // Dodo's hosted wallet-first flow. Keep channel and pass policies intact.
+            ...(planKey === "pro_monthly" || planKey === "pro_annual" ? { single_page: true } : {}),
             allow_discount_code: true,
             allow_customer_editing_email: true,
             allow_customer_editing_name: true,

@@ -2712,6 +2712,7 @@
       "scripts/_seed-envelope-source.mjs",
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
+      "scripts/_wto-bulk-flows.mjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",

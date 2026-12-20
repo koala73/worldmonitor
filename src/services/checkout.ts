@@ -89,6 +89,7 @@ import {
 } from './checkout-entitlement-wait';
 import { isAffiliateCode, loadActiveReferral } from './referral-capture';
 import {
+  trackCheckoutHandoff,
   trackCheckoutEntitlementTimeout,
   trackCheckoutStart,
   trackCheckoutUnavailable,
@@ -841,6 +842,7 @@ export async function startCheckout(
         showToast(DESKTOP_CHECKOUT_HANDOFF_MESSAGE);
         return true;
       }
+      trackCheckoutHandoff(productId);
       window.location.assign(hostedCheckoutUrl);
       redirecting = true;
       return true;
