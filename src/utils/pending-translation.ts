@@ -19,27 +19,30 @@ export type TranslationValues = Record<string, unknown>;
 
 const NON_VALUE_OPTIONS = new Set(['lng', 'returnObjects']);
 
-// The download can keep failing while panels redraw a running clock, so only the
-// newest sets of values are kept.
-const MAX_PENDING = 1000;
+// The download can keep failing while a panel redraws a running clock, so only the
+// newest sets are kept. Counted per key, so a clock cannot push out the values of
+// another label that is still on the page.
+const MAX_PENDING_PER_KEY = 1000;
 
 const valuesByMark = new Map<string, TranslationValues>();
 // Labels are redrawn with the same values on every refresh; store each set once.
-const markByValues = new Map<string, string>();
+const marksByKey = new Map<string, Map<string, string>>();
 // Never reused, so the mark of a dropped set cannot name other values.
 let nextId = 0;
 
 export function markPendingTranslation(key: string, options: TranslationValues): string {
   if (!Object.keys(options).some((name) => !NON_VALUE_OPTIONS.has(name))) return key;
+  let marks = marksByKey.get(key);
+  if (!marks) marksByKey.set(key, (marks = new Map()));
   const identity = JSON.stringify(options);
-  let mark = markByValues.get(identity);
+  let mark = marks.get(identity);
   if (!mark) {
     mark = EDGE + (nextId++).toString(2).replace(/0/g, ZERO).replace(/1/g, ONE) + EDGE;
-    markByValues.set(identity, mark);
+    marks.set(identity, mark);
     valuesByMark.set(mark, { ...options });
-    if (markByValues.size > MAX_PENDING) {
-      const [oldestIdentity, oldestMark] = markByValues.entries().next().value!;
-      markByValues.delete(oldestIdentity);
+    if (marks.size > MAX_PENDING_PER_KEY) {
+      const [oldestIdentity, oldestMark] = marks.entries().next().value!;
+      marks.delete(oldestIdentity);
       valuesByMark.delete(oldestMark);
     }
   }
@@ -51,6 +54,6 @@ export function pendingTranslationValues(mark: string): TranslationValues | unde
 }
 
 export function releasePendingTranslations(): void {
-  markByValues.clear();
+  marksByKey.clear();
   valuesByMark.clear();
 }

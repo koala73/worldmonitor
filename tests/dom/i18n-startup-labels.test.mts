@@ -161,12 +161,14 @@ describe('labels drawn before the full English text loads', () => {
     expect(pendingTranslationValues(startupMark)).toBeUndefined();
   });
 
-  it('keeps only the newest values when the download never succeeds', () => {
+  it('keeps only the newest values of each label when the download never succeeds', () => {
+    const onScreen = markOf(markPendingTranslation('c.d', { level: 3 }), 'c.d');
     // StrategicPosturePanel redraws its elapsed time every second while it waits.
     const marks = Array.from({ length: 5000 }, (_, elapsed) => markOf(markPendingTranslation('a.b', { elapsed }), 'a.b'));
     const kept = marks.filter((mark) => pendingTranslationValues(mark));
     expect(kept).toHaveLength(1000);
     expect(kept[0]).toBe(marks[4000]);
+    expect(pendingTranslationValues(onScreen), 'a running clock cannot push out another label').toEqual({ level: 3 });
     expect(pendingTranslationValues(marks[4999]!)).toEqual({ elapsed: 4999 });
     expect(markPendingTranslation('a.b', { elapsed: 4999 }), 'a kept set is reused').toBe(`a.b${marks[4999]}`);
     // A dropped set gets a new mark, so an old one can never name other values.
