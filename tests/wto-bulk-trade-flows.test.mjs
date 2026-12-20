@@ -146,6 +146,28 @@ describe('fetchTradeFlows during a WTO API outage', () => {
     assert.equal(run.coverage.upstreamFailures, 2);
   });
 
+  it('compares the last year with both sides, not the last year with any row', async () => {
+    _setAllReportersForTesting(['156']);
+    _setReporterListIsFallbackForTesting(true);
+    bulk = () => new Response(zip([...pair('156', 'China', YEAR - 2, 100, 80), row('ITS_MTV_AX', '156', 'China', YEAR - 1, 110), ...filler]));
+    stored.set(tradeFlowSeedKey('156', '000'), { flows: [{ year: YEAR - 1 }], coverageEndYear: YEAR - 1 });
+    const run = await fetchTradeFlows();
+    assert.equal(run.flows[tradeFlowSeedKey('156', '000')], undefined);
+    assert.equal(run.coverage.pairsSeeded, 250);
+    assert.equal(run.coverage.upstreamFailures, 1);
+  });
+
+  it('keeps a stored series it could not read', async () => {
+    _setAllReportersForTesting(['156']);
+    _setReporterListIsFallbackForTesting(true);
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input) => (String(input).endsWith(encodeURIComponent(tradeFlowSeedKey('156', '000')))
+      ? new Response('unavailable', { status: 503 }) : inner(input));
+    const run = await fetchTradeFlows();
+    assert.equal(run.flows[tradeFlowSeedKey('156', '000')], undefined);
+    assert.ok(run.flows[tradeFlowSeedKey('792', '000')], 'other economies are still seeded');
+  });
+
   it('behaves as before when the bulk file is unusable', async () => {
     _setAllReportersForTesting(['156', '792']);
     _setReporterListIsFallbackForTesting(true);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, runSeed, writeExtraKey, extendExistingTtl, writeExtraKeyWithMeta, writeSeedMeta, sleep, verifySeedKey, resolveProxyForConnect, fredFetchJson, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, runSeed, writeExtraKey, extendExistingTtl, writeExtraKeyWithMeta, writeSeedMeta, sleep, verifySeedKey, readCanonicalValue, resolveProxyForConnect, fredFetchJson, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
 import { tokensToContentMeta, DAY_MIN } from './_content-age-helpers.mjs';
 import { fetchWtoBulkFlowRows } from './_wto-bulk-flows.mjs';
 import { createRequire as _createRequire } from 'node:module';
@@ -737,10 +737,18 @@ async function seedFromBulk(bulk, pairs, flows, stats, now) {
   for (let i = 0; i < open.length; i += 20) {
     await Promise.all(open.slice(i, i + 20).map(async ([reporter, partner]) => {
       const key = tradeFlowSeedKey(reporter, partner);
-      const rows = bulk.get(reporter) ?? [];
-      const newestYear = rows.reduce((max, row) => Math.max(max, row.year), 0);
-      const storedYear = await verifySeedKey(key).then((stored) => stored?.coverageEndYear ?? 0, () => Infinity);
-      if (storedYear > newestYear || !addFlowPair(reporter, partner, rows, flows, stats, now)) stats.upstreamFailures++;
+      const built = {};
+      const counts = { pairsSeeded: 0, incompleteYearsDropped: 0 };
+      addFlowPair(reporter, partner, bulk.get(reporter) ?? [], built, counts, now);
+      // Strict, so a failed read is not mistaken for a missing key.
+      const storedYear = await readCanonicalValue(key, { strict: true }).then((stored) => stored?.coverageEndYear ?? 0, () => Infinity);
+      stats.incompleteYearsDropped += counts.incompleteYearsDropped;
+      if (built[key] && built[key].coverageEndYear >= storedYear) {
+        flows[key] = built[key];
+        stats.pairsSeeded++;
+      } else {
+        stats.upstreamFailures++;
+      }
     }));
   }
 }
