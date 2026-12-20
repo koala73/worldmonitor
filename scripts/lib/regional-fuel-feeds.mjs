@@ -226,26 +226,31 @@ const findKey = (node, key) => {
 
 // The floor is the lowest price a marketer may charge for a two-week window,
 // before its own margins, so it has its own metric beside the retail prices.
+// `current` says whether any window covers nowMs; NPA skips some windows.
 export function parseNpaPriceFloors(html, nowMs) {
   const payload = [...String(html).matchAll(/<script[^>]*>self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g)].map(m => JSON.parse(m[1])[1]).join('');
   const row = payload.split('\n').find(line => line.includes('"priceBands":['));
   const bands = row && findKey(JSON.parse(row.replace(/^[0-9a-f]+:/, '')), 'priceBands');
   if (!Array.isArray(bands)) throw new Error('Missing NPA price floors');
   const points = new Map();
+  let current = false;
   for (const band of bands) {
     const from = String(band.effectiveFrom).match(/^(\d{4}-\d{2}-\d{2})T00:00:00\.000Z$/)?.[1];
-    if (!from || !validDay(from) || !Array.isArray(band.products) || !band.products.length) throw new Error('Changed NPA price floor window');
+    const until = Date.parse(band.effectiveTo);
+    if (!from || !validDay(from) || !(until > Date.parse(band.effectiveFrom)) || !Array.isArray(band.products) || !band.products.length) throw new Error('Changed NPA price floor window');
     // Ghana keeps UTC, so a window posted ahead starts at its own timestamp.
     if (Date.parse(band.effectiveFrom) > nowMs) continue;
+    if (until >= nowMs) current = true;
     for (const product of band.products) {
       const known = Object.hasOwn(NPA_FLOOR_PRODUCTS, product.code) ? NPA_FLOOR_PRODUCTS[product.code] : null;
       if (!known) throw new Error(`Changed NPA price floor product ${product.code}`);
       if (product.unit !== 'GH₵/Litre' && !(product.code === 'LPG' && product.unit === 'GH₵/Kg')) throw new Error(`Changed NPA price floor unit ${product.unit}`);
       addUnique(points, positive(observation('fuel.price_floor', from, product.floorPrice, known[1], known[0]), 1, 200, 'NPA price floor'));
     }
+    if (Object.keys(NPA_FLOOR_PRODUCTS).some(code => !band.products.some(p => p.code === code))) throw new Error(`Incomplete NPA price floor window ${from}`);
   }
   if (!points.size) throw new Error('Missing NPA price floors');
-  return [...points.values()];
+  return { points: [...points.values()], current };
 }
 
 // ---- Burkina Faso SONABHY: official retail tariffs (Strapi JSON behind a Nuxt page) ----

@@ -248,6 +248,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   };
 
   let points;
+  let carriedUrls = [];
   if (id === 'pgcb') points = parsePgcb(await read(feed.sourceUrl));
   if (id === 'niso') points = parseNiso(await read(feed.sourceUrl));
   if (id === 'petrobangla') {
@@ -370,15 +371,17 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
     const previous = await baseline();
     const floors = parseNpaPriceFloors(await read(NPA_INDUSTRY_DATA_URL), nowMs);
     if (npaListingRegresses(listing.day, previous)) {
+      if (!floors.current) throw new Error(`NPA listing of ${listing.day} is older than the saved prices and no price floor in effect is listed`);
       // Keep the newer saved prices, each with its own date, after the floors now in effect.
       console.warn(`NPA listing of ${listing.day} is older than the saved prices; keeping those`);
-      points = [...floors, ...previous.observations.filter(p => p.metric !== 'fuel.price_floor')];
+      points = [...floors.points, ...previous.observations.filter(p => p.metric !== 'fuel.price_floor')];
+      carriedUrls = previous.dataUrls ?? [];
     } else {
       // The workbook keeps one sheet per day with the newest first; only that
       // sheet is read, and it must be the day the upload is named for.
       const prices = parseNpaExPumpRows(await readFirstSheetRows(await read(listing.url, 'bytes', undefined, 55000), 'NPA'));
       if (prices[0].period !== listing.day) throw new Error('NPA listing sheet does not match its upload day');
-      points = [...prices, ...floors];
+      points = [...prices, ...floors.points];
     }
   }
   if (id === 'sonabhy') {
@@ -492,7 +495,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   }
   if (feed.publishesAhead) points = inEffect(points, nowMs, feed.utcOffsetMin);
   const snapshot = buildFeedSnapshot(id, points, downloaded.at(-1), nowMs);
-  return { ...snapshot, dataUrls: downloaded };
+  return { ...snapshot, dataUrls: carriedUrls.length ? [...new Set([...carriedUrls, ...downloaded])] : downloaded };
 }
 
 // Health reads a future newestItemAt as stale content. Date periods start at
