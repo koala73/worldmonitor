@@ -17,21 +17,13 @@ import { SHELL_BRIEF_MARKER, shellBriefScript, shellBriefText } from '../shared/
 import { captureSilentError } from './_sentry-edge.js';
 import { readJsonFromUpstashWithStatus } from './_upstash-json.js';
 
-// Vercel keeps a function's cached response where the function runs, and runs it
-// in the listed region nearest the visitor. Measured from Mumbai, a cached page
-// took 280 ms from London or Washington against 95 ms for the static page, and
-// Cloudflare does not absorb that: it passes every URL with map state through.
-// Without a list the function runs in Washington only.
-export const config = {
-  runtime: 'edge',
-  regions: ['iad1', 'sfo1', 'gru1', 'lhr1', 'fra1', 'cpt1', 'bom1', 'sin1', 'hnd1', 'syd1'],
-};
+// Near Redis, as api/chat-analyst.ts; the CDN caches the page close to visitors.
+export const config = { runtime: 'edge', regions: ['iad1', 'lhr1', 'fra1', 'sfo1'] };
 
 const INSIGHTS_KEY = 'news:insights:v1';
 const BUILT_PAGE_PATH = '/dashboard.html';
 const PAGE_TIMEOUT_MS = 4_000;
-// Enough for a first connection to Redis from the farthest region.
-const BRIEF_TIMEOUT_MS = 1_000;
+const BRIEF_TIMEOUT_MS = 600;
 // Must pass the middleware bot gate: no BOT_UA token, at least 10 chars.
 const USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitorDashboardShell/1.0)';
 
