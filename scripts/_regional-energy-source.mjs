@@ -190,8 +190,9 @@ export async function readFeedBaseline(id, readSeedSnapshot) {
 }
 export const readAnreBaseline = readSeedSnapshot => readFeedBaseline('anre', readSeedSnapshot);
 
-// EMS answers in about a second. A run makes at most four reads, and runSeed
-// stops fetching 80 s into the section, so one that hangs cannot use up the run.
+// EMS answers in about a second. An attempt makes at most four reads, and
+// runSeed stops fetching 80 s into the section, so one that hangs cannot use it
+// up. runSeed retries only when the attempt fails as a whole.
 const EMS_READ_TIMEOUT_MS = 12000;
 
 // Every partial run renews fetchedAt, so kept live hours would keep reading as
@@ -203,9 +204,9 @@ const EMS_LIVE_KEEP_MS = 5 * 3600000;
 // the newest consolidated day, which covers the hours after local midnight.
 // Either can break while the other works, so each is read on its own. A failed
 // part keeps its hours from the previous snapshot (live ones only while they
-// are recent) and is named in `failedPart`,
-// which health counts. The run fails only when neither part can be read, or
-// nothing is left to publish.
+// are recent) and is named in `failedPart`, which health counts. The attempt
+// fails when neither part can be read, nothing is left to publish, or the
+// previous snapshot cannot be read: publishing then would erase those hours.
 async function readEmsLoad({ read, baseline, nowMs }) {
   const today = localDay(nowMs);
   const readDay = async day => emsJson(await read(emsLoadUrl(day), 'text', undefined, EMS_READ_TIMEOUT_MS));

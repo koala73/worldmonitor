@@ -106,7 +106,7 @@ a MEPSO report then has 23 or 25 hour columns.
   part's hours from the previous snapshot. Kept live hours are dropped once the
   newest started more than five hours ago. Health reports `EMS_LIVE_FAILED` or
   `EMS_REALISED_FAILED` and warns on the third run in a row with a failed part.
-  The run fails only when neither part can be read.
+  The run fails only when neither part can be read or nothing is left to publish.
 - **NOS BiH** (`www.nosbih.ba`) returns the production page's table inside JSON
   from a WordPress AJAX POST. Hours are labelled by their end (`01:00` is the
   first hour, `00:00` the last). The feed reads actual production and
