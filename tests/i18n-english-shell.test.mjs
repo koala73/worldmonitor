@@ -23,7 +23,8 @@ const COMPONENTS_DIR = 'src/components';
 // The "+ Add panels (N more)" footer bar label adds 54 (#11543). Extending the
 // Black Friday badge to "Black Friday Extended" adds 9. The Ukraine Sirens
 // panel title, tooltip, and desktop-lock feature bullets add 520 (#12363).
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520;
+// Startup tab-bar Focus button labels and map control labels add 622 (#12730).
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -89,6 +90,69 @@ function extractLiteralTranslationKeys(source) {
     .map((match) => match[1])
     .filter((key) => key && !key.endsWith('.'));
 }
+
+function extractMethodBody(source, signatureRegex, label) {
+  const match = signatureRegex.exec(source);
+  assert.ok(match, `expected to find ${label}`);
+  const end = source.indexOf('\n  }\n', match.index + match[0].length);
+  assert.notEqual(end, -1, `expected closing brace for ${label}`);
+  return source.slice(match.index, end + 4);
+}
+
+// Extracts literal translation keys passed to t(...), including ternary
+// expressions with nested calls such as
+// t(this.callbacks.hasNewTabPanels() ? 'dashboardTabs.addTabTitleSaved' : 'dashboardTabs.addTabTitle')
+// and t(focusedTab ? 'focus.tabButtonTitleActive' : 'focus.tabButtonTitle').
+function extractAllCallTranslationKeys(source) {
+  const keys = new Set();
+  for (const callMatch of source.matchAll(/\bt\(/g)) {
+    let depth = 1;
+    let i = callMatch.index + callMatch[0].length;
+    let firstArgEnd = -1;
+    let quote = null;
+    while (i < source.length && depth > 0) {
+      const ch = source[i];
+      if (quote) {
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if (ch === quote) quote = null;
+      } else if (ch === '\'' || ch === '"' || ch === '`') {
+        quote = ch;
+      } else if (ch === '(') {
+        depth += 1;
+      } else if (ch === ')') {
+        depth -= 1;
+      } else if (ch === ',' && depth === 1 && firstArgEnd === -1) {
+        firstArgEnd = i;
+      }
+      i += 1;
+    }
+    const argEnd = firstArgEnd === -1 ? i - 1 : firstArgEnd;
+    const firstArg = source.slice(callMatch.index + callMatch[0].length, argEnd);
+    for (const strMatch of firstArg.matchAll(/['"`]([a-zA-Z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]+)['"`]/g)) {
+      const key = strMatch[1];
+      if (!key.endsWith('.')) keys.add(key);
+    }
+  }
+  return [...keys].sort();
+}
+
+const STARTUP_CONTROL_METHODS = [
+  { file: 'src/components/PanelTabBar.ts', signature: /  constructor\s*\(/, name: 'PanelTabBar.constructor' },
+  { file: 'src/components/PanelTabBar.ts', signature: /  private render\(\):\s*void\s*\{/, name: 'PanelTabBar.render' },
+  { file: 'src/components/PanelTabBar.ts', signature: /  private renderTab\(/, name: 'PanelTabBar.renderTab' },
+  { file: 'src/components/Map.ts', signature: /  private createControls\(\)/, name: 'Map.createControls' },
+  { file: 'src/components/Map.ts', signature: /  private createTimeSlider\(\)/, name: 'Map.createTimeSlider' },
+  { file: 'src/components/Map.ts', signature: /  private createLayerToggles\(\)/, name: 'Map.createLayerToggles' },
+  { file: 'src/components/DeckGLMap.ts', signature: /  private createControls\(\)/, name: 'DeckGLMap.createControls' },
+  { file: 'src/components/DeckGLMap.ts', signature: /  private createTimeSlider\(\)/, name: 'DeckGLMap.createTimeSlider' },
+  { file: 'src/components/DeckGLMap.ts', signature: /  private createLayerToggles\(\)/, name: 'DeckGLMap.createLayerToggles' },
+  { file: 'src/components/GlobeMap.ts', signature: /  private createControls\(\)/, name: 'GlobeMap.createControls' },
+  { file: 'src/components/GlobeMap.ts', signature: /  private createTimeSlider\(\)/, name: 'GlobeMap.createTimeSlider' },
+  { file: 'src/components/GlobeMap.ts', signature: /  private createLayerToggles\(\)/, name: 'GlobeMap.createLayerToggles' },
+];
 
 function isShellKey(key) {
   return SHELL_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))
@@ -271,6 +335,23 @@ describe('English i18n shell split', () => {
       // Commodity sparkline span labels interpolate a start time, so the
       // healer cannot repair them after first paint (#10424).
       'components.deckgl.tooltip.sinceDate',
+      // Startup tab-bar Focus button and map controls (#12730).
+      'focus.tabButton',
+      'focus.tabButtonTitle',
+      'focus.tabButtonTitleActive',
+      'components.deckgl.layersTitle',
+      'components.deckgl.layerGuide',
+      'components.deckgl.layerSearch',
+      'components.deckgl.zoomIn',
+      'components.deckgl.zoomOut',
+      'components.deckgl.resetView',
+      'components.deckgl.timeRange',
+      'components.deckgl.timeAll',
+      'components.deckgl.explainLayer',
+      'components.deckgl.webcamEmojiMode',
+      'components.deckgl.webcamIconMode',
+      'components.deckgl.webcamMarker',
+      'components.deckgl.webcamModeToggle',
       ...eagerChromeKeys(),
     ];
 
@@ -279,6 +360,33 @@ describe('English i18n shell split', () => {
       assert.deepEqual(lookup(shell, path), lookup(full, path), `${path} should match ${EN_LOCALE}`);
     }
 
+  });
+
+  it('includes every startup translation key drawn by PanelTabBar and map controls in en.shell.json', () => {
+    const full = readJson(EN_LOCALE);
+    const shell = readJson(EN_SHELL_LOCALE);
+    const discovered = new Set();
+
+    for (const { file, signature, name } of STARTUP_CONTROL_METHODS) {
+      const source = readFileSync(file, 'utf8');
+      const body = extractMethodBody(source, signature, name);
+      const keys = extractAllCallTranslationKeys(body);
+      assert.ok(keys.length > 0, `expected ${name} to reference at least one translation key`);
+      for (const key of keys) {
+        discovered.add(key);
+        assert.notEqual(lookup(full, key), undefined, `${key} (from ${name}) should exist in ${EN_LOCALE}`);
+        assert.deepEqual(
+          lookup(shell, key),
+          lookup(full, key),
+          `${key} (from ${name}) must ship in ${EN_SHELL_LOCALE} so startup controls never render raw keys`,
+        );
+      }
+    }
+
+    assert.ok(discovered.has('focus.tabButton'), 'expected PanelTabBar startup scan to cover focus.tabButton');
+    assert.ok(discovered.has('focus.tabButtonTitle'), 'expected PanelTabBar startup scan to cover focus.tabButtonTitle');
+    assert.ok(discovered.has('focus.tabButtonTitleActive'), 'expected PanelTabBar startup scan to cover focus.tabButtonTitleActive');
+    assert.ok(discovered.has('components.deckgl.layersTitle'), 'expected map control startup scan to cover components.deckgl.layersTitle');
   });
 
   it('keeps every English shell leaf byte-for-byte aligned with en.json', () => {

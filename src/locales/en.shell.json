@@ -483,6 +483,19 @@
       "viewPanel": "View related panel"
     },
     "deckgl": {
+      "layersTitle": "Layers",
+      "layerGuide": "Layer Guide",
+      "layerSearch": "Search layers...",
+      "zoomIn": "Zoom In",
+      "zoomOut": "Zoom Out",
+      "resetView": "Reset View",
+      "timeRange": "Time range",
+      "timeAll": "All",
+      "explainLayer": "Explain {{layer}} layer",
+      "webcamEmojiMode": "emoji mode",
+      "webcamIconMode": "icon mode",
+      "webcamMarker": "Marker",
+      "webcamModeToggle": "Toggle webcam marker style",
       "tooltip": {
         "sinceDate": "since {{date}}"
       },
@@ -956,6 +969,11 @@
     "tabNameAria": "Tab name",
     "team": "Team",
     "teamDashboards": "Team dashboards"
+  },
+  "focus": {
+    "tabButton": "Focus",
+    "tabButtonTitle": "Focus this tab on chosen countries",
+    "tabButtonTitleActive": "Edit this tab's focus"
   },
   "preferences":{"panelFontScale":"Text size","followGlobalFontScale":"Use global"},
   "countryHistory":{"title":"Daily country history"},
