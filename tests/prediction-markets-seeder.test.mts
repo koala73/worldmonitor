@@ -21,9 +21,18 @@ const kalshiEvents = Array.from({ length: 6 }, (_, index) => ({
   }],
 }));
 
-for (const partialSuccess of [false, true]) {
-  const scenario = partialSuccess ? 'one-empty-tag' : 'all-tags-failed';
-  test(`prediction bootstrap with healthy Kalshi and ${scenario}`, async (t) => {
+// `published` is the snapshot already in Redis when the run starts.
+const scenarios = [
+  { scenario: 'one-empty-tag', partialSuccess: true, published: 'both-venues' },
+  { scenario: 'all-tags-failed', partialSuccess: false, published: 'both-venues' },
+  { scenario: 'all-tags-failed-nothing-published', partialSuccess: false, published: 'none' },
+  { scenario: 'all-tags-failed-kalshi-only-published', partialSuccess: false, published: 'kalshi-only' },
+  { scenario: 'all-tags-failed-snapshot-unreadable', partialSuccess: false, published: 'unreadable' },
+  { scenario: 'both-venues-failed-nothing-published', partialSuccess: false, published: 'none', kalshiDown: true },
+];
+
+for (const { scenario, partialSuccess, published, kalshiDown = false } of scenarios) {
+  test(`prediction bootstrap with ${scenario}`, async (t) => {
     const env = {
       UPSTASH_REDIS_REST_URL: redisUrl,
       UPSTASH_REDIS_REST_TOKEN: 'test-token',
@@ -46,26 +55,39 @@ for (const partialSuccess of [false, true]) {
       sourceVersion: 'prediction-markets-v1',
       state: 'OK',
     };
-    const previous = { _seed: meta, data: { ...pools, fetchedAt: 1 } };
+    const previousPools = published === 'kalshi-only'
+      ? { geopolitical: [], tech: [], finance: [{ title: 'Previous Kalshi market', yesPrice: 40, source: 'kalshi' }] }
+      : pools;
+    const previous = { _seed: meta, data: { ...previousPools, fetchedAt: 1 } };
     const previousCountry = { countries: { US: [{ title: 'Previous market' }] }, fetchedAt: 1 };
     const { fetchImpl, redis, expires } = createRedisFetch({
-      [bootstrapKey]: previous,
-      [metaKey]: meta,
+      ...(published === 'none' ? {} : { [bootstrapKey]: previous, [metaKey]: meta }),
       [countryKey]: previousCountry,
     });
     t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
       const url = new URL(input);
-      if (url.origin === redisUrl) return fetchImpl(input, init);
+      if (url.origin === redisUrl) {
+        if (published === 'unreadable' && url.pathname === `/get/${encodeURIComponent(bootstrapKey)}`) {
+          return new Response('unavailable', { status: 500 });
+        }
+        return fetchImpl(input, init);
+      }
       if (url.hostname === 'gamma-api.polymarket.com') {
         if (partialSuccess && url.searchParams.get('tag_slug') === 'tech') return Response.json([]);
         throw new TypeError('fetch failed', { cause: new Error('connection reset') });
       }
       if (url.hostname === 'api.elections.kalshi.com') {
+        if (kalshiDown) throw new TypeError('fetch failed');
         if (url.pathname.endsWith('/events')) return Response.json({ events: kalshiEvents });
         if (url.pathname.endsWith('/markets/orderbooks')) return Response.json({ orderbooks: [] });
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
+    // Skip the 300 ms pause between the 23 tag requests; other timers are untouched.
+    const realSetTimeout = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', ((fn: () => void, ms?: number) => (
+      realSetTimeout(fn, ms === 300 ? 0 : ms)
+    )) as typeof setTimeout);
     const sigtermListeners = new Set(process.rawListeners('SIGTERM'));
     t.after(() => {
       for (const listener of process.rawListeners('SIGTERM')) {
@@ -76,9 +98,15 @@ for (const partialSuccess of [false, true]) {
     const exitMock = t.mock.method(process, 'exit', () => { throw exit; });
     await assert.rejects(import(`../scripts/seed-prediction-markets.mjs?${scenario}`), (error) => error === exit);
 
-    const stored = JSON.parse(redis.get(bootstrapKey)!);
     assert.equal(redis.get(countryKey), JSON.stringify(previousCountry));
-    if (partialSuccess) {
+    if (kalshiDown) {
+      assert.equal(redis.has(bootstrapKey), false);
+      assert.equal(exitMock.mock.calls[0].arguments[0], PUBLISH_BLOCKED_EXIT_CODE);
+      return;
+    }
+    const stored = JSON.parse(redis.get(bootstrapKey)!);
+    const publishes = partialSuccess || published === 'none' || published === 'kalshi-only';
+    if (publishes) {
       assert.deepEqual(Object.keys(stored.data).sort(), ['fetchedAt', 'finance', 'geopolitical', 'tech']);
       assert.equal(stored.data.finance.length, kalshiEvents.length);
       assert.deepEqual(stored.data.tech, []);
