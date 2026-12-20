@@ -415,10 +415,8 @@ const MINOR_TITLE_WORDS = new Set([
   'upon', 'amid', 'near', 'after', 'under', 'about',
 ]);
 const TITLE_CASE_PRECEDERS = new Set([
-  'in', 'to', 'of', 'for', 'with', 'from', 'at', 'on', 'by', 'into', 'over',
-  'under', 'near', 'across', 'against', 'between', 'amid', 'after', 'before',
-  'and', 'or', 'but', 'as', 'the', 'a', 'an', 'via', 'around', 'through',
-  'inside', 'outside', 'within', 'toward', 'towards',
+  'in', 'to', 'from', 'into', 'across', 'near', 'between', 'amid',
+  'inside', 'outside', 'within', 'toward', 'towards', 'and',
 ]);
 const TITLE_CASE_FOLLOWERS = new Set([
   'to', 'in', 'on', 'at', 'of', 'for', 'with', 'from', 'and', 'or', 'over',
@@ -444,10 +442,23 @@ const TITLE_CASE_FOLLOWERS = new Set([
   'agreement', 'hospital', 'university', 'airport', 'ministers', 'minister',
 ]);
 
-function isTitleCase(text) {
-  const words = [...text.matchAll(/\p{L}{4,}/gu)]
+// Measure title case on the sentence/headline around the match rather than the
+// full string, because server, MCP and crawlable callers pass "title + snippet".
+function isTitleCaseNear(text, at) {
+  const windowStart = Math.max(0, at - 200);
+  const before = text.slice(windowStart, at);
+  const breakMatches = [...before.matchAll(/(?:[\r\n]|[.!?]\s+)/g)];
+  const lastBreak = breakMatches.at(-1);
+  const segStart = lastBreak ? windowStart + lastBreak.index + lastBreak[0].length : windowStart;
+  const after = text.slice(at, at + 200);
+  const endIdx = after.search(/[\r\n]|[.!?](?:\s|$)/);
+  const segment = text.slice(segStart, endIdx === -1 ? Math.min(text.length, at + 200) : at + endIdx);
+  const allWords = [...segment.matchAll(/\p{L}{4,}/gu)]
     .map((m) => m[0])
     .filter((w) => !MINOR_TITLE_WORDS.has(w.toLowerCase()));
+  // When title and snippet are joined with a space and no period, cap the check
+  // to the leading headline window if the match falls inside it.
+  const words = at - segStart < 80 && allWords.length > 8 ? allWords.slice(0, 8) : allWords;
   if (words.length < 3) return false;
   let upper = 0;
   let mixed = 0;
@@ -465,20 +476,22 @@ function isTitleCase(text) {
 // ("Qatar, Jordan, Egypt"). All caps counts only for a name that is not a
 // first name: "TURKEY raises rates" is the country, "CHAD" is a token ticker.
 function standsAlone(rawText, name, firstName) {
-  const text = rawText.normalize('NFKD').replace(/\p{Diacritic}/gu, '').replace(/\s+/gu, ' ');
-  const titleCase = firstName && isTitleCase(text);
+  const text = rawText.normalize('NFKD').replace(/\p{Diacritic}/gu, '').replace(/[ \t]+/gu, ' ');
   const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])(${escapeRegExp(name)})(?=$|[^\\p{L}\\p{N}])`, 'giu');
   return [...text.matchAll(pattern)].some((match) => {
     const at = match.index + match[1].length;
     const word = match[2];
     if (!firstName) return CAPITALIZED.test(word) || ALL_CAPS.test(word);
     if (!CAPITALIZED.test(word)) return false;
+    const titleCase = isTitleCaseNear(text, at);
     const previous = text[at - 1] === ' ' ? text.slice(text.lastIndexOf(' ', at - 2) + 1, at - 1) : '';
     const prevWord = previous.replace(/^[^\p{L}\p{N}]+/u, '');
+    let usedTitleCasePreceder = false;
     if (previous) {
       if (INITIAL.test(prevWord)) return false;
-      if (/\p{L}$/u.test(previous) && CAPITALIZED.test(prevWord) && !(titleCase && TITLE_CASE_PRECEDERS.has(prevWord.toLowerCase()))) {
-        return false;
+      if (/\p{L}$/u.test(previous) && CAPITALIZED.test(prevWord)) {
+        if (!(titleCase && TITLE_CASE_PRECEDERS.has(prevWord.toLowerCase()))) return false;
+        usedTitleCasePreceder = true;
       }
     }
     const after = text.slice(at + word.length);
@@ -486,8 +499,9 @@ function standsAlone(rawText, name, firstName) {
     const next = after.match(/^ (\S+)/)?.[1];
     if (!next) return true;
     if (INITIAL.test(next)) return false;
-    const nextWord = next.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-    if (CAPITALIZED.test(nextWord) && !(titleCase && TITLE_CASE_FOLLOWERS.has(nextWord.toLowerCase()))) return false;
-    return true;
+    if (!CAPITALIZED.test(next)) return true;
+    if (usedTitleCasePreceder) return false;
+    const nextWord = next.replace(/[^\p{L}\p{N}]+$/gu, '');
+    return titleCase && TITLE_CASE_FOLLOWERS.has(nextWord.toLowerCase());
   });
 }

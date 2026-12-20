@@ -147,11 +147,22 @@ describe('country mention matcher', () => {
   it('keeps title-case country headlines for first-name countries without admitting people or products', () => {
     assert.equal(mentions('JO', 'Jordan Executes Three Men Over Church Attack'), true);
     assert.equal(mentions('JO', 'Jordan Water Project Points to a Different Model of Foreign Assistance'), true);
+    assert.equal(
+      mentions('JO', 'Jordan Water Project Points to a Different Model of Foreign Assistance The project will provide clean water to millions of people.'),
+      true,
+      'a sentence-case snippet after a title-case headline must not hide the country mention',
+    );
+    assert.equal(
+      mentions('JO', 'Jordan Water Project Points to a Different Model of Foreign Assistance\nThe project will provide clean water to millions of people.'),
+      true,
+    );
     assert.equal(mentions('JO', 'Death Toll Rises After Attack In Jordan'), true);
     assert.equal(mentions('TD', '50 French Troops Arrive In Chad'), true);
     assert.equal(mentions('TD', 'Chad Army Accused Of Torture In Gold-Rich Area'), true);
+    assert.equal(mentions('TD', 'Situation report on the crisis in Chad (May 2026)'), true, 'a parenthetical date after the country is not a surname');
     assert.equal(mentions('JO', 'Michael Jordan Started a TV Arms Race. The Stockpiles Are Shrinking.'), false);
     assert.equal(mentions('JO', "Jordan Brand's Phoenix All-Star 2027 Collection Remembers '95 Jerseys"), false);
+    assert.equal(mentions('JO', 'General Hospital Spoilers: Curtis Relies On Jordan To Save Portia'), false, 'a person between two title-case prepositions is not the country');
     assert.equal(mentions('TD', "'Chad Powers' Renewed for Third and Final Season at Hulu"), false);
     assert.equal(mentions('TD', 'Chad Patrick Has Something to Prove'), false);
   });
