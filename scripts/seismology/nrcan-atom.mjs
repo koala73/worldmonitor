@@ -464,11 +464,12 @@ function isCrossAgencyMatch(a, b) {
     && haversineDistanceKm(a, b) <= EARTHQUAKE_DEDUP_DISTANCE_KM;
 }
 
-function isEmscMatch(a, b) {
-  return isCrossAgencyMatch(a, b) || (
-    Math.abs(a.occurredAt - b.occurredAt) <= EMSC_DEDUP_TIME_MS
+// Only USGS has been measured against EMSC, so NRCan keeps the limits above.
+function isCloseEmscMatch(a, b) {
+  return a.source === 'usgs'
+    && Math.abs(a.occurredAt - b.occurredAt) <= EMSC_DEDUP_TIME_MS
     && Math.abs(a.magnitude - b.magnitude) <= EMSC_DEDUP_MAGNITUDE + 1e-9
-    && haversineDistanceKm(a, b) <= EMSC_DEDUP_DISTANCE_KM);
+    && haversineDistanceKm(a, b) <= EMSC_DEDUP_DISTANCE_KM;
 }
 
 // Only collapse mutually unique pairs, so an ambiguous aftershock sequence
@@ -493,11 +494,12 @@ function uniquePairs(primary, incoming) {
 
 // The wider EMSC limits can offer several candidates in an aftershock sequence.
 // Pair one-to-one, closest first: each report is used once, so a second quake
-// always survives as its own event.
-function closestPairs(primary, incoming) {
+// always survives as its own event. Reports left over can still match under the
+// shared 60 s rule, but only unambiguously.
+function emscPairs(primary, incoming) {
   const candidates = [];
   primary.forEach((a, i) => incoming.forEach((b, j) => {
-    if (!isEmscMatch(a, b)) return;
+    if (!isCloseEmscMatch(a, b)) return;
     const score = Math.abs(a.occurredAt - b.occurredAt) / EMSC_DEDUP_TIME_MS
       + haversineDistanceKm(a, b) / EMSC_DEDUP_DISTANCE_KM;
     candidates.push({ i, j, score });
@@ -511,6 +513,11 @@ function closestPairs(primary, incoming) {
     pairs.set(i, j);
     matched.add(j);
   }
+
+  const restPrimary = primary.map((_eq, i) => i).filter(i => !pairs.has(i));
+  const restIncoming = incoming.map((_eq, j) => j).filter(j => !matched.has(j));
+  const rest = uniquePairs(restPrimary.map(i => primary[i]), restIncoming.map(j => incoming[j]));
+  for (const [i, j] of rest) pairs.set(restPrimary[i], restIncoming[j]);
   return pairs;
 }
 
@@ -538,7 +545,7 @@ export function mergeEarthquakeFeeds(usgsEvents = [], nrcanEvents = [], nowMs = 
   const primary = mergeAgency(usgs, nrcan, uniquePairs(usgs, nrcan), emscEvents !== undefined);
   if (emscEvents === undefined) return primary;
   const emsc = uniquePublishableById(emscEvents, nowMs, claimedIds);
-  return mergeAgency(primary, emsc, closestPairs(primary, emsc), true);
+  return mergeAgency(primary, emsc, emscPairs(primary, emsc), true);
 }
 
 function usableProvider(snapshot, source, nowMs) {

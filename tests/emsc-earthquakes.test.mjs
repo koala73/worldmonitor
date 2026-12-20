@@ -111,11 +111,18 @@ test('three matching agencies keep all IDs on the preferred record and leave sna
   assert.deepEqual(mergeEarthquakeFeeds([usgs], [nrcan], NOW), [usgs]);
 });
 
-test('EMSC pairs one-to-one, so a second report from either agency survives', () => {
+test('a match that only meets the 60 s rule must be unambiguous in both directions', () => {
   const nearby = parse(feature('a'), feature('b')).earthquakes;
-  assert.equal(mergeEarthquakeFeeds([usgs], [], NOW, nearby).length, 2);
+  assert.equal(mergeEarthquakeFeeds([usgs], [], NOW, nearby).length, 3);
   const second = { ...usgs, id: 'another' };
-  assert.equal(mergeEarthquakeFeeds([usgs, second], [], NOW, emsc.earthquakes).length, 2);
+  assert.equal(mergeEarthquakeFeeds([usgs, second], [], NOW, emsc.earthquakes).length, 3);
+});
+
+test('within 10 s, pairing is one-to-one, so a second report from either agency survives', () => {
+  const close = { ...usgs, occurredAt: origin - 1000 };
+  const nearby = parse(feature('a'), feature('b')).earthquakes;
+  assert.equal(mergeEarthquakeFeeds([close], [], NOW, nearby).length, 2);
+  assert.equal(mergeEarthquakeFeeds([close, { ...close, id: 'another' }], [], NOW, emsc.earthquakes).length, 2);
 });
 
 // Origin, magnitude and epicentre as published by USGS and EMSC.
@@ -148,6 +155,9 @@ test('the wider EMSC limits stop at 10 s, 100 km and 0.5 magnitude and never app
   assert.equal(count(10_000, 5.6, 0.89), 2);
   assert.equal(count(10_000, 5.5, 0.91), 2);
   assert.equal(mergeEarthquakeFeeds([base], [other('nrcan', 0, 5, 0.15)], NOW, []).length, 2);
+  const nrcanOnly = other('nrcan', 0, 5, 0);
+  assert.equal(mergeEarthquakeFeeds([], [nrcanOnly], NOW, [other('emsc', 1000, 5.4, 0.45)]).length, 2);
+  assert.equal(mergeEarthquakeFeeds([], [nrcanOnly], NOW, [other('emsc', 1000, 5, 0.05)]).length, 1);
 });
 
 test('suspected, felt and induced quakes and nuclear explosions are kept', () => {
