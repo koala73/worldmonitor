@@ -1,3 +1,4 @@
+import { welcomeExperiment } from '../../../shared/welcome-experiment';
 import { signupIntentProps } from '../../../shared/clerk-signup-intent';
 import { withCheckoutEntry } from '../../../shared/collector-receipt';
 /**
@@ -753,6 +754,7 @@ async function doCheckout(
         discountCode: options.discountCode,
         referralCode: options.referralCode,
         attributionSource: options.attributionSource,
+        welcomeExperiment: welcomeExperiment(),
         acquisition: getFirstTouchAcquisitionForCheckout(),
         // #4438: only set when the user confirmed "start a new checkout anyway"
         // from the pending-payment dialog. Skips the backend pending guard.
