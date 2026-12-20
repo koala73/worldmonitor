@@ -1,3 +1,4 @@
+import { withCheckoutEntry } from '../../../shared/collector-receipt';
 /**
  * Checkout service for the /pro marketing page.
  *
@@ -146,7 +147,7 @@ let checkoutInFlight = false;
 const FUNNEL_QUEUE_LIMIT = 40;
 const FUNNEL_FLUSH_INTERVAL_MS = 500;
 const FUNNEL_FLUSH_MAX_ATTEMPTS = 60;
-const pendingFunnelEvents: Array<{ event: string; data?: Record<string, unknown> }> = [];
+const pendingFunnelEvents: Array<{ entryId?: string; event: string; data?: Record<string, unknown> }> = [];
 let funnelFlushTimer: number | null = null;
 
 function getUmami(): { track: (event: string, data?: Record<string, unknown>) => void } | undefined {
@@ -159,10 +160,18 @@ function getUmami(): { track: (event: string, data?: Record<string, unknown>) =>
   }
 }
 
-function deliverStoredEvent(umami: NonNullable<ReturnType<typeof getUmami>>, event: string, data?: Record<string, unknown>): void {
-  if (event === 'checkout-start' || event === 'checkout-handoff') {
-    if (window.localStorage?.getItem('wm-analytics-opt-out') === '1') return;
-    observeCheckoutReceipts(bucketProductIdForAnalytics);
+function optedOut(): boolean {
+  try {
+    return window.localStorage?.getItem('wm-analytics-opt-out') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function deliverStoredEvent(umami: NonNullable<ReturnType<typeof getUmami>>, event: string, data?: Record<string, unknown>, entryId?: string): void {
+  if (optedOut()) return;
+  if ((event === 'checkout-start' || event === 'checkout-handoff') && observeCheckoutReceipts(bucketProductIdForAnalytics)) {
+    data = withCheckoutEntry(data, entryId);
   }
   void Promise.resolve(umami.track(event, data)).catch(() => {});
 }
@@ -172,25 +181,26 @@ function flushPendingFunnelEvents(): boolean {
   if (!umami) return false;
   for (const item of pendingFunnelEvents.splice(0, pendingFunnelEvents.length)) {
     try {
-      deliverStoredEvent(umami, item.event, item.data);
+      deliverStoredEvent(umami, item.event, item.data, item.entryId);
     } catch { /* Keep undelivered markers for the next boot. */ }
   }
   return true;
 }
 
-function trackFunnelEvent(event: string, data?: Record<string, unknown>): void {
+function trackFunnelEvent(event: string, data?: Record<string, unknown>, entryId?: string): void {
+  if (optedOut()) return;
   if (event === 'checkout-start' && !data?.replayed) data = { ...data, ...viewportAnalyticsFields() };
   const enrichedData = withFunnelLandingPageFamily(event, data);
   try {
     const umami = getUmami();
     if (umami) {
-      if (data?.replayed) deliverStoredEvent(umami, event, enrichedData);
+      if (data?.replayed) deliverStoredEvent(umami, event, enrichedData, entryId);
       else umami.track(event, enrichedData);
       return;
     }
     if (pendingFunnelEvents.length >= FUNNEL_QUEUE_LIMIT) pendingFunnelEvents.shift();
-    pendingFunnelEvents.push({ event, data: enrichedData });
-    persistFunnelEventForReplay(event, enrichedData);
+    entryId ??= persistFunnelEventForReplay(event, enrichedData);
+    pendingFunnelEvents.push({ event, data: enrichedData, entryId });
     if (funnelFlushTimer === null) {
       let attempts = 0;
       funnelFlushTimer = window.setInterval(() => {

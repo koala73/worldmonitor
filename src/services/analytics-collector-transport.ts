@@ -27,7 +27,7 @@
  *     awaited response — see `withCollectorDeadline` and `CollectorFailure.raced`.
  */
 
-import { hasCollectorReceipt } from '../../shared/collector-receipt';
+import { hasCollectorReceipt, withoutCheckoutEntry } from '../../shared/collector-receipt';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { hasNativeAbortSignalAny, hasNativeAbortSignalTimeout } from '@/services/timeout-signal';
 import { isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
@@ -1271,7 +1271,7 @@ async function runCollectorRequest(request: CollectorRequest, generation: number
       request.timeoutMechanism = timeoutBoundInit.timeoutMechanism;
       pausableCollectorDeadlines.add(timeoutBoundInit);
       deadline = timeoutBoundInit.deadline;
-      responsePromise = request.originalFetch(request.input, timeoutBoundInit.init);
+      responsePromise = request.originalFetch(request.input, withoutCheckoutEntry(timeoutBoundInit.init));
     } finally {
       collectorDispatchDepth -= 1;
     }

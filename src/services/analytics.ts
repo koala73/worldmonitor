@@ -1,3 +1,4 @@
+import { newCheckoutEntryId, withCheckoutEntry } from '../../shared/collector-receipt';
 import { CONVERSION_PENDING_LIMIT, isHostedEvent, readPendingConversions, writePendingConversions, type PendingConversion } from '../../shared/pending-conversions';
 import { acknowledgeProFunnel, replayProFunnel } from '../../shared/pro-funnel-replay';
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
@@ -244,7 +245,7 @@ const CRITICAL_TRACK_EVENTS = new Set<UmamiEvent>([
 ]);
 
 type QueuedUmamiCall =
-  | { kind: 'track'; event: UmamiEvent; data?: Record<string, unknown>; retryAttempt?: number }
+  | { kind: 'track'; event: UmamiEvent; entryId?: string; data?: Record<string, unknown>; retryAttempt?: number }
   | {
       kind: 'identify';
       data: Record<string, unknown>;
@@ -741,7 +742,7 @@ function sendUmamiCall(call: QueuedUmamiCall): boolean {
   if (typeof window === 'undefined') return false;
   const umami = window.umami;
   if (!umami) return false;
-  installCollectorFetchGate();
+  const gated = installCollectorFetchGate();
   if (call.kind === 'identify') {
     return sendIdentityCall(call, umami);
   }
@@ -758,7 +759,7 @@ function sendUmamiCall(call: QueuedUmamiCall): boolean {
     }
 
     const { observed, result } = invokeWithDelivery(
-      () => umami.track(call.event, call.data),
+      () => umami.track(call.event, gated ? withCheckoutEntry(call.data, call.entryId) : call.data),
       'event',
     );
     if (observed) {
@@ -846,17 +847,15 @@ function loadUmamiScript(): void {
 }
 
 /** Type-safe Umami wrapper. Safe to call even if the script hasn't loaded. */
-export function track(event: UmamiEvent, data?: Record<string, unknown>): void {
+export function track(event: UmamiEvent, data?: Record<string, unknown>, entryId?: string): void {
   if (event === 'checkout-start' || event === 'checkout-success' || event === 'variant-switch') {
     const viewport = data?.replayed === true && isViewportBand(data.vw)
       ? { vw: data.vw }
       : viewportAnalyticsFields();
     data = { ...data, ...viewport };
   }
-  const enrichedData = withFunnelLandingPageFamily(event, data);
-  if (!sendUmamiCall({ kind: 'track', event, data: enrichedData })) {
-    queueUmamiCall({ kind: 'track', event, data: enrichedData });
-  }
+  const call: QueuedUmamiCall = { kind: 'track', event, entryId, data: withFunnelLandingPageFamily(event, data) };
+  if (!sendUmamiCall(call)) queueUmamiCall(call);
 }
 
 /**
@@ -1593,21 +1592,23 @@ export function bucketProductIdForAnalytics(productId: string): string {
  * same exposure on a navigation. Entries are dropped once the collector
  * confirms the write, and replayed on the next boot otherwise.
  */
-function rememberPendingConversion(event: PendingConversion['event'], data: Record<string, unknown>): void {
+function rememberPendingConversion(event: PendingConversion['event'], data: Record<string, unknown>): string | undefined {
   const landingPageFamily = withFunnelLandingPageFamily(event, data)?.landingPageFamily;
   const stored = landingPageFamily ? { ...data, landingPageFamily } : data;
   const items = readPendingConversions();
-  items.push({ event, data: stored });
+  const id = event === 'checkout-start' || isHostedEvent(event) ? newCheckoutEntryId() : undefined;
+  items.push({ id, event, data: stored });
   // Reserve the original five slots for conversion and attribution events.
   const sameGroup = (item: PendingConversion) => isHostedEvent(item.event) === isHostedEvent(event);
   if (items.filter(sameGroup).length > CONVERSION_PENDING_LIMIT) items.splice(items.findIndex(sameGroup), 1);
   writePendingConversions(items);
+  return id;
 }
 
 /** Drop one stored entry for this event once the collector confirms it. */
 function forgetPendingConversion(event: PendingConversion['event'], delivered?: Record<string, unknown>): void {
   const items = readPendingConversions();
-  const index = items.findIndex((item) => item.event === event && (!delivered ||
+  const index = items.findIndex((item) => item.event === event && item.id === delivered?._wmEntry && (!delivered ||
     Object.entries(sanitizePendingConversionData(event, item.data)).every(([key, value]) => delivered[key] === value)));
   if (index < 0) return;
   items.splice(index, 1);
@@ -1707,7 +1708,7 @@ export function peekPendingMissionAttribution(): {
 
 export function replayPendingConversionEvents(): void {
   for (const item of readPendingConversions()) {
-    track(item.event, { ...sanitizePendingConversionData(item.event, item.data), replayed: true });
+    track(item.event, { ...sanitizePendingConversionData(item.event, item.data), replayed: true }, item.id);
   }
 }
 
@@ -1745,8 +1746,8 @@ export function trackCheckoutStart(
   if (context.origin.kind === 'mission-preview') {
     data.panelKey = context.origin.panelKey;
   }
-  rememberPendingConversion('checkout-start', data);
-  track('checkout-start', data);
+  const entryId = rememberPendingConversion('checkout-start', data);
+  track('checkout-start', data, entryId);
   return context;
 }
 
@@ -1841,14 +1842,14 @@ export function trackProBannerClick(state: 'upgrade' | 'lapsed' | 'promo'): void
 
 export function trackCheckoutHandoff(productId: string): void {
   const data = { surface: 'dashboard', productId: bucketProductIdForAnalytics(productId), ...viewportAnalyticsFields() };
-  rememberPendingConversion('checkout-handoff', data);
-  track('checkout-handoff', data);
+  const entryId = rememberPendingConversion('checkout-handoff', data);
+  track('checkout-handoff', data, entryId);
 }
 
 export function trackHostedCheckoutReturn(outcome: 'success' | 'failed' | 'pending' | 'none', providerReferrer: boolean): void {
   const data = { outcome, providerReferrer };
-  rememberPendingConversion('checkout-hosted-return', data);
-  track('checkout-hosted-return', data);
+  const entryId = rememberPendingConversion('checkout-hosted-return', data);
+  track('checkout-hosted-return', data, entryId);
 }
 
 export function trackCheckoutFailed(rawStatus: string): void {

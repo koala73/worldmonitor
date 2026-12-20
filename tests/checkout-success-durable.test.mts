@@ -38,10 +38,14 @@ function installWindow(
   const calls: TrackedCall[] = [];
   const fakeWindow: Record<string, unknown> = { sessionStorage: storage };
   if (opts.withUmami) {
-    if (opts.receipts) fakeWindow.fetch = async () => Response.json({ cache: 'c', sessionId: 's', visitId: 'v' });
+    if (opts.receipts) fakeWindow.fetch = async (_url: unknown, init: RequestInit) => {
+      const { name, data } = JSON.parse(String(init.body)).payload;
+      calls.push({ name, data });
+      return Response.json({ cache: 'c', sessionId: 's', visitId: 'v' });
+    };
     fakeWindow.umami = {
       track: (name: string, data?: Record<string, unknown>) => {
-        calls.push({ name, data });
+        if (!opts.receipts) calls.push({ name, data });
         if (opts.receipts) return window.fetch('https://abacus.worldmonitor.app/api/send', {
           method: 'POST', body: JSON.stringify({ type: 'event', payload: { name, data } }),
         });
@@ -97,10 +101,13 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
     installWindow(storage, { withUmami: false });
     const data = { productId: 'unknown', surface: 'pro-page' };
     for (let i = 0; i < 10; i++) persistFunnelEventForReplay('checkout-start', data);
-    for (let i = 0; i < 12; i++) persistFunnelEventForReplay('checkout-handoff', data);
-    acknowledgeProFunnel('checkout-handoff', data);
+    const ids = Array.from({ length: 12 }, () => persistFunnelEventForReplay('checkout-handoff', data));
+    acknowledgeProFunnel('checkout-handoff', { ...data, _wmEntry: ids[0] });
+    assert.equal(JSON.parse(storage.getItem('wm-pro-funnel-pending')!).length, 20);
+    acknowledgeProFunnel('checkout-handoff', { ...data, _wmEntry: ids[11] });
     const entries = JSON.parse(storage.getItem('wm-pro-funnel-pending')!);
     assert.equal(entries.length, 19);
+    assert.equal(entries.at(-1).id, ids[10]);
     assert.equal(entries.filter((entry: { event: string }) => entry.event === 'checkout-start').length, 10);
   });
 
@@ -114,6 +121,20 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
     storage.setItem('wm-conversion-pending', JSON.stringify([newer]));
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.deepEqual(JSON.parse(storage.getItem('wm-conversion-pending')!), [newer]);
+  });
+
+  it('retains all five identical replacements after the evicted send receives a receipt', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const storage = new MemoryStorage();
+    installWindow(storage, { withUmami: true, receipts: true });
+    analytics.trackHostedCheckoutReturn('pending', true);
+    delete (window as { umami?: unknown }).umami;
+    for (let i = 0; i < 5; i++) analytics.trackHostedCheckoutReturn('pending', true);
+    const before = storage.getItem('wm-conversion-pending')!;
+    assert.equal(JSON.parse(before).length, 5);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(storage.getItem('wm-conversion-pending'), before);
   });
 
   it('keeps the five existing conversion slots when handoffs and returns accumulate', async () => {
