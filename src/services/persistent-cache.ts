@@ -126,6 +126,9 @@ function validateBreakerPrefix(prefix: string): void {
 }
 
 export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<T> | null> {
+  const pending = pendingForKey(key);
+  if (pending.length > 0) await waitAtMost(Promise.all(pending), READ_WAIT_MS);
+
   if (isDesktopRuntime()) {
     try {
       const value = await invokeTauri<CacheEnvelope<T> | null>('read_cache_entry', { key });
@@ -156,39 +159,72 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
 // that fails on one backend falls through to the next, so a delete has to see
 // where it landed, and a write that starts after a delete must land after it.
 // Running them in order covers every interleaving of a slow write, a delete
-// and a newer write, on every backend. Reads are not queued.
+// and a newer write, on every backend. Reads wait for the operations pending
+// on their key, because callers such as CircuitBreaker.clearCache() do not
+// await the delete before the next read.
+//
+// Both waits are bounded, so a backend call that never settles cannot block its
+// key until reload. A read gives up early because a fetch is waiting on it. An
+// operation holds its place for longer, because a write that lands after it was
+// given up on could bring back an entry deleted in the meantime.
+const READ_WAIT_MS = 500;
+const OPERATION_HOLD_MS = 10_000;
+
 const keyQueues = new Map<string, Promise<void>>();
 const prefixDeletes = new Set<{ prefix: string; done: Promise<void> }>();
 
-function settled(promise: Promise<void>): Promise<void> {
-  return promise.then(() => undefined, () => undefined);
+function waitAtMost(promise: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const finish = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    promise.then(finish, finish);
+  });
+}
+
+function pendingForKey(key: string): Promise<void>[] {
+  const pending = [...prefixDeletes].filter((entry) => key.startsWith(entry.prefix)).map((entry) => entry.done);
+  const previous = keyQueues.get(key);
+  if (previous) pending.push(previous);
+  return pending;
+}
+
+// Starts `op` at once when nothing is pending, so it reaches storage before
+// anything the caller does next. `done` never rejects.
+function runAfter(before: Promise<void>[], op: () => Promise<void>): { result: Promise<void>; done: Promise<void> } {
+  let release = () => {};
+  const done = new Promise<void>((resolve) => { release = resolve; });
+  const start = () => {
+    const result = op();
+    void waitAtMost(result, OPERATION_HOLD_MS).then(release);
+    return result;
+  };
+  return { result: before.length === 0 ? start() : Promise.all(before).then(start), done };
 }
 
 function runForKey(key: string, op: () => Promise<void>): Promise<void> {
-  const before = [...prefixDeletes].filter((entry) => key.startsWith(entry.prefix)).map((entry) => entry.done);
-  const previous = keyQueues.get(key);
-  if (previous) before.push(previous);
-  const result = Promise.all(before).then(op);
-  const tail = settled(result);
-  keyQueues.set(key, tail);
-  void tail.then(() => {
-    if (keyQueues.get(key) === tail) keyQueues.delete(key);
+  const { result, done } = runAfter(pendingForKey(key), op);
+  keyQueues.set(key, done);
+  void done.then(() => {
+    if (keyQueues.get(key) === done) keyQueues.delete(key);
   });
   return result;
 }
 
 function runForPrefix(prefix: string, op: () => Promise<void>): Promise<void> {
   const before: Promise<void>[] = [];
-  for (const [key, tail] of keyQueues) {
-    if (key.startsWith(prefix)) before.push(tail);
+  for (const [key, done] of keyQueues) {
+    if (key.startsWith(prefix)) before.push(done);
   }
   for (const entry of prefixDeletes) {
     if (entry.prefix.startsWith(prefix) || prefix.startsWith(entry.prefix)) before.push(entry.done);
   }
-  const result = Promise.all(before).then(op);
-  const entry = { prefix, done: settled(result) };
+  const { result, done } = runAfter(before, op);
+  const entry = { prefix, done };
   prefixDeletes.add(entry);
-  void entry.done.then(() => prefixDeletes.delete(entry));
+  void done.then(() => prefixDeletes.delete(entry));
   return result;
 }
 
@@ -257,7 +293,7 @@ export function deletePersistentCache(key: string): Promise<void> {
       }
     }
 
-    if (isStorageQuotaExceeded()) return;
+    // Not skipped when the quota is exceeded: a removal frees space.
     try {
       localStorage.removeItem(`${CACHE_PREFIX}${key}`);
     } catch {

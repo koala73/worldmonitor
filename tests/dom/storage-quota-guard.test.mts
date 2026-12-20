@@ -79,13 +79,14 @@ describe('storage quota backoff', () => {
     expect(isStorageQuotaExceeded()).toBe(true);
   });
 
-  it('stops persistent cache writes and removals once the quota is exceeded', async () => {
+  it('stops persistent cache writes but still removes entries once the quota is exceeded', async () => {
     expect(isStorageQuotaExceeded()).toBe(true);
     await setPersistentCache('feed-2', { items: [2] }, 456);
     expect(storage.writes).toEqual([]);
     expect(storage.getItem('worldmonitor-persistent-cache:feed-2')).toBeNull();
+    // A removal frees space, and reads still consult this copy (#12687).
     await deletePersistentCache('feed');
-    expect(storage.getItem(CACHE_KEY)).not.toBeNull();
+    expect(storage.getItem(CACHE_KEY)).toBeNull();
   });
 
   it('still reports a non-quota write failure as a failed write', () => {

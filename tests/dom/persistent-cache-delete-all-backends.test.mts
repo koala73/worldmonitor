@@ -277,4 +277,75 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
     hold.release();
     await slow;
   });
+
+  // Callers such as CircuitBreaker.clearCache() do not await the delete before
+  // the next read, so the read has to see it. Both runtimes take this path.
+  it.each([['desktop', true], ['browser', false]])(
+    'a read issued after an unawaited delete or write sees its result (%s)',
+    async (_name, isDesktop) => {
+      desktop.enabled = isDesktop;
+      const cache = await freshCache();
+      await cache.setPersistentCache('news:a', 'old');
+
+      void cache.setPersistentCache('news:a', 'new');
+      expect(await cache.getPersistentCache('news:a')).toMatchObject({ data: 'new' });
+
+      void cache.deletePersistentCache('news:a');
+      expect(await cache.getPersistentCache('news:a')).toBeNull();
+
+      await cache.setPersistentCache('breaker:news:a', 'old');
+      void cache.deletePersistentCacheByPrefix('breaker:news:');
+      expect(await cache.getPersistentCache('breaker:news:a')).toBeNull();
+    },
+  );
+
+  it('a read waits for a delete that is queued behind a slow write', async () => {
+    const cache = await freshCache();
+    const hold = { fail: false, lands: 'early' as const, release: () => {} };
+    tauri.holdNextWrite = hold;
+    const write = cache.setPersistentCache('news:a', 'old');
+    await tick();
+
+    const del = cache.deletePersistentCache('news:a');
+    const read = cache.getPersistentCache('news:a');
+    hold.release();
+    await Promise.all([write, del]);
+    expect(await read).toBeNull();
+  });
+
+  it('CircuitBreaker.clearCache() then execute() fetches live data', async () => {
+    await freshCache();
+    const { createCircuitBreaker } = await import('@/utils/circuit-breaker');
+    const breaker = createCircuitBreaker<string>({ name: 'clear-then-execute', persistCache: true });
+    await breaker.execute(async () => 'old', 'default');
+    await vi.waitFor(() => expect(tauri.entries.has('breaker:clear-then-execute')).toBe(true));
+
+    breaker.clearCache();
+    expect(await breaker.execute(async () => 'new', 'default')).toBe('new');
+  });
+
+  it('an operation that never settles does not block its key for good', async () => {
+    const cache = await freshCache();
+    vi.useFakeTimers();
+    try {
+      tauri.holdNextWrite = { fail: false, lands: 'late', release: () => {} };
+      void cache.setPersistentCache('breaker:news:a', 'stuck');
+      await vi.advanceTimersByTimeAsync(0);
+
+      const settled: string[] = [];
+      void cache.getPersistentCache('breaker:news:a').then(() => settled.push('read'));
+      void cache.setPersistentCache('breaker:news:a', 'next').then(() => settled.push('write'));
+      void cache.deletePersistentCacheByPrefix('breaker:news:').then(() => settled.push('prefix delete'));
+
+      // A read gives up on the queue early; writes and deletes keep their order
+      // for longer, so a write that is only slow is not overtaken.
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(settled).toEqual(['read']);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(settled).toEqual(['read', 'write', 'prefix delete']);
+      expect(tauri.entries.has('breaker:news:a')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
