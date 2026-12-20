@@ -58,13 +58,24 @@ export const CHECKOUT_AVAILABILITY_PROPERTY_SPLITS = [
   { event: "checkout-failed", propertyName: "status" },
 ] as const;
 
+interface PlanCounts {
+  accounts: number;
+  attempted: number;
+  paid: number;
+}
+
+function formatPlanCounts({ accounts, attempted, paid }: PlanCounts): string {
+  return `${accounts} / ${attempted} / ${paid}`;
+}
+
 export interface CheckoutSessionsWindowSummary {
   sessions: number;
   accounts: number;
   signedInSessions: number;
   signedInAccounts: number;
-  proMonthly: { accounts: number; attempted: number; paid: number };
-  apiStarterMonthly: { accounts: number; attempted: number; paid: number };
+  proMonthly: PlanCounts;
+  proAnnual: PlanCounts;
+  apiStarterMonthly: PlanCounts;
   attemptedSessions: number;
   attemptedAccounts: number;
   succeededSessions: number;
@@ -448,7 +459,11 @@ export function evaluateCheckoutAvailability(
         },
         {
           label: "First plan (accounts / matched attempt / paid)",
-          value: `Pro monthly ${sessions.proMonthly.accounts} / ${sessions.proMonthly.attempted} / ${sessions.proMonthly.paid} · API Starter monthly ${sessions.apiStarterMonthly.accounts} / ${sessions.apiStarterMonthly.attempted} / ${sessions.apiStarterMonthly.paid}`,
+          value: [
+            `Pro monthly ${formatPlanCounts(sessions.proMonthly)}`,
+            `Pro annual ${formatPlanCounts(sessions.proAnnual)}`,
+            `API Starter monthly ${formatPlanCounts(sessions.apiStarterMonthly)}`,
+          ].join(" · "),
         },
         {
           label: "Server Dodo sessions",
@@ -492,6 +507,7 @@ export function evaluateCheckoutAvailability(
       hostedReturns: totals["checkout-hosted-return"] ?? 0,
       cancelReturns: totals["checkout-cancel-return"] ?? 0,
       proMonthly: sessions.proMonthly,
+      proAnnual: sessions.proAnnual,
       apiStarterMonthly: sessions.apiStarterMonthly,
       attemptedSessions: sessions.attemptedSessions,
       attemptedAccounts: sessions.attemptedAccounts,

@@ -163,11 +163,16 @@ describe("checkout session log", () => {
       await ctx.db.insert("checkoutSessionEvents", {
         userId: USER_ID, anonymous: false, productId: PRODUCT_ID, occurredAt: 200, paymentObserved: "succeeded",
       });
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: "annual", anonymous: false, productId: PRODUCT_CATALOG.pro_annual.dodoProductId!,
+        occurredAt: 210, paymentObserved: "attempt",
+      });
     });
     expect(await t.query(internal.payments.checkoutSessionLog.countCheckoutSessions, {
       sinceMs: 100, untilMs: 300,
     })).toMatchObject({
-      accounts: 1, sessions: 2,
+      accounts: 2, sessions: 3,
+      proAnnual: { accounts: 1, attempted: 1, paid: 0 },
       apiStarterMonthly: { accounts: 1, attempted: 1, paid: 1 },
       proMonthly: { accounts: 0, attempted: 0, paid: 0 },
     });
@@ -189,6 +194,7 @@ describe("checkout session log", () => {
       sinceMs: now - 10_000, untilMs: now,
     })).toEqual({
       proMonthly: { accounts: 2, attempted: 0, paid: 0 },
+      proAnnual: { accounts: 0, attempted: 0, paid: 0 },
       apiStarterMonthly: { accounts: 0, attempted: 0, paid: 0 },
       attemptedSessions: 0, attemptedAccounts: 0, succeededSessions: 0, succeededAccounts: 0,
       sessions: 3, accounts: 2, signedInSessions: 2, signedInAccounts: 1, truncated: false,

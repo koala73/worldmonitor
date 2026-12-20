@@ -127,6 +127,7 @@ export const countCheckoutSessions = internalQuery({
       succeededSessions,
       succeededAccounts: buyers.filter((a) => a.paid).length,
       proMonthly: cohort("pro_monthly"),
+      proAnnual: cohort("pro_annual"),
       apiStarterMonthly: cohort("api_starter"),
       sessions: rows.length,
       accounts: accounts.size,
