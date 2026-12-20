@@ -160,7 +160,11 @@ function instructionOf(text) {
 /** Entry numbers a sentence deletes, as in "entries 1, 3 and 43 are deleted". */
 function deletedNumbers(text) {
   return [...text.matchAll(/\bentr(?:y|ies)\b([^;:]*?)\b(?:is|are)\s+(?:hereby\s+)?(?:deleted|removed)\b/gi)]
-    .flatMap(match => match[1].match(/(?<![\d/.])\d{1,5}[a-z]?(?![\d/.])/gi) ?? []).map(number => number.toLowerCase());
+    .flatMap(match => {
+      // Reading only the ends of "entries 1 to 3" would leave entry 2 listed for good.
+      if (/\d[a-z]?\s*(?:to|through|[-–—])\s*\d/i.test(match[1])) throw new Error('EU_OJ_ENTRY_RANGE');
+      return match[1].match(/(?<![\d/.])\d{1,5}[a-z]?(?![\d/.])/gi) ?? [];
+    }).map(number => number.toLowerCase());
 }
 
 function sectionTypeOf(text) {
@@ -269,11 +273,11 @@ function parseRow({ cells, columns, celex, tableNumber, program, sectionType }) 
 
 /**
  * The list a paragraph points at, as "annex|heading". Entry numbers start again
- * in each annex, and under each numbered heading of an annex.
+ * in each annex, and under each numbered or lettered heading of an annex.
  */
 function listOf(text, current) {
   const annex = /\bAnnex(?:\s+([IVXL]+[a-z]?))?\s+to\b/.exec(text);
-  const heading = /\bheading\s+[‘'“"]\s*([IVX]+)\.\s/.exec(text)?.[1];
+  const heading = /\bheading\s+[‘'“"]\s*([IVX]+|[A-Z])\.\s/.exec(text)?.[1];
   if (!annex && !heading) return current;
   return `${annex ? annex[1] ?? 'only' : current.split('|')[0]}|${heading ?? ''}`;
 }
@@ -449,6 +453,7 @@ function findListing(index, record) {
     for (const name of known ? nameKeys(record) : []) {
       const found = (known.names.get(name) ?? []).find(entry => {
         if ((record._identifiers ?? []).some(id => (entry._identifiers ?? []).some(other => sameKind(id, other)))) return false;
+        if (typeOf(record) && typeOf(entry) && typeOf(record) !== typeOf(entry)) return false;
         // One name listed twice on one day is one listing, even where a birth date was mistyped.
         if (entry.effectiveAt === record.effectiveAt) return true;
         // An older namesake is someone else until an identifier says otherwise.
@@ -496,14 +501,15 @@ function isDeleted(record, deletion, list) {
     || (numbered && deletion.list === list && type && deletion.type === type);
 }
 
-/** The deletion without the names it leaves unclear: no entry number, and more than one listing of that name. */
+/** The deletion without the names it leaves unclear: more than one listing has that name, and the number if one is given. */
 function withoutUnclearNames(deletion, records, lists, heldRecords) {
-  if (deletion.numbers.length) return deletion;
   const fits = (given, own) => !given || !own || given === own;
   const possible = record => fits(deletion.type, typeOf(record)) && fits(headingOf(deletion.list), headingOf(lists[record.id]));
   const names = deletion.names.filter(name => {
-    const added = records.filter(record => normalizeName(record.name) === name && reaches(deletion, record, lists[record.id]) && possible(record));
+    const added = records.filter(record => normalizeName(record.name) === name && reaches(deletion, record, lists[record.id]) && possible(record)
+      && (!deletion.numbers.length || deletion.numbers.includes(numberOf(record))));
     if (added.length !== 1) return !added.length;
+    if (deletion.numbers.length) return true;
     return !heldRecords.some(record => normalizeName(record.name) === name && possible(record)
       && record.programs.some(program => added[0].programs.includes(program)));
   });

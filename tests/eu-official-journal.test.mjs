@@ -128,6 +128,8 @@ describe('EU Official Journal parser (#12666)', () => {
   it('rejects the whole act when any part of an annex is not understood', () => {
     const good = person('1.', 'Good PERSON');
     const cases = {
+      'range of deleted entries': p('in the section ‘A. Persons’, entries 1 to 3 are deleted;'),
+      'range with a dash': p('in the section ‘A. Persons’, entries 1–3 and 7 are deleted;'),
       'no date': ADDED + table(HEADER, good, person('2.', 'Bad PERSON', { date: 'see above' })),
       'impossible date': ADDED + table(HEADER, good, person('2.', 'Bad PERSON', { date: '31.2.2026' })),
       'no entry number': ADDED + table(HEADER, good, person('', 'Bad PERSON')),
@@ -167,6 +169,11 @@ describe('matching a law’s listings to the stored file', () => {
   it('keeps a same-day namesake whose number differs', () => {
     assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { _identifiers: ['taxid:RU:111111111111'] })), false);
     assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { _identifiers: ['eu:1'] })), true, 'an EU file number says nothing about the party');
+  });
+
+  it('does not take a company for a person of the same name', () => {
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY' })), false);
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { entityType: 'SANCTIONS_ENTITY_TYPE_UNSPECIFIED' })), true, 'type not stated');
   });
 
   it('recognises a number that the stored file keeps in the wrong field', () => {
@@ -291,6 +298,12 @@ describe('ingestEuOfficialJournal', () => {
       assert.deepEqual(await remaining(listed(IRAN, heading('II')), named(annex('IX', '267/2012'), ...lines)), [], `${lines} with no heading given`);
     }
 
+    const lettered = (letter, name) => `Annex IX to Regulation (EU) No 267/2012 is amended as follows, under the heading ‘${letter}. ${name}’:`;
+    assert.deepEqual(await remaining(listed(IRAN, lettered('B', 'Test')), named(lettered('C', 'Other'), '‘2.', 'Missing PERSON')), ['Missing PERSON'], 'another lettered heading');
+    assert.deepEqual(await remaining(listed(IRAN, lettered('B', 'Test')), named(lettered('B', 'Test'), '‘2.', 'Missing PERSON')), [], 'the same lettered heading');
+    const twice = { '32026R9001': listed(IRAN, heading('I')), '32026R9003': listed(IRAN, heading('II')), '32026R9005': named(annex('IX', '267/2012'), '‘2.', 'Missing PERSON') };
+    assert.deepEqual(names(await run({}, server(twice))), ['Missing PERSON', 'Missing PERSON'], 'one name and number under two headings');
+
     const byName = { title: IRAN_RIGHTS, body: act(p(annex('I', '359/2011')) + p('the following entry is deleted:') + p('Missing PERSON')) };
     assert.deepEqual(await remaining(listed(IRAN, annex('IX', '267/2012')), byName), ['Missing PERSON'], 'a name under another regulation');
   });
@@ -366,6 +379,13 @@ describe('ingestEuOfficialJournal', () => {
     const down = await run({ previous: first.supplement }, server({}, { index: () => new Response('down', { status: 503 }) }));
     assert.deepEqual(down.supplement, first.supplement, 'an outage settles nothing');
     assert.deepEqual(numbers(await run({ previous: down.supplement }, server(all))), ['8'], 'read in two runs');
+
+    // The unread law can also be the deletion that makes a later one clear.
+    const ordered = { '32026R9001': adds(7, '1.1.1960'), '32026R9003': adds(8, '2.2.1980'), '32026R9005': byNumber, '32026R9006': byName };
+    assert.deepEqual(numbers(await run({}, server(ordered))), [], 'read in one run');
+    const partial = await run({}, server({ ...ordered, '32026R9005': unread(UKRAINE) }));
+    assert.deepEqual(numbers(partial), ['7', '8'], 'the numbered deletion failed');
+    assert.deepEqual(numbers(await run({ previous: partial.supplement }, server(ordered))), [], 'and was read by the next run');
 
     const single = { '32026R9001': adds(7, '1.1.1960'), '32026R9005': byName };
     assert.deepEqual(numbers(await run({}, server({ ...single, '32026R9003': unread(CYBER) }))), [], 'another regime does not matter');
