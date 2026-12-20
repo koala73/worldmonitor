@@ -471,6 +471,8 @@ const celexOf = record => record.id.split('-')[2];
 
 const typeOf = record => ({ SANCTIONS_ENTITY_TYPE_INDIVIDUAL: 'person', SANCTIONS_ENTITY_TYPE_ENTITY: 'entity' })[record.entityType];
 
+const headingOf = list => (list ?? '').split('|')[2] ?? '';
+
 /** Whether a deletion is from a later law and the same regulation and annex. */
 function reaches(deletion, record, list) {
   const [base, annex] = (list ?? '').split('|');
@@ -481,13 +483,14 @@ function reaches(deletion, record, list) {
 /**
  * Whether a later law took this name off the list it was added to. A number is
  * trusted only with the same regulation, annex, heading and section. A name needs
- * the same regulation and annex, and the number and section too when the law
- * gives them. A doubtful deletion leaves the name listed.
+ * the same regulation and annex, and the heading, section and number too when the
+ * law gives them. A doubtful deletion leaves the name listed.
  */
 function isDeleted(record, deletion, list) {
   const name = normalizeName(record.name);
   const type = typeOf(record);
-  if (!reaches(deletion, record, list) || (deletion.type && deletion.type !== type)) return false;
+  const heading = headingOf(deletion.list);
+  if (!reaches(deletion, record, list) || (heading && heading !== headingOf(list)) || (deletion.type && deletion.type !== type)) return false;
   const numbered = deletion.numbers.includes(numberOf(record));
   return (name && deletion.names.includes(name) && (numbered || !deletion.numbers.length))
     || (numbered && deletion.list === list && type && deletion.type === type);
@@ -496,7 +499,8 @@ function isDeleted(record, deletion, list) {
 /** The deletion without the names it leaves unclear: no entry number, and more than one listing of that name. */
 function withoutUnclearNames(deletion, records, lists, heldRecords) {
   if (deletion.numbers.length) return deletion;
-  const possible = record => !deletion.type || !typeOf(record) || deletion.type === typeOf(record);
+  const fits = (given, own) => !given || !own || given === own;
+  const possible = record => fits(deletion.type, typeOf(record)) && fits(headingOf(deletion.list), headingOf(lists[record.id]));
   const names = deletion.names.filter(name => {
     const added = records.filter(record => normalizeName(record.name) === name && reaches(deletion, record, lists[record.id]) && possible(record));
     if (added.length !== 1) return !added.length;

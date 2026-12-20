@@ -283,6 +283,14 @@ describe('ingestEuOfficialJournal', () => {
     assert.deepEqual(await remaining(listed(IRAN, heading('I')), deleted(IRAN, heading('II'))), ['Missing PERSON'], 'another heading');
     assert.deepEqual(await remaining(listed(IRAN, heading('II')), deleted(IRAN, heading('II'))), [], 'the same heading');
 
+    const named = (intro, ...lines) => ({ title: IRAN, body: act(p(intro) + p('the following entry is deleted:') + lines.map(p).join('')) });
+    for (const lines of [['‘2.', 'Missing PERSON'], ['Missing PERSON']]) {
+      assert.deepEqual(await remaining(listed(IRAN, heading('I')), named(heading('II'), ...lines)), ['Missing PERSON'], `${lines} under another heading`);
+      assert.deepEqual(await remaining(listed(IRAN, annex('IX', '267/2012')), named(heading('II'), ...lines)), ['Missing PERSON'], `${lines} with the entry's heading unknown`);
+      assert.deepEqual(await remaining(listed(IRAN, heading('II')), named(heading('II'), ...lines)), [], `${lines} under the same heading`);
+      assert.deepEqual(await remaining(listed(IRAN, heading('II')), named(annex('IX', '267/2012'), ...lines)), [], `${lines} with no heading given`);
+    }
+
     const byName = { title: IRAN_RIGHTS, body: act(p(annex('I', '359/2011')) + p('the following entry is deleted:') + p('Missing PERSON')) };
     assert.deepEqual(await remaining(listed(IRAN, annex('IX', '267/2012')), byName), ['Missing PERSON'], 'a name under another regulation');
   });
