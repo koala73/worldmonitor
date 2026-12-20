@@ -1173,6 +1173,7 @@ const AVIATION_NOTIFY_SOURCES = {
 // spam on every tick.
 
 async function dispatchAviationNotifications(alerts, notifySource) {
+  if (!notificationDedup.notificationQueueingEnabled()) return;
   const severeAlerts = alerts.filter(a =>
     a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' || a.severity === 'FLIGHT_DELAY_SEVERITY_MAJOR',
   );
@@ -1230,6 +1231,7 @@ async function dispatchAviationNotifications(alerts, notifySource) {
 }
 
 async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {}) {
+  if (!notificationDedup.notificationQueueingEnabled()) return;
   const prev = await upstashGet(NOTAM_PREV_CLOSED_KEY);
   const prevSet = new Set(Array.isArray(prev) ? prev : []);
   const newClosures = closedIcaos.filter(icao => !prevSet.has(icao));
