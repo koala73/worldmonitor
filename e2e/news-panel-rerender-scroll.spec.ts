@@ -219,6 +219,15 @@ test.describe('NewsPanel re-render scroll clamping (#12794)', () => {
       await waitFrames(3);
       const countAfterRealScroll = activityTracker.getNewCount(panelId);
 
+      const scrollTopBeforeNonClampingRerender = content.scrollTop;
+      await renderAndSettle([makeItem(600, Date.now()), ...shorterItems]);
+      const scrollTopAfterNonClampingRerender = content.scrollTop;
+      const countAfterNonClampingRerender = activityTracker.getNewCount(panelId);
+
+      content.scrollTop = scrollTopAfterNonClampingRerender + 1;
+      await waitFrames(3);
+      const countAfterSmallScroll = activityTracker.getNewCount(panelId);
+
       panel.destroy();
 
       return {
@@ -226,6 +235,10 @@ test.describe('NewsPanel re-render scroll clamping (#12794)', () => {
         scrollTopAfterRerender,
         countAfterRerender,
         countAfterRealScroll,
+        scrollTopBeforeNonClampingRerender,
+        scrollTopAfterNonClampingRerender,
+        countAfterNonClampingRerender,
+        countAfterSmallScroll,
       };
     });
 
@@ -233,5 +246,8 @@ test.describe('NewsPanel re-render scroll clamping (#12794)', () => {
     expect(result.scrollTopAfterRerender).toBeLessThan(result.scrollTopBeforeRerender);
     expect(result.countAfterRerender).toBe(1);
     expect(result.countAfterRealScroll).toBe(0);
+    expect(result.scrollTopAfterNonClampingRerender).toBe(result.scrollTopBeforeNonClampingRerender);
+    expect(result.countAfterNonClampingRerender).toBe(1);
+    expect(result.countAfterSmallScroll).toBe(0);
   });
 });

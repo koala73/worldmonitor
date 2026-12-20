@@ -90,6 +90,7 @@ export class NewsPanel extends Panel {
   private searchRevealTimer: ReturnType<typeof setTimeout> | null = null;
   private boundScrollHandler: (() => void) | null = null;
   private boundClickHandler: (() => void) | null = null;
+  private lastScrollTop = 0;
   private ignoredScrollTop: number | null = null;
 
   // Sort mode toggle (#107)
@@ -194,6 +195,7 @@ export class NewsPanel extends Panel {
     // Mark as seen when panel content is scrolled
     this.boundScrollHandler = () => {
       const scrollTop = this.content.scrollTop;
+      this.lastScrollTop = scrollTop;
       if (this.ignoredScrollTop !== null) {
         const ignored = this.ignoredScrollTop;
         this.ignoredScrollTop = null;
@@ -205,13 +207,15 @@ export class NewsPanel extends Panel {
 
     // Mark as seen on click anywhere in panel
     this.boundClickHandler = () => {
+      this.ignoredScrollTop = null;
       activityTracker.markAsSeen(this.panelId);
     };
     this.element.addEventListener('click', this.boundClickHandler);
   }
 
   private recordRenderScrollPosition(): void {
-    this.ignoredScrollTop = this.content.scrollTop;
+    const scrollTop = this.content.scrollTop;
+    this.ignoredScrollTop = scrollTop !== this.lastScrollTop ? scrollTop : null;
   }
 
   public setRelatedAssetHandlers(options: {
