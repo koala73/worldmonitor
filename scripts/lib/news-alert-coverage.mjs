@@ -673,7 +673,7 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
         try {
           const alias = JSON.parse(rawAliases[i]);
           if (typeof alias?.id === 'string' && typeof alias.targetId === 'string' && typeof alias.title === 'string'
-            && alias.id !== decision.id && anchorIds.has(alias.targetId)) {
+            && anchorIds.has(alias.targetId)) {
             aliases.push({ id: alias.id, targetId: alias.targetId, title: alias.title, at: Number(rawAliases[i + 1]) });
           }
         } catch { /* skip a malformed member */ }
@@ -681,8 +681,9 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
     }
     decision.candidates = anchors.length;
     if (!anchors.length || !fitsPrompt(title)) return;
+    const rawClauses = compoundClauses(title);
     const clauses = judgedClauses(title);
-    decision.threatClauses = compoundClauses(title).length - clauses.length;
+    decision.threatClauses = rawClauses.length - clauses.length;
     // A compound headline is also searched clause by clause; queries[0] is
     // always the whole headline. A roundup left with one clause once its
     // threats are set aside is searched by that clause too: it is what the
@@ -769,7 +770,7 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
     // corroborated updates (< 3 independent publishers) are skipped for
     // subscribers who actually received >= 2 of these recent cluster alerts;
     // >= 3-publisher updates break through.
-    if (clauses.length < 2 && decision.unrelatedClause == null && decision.retrieval === 'embedding' && publisherCountFor(event) < STORY_COOLDOWN_MIN_PUBLISHERS) {
+    if (rawClauses.length < 2 && decision.unrelatedClause == null && decision.retrieval === 'embedding' && publisherCountFor(event) < STORY_COOLDOWN_MIN_PUBLISHERS) {
       const recentCluster = wholeScored.filter(a =>
         Number.isFinite(a.at) && (now - a.at) <= STORY_COOLDOWN_WINDOW_MS
         && a.score >= STORY_COOLDOWN_MIN_SIMILARITY);
