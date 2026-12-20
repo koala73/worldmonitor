@@ -16,14 +16,17 @@ vi.mock('@/services/country-geometry', () => ({
 import { GlobeMap } from '@/components/GlobeMap';
 import { getCountryAtCoordinates } from '@/services/country-geometry';
 
-type GlobeHost = GlobeMap & {
+type GlobeHost = {
   globe: {
     toGlobeCoords(x: number, y: number): { lat: number; lng: number } | null;
     scene(): null;
     globeMaterial(): null;
     _destructor(): void;
   };
-  installCountryClick?: (canvas: HTMLCanvasElement) => void;
+  installCountryClick(canvas: HTMLCanvasElement): void;
+  setOnCountryClick: GlobeMap['setOnCountryClick'];
+  whenReady: GlobeMap['whenReady'];
+  destroy: GlobeMap['destroy'];
 };
 
 function setupGlobe(coords: { lat: number; lng: number } | null = { lat: 46.6, lng: 2.2 }) {
@@ -33,7 +36,7 @@ function setupGlobe(coords: { lat: number; lng: number } | null = { lat: 46.6, l
   host.append(canvas);
 
   const state = { layers: {}, timeRange: '7d', view: 'global', zoom: 1, pan: { x: 0, y: 0 } };
-  const map = new GlobeMap(host, state as unknown as ConstructorParameters<typeof GlobeMap>[1]) as GlobeHost;
+  const map = new GlobeMap(host, state as unknown as ConstructorParameters<typeof GlobeMap>[1]) as unknown as GlobeHost;
   map.whenReady().catch(() => {});
   map.globe = {
     toGlobeCoords: vi.fn(() => coords),
@@ -41,7 +44,7 @@ function setupGlobe(coords: { lat: number; lng: number } | null = { lat: 46.6, l
     globeMaterial: () => null,
     _destructor: () => {},
   };
-  map.installCountryClick?.(canvas);
+  map.installCountryClick(canvas);
 
   const onCountryClick = vi.fn();
   map.setOnCountryClick(onCountryClick);
