@@ -467,6 +467,11 @@ describe('reissueFirstTouchSetCookie', () => {
     }
   });
 
+  it('leaves the page its own copy when its clock is so far ahead that a record dated by ours looks expired', () => {
+    const record = { referrer: 'google.com', capturedAt: NOW + ACQUISITION_TTL_MS + 1 };
+    assert.equal(reissueFirstTouchSetCookie({ url, cookieHeader: cookie(record), now: NOW }), null);
+  });
+
   it('drops fields the record format does not allow', () => {
     const setCookie = reissueFirstTouchSetCookie({
       url, now: NOW, cookieHeader: cookie({ referrer: 'direct', note: 'x'.repeat(3000), capturedAt: NOW }),

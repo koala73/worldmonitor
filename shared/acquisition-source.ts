@@ -333,8 +333,9 @@ export function reissueFirstTouchSetCookie(input: {
   const jar = requestCookieJar(input.cookieHeader);
   const storage = acquisitionCookieStorage(jar, new URL(input.url));
   // The page wrote this record a moment ago, by the visitor's clock. One ahead
-  // of ours is dated by ours, so later reads on either side accept it.
-  const record = readFirstTouchRecord(storage, input.now, Infinity);
+  // of ours is dated by ours, so later reads on either side accept it. Past the
+  // record's lifetime the page would read our date as expired, so leave its own.
+  const record = readFirstTouchRecord(storage, input.now, ACQUISITION_TTL_MS);
   if (!record) return null;
   const capturedAt = Math.min(record.capturedAt, input.now);
   storage.setItem(ACQUISITION_COOKIE_NAME, JSON.stringify({ ...record.source, capturedAt }));
