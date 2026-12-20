@@ -3735,7 +3735,8 @@ export class App {
     const storedDisabled = SITE_VARIANT === 'full'
       ? repairDisabledFeedList(this.currentSourceCapLanguage())
       : loadDisabledFeedList(null);
-    const persistedDisabled = new Set(storedDisabled ?? []);
+    // Read again: a repair that could not be saved must not count as persisted.
+    const persistedDisabled = new Set(loadDisabledFeedList(null) ?? []);
     const pending = this.state.pendingSourcePreferences;
     const baselineDisabled = new Set(pending?.fallbackDisabledSources ?? storedDisabled ?? []);
     for (const [name, disabled] of pending?.edits ?? []) {

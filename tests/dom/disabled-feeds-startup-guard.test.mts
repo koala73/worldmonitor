@@ -77,11 +77,11 @@ describe('disabled feeds startup guard (#12725)', () => {
     app.destroy();
   });
 
-  it('keeps the defaults through a plan check when the repaired list cannot be saved', () => {
+  it('keeps the defaults and a pending edit through a plan check when the repaired list cannot be saved', () => {
     seedReturningDisabledFeeds(JSON.stringify(['Reuters']));
     const app = makeApp();
     const live = app as unknown as {
-      state: { disabledSources: Set<string> };
+      state: { disabledSources: Set<string>; pendingSourcePreferences?: { edits: Map<string, boolean> } };
       applyCloudSyncedPrefsToRuntime(keys: readonly string[]): void;
       reconcileSourceLimitForTier(pro: boolean): boolean;
     };
@@ -99,7 +99,21 @@ describe('disabled feeds startup guard (#12725)', () => {
       live.applyCloudSyncedPrefsToRuntime([STORAGE_KEYS.disabledFeeds]);
       live.reconcileSourceLimitForTier(true);
       expect(localStorage.getItem(STORAGE_KEYS.disabledFeeds)).toBe('{}');
-      expect([...live.state.disabledSources].sort()).toEqual(computeDefaultDisabledSources('en').sort());
+      const defaults = computeDefaultDisabledSources('en').sort();
+      expect([...live.state.disabledSources].sort()).toEqual(defaults);
+
+      // The edit matches a default, so only the stored value shows that it is still unsaved.
+      const edits = new Map([[defaults[0]!, true]]);
+      live.state.pendingSourcePreferences = {
+        ...live.state.pendingSourcePreferences, gateOwned: null, migrationMarkers: [], edits,
+      } as typeof live.state.pendingSourcePreferences;
+      live.reconcileSourceLimitForTier(true);
+      expect(live.state.pendingSourcePreferences?.edits).toEqual(edits);
+
+      vi.unstubAllGlobals();
+      live.reconcileSourceLimitForTier(true);
+      expect(live.state.pendingSourcePreferences).toBeUndefined();
+      expect((JSON.parse(localStorage.getItem(STORAGE_KEYS.disabledFeeds)!) as string[]).sort()).toEqual(defaults);
     } finally {
       vi.unstubAllGlobals();
       app.destroy();
