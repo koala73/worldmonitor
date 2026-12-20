@@ -61,8 +61,9 @@ describe('callLlmReasoningStream error bodies', () => {
     process.env.LLM_REASONING_PROVIDER = 'openrouter';
     delete process.env.LLM_REASONING_MODEL;
     delete process.env.OLLAMA_API_URL;
-    delete process.env.LLM_API_URL;
-    delete process.env.LLM_API_KEY;
+    process.env.LLM_API_URL = GENERIC_URL;
+    process.env.LLM_API_KEY = 'generic-test-key';
+    process.env.LLM_MODEL = GENERIC_MODEL;
   });
 
   for (const mode of ['oversized', 'stalled', 'cancelled'] as const) {
@@ -543,7 +544,7 @@ describe('callLlm', () => {
     // which runs even if an assertion above throws — no manual cleanup here.
   });
 
-  it('keeps user-typed reasoning prompts off the NVIDIA free backup (#8570)', async () => {
+  it('keeps user-typed reasoning prompts off the NVIDIA free model (#8570)', async () => {
     process.env.OPENROUTER_API_KEY = 'or-test-key';
     delete process.env.LLM_REASONING_PROVIDER;
     delete process.env.LLM_REASONING_MODEL;
@@ -563,10 +564,9 @@ describe('callLlm', () => {
       messages: [{ role: 'user', content: 'What happens to my portfolio?' }],
     })).text();
 
-    assert.ok(attemptedModels.includes('google/gemma-4-26b-a4b-it:free'), 'the gemma free leg still serves reasoning calls');
-    assert.equal(
-      attemptedModels.includes('nvidia/nemotron-3.5-super-vl:free'),
-      false,
+    assert.deepEqual(
+      attemptedModels,
+      ['deepseek/deepseek-v4-flash', 'deepseek/deepseek-v4-flash'],
       'NVIDIA logs free-endpoint prompts, so chat and deduction text must never reach it',
     );
 
@@ -574,7 +574,7 @@ describe('callLlm', () => {
     await callLlm({ messages: [{ role: 'user', content: 'Summarize these headlines.' }] });
     assert.ok(
       attemptedModels.includes('nvidia/nemotron-3.5-super-vl:free'),
-      'the default chain keeps the backup for public-data prompts',
+      'the default chain keeps the free model for public-data prompts',
     );
   });
 
@@ -624,10 +624,11 @@ describe('callLlm', () => {
         return new Response('', { status: 200 });
       }
       if (url.includes('openrouter.ai')) {
-        const body = JSON.parse(String(init?.body || '{}')) as { model?: string; reasoning?: unknown };
+        const body = JSON.parse(String(init?.body || '{}')) as { model?: string; reasoning?: unknown; provider?: unknown };
         attemptedModels.push(body.model || '');
-        if (body.model === 'google/gemma-4-26b-a4b-it:free') {
-          assert.deepEqual(body.reasoning, { enabled: false });
+        assert.deepEqual(body.reasoning, { enabled: false });
+        assert.ok(body.provider, 'every OpenRouter attempt must carry provider routing');
+        if (body.model === 'nvidia/nemotron-3.5-super-vl:free') {
           return new Response(JSON.stringify({
             choices: [{ message: { content: 'OpenRouter free fallback answer' } }],
             usage: { total_tokens: 20 },
@@ -650,34 +651,38 @@ describe('callLlm', () => {
     });
 
     assert.ok(result);
-    assert.equal(result.provider, 'openrouter-free');
-    assert.equal(result.model, 'google/gemma-4-26b-a4b-it:free');
+    assert.equal(result.provider, 'openrouter-free-backup');
+    assert.equal(result.model, 'nvidia/nemotron-3.5-super-vl:free');
     assert.equal(result.content, 'OpenRouter free fallback answer');
     assert.deepEqual(attemptedModels, [
       'deepseek/deepseek-v4-flash',
-      'google/gemma-4-26b-a4b-it:free',
+      'nvidia/nemotron-3.5-super-vl:free',
     ]);
   });
 
-  it('accepts the fixed OpenRouter backup after the paid and primary models return empty content', async () => {
+  it('tries the free model after a paid timeout when the independent fallback probed offline during the attempt', async () => {
     process.env.OPENROUTER_API_KEY = 'or-test-key';
     process.env.LLM_API_URL = GENERIC_URL;
     process.env.LLM_API_KEY = 'generic-test-key';
     process.env.LLM_MODEL = GENERIC_MODEL;
     delete process.env.OLLAMA_API_URL;
 
-    const bodies: Array<Record<string, unknown>> = [];
+    const attemptedModels: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (!url.includes('openrouter.ai')) {
-        throw new Error('the generic fallback must not be reached when the backup free model succeeds');
+      if ((init?.method || 'GET') === 'GET') {
+        if (url.includes('llm.example.test')) throw new TypeError('fetch failed');
+        return new Response('', { status: 200 });
       }
-      const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
-      bodies.push(body);
-      const content = body.model === 'nvidia/nemotron-3.5-super-vl:free' ? 'backup answer' : '';
+      const { model } = JSON.parse(String(init?.body || '{}')) as { model: string };
+      attemptedModels.push(model);
+      if (model === 'deepseek/deepseek-v4-flash') {
+        // Let the fallback's early probe settle before the stall ends.
+        await new Promise((resolve) => setImmediate(resolve));
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
       return new Response(JSON.stringify({
-        choices: [{ message: { content } }],
+        choices: [{ message: { content: 'free answer' } }],
         usage: { total_tokens: 5 },
       }), { status: 200 });
     }) as typeof fetch;
@@ -685,16 +690,7 @@ describe('callLlm', () => {
     const result = await callLlm({ messages: [{ role: 'user', content: 'Answer briefly.' }] });
 
     assert.equal(result?.provider, 'openrouter-free-backup');
-    assert.equal(result?.model, 'nvidia/nemotron-3.5-super-vl:free');
-    assert.deepEqual(bodies.map(body => body.model), [
-      'deepseek/deepseek-v4-flash',
-      'google/gemma-4-26b-a4b-it:free',
-      'nvidia/nemotron-3.5-super-vl:free',
-    ]);
-    for (const body of bodies) {
-      assert.deepEqual(body.reasoning, { enabled: false });
-      assert.ok(body.provider, 'every OpenRouter fallback must carry provider routing');
-    }
+    assert.deepEqual(attemptedModels, ['deepseek/deepseek-v4-flash', 'nvidia/nemotron-3.5-super-vl:free']);
   });
 
   it('bounds a stalled free model and preserves the independent fallback budget', async () => {
@@ -724,7 +720,7 @@ describe('callLlm', () => {
       if (body.model === 'deepseek/deepseek-v4-flash') {
         return new Response('paid unavailable', { status: 503 });
       }
-      if (body.model === 'google/gemma-4-26b-a4b-it:free') {
+      if (body.model === 'nvidia/nemotron-3.5-super-vl:free') {
         now += timeout;
         throw Object.assign(new Error('free model timed out'), { name: 'TimeoutError' });
       }
@@ -745,7 +741,7 @@ describe('callLlm', () => {
     assert.equal(result?.provider, 'generic');
     assert.deepEqual(attempted, [
       { model: 'deepseek/deepseek-v4-flash', timeout: 15_000 },
-      { model: 'google/gemma-4-26b-a4b-it:free', timeout: 8_000 },
+      { model: 'nvidia/nemotron-3.5-super-vl:free', timeout: 8_000 },
       { model: GENERIC_MODEL, timeout: 14_000 },
     ]);
   });
@@ -871,7 +867,7 @@ describe('callLlm', () => {
           usage: { total_tokens: 5 },
         }), { status: 200 });
       }
-      // Non-timeout 503 after spending half the 2.5 s budget: openrouter-free must be skipped
+      // Non-timeout 503 after spending half the 2.5 s budget: openrouter-free-backup must be skipped
       // so the independent generic fallback keeps its full 1,250 ms reserve.
       now += 1_250;
       return new Response('upstream overloaded', { status: 503 });
@@ -1026,7 +1022,7 @@ describe('callLlm', () => {
       assert.ok(errLine.includes('REGION_BLOCK'), 'the leading body slice must be visible');
       const bodyPart = errLine.slice(errLine.indexOf('body=') + 5);
       assert.ok(bodyPart.length <= 300, `logged body must be capped at 300 chars, got ${bodyPart.length}`);
-      assert.equal(cancelledCount, 3, 'each OpenRouter error-body stream must be cancelled after the bounded read');
+      assert.equal(cancelledCount, 2, 'each OpenRouter error-body stream must be cancelled after the bounded read');
     } finally {
       console.warn = originalWarn;
     }
@@ -1118,7 +1114,7 @@ describe('callLlm', () => {
         messages: [{ role: 'user', content: `attempt ${attempt}` }],
         modelOverrides: { openrouter: 'ghost/ghost-model-v9' },
       });
-      assert.equal(result?.provider, 'openrouter-free', 'the fixed free fallback must keep serving every call');
+      assert.equal(result?.provider, 'openrouter-free-backup', 'the fixed free fallback must keep serving every call');
     }
 
     const rejectedModelPosts = attemptedModels.filter(model => model === 'ghost/ghost-model-v9');
@@ -1182,6 +1178,7 @@ describe('callLlm', () => {
     delete process.env.OLLAMA_API_URL;
 
     const attemptedModels: string[] = [];
+    let fallbackPosts = 0;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
@@ -1189,23 +1186,12 @@ describe('callLlm', () => {
       if (url.includes('openrouter.ai')) {
         const model = String((JSON.parse(String(init?.body || '{}')) as Record<string, unknown>).model || '');
         attemptedModels.push(model);
-        if (model !== 'ghost/ghost-model-v9') {
-          const body = [
-            'data: {"choices":[{"delta":{"content":"free fallback"}}]}',
-            '',
-            'data: [DONE]',
-            '',
-          ].join('\n');
-          return new Response(body, {
-            status: 200,
-            headers: { 'Content-Type': 'text/event-stream' },
-          });
-        }
         return new Response(JSON.stringify({
           error: { message: 'ghost/ghost-model-v9 is not a valid model ID' },
         }), { status: 400 });
       }
 
+      fallbackPosts += 1;
       const body = [
         'data: {"choices":[{"delta":{"content":"generic fallback"}}]}',
         '',
@@ -1222,7 +1208,7 @@ describe('callLlm', () => {
       const output = await new Response(callLlmReasoningStream({
         messages: [{ role: 'user', content: `attempt ${attempt}` }],
       })).text();
-      assert.match(output, /free fallback/);
+      assert.match(output, /generic fallback/);
       assert.match(output, /"done":true/);
     }
 
@@ -1231,11 +1217,7 @@ describe('callLlm', () => {
       2,
       'the quarantined stream model must be skipped before another completion request',
     );
-    assert.equal(
-      attemptedModels.filter(model => model === 'google/gemma-4-26b-a4b-it:free').length,
-      4,
-      'the fixed free fallback must continue serving every stream',
-    );
+    assert.equal(fallbackPosts, 4, 'the fallback must continue serving every stream');
   });
 
   it('clears a stream model rejection on HTTP success even when the stream is empty', async () => {
@@ -1270,9 +1252,8 @@ describe('callLlm', () => {
       })).text();
     }
 
-    // Two posts per stream: ghost, then the gemma free leg. The stream skips
-    // the NVIDIA free backup for user-typed text (#8570).
-    assert.equal(postCount, 6);
+    // One post per stream: user-typed text skips the NVIDIA free model (#8570).
+    assert.equal(postCount, 3);
     assert.equal(ghostAttempts, 3);
     assert.equal(
       isModelUsable('https://openrouter.ai/api/v1/chat/completions', 'ghost/ghost-model-v9'),
@@ -1369,8 +1350,9 @@ describe('callLlmReasoningStream termination (#12121)', () => {
     process.env.AXIOM_API_TOKEN = 'test-axiom-token';
     delete process.env.LLM_REASONING_MODEL;
     delete process.env.OLLAMA_API_URL;
-    delete process.env.LLM_API_URL;
-    delete process.env.LLM_API_KEY;
+    process.env.LLM_API_URL = GENERIC_URL;
+    process.env.LLM_API_KEY = 'generic-test-key';
+    process.env.LLM_MODEL = GENERIC_MODEL;
     capturedEvents = [];
   });
 

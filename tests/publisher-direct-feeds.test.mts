@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { transpileModule } from 'typescript';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import { disabledFeedListSource } from './_lib/disabled-feed-list-source.mts';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { __testing__ } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { isFeedInLanguage } from '../src/services/feed-language';
@@ -152,7 +153,7 @@ describe('publisher-direct RSS feeds', () => {
     const end = app.indexOf('      // Locale boost:', start);
     assert.ok(start >= 0 && end > start);
     const startup = transpileModule(
-      `let sessionDisabledSources;\nconst settledMigrations = new Set();\nconst pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}\n({ sessionDisabledSources, pendingSourceMigrationMarkers });`,
+      `${disabledFeedListSource(app)}\nlet sessionDisabledSources;\nconst settledMigrations = new Set();\nconst pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}\n({ sessionDisabledSources, pendingSourceMigrationMarkers });`,
       {},
     ).outputText;
     const key = 'worldmonitor-disabled-feeds';

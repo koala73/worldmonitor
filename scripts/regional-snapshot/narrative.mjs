@@ -15,7 +15,7 @@
 //     the evidence IDs already computed by collectEvidence(). Unknown IDs
 //     are silently filtered so a halluci­nated ID never leaks through.
 //   - Provider chain mirrors seed-insights.mjs / seed-forecasts.mjs:
-//     paid OpenRouter → two fixed free OpenRouter models. Ollama skipped: the narrative call
+//     paid OpenRouter → one fixed free OpenRouter model. Ollama skipped: the narrative call
 //     runs on Railway which has no local model.
 //   - `callLlm` is dependency-injected so unit tests can exercise the full
 //     prompt + parser without network.
@@ -27,7 +27,6 @@ import { withRetry, httpRetryError, createLlmBudgetError, isLlmBudgetError } fro
 import { buildLlmCallEvent, emitLlmEvents } from '../lib/llm-telemetry.cjs';
 import {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } from '../_llm-model-timeouts.mjs';
 import { formatBalanceForPrompt } from './_helpers.mjs';
@@ -73,22 +72,6 @@ const DEFAULT_PROVIDERS = [
       'User-Agent': CHROME_UA,
     }),
     extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
-  },
-  {
-    name: 'openrouter-free',
-    envKey: 'OPENROUTER_API_KEY',
-    apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    model: OPENROUTER_FREE_PRIMARY_MODEL,
-    timeout: 20_000,
-    headers: (key) => ({
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://worldmonitor.app',
-      'X-Title': 'World Monitor',
-      'User-Agent': CHROME_UA,
-    }),
-    extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
-    maxRetries: 0,
   },
   {
     name: 'openrouter-free-backup',

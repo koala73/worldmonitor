@@ -111,6 +111,57 @@ it.each([
   expect(snapshot()).toEqual(before);
 });
 
+describe('disabled feeds import (#12725)', () => {
+  it.each(['{}', '5', 'true', '[1]', 'not JSON'])(
+    'rejects malformed worldmonitor-disabled-feeds value %s without changing any storage',
+    async value => {
+      const before = snapshot();
+      await expect(importSettings(file({
+        'worldmonitor-theme': 'light',
+        'worldmonitor-disabled-feeds': value,
+      }))).rejects.toThrow();
+      expect(snapshot()).toEqual(before);
+    },
+  );
+
+  it.each(['{}', '5', 'true', '[1]', 'not JSON'])(
+    'rejects malformed worldmonitor-disabled-feeds-tech value %s without changing any storage',
+    async value => {
+      const before = snapshot();
+      await expect(importSettings(file({
+        'worldmonitor-theme': 'light',
+        'worldmonitor-disabled-feeds-tech': value,
+      }))).rejects.toThrow();
+      expect(snapshot()).toEqual(before);
+    },
+  );
+
+  it.each(['[]', '["Reuters"]'])('imports a valid disabled-feeds array %s', async value => {
+    await expect(importSettings(file({
+      'worldmonitor-disabled-feeds': value,
+      'worldmonitor-disabled-feeds-tech': value,
+    }))).resolves.toEqual({ success: true, keysImported: 2 });
+    expect(localStorage.getItem('worldmonitor-disabled-feeds')).toBe(value);
+    expect(localStorage.getItem('worldmonitor-disabled-feeds-tech')).toBe(value);
+  });
+
+  it.each([
+    ['{}', undefined], ['[1]', undefined], ['not JSON', undefined], ['["BBC World",1]', '["BBC World"]'],
+  ])('exports a file that can be imported when the stored list is %s', async (value, exported) => {
+    localStorage.setItem('worldmonitor-disabled-feeds', value);
+    localStorage.setItem('worldmonitor-disabled-feeds-tech', '["Reuters"]');
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:settings');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    exportSettings();
+    const text = await (create.mock.calls[0]![0] as Blob).text();
+    const { data } = JSON.parse(text) as { data: Record<string, string> };
+    expect(data['worldmonitor-disabled-feeds']).toBe(exported);
+    expect(data['worldmonitor-disabled-feeds-tech']).toBe('["Reuters"]');
+    await expect(importSettings(new File([text], 'export.json'))).resolves.toMatchObject({ success: true });
+  });
+});
+
 it('restores earlier entries when a later quota write fails', async () => {
   const before = snapshot();
   const original = localStorage.setItem.bind(localStorage);

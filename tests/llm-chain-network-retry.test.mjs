@@ -157,7 +157,7 @@ describe('llm-chain network retry', () => {
     let out;
     try {
       out = await callLLM('sys', 'user', {
-        allowedProviders: ['openrouter', 'openrouter-free'], networkRetryDelaysMs: [50], deadlineAt,
+        allowedProviders: ['openrouter', 'openrouter-free-backup'], networkRetryDelaysMs: [50], deadlineAt,
         onAttempt: (a) => attempts.push(a),
       });
     } finally {

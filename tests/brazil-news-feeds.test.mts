@@ -6,6 +6,7 @@ import { transpileModule } from 'typescript';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import { disabledFeedListSource } from './_lib/disabled-feed-list-source.mts';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { __testing__ } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { isFeedInLanguage } from '../src/services/feed-language';
@@ -46,7 +47,7 @@ describe('opt-in Brazil news coverage', () => {
     const start = app.indexOf("      const brazilOptInKey =");
     const end = app.indexOf('      const publisherDirectOptInKey =', start);
     assert.ok(start >= 0 && end > start);
-    const startup = transpileModule(`let sessionDisabledSources; const settledMigrations = new Set(); const pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}`, {}).outputText;
+    const startup = transpileModule(`${disabledFeedListSource(app)} let sessionDisabledSources; const settledMigrations = new Set(); const pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}`, {}).outputText;
     const key = 'worldmonitor-disabled-feeds';
     const marker = 'worldmonitor-brazil-optin-v1';
     for (const previous of [undefined, '["existing-choice"]']) {

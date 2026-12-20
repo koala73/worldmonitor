@@ -860,11 +860,11 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
   it('excludes openrouter-free-backup, fires onProviderAccepted only on provider calls (not cache hits), and honors abort signal', async () => {
     const frQuake = 'Quels sont les derniers tremblements de terre ?';
 
-    // 1. When paid and primary free OpenRouter fail, translation never falls back to openrouter-free-backup (NVIDIA).
+    // 1. When paid OpenRouter fails, translation never falls back to openrouter-free-backup (NVIDIA).
     const backupEnv = withStubbedRetrievalEnv(DIGEST, () => ({ status: 503 }));
     try {
       await assembleAnalystContext(undefined, 'all', frQuake, frQuake, { routingDecisionPromise: DEFAULT_ROUTING });
-      assert.equal(backupEnv.llmCalls.length, 2, 'should try openrouter and openrouter-free only, not openrouter-free-backup');
+      assert.equal(backupEnv.llmCalls.length, 1, 'should try openrouter only, not openrouter-free-backup');
       assert.ok(
         backupEnv.llmModels.every((m) => !m.includes('nvidia')),
         `expected no NVIDIA free-backup model in ${JSON.stringify(backupEnv.llmModels)}`,

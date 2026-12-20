@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { transpileModule } from 'typescript';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import { disabledFeedListSource } from './_lib/disabled-feed-list-source.mts';
 import * as migrations from '../src/utils/cloud-prefs-migrations';
 
 // Runs the real constructor block from src/App.ts, so a migration added to the
@@ -41,7 +42,7 @@ before(async () => {
   const end = app.indexOf('      if (sessionDisabledSources) {', start);
   assert.ok(start >= 0 && end > start, 'source migration block not found in src/App.ts');
   block = transpileModule(
-    `let sessionDisabledSources; let sourcePreferencesMissing = false; const pendingSourceMigrationMarkers = [];\n{\n${
+    `${disabledFeedListSource(app)}\nlet sessionDisabledSources; let sourcePreferencesMissing = false; const pendingSourceMigrationMarkers = [];\n{\n${
       app.slice(start, end).replace('this.currentSourceCapLanguage()', 'bootLang')}\n}\nsessionDisabledSources;`,
     {},
   ).outputText;
@@ -199,16 +200,34 @@ describe('fresh-profile source seed', () => {
     assert.deepEqual(sortedList(store).filter(name => boosted.has(name)), []);
   });
 
-  for (const stored of ['{"a":true}', '5', 'true', 'null', 'not json']) {
+  for (const stored of ['{"a":true}', '5', 'true', 'null', '[1]', 'not json']) {
     it(`replaces an unusable stored list (${stored}) with defaults`, () => {
-      // A surviving country-coverage marker says nothing about a value that is not a list.
-      for (const markers of [[], [['worldmonitor-country-coverage-optin-v1', 'done']]] as Array<Array<[string, string]>>) {
-        const store = new Map<string, string>([[LIST, stored], ...markers]);
+      const finished = new Map<string, string>();
+      boot(finished, 'de');
+      finished.delete(LIST);
+      const defaults = [...deps.computeDefaultDisabledSources('de')].sort();
+      // A surviving marker says nothing about a value that is not a list. The damage can
+      // come before the migrations, part way through them, or after all of them.
+      for (const migrated of [[], [['worldmonitor-country-coverage-optin-v1', 'done']], [[BASE, 'done']], [...finished]] as Array<Array<[string, string]>>) {
+        const store = new Map<string, string>([[LIST, stored], ...migrated]);
         boot(store, 'de');
-        assert.deepEqual(sortedList(store), [...deps.computeDefaultDisabledSources('de')].sort());
+        assert.deepEqual(sortedList(store), defaults, `${migrated.length} markers`);
+
+        const blocked = new Map<string, string>([[LIST, stored], ...migrated]);
+        const session = boot(blocked, 'de', key => key === LIST);
+        assert.equal(blocked.get(LIST), stored);
+        assert.deepEqual([...session!].sort(), defaults, `${migrated.length} markers, list cannot be saved`);
       }
     });
   }
+
+  it('keeps the usable names of a partly damaged list', () => {
+    const store = new Map<string, string>();
+    boot(store, 'de');
+    store.set(LIST, '["BBC World",1]');
+    boot(store, 'de');
+    assert.equal(store.get(LIST), '["BBC World"]');
+  });
 
   it('adds a later opt-in pack to a recovered list that predates it', () => {
     const pack = new Set(deps.PUBLISHER_DIRECT_OPT_IN_SOURCES);

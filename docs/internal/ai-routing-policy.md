@@ -84,9 +84,12 @@ npx convex run --prod entitlements:setAiRoutingPolicy \
 npx convex run --prod entitlements:clearAiRoutingPolicy '{"userId":"user_XXXX"}'
 ```
 
-Valid provider names: `anthropic`, `openrouter`, `openrouter-free`,
+Valid provider names: `anthropic`, `openrouter`,
 `openrouter-free-backup`, `ollama`, `generic`. Unknown names, an empty list and
-an empty reason are rejected. The policy is per user: for a customer without an
+an empty reason are rejected. Do not name `openrouter-free-backup` unless the
+customer accepts that NVIDIA logs prompts sent to it: a policy replaces the
+default order, including the rule that keeps user-typed text off that model.
+The policy is per user: for a customer without an
 Enterprise account, set it for every user id the customer signs in or holds
 keys with, and for any seat added later. Do not write a per-user row for an
 Enterprise account member unless that member must have fewer providers than
