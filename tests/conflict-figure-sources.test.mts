@@ -233,6 +233,7 @@ describe('conflict zone related news matching', () => {
         'South Sudanese president sacks finance minister in Juba',
         'China-South Sudan trade hits $1.95 billion',
         'Chinese company promises S. Sudan medical devices',
+        'S. Sudan rebels attack Juba',
         "UN warns on 'South Sudan' crisis",
         'South\u2011Sudan rebels attack Juba',
         'South\u2013Sudan rebels attack Juba',
