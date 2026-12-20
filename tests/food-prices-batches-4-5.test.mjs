@@ -47,7 +47,9 @@ test('FEWS prices for the running month wait until it ends, so the last complete
   const running = await collectAt('2026-12-20T08:00:00Z');
   assert.deepEqual(running.observations.map(row => [row.date, row.price]), [['2026-11-30', 1100]]);
   assert.deepEqual(running.refreshedReports, [{ date: '2026-11-30' }]);
-  const ended = await collectAt('2026-12-31T08:00:00Z');
+  const lastDay = await collectAt('2026-12-31T08:00:00Z');
+  assert.deepEqual(lastDay.observations.map(row => row.date), ['2026-11-30']);
+  const ended = await collectAt('2027-01-01T08:00:00Z');
   assert.deepEqual(ended.observations.map(row => [row.date, row.price]), [['2026-12-31', 1200]]);
 });
 

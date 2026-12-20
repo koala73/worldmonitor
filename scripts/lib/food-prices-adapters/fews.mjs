@@ -6,7 +6,7 @@ const URL_BASE = 'https://fdw.fews.net/api/marketpricefacts/';
 const FOOD = /\b(?:rice|wheat|flour|maize|corn|sorghum|millet|bean|beans|oil|sugar|salt|cassava|groundnut|lentil|cowpea)\b/i;
 
 /** Select the latest public monthly food prices for one country, retaining local currency and market identity.
- * FEWS dates a month by its last day and posts part of it early, so months ending after `today` are left out. */
+ * FEWS dates a month by its last day and posts part of it early, so a month is left out until the day after it ends. */
 export function parseFews(payload, country, today) {
   if (!Array.isArray(payload) || payload.length > 20_000) throw new Error('FEWS NET response shape changed');
   const result = payload.flatMap(row => {
@@ -14,7 +14,7 @@ export function parseFews(payload, country, today) {
       || row.collection_schedule !== 'Monthly' || !FOOD.test(row.product) || !['Retail', 'Wholesale'].includes(row.price_type)) return [];
     const date = /^\d{4}-\d{2}-\d{2}$/.test(row.period_date) ? isoDate(...row.period_date.split('-')) : '';
     // common_unit_price retains local currency and normalises local pack sizes; common_currency_price is USD.
-    if (!date || date > today || !positive(row.common_unit_price) || !['kg', 'L'].includes(row.common_unit)
+    if (!date || date >= today || !positive(row.common_unit_price) || !['kg', 'L'].includes(row.common_unit)
       || !/^[A-Z]{3}$/.test(row.currency) || !row.market || !row.product_source || !row.source_organization) return [];
     return [{ item: row.product, market: `${row.market} (${row.source_organization})`, marketType: row.price_type.toLowerCase(),
       unit: row.common_unit === 'L' ? 'litre' : 'kg', currency: row.currency, date, price: Number(row.common_unit_price), origin: row.product_source }];
