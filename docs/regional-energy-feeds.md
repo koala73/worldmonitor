@@ -103,7 +103,8 @@ a MEPSO report then has 23 or 25 hour columns.
   page does not display; only the realised load is read.
   The two parts are read separately. When one fails, including when today has no
   hours by 04:00 local time, the feed publishes the other and keeps the failed
-  part's hours from the previous snapshot. Health reports `EMS_LIVE_FAILED` or
+  part's hours from the previous snapshot. Kept live hours are dropped once the
+  newest started more than five hours ago. Health reports `EMS_LIVE_FAILED` or
   `EMS_REALISED_FAILED` and warns on the third run in a row with a failed part.
   The run fails only when neither part can be read.
 - **NOS BiH** (`www.nosbih.ba`) returns the production page's table inside JSON

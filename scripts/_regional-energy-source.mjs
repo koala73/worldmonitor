@@ -194,10 +194,16 @@ export const readAnreBaseline = readSeedSnapshot => readFeedBaseline('anre', rea
 // stops fetching 80 s into the section, so one that hangs cannot use up the run.
 const EMS_READ_TIMEOUT_MS = 12000;
 
+// Every partial run renews fetchedAt, so kept live hours would keep reading as
+// current. EMS's newest hour started about two hours ago; kept ones go once it
+// is three hours older than that, when a fully failed feed turns stale.
+const EMS_LIVE_KEEP_MS = 5 * 3600000;
+
 // EMS's load has two parts: today's operational hours (area "provisional") and
 // the newest consolidated day, which covers the hours after local midnight.
 // Either can break while the other works, so each is read on its own. A failed
-// part keeps its hours from the previous snapshot and is named in `failedPart`,
+// part keeps its hours from the previous snapshot (live ones only while they
+// are recent) and is named in `failedPart`,
 // which health counts. The run fails only when neither part can be read, or
 // nothing is left to publish.
 async function readEmsLoad({ read, baseline, nowMs }) {
@@ -232,7 +238,9 @@ async function readEmsLoad({ read, baseline, nowMs }) {
   if (!failed.length) return { points };
   if (failed.length === parts.length) throw failed[0].error;
   const [{ name, area, error }] = failed;
-  points.push(...((await baseline())?.observations ?? []).filter(p => p.area === area));
+  const kept = ((await baseline())?.observations ?? []).filter(p => p.area === area);
+  const newest = Math.max(...kept.map(p => Date.parse(p.period)));
+  if (name !== 'live' || nowMs - newest <= EMS_LIVE_KEEP_MS) points.push(...kept);
   if (!points.length) throw error;
   return { points, failedPart: name };
 }
