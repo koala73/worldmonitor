@@ -97,4 +97,22 @@ describe('conflict zone related news matching', () => {
       ['Iran-backed Houthi missile targets Red Sea shipping'],
     );
   });
+
+  it('rejects unrelated global headlines that only share generic words', () => {
+    const unrelated = [
+      { title: 'Colombia military tests new surveillance drone' },
+      { title: 'South Korea chip investment hits record high' },
+      { title: 'Singapore nuclear review - The Straits Times' },
+      { title: 'Global oil tanker shipping rates climb in Atlantic' },
+      { title: 'Mexico border patrols intercept smuggling ring' },
+      { title: 'New PDF reader update fixes rendering crash' },
+    ];
+    for (const zone of CONFLICT_ZONES) {
+      assert.deepEqual(
+        matchRelatedNews(unrelated, zone),
+        [],
+        `${zone.id} should not match unrelated global headlines`,
+      );
+    }
+  });
 });
