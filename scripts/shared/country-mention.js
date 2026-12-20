@@ -421,7 +421,7 @@ const TITLE_CASE_PRECEDERS = new Set(['to', 'for', 'from', 'between', 'amid', 't
 // Words that after "Jordan" or "Chad" mean the state, not a person of that name.
 const STATE_FOLLOWERS = new Set([
   'executes', 'hangs', 'arrests', 'condemns', 'expels', 'deploys', 'suspends', 'bans', 'imposes', 'thwarts', 'reopens',
-  'extradites', 'intercepts',
+  'extradites',
   'water', 'defense', 'defence', 'army', 'military', 'forces', 'police',
   'government', 'parliament', 'ministry', 'foreign', 'security', 'economy',
   'central', 'energy', 'oil', 'border', 'airspace', 'refugees',
@@ -446,12 +446,12 @@ const SHARED_FOLLOWERS = new Set([
   'boosts', 'cuts', 'raises', 'joins', 'backs', 'blocks', 'drops', 'ends',
   'frees', 'holds', 'lifts', 'moves', 'orders', 'kill', 'kills', 'killed', 'leave', 'leaves', 'turn', 'turns',
   'passes', 'pulls', 'pushes', 'reviews', 'says', 'sets', 'slams', 'strikes',
-  'targets', 'tests', 'unveils', 'votes',
+  'targets', 'tests', 'unveils', 'votes', 'intercepts',
 ]);
 const STATE_CONTEXT = new RegExp(`(^|[^\\p{L}])(?:${[
   'U\\.?N\\.?', 'EU', 'UNHCR', 'UNRWA', 'IMF', 'World Bank', 'Refugees?', 'Troops', 'Soldiers', 'Militants?', 'Smugglers', 'ISIS',
   'Airspace', 'Ceasefire', 'Treaty', 'Embassy', 'Ambassador', 'Foreign Minister', 'Desalination', 'Air Services',
-  'Aviation', 'Agreements?', 'Ministry',
+  'Aviation', 'Agreements?', 'Ministry', 'Intercepts (?:\\p{L}+ )?(?:Drones?|Missiles?|Rockets?)',
   // Turkey is also a bird, so it needs a phrase that only fits the country.
   'Turkiye', 'In Turkey', '(?:Talks|Deal|Pact|Accord|Ties|Summit|Trade|Border) With Turkey',
 ].join('|')})(?![\\p{L}])`, 'iu');
@@ -479,16 +479,28 @@ function otherCountryNames() {
   return cachedCountryNames;
 }
 
+const PERSON_TITLE = /(^|[^\p{L}])(?:Rep|Sen|Gov|Sec|Gen|Dr|Mr|Mrs|Ms|Prof|Lt|Col|Capt|Sgt|Maj|Adm)\.$/u;
+const OTHER_ABBREVIATION = /(^|[^\p{L}])(?:vs|St)\.$/u;
+
+// A line break always ends a headline; a full stop does not after "Gen." or "vs.".
+function endsHeadline(text, match) {
+  if (/[\r\n]/.test(match[0])) return true;
+  const upToStop = text.slice(0, match.index + match[0].length).trimEnd();
+  return !PERSON_TITLE.test(upToStop) && !OTHER_ABBREVIATION.test(upToStop);
+}
+
 // The sentence/headline around the match rather than the full string, because
-// server, MCP and crawlable callers pass "title + snippet".
+// server, MCP and crawlable callers pass "title\nsnippet".
 function headlineAround(text, at) {
   const windowStart = Math.max(0, at - 200);
   const before = text.slice(windowStart, at);
-  const breakMatches = [...before.matchAll(/(?:[\r\n]|[\p{Ll}\p{N}][.!?]\s+)/gu)];
+  const breakMatches = [...before.matchAll(/(?:[\r\n]|[\p{Ll}\p{N}][.!?]\s+)/gu)]
+    .filter((m) => endsHeadline(before, m));
   const lastBreak = breakMatches.at(-1);
   const segStart = lastBreak ? windowStart + lastBreak.index + lastBreak[0].length : windowStart;
   const after = text.slice(at, at + 200);
-  const endMatch = after.match(/[\r\n]|[\p{Ll}\p{N}][.!?](?:\s|$)/u);
+  const endMatch = [...after.matchAll(/[\r\n]|[\p{Ll}\p{N}][.!?](?:\s|$)/gu)]
+    .find((m) => endsHeadline(after, m));
   const segEnd = endMatch ? at + endMatch.index + (endMatch[0].length > 1 ? 1 : 0) : Math.min(text.length, at + 200);
   return { segment: text.slice(segStart, segEnd), offset: at - segStart };
 }
@@ -532,7 +544,7 @@ function standsAlone(rawText, name, firstName) {
     const prevWord = previous.replace(/^[^\p{L}\p{N}]+/u, '');
     const afterPlace = PLACE_PREPOSITIONS.has(prevWord.toLowerCase());
     if (previous) {
-      if (INITIAL.test(prevWord)) return false;
+      if (INITIAL.test(prevWord) || PERSON_TITLE.test(prevWord)) return false;
       if (/\p{L}$/u.test(previous) && CAPITALIZED.test(prevWord)) {
         if (!afterPlace && !(titleCase && TITLE_CASE_PRECEDERS.has(prevWord.toLowerCase()))) return false;
       }

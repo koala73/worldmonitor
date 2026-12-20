@@ -193,6 +193,7 @@ describe('country mention matcher', () => {
         'Jordan Signs Banfill and Scanlan to 2027 Roster',
         'Jordan Holds Auction of Game-Worn Sneakers',
         'Jordan Signs Jersey for Young Fan',
+        'Jordan Intercepts Pass To Seal Victory',
         "Josh Allen Compared to Jordan After Critics 'Poke the Bear'",
       ],
       TD: ['Chad Signs Deal With Netflix for Second Season'],
@@ -203,6 +204,8 @@ describe('country mention matcher', () => {
         "Jordan Welcomes Uzbekistan's President for Key Diplomatic Visit",
         'Jordan Fears Resurgence of ISIS and Growing Influence of Muslim Brotherhood',
         'Jordan Intercepts Drones Over Northern Airspace',
+        'Jordan Intercepts Two Drones Near Northern City',
+        'Jordan Intercepts Missiles Overnight',
         'Jordan Signs Deal With US',
         'Jordan Signs Deal With U.S.',
         'Jordan Signs Deal With UK',
@@ -239,6 +242,20 @@ describe('country mention matcher', () => {
     assert.equal(mentions('JO', 'Jordan Signs Extension With Packers\nThe UN met on Friday.'), false);
     assert.equal(mentions('JO', 'Jordan Signs Deal With US. Officials met on Friday.'), true);
     assert.equal(mentions('JO', 'Warriors Inch Closer To Jordan Poole Reunion After New Trade Rumors'), false);
+  });
+
+  it('does not end a headline at an abbreviated title', () => {
+    assert.equal(mentions('JO', 'UN Envoy Joins Gen. Smith In Amman, Jordan Signs Deal'), true);
+    assert.equal(mentions('JO', 'Jordan Signs Deal With Gen. Smith Over Refugees'), true);
+    assert.equal(mentions('JO', 'Jordan Signs Major Publishing Deal With Former Gen.\nUS officials met on Friday.'), false, 'a line break always ends it');
+    assert.equal(mentions('JO', 'Jordan Signs Deal With Packers vs. Bears Ahead. US officials met on Friday.'), false);
+  });
+
+  it('reads a first name after an abbreviated title as a person', () => {
+    assert.equal(mentions('JO', 'Ceasefire Talks Stall, Sec. Jordan Signs Deal With Packers'), false);
+    assert.equal(mentions('JO', 'Rep. Jordan Signs Letter on UN Funding'), false);
+    assert.equal(mentions('JO', 'Rep. Jordan presses Garland on border policy'), false);
+    assert.equal(mentions('JO', 'Iraq vs. Jordan: border trade compared'), true);
   });
 
   it('reads a line break between two names as a space', () => {
