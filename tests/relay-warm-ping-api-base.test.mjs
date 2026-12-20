@@ -138,6 +138,20 @@ describe('relay warm-ping startup retry', () => {
     assert.equal(bad.result.status, 502);
   });
 
+  // The loop does not wait for the previous run. Two overlapping chokepoint runs
+  // could both read the armed alert state and queue the same alert twice.
+  it('cannot outlast the shortest warm-ping interval when every attempt is slow', async () => {
+    const ATTEMPT_TIMEOUT_MS = 60_000;
+    const interval = Number(relaySrc.match(/const CHOKEPOINT_WARM_PING_INTERVAL_MS = (\d+) \* 60 \* 1000;/)[1]) * 60_000;
+    let clock = 0;
+    const resp = await classifyLib.fetchWarmPing('X', async () => {
+      clock += ATTEMPT_TIMEOUT_MS - 1;
+      return new Response('', { status: 502 });
+    }, { sleep: async (ms) => { clock += ms; }, now: () => clock, warn() {} });
+    assert.equal(resp.status, 502);
+    assert.ok(clock < interval / 2, `ran ${clock}ms of a ${interval}ms interval`);
+  });
+
   // A slow handler already spent up to 60s. Repeating it six times would outlast
   // the 6-minute chokepoint interval and stack pings on a struggling API.
   it('does not retry auth failures, gateway timeouts, or our own 60s timeout', async () => {
