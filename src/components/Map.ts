@@ -3038,9 +3038,11 @@ export class MapComponent {
         clickArea.addEventListener('click', (e) => {
           e.stopPropagation();
           const rect = this.container.getBoundingClientRect();
+          const relatedNews = this.getRelatedNews(zone);
           this.popup.show({
             type: 'conflict',
             data: zone,
+            relatedNews,
             x: e.clientX - rect.left,
             y: e.clientY - rect.top,
           });
@@ -4816,24 +4818,26 @@ export class MapComponent {
     });
   }
 
-  private getRelatedNews(hotspot: Hotspot): NewsItem[] {
+  private getRelatedNews(target: { name: string; keywords?: string[]; agencies?: string[] }): NewsItem[] {
+    const keywords = target.keywords;
+    if (!keywords || keywords.length === 0) return [];
     const conflictTopics = ['gaza', 'ukraine', 'ukrainian', 'russia', 'russian', 'israel', 'israeli', 'iran', 'iranian', 'china', 'chinese', 'taiwan', 'taiwanese', 'korea', 'korean', 'syria', 'syrian'];
 
     return this.news
       .map((item) => {
         const tokens = tokenizeForMatch(item.title);
-        const matchedKeywords = findMatchingKeywords(tokens, hotspot.keywords);
+        const matchedKeywords = findMatchingKeywords(tokens, keywords);
 
         if (matchedKeywords.length === 0) return null;
 
         const conflictMatches = conflictTopics.filter(t =>
-          matchKeyword(tokens, t) && !hotspot.keywords.some(k => k.toLowerCase().includes(t))
+          matchKeyword(tokens, t) && !keywords.some(k => k.toLowerCase().includes(t))
         );
 
         if (conflictMatches.length > 0) {
           const strongLocalMatch = matchedKeywords.some(kw =>
-            kw.toLowerCase() === hotspot.name.toLowerCase() ||
-            hotspot.agencies?.some(a => matchKeyword(tokens, a))
+            kw.toLowerCase() === target.name.toLowerCase() ||
+            target.agencies?.some(a => matchKeyword(tokens, a))
           );
           if (!strongLocalMatch) return null;
         }
@@ -5161,9 +5165,11 @@ export class MapComponent {
     const pos = projection(conflict.center as [number, number]);
     if (!pos) return;
 
+    const relatedNews = this.getRelatedNews(conflict);
     this.popup.show({
       type: 'conflict',
       data: conflict,
+      relatedNews,
       x: pos[0],
       y: pos[1],
     });

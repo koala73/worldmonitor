@@ -78,8 +78,8 @@ export interface ConflictZone {
   keywords?: string[];
   startDate?: string;
   location?: string;
+  /** Durable background only (what the conflict is, where, when it began, and the parties). Current events come from live news. */
   description?: string;
-  keyDevelopments?: string[];
   peaceAgreements?: string[];
 }
 
@@ -619,8 +619,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     keywords: ['iran', 'tehran', 'khamenei', 'epic fury', 'roaring lion', 'irgc', 'centcom', 'isfahan', 'bushehr'],
     startDate: 'Feb 28, 2026',
     location: 'Iran (nationwide)',
-    description: 'Joint US-Israeli military operation (US: Operation Epic Fury / Israel: Operation Roaring Lion). 1000+ targets struck including military, nuclear, and leadership sites. Supreme Leader Khamenei killed in Tehran strikes. Iran retaliating with missiles and drones across the region.',
-    keyDevelopments: ['Khamenei killed in Tehran strikes', '1000+ Iranian targets struck', '3 US service members KIA', 'Iranian missile/drone retaliation on Gulf states'],
+    description: 'Armed conflict between the United States, Israel, and Iran (US: Operation Epic Fury; Israel: Operation Roaring Lion) that began on February 28, 2026.',
   },
   {
     id: 'strait_hormuz',
@@ -632,8 +631,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     keywords: ['hormuz', 'strait', 'persian gulf', 'shipping', 'tanker', 'oil', 'blockade', 'navy'],
     startDate: 'Feb 28, 2026',
     location: 'Strait of Hormuz & Persian Gulf Approaches',
-    description: 'Iran attempting to close Strait of Hormuz. IRGC naval/air operations active. Three tankers damaged. US sank 9 Iranian warships. GPS spoofing/jamming reported. 20-30% of global oil/gas transits through this chokepoint. Brent crude spiking to $80+.',
-    keyDevelopments: ['Iran attempts Hormuz closure', '3 tankers damaged', 'US sinks 9 Iranian warships', 'Global shipping paused', 'Oil prices spike'],
+    description: 'Maritime crisis in the Strait of Hormuz and Persian Gulf approaches involving Iran (IRGC Navy), the US Navy Fifth Fleet, and coalition forces along a strategic oil and LNG shipping chokepoint.',
   },
   {
     id: 'ukraine',
@@ -657,8 +655,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     keywords: ['ukraine', 'russia', 'zelensky', 'putin', 'donbas', 'crimea'],
     startDate: 'Feb 24, 2022',
     location: 'Eastern Ukraine (Donetsk, Luhansk)',
-    description: 'Full-scale Russian invasion of Ukraine. Active frontlines in Donetsk, Luhansk, Zaporizhzhia, and Kherson oblasts. Heavy artillery, drone warfare, and trench combat.',
-    keyDevelopments: ['Battle of Bakhmut', 'Kursk incursion', 'Black Sea drone strikes', 'Infrastructure attacks'],
+    description: 'Interstate war between Russia and Ukraine following Russia\'s full-scale invasion launched on February 24, 2022, with Western military and economic support for Ukraine.',
     peaceAgreements: ['Minsk I (2014, failed)', 'Minsk II (2015, failed)'],
   },
   {
@@ -683,8 +680,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     keywords: ['gaza', 'israel', 'hamas', 'palestinian'],
     startDate: 'Oct 7, 2023',
     location: 'Gaza Strip, Palestinian Territories',
-    description: 'Israeli military operations in Gaza following October 7 attacks. Ground invasion, aerial bombardment. Humanitarian crisis. Regional escalation with Hezbollah.',
-    keyDevelopments: ['Rafah ground operation', 'Humanitarian crisis', 'Hostage negotiations', 'Iran-backed attacks'],
+    description: 'Armed conflict between Israel and Palestinian militant groups led by Hamas in the Gaza Strip, triggered by the October 7, 2023 attacks on southern Israel.',
     peaceAgreements: ['Oslo Accords (1993, undermined)'],
   },
   {
@@ -709,8 +705,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     keywords: ['hezbollah', 'lebanon', 'israel', 'border', 'rocket', 'airstrike'],
     startDate: 'Oct 8, 2023',
     location: 'Southern Lebanon / Northern Israel',
-    description: 'Cross-border artillery and rocket fire. Targeted assassinations. High risk of full-scale escalation.',
-    keyDevelopments: ['Daily rocket fire', 'IDF airstrikes', 'Buffer zone evacuation', 'Litani River tensions'],
+    description: 'Cross-border armed conflict along the Israel-Lebanon frontier between the Israel Defense Forces (IDF) and Hezbollah that began on October 8, 2023.',
     peaceAgreements: ['UNSC Resolution 1701 (2006)'],
   },
   {
@@ -771,8 +766,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     keywords: ['houthi', 'red sea', 'yemen', 'missile', 'drone', 'ship'],
     startDate: 'Nov 19, 2023',
     location: 'Red Sea & Gulf of Aden, Yemen',
-    description: 'Houthi maritime campaign against commercial shipping. US/UK airstrikes on Houthi targets. Ongoing blockade attempts.',
-    keyDevelopments: ['Ship hijackings', 'US airstrikes', 'Cable cuts', 'Sinking of Rubymar'],
+    description: 'Maritime security crisis in the Red Sea and Gulf of Aden involving Yemen\'s Houthi movement, commercial shipping, and US/UK-led coalition naval forces, beginning in November 2023.',
     peaceAgreements: ['Stockholm Agreement (2018, partial)'],
   },
   {
@@ -804,8 +798,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     keywords: ['sudan', 'khartoum', 'darfur', 'rsf', 'saf', 'el fasher', 'port sudan', 'wad madani', 'al jazirah', 'famine', 'hemedti'],
     startDate: 'Apr 15, 2023',
     location: 'Sudan (nationwide)',
-    description: 'Power struggle between SAF and RSF paramilitary has engulfed the entire country. RSF controls most of Darfur and Khartoum; SAF holds Port Sudan and eastern regions. World\'s largest displacement crisis. Famine conditions in multiple states.',
-    keyDevelopments: ['Khartoum destruction', 'Darfur ethnic massacres', 'El Fasher siege', 'Wad Madani fall to RSF', 'Famine declared in North Darfur', 'SAF counter-offensives', 'Regional proxy involvement (UAE, Egypt)'],
+    description: 'Civil war in Sudan between the Sudanese Armed Forces (SAF), the Rapid Support Forces (RSF) paramilitary, and allied militias that erupted on April 15, 2023.',
   },
   {
     id: 'myanmar',
@@ -837,14 +830,14 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     keywords: ['myanmar', 'burma', 'rohingya', 'shan', 'rakhine', 'arakan army', 'kachin', 'pdf', 'nug', 'coup', 'resistance', 'junta', 'tatmadaw'],
     startDate: 'Feb 1, 2021',
     location: 'Myanmar (nationwide)',
-    description: 'Civil war following 2021 military coup. Resistance forces and ethnic armed organizations have captured significant territory. Junta losing control of border regions. Multiple coordinated offensives ongoing.',
-    keyDevelopments: ['Operation 1027 (Shan State)', 'Lashio capture by MNDAA', 'AA controls most of Rakhine', 'Myawaddy capture', 'Junta airstrikes on civilians', 'Resistance advances in Sagaing'],
+    description: 'Civil war in Myanmar following the February 1, 2021 military coup, pitting the military junta (Tatmadaw) against the National Unity Government (NUG), People\'s Defense Forces (PDF), and ethnic armed organizations.',
   },
   {
     id: 'korean_dmz',
     name: 'Korean Demilitarized Zone',
     intensity: 'low',
     parties: ['Republic of Korea', "Democratic People's Republic of Korea", 'United Nations Command'],
+    keywords: ['korean dmz', 'north korea', 'south korea', 'pyongyang', 'demilitarized zone'],
     startDate: 'Jul 27, 1953',
     location: 'Korean Peninsula (MDL)',
     description: '250km-long, 4km-wide buffer zone along the Military Demarcation Line established by the 1953 Korean Armistice Agreement. Despite its name, one of the most heavily militarized borders in the world.',
@@ -919,7 +912,6 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     keywords: ['pakistan', 'afghanistan', 'ttp', 'taliban', 'torkham', 'chaman', 'waziristan', 'kpk', 'border', 'cross-border', 'airstrike'],
     startDate: 'Feb 21, 2026',
     location: 'Pakistan–Afghanistan border (KPK, Balochistan, Federally Administered Tribal Areas)',
-    description: 'Escalating tensions along the Pakistan–Afghanistan border. Pakistan has conducted cross-border strikes targeting TTP sanctuaries in Afghan territory, prompting border closures and diplomatic friction with the Taliban government. Long-running dispute over militant safe havens and border security.',
-    keyDevelopments: ['Pakistan cross-border strikes in Afghanistan', 'TTP attacks in KPK', 'Torkham/Chaman crossing tensions', 'Militant infiltration', 'Border closures'],
+    description: 'Border conflict along the Pakistan–Afghanistan frontier involving the Pakistani military, Tehrik-i-Taliban Pakistan (TTP), and the Afghan Taliban over cross-border militancy and border security.',
   },
 ];

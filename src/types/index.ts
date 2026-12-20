@@ -437,7 +437,6 @@ export interface ConflictZone {
   startDate?: string;
   location?: string;
   description?: string;
-  keyDevelopments?: string[];
   peaceAgreements?: string[];
 }
 

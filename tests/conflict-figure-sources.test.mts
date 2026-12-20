@@ -36,3 +36,43 @@ describe('conflict zone figures', () => {
     }
   });
 });
+
+describe('conflict zone descriptions', () => {
+  const STALE_PATTERNS = [
+    /\bRSF controls\b/i,
+    /\bEl Fasher\b/i,
+    /\bretaliating\b/i,
+    /\battempting to close\b/i,
+    /\bBrent crude\b/i,
+    /\bspiking to\b/i,
+    /\b1000\+\s+targets\b/i,
+    /\bThree tankers damaged\b/i,
+    /\bsank 9\b/i,
+    /\bActive frontlines\b/i,
+    /\bHigh risk of full-scale escalation\b/i,
+    /\bOngoing blockade\b/i,
+    /\bEscalating tensions\b/i,
+    /\bJunta losing control\b/i,
+    /\bMultiple coordinated offensives ongoing\b/i,
+  ];
+
+  it('omit undated hand-typed keyDevelopments and keep descriptions limited to durable facts', () => {
+    for (const zone of CONFLICT_ZONES) {
+      assert.equal('keyDevelopments' in zone, false, `${zone.id} must not carry undated keyDevelopments`);
+      assert.ok(zone.description && zone.description.trim().length > 0, `${zone.id} has a description`);
+      assert.ok(zone.keywords && zone.keywords.length > 0, `${zone.id} has keywords for live news matching`);
+      for (const pattern of STALE_PATTERNS) {
+        assert.doesNotMatch(zone.description, pattern, `${zone.id}.description contains stale tactical text`);
+      }
+    }
+  });
+
+  it('sync durable descriptions to the terminal catalog without keyDevelopments', () => {
+    const catalog = JSON.parse(readFileSync(new URL('../cli/src/tui/data/catalog.generated.json', import.meta.url), 'utf8'));
+    for (const zone of CONFLICT_ZONES) {
+      const entry = catalog.layers.conflictZones.find((z: { id: string }) => z.id === zone.id);
+      assert.equal(entry.description, zone.description, `${zone.id}.description matches catalog`);
+      assert.equal('keyDevelopments' in entry, false, `${zone.id} catalog entry omits keyDevelopments`);
+    }
+  });
+});

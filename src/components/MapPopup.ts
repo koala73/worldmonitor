@@ -998,7 +998,7 @@ export class MapPopup {
     switch (data.type) {
 
       case 'conflict':
-        return this.renderConflictPopup(data.data as ConflictZone);
+        return this.renderConflictPopup(data.data as ConflictZone, data.relatedNews);
       case 'hotspot':
         return this.renderHotspotPopup(data.data as Hotspot, data.relatedNews);
       case 'earthquake':
@@ -1172,7 +1172,7 @@ export class MapPopup {
   }
 
 
-  private renderConflictPopup(conflict: ConflictZone): string {
+  private renderConflictPopup(conflict: ConflictZone, relatedNews?: NewsItem[]): string {
     const severityClass = conflict.intensity === 'high' ? 'high' : conflict.intensity === 'medium' ? 'medium' : 'low';
     const intensityLabel = escapeHtml(conflict.intensity ? severityLabel(conflict.intensity) : t('popups.unknown').toLocaleUpperCase(getCurrentLanguageTag()));
     const figureStat = (label: string, figure: ConflictFigure | undefined) => figure ? `<div class="popup-stat">
@@ -1213,14 +1213,20 @@ export class MapPopup {
             </details>
           </div>
         ` : ''}
-        ${conflict.keyDevelopments && conflict.keyDevelopments.length > 0 ? `
+        ${relatedNews && relatedNews.length > 0 ? `
           <div class="popup-section">
             <details open>
-              <summary>${t('popups.keyDevelopments')}</summary>
+              <summary>${t('popups.relatedHeadlines')}</summary>
               <div class="popup-section-content">
-                <ul class="popup-list">
-                  ${conflict.keyDevelopments.map(d => `<li>${escapeHtml(d)}</li>`).join('')}
-                </ul>
+                <div class="popup-news">
+                  ${relatedNews.slice(0, 5).map(n => `
+                    <div class="popup-news-item">
+                      <span class="news-source">${escapeHtml(n.source)}</span>
+                      <a href="${sanitizeUrl(n.link)}" target="_blank" rel="noopener noreferrer" class="news-title">${escapeHtml(n.title)}</a>
+                      ${corroborationLabelHtml(assessCorroboration(evidenceFromItem(n)))}
+                    </div>
+                  `).join('')}
+                </div>
               </div>
             </details>
           </div>
