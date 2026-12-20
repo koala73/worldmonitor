@@ -54,6 +54,9 @@ describe('country brief news matching', () => {
     ['CI', 'Côte d’Ivoire', 'Ivory Coast raises cocoa price'],
     ['PS', 'Palestinian Territories', 'Security Council briefing on the situation in Gaza'],
     ['SD', 'Sudan', 'Sudanese mothers despair as hungry children die'],
+    ['JO', 'Jordan', 'Jordan Executes Three Men Over Church Attack'],
+    ['JO', 'Jordan', 'Jordan Water Project Points to a Different Model of Foreign Assistance'],
+    ['TD', 'Chad', 'Chad Army Accused Of Torture In Gold-Rich Area'],
   ])('matches %s under the names headlines use: %s', (code, country, title) => {
     expect(CountryIntelManager.isCountryHeadline(title, country, code)).toBe(true);
   });

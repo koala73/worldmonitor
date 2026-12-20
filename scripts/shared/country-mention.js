@@ -112,8 +112,18 @@ const WHOLE_WORD_EXCLUSIONS = {
 // stories than homonyms in the weekly pulse snapshots.
 export const AMBIGUOUS_COUNTRY_TERMS = {
   GE: { weak: ['georgia', 'georgian'], co: ['tbilisi', 'caucasus', 'abkhazia', 'ossetia', 'georgian dream', 'kobakhidze', 'ivanishvili', 'batumi', 'kremlin', 'moscow', 'ukraine', 'crimea', 'eu', 'nato'] },
-  JO: { firstName: true, weak: ['jordan'], co: ['amman', 'hashemite', 'king abdullah', 'israel', 'israeli', 'gaza', 'west bank', 'syria', 'iraq', 'middle east', 'palestinian'] },
-  TD: { firstName: true, weak: ['chad'], co: ['ndjamena', 'n djamena', 'sahel', 'darfur', 'sudan', 'sudanese', 'deby', 'africa', 'african', 'nigeria', 'cameroon', 'lake chad'] },
+  JO: {
+    firstName: true,
+    weak: ['jordan'],
+    co: ['amman', 'hashemite', 'king abdullah', 'israel', 'israeli', 'gaza', 'west bank', 'syria', 'iraq', 'middle east', 'palestinian'],
+    headlineContext: ['Jordanian', 'Amman', 'King Abdullah', 'Hashemite', 'Middle East'],
+  },
+  TD: {
+    firstName: true,
+    weak: ['chad'],
+    co: ['ndjamena', 'n djamena', 'sahel', 'darfur', 'sudan', 'sudanese', 'deby', 'africa', 'african', 'nigeria', 'cameroon', 'lake chad'],
+    headlineContext: ['Chadian', "N'Djamena", 'Ndjamena', 'Sahel', 'Sudan', 'Darfur', 'Deby'],
+  },
   NE: { weak: ['niger'], co: ['niamey', 'sahel', 'tiani', 'junta', 'mali', 'burkina', 'ecowas', 'africa', 'african'] },
   TR: { weak: ['turkey'], co: ['ankara', 'erdogan', 'istanbul', 'kurdish', 'pkk', 'syria', 'nato', 'lira', 'turkiye'] },
   CG: { weak: ['congo'], co: ['brazzaville', 'sassou'] },
@@ -328,6 +338,7 @@ export function countryMentionTerms(code) {
     weakNames: [...names].filter((name) => ambiguous?.weak.includes(name)),
     weakFirstName: Boolean(ambiguous?.firstName),
     coTerms: [...(ambiguous?.co || [])],
+    headlineContext: [...(ambiguous?.headlineContext || [])],
     demonyms: [...(DEMONYMS[normalizedCode] || [])],
     exclusions: [...(NAME_EXCLUSIONS[normalizedCode] || [])],
     wordExclusions: [...(WHOLE_WORD_EXCLUSIONS[normalizedCode] || [])],
@@ -398,6 +409,66 @@ export function mentionsCountry(rawText, terms) {
 
 const CAPITALIZED = /^\p{Lu}\p{Ll}/u;
 const ALL_CAPS = /^\p{Lu}+$/u;
+const INITIAL = /^\p{Lu}\.$/u;
+const MINOR_TITLE_WORDS = new Set([
+  'with', 'from', 'into', 'over', 'that', 'than', 'this', 'your', 'onto',
+  'upon', 'amid', 'near', 'after', 'under', 'about',
+]);
+// "In Jordan" is the place. "To Jordan" and "For Jordan" are as often a person,
+// so those count only in title case and with nothing capitalized after the name.
+const PLACE_PREPOSITIONS = new Set(['in', 'into', 'across', 'near', 'inside', 'outside', 'within']);
+const TITLE_CASE_PRECEDERS = new Set(['to', 'for', 'from', 'between', 'amid', 'toward', 'towards', 'and']);
+const TITLE_CASE_FOLLOWERS = new Set([
+  'to', 'in', 'on', 'at', 'of', 'for', 'with', 'from', 'and', 'or', 'over',
+  'under', 'amid', 'after', 'following', 'before', 'against', 'between', 'into', 'as', 'by',
+  'is', 'are', 'was', 'were', 'has', 'have', 'will', 'would', 'may', 'can',
+  'could', 'must', 'should',
+  'executes', 'hangs', 'arrests', 'condemns', 'urges', 'warns', 'calls',
+  'signs', 'opens', 'closes', 'launches', 'suspends', 'presses', 'tells',
+  'accuses', 'bans', 'approves', 'rejects', 'seeks', 'plans', 'vows', 'pledges',
+  'receives', 'welcomes', 'hosts', 'meets', 'expels', 'deploys', 'sends',
+  'announces', 'confirms', 'denies', 'faces', 'fears', 'reopens', 'halts',
+  'boosts', 'cuts', 'raises', 'joins', 'backs', 'blocks', 'drops', 'ends',
+  'extends', 'frees', 'holds', 'imposes', 'lifts', 'moves', 'orders',
+  'passes', 'pulls', 'pushes', 'reviews', 'says', 'sets', 'slams', 'strikes',
+  'targets', 'tests', 'thwarts', 'unveils', 'votes',
+  'water', 'defense', 'defence', 'army', 'military', 'forces', 'police',
+  'government', 'parliament', 'ministry', 'foreign', 'security', 'economy',
+  'central', 'energy', 'oil', 'border', 'airspace', 'refugees',
+  'embassy', 'officials', 'authorities', 'elections',
+  'election', 'protests', 'crisis', 'aid', 'trade', 'exports', 'imports',
+  'talks', 'ties', 'relations', 'summit', 'sanctions', 'rebels', 'junta',
+  'president', 'cabinet', 'lawmakers', 'troops', 'ceasefire', 'treaty',
+  'agreement', 'hospital', 'university', 'airport', 'ministers', 'minister',
+]);
+
+// Measure title case on the sentence/headline around the match rather than the
+// full string, because server, MCP and crawlable callers pass "title + snippet".
+function isTitleCaseNear(text, at) {
+  const windowStart = Math.max(0, at - 200);
+  const before = text.slice(windowStart, at);
+  const breakMatches = [...before.matchAll(/(?:[\r\n]|[\p{Ll}\p{N}][.!?]\s+)/gu)];
+  const lastBreak = breakMatches.at(-1);
+  const segStart = lastBreak ? windowStart + lastBreak.index + lastBreak[0].length : windowStart;
+  const after = text.slice(at, at + 200);
+  const endMatch = after.match(/[\r\n]|[\p{Ll}\p{N}][.!?](?:\s|$)/u);
+  const segEnd = endMatch ? at + endMatch.index + (endMatch[0].length > 1 ? 1 : 0) : Math.min(text.length, at + 200);
+  const segment = text.slice(segStart, segEnd);
+  const allWords = [...segment.matchAll(/\p{L}{4,}/gu)]
+    .map((m) => m[0])
+    .filter((w) => !MINOR_TITLE_WORDS.has(w.toLowerCase()));
+  // When title and snippet are joined with a space and no period, cap the check
+  // to the leading headline window if the match falls inside it.
+  const words = at - segStart < 80 && allWords.length > 8 ? allWords.slice(0, 8) : allWords;
+  if (words.length < 3) return false;
+  let upper = 0;
+  let mixed = 0;
+  for (const w of words) {
+    if (/^\p{Lu}/u.test(w)) upper += 1;
+    if (CAPITALIZED.test(w)) mixed += 1;
+  }
+  return mixed >= 2 && upper / words.length >= 0.85;
+}
 
 // One mention of the weak name, on diacritic-stripped raw text, is written as
 // a proper noun and, for a first name, is not part of a two-word name. One is
@@ -406,18 +477,37 @@ const ALL_CAPS = /^\p{Lu}+$/u;
 // ("Qatar, Jordan, Egypt"). All caps counts only for a name that is not a
 // first name: "TURKEY raises rates" is the country, "CHAD" is a token ticker.
 function standsAlone(rawText, name, firstName) {
-  const text = rawText.normalize('NFKD').replace(/\p{Diacritic}/gu, '').replace(/\s+/gu, ' ');
+  const text = rawText.normalize('NFKD').replace(/\p{Diacritic}/gu, '').replace(/\s+/gu, (gap) => (/[\r\n]/.test(gap) ? '\n' : ' '));
+  // Same length as `text`, which keeps its line breaks to mark where a headline ends.
+  const flat = text.replace(/\n/gu, ' ');
   const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])(${escapeRegExp(name)})(?=$|[^\\p{L}\\p{N}])`, 'giu');
   return [...text.matchAll(pattern)].some((match) => {
     const at = match.index + match[1].length;
     const word = match[2];
     if (!firstName) return CAPITALIZED.test(word) || ALL_CAPS.test(word);
     if (!CAPITALIZED.test(word)) return false;
-    const previous = text[at - 1] === ' ' ? text.slice(text.lastIndexOf(' ', at - 2) + 1, at - 1) : '';
-    if (previous && CAPITALIZED.test(previous) && /\p{L}$/u.test(previous)) return false;
-    const after = text.slice(at + word.length);
+    const titleCase = isTitleCaseNear(text, at);
+    const previous = flat[at - 1] === ' ' ? flat.slice(flat.lastIndexOf(' ', at - 2) + 1, at - 1) : '';
+    const prevWord = previous.replace(/^[^\p{L}\p{N}]+/u, '');
+    let usedTitleCasePreceder = false;
+    if (previous) {
+      if (INITIAL.test(prevWord)) return false;
+      if (/\p{L}$/u.test(previous) && CAPITALIZED.test(prevWord)) {
+        const preceder = prevWord.toLowerCase();
+        if (!PLACE_PREPOSITIONS.has(preceder)) {
+          if (!(titleCase && TITLE_CASE_PRECEDERS.has(preceder))) return false;
+          usedTitleCasePreceder = true;
+        }
+      }
+    }
+    const after = flat.slice(at + word.length);
     if (/^['’]s(?![\p{L}\p{N}])/u.test(after)) return true;
     const next = after.match(/^ (\S+)/)?.[1];
-    return !(next && CAPITALIZED.test(next));
+    if (!next) return true;
+    if (INITIAL.test(next)) return false;
+    if (!CAPITALIZED.test(next)) return true;
+    if (usedTitleCasePreceder) return false;
+    const nextWord = next.replace(/[^\p{L}\p{N}]+$/gu, '');
+    return titleCase && TITLE_CASE_FOLLOWERS.has(nextWord.toLowerCase());
   });
 }

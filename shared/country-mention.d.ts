@@ -15,9 +15,11 @@ export interface CountryMentionTerms {
   weakFirstName?: boolean;
   /** Normalized terms that confirm a weak name. */
   coTerms?: string[];
+  /** Country-disambiguating terms used to scope news headline queries for first-name countries. */
+  headlineContext?: string[];
 }
 
-export const AMBIGUOUS_COUNTRY_TERMS: Readonly<Record<string, { firstName?: boolean; weak: readonly string[]; co: readonly string[] }>>;
+export const AMBIGUOUS_COUNTRY_TERMS: Readonly<Record<string, { firstName?: boolean; weak: readonly string[]; co: readonly string[]; headlineContext?: readonly string[] }>>;
 
 export const CODE_TOKEN_ALLOWLIST: ReadonlySet<string>;
 export function normalizeMentionText(text: string): string;

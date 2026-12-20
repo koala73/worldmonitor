@@ -138,6 +138,52 @@ describe('country mention matcher', () => {
     assert.equal(mentions('NE', 'Obi Meets Niger State Residents, Urges Nigerians To Turn Out For 2027 Elections'), false);
     assert.equal(mentions('JO', 'Jim  Jordan speaks'), false, 'a double space still joins a two-word name');
     assert.equal(mentions('JO', 'Jordan\tHawkins scores'), false, 'a tab still joins a two-word name');
+    assert.equal(mentions('JO', "'Michael Jordan of Mathematics' Terence Tao handicaps end of civilization on 'The Daily Show'"), false, 'a leading quote does not break a two-word person name');
+    assert.equal(mentions('JO', 'Austin Butler and Michael B. Jordan Are Already Our 2028 Crushes'), false, 'a middle initial before the surname still marks a person');
+    assert.equal(mentions('TD', "Karen Hunter and Chad O. Jackson Interview: An Example of Black Gatekeeping and What's Wrong With Modern Black Journalism"), false, 'a middle initial after the first name still marks a person');
+    assert.equal(mentions('TD', "CONGRATS! Chad Banks named KY3's first Teacher of the Year"), false, 'sentence-case surname must not pass as a title-case country noun');
+  });
+
+  it('keeps title-case country headlines for first-name countries without admitting people or products', () => {
+    assert.equal(mentions('JO', 'Jordan Executes Three Men Over Church Attack'), true);
+    assert.equal(mentions('JO', 'Jordan Calls for U.N. Vote on Refugee Funding'), true, 'abbreviations like U.N. must not split the title-case window');
+    assert.equal(mentions('JO', 'New Travel Advisory Issued For Jordan'), true, 'title-case "For Jordan" at clause end is the country');
+    assert.equal(mentions('JO', 'Jordan Water Project Points to a Different Model of Foreign Assistance'), true);
+    assert.equal(
+      mentions('JO', 'Jordan Water Project Points to a Different Model of Foreign Assistance The project will provide clean water to millions of people.'),
+      true,
+      'a sentence-case snippet after a title-case headline must not hide the country mention',
+    );
+    assert.equal(
+      mentions('JO', 'Jordan Water Project Points to a Different Model of Foreign Assistance\nThe project will provide clean water to millions of people.'),
+      true,
+    );
+    assert.equal(mentions('JO', 'Death Toll Rises After Attack In Jordan'), true);
+    assert.equal(mentions('TD', '50 French Troops Arrive In Chad'), true);
+    assert.equal(mentions('TD', 'Chad Army Accused Of Torture In Gold-Rich Area'), true);
+    assert.equal(mentions('TD', 'Situation report on the crisis in Chad (May 2026)'), true, 'a parenthetical date after the country is not a surname');
+    assert.equal(mentions('JO', 'Michael Jordan Started a TV Arms Race. The Stockpiles Are Shrinking.'), false);
+    assert.equal(mentions('JO', "Jordan Brand's Phoenix All-Star 2027 Collection Remembers '95 Jerseys"), false);
+    assert.equal(mentions('JO', 'General Hospital Spoilers: Curtis Relies On Jordan To Save Portia'), false, 'a person between two title-case prepositions is not the country');
+    assert.equal(mentions('TD', "'Chad Powers' Renewed for Third and Final Season at Hulu"), false);
+    assert.equal(mentions('TD', 'Chad Patrick Has Something to Prove'), false);
+  });
+
+  it('reads a first-name country after a place preposition, in any headline case', () => {
+    assert.equal(mentions('JO', 'In Jordan, floods force evacuations'), true);
+    assert.equal(mentions('JO', '"In Jordan, floods force evacuations"'), true, 'a leading quote does not hide the preposition');
+    assert.equal(mentions('JO', 'Lions, Tigers And Other Wild Animals Rescued In Jordan Following Crackdown On Unlicensed Zoos'), true);
+    assert.equal(mentions('TD', 'Hundreds Flee Fighting In Chad After Rebel Attack'), true);
+    assert.equal(mentions('JO', 'In Jordan Love, Packers see a leader'), false, 'a surname after the name is still a person');
+    assert.equal(mentions('JO', 'General Hospital Spoilers: Curtis Turns To Jordan To Save Portia'), false, 'people follow "To" as often as places do');
+    assert.equal(mentions('JO', 'For Jordan Roth, beauty is a radical act'), false);
+    assert.equal(mentions('JO', 'Trip To Jordan Valley'), false);
+  });
+
+  it('reads a line break between two names as a space', () => {
+    assert.equal(mentions('TD', 'Chad\nPowers Renewed for Another Season'), false);
+    assert.equal(mentions('JO', 'Michael\nJordan scores again'), false);
+    assert.equal(mentions('JO', 'Michael \r\n Jordan scores again'), false);
   });
 
   it('reads an all-caps weak name as the country unless it is also a first name', () => {
