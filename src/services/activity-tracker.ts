@@ -10,6 +10,8 @@ interface StoryActivity {
   firstSeenTime: number;
   seen: boolean;
   grouped: boolean;
+  /** Seen because it predates the previous visit, not because it was read now. */
+  predatesVisit?: boolean;
 }
 
 export interface ActivityRow {
@@ -214,16 +216,17 @@ class ActivityTracker {
       // Only reports grouped together for the first time share a read state.
       // A later filter can bring independent stories into the same row.
       const previews = reports.flatMap(({ prior }) => (prior && !prior.grouped ? [prior] : []));
-      // Reading a slow worker's preview covers the reports shown by then. One
-      // that arrived later stays unread, with its own age.
-      const readUpTo = Math.max(-Infinity, ...previews.filter(prior => prior.seen).map(prior => prior.firstSeenTime));
+      // A story that began before the previous visit is old as a whole, up to
+      // the reports shown by then. Reading a slow worker's preview covers only
+      // the headlines reached, so the others stay unread.
+      const oldUpTo = Math.max(-Infinity, ...previews.filter(prior => prior.predatesVisit).map(prior => prior.firstSeenTime));
       const grouped = row.articleIds !== undefined;
       const read: StoryActivity = { firstSeenTime: now, seen: true, grouped };
       const unread: StoryActivity = { firstSeenTime: now, seen: false, grouped };
       for (const { id, prior } of reports) {
         let story = prior;
         if (!prior?.grouped) {
-          story = prior && prior.firstSeenTime <= readUpTo ? read : unread;
+          story = prior && (prior.seen || prior.firstSeenTime <= oldUpTo) ? read : unread;
           if (prior) story.firstSeenTime = Math.min(story.firstSeenTime, prior.firstSeenTime);
         }
         // Move visible articles to the end of the eviction order.
@@ -254,7 +257,7 @@ class ActivityTracker {
     // timestamp before the first headlines have even appeared.
     if (!state?.visibleIds.length) return;
 
-    this.markItemsSeen(panelId, rowIndexes?.flatMap(index => state.visibleIds[index] ?? []) ?? state.visibleIds);
+    this.markSeen(panelId, rowIndexes?.flatMap(index => state.visibleIds[index] ?? []) ?? state.visibleIds, false);
 
     this.lastInteractionAt = state.lastInteraction;
     this.persistLastVisit();
@@ -266,12 +269,18 @@ class ActivityTracker {
    * that arrived while away keep their NEW state.
    */
   markItemsSeen(panelId: string, itemIds: string[]): void {
+    this.markSeen(panelId, itemIds, true);
+  }
+
+  private markSeen(panelId: string, itemIds: string[], predatesVisit: boolean): void {
     const state = this.panels.get(panelId);
     if (!state) return;
 
     for (const id of itemIds) {
       const story = state.history.get(id);
-      if (story) story.seen = true;
+      if (!story) continue;
+      story.seen = true;
+      if (predatesVisit) story.predatesVisit = true;
     }
     state.newCount = state.visibleIds.filter(id => !state.history.get(id)?.seen).length;
     state.lastInteraction = Date.now();

@@ -81,6 +81,8 @@ export class NewsPanel extends Panel {
   private searchReveal: { link: string; identity?: NewsIdentity; renderRequestId: number; expiresAt: number } | null = null;
   private searchRevealTimer: ReturnType<typeof setTimeout> | null = null;
   private lastScrollTop = 0;
+  /** Whether the latest scroll event came from the reader, until the rows are replaced. */
+  private readerScrolled = false;
   private boundScrollHandler: (() => void) | null = null;
   private boundClickHandler: (() => void) | null = null;
 
@@ -164,7 +166,11 @@ export class NewsPanel extends Panel {
         bufferChunks: 1, // 1 chunk buffer above/below
       },
       (cluster, index) => this.renderClusterHtmlSafely(cluster, index),
-      () => this.renderActivityBadges()
+      () => {
+        this.renderActivityBadges();
+        // A long scroll lands before its rows are drawn.
+        if (this.readerScrolled) this.acknowledgeRowsOnScreen();
+      }
     );
   }
 
@@ -183,7 +189,8 @@ export class NewsPanel extends Panel {
       this.lastScrollTop = this.content.scrollTop;
       // Replacing the rows can move the scroll position. That event reports the
       // offset recorded at the last paint, so it is not the reader scrolling.
-      if (this.lastScrollTop !== previousTop) this.acknowledgeRowsOnScreen(previousTop);
+      this.readerScrolled = this.lastScrollTop !== previousTop;
+      if (this.readerScrolled) this.acknowledgeRowsOnScreen(previousTop);
     };
     this.content.addEventListener('scroll', this.boundScrollHandler);
     this.boundClickHandler = () => this.acknowledgeRowsOnScreen();
@@ -846,6 +853,7 @@ export class NewsPanel extends Panel {
       this.setContentNodes();
       if (this.isLocked) return;
       trackRows();
+      this.readerScrolled = false;
       this.windowedList.setItems(sorted);
       this.revealSearchItem();
       this.reportDataPainted(() => this.firstVisibleNewsItem());

@@ -462,6 +462,19 @@ describe('World News activity across time ranges', () => {
   });
 });
 
+describe('reading a preview before grouping', () => {
+  afterEach(() => activityTracker.unregister('preview'));
+
+  it.each(['read', 'unreached'])('keeps an unreached report unread when the %s report leads the group', (lead) => {
+    activityTracker.updateItems('preview', [{ id: 'read' }, { id: 'unreached' }]);
+    activityTracker.markAsSeen('preview', [0]);
+    activityTracker.updateItems('preview', [{ id: lead, articleIds: ['read', 'unreached'] }]);
+    expect(activityTracker.isUnread('preview', 'read')).toBe(false);
+    expect(activityTracker.isUnread('preview', 'unreached')).toBe(true);
+    expect(activityTracker.getNewCount('preview')).toBe(lead === 'unreached' ? 1 : 0);
+  });
+});
+
 describe('activity history limit', () => {
   const rows = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => ({ id: `${prefix}${i}` }));
   afterEach(() => activityTracker.unregister('limit'));

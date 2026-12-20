@@ -116,3 +116,21 @@ for (const stories of [14, 40]) {
     expect(await unreadCount(page)).toBe(unread + 1);
   });
 }
+
+test('a jump into rows that were not drawn yet marks them as read once they appear', async ({ page }) => {
+  await mountNewsPanel(page, 96);
+  const content = page.locator('.panel-content');
+  await content.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await settle(page);
+  const after = await newRows(page);
+  expect(after.onScreen).toBeGreaterThan(0);
+  expect(after.newOnScreen).toBe(0);
+  const unread = await unreadCount(page);
+  expect(unread).toBeGreaterThan(0);
+  expect(unread).toBeLessThan(96);
+
+  // Rows drawn by a re-render, not by the reader, stay unread.
+  await showStories(page, Array.from({ length: 97 }, (_, i) => i + 100));
+  await settle(page);
+  expect(await unreadCount(page)).toBe(97);
+});
