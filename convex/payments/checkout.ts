@@ -479,6 +479,10 @@ async function _createCheckoutSession(
     metadata.wm_plan_key = planKey;
   }
   const isPass = Boolean(planKey && PRODUCT_CATALOG[planKey]?.pass);
+  const returnParams = new URL(returnUrl).searchParams;
+  // A desktop retry must retain the originating account confirmation.
+  const webCancellation = !isPass && !args.checkoutChannel
+    && returnParams.get("wm_checkout") === "return" && returnParams.get("wm_src") !== "desktop";
   if (args.referralCode) {
     // `affonso_referral` is the Dodo ↔ Affonso vendor-contracted metadata
     // key — Dodo forwards values on this exact key to Affonso's referral-
@@ -538,7 +542,7 @@ async function _createCheckoutSession(
         createDodoCheckoutSession({
           product_cart: [{ product_id: args.productId, quantity: 1 }],
           return_url: returnUrl,
-          ...(!isPass && !args.checkoutChannel && new URL(returnUrl).searchParams.get("wm_checkout") === "return"
+          ...(webCancellation
             ? { cancel_url: `https://www.worldmonitor.app/pro?wm_checkout_cancel=${encodeURIComponent(args.productId)}` }
             : {}),
           // Prefill the signed-in email and name so buyers don't retype them.

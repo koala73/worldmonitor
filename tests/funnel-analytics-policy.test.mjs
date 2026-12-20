@@ -284,6 +284,6 @@ test('/pro replay marker clears on DELIVERY, not on read (round-6)', () => {
     'sendUmamiCall no longer clears the pro-funnel marker on confirmed replay delivery');
   assert.ok(analytics.includes('clearPendingProFunnelMarker()'),
     'delivery-time pro-funnel marker clear is missing');
-  assert.ok(analytics.includes('JSON.stringify(sanitized.map'),
+  assert.ok(analytics.includes('JSON.stringify(sanitized)'),
     'replay no longer rewrites the marker with sanitized survivors — a pre-delivery reload would retry raw junk or nothing');
 });

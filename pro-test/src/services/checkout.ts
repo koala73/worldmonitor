@@ -148,10 +148,10 @@ const pendingFunnelEvents: Array<{ event: string; data?: Record<string, unknown>
 let funnelFlushTimer: number | null = null;
 
 /**
- * Same-origin handoff for checkout-start events that would otherwise die
+ * Same-origin handoff for checkout events that would otherwise die
  * with the page (#4934 round-5): the fast signed-in/resume path continues
  * straight into doCheckout's top-level redirect to Dodo, unloading the
- * page before the flush poll ever runs. Queued checkout-start events are
+ * page before the flush poll ever runs. Queued starts and handoffs are
  * mirrored into sessionStorage (per-tab, survives the Dodo round-trip)
  * and the dashboard replays them on the return landing — see
  * replayPendingProFunnelEvents in src/services/analytics.ts, which
@@ -162,7 +162,7 @@ const PRO_FUNNEL_PENDING_KEY = 'wm-pro-funnel-pending';
 const PRO_FUNNEL_PERSIST_LIMIT = 10;
 
 function persistFunnelEventForReplay(event: string, data?: Record<string, unknown>): void {
-  if (event !== 'checkout-start') return;
+  if (event !== 'checkout-start' && event !== 'checkout-handoff') return;
   try {
     const raw = window.sessionStorage.getItem(PRO_FUNNEL_PENDING_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];

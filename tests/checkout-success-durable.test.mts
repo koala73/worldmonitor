@@ -70,6 +70,23 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
     delete (globalThis as { window?: unknown }).window;
   });
 
+  it('retains dashboard handoff and hosted return until the next boot delivers them once', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    const storage = new MemoryStorage();
+    analytics.resetAnalyticsForTesting();
+    installWindow(storage, { withUmami: false });
+    analytics.trackCheckoutHandoff('crafted');
+    analytics.trackHostedCheckoutReturn('pending', true);
+    analytics.resetAnalyticsForTesting();
+    const calls = installWindow(storage, { withUmami: true });
+    analytics.replayPendingConversionEvents();
+    analytics.replayPendingConversionEvents();
+    assert.deepEqual(calls, [
+      { name: 'checkout-handoff', data: { productId: 'unknown', surface: 'dashboard', replayed: true } },
+      { name: 'checkout-hosted-return', data: { outcome: 'pending', providerReferrer: true, replayed: true } },
+    ]);
+  });
+
   it('replays sanitized events and clears the marker ON DELIVERY (tracker present)', async () => {
     const analytics = await import('../src/services/analytics.ts');
     analytics.resetAnalyticsForTesting();
@@ -77,6 +94,7 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
     storage.setItem('wm-pro-funnel-pending', JSON.stringify([
       { event: 'checkout-start', data: { productId: 'pdt_0Nbtt71uObulf7fGXhQup', surface: 'pro-resume', authed: true } },
       { event: 'checkout-start', data: { productId: 'pdt_crafted_junk', surface: 'nonsense', authed: 'yes' } },
+      { event: 'checkout-handoff', data: { productId: 'untrusted', vw: 'phone', extra: 'drop' } },
       { event: 'totally-made-up-event', data: { productId: 'x' } },
       'garbage-entry',
     ]));
@@ -92,6 +110,10 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
       {
         name: 'checkout-start',
         data: { productId: 'unknown', surface: 'pro-page', authed: true, replayed: true },
+      },
+      {
+        name: 'checkout-handoff',
+        data: { productId: 'unknown', surface: 'pro-page', vw: 'phone', replayed: true },
       },
     ], 'unknown events dropped; crafted fields collapsed to closed vocabularies');
     assert.equal(storage.getItem('wm-pro-funnel-pending'), null,

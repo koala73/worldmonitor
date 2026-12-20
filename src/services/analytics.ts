@@ -53,7 +53,6 @@ import {
 import {
   getContentAttributionAnalyticsFields,
   getContentAttributionForAnalytics,
-  type ContentLandingPageFamily,
 } from '../../shared/content-attribution';
 import {
   canonicalizeLandingPageFamily,
@@ -235,6 +234,8 @@ const UMAMI_TRACK_RETRY_LIMIT = 2;
 const CRITICAL_TRACK_EVENTS = new Set<UmamiEvent>([
   'dashboard-first-interaction',
   'checkout-start',
+  'checkout-handoff',
+  'checkout-hosted-return',
   'checkout-success',
   'checkout-failed',
   'mission-returned-after-purchase',
@@ -537,11 +538,14 @@ function handleCollectorOutcome(outcome: CollectorOutcome): void {
   if (outcome.eventName === 'checkout-success') clearPendingCheckoutSuccessMarker();
   if (outcome.eventName === 'dashboard-first-interaction') settleDashboardFirstInteraction();
   if (outcome.eventName === 'mission-returned-after-purchase') settleMissionReturnDelivery();
-  if (outcome.eventName === 'checkout-start' && isReplayedCheckoutStart(outcome.requestBody)) {
+  if ((outcome.eventName === 'checkout-start' || outcome.eventName === 'checkout-handoff') && isReplayedProEvent(outcome.requestBody)) {
     noteProFunnelReplayDelivered();
+    return;
   }
   if (
-    outcome.eventName === 'checkout-start'
+    outcome.eventName === 'checkout-handoff'
+    || outcome.eventName === 'checkout-hosted-return'
+    || outcome.eventName === 'checkout-start'
     || outcome.eventName === 'checkout-failed'
     || outcome.eventName === 'pro-banner-click'
     || outcome.eventName === 'country-history-upsell-click'
@@ -557,11 +561,12 @@ configureCollectorTransport({
   onOutcome: handleCollectorOutcome,
 });
 
-function isReplayedCheckoutStart(requestBody: string | undefined): boolean {
+function isReplayedProEvent(requestBody: string | undefined): boolean {
   if (typeof requestBody !== 'string') return false;
   try {
-    const body = JSON.parse(requestBody) as { payload?: { data?: { replayed?: unknown } } };
-    return body?.payload?.data?.replayed === true;
+    const body = JSON.parse(requestBody) as { payload?: { data?: { replayed?: unknown; surface?: unknown } } };
+    const data = body?.payload?.data;
+    return data?.replayed === true && (data.surface === 'pro-page' || data.surface === 'pro-resume');
   } catch {
     // A malformed tracker body cannot be a confirmed replay.
     return false;
@@ -732,8 +737,11 @@ function clearUnobservableCriticalMarker(call: Extract<QueuedUmamiCall, { kind: 
   if (call.event === 'dashboard-first-interaction') settleDashboardFirstInteraction();
   if (call.event === 'checkout-success') clearPendingCheckoutSuccessMarker();
   if (call.event === 'mission-returned-after-purchase') settleMissionReturnDelivery();
-  if (call.event === 'checkout-start' && call.data?.replayed === true) {
+  if ((call.event === 'checkout-start' || call.event === 'checkout-handoff') && call.data?.replayed === true
+      && (call.data.surface === 'pro-page' || call.data.surface === 'pro-resume')) {
     noteProFunnelReplayDelivered();
+  } else if (call.event === 'checkout-handoff' || call.event === 'checkout-hosted-return') {
+    forgetPendingConversion(call.event);
   }
 }
 
@@ -1602,7 +1610,7 @@ const CONVERSION_PENDING_KEY = 'wm-conversion-pending';
 const CONVERSION_PENDING_LIMIT = 5;
 
 type PendingConversion = {
-  event: 'checkout-start' | 'checkout-failed' | 'pro-banner-click' | 'country-history-upsell-click';
+  event: 'checkout-start' | 'checkout-handoff' | 'checkout-hosted-return' | 'checkout-failed' | 'pro-banner-click' | 'country-history-upsell-click';
   data: Record<string, unknown>;
 };
 
@@ -1620,7 +1628,8 @@ function readPendingConversions(): PendingConversion[] {
     return items.filter((item): item is PendingConversion => {
       if (!item || typeof item !== 'object') return false;
       const { event, data } = item as { event?: unknown; data?: unknown };
-      return (event === 'checkout-start' || event === 'checkout-failed' || event === 'pro-banner-click'
+      return (event === 'checkout-start' || event === 'checkout-handoff' || event === 'checkout-hosted-return'
+        || event === 'checkout-failed' || event === 'pro-banner-click'
         || event === 'country-history-upsell-click')
         && Boolean(data) && typeof data === 'object';
     }).slice(0, CONVERSION_PENDING_LIMIT);
@@ -1672,6 +1681,19 @@ function sanitizePendingConversionData(
   event: PendingConversion['event'],
   data: Record<string, unknown>,
 ): Record<string, unknown> {
+  if (event === 'checkout-handoff') {
+    return {
+      surface: 'dashboard', productId: bucketProductIdForAnalytics(String(data.productId ?? '')),
+      ...(isViewportBand(data.vw) ? { vw: data.vw } : {}),
+    };
+  }
+  if (event === 'checkout-hosted-return') {
+    const outcome = data.outcome;
+    return {
+      outcome: outcome === 'success' || outcome === 'pending' || outcome === 'failed' ? outcome : 'none',
+      providerReferrer: data.providerReferrer === true,
+    };
+  }
   if (event === 'pro-banner-click') {
     return { state: data.state === 'lapsed' || data.state === 'promo' ? data.state : 'upgrade' };
   }
@@ -1843,8 +1865,8 @@ export function replayPendingCheckoutSuccess(): void {
 }
 
 /**
- * Replay /pro checkout-start events that died with the redirect (#4934
- * round-5): the /pro page mirrors undelivered checkout-start events into
+ * Replay /pro starts and handoffs that died with the redirect (#4934
+ * round-5): the /pro page mirrors undelivered events into
  * sessionStorage (see pro-test/src/services/checkout.ts) because the fast
  * signed-in/resume path top-level-redirects to Dodo before its flush poll
  * runs. The buyer returns to the dashboard in the same tab, so this boot
@@ -1873,7 +1895,7 @@ function clearPendingProFunnelMarker(): void {
 }
 
 /**
- * How many replayed checkout-start events from the current batch have not yet
+ * How many replayed checkout events from the current batch have not yet
  * been confirmed by the collector.
  *
  * Before the write gate existed, all replays flushed in one synchronous loop,
@@ -1920,12 +1942,8 @@ export function replayPendingProFunnelEvents(): void {
   if (!raw) return;
 
   const sanitized: Array<{
-    productId: string;
-    surface: 'pro-page' | 'pro-resume';
-    authed: boolean;
-    newAccount?: boolean;
-    vw?: ViewportBand;
-    landingPageFamily?: ContentLandingPageFamily;
+    event: 'checkout-start' | 'checkout-handoff';
+    data: Record<string, unknown>;
   }> = [];
   try {
     const items: unknown = JSON.parse(raw);
@@ -1933,17 +1951,20 @@ export function replayPendingProFunnelEvents(): void {
       for (const item of items.slice(0, 10)) {
         if (!item || typeof item !== 'object') continue;
         const { event, data } = item as { event?: unknown; data?: unknown };
-        if (event !== 'checkout-start' || !data || typeof data !== 'object') continue;
+        if ((event !== 'checkout-start' && event !== 'checkout-handoff') || !data || typeof data !== 'object') continue;
         const d = data as Record<string, unknown>;
-        const landingFamily = canonicalizeLandingPageFamily(d.landingPageFamily);
-        sanitized.push({
+        const fields = {
           productId: bucketProductIdForAnalytics(String(d.productId ?? '')),
           surface: d.surface === 'pro-resume' ? 'pro-resume' : 'pro-page',
+          ...(isViewportBand(d.vw) ? { vw: d.vw } : {}),
+        };
+        const landingFamily = canonicalizeLandingPageFamily(d.landingPageFamily);
+        sanitized.push({ event, data: event === 'checkout-handoff' ? fields : {
+          ...fields,
           authed: Boolean(d.authed),
           ...(typeof d.newAccount === 'boolean' ? { newAccount: d.newAccount } : {}),
-          ...(isViewportBand(d.vw) ? { vw: d.vw } : {}),
           ...(landingFamily !== 'unknown' ? { landingPageFamily: landingFamily } : {}),
-        });
+        } });
       }
     }
   } catch {
@@ -1960,15 +1981,15 @@ export function replayPendingProFunnelEvents(): void {
   try {
     window.sessionStorage.setItem(
       PRO_FUNNEL_PENDING_KEY,
-      JSON.stringify(sanitized.map((data) => ({ event: 'checkout-start', data }))),
+      JSON.stringify(sanitized),
     );
   } catch {
     // Rewrite failed — the original payload stays; sanitization re-runs
     // on the next boot. Still safe to queue this boot's replays.
   }
   proFunnelReplaysAwaitingDelivery = sanitized.length;
-  for (const data of sanitized) {
-    track('checkout-start', { ...data, replayed: true });
+  for (const { event, data } of sanitized) {
+    track(event, { ...data, replayed: true });
   }
 }
 
@@ -1994,7 +2015,15 @@ export function trackProBannerClick(state: 'upgrade' | 'lapsed' | 'promo'): void
 }
 
 export function trackCheckoutHandoff(productId: string): void {
-  track('checkout-handoff', { surface: 'dashboard', productId: bucketProductIdForAnalytics(productId), ...viewportAnalyticsFields() });
+  const data = { surface: 'dashboard', productId: bucketProductIdForAnalytics(productId), ...viewportAnalyticsFields() };
+  rememberPendingConversion('checkout-handoff', data);
+  track('checkout-handoff', data);
+}
+
+export function trackHostedCheckoutReturn(outcome: 'success' | 'failed' | 'pending' | 'none', providerReferrer: boolean): void {
+  const data = { outcome, providerReferrer };
+  rememberPendingConversion('checkout-hosted-return', data);
+  track('checkout-hosted-return', data);
 }
 
 export function trackCheckoutFailed(rawStatus: string): void {

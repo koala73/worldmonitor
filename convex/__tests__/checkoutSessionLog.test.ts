@@ -39,6 +39,17 @@ const rows = (t: ReturnType<typeof convexTest>) =>
   t.run((ctx) => ctx.db.query("checkoutSessionEvents").collect());
 
 describe("checkout session log", () => {
+  test("desktop handoffs never get a pricing retry that loses the account check", async () => {
+    vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
+    const returnUrl = "https://www.worldmonitor.app/dashboard?wm_checkout=return&wm_src=desktop";
+    await setup().action(internal.payments.checkout.internalCreateCheckout, {
+      userId: USER_ID, productId: PRODUCT_ID, returnUrl,
+    });
+    const [payload] = vi.mocked(createDodoCheckoutSession).mock.calls[0];
+    expect(payload.return_url).toBe(returnUrl);
+    expect(payload.cancel_url).toBeUndefined();
+  });
+
   test("returns cancelled annual buyers to pricing without an auto-resume intent", async () => {
     vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
     const productId = PRODUCT_CATALOG.pro_annual.dodoProductId!;
