@@ -23,7 +23,7 @@
  *  - It cannot reach text stored in data and drawn again later, such as an
  *    alert title. Ship those keys in the shell.
  */
-import { PENDING_MARK_SOURCE, pendingTranslationValues } from '@/utils/pending-translation';
+import { PENDING_MARK_SOURCE, pendingTranslationValues, releasePendingTranslations } from '@/utils/pending-translation';
 
 export type I18nTranslator = (key: string, options?: Record<string, unknown>) => string;
 
@@ -79,9 +79,12 @@ export function replaceRawI18nKeyPlaceholders(root: ParentNode, translate: I18nT
 
 /**
  * Heal now, and once more after the panel writes that were already queued with
- * raw keys have landed.
+ * raw keys have landed. Nothing needs the stored values after that.
  */
 export function healRawI18nKeysAfterLoad(root: ParentNode, translate: I18nTranslator): void {
   replaceRawI18nKeyPlaceholders(root, translate);
-  setTimeout(() => replaceRawI18nKeyPlaceholders(root, translate), QUEUED_WRITES_MS);
+  setTimeout(() => {
+    replaceRawI18nKeyPlaceholders(root, translate);
+    releasePendingTranslations();
+  }, QUEUED_WRITES_MS);
 }

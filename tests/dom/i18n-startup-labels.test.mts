@@ -13,6 +13,7 @@ import { I18N_RESOURCES_LOADED_EVENT, initI18n, t } from '@/services/i18n';
 import { PanelGateReason } from '@/services/panel-gating';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { healRawI18nKeysAfterLoad } from '@/utils/i18n-raw-key-healer';
+import { markPendingTranslation, pendingTranslationValues } from '@/utils/pending-translation';
 
 const status: PizzIntStatus = {
   defconLevel: 3, defconLabel: 'Elevated Activity', aggregateActivity: 60,
@@ -43,6 +44,8 @@ const draw = (html: string): HTMLElement => {
   return el;
 };
 
+const markOf = (label: string, key: string): string => label.slice(key.length);
+
 const beforeInit = t('components.correlation.signals', { count: 2 });
 let pizzint: HTMLElement;
 let besideText: HTMLElement[];
@@ -56,6 +59,8 @@ let ampersand: HTMLElement;
 let prose: HTMLElement;
 let mapLabel: string;
 let plainMiss: string;
+let startupMark: string;
+let startupValues: unknown;
 
 beforeAll(async () => {
   const loaded = new Promise((resolve) => window.addEventListener(I18N_RESOURCES_LOADED_EVENT, resolve, { once: true }));
@@ -82,6 +87,8 @@ beforeAll(async () => {
   prose = draw('See docs.example.com/components.pizzint.vsUsual, v1.2.3 and components.cii.notARealKey');
   mapLabel = labelOr(t, 'components.correlation.signals', '{{count}} signals', { count: 5 });
   plainMiss = t('components.pizzint.vsUsual');
+  startupMark = markOf(t('components.correlation.signals', { count: 41 }), 'components.correlation.signals');
+  startupValues = pendingTranslationValues(startupMark);
 
   queued = new QueuedPanel();
   document.body.append(queued.getElement());
@@ -145,5 +152,22 @@ describe('labels drawn before the full English text loads', () => {
     expect(plainMiss).toBe('components.pizzint.vsUsual');
     expect(beforeInit, 'labels are only marked while English is loading').toBe('components.correlation.signals');
     expect(t('components.notARealKey.at_all', { count: 1 })).toBe('components.notARealKey.at_all');
+  });
+
+  it('releases the stored values once the labels are repaired', () => {
+    expect(startupValues, 'stored while English was loading').toEqual({ count: 41 });
+    expect(pendingTranslationValues(startupMark)).toBeUndefined();
+  });
+
+  it('keeps only the newest values when the download never succeeds', () => {
+    // StrategicPosturePanel redraws its elapsed time every second while it waits.
+    const marks = Array.from({ length: 5000 }, (_, elapsed) => markOf(markPendingTranslation('a.b', { elapsed }), 'a.b'));
+    const kept = marks.filter((mark) => pendingTranslationValues(mark));
+    expect(kept).toHaveLength(1000);
+    expect(kept[0]).toBe(marks[4000]);
+    expect(pendingTranslationValues(marks[4999]!)).toEqual({ elapsed: 4999 });
+    expect(markPendingTranslation('a.b', { elapsed: 4999 }), 'a kept set is reused').toBe(`a.b${marks[4999]}`);
+    // A dropped set gets a new mark, so an old one can never name other values.
+    expect(marks).not.toContain(markOf(markPendingTranslation('a.b', { elapsed: 0 }), 'a.b'));
   });
 });
