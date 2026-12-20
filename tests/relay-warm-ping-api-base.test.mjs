@@ -152,6 +152,39 @@ describe('relay warm-ping startup retry', () => {
     assert.ok(clock < interval / 2, `ran ${clock}ms of a ${interval}ms interval`);
   });
 
+  it('starts no retry after the 60s window, counting the wait before it', async () => {
+    for (const [firstTakesMs, expectedStarts] of [[58_000, [0, 60_000]], [59_999, [0]]]) {
+      const starts = [];
+      let clock = 0;
+      const resp = await classifyLib.fetchWarmPing('X', async () => {
+        starts.push(clock);
+        clock += firstTakesMs;
+        return new Response('', { status: 502 });
+      }, { sleep: async (ms) => { clock += ms; }, now: () => clock, warn() {} });
+      assert.deepEqual(starts, expectedStarts);
+      assert.equal(resp.status, 502);
+    }
+  });
+
+  // fetch resends custom headers across origins, so a followed redirect would
+  // hand the relay key to a host the operator did not configure.
+  for (const [name, urlConst] of SEEDERS) {
+    it(`${name} does not carry the relay key across a redirect`, async () => {
+      let leaked = 0;
+      const other = createServer((_req, res) => { leaked++; res.end('{}'); });
+      const otherPort = await listen(other);
+      const api = createServer((_req, res) => { res.writeHead(307, { Location: `http://127.0.0.1:${otherPort}/` }); res.end(); });
+      const port = await listen(api);
+      try {
+        await runSeeder(name, urlConst, `http://127.0.0.1:${port}`, async () => {});
+        assert.equal(leaked, 0);
+      } finally {
+        await close(api);
+        await close(other);
+      }
+    });
+  }
+
   // A slow handler already spent up to 60s. Repeating it six times would outlast
   // the 6-minute chokepoint interval and stack pings on a struggling API.
   it('does not retry auth failures, gateway timeouts, or our own 60s timeout', async () => {

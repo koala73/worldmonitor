@@ -7192,6 +7192,7 @@ async function seedServiceStatuses() {
     const resp = await fetchWarmPing('ServiceStatuses', () => fetch(SERVICE_STATUSES_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
     }));
@@ -8275,6 +8276,9 @@ function startTheaterPostureSeedLoop() {
 // ─────────────────────────────────────────────────────────────
 // Warm-ping shared auth — relay → RELAY_API_BASE
 //
+// Every warm-ping sets redirect: 'manual'. fetch resends custom headers across
+// origins, so following a redirect could hand the relay key to another host.
+//
 // All warm-pings call ${RELAY_API_BASE}/api/* edge functions. These are
 // non-premium but NOT anonymous: in normal traffic they require a browser
 // session token or an API key. Origin-trust used to satisfy them, but the
@@ -8333,6 +8337,7 @@ async function seedCiiWarmPing() {
   try {
     const resp = await fetchWarmPing('CII', () => fetch(ciiWarmPingUrl(), {
       headers: warmPingHeaders(),
+      redirect: 'manual',
       signal: AbortSignal.timeout(60_000),
     }));
     if (!resp.ok) {
@@ -8370,6 +8375,7 @@ async function seedChokepointWarmPing() {
     const resp = await fetchWarmPing('Chokepoints', () => fetch(CHOKEPOINT_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
     }));
@@ -8422,6 +8428,7 @@ async function seedCableHealthWarmPing() {
     const resp = await fetchWarmPing('CableHealth', () => fetch(CABLE_HEALTH_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
     }));

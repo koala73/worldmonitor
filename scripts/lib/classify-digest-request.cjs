@@ -108,7 +108,7 @@ async function fetchWarmPing(label, request, {
       error: failure?.cause,
       status: resp?.status === 504 ? undefined : resp?.status,
     });
-    if (!retry || now() - startedAt >= WARM_PING_RETRY_WINDOW_MS) {
+    if (!retry || now() - startedAt + delayMs > WARM_PING_RETRY_WINDOW_MS) {
       if (failure) throw failure;
       return resp;
     }
