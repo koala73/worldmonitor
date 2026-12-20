@@ -93,8 +93,21 @@ describe('conflict zone related news matching', () => {
       ['Iran threatens Strait of Hormuz tanker traffic'],
     );
     assert.deepEqual(
-      matchRelatedNews([{ title: 'Iran-backed Houthi missile targets Red Sea shipping' }], redSea).map((h) => h.title),
-      ['Iran-backed Houthi missile targets Red Sea shipping'],
+      matchRelatedNews([{ title: 'Houthi missile targets Red Sea shipping' }], redSea).map((h) => h.title),
+      ['Houthi missile targets Red Sea shipping'],
+    );
+  });
+
+  it('rejects competing conflict headlines even when a keyword appears inside the target name', () => {
+    const pakAfghan = zoneById('pak_afghan');
+    const borderHotspot = { name: 'Pakistan-Afghanistan Border', keywords: ['pakistan', 'border'] };
+    assert.deepEqual(
+      matchRelatedNews([{ title: 'Russian troop advance near Ukraine border' }], borderHotspot),
+      [],
+    );
+    assert.deepEqual(
+      matchRelatedNews([{ title: 'Gaza ceasefire talks backed by Pakistan' }], pakAfghan),
+      [],
     );
   });
 

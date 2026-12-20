@@ -125,7 +125,6 @@ export function matchRelatedNews<T extends { title: string }>(
   const keywords = target.keywords;
   if (!keywords || keywords.length === 0) return [];
   const ownTerms = [...keywords, ...(target.parties ?? [])].map(s => s.toLowerCase());
-  const nameTokens = tokenizeForMatch(target.name);
 
   return news
     .map((item) => {
@@ -141,7 +140,6 @@ export function matchRelatedNews<T extends { title: string }>(
       if (conflictMatches.length > 0) {
         const strongLocalMatch = matchedKeywords.some(kw =>
           kw.toLowerCase() === target.name.toLowerCase() ||
-          matchKeyword(nameTokens, kw) ||
           target.agencies?.some(a => matchKeyword(tokens, a))
         );
         if (!strongLocalMatch) return null;
