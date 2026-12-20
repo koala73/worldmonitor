@@ -449,7 +449,7 @@ const SHARED_FOLLOWERS = new Set([
   'targets', 'tests', 'unveils', 'votes',
 ]);
 const STATE_CONTEXT = new RegExp(`(^|[^\\p{L}])(?:${[
-  'U\\.?N\\.?', 'U\\.S\\.', 'EU', 'UNHCR', 'UNRWA', 'IMF', 'World Bank', 'Refugees?', 'Troops', 'Soldiers', 'Militants?', 'Smugglers', 'ISIS',
+  'U\\.?N\\.?', 'EU', 'UNHCR', 'UNRWA', 'IMF', 'World Bank', 'Refugees?', 'Troops', 'Soldiers', 'Militants?', 'Smugglers', 'ISIS',
   'Airspace', 'Ceasefire', 'Treaty', 'Embassy', 'Ambassador', 'Foreign Minister', 'Desalination', 'Air Services',
   'Aviation', 'Agreements?', 'Ministry',
 ].join('|')})(?![\\p{L}])`, 'iu');
@@ -463,11 +463,16 @@ function hasStateContext(text, ownName) {
   return otherCountryNames().some((name) => name !== ownName && matchesNormalizedWord(normalized, name));
 }
 
-// Every country name except Jordan, Chad, Georgia and Turkey, which are also people, a US state or a bird.
+// Countries with no DEMONYMS entry. Georgia, Guinea and Jersey are left out: they are also a US state, a pig and a shirt.
+const COUNTRIES_WITHOUT_DEMONYM = [
+  'US', 'AG', 'CD', 'CF', 'CG', 'DM', 'DO', 'EH', 'FM', 'GL', 'GW', 'HK', 'KI', 'KN', 'LC', 'MK', 'MO', 'PR', 'SM', 'ST', 'VA', 'VC', 'VU',
+];
+
+// Every country name except Jordan, Chad and Turkey, which are also people or a bird.
 let cachedCountryNames;
 function otherCountryNames() {
-  cachedCountryNames ??= Object.keys(DEMONYMS)
-    .filter((code) => !['JO', 'TD', 'GE', 'TR'].includes(code))
+  cachedCountryNames ??= [...Object.keys(DEMONYMS), ...COUNTRIES_WITHOUT_DEMONYM]
+    .filter((code) => !['JO', 'TD', 'TR'].includes(code))
     .flatMap((code) => countryMentionTerms(code).names);
   return cachedCountryNames;
 }

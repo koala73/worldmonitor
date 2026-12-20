@@ -192,6 +192,7 @@ describe('country mention matcher', () => {
         'Jordan Signs Extension With Packers',
         'Jordan Signs Banfill and Scanlan to 2027 Roster',
         'Jordan Holds Auction of Game-Worn Sneakers',
+        'Jordan Signs Jersey for Young Fan',
         "Josh Allen Compared to Jordan After Critics 'Poke the Bear'",
       ],
       TD: ['Chad Signs Deal With Netflix for Second Season'],
@@ -207,6 +208,10 @@ describe('country mention matcher', () => {
         'Jordan Signs Deal With UK',
         'Jordan Signs Deal With UAE',
         'Jordan Signs Deal With EU',
+        'Jordan Signs Deal With United States',
+        'Jordan Signs Deal With USA',
+        'Jordan Signs Deal With Hong Kong',
+        'Jordan Signs Accord With Vatican',
       ],
       TD: ['Chad Says No Automatic Entry for Mahamid Arabs Ordered Out of Niger'],
     };
