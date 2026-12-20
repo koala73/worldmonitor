@@ -70,6 +70,21 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
     delete (globalThis as { window?: unknown }).window;
   });
 
+  it('keeps the five existing conversion slots when handoffs and returns accumulate', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const storage = new MemoryStorage();
+    installWindow(storage, { withUmami: false });
+    for (let i = 0; i < 5; i++) analytics.trackCheckoutStart('unknown', true);
+    for (let i = 0; i < 4; i++) {
+      analytics.trackCheckoutHandoff('unknown');
+      analytics.trackHostedCheckoutReturn('pending', false);
+    }
+    const items = JSON.parse(storage.getItem('wm-conversion-pending')!);
+    assert.equal(items.length, 10);
+    assert.equal(items.filter((item: { event: string }) => item.event === 'checkout-start').length, 5);
+  });
+
   it('retains dashboard handoff and hosted return until the next boot delivers them once', async () => {
     const analytics = await import('../src/services/analytics.ts');
     const storage = new MemoryStorage();

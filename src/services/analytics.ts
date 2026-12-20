@@ -1,3 +1,4 @@
+import { acknowledgeProFunnel, replayProFunnel } from '../../shared/pro-funnel-replay';
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
 import { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import { CLOUD_PREFS_APPLIED_EVENT, CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
@@ -538,9 +539,12 @@ function handleCollectorOutcome(outcome: CollectorOutcome): void {
   if (outcome.eventName === 'checkout-success') clearPendingCheckoutSuccessMarker();
   if (outcome.eventName === 'dashboard-first-interaction') settleDashboardFirstInteraction();
   if (outcome.eventName === 'mission-returned-after-purchase') settleMissionReturnDelivery();
-  if ((outcome.eventName === 'checkout-start' || outcome.eventName === 'checkout-handoff') && isReplayedProEvent(outcome.requestBody)) {
-    noteProFunnelReplayDelivered();
-    return;
+  if (outcome.eventName === 'checkout-start' || outcome.eventName === 'checkout-handoff') {
+    const data = replayedProData(outcome.requestBody);
+    if (data) {
+      acknowledgeProFunnel(outcome.eventName, data);
+      return;
+    }
   }
   if (
     outcome.eventName === 'checkout-handoff'
@@ -561,15 +565,13 @@ configureCollectorTransport({
   onOutcome: handleCollectorOutcome,
 });
 
-function isReplayedProEvent(requestBody: string | undefined): boolean {
-  if (typeof requestBody !== 'string') return false;
+function replayedProData(requestBody: string | undefined): Record<string, unknown> | undefined {
+  if (!requestBody) return;
   try {
-    const body = JSON.parse(requestBody) as { payload?: { data?: { replayed?: unknown; surface?: unknown } } };
-    const data = body?.payload?.data;
-    return data?.replayed === true && (data.surface === 'pro-page' || data.surface === 'pro-resume');
+    const data = JSON.parse(requestBody)?.payload?.data;
+    if (data?.replayed === true && (data.surface === 'pro-page' || data.surface === 'pro-resume')) return data;
   } catch {
-    // A malformed tracker body cannot be a confirmed replay.
-    return false;
+    // A malformed tracker body cannot confirm delivery.
   }
 }
 
@@ -739,7 +741,7 @@ function clearUnobservableCriticalMarker(call: Extract<QueuedUmamiCall, { kind: 
   if (call.event === 'mission-returned-after-purchase') settleMissionReturnDelivery();
   if ((call.event === 'checkout-start' || call.event === 'checkout-handoff') && call.data?.replayed === true
       && (call.data.surface === 'pro-page' || call.data.surface === 'pro-resume')) {
-    noteProFunnelReplayDelivered();
+    acknowledgeProFunnel(call.event, call.data);
   } else if (call.event === 'checkout-handoff' || call.event === 'checkout-hosted-return') {
     forgetPendingConversion(call.event);
   }
@@ -1551,7 +1553,6 @@ export function resetAnalyticsForTesting(): void {
   accountRestoreHold = false;
   accountRestoreSettledUserId = null;
   latestIdentityRevision = 0;
-  proFunnelReplaysAwaitingDelivery = 0;
   sentAnalystDiscoveryKeys.clear();
   layoutCustomizationsSent.clear();
   historyDemandSent.clear();
@@ -1614,6 +1615,10 @@ type PendingConversion = {
   data: Record<string, unknown>;
 };
 
+function isHostedEvent(event: PendingConversion['event']): boolean {
+  return event === 'checkout-handoff' || event === 'checkout-hosted-return';
+}
+
 function readPendingConversions(): PendingConversion[] {
   let raw: string | null = null;
   try {
@@ -1632,7 +1637,7 @@ function readPendingConversions(): PendingConversion[] {
         || event === 'checkout-failed' || event === 'pro-banner-click'
         || event === 'country-history-upsell-click')
         && Boolean(data) && typeof data === 'object';
-    }).slice(0, CONVERSION_PENDING_LIMIT);
+    }).slice(-2 * CONVERSION_PENDING_LIMIT);
   } catch {
     return [];
   }
@@ -1652,7 +1657,10 @@ function rememberPendingConversion(event: PendingConversion['event'], data: Reco
   const stored = landingPageFamily ? { ...data, landingPageFamily } : data;
   const items = readPendingConversions();
   items.push({ event, data: stored });
-  writePendingConversions(items.slice(-CONVERSION_PENDING_LIMIT));
+  // Reserve the original five slots for conversion and attribution events.
+  const sameGroup = (item: PendingConversion) => isHostedEvent(item.event) === isHostedEvent(event);
+  if (items.filter(sameGroup).length > CONVERSION_PENDING_LIMIT) items.splice(items.findIndex(sameGroup), 1);
+  writePendingConversions(items);
 }
 
 /** Drop one stored entry for this event once the collector confirms it. */
@@ -1864,133 +1872,8 @@ export function replayPendingCheckoutSuccess(): void {
   track('checkout-success', { source, ...(vw ? { vw } : {}), replayed: true });
 }
 
-/**
- * Replay /pro starts and handoffs that died with the redirect (#4934
- * round-5): the /pro page mirrors undelivered events into
- * sessionStorage (see pro-test/src/services/checkout.ts) because the fast
- * signed-in/resume path top-level-redirects to Dodo before its flush poll
- * runs. The buyer returns to the dashboard in the same tab, so this boot
- * hook replays them here. Every field is re-validated against closed
- * vocabularies — sessionStorage is tab-local but still client-writable,
- * and replayed junk must not become analytics cardinality.
- *
- * Delivery contract (round-6): the marker is NOT cleared here. Replays
- * enter the deferred queue, and the entitlement watcher can reload the
- * page before it flushes — clearing at read time would drop the event
- * permanently in exactly the race round-2 fixed for checkout-success.
- * Instead the key is REWRITTEN with only the sanitized survivors (so
- * junk can't loop forever) and removed in sendUmamiCall once a replayed
- * event actually reaches the tracker.
- */
-const PRO_FUNNEL_PENDING_KEY = 'wm-pro-funnel-pending';
-
-function clearPendingProFunnelMarker(): void {
-  proFunnelReplaysAwaitingDelivery = 0;
-  try {
-    window.sessionStorage.removeItem(PRO_FUNNEL_PENDING_KEY);
-  } catch {
-    // Storage unavailable — worst case is a duplicate replayed:true event
-    // on the next boot, the side we deliberately err on.
-  }
-}
-
-/**
- * How many replayed checkout events from the current batch have not yet
- * been confirmed by the collector.
- *
- * Before the write gate existed, all replays flushed in one synchronous loop,
- * so clearing the marker on the first delivery was safe. Writes are now
- * serialized: only replay #1 is in flight when it lands, and #2..n are still
- * queued. Clearing on the first receipt would drop the remainder on a reload,
- * so the marker shrinks to the undelivered tail instead and clears only when
- * the batch is fully acknowledged.
- */
-let proFunnelReplaysAwaitingDelivery = 0;
-
-function noteProFunnelReplayDelivered(): void {
-  if (proFunnelReplaysAwaitingDelivery <= 0) {
-    clearPendingProFunnelMarker();
-    return;
-  }
-  proFunnelReplaysAwaitingDelivery -= 1;
-  if (proFunnelReplaysAwaitingDelivery === 0) {
-    clearPendingProFunnelMarker();
-    return;
-  }
-  try {
-    const raw = window.sessionStorage.getItem(PRO_FUNNEL_PENDING_KEY);
-    if (!raw) return;
-    const items: unknown = JSON.parse(raw);
-    if (!Array.isArray(items)) return;
-    window.sessionStorage.setItem(
-      PRO_FUNNEL_PENDING_KEY,
-      JSON.stringify(items.slice(items.length - proFunnelReplaysAwaitingDelivery)),
-    );
-  } catch {
-    // Rewrite failed — the full batch stays durable, so the worst case is a
-    // duplicate replay next boot rather than a dropped one.
-  }
-}
-
 export function replayPendingProFunnelEvents(): void {
-  let raw: string | null = null;
-  try {
-    raw = window.sessionStorage.getItem(PRO_FUNNEL_PENDING_KEY);
-  } catch {
-    return;
-  }
-  if (!raw) return;
-
-  const sanitized: Array<{
-    event: 'checkout-start' | 'checkout-handoff';
-    data: Record<string, unknown>;
-  }> = [];
-  try {
-    const items: unknown = JSON.parse(raw);
-    if (Array.isArray(items)) {
-      for (const item of items.slice(0, 10)) {
-        if (!item || typeof item !== 'object') continue;
-        const { event, data } = item as { event?: unknown; data?: unknown };
-        if ((event !== 'checkout-start' && event !== 'checkout-handoff') || !data || typeof data !== 'object') continue;
-        const d = data as Record<string, unknown>;
-        const fields = {
-          productId: bucketProductIdForAnalytics(String(d.productId ?? '')),
-          surface: d.surface === 'pro-resume' ? 'pro-resume' : 'pro-page',
-          ...(isViewportBand(d.vw) ? { vw: d.vw } : {}),
-        };
-        const landingFamily = canonicalizeLandingPageFamily(d.landingPageFamily);
-        sanitized.push({ event, data: event === 'checkout-handoff' ? fields : {
-          ...fields,
-          authed: Boolean(d.authed),
-          ...(typeof d.newAccount === 'boolean' ? { newAccount: d.newAccount } : {}),
-          ...(landingFamily !== 'unknown' ? { landingPageFamily: landingFamily } : {}),
-        } });
-      }
-    }
-  } catch {
-    // Malformed JSON — nothing replayable.
-  }
-
-  if (sanitized.length === 0) {
-    clearPendingProFunnelMarker();
-    return;
-  }
-
-  // Persist the sanitized survivors so a pre-delivery reload retries
-  // exactly these (bounded, closed-vocabulary), then queue the replays.
-  try {
-    window.sessionStorage.setItem(
-      PRO_FUNNEL_PENDING_KEY,
-      JSON.stringify(sanitized),
-    );
-  } catch {
-    // Rewrite failed — the original payload stays; sanitization re-runs
-    // on the next boot. Still safe to queue this boot's replays.
-  }
-  proFunnelReplaysAwaitingDelivery = sanitized.length;
-  for (const { event, data } of sanitized) {
-    track(event, { ...data, replayed: true });
-  }
+  replayProFunnel(bucketProductIdForAnalytics, track);
 }
 
 /**

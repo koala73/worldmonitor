@@ -12,6 +12,7 @@
  * No Convex client needed — the edge endpoint handles relay.
  */
 
+import { acknowledgeProFunnel, persistFunnelEventForReplay, replayProFunnel } from '../../../shared/pro-funnel-replay';
 import * as Sentry from '@sentry/react';
 import { viewportAnalyticsFields } from '../../../shared/analytics-viewport';
 import {
@@ -147,42 +148,6 @@ const FUNNEL_FLUSH_MAX_ATTEMPTS = 60;
 const pendingFunnelEvents: Array<{ event: string; data?: Record<string, unknown> }> = [];
 let funnelFlushTimer: number | null = null;
 
-/**
- * Same-origin handoff for checkout events that would otherwise die
- * with the page (#4934 round-5): the fast signed-in/resume path continues
- * straight into doCheckout's top-level redirect to Dodo, unloading the
- * page before the flush poll ever runs. Queued starts and handoffs are
- * mirrored into sessionStorage (per-tab, survives the Dodo round-trip)
- * and the dashboard replays them on the return landing — see
- * replayPendingProFunnelEvents in src/services/analytics.ts, which
- * re-validates every field against closed vocabularies before tracking.
- * Cleared here the moment a local flush delivers, so no double-replay.
- */
-const PRO_FUNNEL_PENDING_KEY = 'wm-pro-funnel-pending';
-const PRO_FUNNEL_PERSIST_LIMIT = 10;
-
-function persistFunnelEventForReplay(event: string, data?: Record<string, unknown>): void {
-  if (event !== 'checkout-start' && event !== 'checkout-handoff') return;
-  try {
-    const raw = window.sessionStorage.getItem(PRO_FUNNEL_PENDING_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    const items = Array.isArray(parsed) ? parsed : [];
-    items.push({ event, data });
-    while (items.length > PRO_FUNNEL_PERSIST_LIMIT) items.shift();
-    window.sessionStorage.setItem(PRO_FUNNEL_PENDING_KEY, JSON.stringify(items));
-  } catch {
-    /* storage unavailable — replay just won't be possible */
-  }
-}
-
-function clearPersistedFunnelEvents(): void {
-  try {
-    window.sessionStorage.removeItem(PRO_FUNNEL_PENDING_KEY);
-  } catch {
-    /* no-op */
-  }
-}
-
 function getUmami(): { track: (event: string, data?: Record<string, unknown>) => void } | undefined {
   try {
     return (window as Window & {
@@ -193,25 +158,33 @@ function getUmami(): { track: (event: string, data?: Record<string, unknown>) =>
   }
 }
 
+function deliverStoredEvent(umami: NonNullable<ReturnType<typeof getUmami>>, event: string, data?: Record<string, unknown>): void {
+  // Do not block navigation. A rejected tracker call leaves its marker for the next boot.
+  void Promise.resolve(umami.track(event, data)).then(
+    () => acknowledgeProFunnel(event, data),
+    () => {},
+  );
+}
+
 function flushPendingFunnelEvents(): boolean {
   const umami = getUmami();
   if (!umami) return false;
   for (const item of pendingFunnelEvents.splice(0, pendingFunnelEvents.length)) {
-    try { umami.track(item.event, item.data); } catch { /* tracker threw — drop */ }
+    try {
+      deliverStoredEvent(umami, item.event, item.data);
+    } catch { /* Keep undelivered markers for the next boot. */ }
   }
-  // Everything queued has now reached the tracker — drop the sessionStorage
-  // mirror so the dashboard return doesn't replay a delivered event.
-  clearPersistedFunnelEvents();
   return true;
 }
 
 function trackFunnelEvent(event: string, data?: Record<string, unknown>): void {
-  if (event === 'checkout-start') data = { ...data, ...viewportAnalyticsFields() };
+  if (event === 'checkout-start' && !data?.replayed) data = { ...data, ...viewportAnalyticsFields() };
   const enrichedData = withFunnelLandingPageFamily(event, data);
   try {
     const umami = getUmami();
     if (umami) {
-      umami.track(event, enrichedData);
+      if (data?.replayed) deliverStoredEvent(umami, event, enrichedData);
+      else umami.track(event, enrichedData);
       return;
     }
     if (pendingFunnelEvents.length >= FUNNEL_QUEUE_LIMIT) pendingFunnelEvents.shift();
@@ -593,6 +566,7 @@ async function checkoutAs(c: LoadedClerk, productId: string, options: ProCheckou
 // Run before the pricing cards read history. A cancellation can select a
 // plan for display only, never authorize a new checkout or a pending bypass.
 export function consumeCheckoutCancellation(): void {
+  replayProFunnel(bucketProductIdForAnalytics, trackFunnelEvent);
   const plan = cancelledCheckoutPlan(window.location.search, fallbackTiers);
   if (!plan) return;
   window.history.replaceState({ pricingProductId: plan.productId }, '', window.location.pathname + plan.hash);

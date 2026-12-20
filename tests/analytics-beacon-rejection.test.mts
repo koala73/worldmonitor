@@ -702,6 +702,30 @@ describe('Umami client retry policy (#5715)', { concurrency: false }, () => {
     }
   });
 
+  it('keeps a failed start when the later handoff gets a collector receipt', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    const key = 'wm-pro-funnel-pending';
+    const start = { event: 'checkout-start', data: { productId: 'unknown', surface: 'pro-page', authed: true } };
+    const handoff = { event: 'checkout-handoff', data: { productId: 'unknown', surface: 'pro-page' } };
+    const storage = new Map([[key, JSON.stringify([start, handoff])]]);
+    (globalThis.window as Record<string, unknown>).sessionStorage = {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k),
+    };
+    window.fetch = (async (_url, init) => {
+      const name = JSON.parse(String(init?.body)).payload.name;
+      return collectorResponse(true, 200, name === 'checkout-start' ? '{}' : RECEIPT_BODY);
+    }) as typeof window.fetch;
+    (globalThis.window as WinWithUmami).umami = {
+      track: (name: unknown, data?: unknown) => nativeTrackerBeacon('event', { ...(data as object), name }),
+      identify: () => {},
+    };
+    analytics.replayPendingProFunnelEvents();
+    await drainPromiseHandlers(() => JSON.parse(storage.get(key) ?? '[]').length === 1, 'handoff delivered');
+    assert.deepEqual(JSON.parse(storage.get(key)!), [start]);
+  });
+
   it('keeps the /pro marker until every replayed checkout-start is confirmed', async () => {
     // Writes are serialized now, so only replay #1 is in flight when it lands.
     // Clearing the marker on that first receipt would drop #2 on a reload.

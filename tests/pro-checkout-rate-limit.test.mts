@@ -146,6 +146,7 @@ const harnessPlugin: Plugin = {
 };
 
 async function loadProCheckoutModule(): Promise<{
+  consumeCheckoutCancellation: () => void;
   startCheckout: (productId: string) => Promise<boolean>;
   subscribeCheckoutPhase: (
     callback: (phase: { kind: string; retryAtMs?: number }) => void,
@@ -156,6 +157,7 @@ async function loadProCheckoutModule(): Promise<{
     stdin: {
       contents: `
         export {
+          consumeCheckoutCancellation,
           startCheckout,
           subscribeCheckoutPhase,
         } from './pro-test/src/services/checkout.ts';
@@ -221,4 +223,32 @@ describe('/pro checkout rate-limit policy', () => {
     assert.equal(globalThis.__proRateLimitHarness.fetchCalls, 1);
     assert.match(globalThis.__proRateLimitHarness.toastMessages.at(-1) ?? '', /10 seconds/i);
   });
+});
+
+it('replays the saved funnel on a pricing cancellation with a delayed tracker and no checkout', async () => {
+  resetHarness();
+  const checkout = await loadProCheckoutModule();
+  const key = 'wm-pro-funnel-pending';
+  const productId = 'pdt_0Nbtt71uObulf7fGXhQup';
+  window.location.search = '?wm_checkout_cancel=' + productId;
+  const start = { event: 'checkout-start', data: { productId, surface: 'pro-page', authed: true } };
+  window.sessionStorage.setItem(key, JSON.stringify([
+    start, { event: 'checkout-handoff', data: { productId, surface: 'pro-page' } },
+    { event: 'untrusted', data: {} },
+  ]));
+  const browser = window as unknown as { umami?: { track: (name: string) => Promise<void> }; setInterval: (fn: () => void) => number };
+  delete browser.umami;
+  let flush = () => {};
+  browser.setInterval = (fn) => { flush = fn; return 1; };
+  checkout.consumeCheckoutCancellation();
+  const sent: string[] = [];
+  browser.umami = { track: async (name) => {
+    sent.push(name);
+    if (name === 'checkout-start') throw new Error('unavailable');
+  } };
+  flush();
+  await Promise.resolve();
+  assert.deepEqual(sent, ['checkout-start', 'checkout-handoff', 'checkout-cancel-return']);
+  assert.deepEqual(JSON.parse(window.sessionStorage.getItem(key)!), [start]);
+  assert.equal(globalThis.__proRateLimitHarness.fetchCalls, 0);
 });
