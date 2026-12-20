@@ -75,6 +75,12 @@ function delayGrouping() {
   };
 }
 
+function readerScroll(el: HTMLElement, top: number) {
+  const content = el.querySelector('.panel-content')!;
+  content.scrollTop = top;
+  content.dispatchEvent(new Event('scroll'));
+}
+
 describe('World News activity across time ranges', () => {
   it('keeps read stories seen on 7D → 1H → 7D and flags only a new arrival', async () => {
     ctx.newsByCategory.politics = [recent, older];
@@ -239,12 +245,8 @@ describe('World News activity across time ranges', () => {
     const previousVisit = localStorage.getItem(READ_STATE_KEY);
     ctx.newsByCategory.politics = [older, article('Berlin opens a rail line', 660)];
     const el = await show('1h', 0);
-    ctx.currentTimeRange = '7d';
-    loader.applyTimeRangeFilterToNewsPanels();
-    await vi.advanceTimersByTimeAsync(30);
-    expect(el.querySelector('.item')).toBeNull();
     el.querySelector<HTMLElement>('.panel-empty')!.click();
-    await vi.runAllTimersAsync();
+    await show('7d', 2);
     expect(localStorage.getItem(READ_STATE_KEY)).toBe(previousVisit);
     expect(el.querySelectorAll('.new-tag')).toHaveLength(1);
     expect(el.querySelector('.item-new .item-title')?.textContent).toBe(older.title);
@@ -254,7 +256,7 @@ describe('World News activity across time ranges', () => {
     returningVisitor(5);
     ctx.newsByCategory.politics = [older];
     const el = await show('1h', 0);
-    activityTracker.updateItems('europe', ['another story']);
+    activityTracker.updateItems('europe', [{ id: 'another story' }]);
     activityTracker.markAsSeen('europe');
     activityTracker.unregister('europe');
     await show('7d', 1);
@@ -265,7 +267,7 @@ describe('World News activity across time ranges', () => {
     returningVisitor(5);
     ctx.newsByCategory.politics = [older];
     const el = await show('1h', 0);
-    activityTracker.updateItems('europe', ['another story']);
+    activityTracker.updateItems('europe', [{ id: 'another story' }]);
     activityTracker.markAsSeen('europe');
     activityTracker.unregister('europe');
     returningVisitor(1);
@@ -285,7 +287,7 @@ describe('World News activity across time ranges', () => {
     await show('7d', 18);
     expect(el.querySelectorAll('.new-tag')).toHaveLength(1);
     expect(el.querySelector('.item-new .item-title')?.textContent).toBe(older.title);
-    el.querySelector('.panel-content')!.dispatchEvent(new Event('scroll'));
+    readerScroll(el, 10);
     expect(el.querySelector('.item-new, .new-tag')).toBeNull();
     await show('1h', 1);
     await show('7d', 18);
@@ -354,5 +356,123 @@ describe('World News activity across time ranges', () => {
     expect(el.querySelector('.panel-new-badge')?.textContent).toMatch(/^1 /);
     expect(el.querySelector('.item-new .item-title')?.textContent).toBe(older.title);
     expect(el.querySelector('.new-tag, .item-new-highlight')).toBeNull();
+  });
+
+  it('shows NEW when a fresh report takes over the headline of a read story', async () => {
+    ctx.newsByCategory.politics = [london];
+    const el = await show('7d', 1);
+    el.click();
+    ctx.newsByCategory.politics = [london, combined];
+    await show('7d', 1);
+    expect(el.querySelector('.item-new .item-title')?.textContent).toBe(combined.title);
+    expect(el.querySelectorAll('.new-tag')).toHaveLength(1);
+    vi.advanceTimersByTime(NEW_TAG_DURATION_MS);
+    await show('7d', 1);
+    expect(el.querySelector('.new-tag')).toBeNull();
+  });
+
+  it('keeps the away ribbon until read when a later report takes over the headline', async () => {
+    returningVisitor(5);
+    ctx.newsByCategory.politics = [london];
+    const el = await show('7d', 1);
+    ctx.newsByCategory.politics = [london, combined];
+    await show('7d', 1);
+    expect(el.querySelector('.item-title')?.textContent).toBe(combined.title);
+    vi.advanceTimersByTime(NEW_TAG_DURATION_MS);
+    await show('7d', 1);
+    expect(el.querySelectorAll('.new-tag')).toHaveLength(1);
+    el.click();
+    await show('7d', 1);
+    expect(el.querySelector('.new-tag, .item-new')).toBeNull();
+  });
+
+  it.each(['pending', 'failed'])('keeps a new headline unread when the read preview it joins had %s grouping', async outcome => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    groupHeadlines.mockImplementationOnce(() => outcome === 'failed'
+      ? Promise.reject(new Error('worker failed')) : new Promise(() => {}));
+    ctx.newsByCategory.politics = [combined];
+    const el = await show('7d', 0);
+    el.click();
+    ctx.newsByCategory.politics = [combined, paris];
+    await show('7d', 1);
+    expect(el.querySelector('.item-new .item-title')?.textContent).toBe(paris.title);
+    expect(el.querySelector('.panel-new-badge')?.textContent).toMatch(/^1 /);
+    vi.mocked(console.warn).mockRestore();
+  });
+
+  it('ignores a scroll event that a re-render caused', async () => {
+    returningVisitor(5);
+    ctx.newsByCategory.politics = [recent, older];
+    const el = await show('7d', 2);
+    readerScroll(el, 0);
+    expect(el.querySelectorAll('.new-tag')).toHaveLength(2);
+    readerScroll(el, 10);
+    expect(el.querySelector('.new-tag')).toBeNull();
+  });
+
+  it('leaves headlines unread when a replay loading panel is clicked', async () => {
+    returningVisitor(5);
+    ctx.newsByCategory.politics = [older];
+    const el = await show('7d', 1);
+    const previousVisit = localStorage.getItem(READ_STATE_KEY);
+    panel.showLoading();
+    expect(el.classList.contains('has-new')).toBe(false);
+    el.click();
+    expect(localStorage.getItem(READ_STATE_KEY)).toBe(previousVisit);
+    await show('7d', 1);
+    expect(el.querySelectorAll('.new-tag')).toHaveLength(1);
+  });
+
+  it('keeps an error on screen when the grouping it interrupted finishes', async () => {
+    ctx.newsByCategory.politics = [recent, older];
+    const finish = delayGrouping();
+    const el = await show('7d', 0);
+    panel.showError('All sources disabled');
+    await finish();
+    expect(el.querySelector('.panel-error-state')).not.toBeNull();
+    expect(el.querySelector('.item')).toBeNull();
+    expect(el.classList.contains('has-new')).toBe(false);
+  });
+
+  it('keeps tracking headlines that a locked panel still holds', async () => {
+    returningVisitor(5);
+    ctx.newsByCategory.politics = [older];
+    const el = await show('7d', 1);
+    panel.showLocked();
+    panel.showError('Feed unavailable');
+    panel.showLoading();
+    panel.unlockPanel();
+    expect(activityTracker.getNewCount('politics')).toBe(1);
+    expect(el.querySelectorAll('.new-tag')).toHaveLength(1);
+    el.click();
+    expect(el.querySelector('.new-tag')).toBeNull();
+  });
+});
+
+describe('activity history limit', () => {
+  const rows = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => ({ id: `${prefix}${i}` }));
+  afterEach(() => activityTracker.unregister('limit'));
+
+  it('remembers 1,000 hidden articles, then forgets the longest-hidden first', () => {
+    activityTracker.updateItems('limit', [{ id: 'visible' }, { id: 'hidden' }]);
+    activityTracker.markAsSeen('limit');
+    // 'hidden' plus 999 newer hidden articles is exactly the limit.
+    activityTracker.updateItems('limit', [{ id: 'visible' }, ...rows('a', 999)]);
+    activityTracker.updateItems('limit', [{ id: 'visible' }]);
+    expect(activityTracker.isUnread('limit', 'a0')).toBe(true);
+    activityTracker.updateItems('limit', [{ id: 'visible' }, { id: 'extra' }]);
+    activityTracker.updateItems('limit', [{ id: 'visible' }]);
+    activityTracker.updateItems('limit', [{ id: 'visible' }, { id: 'hidden' }]);
+    expect(activityTracker.getUnreadItemId('limit', 0)).toBeUndefined();
+    expect(activityTracker.getUnreadItemId('limit', 1)).toBe('hidden');
+  });
+
+  it('still remembers an article at the limit', () => {
+    activityTracker.updateItems('limit', [{ id: 'visible' }, { id: 'hidden' }]);
+    activityTracker.markAsSeen('limit');
+    activityTracker.updateItems('limit', [{ id: 'visible' }, ...rows('a', 999)]);
+    activityTracker.updateItems('limit', [{ id: 'visible' }]);
+    activityTracker.updateItems('limit', [{ id: 'visible' }, { id: 'hidden' }]);
+    expect(activityTracker.getUnreadItemId('limit', 1)).toBeUndefined();
   });
 });

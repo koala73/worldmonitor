@@ -202,33 +202,36 @@ class ActivityTracker {
     }
   }
 
-  /** @returns The displayed headline ID of each unread row. */
-  updateItems(panelId: string, items: readonly (string | ActivityRow)[]): string[] {
+  /** Replace the rows displayed in a panel. */
+  updateItems(panelId: string, rows: readonly ActivityRow[]): void {
     this.register(panelId);
     const state = this.panels.get(panelId)!;
     const now = Date.now();
-    const newItems: string[] = [];
     state.visibleIds = [];
     let visibleCount = 0;
-    for (const item of items) {
-      const row = typeof item === 'string' ? { id: item } : item;
+    for (const row of rows) {
+      const reports = (row.articleIds ?? [row.id]).map(id => ({ id, prior: state.history.get(id) }));
       // Only reports grouped together for the first time share a read state.
       // A later filter can bring independent stories into the same row.
-      const story = { firstSeenTime: now, seen: false, grouped: row.articleIds !== undefined };
-      for (const id of row.articleIds ?? [row.id]) {
-        const prior = state.history.get(id);
-        if (prior && !prior.grouped) {
-          // Keep the age and any acknowledgement of a slow worker's preview.
-          story.firstSeenTime = Math.min(story.firstSeenTime, prior.firstSeenTime);
-          story.seen ||= prior.seen;
+      const previews = reports.flatMap(({ prior }) => (prior && !prior.grouped ? [prior] : []));
+      // Reading a slow worker's preview covers the reports shown by then. One
+      // that arrived later stays unread, with its own age.
+      const readUpTo = Math.max(-Infinity, ...previews.filter(prior => prior.seen).map(prior => prior.firstSeenTime));
+      const grouped = row.articleIds !== undefined;
+      const read: StoryActivity = { firstSeenTime: now, seen: true, grouped };
+      const unread: StoryActivity = { firstSeenTime: now, seen: false, grouped };
+      for (const { id, prior } of reports) {
+        let story = prior;
+        if (!prior?.grouped) {
+          story = prior && prior.firstSeenTime <= readUpTo ? read : unread;
+          if (prior) story.firstSeenTime = Math.min(story.firstSeenTime, prior.firstSeenTime);
         }
         // Move visible articles to the end of the eviction order.
         state.history.delete(id);
-        state.history.set(id, prior?.grouped ? prior : story);
+        state.history.set(id, story!);
         visibleCount++;
       }
       state.visibleIds.push(row.id);
-      if (!state.history.get(row.id)?.seen) newItems.push(row.id);
     }
 
     // Keep one full batch of hidden articles in addition to the current rows.
@@ -237,21 +240,21 @@ class ActivityTracker {
       state.history.delete(id);
     }
 
-    state.newCount = newItems.length;
+    state.newCount = state.visibleIds.filter(id => !state.history.get(id)?.seen).length;
     this.onChangeCallbacks.get(panelId)?.(state.newCount);
-    return newItems;
   }
 
   /**
-   * Mark all current items as "seen" (user interacted with panel)
+   * Record that the user interacted with the panel, and mark the rows at these
+   * positions as seen (every current row when omitted).
    */
-  markAsSeen(panelId: string): void {
+  markAsSeen(panelId: string, rowIndexes?: readonly number[]): void {
     const state = this.panels.get(panelId);
     // A click on an empty or loading panel must not move the previous-visit
     // timestamp before the first headlines have even appeared.
     if (!state?.visibleIds.length) return;
 
-    this.markItemsSeen(panelId, state.visibleIds);
+    this.markItemsSeen(panelId, rowIndexes?.flatMap(index => state.visibleIds[index] ?? []) ?? state.visibleIds);
 
     this.lastInteractionAt = state.lastInteraction;
     this.persistLastVisit();
@@ -290,9 +293,13 @@ class ActivityTracker {
 
   /** The unread headline at this position in the currently displayed list. */
   getUnreadItemId(panelId: string, index: number): string | undefined {
-    const state = this.panels.get(panelId);
-    const id = state?.visibleIds[index];
-    return state && id !== undefined && !state.history.get(id)?.seen ? id : undefined;
+    const id = this.panels.get(panelId)?.visibleIds[index];
+    return id !== undefined && this.isUnread(panelId, id) ? id : undefined;
+  }
+
+  /** Whether this article is tracked and not yet acknowledged. */
+  isUnread(panelId: string, itemId: string): boolean {
+    return this.panels.get(panelId)?.history.get(itemId)?.seen === false;
   }
 
   /**

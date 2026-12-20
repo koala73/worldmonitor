@@ -80,6 +80,7 @@ export class NewsPanel extends Panel {
   private renderRequestId = 0;
   private searchReveal: { link: string; identity?: NewsIdentity; renderRequestId: number; expiresAt: number } | null = null;
   private searchRevealTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastScrollTop = 0;
   private boundScrollHandler: (() => void) | null = null;
   private boundClickHandler: (() => void) | null = null;
 
@@ -177,15 +178,36 @@ export class NewsPanel extends Panel {
       this.setNewBadge(newCount, newCount > 0);
     });
 
-    const acknowledge = () => {
-      const hadNew = activityTracker.getNewCount(this.panelId) > 0;
-      activityTracker.markAsSeen(this.panelId);
-      if (hadNew) this.renderActivityBadges();
+    this.boundScrollHandler = () => {
+      const previousTop = this.lastScrollTop;
+      this.lastScrollTop = this.content.scrollTop;
+      // Replacing the rows can move the scroll position. That event reports the
+      // offset recorded at the last paint, so it is not the reader scrolling.
+      if (this.lastScrollTop !== previousTop) this.acknowledgeRowsOnScreen(previousTop);
     };
-    this.boundScrollHandler = acknowledge;
     this.content.addEventListener('scroll', this.boundScrollHandler);
-    this.boundClickHandler = acknowledge;
-    this.element.addEventListener('click', this.boundClickHandler);
+    this.boundClickHandler = () => this.acknowledgeRowsOnScreen();
+    // Capture: a button such as Sort may replace the rows before the click bubbles.
+    this.element.addEventListener('click', this.boundClickHandler, true);
+  }
+
+  /** Mark read the headlines on screen now, or at the offset the reader just left. */
+  private acknowledgeRowsOnScreen(previousTop = this.content.scrollTop): void {
+    if (!this.content.querySelector('[data-news-activity]')) return;
+    const region = this.content.getBoundingClientRect();
+    const top = Math.max(region.top, 0);
+    const bottom = Math.min(region.bottom, window.innerHeight || document.documentElement.clientHeight);
+    const scrolledBy = this.content.scrollTop - previousTop;
+    const reached: number[] = [];
+    for (const row of this.content.querySelectorAll<HTMLElement>('.item-new')) {
+      const headline = (row.querySelector('.item-title') ?? row).getBoundingClientRect();
+      const middle = (headline.top + headline.bottom) / 2;
+      const onScreen = (y: number) => y >= top && y <= bottom;
+      if (!onScreen(middle) && !onScreen(middle + scrolledBy)) continue;
+      reached.push(Number(row.querySelector<HTMLElement>('[data-news-activity]')?.dataset.newsActivity));
+    }
+    activityTracker.markAsSeen(this.panelId, reached);
+    if (reached.length > 0) this.renderActivityBadges();
   }
 
   public setRelatedAssetHandlers(options: {
@@ -497,6 +519,12 @@ export class NewsPanel extends Panel {
     if (!this.isLocked) activityTracker.updateItems(this.panelId, []);
   }
 
+  /** Also called by the Panel constructor, before this class's fields exist. */
+  public override showLoading(message?: string): void {
+    super.showLoading(message);
+    if (!this.isLocked) activityTracker.updateItems(this.panelId, []);
+  }
+
   /**
    * Retained headlines remain useful when a refresh window fails, but they
    * must not be relabelled LIVE by time-range or sort re-renders.
@@ -722,7 +750,18 @@ export class NewsPanel extends Panel {
 
   private trackActivity(rows: (ActivityRow & { firstSeen: Date })[]): void {
     activityTracker.updateItems(this.panelId, rows);
-    if (!this.isFirstRender || rows.length === 0) return;
+    if (!this.isFirstRender) {
+      // A later report can take over the headline of a story that arrived while
+      // away. Its ribbon lasts as long as that story stays unread.
+      for (const { id, articleIds = [] } of rows) {
+        if (activityTracker.isUnread(this.panelId, id)
+          && articleIds.some(article => this.newSinceAwayIds.has(article) && activityTracker.isUnread(this.panelId, article))) {
+          this.newSinceAwayIds.add(id);
+        }
+      }
+      return;
+    }
+    if (rows.length === 0) return;
 
     // #4923: the oldest report determines whether the story arrived while
     // away. Keep that decision for each article if a filter splits the group.
@@ -749,6 +788,7 @@ export class NewsPanel extends Panel {
       tag.hidden = !showTag;
       tag.textContent = showTag ? t('common.new') : '';
     }
+    this.lastScrollTop = this.content.scrollTop;
   }
 
   private renderClusters(clusters: ClusteredEvent[]): void {
@@ -788,7 +828,7 @@ export class NewsPanel extends Panel {
 
     // Cluster IDs change when a report is filtered out and can collide
     // between unrelated headlines. Track the articles behind each row.
-    const track = () => this.trackActivity(sorted.map(cluster => ({
+    const trackRows = () => this.trackActivity(sorted.map(cluster => ({
       id: newsItemKey({ link: cluster.primaryLink, title: cluster.primaryTitle, source: cluster.primarySource }),
       articleIds: cluster.allItems.map(newsItemKey),
       firstSeen: cluster.firstSeen,
@@ -798,7 +838,7 @@ export class NewsPanel extends Panel {
     if (this.useVirtualScroll && sorted.length > VIRTUAL_SCROLL_THRESHOLD && this.windowedList) {
       this.setContentNodes();
       if (this.isLocked) return;
-      track();
+      trackRows();
       this.windowedList.setItems(sorted);
       this.revealSearchItem();
       this.reportDataPainted(() => this.firstVisibleNewsItem());
@@ -808,7 +848,7 @@ export class NewsPanel extends Panel {
         .map((cluster, index) => this.renderClusterHtmlSafely(cluster, index))
         .join('');
       this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
-        track();
+        trackRows();
         this.renderActivityBadges();
         this.revealSearchItem();
         this.reportDataPainted(() => this.firstVisibleNewsItem());
@@ -1145,7 +1185,7 @@ export class NewsPanel extends Panel {
       this.boundScrollHandler = null;
     }
     if (this.boundClickHandler) {
-      this.element.removeEventListener('click', this.boundClickHandler);
+      this.element.removeEventListener('click', this.boundClickHandler, true);
       this.boundClickHandler = null;
     }
 
