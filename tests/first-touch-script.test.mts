@@ -44,7 +44,7 @@ describe('the first-touch script for pages with no app bundle', () => {
 
   it('is on the static pages and the blog layout', () => {
     for (const page of [
-      'public/trust/index.html', 'public/agent/index.html', 'public/security/index.html',
+      'public/trust/index.html', 'public/agent/index.html', 'public/security/index.html', 'public/mcp-setup.html',
     ]) {
       assert.ok(read(page).includes(FIRST_TOUCH_SCRIPT_TAG), page);
     }
