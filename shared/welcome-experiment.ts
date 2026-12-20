@@ -1,7 +1,6 @@
 import { parseWelcomeExperiment, type WelcomeExperiment } from './welcome-experiment-contract';
 import type { ViewportBand } from './analytics-viewport';
-
-export const WELCOME_EXPERIMENT_KEY = 'wm-welcome-value-v1';
+import { WELCOME_EXPERIMENT_KEY } from './welcome-experiment-key';
 
 function welcomeExperimentEnabled() {
   return import.meta.env?.VITE_WELCOME_PRO_EXPERIMENT !== 'off' && import.meta.env?.VITE_ANALYTICS_ENABLED !== 'false';

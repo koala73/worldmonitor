@@ -2,7 +2,7 @@ import { newCheckoutEntryId, withCheckoutEntry } from '../../shared/collector-re
 import { CONVERSION_PENDING_LIMIT, isHostedEvent, readPendingConversions, writePendingConversions, type PendingConversion } from '../../shared/pending-conversions';
 import { acknowledgeProFunnel, replayProFunnel } from '../../shared/pro-funnel-replay';
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
-import { WELCOME_EXPERIMENT_KEY } from '../../shared/welcome-experiment';
+import { WELCOME_EXPERIMENT_KEY } from '../../shared/welcome-experiment-key';
 import { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import { CLOUD_PREFS_APPLIED_EVENT, CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
@@ -916,7 +916,7 @@ let accountRestoreSettledUserId: string | null = null;
 
 /** True while a newly signed-in account's opt-out may still be arriving. */
 export function isAnalyticsHeldForAccountRestore(): boolean {
-  return accountRestoreHold;
+  return (accountRestoreGateEnabled && !accountRestoreGateOpen) || accountRestoreHold;
 }
 
 function onAccountRestoreCap(): void {
