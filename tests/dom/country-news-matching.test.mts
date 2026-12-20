@@ -80,6 +80,29 @@ describe('country brief news matching', () => {
     expect(CountryIntelManager.isCountryHeadline('Polish officials sign US deal', 'Poland', 'PL')).toBe(true);
   });
 
+  it.each([
+    ['SD', 'Sudan', 'South Sudanese ask US officials to meet Sudanese delegates'],
+    ['IE', 'Ireland', 'Northern Irish ask US officials to meet Irish delegates'],
+    ['GN', 'Guinea', 'Guinea-Bissau asks US to mediate with Guinea'],
+    ['NE', 'Niger', 'Niger Delta oil pleases US firms leaving Niger'],
+  ])('does not count a neighbour\'s name as the first mention of %s', (code, country, title) => {
+    expect(CountryIntelManager.isCountryHeadline(title, country, code)).toBe(false);
+    expect(CountryIntelManager.isCountryHeadline(`${country} asks US officials for talks`, country, code)).toBe(true);
+  });
+
+  it.each([
+    'Crisis in the South: Sudanese flee fighting',
+    'Floods hit the South, Sudanese officials say',
+  ])('keeps "%s", where punctuation splits the neighbour\'s name', (title) => {
+    expect(CountryIntelManager.isCountryHeadline(title, 'Sudan', 'SD')).toBe(true);
+  });
+
+  it('keeps positions aligned after a letter that grows when lowercased', () => {
+    expect(CountryIntelManager.isCountryHeadline('İİİ UAE Poland', 'Poland', 'PL')).toBe(false);
+    expect(CountryIntelManager.isCountryHeadline('İİİ uk Poland', 'Poland', 'PL')).toBe(false);
+    expect(CountryIntelManager.isCountryHeadline('TÜRKİYE raises rates', 'Türkiye', 'TR')).toBe(true);
+  });
+
   it.each(['Trinidad&Tobago', 'Trinidad & Tobago', 'Trinidad and Tobago'])('reads "%s" as the country name', (name) => {
     expect(CountryIntelManager.isCountryHeadline(`${name} extends state of emergency`, 'Trinidad & Tobago', 'TT')).toBe(true);
   });

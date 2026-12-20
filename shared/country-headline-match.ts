@@ -97,7 +97,9 @@ export function countryTermIndex(text: string, term: string, matchCase = false):
   const trimmedTerm = term.trim();
   if (!trimmedTerm) return -1;
   const caseSensitive = matchCase || /^[A-Z]{2,3}$/.test(trimmedTerm);
-  const matchText = caseSensitive ? text : text.toLowerCase();
+  // "İ" is the one letter that lowercases to two characters, which would shift
+  // every index after it.
+  const matchText = caseSensitive ? text : text.replace(/\u0130/g, 'i').toLowerCase();
   const matchTerm = caseSensitive ? trimmedTerm : trimmedTerm.toLowerCase();
   const match = new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(matchTerm)}(?=$|[^A-Za-z0-9])`).exec(matchText);
   return match ? match.index + (match[1] ?? '').length : -1;
@@ -113,13 +115,39 @@ export function firstMentionPosition(text: string, terms: readonly string[], mat
   return earliest;
 }
 
+/** Lowercases and drops accents, one character for one character, so offsets still point into `title`. */
+function foldTitle(title: string): string {
+  return Array.from({ length: title.length }, (_, i) => title.charAt(i).normalize('NFKD').charAt(0).toLowerCase()).join('');
+}
+
+/**
+ * Blanks the phrases `mentionsCountry` ignores ("South Sudan" for Sudan),
+ * keeping the length. As there, `exclusions` match as a prefix ("South
+ * Sudanese") and `wordExclusions` only as whole words, and `gap` is what may
+ * stand between two words: names are compared without most punctuation,
+ * demonyms with it ("in the South, Sudanese officials say").
+ */
+function blankExclusions(title: string, terms: CountryMentionTerms, gap: string): string {
+  const pattern = (phrase: string) => phrase.split(' ').map(escapeRegExp).join(gap);
+  const sources = [
+    ...terms.exclusions.map(pattern),
+    ...(terms.wordExclusions ?? []).map((phrase) => `(?:^|[^a-z0-9])${pattern(phrase)}(?=$|[^a-z0-9])`),
+  ];
+  let out = title;
+  for (const source of sources) {
+    for (const match of foldTitle(out).matchAll(new RegExp(source, 'g'))) {
+      out = out.slice(0, match.index) + ' '.repeat(match[0].length) + out.slice(match.index + match[0].length);
+    }
+  }
+  return out;
+}
+
 /**
  * Earliest position of any of `names` (as `normalizeMentionText` writes them) in
- * `title`, ignoring accents and punctuation. Folding is one character for one
- * character, so the result is an offset into `title` itself.
+ * `title`, ignoring accents and punctuation.
  */
 function firstNamePosition(title: string, names: readonly string[]): number {
-  const folded = Array.from({ length: title.length }, (_, i) => title.charAt(i).normalize('NFKD').charAt(0).toLowerCase()).join('');
+  const folded = foldTitle(title);
   let earliest = Infinity;
   for (const name of names) {
     // "&" needs no spaces around it: "Trinidad&Tobago".
@@ -194,12 +222,15 @@ export function isCountryHeadline(title: string, country: string, code: string):
   const text = title.normalize('NFC');
   const otherPos = firstMentionPosition(text, getOtherCountryTerms(code));
   const terms = uncuratedTerms(code);
-  const ourPos = terms
-    ? Math.min(
-        firstNamePosition(text, terms.names),
-        // As in `mentionsCountry`: "Polish" is a country, "polish" is a verb.
-        firstMentionPosition(text, terms.demonyms, true),
-      )
-    : firstMentionPosition(text, getCountrySearchTerms(country, code));
+  let ourPos: number;
+  if (terms) {
+    ourPos = Math.min(
+      firstNamePosition(blankExclusions(text, terms, "[\\s'‘’`.(),/-]+"), terms.names),
+      // As in `mentionsCountry`: "Polish" is a country, "polish" is a verb.
+      firstMentionPosition(blankExclusions(text, terms, '[\\s-]+'), terms.demonyms, true),
+    );
+  } else {
+    ourPos = firstMentionPosition(text, getCountrySearchTerms(country, code));
+  }
   return ourPos !== Infinity && (otherPos === Infinity || ourPos <= otherPos);
 }
