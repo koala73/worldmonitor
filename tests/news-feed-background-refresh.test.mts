@@ -702,6 +702,119 @@ describe('deadline-aborted fetches', () => {
   });
 });
 
+describe('feeds that hang (#12757)', () => {
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const aborted = (signal: AbortSignal | null | undefined) => new Promise<Response>((_, reject) => {
+    signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')), { once: true });
+  });
+
+  /** Lets one fetch of FEED run out its legs' own 8 s timers, then expires the cached failure. */
+  async function hangOnce(t: { mock: typeof import('node:test').mock }, direct: (signal: AbortSignal | null | undefined) => Promise<Response>) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    redis = createRedisFetch({});
+    upstreamCalls = [];
+    let waiting = 0;
+    let answer: (signal: AbortSignal | null | undefined) => Promise<Response> = direct;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      if (url.host === 'redis.example') return redis.fetchImpl(input, init);
+      waiting += 1;
+      if (url.host === 'relay.example') return aborted(init?.signal);
+      upstreamCalls.push(new Headers(init?.headers));
+      return answer(init?.signal);
+    }) as typeof fetch;
+    const first = fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    const legs = process.env.WS_RELAY_URL ? 2 : 1;
+    while (waiting < legs) {
+      await tick();
+      if (waiting > 0 && waiting < legs) t.mock.timers.tick(8_000);
+    }
+    t.mock.timers.tick(8_000);
+    assert.equal((await first).items.length, 0);
+    redis.redis.delete(KEY);
+    upstreamCalls = [];
+    return { answerWith: (next: typeof answer) => { answer = next; } };
+  }
+
+  async function settledWithin(promise: Promise<unknown>) {
+    let settled = false;
+    void promise.then(() => { settled = true; });
+    for (let i = 0; i < 200 && !settled; i += 1) await tick();
+    return settled;
+  }
+
+  it('does not hold the next digest build on a feed that hung, and serves it again once it answers', async (t) => {
+    const { answerWith } = await hangOnce(t as never, aborted);
+    let respond!: (response: Response) => void;
+    answerWith(() => new Promise<Response>((resolve) => { respond = resolve; }));
+
+    const build = fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    assert.equal(await settledWithin(build), true, 'the build must not wait on the feed');
+    const skipped = await build;
+    assert.equal(skipped.items.length, 0);
+    assert.equal(skipped.attempt?.negativeCache, true);
+    for (let i = 0; i < 200 && upstreamCalls.length < 1; i += 1) await tick();
+    assert.equal(upstreamCalls.length, 1, 'the feed is checked again in the background');
+
+    respond(new Response(rss(['Back again']), { status: 200 }));
+    await __testing__.settleFeedProbes();
+    const next = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    assert.equal(next.items[0]?.title, 'Back again');
+  });
+
+  it('does not hold the next digest build when the relay is the leg that hung', async (t) => {
+    process.env.WS_RELAY_URL = 'https://relay.example';
+    const { answerWith } = await hangOnce(t as never, async () => new Response(null, { status: 403 }));
+    answerWith(async () => new Response(rss(['Back again']), { status: 200 }));
+    const build = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    assert.equal(build.items.length, 0, 'the build leaves the feed to the background check');
+    await __testing__.settleFeedProbes();
+    assert.equal(cachedEntry().items[0]?.title, 'Back again');
+  });
+
+  it('does not hold the build on a hung depth feed', async (t) => {
+    const { answerWith } = await hangOnce(t as never, aborted);
+    const entry = { category: 'world', attemptId: 'world:0', feed: { name: FEED.name, url: 'https://feeds.example.org/head.xml', depthUrl: FEED.url } };
+    let respond!: (response: Response) => void;
+    answerWith(() => new Promise<Response>((resolve) => { respond = resolve; }));
+    const warming = __testing__.warmDepthFeeds([entry], VARIANT, new AbortController().signal);
+    assert.equal(await settledWithin(warming), true, 'depth warming must not wait on the feed');
+    for (let i = 0; i < 200 && upstreamCalls.length < 1; i += 1) await tick();
+    respond(new Response(rss(['Back again']), { status: 200 }));
+  });
+
+  it('forgets the hang before a healthy parse stored during it expires', async (t) => {
+    const { answerWith } = await hangOnce(t as never, aborted);
+    const [marker] = [...redis.redis.keys()].filter((key) => key.startsWith('rss:feed-hung:'));
+    answerWith(async () => new Response(rss(['Fetched by another build']), { status: 200 }));
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    // A hang lasts at most 16 s, so the marker is written at most that long after the healthy parse.
+    assert.ok(redis.expires.get(marker!)! + 16 < redis.expires.get(KEY)!, 'a build must not skip a feed whose healthy parse just expired');
+  });
+
+  it('fetches a feed that failed quickly again in the next build', async () => {
+    install(() => new Response(null, { status: 503 }));
+    await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    redis.redis.delete(KEY);
+    install2xx();
+    const next = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal, { skipHung: true });
+    assert.equal(next.items[0]?.title, 'Recovered');
+  });
+
+  it('fetches a hung feed directly for a reader that asked only for that feed', async (t) => {
+    const { answerWith } = await hangOnce(t as never, aborted);
+    answerWith(async () => new Response(rss(['Back again']), { status: 200 }));
+    const read = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    assert.equal(read.items[0]?.title, 'Back again');
+  });
+
+  function install2xx() {
+    const { fetchImpl } = redis;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      (String(input).startsWith('https://redis.example') ? fetchImpl(input, init) : new Response(rss(['Recovered'])))) as typeof fetch;
+  }
+});
+
 describe('background refresh slots (#12439)', () => {
   const { withRefreshSlot, FEED_REFRESH_CONCURRENCY } = __testing__;
   const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
