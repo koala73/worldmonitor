@@ -1,5 +1,7 @@
 import { isoDate } from '../food-prices.mjs';
 
+// stat.gov.kg has timed out on every Railway connection since 2026-12-17 and answers the shared proxy.
+export const proxy = true;
 const INDEX = 'https://stat.gov.kg/ru/daily-prices/';
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const ITEMS = {
