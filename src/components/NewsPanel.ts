@@ -181,7 +181,7 @@ export class NewsPanel extends Panel {
   }
 
   private acknowledgeVisibleHeadlines(): void {
-    if (this.lastRawClusters !== null) {
+    if (this.lastRawClusters !== null || this.lastRawItems !== null) {
       activityTracker.markAsSeen(this.panelId);
     }
   }

@@ -151,6 +151,16 @@ describe('NewsPanel loading and non-headline read state (#12795)', () => {
     expect(readPersistedVisit()).toBe(PREV_VISIT_MS);
   });
 
+  it('acknowledges clicks while flat headlines are visible before clustering finishes', () => {
+    const p = mountPanel(() => new Promise(() => {}));
+    p.renderNews([OLD_STORY, NEW_STORY]);
+
+    expect(content().querySelectorAll('.item').length).toBe(2);
+
+    p.getElement().click();
+    expect(readPersistedVisit()).toBe(Date.now());
+  });
+
   it('handles constructor showLoading safely and ignores clicks before headlines render', () => {
     const p = mountPanel();
 
