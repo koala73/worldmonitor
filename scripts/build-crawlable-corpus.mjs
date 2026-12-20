@@ -19,6 +19,7 @@ import sharp from 'sharp';
 
 import { MAX_REFERENCE_MONTH_AGE_DAYS } from './active-wars.mjs';
 import { UMAMI_SCRIPT_TAG, writeResearchSection } from './build-research-reports.mjs';
+import { FIRST_TOUCH_SCRIPT_TAG, FIRST_TOUCH_SCRIPT_URL, buildFirstTouchScript } from './first-touch-script.mjs';
 import { CRISIS_MAP_HEIGHT, CRISIS_MAP_WIDTH, crisisMapDashboardPath, crisisMapLegend, crisisMapSvg } from './crisis-map.mjs';
 import {
   COUNTRY_CENTROIDS_PATH,
@@ -2749,6 +2750,7 @@ ${mainHtml}${searchLinks ? `\n${searchLinks}` : ''}
     <footer>${renderedByline}${renderedFooter}</footer>
     ${scriptSrcs.map((src) => `<script type="module" nonce="wm-static-bootstrap" src="${escapeHtml(src)}"></script>`).join('\n    ')}
     ${inlineScript ? `<script nonce="wm-static-bootstrap">${inlineScript}</script>` : ''}
+    ${FIRST_TOUCH_SCRIPT_TAG}
     ${UMAMI_SCRIPT_TAG}
   </body>
 </html>
@@ -6959,6 +6961,7 @@ function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths
     'tools/live-tools.js',
     readText(rootDir, LIVE_TOOLS_SCRIPT_PATH),
   );
+  writeGeneratedFile(outDir, FIRST_TOUCH_SCRIPT_URL.slice(1), buildFirstTouchScript());
   writeGeneratedFile(
     outDir,
     'tools/index.html',

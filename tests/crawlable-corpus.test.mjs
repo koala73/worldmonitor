@@ -3080,6 +3080,7 @@ describe('crawlable corpus generator', () => {
         'crises/red-sea-security/tracker.json',
         'tools/index.html',
         'tools/live-tools.js',
+        'tools/first-touch.js',
         'tools/natural-hazard-pulse/index.html',
         'tools/airspace-disruption-checker/index.html',
         'tools/signal-convergence/index.html',

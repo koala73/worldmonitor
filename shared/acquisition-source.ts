@@ -214,6 +214,12 @@ export function captureFirstTouchAcquisition(
   return loadFirstTouchAcquisition(storage, visit.now);
 }
 
+/** Whether a host shares the parent-domain cookie. */
+function isAcquisitionCookieHost(value: unknown): boolean {
+  const hostname = typeof value === 'string' ? value.toLowerCase() : '';
+  return hostname === ACQUISITION_COOKIE_DOMAIN || hostname.endsWith(`.${ACQUISITION_COOKIE_DOMAIN}`);
+}
+
 /**
  * Cookie-backed storage holding only the acquisition record. A cookie on the
  * parent domain rather than localStorage, because the first visit and the
@@ -223,11 +229,9 @@ export function acquisitionCookieStorage(
   doc: { cookie: string },
   loc: { hostname: string; protocol: string },
 ): AcquisitionStorage {
-  const hostname = typeof loc?.hostname === 'string' ? loc.hostname.toLowerCase() : '';
-  const shared = hostname === ACQUISITION_COOKIE_DOMAIN || hostname.endsWith(`.${ACQUISITION_COOKIE_DOMAIN}`);
   const attributes = [
     'path=/',
-    shared ? `domain=.${ACQUISITION_COOKIE_DOMAIN}` : null,
+    isAcquisitionCookieHost(loc?.hostname) ? `domain=.${ACQUISITION_COOKIE_DOMAIN}` : null,
     'SameSite=Lax',
     loc?.protocol === 'https:' ? 'Secure' : null,
   ].filter(Boolean).join('; ');
@@ -257,6 +261,23 @@ export function acquisitionCookieStorage(
   };
 }
 
+/** A request's cookies behind the `document.cookie` interface, keeping each write. */
+function requestCookieJar(cookieHeader: string | null): { cookie: string; readonly writes: string[] } {
+  const writes: string[] = [];
+  return {
+    writes,
+    // A write replaces the only cookie the storage reads, so the read-back
+    // after a write sees the written value, as document.cookie would.
+    get cookie() {
+      const last = writes[writes.length - 1];
+      return last === undefined ? cookieHeader ?? '' : last.split(';')[0] ?? '';
+    },
+    set cookie(value: string) {
+      writes.push(value);
+    },
+  };
+}
+
 /**
  * The Set-Cookie value that records this navigation as the first touch, or
  * null when the request already carries an unexpired record. It runs the
@@ -275,18 +296,7 @@ export function firstTouchSetCookie(input: {
   } catch {
     return null;
   }
-  const writes: string[] = [];
-  const jar = {
-    // A write replaces the only cookie the storage reads, so the read-back
-    // after a write sees the written value, as document.cookie would.
-    get cookie() {
-      const last = writes[writes.length - 1];
-      return last === undefined ? input.cookieHeader ?? '' : last.split(';')[0] ?? '';
-    },
-    set cookie(value: string) {
-      writes.push(value);
-    },
-  };
+  const jar = requestCookieJar(input.cookieHeader);
   captureFirstTouchAcquisition(acquisitionCookieStorage(jar, url), {
     search: url.search,
     pathname: url.pathname,
@@ -294,7 +304,32 @@ export function firstTouchSetCookie(input: {
     now: input.now,
   });
   // A stale or malformed record is removed before the new one is written.
-  return writes[writes.length - 1] ?? null;
+  return jar.writes[jar.writes.length - 1] ?? null;
+}
+
+/**
+ * Where a page asks the server to repeat the first-touch cookie it has just
+ * written. middleware.ts answers it. Safari deletes a cookie written by page
+ * script after 7 days and keeps one set by a response, so the repeat is what
+ * makes the record last its 90 days there. The request carries nothing but the
+ * cookie itself: there is no other input to trust.
+ */
+export const FIRST_TOUCH_REISSUE_PATH = '/api/first-touch';
+
+/** The Set-Cookie value repeating the request's own record, or null without a usable one. */
+export function reissueFirstTouchSetCookie(input: {
+  url: string;
+  cookieHeader: string | null;
+  now: number;
+}): string | null {
+  const jar = requestCookieJar(input.cookieHeader);
+  const storage = acquisitionCookieStorage(jar, new URL(input.url));
+  const raw = storage.getItem(ACQUISITION_COOKIE_NAME);
+  const source = loadFirstTouchAcquisition(storage, input.now);
+  if (!raw || !source) return null;
+  const { capturedAt } = JSON.parse(raw) as { capturedAt: number };
+  storage.setItem(ACQUISITION_COOKIE_NAME, JSON.stringify({ ...source, capturedAt }));
+  return jar.writes[0] ?? null;
 }
 
 /**
@@ -318,16 +353,32 @@ export function browserAcquisitionStorage(): AcquisitionStorage | null {
   return page ? acquisitionCookieStorage(page.doc, page.loc) : null;
 }
 
-/** Capture the current page view as the first touch, if none is stored. */
-export function captureFirstTouchAcquisitionFromPage(): AcquisitionSource | null {
+/**
+ * Capture the current page view as the first touch, if none is stored. Script
+ * writes the record so it is readable at once and survives a blocked request;
+ * the server then repeats it (see FIRST_TOUCH_REISSUE_PATH). Pass `visit` when
+ * the page may have rewritten its URL since it opened.
+ */
+export function captureFirstTouchAcquisitionFromPage(visit?: AcquisitionVisit): AcquisitionSource | null {
   const page = browserPage();
   if (!page) return null;
-  return captureFirstTouchAcquisition(acquisitionCookieStorage(page.doc, page.loc), {
+  const storage = acquisitionCookieStorage(page.doc, page.loc);
+  const existing = loadFirstTouchAcquisition(storage);
+  if (existing) return existing;
+  const captured = captureFirstTouchAcquisition(storage, visit ?? {
     search: page.loc.search,
     pathname: page.loc.pathname,
     referrer: page.doc.referrer,
     now: Date.now(),
   });
+  // Desktop and self-hosted builds have no middleware to answer.
+  if (captured && isAcquisitionCookieHost(page.loc.hostname)) {
+    try {
+      (globalThis as { navigator?: { sendBeacon?: (url: string) => boolean } })
+        .navigator?.sendBeacon?.(FIRST_TOUCH_REISSUE_PATH);
+    } catch { /* the script-written record stays */ }
+  }
+  return captured;
 }
 
 /** The stored first-touch record to send with a checkout request. */
