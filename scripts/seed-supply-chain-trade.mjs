@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, runSeed, writeExtraKey, extendExistingTtl, writeExtraKeyWithMeta, writeSeedMeta, sleep, verifySeedKey, resolveProxyForConnect, fredFetchJson, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, runSeed, writeExtraKey, extendExistingTtl, writeExtraKeyWithMeta, writeSeedMeta, sleep, verifySeedKey, readCanonicalValue, resolveProxyForConnect, fredFetchJson, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
 import { tokensToContentMeta, DAY_MIN } from './_content-age-helpers.mjs';
+import { fetchWtoBulkFlowRows } from './_wto-bulk-flows.mjs';
 import { createRequire as _createRequire } from 'node:module';
 import {
   buildUsDutyIndex,
@@ -667,24 +668,31 @@ export async function fetchFlowPair(reporter, partner, flows, stats, now = new D
     stats.upstreamFailures++;
     return;
   }
-  // Bound the payload by the window we asked for. WTO's `max` caps rows
-  // upstream, but a row outside `ps` would otherwise be stored and then served
-  // as if it were inside the advertised window.
   const rows = [
     ...parseFlowRows(exportsData, 'ITS_MTV_AX'),
     ...parseFlowRows(importsData, 'ITS_MTV_AM'),
-  ].filter((row) => row.year >= startYear && row.year <= currentYear);
-  const { records, incompleteYears } = buildFlowRecords(rows, reporter, partner);
-  stats.incompleteYearsDropped += incompleteYears;
-  if (records.length === 0) {
+  ];
+  if (!addFlowPair(reporter, partner, rows, flows, stats, now)) {
     // Both indicators answered and neither had anything for this pair. That is
     // a definitive upstream answer, not a failure, so the pair is dropped from
     // advertised coverage — leaving it in would report "the seed is broken" for
     // a combination WTO simply does not carry.
     stats.emptyPairs++;
     stats.emptyPairIds.push(tradeFlowCoverageId(reporter, partner));
-    return;
   }
+}
+
+/** Put one pair's payload in `flows`; false when no year has both sides. */
+function addFlowPair(reporter, partner, allRows, flows, stats, now) {
+  const currentYear = now.getFullYear();
+  const startYear = currentYear - TRADE_FLOW_SEED_YEARS;
+  // Bound the payload by the window we asked for. WTO's `max` caps rows
+  // upstream, but a row outside `ps` would otherwise be stored and then served
+  // as if it were inside the advertised window.
+  const rows = allRows.filter((row) => row.year >= startYear && row.year <= currentYear);
+  const { records, incompleteYears } = buildFlowRecords(rows, reporter, partner);
+  stats.incompleteYearsDropped += incompleteYears;
+  if (records.length === 0) return false;
   stats.pairsSeeded++;
   flows[tradeFlowSeedKey(reporter, partner)] = {
     flows: records,
@@ -697,6 +705,57 @@ export async function fetchFlowPair(reporter, partner, flows, stats, now = new D
     coverageStartYear: records[0].year,
     coverageEndYear: records[records.length - 1].year,
   };
+  return true;
+}
+
+// This many pairs failing in a row means the API is down, not one bad answer.
+const TRADE_FLOW_OUTAGE_FAILURES = 10;
+
+/** WTO's bulk rows per reporter, or null when the file cannot be used. */
+async function readBulkFlows(reason) {
+  try {
+    const bulk = await fetchWtoBulkFlowRows();
+    console.warn(`  Trade flows: ${reason}; using WTO's bulk file (${bulk.size} economies)`);
+    return bulk;
+  } catch (err) {
+    console.warn(`  Trade flows: ${reason}, and WTO's bulk file failed too: ${err?.message || err}`);
+    return null;
+  }
+}
+
+/**
+ * Seed every pair the API did not answer from the bulk file. A pair the file
+ * lacks counts as an upstream failure, never as empty: only the API's own empty
+ * answer may lead to `not_covered`. A stored series is kept when the file lacks
+ * one of its years inside the window, or when it cannot be read.
+ */
+async function seedFromBulk(bulk, pairs, flows, stats, now) {
+  const answeredEmpty = new Set(stats.emptyPairIds);
+  const open = pairs.filter(([reporter, partner]) =>
+    !flows[tradeFlowSeedKey(reporter, partner)] && !answeredEmpty.has(tradeFlowCoverageId(reporter, partner)));
+  stats.upstreamFailures = 0;
+  const startYear = now.getFullYear() - TRADE_FLOW_SEED_YEARS;
+  for (let i = 0; i < open.length; i += 20) {
+    await Promise.all(open.slice(i, i + 20).map(async ([reporter, partner]) => {
+      const key = tradeFlowSeedKey(reporter, partner);
+      const built = {};
+      const counts = { pairsSeeded: 0, incompleteYearsDropped: 0 };
+      addFlowPair(reporter, partner, bulk.get(reporter) ?? [], built, counts, now);
+      // Strict, so a failed read is not mistaken for a missing key.
+      const years = new Set(built[key]?.flows.map((flow) => flow.year));
+      const losesData = await readCanonicalValue(key, { strict: true }).then(
+        (stored) => (stored?.flows ?? []).some((flow) => flow.year >= startYear && !years.has(flow.year)),
+        () => true,
+      );
+      stats.incompleteYearsDropped += counts.incompleteYearsDropped;
+      if (built[key] && !losesData) {
+        flows[key] = built[key];
+        stats.pairsSeeded++;
+      } else {
+        stats.upstreamFailures++;
+      }
+    }));
+  }
 }
 
 // How many consecutive runs a pair must answer empty before it stops being
@@ -726,7 +785,11 @@ async function readEmptyPairStreaks() {
 export async function fetchTradeFlows() {
   const flows = {};
   const now = new Date();
-  const pairs = tradeFlowPairUniverse(ALL_REPORTERS);
+  // A failed reporter list already shows the API is down. Going to the bulk file
+  // first saves two requests per pair, which would outlast the run if they hang.
+  let bulk = REPORTER_LIST_IS_FALLBACK ? await readBulkFlows('the WTO reporter list failed') : null;
+  let bulkTried = REPORTER_LIST_IS_FALLBACK;
+  const pairs = tradeFlowPairUniverse(bulk ? bulk.keys() : ALL_REPORTERS);
   const stats = {
     pairsAttempted: pairs.length,
     pairsSeeded: 0,
@@ -736,10 +799,19 @@ export async function fetchTradeFlows() {
     incompleteYearsDropped: 0,
   };
 
+  let failuresInARow = 0;
   for (const [reporter, partner] of pairs) {
+    if (bulk) break;
+    const failuresBefore = stats.upstreamFailures;
     await fetchFlowPair(reporter, partner, flows, stats, now);
+    failuresInARow = stats.upstreamFailures > failuresBefore ? failuresInARow + 1 : 0;
+    if (failuresInARow >= TRADE_FLOW_OUTAGE_FAILURES && !bulkTried) {
+      bulkTried = true;
+      bulk = await readBulkFlows(`${failuresInARow} WTO requests failed in a row`);
+    }
     if (!process.env.NODE_TEST_CONTEXT) await sleep(500);
   }
+  if (bulk) await seedFromBulk(bulk, pairs, flows, stats, now);
 
   const coverage = {
     ...stats,
