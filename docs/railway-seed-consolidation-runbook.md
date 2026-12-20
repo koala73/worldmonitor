@@ -1709,7 +1709,13 @@ Each run considers the newest 500 candidates and reserves up to 48 unseen inputs
 with up to four concurrent requests per model, a four-second timeout per request
 and a shared 20-second model budget. Each new reservation permits one paid call
 per enabled model. Earlier Jev reservations are never replayed for Gemini.
-The trial stops at 4,000 reservations. Failed or interrupted requests consume a
+By default the trial stops at 4,000 reservations or seven days, whichever comes first.
+To extend an existing trial, copy its exact start into `FRANCE_SHADOW_EXTEND_FOR_TRIAL_UTC`
+before the original ledger expires. The limits become 10,000 total reservations
+and 14 days from the original start. The next new reservation extends the ledger
+expiry. An empty or expired ledger cannot start in extended mode. Clearing this
+setting restores the original limits without resetting the count or deleting results.
+Failed or interrupted requests consume a
 reservation to prevent duplicate charges. The private hash expires 24 hours after
 the trial ends. It contains no article text. Each field is the SHA-256 hex digest
 of `JSON.stringify([reportId, state])`, where state joins the nonempty input
