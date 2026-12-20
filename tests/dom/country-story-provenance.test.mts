@@ -13,7 +13,7 @@ import { briefSectionState, summarizeCountryBrief, BRIEF_SECTIONS } from '@/comp
 const source = readFileSync(new FileURL('../../src/components/CountryDeepDivePanel.ts', import.meta.url), 'utf8');
 const syntax = ts.createSourceFile('panel.ts', source, ts.ScriptTarget.Latest, true);
 const declaration = syntax.statements.find(statement => ts.isClassDeclaration(statement) && statement.name?.text === 'CountryDeepDivePanel') as ts.ClassDeclaration;
-const methods = ['openOutput', 'restoreActionFocus', 'keepFocusInside', 'show', 'resetPanelContent', 'updateBrief', 'renderBriefContent', 'appendBriefHeadlines', 'renderBriefHeadlines', 'formatBrief', 'isSignalRowsBrief'].map(name => declaration.members.find(member => ts.isMethodDeclaration(member) && member.name.getText(syntax) === name)!.getText(syntax));
+const methods = ['openOutput', 'restoreActionFocus', 'keepFocusInside', 'show', 'resetPanelContent', 'updateBrief', 'renderBriefContent', 'appendBriefHeadlines', 'renderBriefHeadlines', 'focusedBriefHeadline', 'restoreBriefHeadlineFocus', 'formatBrief', 'isSignalRowsBrief'].map(name => declaration.members.find(member => ts.isMethodDeclaration(member) && member.name.getText(syntax) === name)!.getText(syntax));
 const executable = ts.transpileModule(`class Harness {${methods.join('\n')}} exports.Harness=Harness;`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 
 function element(tag: string, className = '', text = ''): HTMLElement {
@@ -162,6 +162,9 @@ describe('Actual assessment renderer to captured story provenance', () => {
       panel.updateBrief({ code: 'CA', brief: '', signalRows: true, accessNotice: 'sign-in' });
       (panel.briefBody.querySelectorAll('.cdp-brief-headline')[1] as HTMLElement).focus();
       panel.currentHeadlines = [headline(3), headline(2)]; panel.renderBriefHeadlines();
+      expect(focused()).toBe('https://example.com/2');
+      // A signal refresh rebuilds the whole brief, not just the list.
+      panel.updateBrief({ code: 'CA', brief: 'Active protests: 1', fallback: true, signalRows: true, accessNotice: 'sign-in' });
       expect(focused()).toBe('https://example.com/2');
       panel.currentHeadlines = [headline(3)]; panel.renderBriefHeadlines();
       expect(focused()).toBe('https://example.com/3');

@@ -3617,9 +3617,11 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
 
   public updateBrief(data: CountryIntelData): void {
     if (!this.briefBody || data.code !== this.currentCode) return;
+    const focusedHref = this.focusedBriefHeadline();
     this.briefBody.replaceChildren();
     this.briefHeadlines = null;
     this.renderBriefContent(data);
+    this.restoreBriefHeadlineFocus(focusedHref);
     // What the visitor can already use comes before the prompt for more.
     if (data.accessNotice) {
       const notice = this.el('div', 'cdp-brief-access');
@@ -3644,20 +3646,27 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     }
   }
 
+  private focusedBriefHeadline(): string | null {
+    const active = document.activeElement;
+    return active && this.briefHeadlines?.contains(active) ? active.getAttribute('href') : null;
+  }
+
+  /** Returns focus to the same headline after a redraw, or to the nearest control left. */
+  private restoreBriefHeadlineFocus(href: string | null): void {
+    if (!href) return;
+    const links = [...(this.briefHeadlines?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])];
+    (links.find((link) => link.getAttribute('href') === href) ?? links[0] ?? this.closeButton).focus({ preventScroll: true });
+  }
+
   /** Top headlines for a brief with no written assessment. The news may load after the brief. */
   private renderBriefHeadlines(): void {
     const slot = this.briefHeadlines;
     if (!slot) return;
-    const active = document.activeElement;
-    const focusedHref = slot.contains(active) ? active?.getAttribute('href') : undefined;
+    const focusedHref = this.focusedBriefHeadline();
     slot.replaceChildren();
     const headlines = this.currentHeadlines.slice(0, 3);
     slot.hidden = headlines.length === 0;
-    if (headlines.length === 0) {
-      if (focusedHref) this.closeButton.focus();
-      return;
-    }
-    slot.append(this.el('h4', 'cdp-brief-headlines-title', t('countryBrief.topNews')));
+    if (headlines.length > 0) slot.append(this.el('h4', 'cdp-brief-headlines-title', t('countryBrief.topNews')));
     for (const item of headlines) {
       const row = this.el('a', 'cdp-brief-headline');
       const href = validateUrl(item.link);
@@ -3672,10 +3681,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       );
       slot.append(row);
     }
-    if (focusedHref) {
-      const links = [...slot.querySelectorAll<HTMLAnchorElement>('a[href]')];
-      (links.find((link) => link.getAttribute('href') === focusedHref) ?? links[0] ?? this.closeButton).focus({ preventScroll: true });
-    }
+    this.restoreBriefHeadlineFocus(focusedHref);
   }
 
   private appendBriefHeadlines(): void {
