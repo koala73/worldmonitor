@@ -6,7 +6,7 @@ const DAY = 86_400_000;
 const JEV = 'typesafe/jev-1.14';
 const GEMINI = 'google/gemini-decision-2';
 const MAX_RUN = 48;
-const MAX_TRIAL = 4000;
+const DEFAULT_LIMIT = 4_000;
 
 // Keep the decision task fixed across the trial. A change needs a new key version.
 const criteria = {
@@ -37,17 +37,26 @@ const geminiQuestions = {
   },
 };
 
-export function shadowTrial(startUtc, geminiForTrialUtc) {
+export function shadowTrial(startUtc, geminiForTrialUtc, extendForTrialUtc) {
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(startUtc)) return null;
   const start = Date.parse(startUtc);
   if (!Number.isFinite(start) || new Date(start).toISOString() !== startUtc.replace('Z', '.000Z')) return null;
-  return { start, end: start + 7 * DAY, gemini: geminiForTrialUtc === startUtc, key: 'incidents:fr:jev-shadow:v1:' + start };
+  const extended = extendForTrialUtc === startUtc;
+  return {
+    start, end: start + (extended ? 14 : 7) * DAY,
+    limit: extended ? 10_000 : DEFAULT_LIMIT,
+    gemini: geminiForTrialUtc === startUtc, key: 'incidents:fr:jev-shadow:v1:' + start,
+  };
 }
 
 // Reserve before spending. A lost response or overlapping run cannot charge twice.
 // Unfinished reservations remain visible to the reader and consume trial budget.
 const CLAIM = `
-local remaining = math.min(tonumber(ARGV[1]), tonumber(ARGV[2]) - redis.call('HLEN', KEYS[1]))
+local used = redis.call('HLEN', KEYS[1])
+local limit = tonumber(ARGV[2])
+-- Only extend a live ledger. Never recreate an expired trial with a fresh budget.
+if limit > ${DEFAULT_LIMIT} and used == 0 then return {} end
+local remaining = math.min(tonumber(ARGV[1]), limit - used)
 local ids = {}
 for i = 4, #ARGV do
   if #ids >= remaining then break end
@@ -55,7 +64,10 @@ for i = 4, #ARGV do
     table.insert(ids, ARGV[i])
   end
 end
-if #ids > 0 then redis.call('PEXPIREAT', KEYS[1], ARGV[3]) end
+-- A default worker must not shorten an expiry set by an extended worker.
+if #ids > 0 and (limit > ${DEFAULT_LIMIT} or redis.call('PTTL', KEYS[1]) == -1) then
+  redis.call('PEXPIREAT', KEYS[1], ARGV[3])
+end
 return ids`;
 
 const SAVE = `
@@ -113,7 +125,7 @@ export async function runFranceShadow({ reports, results, redis, trial, apiKey, 
       candidates.set(id, { state, url: r.url, expiresAt: r.expiresAt, rules: inclusion.included ? incidentClass : 'none' });
     }
     if (!candidates.size) return;
-    const ids = await redis('EVAL', CLAIM, 1, trial.key, MAX_RUN, MAX_TRIAL, trial.end + DAY, ...candidates.keys());
+    const ids = await redis('EVAL', CLAIM, 1, trial.key, MAX_RUN, trial.limit, trial.end + DAY, ...candidates.keys());
     if (!Array.isArray(ids) || ids.length > MAX_RUN || ids.some(id => !candidates.has(id))) throw new Error();
     if (!ids.length) return;
     const budget = AbortSignal.timeout(Math.max(1, Math.min(20_000, trial.end - now())));
