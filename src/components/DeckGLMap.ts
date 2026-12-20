@@ -7157,7 +7157,7 @@ export class DeckGLMap {
     ciiLegend.id = 'ciiChoroplethLegend';
     ciiLegend.style.display = this.state.layers.ciiChoropleth ? 'block' : 'none';
     setTrustedHtml(ciiLegend, trustedHtml(`
-      <span class="legend-label-title" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));letter-spacing:0.5px;">${escapeHtml(t('components.deckgl.legend.instabilityScale').toLocaleUpperCase(getCurrentLanguageTag()))}</span>
+      <span class="legend-label-title" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));letter-spacing:0.5px;">${escapeHtml(t('components.deckgl.legend.instabilityScale'))}</span>
       <div style="display:flex;align-items:center;gap:2px;margin-top:2px;">
         <div style="width:100%;height:8px;border-radius:3px;background:linear-gradient(to right,#28b33e,#dcc030,#e87425,#dc2626,#7f1d1d);"></div>
       </div>
@@ -7175,7 +7175,7 @@ export class DeckGLMap {
     no2Legend.style.display = this.state.layers.no2Activity ? 'block' : 'none';
     const no2Swatch = (state: keyof typeof NO2_ACTIVITY_COLORS) => shapes.square(`rgb(${NO2_ACTIVITY_COLORS[state].join(', ')})`);
     setTrustedHtml(no2Legend, trustedHtml(`
-      <span class="legend-label-title" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));letter-spacing:0.5px;">${escapeHtml(t('components.deckgl.layers.no2Activity').toLocaleUpperCase(getCurrentLanguageTag()))}</span>
+      <span class="legend-label-title" style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));letter-spacing:0.5px;">${escapeHtml(t('components.deckgl.layers.no2Activity'))}</span>
       ${NO2_ACTIVITY_LEGEND.map(({ state }) => `<span class="legend-item">${no2Swatch(state)}<span class="legend-label">${escapeHtml(no2StateLabel(state, t))}</span></span>`).join('')}
       <div class="no2-activity-credit" style="font-size:calc(8px * var(--wm-panel-effective-scale, 1));opacity:0.7;margin-top:2px;">${escapeHtml(this.no2Activity?.attribution ?? 'Contains modified Copernicus Sentinel data')}</div>
     `, "legacy direct innerHTML migration"));

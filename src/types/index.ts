@@ -417,6 +417,13 @@ export interface CyberThreat {
   lastSeen?: string;
 }
 
+export interface ConflictFigure {
+  value: string;
+  source: string;
+  url: string;
+  asOf: string;
+}
+
 export interface ConflictZone {
   id: string;
   name: string;
@@ -424,15 +431,14 @@ export interface ConflictZone {
   center: [number, number];
   intensity?: 'high' | 'medium' | 'low';
   parties?: string[];
-  casualties?: string;
-  displaced?: string;
+  casualties?: ConflictFigure;
+  displaced?: ConflictFigure;
   keywords?: string[];
   startDate?: string;
   location?: string;
   description?: string;
   keyDevelopments?: string[];
   peaceAgreements?: string[];
-  totalFatalities?: string;
 }
 
 

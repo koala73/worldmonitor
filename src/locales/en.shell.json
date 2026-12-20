@@ -203,6 +203,24 @@
     "reservoirLevels": "Strategic Water Levels",
     "gridDisruptionClock": "US States Grid Disruption Clock"
   },
+  "alerts": {
+    "instabilityRising": "{{country}} Instability Rising",
+    "instabilityFalling": "{{country}} Instability Falling",
+    "indexRose": "Instability index rose from {{from}} to {{to}} ({{change}}). Driver: {{driver}}",
+    "indexFell": "Instability index fell from {{from}} to {{to}} ({{change}}). Driver: {{driver}}",
+    "geoAlert": "Geographic Alert: {{location}}",
+    "cascadeAlert": "Infrastructure Cascade Alert",
+    "alert": "Alert: {{location}}",
+    "multipleRegions": "Multiple Regions",
+    "trending": "\"{{term}}\" Trending - {{count}} mentions in {{hours}}h",
+    "eventsDetected": "{{count}} events detected: {{types}} ({{lat}}°, {{lon}}°)",
+    "eventTypes": {
+      "protest": "protests",
+      "military_flight": "military flights",
+      "military_vessel": "naval vessels",
+      "earthquake": "seismic activity"
+    }
+  },
   "common": {
     "dismiss": "Dismiss",
     "loading": "Loading...",

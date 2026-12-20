@@ -73,7 +73,7 @@
   },
   "deferred": {
     "total": {
-      "raw": 1299792
+      "raw": 1301132
     },
     "chunks": {
       "App": {
@@ -153,7 +153,7 @@
         "files": 1
       },
       "i18n": {
-        "raw": 59650,
+        "raw": 60990,
         "files": 1
       },
       "i18n-url": {

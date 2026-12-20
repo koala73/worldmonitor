@@ -28,7 +28,8 @@ const COMPONENTS_DIR = 'src/components';
 // Desktop measure title, hotspot/conflict legend, and World Brief heading
 // add 239 (#12751). AI Insights labels, and the export, findings, framework,
 // and phone category labels, add 1390 (#12765).
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239 + 1390;
+// Alert titles, which are stored when an alert is created, add 862 (#12766).
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239 + 1390 + 862;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -392,7 +393,7 @@ describe('English i18n shell split', () => {
     );
     assert.match(
       appSource,
-      /replaceRawI18nKeyPlaceholders\(this\.state\.container,\s*t\)/,
+      /healRawI18nKeysAfterLoad\(this\.state\.container,\s*t\)/,
       'App should heal already-rendered raw i18n keys after full English loads',
     );
   });
@@ -408,6 +409,8 @@ describe('English i18n shell split', () => {
     );
 
     const requiredPaths = [
+      // Stored in alert and signal objects when they are created, so the healer cannot reach them.
+      'alerts',
       'components.etfFlows.netNeutral',
       'shell',
       'header',
