@@ -178,7 +178,7 @@ export function matchRelatedNews<T extends DatedHeadline>(news: readonly T[], ta
 function removePhrases(title: string, phrases: string[]): string {
   return phrases.reduce((text, phrase) => {
     const words = normalizeForMatch(phrase).split(' ').join("[\\s.'-]+");
-    return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?<![\\p{L}\\p{N}]')${words}(?![\\p{L}\\p{N}])`, 'gu'), ' ');
+    return text.replace(new RegExp(`(^|[^\\p{L}\\p{N}'])${words}(?![\\p{L}\\p{N}])`, 'gu'), '$1 ');
   }, normalizeForMatch(title));
 }
 
