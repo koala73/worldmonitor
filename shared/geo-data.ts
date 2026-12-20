@@ -657,7 +657,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       url: 'https://data.unhcr.org/en/country/ukr',
       asOf: '2026-08-26',
     },
-    keywords: ['ukraine', 'kyiv', 'russia', 'zelensky', 'putin', 'donbas', 'crimea'],
+    keywords: ['ukraine', 'russia', 'zelensky', 'putin', 'donbas', 'crimea'],
     actorKeywords: [['russia', 'putin']],
     startDate: 'Feb 24, 2022',
     location: 'Eastern Ukraine (Donetsk, Luhansk)',
