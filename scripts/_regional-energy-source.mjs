@@ -476,7 +476,7 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   if (id === 'anre') {
     // The results page and the workbook both refuse a non-browser User-Agent.
     const page = await read(ANRE_RESULTS_URL, 'text', undefined, undefined, 2_000_000, ANRE_FETCH_HEADERS);
-    const workbook = discoverAnreWorkbook(page);
+    const workbook = discoverAnreWorkbook(page, nowMs);
     const rows = await readSheetRows(await read(workbook.url, 'bytes', undefined, undefined, 5_000_000, ANRE_FETCH_HEADERS), ANRE_PREFECTURE_SHEET, 'ANRE');
     points = parseAnrePrices(rows, workbook.day, nowMs);
     const previous = await baseline();

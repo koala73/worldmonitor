@@ -69,8 +69,8 @@ shows the Diesel B5 S-50 distributor median converted to PEN/l under "Peru
 
 Japan's weekly service-station survey (#12569) is published by the Agency for
 Natural Resources and Energy (ANRE) under the Public Data License 1.0, which
-requires attribution. The results page names the newest detail workbook by its
-publication day (`YYMMDD.xlsx`). The history file and the monthly kerosene,
+requires attribution. The results page labels the newest detail workbook with its
+publication month and day; the file name has carried no date since 16 Dec 2026. The history file and the monthly kerosene,
 industrial diesel, fuel-oil and wholesale workbooks on the same page are not
 read. Prices are cash averages at service stations, including consumption tax.
 The Monday survey is published on Wednesday at 14:00 JST, with a Thursday

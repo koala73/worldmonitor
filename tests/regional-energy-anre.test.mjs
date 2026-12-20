@@ -31,17 +31,24 @@ const value = (points, area) => {
 
 describe('Japan ANRE weekly retail prices', () => {
   it('reads the newest detail workbook and ignores the history file and the other surveys', () => {
-    assert.deepEqual(discoverAnreWorkbook(html), { day: PUBLISHED, url: workbookUrl });
-    const withOlder = `<a href="/statistics/petroleum_and_lpgas/pl007/xlsx/261202.xlsx"></a>${html}`;
-    assert.deepEqual(discoverAnreWorkbook(withOlder), { day: PUBLISHED, url: workbookUrl });
-    assert.throws(() => discoverAnreWorkbook(html.replaceAll('261209.xlsx', '261209s5.xlsx')), /Missing ANRE price workbook/);
-    const commented = html.replace(
-      '261209.xlsx"',
-      '261209.xlsx"></a><!-- <a href="/statistics/petroleum_and_lpgas/pl007/xlsx/261216.xlsx">',
-    );
-    assert.deepEqual(discoverAnreWorkbook(commented), { day: PUBLISHED, url: workbookUrl });
-    assert.throws(() => discoverAnreWorkbook(html.replace(workbookUrl.replace('https://www.enecho.meti.go.jp', ''), 'https://evil.example/statistics/petroleum_and_lpgas/pl007/xlsx/261216.xlsx')), /Unapproved energy download URL/);
-    assert.throws(() => discoverAnreWorkbook(null), /Invalid ANRE results page/);
+    assert.deepEqual(discoverAnreWorkbook(html, NOW), { day: PUBLISHED, url: workbookUrl });
+    const withOlder = `<a href="/statistics/petroleum_and_lpgas/pl007/xlsx/261202.xlsx">12月2日（水）結果詳細版</a>${html}`;
+    assert.deepEqual(discoverAnreWorkbook(withOlder, NOW), { day: PUBLISHED, url: workbookUrl });
+    assert.throws(() => discoverAnreWorkbook(html.replace('結果詳細版', '結果概要版'), NOW), /Missing ANRE price workbook/);
+    const commented = `<!-- <a href="/files/000009999.xlsx">12月15日（火）結果詳細版</a> -->${html}`;
+    assert.deepEqual(discoverAnreWorkbook(commented, NOW), { day: PUBLISHED, url: workbookUrl });
+    assert.throws(() => discoverAnreWorkbook(html.replace(workbookUrl.replace('https://www.enecho.meti.go.jp', ''), 'https://evil.example/files/000008123.xlsx'), NOW), /Unapproved energy download URL/);
+    assert.throws(() => discoverAnreWorkbook(null, NOW), /Invalid ANRE results page/);
+  });
+
+  it('reads the dateless file links the site has used since 16 Dec 2026', () => {
+    const moved = fixture('anre-results-2026-12-20.html').toString('utf8');
+    const url = 'https://www.enecho.meti.go.jp/files/000008123.xlsx';
+    assert.deepEqual(discoverAnreWorkbook(moved, Date.parse('2026-12-20T06:00:00Z')), { day: '2026-12-16', url });
+    // The label has no year: in January a December label is last year's.
+    assert.deepEqual(discoverAnreWorkbook(moved, Date.parse('2027-01-04T00:00:00Z')), { day: '2026-12-16', url });
+    // 16 December has begun in Japan at 15:00 UTC on the 15th.
+    assert.equal(discoverAnreWorkbook(moved, Date.parse('2026-12-15T15:00:00Z')).day, '2026-12-16');
   });
 
   it('publishes the newest survey for every prefecture, bureau and the national average', () => {
