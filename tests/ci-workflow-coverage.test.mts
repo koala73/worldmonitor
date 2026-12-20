@@ -492,6 +492,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/verify-physical.spec.ts',
   'e2e/zoom-hidden-marker-hits.spec.ts',
   'e2e/economic-calendar.spec.ts',
+  'e2e/news-panel-rerender-scroll.spec.ts',
 ] as const;
 
 const REQUIRED_TEST_JOBS = [

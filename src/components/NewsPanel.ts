@@ -90,6 +90,7 @@ export class NewsPanel extends Panel {
   private searchRevealTimer: ReturnType<typeof setTimeout> | null = null;
   private boundScrollHandler: (() => void) | null = null;
   private boundClickHandler: (() => void) | null = null;
+  private ignoredScrollTop: number | null = null;
 
   // Sort mode toggle (#107)
   private sortMode!: SortMode;
@@ -192,6 +193,12 @@ export class NewsPanel extends Panel {
 
     // Mark as seen when panel content is scrolled
     this.boundScrollHandler = () => {
+      const scrollTop = this.content.scrollTop;
+      if (this.ignoredScrollTop !== null) {
+        const ignored = this.ignoredScrollTop;
+        this.ignoredScrollTop = null;
+        if (Math.abs(scrollTop - ignored) <= 1) return;
+      }
       activityTracker.markAsSeen(this.panelId);
     };
     this.content.addEventListener('scroll', this.boundScrollHandler);
@@ -201,6 +208,10 @@ export class NewsPanel extends Panel {
       activityTracker.markAsSeen(this.panelId);
     };
     this.element.addEventListener('click', this.boundClickHandler);
+  }
+
+  private recordRenderScrollPosition(): void {
+    this.ignoredScrollTop = this.content.scrollTop;
   }
 
   public setRelatedAssetHandlers(options: {
@@ -508,6 +519,7 @@ export class NewsPanel extends Panel {
     this.scopeFilter.hideStrip();
     this.renderedBadgeState = 'unavailable';
     super.showError(message, onRetry, autoRetrySeconds);
+    this.recordRenderScrollPosition();
   }
 
   /**
@@ -578,7 +590,9 @@ export class NewsPanel extends Panel {
     this.currentHeadlines = [];
     this.currentBodies = [];
     this.updateHeadlineSignature();
-    this.setSafeContent(unsafeRawHtml(focusedEmptyHtml(t('focus.filter.emptyNews')), 'focus empty state: escaped by focusedEmptyHtml'));
+    this.setSafeContent(unsafeRawHtml(focusedEmptyHtml(t('focus.filter.emptyNews')), 'focus empty state: escaped by focusedEmptyHtml'), () => {
+      this.recordRenderScrollPosition();
+    });
   }
 
   /** 0 chosen country (or unfocused), 1 neighbour, 2 no country. */
@@ -633,7 +647,9 @@ export class NewsPanel extends Panel {
     this.currentHeadlines = [];
     this.currentBodies = [];
     this.updateHeadlineSignature();
-    this.setSafeContent(unsafeRawHtml(`<div class="panel-empty">${escapeHtml(message)}</div>`, 'legacy Panel.setContent() migration'));
+    this.setSafeContent(unsafeRawHtml(`<div class="panel-empty">${escapeHtml(message)}</div>`, 'legacy Panel.setContent() migration'), () => {
+      this.recordRenderScrollPosition();
+    });
   }
 
   private async renderClustersAsync(items: NewsItem[]): Promise<void> {
@@ -717,6 +733,7 @@ export class NewsPanel extends Panel {
       .join('');
 
     this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+      this.recordRenderScrollPosition();
       this.revealSearchItem();
       this.reportDataPainted(() => this.firstVisibleNewsItem());
     });
@@ -804,6 +821,7 @@ export class NewsPanel extends Panel {
       this.setContentNodes();
       if (this.isLocked) return;
       this.windowedList.setItems(prepared);
+      this.recordRenderScrollPosition();
       this.revealSearchItem();
       this.reportDataPainted(() => this.firstVisibleNewsItem());
     } else {
@@ -812,6 +830,7 @@ export class NewsPanel extends Panel {
         .map(p => this.renderClusterHtmlSafely(p.cluster, p.isNew, p.shouldHighlight, p.showNewTag))
         .join('');
       this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+        this.recordRenderScrollPosition();
         this.revealSearchItem();
         this.reportDataPainted(() => this.firstVisibleNewsItem());
       });
