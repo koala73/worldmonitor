@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 168746
+    "raw": 168224
   },
   "chunks": {
     "agent-ref": {
@@ -15,7 +15,7 @@
       "files": 1
     },
     "bootstrap-prefetch": {
-      "raw": 13114,
+      "raw": 12732,
       "files": 1
     },
     "dashboard-tab-sync": {
@@ -43,7 +43,7 @@
       "files": 1
     },
     "main": {
-      "raw": 105652,
+      "raw": 105631,
       "files": 1
     },
     "safe-storage": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 18850,
+      "raw": 18731,
       "files": 1
     },
     "theme-manager": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1312309
+      "raw": 1299792
     },
     "chunks": {
       "App": {
-        "raw": 806834,
+        "raw": 802978,
         "files": 1
       },
       "ai-flow-settings": {
@@ -89,7 +89,7 @@
         "files": 1
       },
       "analytics": {
-        "raw": 63136,
+        "raw": 61258,
         "files": 1
       },
       "audience-profile": {
@@ -105,7 +105,7 @@
         "files": 1
       },
       "bootstrap": {
-        "raw": 34721,
+        "raw": 32936,
         "files": 1
       },
       "breakpoints": {
@@ -113,11 +113,11 @@
         "files": 1
       },
       "clerk": {
-        "raw": 27272,
+        "raw": 26447,
         "files": 1
       },
       "cloud-prefs-sync": {
-        "raw": 15178,
+        "raw": 15177,
         "files": 1
       },
       "convex-client": {
@@ -153,7 +153,7 @@
         "files": 1
       },
       "i18n": {
-        "raw": 62899,
+        "raw": 60896,
         "files": 1
       },
       "i18n-url": {
@@ -161,7 +161,7 @@
         "files": 1
       },
       "index": {
-        "raw": 8313,
+        "raw": 8319,
         "files": 2
       },
       "layout-batch": {
@@ -201,7 +201,7 @@
         "files": 1
       },
       "persistent-cache": {
-        "raw": 4462,
+        "raw": 4047,
         "files": 1
       },
       "pinned-webcams": {
@@ -221,7 +221,7 @@
         "files": 1
       },
       "settings-persistence": {
-        "raw": 9703,
+        "raw": 9320,
         "files": 1
       },
       "tab-store": {
@@ -233,7 +233,7 @@
         "files": 1
       },
       "user-location": {
-        "raw": 8051,
+        "raw": 7920,
         "files": 1
       },
       "web-origin": {
