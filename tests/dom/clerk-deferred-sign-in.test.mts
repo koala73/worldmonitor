@@ -6,6 +6,7 @@
  * a sign-in flow once Clerk reveals that session.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import desktopPage from '../../desktop-sign-in.html?raw';
 
 type FakeClerk = {
   user: { id: string } | null;
@@ -43,6 +44,39 @@ afterEach(() => {
   delete win.Clerk;
   delete win.__internal_ClerkUICtor;
   vi.resetModules();
+});
+
+describe('desktop browser sign-in after blocked storage', () => {
+  it.each(['existing', 'new'])('restores confirmation on retry (%s session)', async (session) => {
+    const fake = installFakeClerk(session === 'existing' ? { id: 'fixture' } : null);
+    const launch = '#port=51234&state=' + 's'.repeat(43) + '&challenge=' + 'c'.repeat(43);
+    history.replaceState(null, '', launch);
+    const page = new DOMParser().parseFromString(desktopPage, 'text/html');
+    document.body.replaceChildren(...page.body.children);
+    const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Denied', 'SecurityError');
+    });
+    try {
+      await import('@/desktop-sign-in-main');
+      await vi.waitFor(() => expect(document.getElementById('signedOut')!.hidden).toBe(false));
+      expect(fake.load).not.toHaveBeenCalled();
+    } finally {
+      storage.mockRestore();
+      sessionStorage.removeItem('wm-desktop-sign-in-launch');
+    }
+    document.getElementById('signInButton')!.click();
+    await vi.waitFor(() => expect(fake.load).toHaveBeenCalledTimes(1));
+    expect(fake.addListener).toHaveBeenCalledTimes(1);
+    if (session === 'new') {
+      expect(fake.openSignIn).toHaveBeenCalledTimes(1);
+      fake.user = { id: 'fixture' };
+      fake.addListener.mock.calls[0]![0]();
+    } else {
+      expect(fake.openSignIn).not.toHaveBeenCalled();
+    }
+    expect(document.getElementById('confirm')!.hidden).toBe(false);
+    expect(document.getElementById('signedOut')!.hidden).toBe(true);
+  });
 });
 
 describe('Sign In clicked before Clerk loads', () => {
