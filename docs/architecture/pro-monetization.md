@@ -98,7 +98,19 @@ An impression requires at least half the link in view in a visible document, onc
 
 The auth launcher supplies a coarse `wmSignupIntent` to Clerk when analytics is enabled. Convex accepts only an allowlisted label from `user.created`. Workspace saves, follows, digest trial links and explicit plan choices are separate from generic auth (`other`). Missing labels, including old accounts and unsupported clients, remain `unknown`. The label is client-reported and has no effect on access, pricing or trial eligibility.
 
-Run the internal `users:signupIntentFunnel` query with fixed UTC millisecond values for `sinceMs` (inclusive), `untilMs` (exclusive), `asOfMs` and an initial null `cursor`. Pass back `continueCursor` until `isDone`, summing counts per intent and window. Use a start within the last 90 days. Each window includes only accounts old enough for the full 24 hours or seven days from first recorded app contact. Divide hosted sessions issued and first successful positive charges (each counted once per account) by that window's account count. Report `paidTimingUnknown` separately. It counts accounts with a successful charge discovered by reconciliation after the window closed where the pending attempt began inside or before the window and no earlier success proves conversion in time. The provider’s last update does not establish the success time. Hosted checkout and first payment are independent outcomes. A charge can arrive without a logged session. Check unknown coverage before comparing cohorts. Keep this account report separate from anonymous homepage visits.
+Run the internal `users:signupIntentFunnel` query with fixed UTC millisecond values for `sinceMs` (inclusive), `untilMs` (exclusive), `asOfMs` and an initial null `cursor`. Pass back `continueCursor` until `isDone`, summing counts per intent and window. Use a start within the last 90 days. Each window includes only accounts old enough for the full 24 hours or seven days from first recorded app contact.
+
+Use each window’s account count as the denominator for these outcomes.
+
+- `hostedCheckout` counts accounts with at least one recorded hosted session. Logging is best effort. Dodo can issue a session even if the log write fails. Check for `[checkout-session-log] failed to record created session` during the observation period and flag affected counts as incomplete. Rerunning the query cannot recover missing writes. A recorded session does not establish that the buyer opened the page.
+- `firstPaid` counts accounts with a first successful positive charge in the window, independently of session logging.
+- Report `paidTimingUnknown` separately. These accounts had a payment pending before the cutoff and a successful reconciliation at or after it, with no earlier charge proving conversion in time. The provider’s last update does not establish the success time.
+
+Check unknown intent coverage before comparing cohorts. Keep this account report separate from anonymous homepage visits.
+
+### Rolling back signup attribution
+
+After the first labeled write, deploying the old Convex schema can fail validation. To stop attribution, roll back the browser launchers and deploy a backend revision that stops reading the label from Clerk but retains `signupIntent: v.optional(v.string())` on `users`. This preserves existing labels and lets the backend ignore metadata from older tabs and delayed webhooks. Keep the optional field until no stored user document contains it.
 
 ## Referral attribution
 

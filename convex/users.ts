@@ -792,9 +792,9 @@ function emptyIntentCohort() {
  * pages, passing continueCursor as cursor until isDone. Use the signup health
  * clock (users.firstSeenAt, which can be first app contact for browser-first
  * rows). Both signup and conversion intervals are half-open. Only accounts old
- * enough at asOfMs enter each denominator. A hosted session means a checkout
- * was issued, not that the provider page loaded. Count first charges independently
- * of session logging. This measures gross conversion, not refunds or net revenue.
+ * enough at asOfMs enter each denominator. hostedCheckout counts accounts with a
+ * recorded session. A failed log write can leave an issued session uncounted.
+ * First charges count independently of session logging, before refunds.
  */
 export const signupIntentFunnel = internalQuery({
   args: {
