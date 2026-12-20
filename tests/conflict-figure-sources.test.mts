@@ -222,6 +222,8 @@ describe('conflict zone related news matching', () => {
       keep: [
         'Russia blocks UN resolution on Sudan ceasefire',
         'Sudan war pushes thousands into South Sudan',
+        'Fighting spreads south \u2014 Sudan orders evacuations',
+        'Fighting spreads south \u2013 Sudan orders evacuations',
         "What's Sudan's next step in the war?",
       ],
       drop: [
@@ -250,6 +252,7 @@ describe('conflict zone related news matching', () => {
       ],
       drop: [
         'Pakistan beat India in cricket final',
+        'Pakistan opens fire station in Islamabad',
         "ECB criticised over block on Harry Brook's Pakistan Super League move",
         'Pakistan IMF loan review approved',
         'Gaza ceasefire talks backed by Pakistan',
