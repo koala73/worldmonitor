@@ -112,6 +112,16 @@ Check unknown intent coverage before comparing cohorts. Keep this account report
 
 After the first labeled write, deploying the old Convex schema can fail validation. To stop attribution, roll back the browser launchers and deploy a backend revision that stops reading the label from Clerk but retains `signupIntent: v.optional(v.string())` on `users`. This preserves existing labels and lets the backend ignore metadata from older tabs and delayed webhooks. Keep the optional field until no stored user document contains it.
 
+## First five minutes after signup (#12491)
+
+The first successful country or beat save in the Day 0 screen shows one sample WM Analyst question. The follow stays saved on exit. Only lifecycle treatment accounts with verified free access in their first five minutes qualify. Exclude trial history, pending checkouts and active Pro flows. The link selects monthly pricing without starting checkout.
+
+Compare the previous offer and the new one over matched UTC weekdays and hours after each deployment. Exclude rollout hours. Freeze the available baseline before launch. If it is shorter than a week, treat the comparison as exploratory. Keep the lifecycle holdout separate throughout.
+
+- Compare Umami `gate-hit` events with feature `lifecycle-d0-follow-pro` per 100 treatment accounts shown the Day 0 screen in the same period. This estimates renders. The new `lifecycle-d0-follow-pro-visible` counts once when at least half the pricing link enters a visible tab while still eligible. Historical viewport reach is unknown. Report `lifecycle-d0-follow-pro-click` separately. Missing analytics and different clocks prevent exact account matching.
+- For treatment enrollments in each window, count distinct accounts with a hosted session in the first 24 hours from enrollment using `checkoutSessionEvents.by_userId_occurredAt`. Include accounts that never followed. Wait a full day after the window closes. Separate plan-first, free-feature and unknown signup intent. Check for changes in signup mix and concurrent homepage changes.
+- Review at least 14 complete post-launch days and 100 treatment accounts per period. Allow seven additional days for first payments and net revenue per account. Report absolute differences with 95% intervals for account rates. Sparse outcomes or insufficient baseline mean inconclusive. A before/after difference alone cannot establish causality. Check saved follows per screen shown and save errors. Revert the UI for lost follows, blocked free exits or checkout interference. Keep production counts private.
+
 ## Homepage value preview experiment (#12491)
 
 The English homepage keeps the current price link until React is interactive and Umami is available. Visitors with a live session redirect, a hidden page, disabled analytics, unavailable storage, no Web Locks support or no native dialog support do not enroll while those conditions apply. Each eligible browser has a 50% chance of seeing the current price link (control) or a sample workflow with a direct price link (value). The browser keeps its original arm, channel, viewport band and assignment time in local storage for 30 days. An expired assignment returns to the control UI without enrolling again. Clearing site data or switching origins can break attribution.
