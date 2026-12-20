@@ -38,6 +38,8 @@ const QUEUED_WRITES_MS = 500;
 function healText(text: string, translate: I18nTranslator): string {
   return text.replace(RAW_I18N_KEY_RE, (match: string, key: string, mark: string | undefined, offset: number) => {
     if (offset > 0 && TOKEN_CHAR_RE.test(text.charAt(offset - 1))) return match;
+    // The key pattern already takes every other token character that follows; a marked key is always a label.
+    if (!mark && /[@/]/.test(text.charAt(offset + match.length))) return match;
     const translated = translate(key, mark ? pendingTranslationValues(mark) : undefined);
     // Heal the result too: a value can itself be an unloaded label.
     return translated === key ? match : healText(translated, translate);

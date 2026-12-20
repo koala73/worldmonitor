@@ -69,6 +69,8 @@ beforeAll(async () => {
   besideText = [
     draw(`🔔 ${t('components.intelligenceFindings.popupAlerts')}`),
     draw(`${t('components.predictions.vol')}: $155K`),
+    draw(`${t('components.predictions.vol')}. Next`),
+    draw(`${t('components.correlation.signals', { count: 2 })}${t('components.predictions.vol')}`),
   ];
 
   const indicator = new PizzIntIndicator();
@@ -84,7 +86,7 @@ beforeAll(async () => {
   nested = draw(t('components.strategicRisk.updated', { time: t('components.pizzint.minutesAgo', { m: '4' }) }));
   attribute = draw(`<i title="${escapeHtml(t('components.ucdpEvents.deathsCount', { count: 8 }))}"></i>`);
   ampersand = draw(escapeHtml(t('components.strategicPosture.clickToView', { name: 'Trinidad & Tobago <b>' })));
-  prose = draw('See docs.example.com/components.pizzint.vsUsual, v1.2.3 and components.cii.notARealKey');
+  prose = draw('See docs.example.com/components.pizzint.vsUsual, header.live@example.com, header.live/path, v1.2.3 and components.cii.notARealKey');
   mapLabel = labelOr(t, 'components.correlation.signals', '{{count}} signals', { count: 5 });
   plainMiss = t('components.pizzint.vsUsual');
   startupMark = markOf(t('components.correlation.signals', { count: 41 }), 'components.correlation.signals');
@@ -116,8 +118,8 @@ describe('labels drawn before the full English text loads', () => {
     ]);
   });
 
-  it('repairs a key that sits beside an icon or a figure', () => {
-    expect(besideText.map((el) => el.textContent)).toEqual(['🔔 Pop up new alerts', 'Vol: $155K']);
+  it('repairs a key that sits beside an icon, a figure or other text', () => {
+    expect(besideText.map((el) => el.textContent)).toEqual(['🔔 Pop up new alerts', 'Vol: $155K', 'Vol. Next', '2 signalsVol']);
   });
 
   it('repairs the locked export reason inside its accessible name', () => {
@@ -144,7 +146,7 @@ describe('labels drawn before the full English text loads', () => {
   });
 
   it('leaves addresses, versions and unknown dotted words alone', () => {
-    expect(prose.textContent).toBe('See docs.example.com/components.pizzint.vsUsual, v1.2.3 and components.cii.notARealKey');
+    expect(prose.textContent).toBe('See docs.example.com/components.pizzint.vsUsual, header.live@example.com, header.live/path, v1.2.3 and components.cii.notARealKey');
   });
 
   it('still lets callers detect an unloaded label', () => {
