@@ -147,7 +147,7 @@ describe('MapPopup in German', () => {
     ]) {
       popup.show({ type: 'earthquake', data: { ...quake, source, sourceUrl } as never, x: 10, y: 10 });
       const stats = [...document.querySelectorAll('.popup-stat .stat-value')].map(el => el.textContent);
-      expect(stats.at(-1)).toBe(name);
+      expect(stats[stats.length - 1]).toBe(name);
       const anchor = document.querySelector<HTMLAnchorElement>('a.popup-link')!;
       expect(anchor.textContent).toContain(link);
       expect(anchor.href).toBe(sourceUrl);

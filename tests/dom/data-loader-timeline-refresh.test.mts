@@ -153,6 +153,7 @@ const earthquake: Earthquake = {
   sourceUrl: 'https://example.test/eq-1',
   source: 'usgs',
   category: 'earthquake',
+  agencyIds: {},
 };
 
 const protestEvent = {
