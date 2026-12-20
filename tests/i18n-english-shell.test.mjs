@@ -26,8 +26,9 @@ const COMPONENTS_DIR = 'src/components';
 // Startup tab-bar Focus button labels and map control labels add 622, the
 // Sanctions layer label 48, and the locked add-tab label 71 (#12730).
 // Desktop measure title, hotspot/conflict legend, and World Brief heading
-// add 239 (#12751).
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239;
+// add 239 (#12751). AI Insights labels, and the export, findings, framework,
+// and phone category labels, add 1390 (#12765).
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239 + 1390;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -98,6 +99,12 @@ function extractMethodBody(source, signatureRegex, label) {
   const match = signatureRegex.exec(source);
   assert.ok(match, `expected to find ${label}`);
   const from = match.index + match[0].length;
+  // A signature at column 0 is a module-level function, closed at column 0.
+  if (/^\S/.test(match[0])) {
+    const end = source.indexOf('\n}\n', from);
+    assert.notEqual(end, -1, `expected closing brace for ${label}`);
+    return source.slice(match.index, end + 2);
+  }
   const braceEnd = source.indexOf('\n  }\n', from);
   const arrowEnd = source.indexOf('\n  };\n', from);
   const end = [braceEnd, arrowEnd].filter((index) => index !== -1).sort((a, b) => a - b)[0] ?? -1;
@@ -234,7 +241,37 @@ const STARTUP_CONTROL_METHODS = [
       'components.insights.briefTech',
     ],
   },
+  // The rest of AI Insights draws with the brief. The healer cannot repair a
+  // label that takes a value or sits beside an icon, so those would stay wrong
+  // after the full dictionary loads (#12765).
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderBriefExtras\(/, name: 'InsightsPanel.renderBriefExtras' },
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderFocalPoints\(/, name: 'InsightsPanel.renderFocalPoints' },
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderConvergenceZones\(/, name: 'InsightsPanel.renderConvergenceZones' },
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderServerStories\(/, name: 'InsightsPanel.renderServerStories' },
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderServerStats\(/, name: 'InsightsPanel.renderServerStats' },
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderServerInsights\(/, name: 'InsightsPanel.renderServerInsights' },
+  {
+    file: 'src/components/InsightsPanel.ts',
+    signature: / {2}private renderProvenance\(/,
+    name: 'InsightsPanel.renderProvenance',
+    // A whole-attribute tooltip, which the healer repairs.
+    deferred: ['components.insights.provenanceTitle'],
+  },
+  // Header and panel buttons that are on the first screen (#12765).
+  { file: 'src/components/ExportGateControl.ts', signature: / {2}private render\(\):\s*void\s*\{/, name: 'ExportGateControl.render' },
+  // Its text is inserted into the export button's label, so it must ship too.
+  { file: 'src/components/ExportGateControl.ts', signature: /^export function exportGateCopy\(/m, name: 'exportGateCopy' },
+  { file: 'src/components/IntelligenceGapBadge.ts', signature: / {2}public async update\(/, name: 'IntelligenceFindingsBadge.update' },
+  { file: 'src/components/FrameworkSelector.ts', signature: / {2}private updateBtnTitle\(/, name: 'FrameworkSelector.updateBtnTitle' },
+  { file: 'src/components/MobilePanelNav.ts', signature: / {2}constructor\(/, name: 'MobilePanelNav.constructor' },
 ];
+
+// A key drawn with a numeric count exists only as its plural forms.
+function dictionaryPaths(full, key) {
+  if (lookup(full, key) !== undefined) return [key];
+  const plurals = [`${key}_one`, `${key}_other`];
+  return plurals.every((path) => lookup(full, path) !== undefined) ? plurals : [key];
+}
 
 function isShellKey(key) {
   return SHELL_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))
@@ -467,12 +504,14 @@ describe('English i18n shell split', () => {
         assert.ok(keys.includes(key), `${name} no longer references ${key}; remove it from its deferred list`);
       }
       for (const key of keys.filter((candidate) => !deferred.includes(candidate))) {
-        assert.notEqual(lookup(full, key), undefined, `${key} (from ${name}) should exist in ${EN_LOCALE}`);
-        assert.deepEqual(
-          lookup(shell, key),
-          lookup(full, key),
-          `${key} (from ${name}) must ship in ${EN_SHELL_LOCALE} so startup controls never render raw keys`,
-        );
+        for (const path of dictionaryPaths(full, key)) {
+          assert.notEqual(lookup(full, path), undefined, `${path} (from ${name}) should exist in ${EN_LOCALE}`);
+          assert.deepEqual(
+            lookup(shell, path),
+            lookup(full, path),
+            `${path} (from ${name}) must ship in ${EN_SHELL_LOCALE} so startup controls never render raw keys`,
+          );
+        }
       }
     }
 
