@@ -16,14 +16,15 @@ import { h } from '@/utils/dom-utils';
  * entries in Release 1 — the before/after read depends on it.
  */
 export interface MissionPreviewSpec {
-  /** Panel that hosts the preview, rendered after its free content (R6). */
+  /** Panel that hosts the preview, above its free content (R6). */
   panelKey: string;
   /** Stable id: dismissal persistence key + analytics preview identity. */
   previewId: string;
-  /** One line stating what unlocks (R7). */
+  title: string;
   unlockCopy: string;
-  /** Static, shape-only sample — never live premium data (KTD2). */
+  /** Static sample — never live premium data (KTD2). */
   renderSample: () => HTMLElement;
+  renderControl?: () => HTMLElement;
 }
 const sampleRow = (label: string, value: string, tone?: 'up' | 'down'): HTMLElement =>
   h(
@@ -36,10 +37,19 @@ const sampleRow = (label: string, value: string, tone?: 'up' | 'down'): HTMLElem
 const sample = (...rows: HTMLElement[]): HTMLElement =>
   h('div', { className: 'pro-preview__sample', 'aria-hidden': 'true' }, ...rows);
 
+function historicalSample(date: string, observation: string, source: string, href: string): HTMLElement {
+  return h('div', { className: 'pro-preview__sample' },
+    h('strong', {}, `Historical · ${date}`),
+    h('span', {}, observation),
+    h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, source),
+  );
+}
+
 export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPreviewSpec>> = {
   'supply-chain-risk': {
     panelKey: 'supply-chain',
     previewId: 'supply-chain-depth',
+    title: 'Cost scenarios',
     unlockCopy: 'Pro unlocks chokepoint stress modelling and country-level cost-shock scenarios.',
     renderSample: () =>
       sample(
@@ -51,6 +61,7 @@ export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPr
   'energy-security': {
     panelKey: 'pipeline-status',
     previewId: 'energy-supply-depth',
+    title: 'Supply risks',
     unlockCopy: 'Pro unlocks supply-chain stress reads behind pipeline and grid status.',
     renderSample: () =>
       sample(
@@ -62,24 +73,34 @@ export const MISSION_PREVIEW_REGISTRY: Partial<Record<MissionPresetId, MissionPr
   'osint-newsroom': {
     panelKey: 'gdelt-intel',
     previewId: 'intel-memory',
-    unlockCopy: 'Pro unlocks intel memory — historical search, timelines, and similar-event lookup.',
-    renderSample: () =>
+    title: 'Event timelines',
+    unlockCopy: 'Use Pro to search past coverage and trace how the story unfolded after the first reports.',
+    renderControl: () =>
       sample(
         sampleRow('Similar event · 2024-06', 'Port strike, 78% signature match'),
         sampleRow('Similar event · 2022-11', 'Grid failure, 64% match'),
         sampleRow('Timeline depth', '36 months of context'),
       ),
+    renderSample: () => historicalSample(
+      '6 Feb 2023', 'A magnitude 7.8 earthquake struck near Pazarcık, Türkiye.',
+      'USGS earthquake record', 'https://earthquake.usgs.gov/earthquakes/eventpage/us6000jllz',
+    ),
   },
   'macro-market-watch': {
     panelKey: 'macro-signals',
     previewId: 'macro-depth',
-    unlockCopy: 'Pro unlocks expanded macro & commodities intelligence alongside your BTC market signals.',
-    renderSample: () =>
+    title: 'Macro signals',
+    unlockCopy: 'With Pro, compare macro and commodity trends alongside your BTC signals.',
+    renderControl: () =>
       sample(
         sampleRow('Global M2 · 90d lead', '+4.2% · expanding', 'up'),
         sampleRow('Spot ETF flow divergence', '3d net inflow streak', 'up'),
         sampleRow('BTC / QQQ regime', 'Risk-on · 0.68 corr'),
       ),
+    renderSample: () => historicalSample(
+      '18 Sep 2024', 'The Fed cut its target rate by half a percentage point to 4.75–5.00%.',
+      'Federal Reserve statement', 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20240918a.htm',
+    ),
   },
 };
 

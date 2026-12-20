@@ -596,7 +596,7 @@ export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
   // Strip BEFORE any await so a fast reload sees the clean URL.
   const cleanSearch = stripCheckoutIntentFromSearch(window.location.search);
   const cleanUrl = window.location.pathname + cleanSearch + window.location.hash;
-  window.history.replaceState({}, '', cleanUrl);
+  window.history.replaceState({ pricingProductId: intent.productId }, '', cleanUrl);
 
   let c: LoadedClerk;
   try {
@@ -655,6 +655,15 @@ async function doCheckout(
   if (_phase.kind === 'rate_limited') setPhase({ kind: 'idle' });
   if (checkoutInFlight) return false;
   checkoutInFlight = true;
+  // Refresh after failure and Back from Dodo both need the latest choice.
+  // Only the URL intent can start checkout, never this display hint.
+  try {
+    if (window.history.state?.pricingProductId !== productId) {
+      window.history.replaceState({ ...window.history.state, pricingProductId: productId }, '');
+    }
+  } catch {
+    // History can be unavailable in embedded browsers. Payment still works.
+  }
   let redirecting = false;
   let accountChanged = false;
   const checkoutContext = resolveCheckoutContext({

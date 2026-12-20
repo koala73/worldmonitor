@@ -1527,199 +1527,259 @@ export class App {
     // One-time migration: reduce default-enabled sources (full variant only)
     if (currentVariant === 'full' && storageAvailable) {
       const baseKey = 'worldmonitor-sources-reduction-v3';
-      if (!localStorage.getItem(baseKey)) {
-        const defaultDisabled = computeDefaultDisabledSources();
-        saveToStorage(STORAGE_KEYS.disabledFeeds, defaultDisabled);
-        localStorage.setItem(baseKey, 'done');
-        const total = getTotalFeedCount();
-        console.log(`[App] Sources reduction: ${defaultDisabled.length} disabled, ${total - defaultDisabled.length} enabled`);
-      }
       const userLang = this.currentSourceCapLanguage();
-      // #5949 — re-enable Ukraine/Poland frontline sources for profiles that
-      // still have the untouched pre-#5949 default disabled set. An exact-set
-      // guard is important here: a customized disabledFeeds set is user
-      // intent, and must not be rewritten by the startup migration.
       const frontlineKey = 'worldmonitor-frontline-europe-enable-v1';
-      if (!localStorage.getItem(frontlineKey)) {
-        const frontline = new Set<string>(FRONTLINE_EUROPE_PROTECTED_SOURCES);
-        const legacyDefaultDisabled = new Set(computeLegacyDefaultDisabledSources());
-        const legacyCapDisabled = computeCapDisabledSources(
-          FEEDS,
-          INTEL_SOURCES,
-          new Set(computeDefaultDisabledSources()),
-          FREE_MAX_SOURCES,
-        );
-        const current = loadDisabledFeedList([]);
-        const migrated = migrateFrontlineEuropeDefaultsV3(
-          { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
-          legacyDefaultDisabled,
-          frontline,
-          legacyCapDisabled,
-        );
-        const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
-        if (updated.length !== current.length) {
-          saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
-          console.log(
-            `[App] Frontline Europe enable (#5949): re-enabled ${current.length - updated.length} source(s)`,
-          );
-        }
-        localStorage.setItem(frontlineKey, 'done');
-      }
-      // #6000 — re-enable strategic defaults for profiles created before the
-      // flag became part of the canonical default set. An exact-set guard is
-      // required: a customized disabledFeeds set is user intent and must not
-      // be rewritten by a startup migration.
       const strategicKey = 'worldmonitor-strategic-defaults-enable-v1';
-      if (!localStorage.getItem(strategicKey)) {
-        const current = loadDisabledFeedList([]);
-        const migrated = migrateStrategicDefaultsV4(
-          { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
-          new Set(),
-          getStrategicDefaultSources(),
-          new Set(),
-          buildPreStrategicDefaultDisabledStates(FREE_MAX_SOURCES, userLang),
-        );
-        const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
-        if (updated.length !== current.length) {
-          saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
-          console.log(
-            `[App] Strategic defaults enable (#6000): re-enabled ${current.length - updated.length} source(s)`,
-          );
-        }
-        localStorage.setItem(strategicKey, 'done');
-      }
-      // #5975/#5976/#5977/#5980 — reconcile the regional feed wave for
-      // returning denylist profiles. Exact historical default/cap states are
-      // the only eligible inputs; any source customization skips the migration.
       const regionalRolloutKey = 'worldmonitor-regional-feed-rollout-reconcile-v1';
-      if (!localStorage.getItem(regionalRolloutKey)) {
-        const current = loadDisabledFeedList([]);
-        const migrated = migrateRegionalFeedRolloutDefaultsV5(
-          { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
-          buildRegionalFeedRolloutMigrationTargets(FREE_MAX_SOURCES, userLang),
-        );
-        const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
-        if (JSON.stringify(updated) !== JSON.stringify(current)) {
-          saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
-          console.log('[App] Regional feed rollout: restored declared defaults and opt-in boundaries for an untouched profile');
-        }
-        localStorage.setItem(regionalRolloutKey, 'done');
-      }
-      // #5960 — Canada + Arctic/Nordic pack: denylist is additive-only, so newly
-      // cataloged opt-in names would be implicitly enabled for every returner.
-      // Insert opt-ins into any existing denylist once. CBC is intentionally
-      // omitted so default-on can enable it for returners (not in old denylist).
       const canadaArcticKey = 'worldmonitor-canada-arctic-optin-v1';
-      if (!localStorage.getItem(canadaArcticKey)) {
-        const current = loadDisabledFeedList([]);
-        const migrated = migrateCanadaArcticOptInsV6({
-          [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
-        }, CANADA_ARCTIC_OPT_IN_SOURCES);
-        const rawUpdated = migrated[STORAGE_KEYS.disabledFeeds];
-        if (typeof rawUpdated === 'string') {
-          let updated: unknown;
-          try { updated = JSON.parse(rawUpdated); } catch { updated = null; }
-          if (
-            Array.isArray(updated)
-            && updated.every((name): name is string => typeof name === 'string')
-            && JSON.stringify(updated) !== JSON.stringify(current)
-          ) {
-            saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
-            console.log(
-              `[App] Canada/Arctic opt-in (#5960): disabled ${updated.length - current.length} newly cataloged source(s)`,
-            );
-          }
-        }
-        localStorage.setItem(canadaArcticKey, 'done');
-      }
-      // #6604/#6605 — Canada depth pack: new opt-in names need a NEW key.
-      // Do not reuse worldmonitor-canada-arctic-optin-v1 (already fired).
       const canadaDepthKey = 'worldmonitor-canada-depth-optin-v1';
-      if (!localStorage.getItem(canadaDepthKey)) {
-        const current = loadDisabledFeedList([]);
-        const migrated = migrateCanadaDepthOptInsV7({
-          [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
-        }, CANADA_DEPTH_OPT_IN_SOURCES);
-        const rawUpdated = migrated[STORAGE_KEYS.disabledFeeds];
-        if (typeof rawUpdated === 'string') {
-          let updated: unknown;
-          try { updated = JSON.parse(rawUpdated); } catch { updated = null; }
-          if (
-            Array.isArray(updated)
-            && updated.every((name): name is string => typeof name === 'string')
-            && JSON.stringify(updated) !== JSON.stringify(current)
-          ) {
-            saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
-            console.log(
-              `[App] Canada depth opt-in (#6604/#6605): disabled ${updated.length - current.length} newly cataloged source(s)`,
-            );
-          }
-        }
-        localStorage.setItem(canadaDepthKey, 'done');
-      }
-      // #6813-#6830 — validated crisis desks: preserve every reviewed depth,
-      // backup, and locale-primary source as opt-in for returning profiles.
       const crisisDeskOptInKey = 'worldmonitor-crisis-desk-optin-v1';
-      if (!localStorage.getItem(crisisDeskOptInKey)) {
-        const current = loadDisabledFeedList([]);
-        const migrated = migrateCrisisDeskOptInsV8({
-          [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
-        }, CRISIS_FLOOR_OPT_IN_SOURCES);
-        const rawUpdated = migrated[STORAGE_KEYS.disabledFeeds];
-        if (typeof rawUpdated === 'string') {
-          let updated: unknown;
-          try { updated = JSON.parse(rawUpdated); } catch { updated = null; }
-          if (
-            Array.isArray(updated)
-            && updated.every((name): name is string => typeof name === 'string')
-            && JSON.stringify(updated) !== JSON.stringify(current)
-          ) {
+      const curatedRegionalOptInKey = 'worldmonitor-curated-regional-optin-v1';
+      const germanRssKey = 'worldmonitor-german-rss-sources-v1';
+
+      // A brand-new profile has no stored disabledFeeds yet. computeDefaultDisabledSources(userLang)
+      // already incorporates every default-on, opt-in, and locale-boosted source in the current
+      // catalog, so replaying the v3..v10 returning-user migrations is a ~75ms no-op.
+      const needsSourceSeed = safeStorageGet(STORAGE_KEYS.disabledFeeds) === null;
+      // A stored list can lack the base marker because storage rejected it, not because the
+      // profile predates it. No country-coverage source existed before the base migration, so a
+      // list that names one was seeded from a later catalog and holds user choices that the
+      // migrations below must not reset, even if their markers are rejected again.
+      const lacksBaseMarker = !needsSourceSeed && !safeStorageGet(baseKey);
+      const unmarkedList = lacksBaseMarker ? loadDisabledFeedList(null) : null;
+      // Settings import does not check the shape of a stored value, so it may not be a list.
+      const unmarkedSources = new Set<string>(Array.isArray(unmarkedList) ? unmarkedList : []);
+      const settledMigrations = new Set<string>();
+      if (Array.isArray(unmarkedList) && (safeStorageGet('worldmonitor-country-coverage-optin-v1') !== null
+        || COUNTRY_COVERAGE_OPT_IN_SOURCES.some(name => unmarkedSources.has(name)))) {
+        settledMigrations.add('worldmonitor-country-coverage-optin-v1');
+        // Each later rollout needs its own evidence: the list can predate it.
+        if (BRAZIL_OPT_IN_SOURCES.some(name => unmarkedSources.has(name))) {
+          settledMigrations.add('worldmonitor-brazil-optin-v1');
+        }
+        if (PUBLISHER_DIRECT_OPT_IN_SOURCES.some(name => unmarkedSources.has(name))) {
+          settledMigrations.add('worldmonitor-publisher-direct-optin-v1');
+        }
+        // The boost enables all of its sources at once, so most of them being enabled means it ran.
+        // Going by one source would let a single manual choice pass for the boost, or undo it.
+        const boosted = getLocaleBoostedSources(userLang);
+        const boostOnly = userLang === 'en' ? [] : computeDefaultDisabledSources().filter(name => boosted.has(name));
+        if (boostOnly.filter(name => !unmarkedSources.has(name)).length > boostOnly.length / 2) {
+          settledMigrations.add(`worldmonitor-locale-boost-${userLang}`);
+        }
+      }
+      if (settledMigrations.size > 0 || (needsSourceSeed && !safeStorageGet(baseKey))) {
+        // Markers go first because removing them after a failed list save needs no free space.
+        // The base marker goes last so that it never claims a migration that is still unmarked.
+        const migrationKeys = [
+          frontlineKey,
+          strategicKey,
+          regionalRolloutKey,
+          canadaArcticKey,
+          canadaDepthKey,
+          crisisDeskOptInKey,
+          curatedRegionalOptInKey,
+          germanRssKey,
+          ...(needsSourceSeed && userLang !== 'en' ? [`worldmonitor-locale-boost-${userLang}`] : []),
+          ...settledMigrations,
+          baseKey,
+        ];
+        const marked = migrationKeys.every(key => safeStorageSetChecked(key, 'done'));
+        if (needsSourceSeed) {
+          const defaultDisabled = computeDefaultDisabledSources(userLang);
+          if (marked && saveToStorage(STORAGE_KEYS.disabledFeeds, defaultDisabled)) {
+            const total = getTotalFeedCount();
+            console.log(`[App] Sources reduction: ${defaultDisabled.length} disabled, ${total - defaultDisabled.length} enabled`);
+          } else {
+            for (const key of migrationKeys) safeStorageRemoveChecked(key);
+          }
+        }
+      } else {
+        if (!localStorage.getItem(baseKey)) {
+          const defaultDisabled = computeDefaultDisabledSources();
+          saveToStorage(STORAGE_KEYS.disabledFeeds, defaultDisabled);
+          localStorage.setItem(baseKey, 'done');
+          const total = getTotalFeedCount();
+          console.log(`[App] Sources reduction: ${defaultDisabled.length} disabled, ${total - defaultDisabled.length} enabled`);
+        }
+        // #5949 — re-enable Ukraine/Poland frontline sources for profiles that
+        // still have the untouched pre-#5949 default disabled set. An exact-set
+        // guard is important here: a customized disabledFeeds set is user
+        // intent, and must not be rewritten by the startup migration.
+        if (!localStorage.getItem(frontlineKey)) {
+          const frontline = new Set<string>(FRONTLINE_EUROPE_PROTECTED_SOURCES);
+          const legacyDefaultDisabled = new Set(computeLegacyDefaultDisabledSources());
+          const legacyCapDisabled = computeCapDisabledSources(
+            FEEDS,
+            INTEL_SOURCES,
+            new Set(computeDefaultDisabledSources()),
+            FREE_MAX_SOURCES,
+          );
+          const current = loadDisabledFeedList([]);
+          const migrated = migrateFrontlineEuropeDefaultsV3(
+            { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
+            legacyDefaultDisabled,
+            frontline,
+            legacyCapDisabled,
+          );
+          const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
+          if (updated.length !== current.length) {
             saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
             console.log(
-              `[App] Crisis-desk opt-ins (#6813-#6830): disabled ${updated.length - current.length} newly cataloged source(s)`,
+              `[App] Frontline Europe enable (#5949): re-enabled ${current.length - updated.length} source(s)`,
             );
           }
+          localStorage.setItem(frontlineKey, 'done');
         }
-        localStorage.setItem(crisisDeskOptInKey, 'done');
-      }
-      const curatedRegionalOptInKey = 'worldmonitor-curated-regional-optin-v1';
-      if (!safeStorageGet(curatedRegionalOptInKey)) {
-        const current = loadDisabledFeedList([]);
-        const migrated = migrateCuratedRegionalOptInsV9({
-          [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
-        }, CURATED_REGIONAL_OPT_IN_SOURCES);
-        const rawUpdated = migrated[STORAGE_KEYS.disabledFeeds];
-        let persisted = true;
-        if (typeof rawUpdated === 'string') {
-          let updated: unknown;
-          try { updated = JSON.parse(rawUpdated); } catch { updated = null; }
-          if (
-            Array.isArray(updated)
-            && updated.every((name): name is string => typeof name === 'string')
-            && JSON.stringify(updated) !== JSON.stringify(current)
-          ) {
-            persisted = saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
+        // #6000 — re-enable strategic defaults for profiles created before the
+        // flag became part of the canonical default set. An exact-set guard is
+        // required: a customized disabledFeeds set is user intent and must not
+        // be rewritten by a startup migration.
+        if (!localStorage.getItem(strategicKey)) {
+          const current = loadDisabledFeedList([]);
+          const migrated = migrateStrategicDefaultsV4(
+            { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
+            new Set(),
+            getStrategicDefaultSources(),
+            new Set(),
+            buildPreStrategicDefaultDisabledStates(FREE_MAX_SOURCES, userLang),
+          );
+          const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
+          if (updated.length !== current.length) {
+            saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
+            console.log(
+              `[App] Strategic defaults enable (#6000): re-enabled ${current.length - updated.length} source(s)`,
+            );
           }
+          localStorage.setItem(strategicKey, 'done');
         }
-        if (persisted) safeStorageSet(curatedRegionalOptInKey, 'done');
-      }
-      const germanRssKey = 'worldmonitor-german-rss-sources-v1';
-      if (!safeStorageGet(germanRssKey)) {
-        // Missing preferences need persisted defaults; a saved [] is an explicit enable-all choice.
-        const current = loadDisabledFeedList(null);
-        const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
-        const migrated = migrateGermanRssSourcesV10(blob, GERMAN_RSS_SOURCES, userLang);
-        const persisted = (current !== null && migrated === blob) || saveToStorage(
-          STORAGE_KEYS.disabledFeeds,
-          JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[],
-        );
-        if (persisted) safeStorageSet(germanRssKey, 'done');
+        // #5975/#5976/#5977/#5980 — reconcile the regional feed wave for
+        // returning denylist profiles. Exact historical default/cap states are
+        // the only eligible inputs; any source customization skips the migration.
+        if (!localStorage.getItem(regionalRolloutKey)) {
+          const current = loadDisabledFeedList([]);
+          const migrated = migrateRegionalFeedRolloutDefaultsV5(
+            { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
+            buildRegionalFeedRolloutMigrationTargets(FREE_MAX_SOURCES, userLang),
+          );
+          const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
+          if (JSON.stringify(updated) !== JSON.stringify(current)) {
+            saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
+            console.log('[App] Regional feed rollout: restored declared defaults and opt-in boundaries for an untouched profile');
+          }
+          localStorage.setItem(regionalRolloutKey, 'done');
+        }
+        // #5960 — Canada + Arctic/Nordic pack: denylist is additive-only, so newly
+        // cataloged opt-in names would be implicitly enabled for every returner.
+        // Insert opt-ins into any existing denylist once. CBC is intentionally
+        // omitted so default-on can enable it for returners (not in old denylist).
+        if (!localStorage.getItem(canadaArcticKey)) {
+          const current = loadDisabledFeedList([]);
+          const migrated = migrateCanadaArcticOptInsV6({
+            [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
+          }, CANADA_ARCTIC_OPT_IN_SOURCES);
+          const rawUpdated = migrated[STORAGE_KEYS.disabledFeeds];
+          if (typeof rawUpdated === 'string') {
+            let updated: unknown;
+            try { updated = JSON.parse(rawUpdated); } catch { updated = null; }
+            if (
+              Array.isArray(updated)
+              && updated.every((name): name is string => typeof name === 'string')
+              && JSON.stringify(updated) !== JSON.stringify(current)
+            ) {
+              saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
+              console.log(
+                `[App] Canada/Arctic opt-in (#5960): disabled ${updated.length - current.length} newly cataloged source(s)`,
+              );
+            }
+          }
+          localStorage.setItem(canadaArcticKey, 'done');
+        }
+        // #6604/#6605 — Canada depth pack: new opt-in names need a NEW key.
+        // Do not reuse worldmonitor-canada-arctic-optin-v1 (already fired).
+        if (!localStorage.getItem(canadaDepthKey)) {
+          const current = loadDisabledFeedList([]);
+          const migrated = migrateCanadaDepthOptInsV7({
+            [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
+          }, CANADA_DEPTH_OPT_IN_SOURCES);
+          const rawUpdated = migrated[STORAGE_KEYS.disabledFeeds];
+          if (typeof rawUpdated === 'string') {
+            let updated: unknown;
+            try { updated = JSON.parse(rawUpdated); } catch { updated = null; }
+            if (
+              Array.isArray(updated)
+              && updated.every((name): name is string => typeof name === 'string')
+              && JSON.stringify(updated) !== JSON.stringify(current)
+            ) {
+              saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
+              console.log(
+                `[App] Canada depth opt-in (#6604/#6605): disabled ${updated.length - current.length} newly cataloged source(s)`,
+              );
+            }
+          }
+          localStorage.setItem(canadaDepthKey, 'done');
+        }
+        // #6813-#6830 — validated crisis desks: preserve every reviewed depth,
+        // backup, and locale-primary source as opt-in for returning profiles.
+        if (!localStorage.getItem(crisisDeskOptInKey)) {
+          const current = loadDisabledFeedList([]);
+          const migrated = migrateCrisisDeskOptInsV8({
+            [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
+          }, CRISIS_FLOOR_OPT_IN_SOURCES);
+          const rawUpdated = migrated[STORAGE_KEYS.disabledFeeds];
+          if (typeof rawUpdated === 'string') {
+            let updated: unknown;
+            try { updated = JSON.parse(rawUpdated); } catch { updated = null; }
+            if (
+              Array.isArray(updated)
+              && updated.every((name): name is string => typeof name === 'string')
+              && JSON.stringify(updated) !== JSON.stringify(current)
+            ) {
+              saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
+              console.log(
+                `[App] Crisis-desk opt-ins (#6813-#6830): disabled ${updated.length - current.length} newly cataloged source(s)`,
+              );
+            }
+          }
+          localStorage.setItem(crisisDeskOptInKey, 'done');
+        }
+        if (!safeStorageGet(curatedRegionalOptInKey)) {
+          const current = loadDisabledFeedList([]);
+          const migrated = migrateCuratedRegionalOptInsV9({
+            [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current),
+          }, CURATED_REGIONAL_OPT_IN_SOURCES);
+          const rawUpdated = migrated[STORAGE_KEYS.disabledFeeds];
+          let persisted = true;
+          if (typeof rawUpdated === 'string') {
+            let updated: unknown;
+            try { updated = JSON.parse(rawUpdated); } catch { updated = null; }
+            if (
+              Array.isArray(updated)
+              && updated.every((name): name is string => typeof name === 'string')
+              && JSON.stringify(updated) !== JSON.stringify(current)
+            ) {
+              persisted = saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
+            }
+          }
+          if (persisted) safeStorageSet(curatedRegionalOptInKey, 'done');
+        }
+        if (!safeStorageGet(germanRssKey)) {
+          // Missing preferences need persisted defaults; a saved [] is an explicit enable-all choice.
+          const current = loadDisabledFeedList(null);
+          const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
+          const migrated = migrateGermanRssSourcesV10(blob, GERMAN_RSS_SOURCES, userLang);
+          const persisted = (current !== null && migrated === blob) || saveToStorage(
+            STORAGE_KEYS.disabledFeeds,
+            JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[],
+          );
+          if (persisted) safeStorageSet(germanRssKey, 'done');
+        }
       }
       const sourceMigrationBaselineValue = loadDisabledFeedList(null);
       sourcePreferencesMissing = sourceMigrationBaselineValue === null;
       const sourceMigrationBaseline = new Set(sourceMigrationBaselineValue ?? computeDefaultDisabledSources(userLang));
       const countryCoverageOptInKey = 'worldmonitor-country-coverage-optin-v1';
-      if (!safeStorageGet(countryCoverageOptInKey)) {
+      if (!settledMigrations.has(countryCoverageOptInKey) && !safeStorageGet(countryCoverageOptInKey)) {
         const current = loadDisabledFeedList(null);
         const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
         const migrated = migrateCountryCoverageOptInsV12(blob, COUNTRY_COVERAGE_OPT_IN_SOURCES);
@@ -1740,7 +1800,7 @@ export class App {
         }
       }
       const brazilOptInKey = 'worldmonitor-brazil-optin-v1';
-      if (!safeStorageGet(brazilOptInKey)) {
+      if (!settledMigrations.has(brazilOptInKey) && !safeStorageGet(brazilOptInKey)) {
         const current = sessionDisabledSources ?? loadDisabledFeedList(null);
         const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
         const migrated = migrateBrazilOptInsV11(blob, BRAZIL_OPT_IN_SOURCES);
@@ -1761,7 +1821,7 @@ export class App {
         }
       }
       const publisherDirectOptInKey = 'worldmonitor-publisher-direct-optin-v1';
-      if (!safeStorageGet(publisherDirectOptInKey)) {
+      if (!settledMigrations.has(publisherDirectOptInKey) && !safeStorageGet(publisherDirectOptInKey)) {
         const current = sessionDisabledSources ?? loadDisabledFeedList(null);
         const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
         const migrated = migratePublisherDirectOptInsV13(blob, PUBLISHER_DIRECT_OPT_IN_SOURCES);
@@ -1789,16 +1849,23 @@ export class App {
       // i18next isn't initialized yet here in the constructor — `initI18n()` is
       // called later inside `init()`.
       const localeKey = `worldmonitor-locale-boost-${userLang}`;
-      if (userLang !== 'en' && !localStorage.getItem(localeKey)) {
+      if (userLang !== 'en' && !settledMigrations.has(localeKey) && !safeStorageGet(localeKey)) {
         const boosted = getLocaleBoostedSources(userLang);
-        if (boosted.size > 0) {
-          const current = sessionDisabledSources ?? loadDisabledFeedList([]);
-          const updated = current.filter(name => !boosted.has(name));
-          if (sessionDisabledSources) sessionDisabledSources = updated;
-          saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
-          console.log(`[App] Locale boost (${userLang}): enabled ${current.length - updated.length} sources`);
+        const stored = safeStorageGet(STORAGE_KEYS.disabledFeeds);
+        const current = sessionDisabledSources ?? loadDisabledFeedList([]);
+        const updated = current.filter(name => !boosted.has(name));
+        // The boost counts only once both the list and its marker are saved. Otherwise a later
+        // boot repeats it and re-enables sources the user disabled in between.
+        if (boosted.size === 0 || saveToStorage(STORAGE_KEYS.disabledFeeds, updated)) {
+          if (safeStorageSetChecked(localeKey, 'done')) {
+            if (sessionDisabledSources) sessionDisabledSources = updated;
+            console.log(`[App] Locale boost (${userLang}): enabled ${current.length - updated.length} sources`);
+          } else if (stored === null) {
+            safeStorageRemoveChecked(STORAGE_KEYS.disabledFeeds);
+          } else {
+            safeStorageSetChecked(STORAGE_KEYS.disabledFeeds, stored);
+          }
         }
-        localStorage.setItem(localeKey, 'done');
       }
       if (sessionDisabledSources) {
         const sessionDisabled = new Set(sessionDisabledSources);
@@ -2583,6 +2650,13 @@ export class App {
     // loader will ask for is known now. Starting it here means the first news
     // panel no longer waits for its own chunk before requesting it.
     primeNewsDigest();
+    // On desktop viewports, AI Insights is above the fold alongside World News.
+    // Preload the lean panels-core chunk in parallel with i18n/IDB/bootstrap so
+    // createPanels() mounts it immediately without a second serial hop. On narrow
+    // mobile viewports, keep module evaluation off App.init() to protect TBT.
+    if (!this.state.isMobile) {
+      void import('@/components/InsightsPanel').catch(() => {});
+    }
     await openStorageForBoot();
     enableFlightRuntime();
     // Re-arm the lazy vessel runtime (a no-op on first boot; matters on a

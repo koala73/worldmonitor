@@ -1,3 +1,4 @@
+import { isAgentPanelViewSuppressed } from '@/services/agent-analytics-privacy';
 import { type AuthSession, getAuthState, subscribeAuthState } from '@/services/auth-state';
 import {
   getEntitlementVerificationStatus,
@@ -12,16 +13,20 @@ import {
 import { isProTierResolved } from '@/services/widget-store';
 import type { MissionPreviewSpec } from '@/services/mission-preview-registry';
 import {
+  type PreviewArm,
   trackProPreviewCta,
+  trackProPreviewInvitation,
+  trackProPreviewSignIn,
   trackProPreviewDismissed,
   trackProPreviewViewed,
 } from '@/services/analytics';
+import { hashString } from '@/utils/hash';
 import { h, replaceChildren } from '@/utils/dom-utils';
 import { onSubscriptionChange } from '@/services/billing';
 
 /**
  * The shared in-panel Pro preview (plan U4, R7-R9): a static sample of the
- * mission's gated depth, rendered AFTER the hosting panel's free content,
+ * mission's gated depth, collapsed above the hosting panel's free content,
  * with one upgrade invitation at a time and a persisted dismissal.
  *
  * State machine (plan HTD):
@@ -77,6 +82,11 @@ export class ProPreviewSection {
   private readonly element: HTMLElement;
   private readonly props: ProPreviewProps;
   private authState: AuthSession;
+  private renderedState?: PreviewState;
+  private renderedUserId?: string;
+  private trackedArm?: PreviewArm;
+  private invitationTracked = false;
+  private readonly suppressedViews = new Set<'invitation' | 'sample'>();
   private viewedTracked = false;
   private viewedObserver: IntersectionObserver | null = null;
   private unsubscribeAuth: (() => void) | null = null;
@@ -150,6 +160,11 @@ export class ProPreviewSection {
 
   private render(): void {
     const state = this.resolveState();
+    const userId = this.authState.user?.id;
+    // A billing refresh must not restart observation of an agent-suppressed view.
+    if (state === this.renderedState && userId === this.renderedUserId) return;
+    this.renderedState = state;
+    this.renderedUserId = userId;
 
     if (state === 'resolving' || state === 'degraded' || state === 'entitled') {
       this.stopViewedTracking();
@@ -168,32 +183,60 @@ export class ProPreviewSection {
     }
 
     this.element.classList.remove('pro-preview--dismissed');
-    this.armViewedTracking();
-    replaceChildren(this.element, ...this.renderPreviewBody(state === 'anonymous'));
+    const summary = h('summary', { className: 'pro-preview__summary' },
+      h('span', { className: 'pro-preview__badge-tag' }, 'PRO'),
+      this.props.title,
+      h('span', { className: 'pro-preview__hint' }, 'Preview'),
+    );
+    // The low bit alone matches recovery shard parity, coupling both tests.
+    const arm = userId && this.props.renderControl
+      ? (parseInt(hashString(`preview-content:${userId}`), 36) % 100 < 50 ? 'historical' : 'illustrative')
+      : undefined;
+    const { body, sampleEl } = this.renderPreviewBody(state === 'anonymous', arm);
+    const details = document.createElement('details');
+    details.append(summary, body);
+    details.open = this.element.querySelector('details')?.open ?? false;
+    replaceChildren(this.element, details);
+    this.observeVisibility(summary, sampleEl, arm);
   }
 
-  /**
-   * A render is not a view: the viewed emit waits for the element to actually
-   * intersect the viewport (below-fold mounts stay uncounted), and the
-   * analytics layer session-dedupes and agent-suppresses on top. Environments
-   * without IntersectionObserver emit immediately.
-   */
-  private armViewedTracking(): void {
-    if (this.viewedTracked) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      this.viewedTracked = true;
-      trackProPreviewViewed(this.props.missionId, this.props.panelKey);
-      return;
+  private observeVisibility(summary: HTMLElement, sampleEl: HTMLElement, arm?: PreviewArm): void {
+    this.stopViewedTracking();
+    if (arm !== this.trackedArm) {
+      this.trackedArm = arm;
+      this.suppressedViews.clear();
+      this.viewedTracked = false;
+      this.invitationTracked = false;
     }
-    if (this.viewedObserver) return;
+    if ((this.invitationTracked && this.viewedTracked) || typeof IntersectionObserver === 'undefined') return;
     this.viewedObserver = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      this.viewedTracked = true;
-      this.viewedObserver?.disconnect();
-      this.viewedObserver = null;
-      trackProPreviewViewed(this.props.missionId, this.props.panelKey);
-    }, { threshold: 0.3 });
-    this.viewedObserver.observe(this.element);
+      const suppressed = isAgentPanelViewSuppressed(this.props.panelKey);
+      for (const entry of entries) {
+        if (!this.element.contains(entry.target)) continue;
+        const view = entry.target === summary ? 'invitation' : 'sample';
+        // A partial layout shift or a billing redraw is still the same exposure.
+        if (!entry.isIntersecting) {
+          this.suppressedViews.delete(view);
+          continue;
+        }
+        if (view === 'sample' && !sampleEl.closest('details')?.open) continue;
+        if (suppressed) this.suppressedViews.add(view);
+        if (entry.intersectionRatio < 0.3 || this.suppressedViews.has(view)) continue;
+        if (view === 'invitation' && !this.invitationTracked) {
+          this.invitationTracked = true;
+          this.viewedObserver?.unobserve(summary);
+          trackProPreviewInvitation(this.props.missionId, this.props.panelKey, arm);
+        }
+        if (view === 'sample' && !this.viewedTracked) {
+          this.viewedTracked = true;
+          this.viewedObserver?.unobserve(sampleEl);
+          trackProPreviewViewed(this.props.missionId, this.props.panelKey, arm);
+        }
+      }
+      if (this.invitationTracked && this.viewedTracked) this.stopViewedTracking();
+    }, { threshold: [0, 0.3] });
+    if (!this.invitationTracked) this.viewedObserver.observe(summary);
+    if (!this.viewedTracked) this.viewedObserver.observe(sampleEl);
   }
 
   private stopViewedTracking(): void {
@@ -201,10 +244,10 @@ export class ProPreviewSection {
     this.viewedObserver = null;
   }
 
-  private renderPreviewBody(anonymous: boolean): HTMLElement[] {
-    const sampleEl = this.props.renderSample();
+  private renderPreviewBody(anonymous: boolean, arm?: PreviewArm): { body: HTMLElement; sampleEl: HTMLElement } {
+    const sampleEl = arm === 'illustrative' && this.props.renderControl
+      ? this.props.renderControl() : this.props.renderSample();
     const badge = h('div', { className: 'pro-preview__badge' },
-      h('span', { className: 'pro-preview__badge-tag' }, 'PRO'),
       h('span', { className: 'pro-preview__badge-sample' }, 'Sample'),
       this.renderDismissButton(),
     );
@@ -214,16 +257,12 @@ export class ProPreviewSection {
     const cta = h('button', {
       type: 'button',
       className: 'panel-locked-cta pro-preview__cta',
-      onclick: () => void this.onCtaClick(anonymous),
+      onclick: () => void this.onCtaClick(anonymous, arm),
     }, anonymous ? 'Sign In' : 'Upgrade to Pro') as HTMLButtonElement;
     cta.dataset.dashboardInteraction = anonymous ? 'signin' : 'upgrade';
 
-    return [
-      badge,
-      sampleEl,
-      copy,
-      cta,
-    ];
+    const body = h('div', { className: 'pro-preview__body' }, badge, sampleEl, copy, cta);
+    return { body, sampleEl };
   }
 
   private renderDismissButton(): HTMLElement {
@@ -236,6 +275,7 @@ export class ProPreviewSection {
         setPreviewDismissed(this.props.previewId, true);
         trackProPreviewDismissed(this.props.missionId, this.props.panelKey);
         this.render();
+        this.element.querySelector<HTMLButtonElement>('.pro-preview__reopen')?.focus();
       },
     }, '×');
   }
@@ -249,13 +289,18 @@ export class ProPreviewSection {
       'aria-label': `Show Pro preview: ${this.props.unlockCopy}`,
       onclick: () => {
         setPreviewDismissed(this.props.previewId, false);
+        this.suppressedViews.clear();
         this.render();
+        const details = this.element.querySelector('details');
+        if (details) details.open = true;
+        details?.querySelector('summary')?.focus();
       },
     }, 'Pro preview');
   }
 
-  private async onCtaClick(anonymous: boolean): Promise<void> {
+  private async onCtaClick(anonymous: boolean, arm?: PreviewArm): Promise<void> {
     if (anonymous) {
+      trackProPreviewSignIn(this.props.missionId, this.props.panelKey);
       try {
         const module = await import('@/services/clerk');
         module.openSignIn();
@@ -267,7 +312,7 @@ export class ProPreviewSection {
       return;
     }
 
-    trackProPreviewCta(this.props.missionId, this.props.panelKey);
+    trackProPreviewCta(this.props.missionId, this.props.panelKey, arm);
     try {
       const { openUpgradePlans } = await import('@/services/upgrade-flow');
       await openUpgradePlans({

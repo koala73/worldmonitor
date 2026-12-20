@@ -20,6 +20,8 @@ const state = {
 
 const analytics = {
   trackProPreviewViewed: vi.fn(),
+  trackProPreviewInvitation: vi.fn(),
+  trackProPreviewSignIn: vi.fn(),
   trackProPreviewCta: vi.fn(),
   trackProPreviewDismissed: vi.fn(),
 };
@@ -55,6 +57,7 @@ vi.mock('@/services/billing', () => ({
   },
 }));
 vi.mock('@/services/analytics', () => analytics);
+vi.mock('@/services/clerk', () => ({ openSignIn: vi.fn() }));
 vi.mock('@/services/upgrade-flow', () => ({ openUpgradePlans }));
 vi.mock('@/utils/legal-links', () => ({
   createCheckoutConsentElement: () => {
@@ -71,6 +74,7 @@ function makeSection() {
     missionId: 'osint-newsroom',
     panelKey: 'gdelt-intel',
     previewId: 'intel-memory',
+    title: 'Similar events',
     unlockCopy: 'Pro unlocks intel memory.',
     renderSample: () => {
       const el = document.createElement('div');
@@ -84,10 +88,10 @@ function makeSection() {
 // visibility-gated (a render is not a view), so tests drive intersection
 // explicitly via intersectAll().
 const ioInstances: Array<{ cb: IntersectionObserverCallback; targets: Element[] }> = [];
-function intersectAll(): void {
+function intersectAll(visible = true, ratio = visible ? 1 : 0): void {
   for (const inst of ioInstances) {
     inst.cb(
-      inst.targets.map((t) => ({ isIntersecting: true, target: t }) as IntersectionObserverEntry),
+      inst.targets.map((t) => ({ isIntersecting: visible, intersectionRatio: ratio, target: t }) as IntersectionObserverEntry),
       {} as IntersectionObserver,
     );
   }
@@ -161,7 +165,35 @@ describe('gating branches', () => {
     // Render alone is not a view — only intersection emits.
     expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
     intersectAll();
-    expect(analytics.trackProPreviewViewed).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel');
+    expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();
+    expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+    el.querySelector('summary')!.click();
+    intersectAll();
+    el.querySelector<HTMLButtonElement>('.pro-preview__cta')!.click();
+    expect(analytics.trackProPreviewSignIn).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel');
+    expect(analytics.trackProPreviewCta).not.toHaveBeenCalled();
+    expect(analytics.trackProPreviewViewed).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel', undefined);
+  });
+
+  it('counts a view only when at least 30% of the sample itself is visible', () => {
+    const el = makeSection().getElement();
+    el.querySelector('summary')!.click();
+    const sample = el.querySelector('.sample-marker');
+    const observer = ioInstances[ioInstances.length - 1]!;
+    function showSample(ratio: number) {
+      observer.cb(observer.targets.map(target => ({
+        target,
+        isIntersecting: target !== sample || ratio > 0,
+        intersectionRatio: target === sample ? ratio : 1,
+      }) as IntersectionObserverEntry), {} as IntersectionObserver);
+    }
+    showSample(0);
+    showSample(0.29);
+    expect(analytics.trackProPreviewInvitation).toHaveBeenCalledTimes(1);
+    expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+    showSample(0.3);
+    showSample(1);
+    expect(analytics.trackProPreviewViewed).toHaveBeenCalledTimes(1);
   });
 
   it('settled free gets sample, copy, and an Upgrade CTA with no consent line (viewed once)', () => {
@@ -175,6 +207,10 @@ describe('gating branches', () => {
     expect(el.querySelector('.pro-preview__cta')?.textContent).toBe('Upgrade to Pro');
     // Below-fold renders never count; the first intersection counts once.
     expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+    const details = el.querySelector('details')!;
+    expect(details.open).toBe(false);
+    details.querySelector('summary')!.click();
+    expect(details.open).toBe(true);
     intersectAll();
     intersectAll();
     expect(analytics.trackProPreviewViewed).toHaveBeenCalledTimes(1);
@@ -186,7 +222,7 @@ describe('CTA attribution', () => {
     const el = makeSection().getElement();
     (el.querySelector('.pro-preview__cta') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(openUpgradePlans).toHaveBeenCalled());
-    expect(analytics.trackProPreviewCta).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel');
+    expect(analytics.trackProPreviewCta).toHaveBeenCalledWith('osint-newsroom', 'gdelt-intel', undefined);
     expect(openUpgradePlans).toHaveBeenCalledWith({
       missionId: 'osint-newsroom',
       panelKey: 'gdelt-intel',
@@ -264,4 +300,141 @@ describe('dismissal (R8)', () => {
     (section.getElement().querySelector('.pro-preview__reopen') as HTMLButtonElement).click();
     expect(section.getElement().querySelector('.pro-preview__cta')).not.toBeNull();
   });
+});
+
+it('identifies the historical examples and links to their public sources', async () => {
+  const { MISSION_PREVIEW_REGISTRY } = await import('@/services/mission-preview-registry');
+  for (const [mission, date, host] of [
+    ['macro-market-watch', '18 Sep 2024', 'www.federalreserve.gov'],
+    ['osint-newsroom', '6 Feb 2023', 'earthquake.usgs.gov'],
+  ] as const) {
+    const sample = MISSION_PREVIEW_REGISTRY[mission]!.renderSample();
+    expect(sample.textContent).toContain('Historical');
+    expect(sample.textContent).toContain(date);
+    const source = sample.querySelector('a')!;
+    expect(new URL(source.href).hostname).toBe(host);
+    expect(source.closest('[aria-hidden="true"]')).toBeNull();
+  }
+});
+
+it('keeps placement fixed while comparing the old sample with a dated example for free accounts', async () => {
+  const { resolveMissionPreview } = await import('@/services/mission-preview-registry');
+  const spec = resolveMissionPreview('macro-market-watch', 'macro-signals')!;
+  for (const [id, arm] of [['user1', 'illustrative'], ['user2', 'illustrative'], ['user4', 'historical'], ['user5', 'historical']] as const) {
+    state.auth.user = { id };
+    const section = new ProPreviewSection(spec);
+    const el = section.getElement();
+    expect(el.querySelector('summary')?.textContent).toContain('Macro signals');
+    el.querySelector('summary')!.click();
+    intersectAll();
+    expect(el.textContent).toContain(arm === 'historical' ? '18 Sep 2024' : 'Global M2');
+    expect(analytics.trackProPreviewViewed).toHaveBeenLastCalledWith(spec.missionId, spec.panelKey, arm);
+    section.destroy();
+  }
+});
+
+it('records the assigned sample after signing in through an anonymous preview', async () => {
+  const { resolveMissionPreview } = await import('@/services/mission-preview-registry');
+  state.auth.user = null;
+  state.gateReason = 'ANONYMOUS';
+  const section = new ProPreviewSection(resolveMissionPreview('macro-market-watch', 'macro-signals')!);
+  const el = section.getElement();
+  el.querySelector('summary')!.click();
+  intersectAll();
+  state.auth.user = { id: 'user1' };
+  state.gateReason = 'FREE_TIER';
+  billingListeners.forEach(listener => listener());
+  intersectAll();
+  expect(analytics.trackProPreviewViewed).toHaveBeenCalledTimes(2);
+  expect(analytics.trackProPreviewViewed).toHaveBeenLastCalledWith('macro-market-watch', 'macro-signals', 'illustrative');
+  el.querySelector<HTMLButtonElement>('.pro-preview__cta')!.click();
+  expect(analytics.trackProPreviewCta).toHaveBeenCalledWith('macro-market-watch', 'macro-signals', 'illustrative');
+  section.destroy();
+});
+
+it('keeps both exposures observable after an agent-suppressed intersection', async () => {
+  const { suppressNextAgentPanelView } = await import('@/services/agent-analytics-privacy');
+  vi.useFakeTimers();
+  const section = makeSection();
+  try {
+    section.getElement().querySelector('summary')!.click();
+    suppressNextAgentPanelView('gdelt-intel');
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).not.toHaveBeenCalled();
+    expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+    const observedSummary = section.getElement().querySelector('summary');
+    vi.advanceTimersByTime(5_001);
+    billingListeners.forEach(listener => listener());
+    expect(section.getElement().querySelector('summary')).toBe(observedSummary);
+    expect(section.getElement().querySelector('details')?.open).toBe(true);
+    intersectAll(true, 0.2);
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).not.toHaveBeenCalled();
+    expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+    intersectAll(false);
+    intersectAll();
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();
+    expect(analytics.trackProPreviewViewed).toHaveBeenCalledOnce();
+  } finally {
+    section.destroy();
+    vi.useRealTimers();
+  }
+});
+
+it('does not count an agent invitation when billing hides and restores a visible preview', async () => {
+  const { suppressNextAgentPanelView } = await import('@/services/agent-analytics-privacy');
+  vi.useFakeTimers();
+  const section = makeSection();
+  try {
+    suppressNextAgentPanelView('gdelt-intel');
+    intersectAll();
+    state.billingRefined = true;
+    billingListeners.forEach(listener => listener());
+    expect(section.getElement().hidden).toBe(true);
+    vi.advanceTimersByTime(5_001);
+    state.billingRefined = false;
+    billingListeners.forEach(listener => listener());
+    expect(section.getElement().hidden).toBe(false);
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).not.toHaveBeenCalled();
+    intersectAll(false);
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();
+    expect(analytics.trackProPreviewViewed).not.toHaveBeenCalled();
+  } finally {
+    section.destroy();
+    vi.useRealTimers();
+  }
+});
+
+it.each(['reopen', 'sign-in'])('counts a fresh invitation on %s after agent suppression', async (action) => {
+  const { suppressNextAgentPanelView } = await import('@/services/agent-analytics-privacy');
+  const { resolveMissionPreview } = await import('@/services/mission-preview-registry');
+  vi.useFakeTimers();
+  state.auth.user = null;
+  state.gateReason = 'ANONYMOUS';
+  const section = new ProPreviewSection(resolveMissionPreview('macro-market-watch', 'macro-signals')!);
+  const el = section.getElement();
+  try {
+    el.querySelector('summary')!.click();
+    suppressNextAgentPanelView('macro-signals');
+    intersectAll();
+    vi.advanceTimersByTime(5_001);
+    if (action === 'reopen') {
+      el.querySelector<HTMLButtonElement>('.pro-preview__dismiss')!.click();
+      el.querySelector<HTMLButtonElement>('.pro-preview__reopen')!.click();
+    } else {
+      state.auth.user = { id: 'user1' };
+      state.gateReason = 'FREE_TIER';
+      billingListeners.forEach(listener => listener());
+    }
+    intersectAll();
+    intersectAll();
+    expect(analytics.trackProPreviewInvitation).toHaveBeenCalledOnce();
+    expect(analytics.trackProPreviewViewed).toHaveBeenCalledOnce();
+  } finally {
+    section.destroy();
+    vi.useRealTimers();
+  }
 });

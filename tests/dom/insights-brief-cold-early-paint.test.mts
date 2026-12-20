@@ -551,3 +551,98 @@ describe('client render does not hold the brief behind parallel analysis (#7464)
     panel.destroy();
   });
 });
+
+describe('lead-preserving hydration keeps unchanged .brief-para when metadata changes', () => {
+  it('preserves early-painted cached .brief-para when server hydration adds details and freshness', async () => {
+    const now = Date.now();
+    const sources = [{ title: 'Reuters report', source: 'Reuters', url: 'https://example.com/a' }];
+    mockGetPersistentCache.mockResolvedValue({
+      data: { summary: BRIEF, sources, scope: 'world' },
+      updatedAt: now - 60_000,
+    });
+    const insights = serverInsights({
+      worldBrief: BRIEF,
+      worldBriefSources: sources,
+      generatedAt: new Date(now - 5 * 60_000).toISOString(),
+      sourceAgeRange: { oldestMs: now - 3 * 3_600_000, newestMs: now - 30 * 60_000 },
+      briefStoryLines: [{ n: 1, text: 'Kyiv air defenses intercepted drones overnight [1].' }],
+    });
+    mockGetServerInsights.mockReturnValue(insights);
+    mockFetchServerInsights.mockResolvedValue(insights);
+    mockClassifySentiment.mockResolvedValue([]);
+
+    const panel = new InsightsPanel();
+    await flushEarlyPaint();
+
+    const initialPara = contentOf(panel).querySelector('.brief-para');
+    expect(initialPara).not.toBeNull();
+    expect(contentOf(panel).querySelector('.insights-brief-details')).toBeNull();
+
+    await panel.updateInsights([]);
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+
+    expect(contentOf(panel).querySelector('.brief-para')).toBe(initialPara);
+    expect(contentOf(panel).querySelector('.insights-brief-details')).not.toBeNull();
+    expect(contentOf(panel).querySelector('.insights-brief-freshness')).not.toBeNull();
+
+    // A second refresh replaces the sections below the brief instead of stacking them.
+    await panel.updateInsights([]);
+    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
+    expect(contentOf(panel).querySelector('.brief-para')).toBe(initialPara);
+    expect(contentOf(panel).querySelectorAll('.insights-stats')).toHaveLength(1);
+    expect(contentOf(panel).querySelectorAll('.insights-brief-sources')).toHaveLength(1);
+    panel.destroy();
+  });
+
+  it('preserves .brief-para when freshness text ticks while sentiment is loading', async () => {
+    const now = Date.now();
+    const insights = serverInsights({
+      generatedAt: new Date(now - 5 * 60_000).toISOString(),
+      sourceAgeRange: { oldestMs: now - 3 * 3_600_000, newestMs: now - 30 * 60_000 },
+      topStories: [{
+        primaryTitle: 'Russian strikes on Kyiv continued',
+        primarySource: 'Reuters',
+        primaryLink: 'https://example.com/a',
+        pubDate: new Date(now - 30 * 60_000).toISOString(),
+        sourceCount: 3,
+        uniqueSourceCount: 3,
+        importanceScore: 80,
+        velocity: { level: 'normal', sourcesPerHour: 1 },
+        countryCode: 'UA',
+        threatLevel: 'high',
+        category: 'conflict',
+        isAlert: false,
+      } as ServerInsights['topStories'][number]],
+    });
+    mockGetPersistentCache.mockResolvedValue(null);
+    mockGetServerInsights.mockReturnValue(insights);
+    mockFetchServerInsights.mockResolvedValue(insights);
+
+    let releaseSentiment!: (value: Array<{ label: string; score: number }>) => void;
+    mockClassifySentiment.mockReturnValue(
+      new Promise<Array<{ label: string; score: number }>>((res) => { releaseSentiment = res; }),
+    );
+
+    const panel = new InsightsPanel();
+    await flushEarlyPaint();
+
+    const initialPara = contentOf(panel).querySelector('.brief-para');
+    const initialFreshness = contentOf(panel).querySelector('.insights-brief-freshness')?.textContent;
+    expect(initialPara).not.toBeNull();
+    expect(initialFreshness).toContain('5');
+
+    const pending = panel.updateInsights([]);
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+
+    // Advance past a 1-minute freshness tick before sentiment finishes.
+    vi.advanceTimersByTime(65_000);
+    releaseSentiment([{ label: 'negative', score: 0.9 }]);
+    await pending;
+
+    expect(contentOf(panel).querySelector('.brief-para')).toBe(initialPara);
+    const updatedFreshness = contentOf(panel).querySelector('.insights-brief-freshness')?.textContent;
+    expect(updatedFreshness).not.toBe(initialFreshness);
+    expect(updatedFreshness).toContain('6');
+    panel.destroy();
+  });
+});
