@@ -2775,6 +2775,18 @@ export class UnifiedSettings {
       });
     }
 
+    const starterPrice = this.overlay.querySelector<HTMLElement>('[data-api-starter-price]');
+    if (starterPrice) {
+      void import('../../shared/product-facts.generated.json').then(({ default: facts }) => {
+        const plan = facts.plans.find(p => p.planKey === 'api_starter' && p.currentForCheckout && p.billingPeriod === 'monthly');
+        if (!plan?.price) return;
+        const price = new Intl.NumberFormat(getLocale(), {
+          style: 'currency', currency: plan.priceCurrency, currencyDisplay: 'code',
+        }).format(plan.price);
+        starterPrice.textContent = `API Starter costs ${price} per month.`;
+      }).catch(() => { /* Keep the checkout disclosure if the catalog cannot load. */ });
+    }
+
     // Gate CTA click (sign-in for anonymous, API Starter checkout otherwise).
     // The free prompt's "Upgrade to Pro" uses the delegated .upgrade-pro-cta.
     this.overlay.querySelectorAll<HTMLElement>('.api-keys-gate-btn').forEach((gateBtn) => {
@@ -3124,6 +3136,7 @@ export class UnifiedSettings {
           <div class="panel-locked-desc">Desktop keys come with Pro. Use one to get your Pro data in your own desktop app.</div>
           <button class="panel-locked-cta upgrade-pro-cta" data-dashboard-interaction="upgrade">Upgrade to Pro</button>
           <div class="panel-locked-desc">Need the REST API, SDKs or webhooks for your organization's internal tools? API Starter adds them to the full Pro dashboard. Customer-facing products need API Business.</div>
+          <div class="panel-locked-desc"><strong data-api-starter-price>See the API Starter price at checkout.</strong> Renews monthly. Checkout shows the final currency and tax.</div>
           ${checkoutConsentHtml(WEB_APP_ORIGIN)}
           <button class="panel-locked-cta api-keys-gate-btn" data-dashboard-interaction="upgrade">Upgrade to API Starter</button>
         </div>`;

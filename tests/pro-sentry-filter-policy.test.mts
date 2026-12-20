@@ -1379,12 +1379,14 @@ describe('marketing beforeSend — wallet JSON-RPC rejection (WORLDMONITOR-107)'
     const shared = files.filter((f) => f.startsWith('shared/'));
     assert.ok(shared.length >= 3,
       `walk must follow the out-of-tree imports, got ${JSON.stringify(shared)}`);
-    const nestedSharedImports = marketingFirstPartySources()
-      .filter((f) => f.rel.startsWith('shared/'))
-      .flatMap((f) => [...f.code.matchAll(/(?:import|export).*from ['"](\.[^'"]+)['"]/g)]
-        .map((match) => `${f.rel}: ${match[1]}`));
-    assert.deepEqual(nestedSharedImports, [],
-      'shared leaves gained relative imports; make the source inventory recursive');
+    for (const { rel, code } of marketingFirstPartySources()) {
+      if (!rel.startsWith('shared/')) continue;
+      for (const [, spec] of code.matchAll(/(?:import|export).*from ['"](\.[^'"]+)['"]/g)) {
+        const stem = resolve(root, dirname(rel), spec!).slice(root.length + 1).replace(/\.js$/, '');
+        assert.ok(files.includes(`${stem}.ts`) || files.includes(`${stem}.js`),
+          `source inventory missed ${spec} imported by ${rel}`);
+      }
+    }
   });
 });
 

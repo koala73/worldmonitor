@@ -14,6 +14,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  cancelledCheckoutPlan,
   parseCheckoutIntentFromSearch,
   stripCheckoutIntentFromSearch,
   buildCheckoutReturnUrl,
@@ -25,6 +26,18 @@ import {
 import { CHECKOUT_MISSION_PARAM, CHECKOUT_PANEL_PARAM } from '../shared/checkout-attribution.ts';
 import { CHECKOUT_HANDOFF_PARAM } from '../shared/desktop-checkout-handoff.ts';
 import { resumedBillingMode, resolveCheckoutProduct } from '../pro-test/src/components/pricing-billing-mode.ts';
+
+it('cancellation selects a catalog card without resuming or poisoning a later explicit retry', () => {
+  const tiers = [{ monthlyProductId: 'monthly', annualProductId: 'annual', localeKey: 'pro' }];
+  const search = '?wm_checkout_cancel=annual&wm_checkout_product=monthly';
+  const plan = cancelledCheckoutPlan(search, tiers);
+  assert.deepEqual(plan, { productId: 'annual', hash: '#plan-pro' });
+  assert.equal(resumedBillingMode(tiers, plan?.productId), 'annual');
+  assert.equal(parseCheckoutIntentFromSearch(search), null);
+  assert.equal(cancelledCheckoutPlan('?wm_checkout_cancel=other', tiers), null);
+  const retry = new URL(buildCheckoutReturnUrl('https://www.worldmonitor.app/pro' + search, 'monthly'));
+  assert.equal(parseCheckoutIntentFromSearch(retry.search)?.productId, 'monthly');
+});
 
 describe('checkout retry after authentication', () => {
   const tier = { monthlyProductId: 'pdt_A', annualProductId: 'pdt_B' };
