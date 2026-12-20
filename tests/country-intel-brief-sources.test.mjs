@@ -533,7 +533,11 @@ describe('evidence-grounded country brief rendering', () => {
     for (const cited of [[1], ['1'], ['[1]']]) {
       assert.match(render(payload({ situation: [claim('Finland completes a 200-kilometer fence', cited)] })).text, /fence \[1\]/);
     }
-    for (const cited of [['1,2'], ['1.5'], ['1foo']]) {
+    // Nemotron returns the whole list as one string (#12696).
+    assert.match(render(payload({ situation: [claim('Finland completes a 200-kilometer fence', '[1]')] })).text, /fence \[1\]/);
+    assert.match(render(payload({ watch: [claim('Finland completes a 200-kilometer fence', '[1, 2]')] })).text, /fence \[1\]\[2\]/);
+    assert.equal(render(payload({ watch: [claim('Finland completes a 200-kilometer fence', '[5]')] })).withheld, 1);
+    for (const cited of [['1,2'], ['1.5'], ['1foo'], '1', '[1foo]', '[1.5]', '[1', '[1][2]', '[1,]', '[1, 1, 1, 1, 1, 1, 1]']) {
       assert.equal(render(payload({ situation: [claim('Finland completes a 200-kilometer fence', cited)] })), null);
     }
   });
