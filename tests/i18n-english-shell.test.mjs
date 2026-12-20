@@ -166,6 +166,9 @@ function extractStartupTranslationKeys(source) {
   ])].sort();
 }
 
+// `deferred` names the keys a method references but does not show on the first
+// screen of www. Every other key it references must ship in the shell, so a new
+// label fails here until it is added to the shell or listed as deferred.
 const STARTUP_CONTROL_METHODS = [
   { file: 'src/components/PanelTabBar.ts', signature: /  constructor\s*\(/, name: 'PanelTabBar.constructor' },
   { file: 'src/components/PanelTabBar.ts', signature: /  private render\(\):\s*void\s*\{/, name: 'PanelTabBar.render' },
@@ -185,29 +188,51 @@ const STARTUP_CONTROL_METHODS = [
     file: 'src/components/DeckGLMap.ts',
     signature: / {2}private createLegend\(\):\s*void\s*\{/,
     name: 'DeckGLMap.createLegend',
-    required: [
-      'components.deckgl.legend.highAlert',
-      'components.deckgl.legend.elevated',
-      'components.deckgl.legend.monitoring',
-      'components.deckgl.legend.conflict',
+    deferred: [
+      'components.deckgl.layers.cyberIncidents',
+      'components.deckgl.layers.no2Activity',
+      'components.deckgl.legend.breakthrough',
+      'components.deckgl.legend.diseaseAlert',
+      'components.deckgl.legend.diseaseWarning',
+      'components.deckgl.legend.diseaseWatch',
+      'components.deckgl.legend.happyCountry',
+      'components.deckgl.legend.instabilityScale',
+      'components.deckgl.legend.pipeline',
+      'components.deckgl.legend.resilienceHigh',
+      'components.deckgl.legend.resilienceLow',
+      'components.deckgl.legend.resilienceModerate',
+      'components.deckgl.legend.resilienceVeryHigh',
+      'components.deckgl.legend.resilienceVeryLow',
+      'components.deckgl.tooltip.positiveEvent',
     ],
   },
   { file: 'src/components/GlobeMap.ts', signature: /  private createControls\(\)/, name: 'GlobeMap.createControls' },
   { file: 'src/components/GlobeMap.ts', signature: /  private createTimeSlider\(\)/, name: 'GlobeMap.createTimeSlider' },
   { file: 'src/components/GlobeMap.ts', signature: /  private createLayerToggles\(\)/, name: 'GlobeMap.createLayerToggles' },
-  // Measure toggle is constructed with the desktop map chrome (#12751).
+  // The measure button and its unit picker are built with the desktop map; the
+  // panel with the remaining labels stays hidden until the button is clicked (#12751).
   {
     file: 'src/components/map-distance-control.ts',
     signature: / {2}private readonly updateLabels = \(\): void => \{/,
     name: 'MapDistanceControl.updateLabels',
-    required: ['components.deckgl.measure.title'],
+    deferred: [
+      'components.deckgl.measure.exit',
+      'components.deckgl.measure.exitShort',
+      'components.deckgl.measure.geodesic',
+      'components.deckgl.measure.note',
+      'components.deckgl.measure.pointA',
+    ],
   },
   // World Brief heading paints with the page on www (#12744, #12751).
   {
     file: 'src/components/InsightsPanel.ts',
     signature: / {2}private renderWorldBriefLead\(/,
     name: 'InsightsPanel.renderWorldBriefLead',
-    required: ['components.insights.briefWorld'],
+    deferred: [
+      'components.insights.briefCommodity',
+      'components.insights.briefEnergy',
+      'components.insights.briefTech',
+    ],
   },
 ];
 
@@ -411,6 +436,7 @@ describe('English i18n shell split', () => {
       'components.deckgl.webcamModeToggle',
       // Desktop measure button, hotspot/conflict legend, World Brief heading (#12751).
       'components.deckgl.measure.title',
+      'components.deckgl.measure.units',
       'components.deckgl.legend.highAlert',
       'components.deckgl.legend.elevated',
       'components.deckgl.legend.monitoring',
@@ -431,15 +457,16 @@ describe('English i18n shell split', () => {
     const shell = readJson(EN_SHELL_LOCALE);
     const discovered = new Set();
 
-    for (const { file, signature, name, required } of STARTUP_CONTROL_METHODS) {
+    for (const { file, signature, name, deferred = [] } of STARTUP_CONTROL_METHODS) {
       const source = readFileSync(file, 'utf8');
       const body = extractMethodBody(source, signature, name);
       const keys = extractStartupTranslationKeys(body);
       assert.ok(keys.length > 0, `expected ${name} to reference at least one translation key`);
       for (const key of keys) discovered.add(key);
-      const mustShip = required ?? keys;
-      for (const key of mustShip) {
-        assert.ok(keys.includes(key), `expected ${name} to reference ${key}`);
+      for (const key of deferred) {
+        assert.ok(keys.includes(key), `${name} no longer references ${key}; remove it from its deferred list`);
+      }
+      for (const key of keys.filter((candidate) => !deferred.includes(candidate))) {
         assert.notEqual(lookup(full, key), undefined, `${key} (from ${name}) should exist in ${EN_LOCALE}`);
         assert.deepEqual(
           lookup(shell, key),
@@ -454,6 +481,7 @@ describe('English i18n shell split', () => {
     assert.ok(discovered.has('focus.tabButtonTitleActive'), 'expected PanelTabBar startup scan to cover focus.tabButtonTitleActive');
     assert.ok(discovered.has('components.deckgl.layersTitle'), 'expected map control startup scan to cover components.deckgl.layersTitle');
     assert.ok(discovered.has('components.deckgl.measure.title'), 'expected measure control startup scan to cover components.deckgl.measure.title');
+    assert.ok(discovered.has('components.deckgl.measure.units'), 'expected measure control startup scan to cover components.deckgl.measure.units');
     assert.ok(discovered.has('components.deckgl.legend.highAlert'), 'expected legend startup scan to cover components.deckgl.legend.highAlert');
     assert.ok(discovered.has('components.deckgl.legend.elevated'), 'expected legend startup scan to cover components.deckgl.legend.elevated');
     assert.ok(discovered.has('components.deckgl.legend.monitoring'), 'expected legend startup scan to cover components.deckgl.legend.monitoring');

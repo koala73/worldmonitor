@@ -485,7 +485,8 @@
     },
     "deckgl": {
       "measure": {
-        "title": "Measure distance"
+        "title": "Measure distance",
+        "units": "Distance units"
       },
       "layersTitle": "Layers",
       "layerGuide": "Layer Guide",
