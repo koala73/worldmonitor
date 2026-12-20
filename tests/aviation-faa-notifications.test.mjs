@@ -233,3 +233,16 @@ test('the relay delivers queued FAA events to matching realtime rules and respec
     cleanup();
   }
 });
+
+test('an install without a notification worker queues nothing and records nothing as sent (#12779)', () => {
+  const { run, cleanup } = makeRunner();
+  try {
+    const feed = { stops: ['JFK'] };
+    const off = run(feed, { RELAY_NOTIFICATIONS_ENABLED: 'false' });
+    assert.deepEqual([...off], []);
+    assert.ok(off.faaAlerts.length > 0, 'the FAA data itself is still published');
+    assert.equal(closureTitles(run(feed)).length, 1, 'the closure alerts once a worker is attached');
+  } finally {
+    cleanup();
+  }
+});

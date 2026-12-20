@@ -142,6 +142,8 @@ services:
       REDIS_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       SEED_INTERVAL_SECONDS: "${SEED_INTERVAL_SECONDS:-1800}"
       SEED_TIMEOUT: "${SEED_TIMEOUT:-1800}"
+      # Same switch as ais-relay: no worker drains wm:events:queue (#12779).
+      RELAY_NOTIFICATIONS_ENABLED: "${RELAY_NOTIFICATIONS_ENABLED:-false}"
       # The keys run-seeders.sh reads (optional — a seeder without its key skips)
       NASA_FIRMS_API_KEY: "${NASA_FIRMS_API_KEY:-${FIRMS_API_KEY:-}}"
       FIRMS_API_KEY: "${FIRMS_API_KEY:-}"

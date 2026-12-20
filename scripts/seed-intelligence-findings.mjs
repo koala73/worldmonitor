@@ -31,6 +31,7 @@ import {
   updateTopicVelocityHistory,
 } from './shared/correlation-findings-core.js';
 import { extractTopics } from './shared/market-alert-core.js';
+import notificationDedup from './shared/notification-dedup.cjs';
 import {
   MilitarySurgeEngine,
   foreignPresenceToSignal,
@@ -311,7 +312,8 @@ async function assignFindingIds(findings, redis) {
 export async function publishNewFindings(findings, redis, failed = []) {
   let published = 0;
   await assignFindingIds(findings, redis);
-  if (findings.length === 0) return 0;
+  // Ids are still assigned above: the findings feed shows them without alerts.
+  if (findings.length === 0 || !notificationDedup.notificationQueueingEnabled()) return 0;
   // Each finding's claim at its own severity, then its claims above it.
   const keysFor = findings.map((f) => severityAndAbove(f.severity).map((sev) => seenKeyFor(f.edition, f.findingId, sev)));
   const flat = keysFor.flat();

@@ -22,6 +22,19 @@ function buildDedupMaterial(eventType, title, coalesceKey) {
   return coalesceKey ? `coalesce:${coalesceKey}` : `${eventType}:${title ?? ''}`;
 }
 
+/**
+ * Whether this install queues notification events. Installs that run no
+ * notification-relay worker set RELAY_NOTIFICATIONS_ENABLED to false, 0 or off,
+ * so publishers do not fill wm:events:queue, which nothing drains (#12779).
+ * Unset or blank means enabled.
+ *
+ * @param {Record<string, string|undefined>} [env]
+ * @returns {boolean}
+ */
+function notificationQueueingEnabled(env = process.env) {
+  return !['false', '0', 'off'].includes(String(env.RELAY_NOTIFICATIONS_ENABLED ?? '').trim().toLowerCase());
+}
+
 const failOpenFallbackDedup = new Map();
 const MAX_FAIL_OPEN_FALLBACK_KEYS = 10_000;
 
@@ -198,4 +211,5 @@ module.exports = {
   buildSetNxErrorTelemetryLine,
   recordDedupOutcome,
   releaseFailOpenFallback,
+  notificationQueueingEnabled,
 };

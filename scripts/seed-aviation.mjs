@@ -431,6 +431,7 @@ function notifyHash(str) {
 }
 
 async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800 }) {
+  if (!notificationDedup.notificationQueueingEnabled()) return false;
   try {
     const variantSuffix = variant ? `:${variant}` : '';
     const dedupMaterial = buildDedupMaterial(eventType, payload?.title, payload?.coalesceKey);

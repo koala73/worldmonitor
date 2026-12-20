@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -175,12 +177,31 @@ describe('ais-relay notification queueing switch (#12779)', () => {
 
   it('defaults RELAY_NOTIFICATIONS_ENABLED to false in docker-compose.yml while allowing .env override', () => {
     const compose = parseYaml(readFileSync(composePath, 'utf8'));
-    const env = compose?.services?.['ais-relay']?.environment;
-    assert.equal(
-      env?.RELAY_NOTIFICATIONS_ENABLED,
-      '${RELAY_NOTIFICATIONS_ENABLED:-false}',
-      'ais-relay in docker-compose.yml must default RELAY_NOTIFICATIONS_ENABLED to false',
-    );
+    for (const service of ['ais-relay', 'seeders']) {
+      assert.equal(
+        compose?.services?.[service]?.environment?.RELAY_NOTIFICATIONS_ENABLED,
+        '${RELAY_NOTIFICATIONS_ENABLED:-false}',
+        `${service} in docker-compose.yml must default RELAY_NOTIFICATIONS_ENABLED to false`,
+      );
+    }
+  });
+
+  it('run-seeders.sh passes false to every seeder unless the operator sets the switch', (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'run-seeders-notify-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    mkdirSync(join(dir, 'scripts'));
+    copyFileSync(join(repoRoot, 'scripts/run-seeders.sh'), join(dir, 'scripts/run-seeders.sh'));
+    writeFileSync(join(dir, 'scripts/seed-probe.mjs'), `import { writeFileSync } from 'node:fs';
+writeFileSync(new URL('./seen', import.meta.url), String(process.env.RELAY_NOTIFICATIONS_ENABLED));`);
+    const seen = (dotenv) => {
+      writeFileSync(join(dir, '.env'), `REDIS_TOKEN=fixture\n${dotenv}`);
+      const result = spawnSync('sh', [join(dir, 'scripts/run-seeders.sh')], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      return readFileSync(join(dir, 'scripts/seen'), 'utf8');
+    };
+    assert.equal(seen(''), 'false');
+    assert.equal(seen('RELAY_NOTIFICATIONS_ENABLED=\n'), 'false');
+    assert.equal(seen('RELAY_NOTIFICATIONS_ENABLED=true\n'), 'true');
   });
 
   it('advances air-traffic detector state and health without publishing when notifications are disabled', async () => {

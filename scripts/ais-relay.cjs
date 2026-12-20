@@ -142,6 +142,7 @@ const {
   classifySetNxResult,
   recordDedupOutcome,
   releaseFailOpenFallback,
+  notificationQueueingEnabled,
 } = require('./shared/notification-dedup.cjs');
 const {
   AVIATION_MIN_SERVED_COVERAGE,
@@ -567,9 +568,7 @@ if (UPSTASH_ENABLED) {
 // Opt-out for installs that run no notification-relay worker (such as the
 // self-hosted Docker Compose stack), so wm:events:queue does not grow
 // unboundedly or record undelivered alerts as sent (#12779).
-const RELAY_NOTIFICATIONS_ENABLED = !['false', '0', 'off'].includes(
-  String(process.env.RELAY_NOTIFICATIONS_ENABLED ?? 'true').trim().toLowerCase(),
-);
+const RELAY_NOTIFICATIONS_ENABLED = notificationQueueingEnabled();
 if (!RELAY_NOTIFICATIONS_ENABLED) {
   console.log('[Notify] Notification queueing disabled via RELAY_NOTIFICATIONS_ENABLED');
 }
