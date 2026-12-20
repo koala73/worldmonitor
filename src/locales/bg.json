@@ -3810,6 +3810,7 @@
     "monitoring": "Мониторинг",
     "viewUSGS": "Преглед на USGS",
     "viewNRCan": "Преглед на Earthquakes Canada",
+    "viewEMSC": "Преглед на EMSC",
     "expired": "Изтекло",
     "timeAgo": {
       "s": "{{count}}s преди",

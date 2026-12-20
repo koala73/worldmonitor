@@ -17,7 +17,7 @@ World Monitor 将上游主机——结构化 API、新闻与 OSINT 订阅源、�
 | [金融与经济](#金融与经济) | 市场、宏观序列、央行、加密货币、贸易流向 | FRED、ECB、BIS、Eurostat、World Bank、CoinGecko |
 | [能源与大宗商品](#能源与大宗商品) | 天然气储存、石油库存、燃料价格、黄金与金属 | GIE AGSI+、U.S. EIA、IEA、CFTC |
 | [基础设施与网络安全](#基础设施与网络安全) | 海底光缆、管道、港口、互联网中断、威胁 IOC | Cloudflare Radar、Submarine Cable Map、abuse.ch |
-| [环境与灾害](#环境与灾害) | 地震、灾害、野火、气旋、气候异常 | USGS、NRCan、GDACS、NASA FIRMS/EONET、Open-Meteo |
+| [环境与灾害](#环境与灾害) | 地震、灾害、野火、气旋、气候异常 | USGS、NRCan、EMSC、GDACS、NASA FIRMS/EONET、Open-Meteo |
 | [航空与空域](#航空与空域) | 机场延误、NOTAM 关闭、航班跟踪、机票价格 | FAA、ICAO、AviationStack、adsb.lol |
 | [中国覆盖](#中国覆盖) | 官方宏观、政策、企业披露、台海活动 | NBS、SAFE、PBoC、台湾国防部、SSE/SZSE |
 | [科技生态](#科技生态) | 公司总部、创业公司、云区域、研究信号 | Crunchbase News、GitHub |
@@ -360,7 +360,7 @@ IOC 分为四种类型（`c2_server`、`malware_host`、`phishing`、`malicious_
 
 来自独立政府与联合国协调来源的自然灾害与气候压力。
 
-- 地震来自 USGS（全球 M4.5+）并与加拿大地震（NRCan）国家 Atom 合并
+- 地震来自 USGS（全球 M4.5+）并与加拿大地震（NRCan）国家 Atom 及 EMSC 目录合并。多个机构报告的同一地震只算一个事件：优先采用 USGS 数值，其次 NRCan，再次 EMSC
 - 来自 3 个数据源的自然灾害（USGS M4.5+ 地震、GDACS 警报、NASA EONET 事件）
 - NASA FIRMS 卫星火灾探测（VIIRS 热点）
 - 西太平洋热带气旋观测（香港天文台、日本气象厅）
@@ -375,6 +375,7 @@ IOC 分为四种类型（`c2_server`、`malware_host`、`phishing`、`malicious_
 |----------|------|------|
 | USGS Earthquake Hazards | 全球地震活动 | [earthquake.usgs.gov](https://earthquake.usgs.gov) |
 | Earthquakes Canada (NRCan) | 加拿大国家地震公报（Atom） | [earthquakescanada.nrcan.gc.ca](https://www.earthquakescanada.nrcan.gc.ca/index-en.php?tpl_region=canada) |
+| EMSC-CSEM SeismicPortal | 全球 M4.5+ 地震，欧洲、地中海与中东覆盖最密（CC BY 4.0） | [seismicportal.eu](https://www.seismicportal.eu) |
 | NASA FIRMS | 近实时野火/火灾探测（VIIRS） | [firms.modaps.eosdis.nasa.gov](https://firms.modaps.eosdis.nasa.gov) |
 | Copernicus Sentinel-5P TROPOMI | 对流层 NO2 柱浓度，按日聚合到 167 个国家与 32 个工业集群，作为同比活动方向（Sentinel Hub Statistical API）。包含经修改的 Copernicus Sentinel 数据。 | [dataspace.copernicus.eu](https://dataspace.copernicus.eu) |
 | NASA EONET | 自然事件 — 风暴、火山、洪水 | [eonet.gsfc.nasa.gov](https://eonet.gsfc.nasa.gov) |

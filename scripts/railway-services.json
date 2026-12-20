@@ -2061,6 +2061,7 @@
       "scripts/railpack.json",
       "scripts/seed-earthquakes.mjs",
       "scripts/lib/source-request-diagnostics.mjs",
+      "scripts/seismology/emsc-geojson.mjs",
       "scripts/seismology/nrcan-atom.mjs",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/_country-resolver.mjs",

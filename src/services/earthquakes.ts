@@ -4,10 +4,10 @@ import { createCircuitBreaker } from '@/utils/circuit-breaker';
 import { getHydratedData } from '@/services/bootstrap';
 import { SeismologyServiceClient } from '@/services/generated-rpc-clients';
 
-// Proto Earthquake.source / .category (fields 12 / 13) carry USGS vs NRCan
-// attribution. Keep the union so dashboard/MCP can narrow 'usgs' | 'nrcan'.
+// Proto Earthquake.source / .category (fields 12 / 13) carry the reporting
+// agency. Keep the union so dashboard/MCP can narrow 'usgs' | 'nrcan' | 'emsc'.
 export type Earthquake = ProtoEarthquake & {
-  source?: 'usgs' | 'nrcan' | string;
+  source?: 'usgs' | 'nrcan' | 'emsc' | string;
   category?: string;
 };
 

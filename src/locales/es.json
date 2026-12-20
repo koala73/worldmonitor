@@ -3830,6 +3830,7 @@
     "monitoring": "Monitoreo",
     "viewUSGS": "Ver en USGS",
     "viewNRCan": "Ver en Earthquakes Canada",
+    "viewEMSC": "Ver en EMSC",
     "expired": "Expirado",
     "timeAgo": {
       "s": "{{count}}s atrás",

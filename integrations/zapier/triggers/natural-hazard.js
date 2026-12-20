@@ -62,7 +62,7 @@ function earthquakeRow(quake) {
   return row(`eq:${quake.id}`, {
     hazardType: 'earthquakes',
     title: place ? `M${magnitude.toFixed(1)} - ${place}` : `M${magnitude.toFixed(1)} earthquake`,
-    source: quake.source === 'nrcan' ? 'nrcan' : 'usgs',
+    source: quake.source === 'nrcan' || quake.source === 'emsc' ? quake.source : 'usgs',
     sourceUrl: quake.sourceUrl || null,
     lat,
     lon,

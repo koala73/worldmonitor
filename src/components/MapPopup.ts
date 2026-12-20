@@ -1672,9 +1672,9 @@ export class MapPopup {
     const severityText = earthquake.magnitude >= 6 ? t('popups.earthquake.levels.major') : earthquake.magnitude >= 5 ? t('popups.earthquake.levels.moderate') : t('popups.earthquake.levels.minor');
 
     const timeAgo = this.getTimeAgo(new Date(earthquake.occurredAt));
-    const isNrcan = earthquake.source === 'nrcan';
-    const sourceName = isNrcan ? 'Earthquakes Canada' : 'USGS';
-    const sourceLinkLabel = isNrcan ? t('popups.viewNRCan') : t('popups.viewUSGS');
+    const [sourceName, sourceLinkLabel] = earthquake.source === 'nrcan' ? ['Earthquakes Canada', t('popups.viewNRCan')]
+      : earthquake.source === 'emsc' ? ['EMSC', t('popups.viewEMSC')]
+        : ['USGS', t('popups.viewUSGS')];
 
     return `
       <div class="popup-header earthquake">

@@ -11,12 +11,12 @@ import {
 
 // USGS M4.5+ worldwide events happen multiple times per day; withhold if newest event > 24h old.
 const MAX_AGE_MS = 24 * 3_600_000;
-// The feed covers 7 days (USGS 4.5_week, NRCan EARTHQUAKES_WINDOW_MS); "today"
+// The feed covers 7 days (USGS 4.5_week, EARTHQUAKES_WINDOW_MS for NRCan and EMSC); "today"
 // claims are counted over the last 24 hours only (#12381 review).
 const DAY_MS = 24 * 3_600_000;
 const WEEK_MS = 7 * DAY_MS;
 const LISTED_EARTHQUAKES = 15;
-const SAFE_EVENT_URL = /^https:\/\/(?:earthquake\.usgs\.gov|www\.earthquakescanada\.nrcan\.gc\.ca)\//;
+const SAFE_EVENT_URL = /^https:\/\/(?:earthquake\.usgs\.gov|www\.earthquakescanada\.nrcan\.gc\.ca|www\.seismicportal\.eu)\//;
 
 export function earthquakeTrackerRecord(payload, now = Date.now()) {
   const raw = Array.isArray(payload?.earthquakes) ? payload.earthquakes : [];
@@ -92,7 +92,7 @@ function bodyHtml(record) {
         : 'Tectonic';
       const sourceLabel = eq.source === 'nrcan' || /earthquakescanada\.nrcan\.gc\.ca/.test(eq.sourceUrl || '')
         ? 'Earthquakes Canada'
-        : 'USGS';
+        : eq.source === 'emsc' ? 'EMSC' : 'USGS';
       const link = eq.sourceUrl ? ` <a href="${escapeHtml(eq.sourceUrl)}" rel="nofollow">${escapeHtml(sourceLabel)}</a>` : '';
       return `            <tr><td>M${eq.magnitude.toFixed(1)}</td><td>${escapeHtml(eq.place)}${link}</td><td>${escapeHtml(depth)}</td><td>${escapeHtml(formatStaticDateTime(eq.occurredAt))}</td><td>${escapeHtml(proximity)}</td></tr>`;
     })
@@ -104,7 +104,7 @@ ${metric('Near nuclear test sites', String(record.nearTestSiteCount), 'Within 10
         </div>
         <div class="table-scroll">
           <table>
-            <caption>Most recent M4.5+ earthquakes, past 7 days (USGS &amp; NRCan feeds)</caption>
+            <caption>Most recent M4.5+ earthquakes, past 7 days (USGS, NRCan &amp; EMSC feeds)</caption>
             <thead><tr><th scope="col">Mag</th><th scope="col">Location</th><th scope="col">Depth</th><th scope="col">Time (UTC)</th><th scope="col">Screening</th></tr></thead>
             <tbody>
 ${rows}
@@ -120,6 +120,8 @@ export const earthquakeTrackerPage = Object.freeze({
   title: 'Live Earthquake Tracker Today: USGS Map | World Monitor',
   h1: 'Live earthquake tracker today',
   question: 'Where are major earthquakes happening around the world right now?',
+  // exp-2026-12-tools-live-titles freezes these descriptions until 2027-01-11, so
+  // they do not name EMSC yet. The table and source line do.
   description: 'Recent M4.5+ earthquakes worldwide from USGS and NRCan with depth, magnitude and 100 km nuclear test-site proximity screening, updated live.',
   publishedDescription: 'Recent M4.5+ earthquakes worldwide from USGS and NRCan with depth, magnitude and nuclear test-site screening from the latest published check.',
   dashboardPanel: 'Seismology map layer',
@@ -154,7 +156,7 @@ export const earthquakeTrackerPage = Object.freeze({
       bodyHtml: bodyHtml(record),
       asOf: record?.asOf,
       timePrefix: live ? 'Latest M4.5+ event' : 'Published reading',
-      sourceHtml: 'Sources: USGS Earthquake Hazards (<a href="https://earthquake.usgs.gov/" rel="nofollow">earthquake.usgs.gov</a>) and Earthquakes Canada NRCan.',
+      sourceHtml: 'Sources: USGS Earthquake Hazards (<a href="https://earthquake.usgs.gov/" rel="nofollow">earthquake.usgs.gov</a>), Earthquakes Canada NRCan and EMSC-CSEM (<a href="https://www.seismicportal.eu/" rel="nofollow">seismicportal.eu</a>, CC BY 4.0).',
     });
   },
   explainer: `      <h2>Why depth and test-site proximity matter</h2>

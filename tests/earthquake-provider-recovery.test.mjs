@@ -261,10 +261,10 @@ test('pending ends at the provider deadline and cannot hide absent clocks, stale
 
 // Exercise the actual entrypoint and runSeed writes in separate cron processes.
 // Every fetch is intercepted; unknown requests fail rather than reaching a network.
-async function seedProcess(initial, now, nrcanMode, failStateWrite = false) {
+async function seedProcess(initial, now, nrcanMode, failStateWrite = false, { emscMode = 'ok', loseLockAt = '', onlyEmsc = false } = {}) {
   Date.now = () => now;
   const store = new Map(initial);
-  const calls = { usgs: 0, nrcan: 0 };
+  const calls = { usgs: 0, nrcan: 0, emsc: 0 };
   const redis = command => {
     const [name, key, value] = command;
     if (name === 'SET') { store.set(key, value); return 'OK'; }
@@ -287,6 +287,8 @@ async function seedProcess(initial, now, nrcanMode, failStateWrite = false) {
         : raw;
       if (failStateWrite && body[0] === 'SET' && body[1] === 'seismology:earthquakes:providers:v1') return new Response('', { status: 403 });
       if (isFence) {
+        // A newer run took the lease: the fenced write is refused, not applied.
+        if (loseLockAt && body[0] === 'SET' && body[1] === loseLockAt) return Response.json({ result: [0, 'newer-run'] });
         if (body[0] === 'SET') redis(body);
         return Response.json({ result: [1, ''] });
       }
@@ -296,18 +298,42 @@ async function seedProcess(initial, now, nrcanMode, failStateWrite = false) {
       calls.usgs++;
       // Verify that the real USGS path also gets the bounded transient retry.
       if (calls.usgs === 1) return new Response('', { status: 503 });
-      return Response.json({ metadata: { generated: now }, features: [{ id: 'usgs-event', properties: { mag: 5, time: now - 60000, place: 'USGS' }, geometry: { coordinates: [0, 0, 10] } }] });
+      return Response.json({ metadata: { generated: now }, features: onlyEmsc ? [] : [{ id: 'usgs-event', properties: { mag: 5, time: now - 60000, place: 'USGS' }, geometry: { coordinates: [0, 0, 10] } }] });
     }
     if (url === 'https://www.earthquakescanada.nrcan.gc.ca/cache/earthquakes/canada-en.atom') {
       calls.nrcan++;
       if (nrcanMode === 'fail') return new Response('', { status: 503 });
       const date = new Date(now - 60000).toISOString().replace('T', ' ').replace('.000Z', '');
+      if (onlyEmsc) return new Response(`<feed><updated>${new Date(now).toISOString()}</updated></feed>`);
       return new Response(`<feed><updated>${new Date(now).toISOString()}</updated><entry><title>${date} UTC: M5.0 Canada</title><id>https://www.earthquakescanada.nrcan.gc.ca/?eventid=fixture</id><georss:point>50 -120</georss:point></entry></feed>`);
+    }
+    if (url.startsWith('https://www.seismicportal.eu/fdsnws/event/1/query?')) {
+      calls.emsc++;
+      if (emscMode === 'fail') return new Response(null, { status: 204 });
+      const date = new Date(now - 60000).toISOString();
+      // Near Punggye-ri, so the merged set must still get its test-site score.
+      return Response.json({ type: 'FeatureCollection', metadata: { count: 1 }, features: [{
+        type: 'Feature', id: '20261211_0000020', geometry: { type: 'Point', coordinates: [129.1, 41.3, -2] },
+        properties: { unid: '20261211_0000020', source_catalog: 'EMSC-RTS', evtype: emscMode === 'withdrawn' ? 'km' : 'ke', time: date, lastupdate: new Date(now).toISOString(), mag: 5.1, depth: 2, flynn_region: 'NORTH KOREA' },
+      }] });
     }
     throw new Error(`unexpected network request ${url}`);
   };
   process.on('exit', () => console.log('FIXTURE_RESULT=' + JSON.stringify({ store: [...store], calls })));
   await import(new URL('../scripts/seed-earthquakes.mjs', process.env.TEST_MODULE_URL));
+}
+
+function runSeeder(previous, now, nrcanMode, failStateWrite, options) {
+  const args = [previous, now, nrcanMode, Boolean(failStateWrite), options ?? {}].map(value => JSON.stringify(value)).join(', ');
+  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `(${seedProcess.toString()})(${args})`], {
+    encoding: 'utf8', timeout: 10_000,
+    env: {
+      PATH: process.env.PATH, NODE_TEST_CONTEXT: 'child', WM_SEED_RETRY_DELAY_MS: '1',
+      WM_SEED_ENV_FILE: '/dev/null', TEST_MODULE_URL: import.meta.url,
+      UPSTASH_REDIS_REST_URL: 'https://redis.earthquake.test', UPSTASH_REDIS_REST_TOKEN: 'fixture-only',
+    },
+  });
+  return { ...result, captured: JSON.parse(result.stdout.split('FIXTURE_RESULT=')[1].trim()) };
 }
 
 test('real seeder persists provider history across cron processes and publishes matching health metadata', () => {
@@ -323,16 +349,9 @@ test('real seeder persists provider history across cron processes and publishes 
   ];
   for (const { minutes, mode, nrcanCalls, bucket } of runs) {
     const now = NOW + minutes * MIN;
-    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `(${seedProcess.toString()})(${JSON.stringify(previous)}, ${now}, ${JSON.stringify(mode === 'state-write-fail' ? 'fail' : mode)}, ${mode === 'state-write-fail'})`], {
-      encoding: 'utf8', timeout: 10_000,
-      env: {
-        PATH: process.env.PATH, NODE_TEST_CONTEXT: 'child', WM_SEED_RETRY_DELAY_MS: '1',
-        WM_SEED_ENV_FILE: '/dev/null', TEST_MODULE_URL: import.meta.url,
-        UPSTASH_REDIS_REST_URL: 'https://redis.earthquake.test', UPSTASH_REDIS_REST_TOKEN: 'fixture-only',
-      },
-    });
+    const result = runSeeder(previous, now, mode === 'state-write-fail' ? 'fail' : mode, mode === 'state-write-fail');
     assert.equal(result.status, mode === 'state-write-fail' ? 1 : 0, result.stdout + result.stderr);
-    const captured = JSON.parse(result.stdout.split('FIXTURE_RESULT=')[1].trim());
+    const { captured } = result;
     if (mode === 'state-write-fail') {
       for (const key of ['seismology:earthquakes:v1', 'seed-meta:seismology:earthquakes', 'seismology:earthquakes:providers:v1']) {
         assert.equal(new Map(captured.store).get(key), new Map(previous).get(key), `${key} must remain unchanged when recovery-state persistence fails`);
@@ -344,9 +363,10 @@ test('real seeder persists provider history across cron processes and publishes 
     const canonical = JSON.parse(store.get('seismology:earthquakes:v1'));
     const meta = JSON.parse(store.get('seed-meta:seismology:earthquakes'));
     const providers = JSON.parse(store.get('seismology:earthquakes:providers:v1'));
-    assert.equal(canonical.data.earthquakes.length, 2);
+    assert.equal(canonical.data.earthquakes.length, 3);
     assert.deepEqual(Object.keys(canonical.data), ['earthquakes'], 'internal provider records stay out of the API');
     assert.equal(captured.calls.usgs, 2);
+    assert.equal(captured.calls.emsc, 1);
     assert.equal(captured.calls.nrcan, nrcanCalls, `NRCan fetches at ${minutes} minutes`);
     if (mode === 'ok' && nrcanCalls) nrcanSuccessAt = now;
     assert.match(result.stdout, mode === 'ok' ? /"state":"OK"/ : /"state":"DEGRADED"/);
@@ -388,4 +408,46 @@ test('NRCan is refetched only once its snapshot is 15 minutes old; USGS every ru
   assert.equal(nrcanFetchAges[0], null);
   for (const age of nrcanFetchAges.slice(1)) assert.ok(age >= 15 && age <= 20, `refetched at ${age} minutes`);
   assert.ok(nrcanFetchAges.length <= 5, `${nrcanFetchAges.length} NRCan fetches in an hour`);
+});
+
+const PROVIDERS_KEY = 'seismology:earthquakes:providers:v1';
+const CANONICAL_KEY = 'seismology:earthquakes:v1';
+
+test('real seeder publishes EMSC events with test-site scoring and survives an EMSC outage', () => {
+  const first = runSeeder([], NOW, 'ok');
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  const quakes = store => JSON.parse(new Map(store).get(CANONICAL_KEY)).data.earthquakes;
+  const korea = quakes(first.captured.store).find(eq => eq.source === 'emsc');
+  assert.equal(korea.id, 'emsc:20261211_0000020');
+  assert.equal(korea.place, 'North Korea');
+  assert.equal(korea.nearTestSite, true);
+  assert.equal(korea.testSiteName, 'Punggye-ri Nuclear Test Site');
+
+  const outage = runSeeder(first.captured.store, NOW + 5 * MIN, 'ok', false, { emscMode: 'fail' });
+  assert.equal(outage.status, 0, outage.stdout + outage.stderr);
+  assert.deepEqual(quakes(outage.captured.store).map(eq => eq.source).sort(), ['emsc', 'nrcan', 'usgs']);
+  const providers = JSON.parse(new Map(outage.captured.store).get(PROVIDERS_KEY));
+  assert.equal(providers.emsc.fetchedAt, NOW);
+  assert.deepEqual(JSON.parse(new Map(outage.captured.store).get('seed-meta:seismology:earthquakes')).failedSources, ['emsc']);
+  assert.equal(providers.usgs.fetchedAt, NOW + 5 * MIN);
+});
+
+test('a run that lost its lock cannot overwrite a newer run\'s provider snapshots', () => {
+  const previous = runSeeder([], NOW, 'ok').captured.store;
+  const late = runSeeder(previous, NOW + 5 * MIN, 'ok', false, { loseLockAt: PROVIDERS_KEY });
+  for (const key of [PROVIDERS_KEY, CANONICAL_KEY]) {
+    assert.equal(new Map(late.captured.store).get(key), new Map(previous).get(key), `${key} belongs to the newer run`);
+  }
+});
+
+test('withdrawing the only event is remembered, so a later outage cannot bring it back', () => {
+  const options = { onlyEmsc: true };
+  const first = runSeeder([], NOW, 'ok', false, options).captured.store;
+  const withdrawn = runSeeder(first, NOW + 5 * MIN, 'ok', false, { ...options, emscMode: 'withdrawn' });
+  assert.equal(withdrawn.status, 0, withdrawn.stdout + withdrawn.stderr);
+  const emsc = store => JSON.parse(new Map(store).get(PROVIDERS_KEY)).emsc;
+  assert.deepEqual(emsc(withdrawn.captured.store).earthquakes, []);
+  assert.equal(emsc(withdrawn.captured.store).fetchedAt, NOW + 5 * MIN);
+  const outage = runSeeder(withdrawn.captured.store, NOW + 10 * MIN, 'ok', false, { ...options, emscMode: 'fail' });
+  assert.deepEqual(emsc(outage.captured.store).earthquakes, []);
 });

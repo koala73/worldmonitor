@@ -3781,6 +3781,7 @@
     "monitoring": "監視中",
     "viewUSGS": "USGSで表示",
     "viewNRCan": "Earthquakes Canadaで表示",
+    "viewEMSC": "EMSCで表示",
     "expired": "期限切れ",
     "timeAgo": {
       "s": "{{count}}秒前",

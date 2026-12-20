@@ -3879,6 +3879,7 @@
     "monitoring": "Monitorozás",
     "viewUSGS": "Megtekintés az USGS-en",
     "viewNRCan": "Megtekintés az Earthquakes Canada-n",
+    "viewEMSC": "Megtekintés az EMSC-en",
     "expired": "Lejárt",
     "timeAgo": {
       "s": "{{count}}s ezzel ezelőtt",

@@ -3879,6 +3879,7 @@
     "monitoring": "در حال پایش",
     "viewUSGS": "مشاهده در USGS",
     "viewNRCan": "مشاهده در Earthquakes Canada",
+    "viewEMSC": "مشاهده در EMSC",
     "expired": "منقضی‌شده",
     "timeAgo": {
       "s": "{{count}} ثانیه پیش",

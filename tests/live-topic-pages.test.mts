@@ -864,13 +864,23 @@ ${topic.renderSection(null, { live: false })}
           sourceUrl: 'https://www.earthquakescanada.nrcan.gc.ca/stndon/NEDB-BNDS/bulletin-en.php',
           nearTestSite: false,
         },
+        {
+          place: 'Southern Greece',
+          magnitude: 4.6,
+          depthKm: 8,
+          occurredAt: NOW - 6 * HOUR,
+          source: 'emsc',
+          sourceUrl: 'https://www.seismicportal.eu/eventdetails.html?unid=20261115_0000100',
+          nearTestSite: false,
+        },
       ],
     }, NOW);
     const eqHtml = eq.renderSection(eqRecord, { live: true });
-    assert.match(eqHtml, /3 M4\.5\+ earthquakes in the last 24 hours, strongest M6\.2/);
+    assert.match(eqHtml, /4 M4\.5\+ earthquakes in the last 24 hours, strongest M6\.2/);
     assert.match(eqHtml, /M6\.2 — 20 km S of Coastal Trench/);
     assert.match(eqHtml, /Near Punggye-ri Nuclear Test Site \(elevated\)/);
     assert.match(eqHtml, />Earthquakes Canada<\/a>/);
+    assert.match(eqHtml, /eventdetails\.html\?unid=20261115_0000100" rel="nofollow">EMSC<\/a>/);
     assert.doesNotMatch(eqHtml, /javascript:alert/);
     const eqMeta = (eq as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!(eqRecord)!;
     assert.match(eqMeta.title, /Peak M6\.2/);

@@ -24,7 +24,7 @@ The Full edition offers four country-focused source choices for each of 197 revi
 | [Finance & Economics](#finance-%26-economics) | Markets, macro series, central banks, crypto, trade flows | FRED, ECB, BIS, Eurostat, World Bank, CoinGecko |
 | [Energy & Commodities](#energy-%26-commodities) | Gas storage, oil inventories, fuel prices, gold and metals | GIE AGSI+, U.S. EIA, IEA, CFTC |
 | [Infrastructure & Cyber](#infrastructure-%26-cyber) | Undersea cables, pipelines, ports, outages, threat IOCs | Cloudflare Radar, Submarine Cable Map, abuse.ch |
-| [Environment & Disasters](#environment-%26-disasters) | Earthquakes, disasters, wildfires, cyclones, climate anomalies | USGS, GDACS, NASA FIRMS/EONET, Open-Meteo |
+| [Environment & Disasters](#environment-%26-disasters) | Earthquakes, disasters, wildfires, cyclones, climate anomalies | USGS, NRCan, EMSC, GDACS, NASA FIRMS/EONET, Open-Meteo |
 | [Aviation & Airspace](#aviation-%26-airspace) | Airport delays, NOTAM closures, flight tracking, prices | FAA, ICAO, AviationStack, adsb.lol |
 | [China Coverage](#china-coverage) | Official macro, policy, disclosures, cross-strait activity | NBS, SAFE, PBoC, Taiwan MND, SSE/SZSE |
 | [Tech Ecosystem](#tech-ecosystem) | Company HQs, startups, cloud regions, research signals | Crunchbase News, GitHub |
@@ -462,6 +462,7 @@ Ports are ranked by throughput and weighted by strategic importance in the infra
 
 Natural hazards and climate stress, merged from independent government and UN-coordinated sources.
 
+- Earthquakes from USGS (M4.5+ worldwide), merged with the Earthquakes Canada (NRCan) bulletin and the EMSC catalogue. One quake reported by several agencies is one event: USGS values win, then NRCan, then EMSC
 - Natural disasters from 3 sources (USGS earthquakes M4.5+, GDACS alerts, NASA EONET events)
 - NASA FIRMS satellite fire detection (VIIRS thermal hotspots)
 - Western Pacific tropical-cyclone observations (Hong Kong Observatory, Japan Meteorological Agency)
@@ -476,6 +477,7 @@ Natural hazards and climate stress, merged from independent government and UN-co
 | Provider | Data | Link |
 |----------|------|------|
 | USGS Earthquake Hazards | Global seismic activity | [earthquake.usgs.gov](https://earthquake.usgs.gov) |
+| EMSC-CSEM SeismicPortal | M4.5+ earthquakes worldwide, densest in Europe, the Mediterranean and the Middle East (CC BY 4.0) | [seismicportal.eu](https://www.seismicportal.eu) |
 | NASA FIRMS | Near real-time wildfire/fire detections (VIIRS) | [firms.modaps.eosdis.nasa.gov](https://firms.modaps.eosdis.nasa.gov) |
 | NASA EONET | Natural events — storms, volcanoes, floods | [eonet.gsfc.nasa.gov](https://eonet.gsfc.nasa.gov) |
 | GDACS | UN-coordinated global disaster alerts | [gdacs.org](https://www.gdacs.org) |

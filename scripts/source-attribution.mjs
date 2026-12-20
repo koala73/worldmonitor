@@ -886,6 +886,12 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Contains information licensed under the Open Government Licence – British Columbia. BC Wildfire Service, Current Fire Locations (PROT_CURRENT_FIRE_PNTS_SP), Government of British Columbia. https://catalogue.data.gov.bc.ca/dataset/bc-wildfire-fire-locations-current. Evidence: https://www2.gov.bc.ca/gov/content/data/policy-standards/data-policies/open-data/open-government-licence-bc and https://open.canada.ca/data/en/dataset/2790e3f7-6395-4230-8545-04efb5a18800',
     status: 'reviewed',
   },
+  'www.seismicportal.eu': {
+    provider: 'EMSC-CSEM SeismicPortal',
+    license: 'Creative Commons Attribution 4.0 International (CC BY 4.0), including commercial use',
+    attribution: 'Credit: EMSC-CSEM SeismicPortal, https://www.seismicportal.eu. Terms: https://www.seismicportal.eu/terms.html',
+    status: 'reviewed',
+  },
   'www.earthquakescanada.nrcan.gc.ca': {
     provider: 'Earthquakes Canada (NRCan)',
     license: 'Earthquakes Canada citation terms; live Atom redistribution not explicitly granted (historical catalogues on the Open Government Portal are OGL-Canada)',
@@ -1469,6 +1475,8 @@ const PROVIDER_OVERRIDES = {
 // a provider-bearing override a separate, explicit lifecycle event instead of
 // something `--write` can silently normalize into the manifest.
 export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
+  // 2026-12-20 (PR #12724): add EMSC-CSEM SeismicPortal (www.seismicportal.eu)
+  // for earthquakes; its terms page grants CC BY 4.0, commercial use included.
   // 2026-12-18: keep the existing arXiv export identity when moving RSS to its dedicated host.
   // 2026-11-29 (PR #11525): group Batch 2 direct www. vertical feed/sitemap
   // hosts with surviving apex Google News hosts (Arabian Business, Bloomberg,
@@ -1494,7 +1502,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // 2026-12-14 (#12533): add French/EU public safety and regional press feeds
   // (CERT-FR, DG ECHO / EU Civil Protection, ICI France Bleu, Ouest-France,
   // Sud Ouest, La Dépêche du Midi, Le Progrès, DNA, BFMTV Police-Justice).
-  sha256: 'aa0db300df5e58d1b535b0546756788ab4497d73d4c5901457771c5b0b8804ec',
+  sha256: '718824f07ac72d98c979ad67700c859918ba23d145c1401f9657773b7cc14e1d',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as

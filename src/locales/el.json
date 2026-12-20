@@ -3810,6 +3810,7 @@
     "monitoring": "Παρακολούθηση",
     "viewUSGS": "Προβολή στο USGS",
     "viewNRCan": "Προβολή στο Earthquakes Canada",
+    "viewEMSC": "Προβολή στο EMSC",
     "expired": "Έληξε",
     "timeAgo": {
       "s": "{{count}}δ πριν",
