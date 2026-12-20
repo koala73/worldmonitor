@@ -146,6 +146,8 @@ describe('country mention matcher', () => {
 
   it('keeps title-case country headlines for first-name countries without admitting people or products', () => {
     assert.equal(mentions('JO', 'Jordan Executes Three Men Over Church Attack'), true);
+    assert.equal(mentions('JO', 'Jordan Calls for U.N. Vote on Refugee Funding'), true, 'abbreviations like U.N. must not split the title-case window');
+    assert.equal(mentions('JO', 'New Travel Advisory Issued For Jordan'), true, 'title-case "For Jordan" at clause end is the country');
     assert.equal(mentions('JO', 'Jordan Water Project Points to a Different Model of Foreign Assistance'), true);
     assert.equal(
       mentions('JO', 'Jordan Water Project Points to a Different Model of Foreign Assistance The project will provide clean water to millions of people.'),

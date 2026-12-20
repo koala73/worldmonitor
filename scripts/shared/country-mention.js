@@ -415,7 +415,7 @@ const MINOR_TITLE_WORDS = new Set([
   'upon', 'amid', 'near', 'after', 'under', 'about',
 ]);
 const TITLE_CASE_PRECEDERS = new Set([
-  'in', 'to', 'from', 'into', 'across', 'near', 'between', 'amid',
+  'in', 'to', 'for', 'from', 'into', 'across', 'near', 'between', 'amid',
   'inside', 'outside', 'within', 'toward', 'towards', 'and',
 ]);
 const TITLE_CASE_FOLLOWERS = new Set([
@@ -447,11 +447,11 @@ const TITLE_CASE_FOLLOWERS = new Set([
 function isTitleCaseNear(text, at) {
   const windowStart = Math.max(0, at - 200);
   const before = text.slice(windowStart, at);
-  const breakMatches = [...before.matchAll(/(?:[\r\n]|[.!?]\s+)/g)];
+  const breakMatches = [...before.matchAll(/(?:[\r\n]|(?<=[\p{Ll}\p{N}])[.!?]\s+)/gu)];
   const lastBreak = breakMatches.at(-1);
   const segStart = lastBreak ? windowStart + lastBreak.index + lastBreak[0].length : windowStart;
   const after = text.slice(at, at + 200);
-  const endIdx = after.search(/[\r\n]|[.!?](?:\s|$)/);
+  const endIdx = after.search(/[\r\n]|(?<=[\p{Ll}\p{N}])[.!?](?:\s|$)/u);
   const segment = text.slice(segStart, endIdx === -1 ? Math.min(text.length, at + 200) : at + endIdx);
   const allWords = [...segment.matchAll(/\p{L}{4,}/gu)]
     .map((m) => m[0])
