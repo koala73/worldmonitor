@@ -68,6 +68,49 @@ describe('Sign In clicked before Clerk loads', () => {
     expect(fake.openSignIn).not.toHaveBeenCalled();
   });
 
+  it.each(['openSignIn', 'openSignUp'] as const)('explains blocked storage and retries %s after access returns', async (action) => {
+    const fake = installFakeClerk(null);
+    const clerk = await import('@/services/clerk');
+    const failure = vi.fn();
+    window.addEventListener('wm:auth-unavailable', failure);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Denied', 'SecurityError');
+    });
+    try {
+      await clerk[action]();
+      expect(fake.load).not.toHaveBeenCalled();
+      expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        detail: { reason: 'site_data_blocked', action: action === 'openSignIn' ? 'open-sign-in' : 'open-sign-up' },
+      }));
+      expect(document.querySelector('.toast-notification')?.textContent).toContain('Allow them for this site');
+    } finally {
+      storage.mockRestore();
+      log.mockRestore();
+      window.removeEventListener('wm:auth-unavailable', failure);
+    }
+    await clerk[action]();
+    expect(fake[action]).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an SDK SecurityError actionable when storage is readable', async () => {
+    const fake = installFakeClerk(null);
+    fake.load.mockRejectedValue(new DOMException('SDK error', 'SecurityError'));
+    const clerk = await import('@/services/clerk');
+    const failure = vi.fn();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    window.addEventListener('wm:auth-unavailable', failure);
+    try {
+      await clerk.openSignIn();
+      expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        detail: { reason: 'clerk_load_failed', action: 'open-sign-in' },
+      }));
+    } finally {
+      log.mockRestore();
+      window.removeEventListener('wm:auth-unavailable', failure);
+    }
+  });
+
   it('resolves rather than rejects when Clerk fails to load, and says so', async () => {
     const fake = installFakeClerk(null);
     fake.load.mockRejectedValue(new Error('network down'));

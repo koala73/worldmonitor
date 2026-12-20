@@ -47,6 +47,9 @@ import {
   CLERK_SCRIPT_LOAD_TIMEOUT_MS,
   injectScript,
   joinOrStartClerkLoad,
+  requireClerkSiteData,
+  SITE_DATA_BLOCKED_MESSAGE,
+  SiteDataBlockedError,
 } from '../../shared/clerk-umd-loader';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
@@ -294,11 +297,12 @@ export { CLERK_SCRIPT_LOAD_TIMEOUT_MS, injectScript };
  * clerk-auth-gotchas skill. Clears the cached promise on failure so a transient
  * network error doesn't permanently poison auth.
  */
-function loadClerkUmd(
+async function loadClerkUmd(
   publishableKey: string,
   timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
 ): Promise<void> {
-  if (getClerkInstance() && getClerkUICtor()) return Promise.resolve();
+  requireClerkSiteData();
+  if (getClerkInstance() && getClerkUICtor()) return;
   if (umdLoadPromise) return umdLoadPromise;
   umdLoadPromise = (async () => {
     const host = clerkFapiHost(publishableKey);
@@ -590,7 +594,8 @@ export function reportClerkSurfaceFailure(
   effects.log(`[clerk] ${action} failed (${reason}):`, err);
   effects.capture(action, err, reason);
   const what = action === 'open-sign-in' ? 'Sign in' : 'Create account';
-  effects.notify(`${what} could not open. ${AUTH_BLOCKED_HINT}`);
+  const hint = err instanceof SiteDataBlockedError ? SITE_DATA_BLOCKED_MESSAGE : AUTH_BLOCKED_HINT;
+  effects.notify(`${what} could not open. ${hint}`);
 }
 
 function scheduleNextFrame(cb: () => void): void {

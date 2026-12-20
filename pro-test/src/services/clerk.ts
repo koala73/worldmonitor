@@ -16,16 +16,13 @@ import {
   CLERK_SCRIPT_LOAD_TIMEOUT_MS,
   injectScript,
   joinOrStartClerkLoad,
+  requireClerkSiteData,
 } from '../../../shared/clerk-umd-loader';
 
 export type LoadedClerk = InstanceType<typeof Clerk>;
 export type ClerkUserResource = NonNullable<LoadedClerk['user']>;
 
-export const SITE_DATA_BLOCKED_MESSAGE = 'Your browser is blocking cookies and site data for worldmonitor.app. Allow them for this site, then try again.';
-
-export class SiteDataBlockedError extends Error {
-  override name = 'SiteDataBlockedError';
-}
+export { SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError } from '../../../shared/clerk-umd-loader';
 
 const MONO_FONT = "'SF Mono', Monaco, 'Cascadia Code', 'Fira Code', monospace";
 
@@ -260,12 +257,7 @@ function publishClerkLoaded(instance: LoadedClerk): void {
 }
 
 async function loadClerk(timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS): Promise<LoadedClerk> {
-  try {
-    // Throws SecurityError when the browser blocks site data; Clerk cannot hold a session then.
-    void window.localStorage;
-  } catch (cause) {
-    throw new SiteDataBlockedError('localStorage is not readable', { cause });
-  }
+  requireClerkSiteData();
   const key = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
   if (!key) throw new Error('VITE_CLERK_PUBLISHABLE_KEY not set');
   await loadClerkUmd(key, timeoutMs);
