@@ -337,6 +337,24 @@ describe('Ghana NPA ex-pump prices', () => {
     await assert.rejects(fetchRegionalEnergyFeed('npa', { fetchFn: stale.fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => null }), /does not match its upload day/);
   });
 
+  it('publishes a usable listing when the price floors cannot be read', async () => {
+    const routes = {
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
+      [listingUrl]: await workbook(captured('npa-expump-2026-10-16.json')),
+    };
+    const changed = server({ ...routes, [NPA_INDUSTRY_DATA_URL]: '<html></html>' }).fetchFn;
+    const down = async (url, init) => {
+      if (String(url) === NPA_INDUSTRY_DATA_URL) throw new Error('industry-data is down');
+      return changed(url, init);
+    };
+    for (const fetchFn of [changed, down]) {
+      const data = await fetchRegionalEnergyFeed('npa', { fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => saved });
+      assert.equal(data.observations.length, 18);
+      assert.equal(floors(data).length, 0);
+      assert.equal(data.observedAt, '2026-10-16T00:00:00.000Z');
+    }
+  });
+
   it('never replaces newer saved prices with an older listing', async () => {
     // The portal's newest listing (15 October here; 28 September in
     // production) is older than the 16 October prices already saved.

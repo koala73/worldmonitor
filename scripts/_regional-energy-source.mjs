@@ -369,8 +369,16 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   if (id === 'npa') {
     const listing = discoverNpaWorkbook(await read(NPA_DOCUMENTS_URL, 'json', undefined, 20000));
     const previous = await baseline();
-    const floors = parseNpaPriceFloors(await read(NPA_INDUSTRY_DATA_URL), nowMs);
-    if (npaListingRegresses(listing.day, previous)) {
+    const regresses = npaListingRegresses(listing.day, previous);
+    let floors = { points: [], current: false };
+    try {
+      floors = parseNpaPriceFloors(await read(NPA_INDUSTRY_DATA_URL), nowMs);
+    } catch (err) {
+      // The floors are the only new data when the listing regresses. Beside a usable listing they are extra.
+      if (regresses) throw err;
+      console.warn(`NPA price floors skipped: ${err?.message || err}`);
+    }
+    if (regresses) {
       if (!floors.current) throw new Error(`NPA listing of ${listing.day} is older than the saved prices and no price floor in effect is listed`);
       // Keep the newer saved prices, each with its own date, after the floors now in effect.
       console.warn(`NPA listing of ${listing.day} is older than the saved prices; keeping those`);

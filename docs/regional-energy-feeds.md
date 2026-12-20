@@ -142,9 +142,10 @@ data block of the industry-data page. They are `fuel.price_floor`, never a
 retail price: a floor is the least a marketer may charge and excludes marketer
 and dealer margins. The site labels every floor per litre, but the NPA's signed
 notices say "GHS/Lt or Kg", so LPG is published per kilogram. A floor counts as
-recent for 20 days from the start of its two-week window. If no window is in
-effect while the listing is older than the saved prices, the run fails and the
-saved snapshot stays. The floors set this feed's content age, so health can be OK while the retail rows are old; the
+recent for 20 days from the start of its two-week window. If the floors cannot
+be read, a usable listing still publishes without them. While the listing is
+older than the saved prices, unreadable floors or no window in effect fail the
+run, and the saved snapshot stays. The floors set this feed's content age, so health can be OK while the retail rows are old; the
 country page marks those rows on their own dates.
 SONABHY's page reads its tariffs from a Strapi CMS on a third-party host; the
 seeder reads the page's Nuxt state to confirm the CMS address before reading
