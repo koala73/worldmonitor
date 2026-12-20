@@ -252,6 +252,7 @@
     <style>
       :root{--wm-pro-banner-slot-height:40px;--dashboard-panel-row-min:200px;--dashboard-panel-row-max:380px;--dashboard-grid-gap:4px;--dashboard-first-grid-reservation:calc(var(--dashboard-panel-row-min) + var(--dashboard-panel-row-min) + var(--dashboard-grid-gap))}
       html,body{margin:0;height:100%;width:100%;overflow:hidden;background:#0a0a0a}
+      html.js #app{height:100%;width:100%;min-height:100vh;min-width:100vw;display:flex;flex-direction:column;position:absolute;top:0;left:0;right:0;bottom:0}
       html.wm-pro-banner-reserved #app::before{content:'';display:block;height:var(--wm-pro-banner-slot-height);flex:0 0 var(--wm-pro-banner-slot-height);background:#141414;border-bottom:1px solid #2a2a2a;box-sizing:border-box}
       html.wm-pro-banner-reserved.wm-layout-hydrated #app::before{content:none;display:none}
       .pro-banner-slot{flex:0 0 auto;min-height:0;box-sizing:border-box}

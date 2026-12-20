@@ -152,7 +152,7 @@ describe('publisher-direct RSS feeds', () => {
     const end = app.indexOf('      // Locale boost:', start);
     assert.ok(start >= 0 && end > start);
     const startup = transpileModule(
-      `let sessionDisabledSources;\nconst pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}\n({ sessionDisabledSources, pendingSourceMigrationMarkers });`,
+      `let sessionDisabledSources;\nconst settledMigrations = new Set();\nconst pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}\n({ sessionDisabledSources, pendingSourceMigrationMarkers });`,
       {},
     ).outputText;
     const key = 'worldmonitor-disabled-feeds';
