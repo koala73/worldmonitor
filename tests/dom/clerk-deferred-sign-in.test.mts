@@ -7,6 +7,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import desktopPage from '../../desktop-sign-in.html?raw';
+import upgradePage from '../../mcp-upgrade.html?raw';
 
 type FakeClerk = {
   user: { id: string } | null;
@@ -76,6 +77,42 @@ describe('desktop browser sign-in after blocked storage', () => {
     }
     expect(document.getElementById('confirm')!.hidden).toBe(false);
     expect(document.getElementById('signedOut')!.hidden).toBe(true);
+  });
+});
+
+describe('MCP upgrade after blocked storage', () => {
+  it('checks the signed-in account once after an in-page retry', async () => {
+    const fake = installFakeClerk(null);
+    const page = new DOMParser().parseFromString(upgradePage, 'text/html');
+    document.body.replaceChildren(...page.body.children);
+    const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Denied', 'SecurityError');
+    });
+    try {
+      await import('@/mcp-upgrade-main');
+      await vi.waitFor(() => expect(document.getElementById('errorView')!.hidden).toBe(false));
+    } finally {
+      storage.mockRestore();
+    }
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ status: 'ineligible_no_mcp_connection' }),
+    );
+    try {
+      document.getElementById('retryBtn')!.click();
+      await vi.waitFor(() => expect(document.getElementById('signInView')!.hidden).toBe(false));
+      document.getElementById('signInBtn')!.click();
+      await vi.waitFor(() => expect(fake.openSignIn).toHaveBeenCalledTimes(1));
+      expect(request).not.toHaveBeenCalled();
+      expect(fake.addListener).toHaveBeenCalledTimes(1);
+      fake.user = { id: 'fixture' };
+      Object.assign(fake, { session: { getToken: async () => 'fixture' } });
+      fake.addListener.mock.calls[0]![0]();
+      await vi.waitFor(() => expect(document.getElementById('ineligibleView')!.hidden).toBe(false));
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0]![0]).toContain('/api/internal/mcp-upgrade-context');
+    } finally {
+      request.mockRestore();
+    }
   });
 });
 
