@@ -7,6 +7,7 @@ import vm from 'node:vm';
 const require = createRequire(import.meta.url);
 const { EARLY_WARNING_SEVERITY, matchSaudiCivilDefenseTemplate, publishSaudiCivilDefenseAlerts } = require('../scripts/lib/saudi-civil-defense-alerts.cjs');
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/classify-saudi-civil-defense-posts.json', import.meta.url), 'utf8'));
+const channelPosts = JSON.parse(readFileSync(new URL('./fixtures/saudi-civil-defense-template-posts.json', import.meta.url), 'utf8')).rows;
 const WARNING_POSTS = fixture.rows.filter((row) => row.note.startsWith('early warning'));
 const ALL_CLEAR_POST = fixture.rows.find((row) => row.note.startsWith('all-clear'));
 const ATTACK_POST = fixture.rows.find((row) => row.judge === 'critical');
@@ -188,6 +189,29 @@ describe('Saudi Civil Defense template rule', () => {
       return row.note.startsWith('all-clear') ? 'all-clear' : null;
     };
     for (const row of fixture.rows) assert.equal(matchSaudiCivilDefenseTemplate(row.text), expected(row), row.note);
+  });
+
+  it('recognises every template wording and place in the channel history', () => {
+    for (const row of channelPosts) assert.equal(matchSaudiCivilDefenseTemplate(row.text), row.template, `${row.id} ${row.place}`);
+  });
+
+  it('logs a template post whose place is not listed and leaves it to the classifier', async () => {
+    const warnings = [];
+    const originalWarn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(' '));
+    const h = harness();
+    try {
+      await publishSaudiCivilDefenseAlerts([
+        post({ id: 'SaudiDCD:501', text: WARNING_POSTS[0].text.replace('جازان', 'الدوادمي').replace('Jazan Province', 'Ad Dawadimi Governorate') }),
+        post({ id: 'SaudiDCD:502', text: WARNING_POSTS[0].text }),
+        post({ id: 'SaudiDCD:503', text: ATTACK_POST.text }),
+      ], h.deps);
+    } finally {
+      console.warn = originalWarn;
+    }
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /saudidcd:501|SaudiDCD\/501/i);
+    assert.equal(h.classified.flat().length, 2);
   });
 
   it('matches the same sentences without bidi marks, on one line, or with non-breaking whitespace', () => {
