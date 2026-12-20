@@ -304,6 +304,37 @@ describe('ingestEuOfficialJournal', () => {
     assert.deepEqual(await other('The list is amended as follows:', 'the following entry is deleted:', 'Test Bank'), ['Test Bank'], 'no annex given');
   });
 
+  it('keeps an entry of unknown type when the law deletes the name from a section', async () => {
+    const annex = p('Annex I to Regulation (EU) No 269/2014 is amended as follows:');
+    const added = { title: UKRAINE, body: act(annex + p('the following entry is added:') + table(HEADER, ['7.', 'Test Name', 'Address: Test Street', 'A reason.', '17.12.2026'])) };
+    const left = async (instruction, ...lines) => names(await run({}, server({ '32026R9001': added,
+      '32026R9005': { title: UKRAINE, body: act(annex + p(instruction) + lines.map(p).join('')) } })));
+    const section = 'in the section ‘B. Entities’, the following entry is deleted:';
+    assert.deepEqual(await left(section, 'Test Name'), ['Test Name']);
+    assert.deepEqual(await left(section, '‘7.', 'Test Name'), ['Test Name'], 'with its number');
+    assert.deepEqual(await left('the following entry is deleted:', 'Test Name'), [], 'no section given');
+  });
+
+  it('keeps both namesakes when a deletion does not say which one it means', async () => {
+    const annex = p('Annex I to Regulation (EU) No 269/2014 is amended as follows:');
+    const law = body => ({ title: UKRAINE, body: act(annex + body) });
+    const twins = law(p('in the section ‘A. Persons’, the following persons are added:')
+      + table(HEADER, person('7.', 'Same NAME', { dob: '1.1.1960' }), person('8.', 'Same NAME', { dob: '2.2.1980' })));
+    const byName = law(p('the following entry is deleted:') + p('Same NAME'));
+    const byNumber = law(p('in the section ‘A. Persons’, entry 7 is deleted;'));
+    const first = await run({}, server({ '32026R9001': twins, '32026R9005': byName }));
+    assert.deepEqual(names(first), ['Same NAME', 'Same NAME']);
+    // Once the number settles one of them, the unclear deletion must not take the other.
+    const next = await run({ previous: first.supplement }, server({ '32026R9001': twins, '32026R9005': byName, '32026R9006': byNumber }));
+    assert.deepEqual(next.supplement.records.map(record => record.id.split('-').at(-1)), ['8']);
+    const later = await run({ previous: next.supplement }, server({ '32026R9001': twins, '32026R9005': byName, '32026R9006': byNumber }));
+    assert.deepEqual(later.supplement, next.supplement);
+
+    const single = law(p('in the section ‘A. Persons’, the following person is added:') + table(HEADER, person('8.', 'Same NAME')));
+    const older = held(1, 'Same NAME', { effectiveAt: String(Date.UTC(2020, 0, 1)), _dobs: ['1940-01-01'] });
+    assert.deepEqual(names(await run({ heldRecords: [older] }, server({ '32026R9001': single, '32026R9005': byName }))), ['Same NAME'], 'a namesake in the stored file');
+  });
+
   it('never follows a redirect off the Publications Office', async () => {
     const requests = [];
     const result = await run({}, { fetchFn: async url => {

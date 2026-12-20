@@ -469,24 +469,49 @@ export function listingsAlreadyIn(records, known) {
 const numberOf = record => record.id.slice(record.id.lastIndexOf('-') + 1);
 const celexOf = record => record.id.split('-')[2];
 
+const typeOf = record => ({ SANCTIONS_ENTITY_TYPE_INDIVIDUAL: 'person', SANCTIONS_ENTITY_TYPE_ENTITY: 'entity' })[record.entityType];
+
+/** Whether a deletion is from a later law and the same regulation and annex. */
+function reaches(deletion, record, list) {
+  const [base, annex] = (list ?? '').split('|');
+  const [deletedBase, deletedAnnex] = deletion.list.split('|');
+  return Boolean(base && annex) && deletion.celex > celexOf(record) && deletedBase === base && deletedAnnex === annex;
+}
+
 /**
  * Whether a later law took this name off the list it was added to. A number is
  * trusted only with the same regulation, annex, heading and section. A name needs
- * the same regulation and annex, and must not contradict the number or section the
- * law gives. A doubtful deletion leaves the name listed.
+ * the same regulation and annex, and the number and section too when the law
+ * gives them. A doubtful deletion leaves the name listed.
  */
 function isDeleted(record, deletions, list) {
-  if (!list) return false;
   const name = normalizeName(record.name);
-  const type = { SANCTIONS_ENTITY_TYPE_INDIVIDUAL: 'person', SANCTIONS_ENTITY_TYPE_ENTITY: 'entity' }[record.entityType];
-  const [base, annex] = list.split('|');
+  const type = typeOf(record);
   return deletions.some(deletion => {
-    const [deletedBase, deletedAnnex] = deletion.list.split('|');
-    if (deletion.celex <= celexOf(record) || !base || deletedBase !== base) return false;
-    if (!annex || annex !== deletedAnnex || (deletion.type && type && deletion.type !== type)) return false;
+    if (!reaches(deletion, record, list) || (deletion.type && deletion.type !== type)) return false;
     const numbered = deletion.numbers.includes(numberOf(record));
     return (name && deletion.names.includes(name) && (numbered || !deletion.numbers.length))
       || (numbered && deletion.list === list && type && deletion.type === type);
+  });
+}
+
+/**
+ * Takes out of each deletion the names it leaves unclear: no entry number, and
+ * more than one listing of that name. The result is stored, so the name stays
+ * unclear after another law removes one of those listings.
+ */
+function withoutUnclearNames(deletions, records, lists, heldRecords) {
+  const possible = (deletion, record) => !deletion.type || !typeOf(record) || deletion.type === typeOf(record);
+  return deletions.map(deletion => {
+    if (deletion.numbers.length) return deletion;
+    const names = deletion.names.filter(name => {
+      const added = records.filter(record => normalizeName(record.name) === name
+        && reaches(deletion, record, lists[record.id]) && possible(deletion, record));
+      if (added.length !== 1) return !added.length;
+      return !heldRecords.some(record => normalizeName(record.name) === name && possible(deletion, record)
+        && record.programs.some(program => added[0].programs.includes(program)));
+    });
+    return names.length === deletion.names.length ? deletion : { ...deletion, names };
   });
 }
 
@@ -553,7 +578,8 @@ export async function ingestEuOfficialJournal({
     error ??= 'EU_OJ_ACTS_UNREAD';
     console.warn(`  EU Official Journal laws not read: ${unread.sort().join('; ')}`);
   }
-  const current = records.filter(record => !isDeleted(record, deletions, lists[record.id])).sort((a, b) => a.id.localeCompare(b.id));
+  const settled = withoutUnclearNames(deletions, records, lists, heldRecords);
+  const current = records.filter(record => !isDeleted(record, settled, lists[record.id])).sort((a, b) => a.id.localeCompare(b.id));
   const currentLists = Object.fromEntries(current.map(({ id }) => [id, lists[id]]));
-  return { supplement: { version: EU_OJ_VERSION, acts: [...acts].sort(), records: current, deletions, lists: currentLists }, error };
+  return { supplement: { version: EU_OJ_VERSION, acts: [...acts].sort(), records: current, deletions: settled, lists: currentLists }, error };
 }

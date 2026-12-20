@@ -573,6 +573,15 @@ describe('sanctions source lifecycle', () => {
         [501, 502, 503].map(id => `${EU_SOURCE}:${id}`), 'the change log records each listing when the file returns');
     });
 
+    it('still counts a returning name as new when the run that added it never published', async () => {
+      const first = await publish();
+      const unpublished = await publish({ successes: DOWN, stored: await save(first), previousState: stateOf(first), clock: now + 6 * HOUR, io: journal(supplementOf(lawRow(1))) });
+      const recovered = await publish({ stored: await save(unpublished), previousState: stateOf(first), clock: now + 12 * HOUR,
+        io: { ingestEuEntries: async () => ({ error: null, publishedAtMs: now + 12 * HOUR,
+          records: [row(EU_SOURCE, 1), { ...row(EU_SOURCE, 501), name: 'Law Listing 1', programs: ['EU-UKR'], effectiveAt: String(now), _aliases: [] }] }) } });
+      assert.deepEqual(normalize(recovered.data.entries.filter(entry => entry.isNew).map(entry => entry.id)), [`${EU_SOURCE}:501`]);
+    });
+
     it('counts the stored names when the official file downloads but is not usable', async () => {
       const first = await publish();
       const down = await publish({ successes: DOWN, stored: await save(first), clock: now + 6 * HOUR, io: journal(supplementOf(lawRow(1), lawRow(2))) });

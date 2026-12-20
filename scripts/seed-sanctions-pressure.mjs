@@ -1156,7 +1156,9 @@ async function fetchSanctionsPressure() {
       entry.isNew = !previousIds.has(entry.id);
     }
     // The returning EU file gives its own IDs to names already added from the laws.
-    const supplemented = _sourceHealth[EU_SOURCE].status === 'ok' ? euSupplementRecords(storedEu) : [];
+    // Only names already published count: a run can save its snapshot and then fail.
+    const supplemented = _sourceHealth[EU_SOURCE].status === 'ok'
+      ? euSupplementRecords(storedEu).filter(record => previousIds.has(record.id)) : [];
     if (supplemented.length) {
       const known = new Set(listingsAlreadyIn(supplemented, euEntries).values());
       for (const entry of entries) if (known.has(entry.id)) entry.isNew = false;
