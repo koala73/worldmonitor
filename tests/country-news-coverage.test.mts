@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { transpileModule } from 'typescript';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import { disabledFeedListSource } from './_lib/disabled-feed-list-source.mts';
 import { NEWS_CATALOG, buildDigestWarmCells } from '../shared/news-catalog';
 import { NEWS_LANGUAGES } from '../src/shared/public-rpc-cache';
 import { migrateCountryCoverageOptInsV12, migrateBrazilOptInsV11, migratePublisherDirectOptInsV13, buildMigrations, applyMigrationChain } from '../src/utils/cloud-prefs-migrations';
@@ -37,7 +38,7 @@ describe('optional country news coverage', () => {
     const handlers = readFileSync('src/app/event-handlers.ts', 'utf8');
     const saveStart = handlers.indexOf('  private persistSourcePreferences(');
     const saveEnd = handlers.indexOf('  getAllSourceNames()', saveStart);
-    const code = transpileModule(`class Harness { ${app.slice(start, end)}
+    const code = transpileModule(`${disabledFeedListSource(app)} class Harness { ${app.slice(start, end)}
       ${app.slice(cloudStart, cloudEnd)}
       ${handlers.slice(saveStart, saveEnd)}
       cloud() { this.applyCloudSyncedPrefsToRuntime(['disabled']); }
@@ -223,7 +224,7 @@ describe('optional country news coverage', () => {
     const app = readFileSync('src/App.ts', 'utf8');
     const start = app.indexOf('      const sourceMigrationBaseline');
     const end = app.indexOf('    const disabledSources =', start);
-    const code = transpileModule(`let sessionDisabledSources; let sourcePreferencesMissing = false; const settledMigrations = new Set();
+    const code = transpileModule(`${disabledFeedListSource(app)} let sessionDisabledSources; let sourcePreferencesMissing = false; const settledMigrations = new Set();
       const sessionSourceEdits = new Map(); const pendingSourceMigrationMarkers = [];
       { ${app.slice(start, end)}
       ({ sessionDisabledSources, sessionSourceEdits });`, {}).outputText;
@@ -306,7 +307,7 @@ describe('optional country news coverage', () => {
     const start = app.indexOf('      const countryCoverageOptInKey =');
     const end = app.indexOf('      // Locale boost:', start);
     const initialization = app.match(/    const disabledSources = new Set\([^\n]+/)!;
-    const code = transpileModule(`let sessionDisabledSources; const settledMigrations = new Set(); const pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}\n${initialization[0]}\n[...disabledSources];`, {}).outputText;
+    const code = transpileModule(`${disabledFeedListSource(app)} let sessionDisabledSources; const settledMigrations = new Set(); const pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}\n${initialization[0]}\n[...disabledSources];`, {}).outputText;
     for (const failedWrite of ['preferences', 'marker']) {
       const store = new Map([[key, '["existing-choice"]']]);
       const disabled = runInNewContext(code, {
@@ -376,7 +377,7 @@ describe('optional country news coverage', () => {
     const start = app.indexOf('      const countryCoverageOptInKey =');
     const end = app.indexOf('      const brazilOptInKey =', start);
     assert.ok(start >= 0 && end > start);
-    const startup = transpileModule(`let sessionDisabledSources; const settledMigrations = new Set(); const pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}`, {}).outputText;
+    const startup = transpileModule(`${disabledFeedListSource(app)} let sessionDisabledSources; const settledMigrations = new Set(); const pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}`, {}).outputText;
     const marker = 'worldmonitor-country-coverage-optin-v1';
     const store = new Map<string, string>([[key, '["existing-choice"]']]);
     let failMarker = true;

@@ -345,13 +345,15 @@ type SignalModalInstance = import('@/components/SignalModal').SignalModal;
 
 export type { CountryBriefSignals } from '@/app/app-context';
 
-/** Names from STORAGE_KEYS.disabledFeeds, or `fallback` when the value is missing or not a string list. */
+/** Names from STORAGE_KEYS.disabledFeeds, or `fallback` when the value is missing or holds no usable list. */
 function loadDisabledFeedList(fallback: string[]): string[];
 function loadDisabledFeedList(fallback: null): string[] | null;
 function loadDisabledFeedList(fallback: string[] | null): string[] | null {
   const stored = loadFromStorage<unknown>(STORAGE_KEYS.disabledFeeds, fallback);
   if (!Array.isArray(stored)) return fallback;
-  return stored.filter((name): name is string => typeof name === 'string');
+  const names = stored.filter((name): name is string => typeof name === 'string');
+  // A saved [] means every source is on; a list with no names left in it does not.
+  return names.length > 0 || stored.length === 0 ? names : fallback;
 }
 
 export class App {
@@ -1537,20 +1539,31 @@ export class App {
       const curatedRegionalOptInKey = 'worldmonitor-curated-regional-optin-v1';
       const germanRssKey = 'worldmonitor-german-rss-sources-v1';
 
+      // Settings import used to accept any value here (#12725). Replace a damaged one, because
+      // reading it as an empty list turns every source on and exporting it makes an invalid backup.
+      const savedList = safeStorageGet(STORAGE_KEYS.disabledFeeds);
+      if (savedList !== null) {
+        const usableList = loadDisabledFeedList(null);
+        const repairedList = usableList ?? computeDefaultDisabledSources(userLang);
+        if (savedList !== JSON.stringify(repairedList)
+          && !saveToStorage(STORAGE_KEYS.disabledFeeds, repairedList) && usableList === null) {
+          sessionDisabledSources = repairedList;
+        }
+      }
+
       // A brand-new profile has no stored disabledFeeds yet. computeDefaultDisabledSources(userLang)
       // already incorporates every default-on, opt-in, and locale-boosted source in the current
       // catalog, so replaying the v3..v10 returning-user migrations is a ~75ms no-op.
-      const needsSourceSeed = safeStorageGet(STORAGE_KEYS.disabledFeeds) === null;
+      const needsSourceSeed = savedList === null;
       // A stored list can lack the base marker because storage rejected it, not because the
       // profile predates it. No country-coverage source existed before the base migration, so a
       // list that names one was seeded from a later catalog and holds user choices that the
       // migrations below must not reset, even if their markers are rejected again.
       const lacksBaseMarker = !needsSourceSeed && !safeStorageGet(baseKey);
       const unmarkedList = lacksBaseMarker ? loadDisabledFeedList(null) : null;
-      // Settings import does not check the shape of a stored value, so it may not be a list.
-      const unmarkedSources = new Set<string>(Array.isArray(unmarkedList) ? unmarkedList : []);
+      const unmarkedSources = new Set<string>(unmarkedList ?? []);
       const settledMigrations = new Set<string>();
-      if (Array.isArray(unmarkedList) && (safeStorageGet('worldmonitor-country-coverage-optin-v1') !== null
+      if (unmarkedList !== null && (safeStorageGet('worldmonitor-country-coverage-optin-v1') !== null
         || COUNTRY_COVERAGE_OPT_IN_SOURCES.some(name => unmarkedSources.has(name)))) {
         settledMigrations.add('worldmonitor-country-coverage-optin-v1');
         // Each later rollout needs its own evidence: the list can predate it.

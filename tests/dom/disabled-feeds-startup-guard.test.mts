@@ -10,6 +10,7 @@ vi.mock('@/services', async (importOriginal) => ({
 
 import { App } from '@/App';
 import { STORAGE_KEYS } from '@/config';
+import { computeDefaultDisabledSources } from '@/config/feeds';
 
 function seedReturningDisabledFeeds(value: string): void {
   // A returning profile has already taken the one-time source migrations.
@@ -47,13 +48,14 @@ describe('disabled feeds startup guard (#12725)', () => {
   });
 
   it.each(['{}', '5', 'true', '[1]'])(
-    'starts when stored %s is not an array of strings',
+    'starts with the default sources and repairs storage when the stored value is %s',
     value => {
       seedReturningDisabledFeeds(value);
       const app = makeApp();
-      const disabled = (app as unknown as { state: { disabledSources: Set<unknown> } }).state.disabledSources;
-      expect(disabled).toBeInstanceOf(Set);
-      for (const name of disabled) expect(typeof name).toBe('string');
+      const disabled = (app as unknown as { state: { disabledSources: Set<string> } }).state.disabledSources;
+      const defaults = computeDefaultDisabledSources('en').sort();
+      expect([...disabled].sort()).toEqual(defaults);
+      expect((JSON.parse(localStorage.getItem(STORAGE_KEYS.disabledFeeds)!) as string[]).sort()).toEqual(defaults);
       app.destroy();
     },
   );
