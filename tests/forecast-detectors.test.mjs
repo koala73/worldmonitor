@@ -1916,8 +1916,9 @@ describe('forecast change tracking', () => {
 describe('forecast llm overrides', () => {
   it('parses provider order safely', () => {
     assert.equal(parseForecastProviderOrder(''), null);
-    assert.deepEqual(parseForecastProviderOrder('openrouter, openrouter-free, openrouter, invalid'), ['openrouter', 'openrouter-free']);
+    assert.deepEqual(parseForecastProviderOrder('openrouter, openrouter-free-backup, openrouter, invalid'), ['openrouter', 'openrouter-free-backup']);
     assert.equal(parseForecastProviderOrder('groq'), null, 'a removed provider name is ignored, never a chain');
+    assert.equal(parseForecastProviderOrder('openrouter-free'), null, 'the removed gemma leg (#12696) is ignored too');
   });
 
   it('keeps default provider order when no override is set', () => {
@@ -1929,7 +1930,7 @@ describe('forecast llm overrides', () => {
     const options = getForecastLlmCallOptions('combined');
     const providers = resolveForecastLlmProviders(options);
 
-    assert.deepEqual(options.providerOrder, ['openrouter', 'openrouter-free', 'openrouter-free-backup']);
+    assert.deepEqual(options.providerOrder, ['openrouter', 'openrouter-free-backup']);
     assert.equal(providers[0]?.name, 'openrouter');
     assert.equal(providers[0]?.model, 'deepseek/deepseek-v4-flash');
     // Was 15_000: a 'stall cutoff' that treated the SYMPTOM of unrouted OpenRouter
@@ -1940,11 +1941,9 @@ describe('forecast llm overrides', () => {
     // every market_implications run wrote a SEED_ERROR. Flash now gets a completion
     // deadline that covers its measured distribution.
     assert.equal(providers[0]?.timeout, 40_000, 'Flash gets its measured completion deadline under pinned routing');
-    assert.equal(providers[1]?.name, 'openrouter-free');
-    assert.equal(providers[1]?.model, 'google/gemma-4-26b-a4b-it:free');
-    assert.equal(providers[2]?.name, 'openrouter-free-backup');
-    assert.equal(providers[2]?.model, 'nvidia/nemotron-3.5-super-vl:free');
-    assert.equal(providers.length, 3);
+    assert.equal(providers[1]?.name, 'openrouter-free-backup');
+    assert.equal(providers[1]?.model, 'nvidia/nemotron-3.5-super-vl:free');
+    assert.equal(providers.length, 2);
   });
 
   it('pins critical_signals to paid OpenRouter Gemini (probability-coupled stage)', () => {
@@ -2039,13 +2038,12 @@ describe('forecast llm overrides', () => {
     assert.equal(combinedProviders[0]?.model, 'google/gemini-2.5-pro');
     assert.equal(combinedProviders[0]?.timeout, 25_000, 'model overrides outside DeepSeek Flash keep the original timeout');
 
-    assert.deepEqual(scenarioOptions.providerOrder, ['openrouter', 'openrouter-free', 'openrouter-free-backup']);
+    assert.deepEqual(scenarioOptions.providerOrder, ['openrouter', 'openrouter-free-backup']);
     assert.equal(scenarioProviders[0]?.name, 'openrouter');
     assert.equal(scenarioProviders[0]?.model, 'deepseek/deepseek-v4-flash');
     assert.equal(scenarioProviders[0]?.timeout, 40_000, 'Flash completion deadline (see above); non-Flash overrides keep 25s');
-    assert.equal(scenarioProviders[1]?.model, 'google/gemma-4-26b-a4b-it:free');
-    assert.equal(scenarioProviders[2]?.model, 'nvidia/nemotron-3.5-super-vl:free');
-    assert.equal(scenarioProviders.length, 3);
+    assert.equal(scenarioProviders[1]?.model, 'nvidia/nemotron-3.5-super-vl:free');
+    assert.equal(scenarioProviders.length, 2);
   });
 
   it('lets a global provider order and openrouter model apply to non-combined stages', () => {
@@ -2069,11 +2067,11 @@ describe('forecast llm overrides', () => {
     const scenarioOptions = getForecastLlmCallOptions('scenario');
     assert.deepEqual(
       scenarioOptions.providerOrder,
-      ['openrouter', 'openrouter-free', 'openrouter-free-backup'],
+      ['openrouter', 'openrouter-free-backup'],
     );
     assert.deepEqual(
       resolveForecastLlmProviders(scenarioOptions).map(provider => provider.apiUrl),
-      Array(3).fill('https://openrouter.ai/api/v1/chat/completions'),
+      Array(2).fill('https://openrouter.ai/api/v1/chat/completions'),
     );
     assert.deepEqual(
       getForecastLlmCallOptions('critical_signals').providerOrder,
@@ -2106,7 +2104,7 @@ describe('forecast llm overrides', () => {
     delete process.env.FORECAST_LLM_PROVIDER_ORDER;
     assert.deepEqual(
       getForecastLlmCallOptions('combined').providerOrder,
-      ['openrouter', 'openrouter-free', 'openrouter-free-backup'],
+      ['openrouter', 'openrouter-free-backup'],
       'an order naming only removed providers falls back to the default chain',
     );
     delete process.env.FORECAST_LLM_COMBINED_PROVIDER_ORDER;
@@ -2139,8 +2137,8 @@ describe('forecast llm overrides', () => {
 
     const result = await __callForecastLlmForTests('system', 'user', { stage: 'scenario', retryDelayMs: 0 });
 
-    assert.equal(result?.provider, 'openrouter-free');
-    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', 'google/gemma-4-26b-a4b-it:free']);
+    assert.equal(result?.provider, 'openrouter-free-backup');
+    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', 'nvidia/nemotron-3.5-super-vl:free']);
   });
 
   it('retries a 429 Retry-After response on the same provider', async () => {
@@ -2266,7 +2264,7 @@ describe('forecast llm overrides', () => {
 
       const result = await __callForecastLlmForTests('system', 'user', {
         stage: 'scenario',
-        providerOrder: ['openrouter', 'openrouter-free'],
+        providerOrder: ['openrouter', 'openrouter-free-backup'],
         retryDelayMs: 0,
         stageBudgetMs: 17_000,
       });
@@ -2314,7 +2312,7 @@ describe('forecast llm overrides', () => {
 
       const result = await __callForecastLlmForTests('system', 'user', {
         stage: 'scenario',
-        providerOrder: ['openrouter', 'openrouter-free'],
+        providerOrder: ['openrouter', 'openrouter-free-backup'],
         retryDelayMs: 0,
         stageBudgetMs: 120_000,
       });
@@ -2328,7 +2326,7 @@ describe('forecast llm overrides', () => {
     }
   });
 
-  it('falls back through the free rungs after exhausting paid retries and preserves provider/model', async () => {
+  it('falls back to the free model after exhausting paid retries and preserves provider/model', async () => {
     process.env.OPENROUTER_API_KEY = 'openrouter-test-key';
     const models = [];
 
@@ -2359,7 +2357,6 @@ describe('forecast llm overrides', () => {
 
     assert.deepEqual(models, [
       ...Array(4).fill('deepseek/deepseek-v4-flash'),
-      'google/gemma-4-26b-a4b-it:free',
       'nvidia/nemotron-3.5-super-vl:free',
     ]);
     assert.deepEqual(result, {
@@ -2398,11 +2395,11 @@ describe('forecast llm overrides', () => {
 
     const result = await __callForecastLlmForTests('system', 'user', { stage: 'scenario', retryDelayMs: 0 });
 
-    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', 'google/gemma-4-26b-a4b-it:free']);
+    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', 'nvidia/nemotron-3.5-super-vl:free']);
     assert.deepEqual(result, {
       text: 'Free fallback after non retryable status has enough content.',
       model: 'fixture/no-retry-test',
-      provider: 'openrouter-free',
+      provider: 'openrouter-free-backup',
     });
   });
 

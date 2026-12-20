@@ -39,7 +39,7 @@ const ROUTE_CACHE_TTL_SECONDS = 6 * 60 * 60;
 const ROUTE_TIMEOUT_MS = 2_500;
 // User text must never fall back to `openrouter-free-backup` (#8570), the
 // rule chat-analyst-query-translate.ts sets for the same reason.
-const USER_TEXT_ROUTE_PROVIDER_ORDER = ['ollama', 'openrouter', 'openrouter-free', 'generic'];
+const USER_TEXT_ROUTE_PROVIDER_ORDER = ['ollama', 'openrouter', 'generic'];
 
 /**
  * `picked`: the model answered. `cached`: an earlier answer was reused.
