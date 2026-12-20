@@ -86,11 +86,20 @@ export async function recordCreatedCheckoutSession(
     anonymous: boolean;
   },
 ): Promise<void> {
+  const record = internal.payments.checkoutSessionLog.recordCheckoutSessionCreated;
+  const occurredAt = Date.now();
+  const { welcomeExperiment, ...session } = args;
   try {
-    await ctx.runMutation(
-      internal.payments.checkoutSessionLog.recordCheckoutSessionCreated,
-      { ...args, occurredAt: Date.now() },
-    );
+    if (welcomeExperiment) {
+      try {
+        await ctx.runMutation(record, { ...args, occurredAt });
+        return;
+      } catch {
+        // A failed preference read must not cost the operational record.
+        // The untagged retry skips that read and retains session deduplication.
+      }
+    }
+    await ctx.runMutation(record, { ...session, occurredAt });
   } catch (err) {
     // sentry-coverage-ok: Convex forwards this failed durable write to Sentry.
     console.error(
@@ -220,6 +229,9 @@ export const welcomeExperimentFunnel = internalQuery({
       const payments = ctx.db.query("paymentEvents")
         .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", asOfMs));
       let firstPaidAt = Infinity;
+      // The index visits original success times before later reconciliation
+      // timestamps, even if the webhook was received last.
+      const knownSuccess = new Set<string>();
       let earliestPending = Infinity;
       scanned = 0;
       for await (const charge of payments) {
@@ -227,12 +239,15 @@ export const welcomeExperimentFunnel = internalQuery({
         if (charge.type !== "charge" || charge.status !== "succeeded" || charge.amount <= 0) continue;
         firstPaidAt = Math.min(firstPaidAt, charge.occurredAt);
         if (firstPaidAt < assignedAt) break;
+        if (knownSuccess.has(charge.dodoPaymentId)) continue;
         const marker = await ctx.db.query("paymentReconciliationAttempts")
           .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", charge.dodoPaymentId))
           .first();
         if (marker?.action === "terminal_reconciled" && marker.observedStatus === "succeeded" &&
             marker.userId === userId && marker.reconciledAt === charge.occurredAt) {
           earliestPending = Math.min(earliestPending, marker.pendingOccurredAt);
+        } else {
+          knownSuccess.add(charge.dodoPaymentId);
         }
       }
       if (firstPaidAt < assignedAt) continue;

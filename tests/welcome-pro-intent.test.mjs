@@ -161,7 +161,9 @@ test('keeps the price link on opt-out, storage failure, unsupported dialogs and 
     if (mode === 'blocked') Object.defineProperty(w, 'localStorage', { get() { throw new Error('disabled'); } });
     if (mode === 'expired' || mode === 'invalid') w.localStorage.setItem('wm-welcome-value-v1',
       mode === 'invalid' ? '{' : JSON.stringify({ arm: 'value', assignedAt: 1, channel: 'direct', vw: 'wide' }));
-    w.intent.startWelcomeExperiment(() => assert.fail(mode))();
+    const renders = [];
+    w.intent.startWelcomeExperiment(arm => renders.push(arm))();
+    assert.deepEqual(renders, [], mode);
     assert.deepEqual(events, []);
   }
 });
@@ -188,4 +190,28 @@ test('a waiting window uses the assignment created by the lock holder', t => {
   waiting[1]();
   assert.deepEqual(arms, ['control']);
   assert.deepEqual(events, []);
+});
+
+test('an open homepage stops attributing events after another tab clears or replaces its assignment', t => {
+  for (const replacement of [null, 'control', 'value']) {
+    const { w, events, click, arrive, show } = fixture(t);
+    w.HTMLDialogElement.prototype.showModal = () => {};
+    w.Math.random = () => 0.9;
+    w.intent.startWelcomeExperiment(() => {});
+    const key = 'wm-welcome-value-v1';
+    const saved = JSON.parse(w.localStorage.getItem(key));
+    w.localStorage.removeItem(key);
+    if (replacement) w.localStorage.setItem(key, JSON.stringify({
+      ...saved, arm: replacement, assignedAt: saved.assignedAt - 1,
+    }));
+    w.document.body.insertAdjacentHTML('beforeend', '<a href="/dashboard">Free</a><button data-wm-preview-open>Preview</button>');
+    events.length = 0;
+    click('button');
+    click('[href="/dashboard"]');
+    show(0, 1);
+    click('nav a');
+    arrive();
+    assert.deepEqual(events.map(([name]) => name), ['welcome-pro-impression', 'welcome-pro-click', 'welcome-pro-arrival']);
+    assert.ok(events.every(([, data]) => !('arm' in data)));
+  }
 });

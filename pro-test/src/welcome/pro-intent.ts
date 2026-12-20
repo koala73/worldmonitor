@@ -52,6 +52,14 @@ function track(event: 'welcome-experiment-assigned' | 'welcome-experiment-view' 
 
 let active: WelcomeExperiment | undefined;
 
+function currentAssignment() {
+  if (!active) return;
+  const saved = welcomeExperiment();
+  if (saved?.arm !== active.arm || saved.assignedAt !== active.assignedAt
+    || saved.channel !== active.channel || saved.vw !== active.vw) active = undefined;
+  return active;
+}
+
 // Only enroll a visible homepage after the tracker and interactive hero are
 // ready. Redirects, pre-rendering and unsupported clients retain the old link.
 export function startWelcomeExperiment(render: (arm: WelcomeExperiment['arm']) => void) {
@@ -103,8 +111,8 @@ function placement(link: Element): Placement | undefined {
 export function installWelcomeProIntent() {
   if (location.pathname !== '/') return;
   const channel = acquisition();
-  const fields = (placement: Placement): Fields => ({
-    placement, channel, ...viewportAnalyticsFields(), ...(active && { arm: active.arm }),
+  const fields = (placement: Placement, assignment = currentAssignment()): Fields => ({
+    placement, channel, ...viewportAnalyticsFields(), ...(assignment && { arm: assignment.arm }),
   });
   let pending: { fields: Fields; at: number } | undefined;
   function clear() {
@@ -116,19 +124,20 @@ export function installWelcomeProIntent() {
   window.addEventListener('click', (event) => {
     pending = undefined;
     if (!(event.target instanceof Element)) return;
-    if (active && event.target.closest('[data-wm-preview-open]')) {
-      track('welcome-pro-preview-open', fields('hero'));
+    const assignment = currentAssignment();
+    if (assignment && event.target.closest('[data-wm-preview-open]')) {
+      track('welcome-pro-preview-open', fields('hero', assignment));
     }
     const link = event.target.closest('a');
-    if (active && link && link.origin === location.origin && link.pathname === DASHBOARD_PATH) {
-      track('welcome-experiment-free', { arm: active.arm, channel, ...viewportAnalyticsFields() });
+    if (assignment && link && link.origin === location.origin && link.pathname === DASHBOARD_PATH) {
+      track('welcome-experiment-free', { arm: assignment.arm, channel, ...viewportAnalyticsFields() });
     }
     if (!link || event.button !== 0 || !enabled()) return;
     // Umami cancels tagged anchors in document capture, then navigates after welcome-cta.
     if (event.defaultPrevented && !(link.getAttribute('data-umami-event') === 'welcome-cta' && 'umami' in window)) return;
     const slot = placement(link);
     if (!slot) return;
-    const data = fields(slot);
+    const data = fields(slot, assignment);
     track('welcome-pro-click', data);
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.hasAttribute('download')
       || (link.target && link.target !== '_self')) return;
@@ -148,7 +157,7 @@ export function installWelcomeProIntent() {
     for (const entry of entries) {
       if (!entry.isIntersecting || entry.intersectionRatio < 0.5
         || !entry.boundingClientRect.width || !entry.boundingClientRect.height || document.hidden || !enabled()) continue;
-      if (active && !viewed && entry.target.hasAttribute('data-wm-experiment')) {
+      if (!viewed && entry.target.hasAttribute('data-wm-experiment') && currentAssignment()) {
         viewed = true;
         track('welcome-experiment-view', fields('hero'));
       }

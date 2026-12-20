@@ -294,6 +294,35 @@ describe("welcome experiment", () => {
     await expect(t.query(report, { ...range, sinceMs: start - 90 * day })).rejects.toThrow(/retention/);
   });
 
+  test("a failed tagged log write retries without attribution", async () => {
+    const runMutation = vi.fn().mockRejectedValueOnce(new Error("preferences unavailable")).mockResolvedValueOnce(null);
+    const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, sessionId: "retry" };
+    await recordCreatedCheckoutSession({ runMutation } as unknown as ActionCtx, { ...session, welcomeExperiment: assignment });
+    expect(runMutation).toHaveBeenCalledTimes(2);
+    expect(runMutation.mock.calls[1][1]).toEqual({ ...session, occurredAt: runMutation.mock.calls[0][1].occurredAt });
+  });
+
+  test("a delayed webhook resolves only its own payment's uncertain start", async () => {
+    const t = setup();
+    await t.run(ctx => ctx.db.insert("checkoutSessionEvents", {
+      userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start, welcomeExperiment: assignment,
+    }));
+    const reconcile = (dodoPaymentId: string) => t.mutation(internal.payments.billing.claimStuckPaymentReconciliation, {
+      userId: USER_ID, dodoPaymentId, amount: 100, currency: "USD",
+      pendingOccurredAt: start - day, observedStatus: "succeeded", rawPayload: {},
+    });
+    const counts = async () => (await t.query(report, { ...range, asOfMs: Date.now() })).value;
+    await reconcile("pay_original");
+    expect((await counts()).paidTimingUnknown).toBe(1);
+    await t.run(ctx => ctx.db.insert("paymentEvents", {
+      userId: USER_ID, type: "charge", amount: 100, status: "succeeded", occurredAt: start + day,
+      currency: "USD", dodoPaymentId: "pay_original", rawPayload: {},
+    }));
+    expect(await counts()).toEqual({ hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0 });
+    await reconcile("pay_other");
+    expect((await counts()).paidTimingUnknown).toBe(1);
+  });
+
   test("separates late reconciliations from known first payments at a fixed as-of time", async () => {
     const t = setup();
     await t.run((ctx) => ctx.db.insert("checkoutSessionEvents", {
