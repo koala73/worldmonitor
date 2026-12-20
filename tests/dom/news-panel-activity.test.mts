@@ -473,6 +473,26 @@ describe('reading a preview before grouping', () => {
     expect(activityTracker.isUnread('preview', 'unreached')).toBe(true);
     expect(activityTracker.getNewCount('preview')).toBe(lead === 'unreached' ? 1 : 0);
   });
+
+  it.each([
+    ['separate preview rows', [{ id: 'a' }, { id: 'b' }]],
+    ['separate groups', [{ id: 'a', articleIds: ['a'] }, { id: 'b', articleIds: ['b'] }]],
+  ])('keeps an unreached report unread when an unread story splits into %s', (_, split) => {
+    activityTracker.updateItems('preview', [{ id: 'a', articleIds: ['a', 'b'] }]);
+    activityTracker.updateItems('preview', split);
+    activityTracker.markAsSeen('preview', [0]);
+    expect(activityTracker.isUnread('preview', 'a')).toBe(false);
+    expect(activityTracker.isUnread('preview', 'b')).toBe(true);
+    activityTracker.updateItems('preview', [{ id: 'b', articleIds: ['b'] }, { id: 'a', articleIds: ['a'] }]);
+    expect(activityTracker.getUnreadItemId('preview', 0)).toBe('b');
+  });
+
+  it('keeps a read story read when it splits', () => {
+    activityTracker.updateItems('preview', [{ id: 'a', articleIds: ['a', 'b'] }]);
+    activityTracker.markAsSeen('preview');
+    activityTracker.updateItems('preview', [{ id: 'a' }, { id: 'b' }]);
+    expect(activityTracker.getNewCount('preview')).toBe(0);
+  });
 });
 
 describe('activity history limit', () => {

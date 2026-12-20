@@ -211,7 +211,10 @@ class ActivityTracker {
     const now = Date.now();
     state.visibleIds = [];
     let visibleCount = 0;
-    for (const row of rows) {
+    // Each row is read on its own, even when its reports were grouped before.
+    const rowOfStory = new Map<StoryActivity, number>();
+    rows.forEach((row, rowIndex) => {
+      const copies = new Map<StoryActivity, StoryActivity>();
       const reports = (row.articleIds ?? [row.id]).map(id => ({ id, prior: state.history.get(id) }));
       // Only reports grouped together for the first time share a read state.
       // A later filter can bring independent stories into the same row.
@@ -229,13 +232,19 @@ class ActivityTracker {
           story = prior && (prior.seen || prior.firstSeenTime <= oldUpTo) ? read : unread;
           if (prior) story.firstSeenTime = Math.min(story.firstSeenTime, prior.firstSeenTime);
         }
+        if ((rowOfStory.get(story!) ?? rowIndex) !== rowIndex) {
+          const original = story!;
+          story = copies.get(original) ?? { ...original };
+          copies.set(original, story);
+        }
+        rowOfStory.set(story!, rowIndex);
         // Move visible articles to the end of the eviction order.
         state.history.delete(id);
         state.history.set(id, story!);
         visibleCount++;
       }
       state.visibleIds.push(row.id);
-    }
+    });
 
     // Keep one full batch of hidden articles in addition to the current rows.
     for (const id of state.history.keys()) {
