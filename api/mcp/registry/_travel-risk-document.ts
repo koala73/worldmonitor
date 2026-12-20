@@ -647,6 +647,11 @@ const NATURAL_TOPIC = 'Natural events and tropical cyclones';
 
 const WEATHER_SOURCE_NAMES: Record<string, string> = { nws: 'US NWS', eccc: 'Environment Canada', swic: 'WMO SWIC' };
 
+function failedProviderNote(source: SourceSnapshot, names: Record<string, string>): string | null {
+  const failed = (source.failedProviders ?? []).map((provider) => names[provider]).filter(Boolean);
+  return failed.length > 0 ? `${failed.join(' and ')} did not refresh at the last update` : null;
+}
+
 function weatherBlock(source: SourceSnapshot, trip: TripCountry, cap: number, nowMs: number): Block {
   const topic = 'Weather alerts';
   const name = 'weather alert feed';
@@ -710,8 +715,8 @@ function earthquakeBlock(source: SourceSnapshot, trip: TripCountry, cap: number)
     }];
   });
   const updated = updatedPhrase(source);
-  const failed = (source.failedProviders ?? []).map((provider) => EARTHQUAKE_SOURCE_NAMES[provider]).filter(Boolean);
-  const note = failed.length > 0 ? ` Note: ${failed.join(' and ')} did not refresh at the last update, so events may be missing or carried from an earlier refresh.` : '';
+  const failure = failedProviderNote(source, EARTHQUAKE_SOURCE_NAMES);
+  const note = failure ? ` Note: ${failure}, so events may be missing or carried from an earlier refresh.` : '';
   return listBlock(topic, matched, cap, {
     reported: `${plural(matched.length, 'earthquake', 'earthquakes')} of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS, Natural Resources Canada and EMSC, ${updated}).${note}`,
     none: `No earthquake of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS, Natural Resources Canada and EMSC, ${updated}).${note}`,
@@ -1074,14 +1079,17 @@ function payloadProblem(id: string, source: SourceSnapshot): string | null {
   return field && !list(source.value, field) ? 'the snapshot did not have the expected shape' : null;
 }
 
-function sourceRow(name: string, source: SourceSnapshot, problem: string | null = null): SourceRow {
+const FEED_PROVIDER_NAMES: Record<string, Record<string, string>> = { earthquakes: EARTHQUAKE_SOURCE_NAMES, weather: WEATHER_SOURCE_NAMES };
+
+function sourceRow(name: string, source: SourceSnapshot, problem: string | null = null, note: string | null = null): SourceRow {
   if (source.status !== 'ok') return { source: name, updatedAt: source.updatedAt, status: 'unavailable', note: source.reason };
   if (problem) return { source: name, updatedAt: source.updatedAt, status: 'unavailable', note: problem };
-  return { source: name, updatedAt: source.updatedAt, status: source.stale ? 'out_of_date' : 'current', note: null };
+  return { source: name, updatedAt: source.updatedAt, status: source.stale ? 'out_of_date' : 'current', note };
 }
 
 function sourceRows(sources: TravelRiskSources, trip: TripInput): SourceRow[] {
-  const rows = TRAVEL_RISK_FEEDS.map((feed) => sourceRow(feed.name, sources.feeds[feed.id], payloadProblem(feed.id, sources.feeds[feed.id])));
+  const rows = TRAVEL_RISK_FEEDS.map((feed) => sourceRow(feed.name, sources.feeds[feed.id], payloadProblem(feed.id, sources.feeds[feed.id]),
+    failedProviderNote(sources.feeds[feed.id], FEED_PROVIDER_NAMES[feed.id] ?? {})));
   rows.push(sourceRow(HOTSPOT_SOURCE_NAME, sources.hotspots,
     sources.hotspots.status === 'ok' && !list(record(sources.hotspots.value)?.data, 'hotspots') ? 'the hotspot model returned no hotspot list' : null));
   const scored = trip.countries.filter((country) => CII_SCORED_CODES.has(country.countryCode));
