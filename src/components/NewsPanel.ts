@@ -180,6 +180,12 @@ export class NewsPanel extends Panel {
     );
   }
 
+  private acknowledgeVisibleHeadlines(): void {
+    if (this.lastRawClusters !== null) {
+      activityTracker.markAsSeen(this.panelId);
+    }
+  }
+
   private setupActivityTracking(): void {
     // Register with activity tracker
     activityTracker.register(this.panelId);
@@ -192,13 +198,13 @@ export class NewsPanel extends Panel {
 
     // Mark as seen when panel content is scrolled
     this.boundScrollHandler = () => {
-      activityTracker.markAsSeen(this.panelId);
+      this.acknowledgeVisibleHeadlines();
     };
     this.content.addEventListener('scroll', this.boundScrollHandler);
 
     // Mark as seen on click anywhere in panel
     this.boundClickHandler = () => {
-      activityTracker.markAsSeen(this.panelId);
+      this.acknowledgeVisibleHeadlines();
     };
     this.element.addEventListener('click', this.boundClickHandler);
   }
@@ -499,13 +505,38 @@ export class NewsPanel extends Panel {
     this.deviationEl.title = `z-score: ${zScore} (vs 7-day avg)`;
   }
 
-  public override showError(message?: string, onRetry?: () => void, autoRetrySeconds?: number): void {
+  private clearRenderedHeadlines(): void {
+    this.clearSearchReveal();
+    this.renderRequestId += 1;
     this.lastRawClusters = null;
     this.lastRawItems = null;
+    this.relatedAssetContext.clear();
+    this.currentHeadlines = [];
+    this.currentBodies = [];
+    this.updateHeadlineSignature();
+    this.clearNewBadge();
+  }
+
+  public override showLoading(message?: string): void {
+    if (this.isLocked) return;
+    // Panel's constructor calls showLoading before NewsPanel fields exist.
+    if (this.scopeFilter) {
+      this.scopeSourceItems = null;
+      this.scopeRows.clear();
+      this.scopeFilter.hideStrip();
+      this.clearRenderedHeadlines();
+    }
+    super.showLoading(message);
+  }
+
+  public override showError(message?: string, onRetry?: () => void, autoRetrySeconds?: number): void {
+    if (this.isLocked) return;
     // A failure is not "nothing for these countries": no counts, and a later
     // focus change must not paint old headlines over the error.
     this.scopeSourceItems = null;
+    this.scopeRows.clear();
     this.scopeFilter.hideStrip();
+    this.clearRenderedHeadlines();
     this.renderedBadgeState = 'unavailable';
     super.showError(message, onRetry, autoRetrySeconds);
   }
@@ -568,16 +599,9 @@ export class NewsPanel extends Panel {
 
   /** The focus, not the feed, left nothing: a settled state, distinct from an error. */
   private renderFocusedEmpty(): void {
-    this.clearSearchReveal();
-    this.renderRequestId += 1;
-    this.lastRawClusters = null;
-    this.lastRawItems = null;
+    this.clearRenderedHeadlines();
     this.renderCurrentDataBadge();
     this.setCount(0);
-    this.relatedAssetContext.clear();
-    this.currentHeadlines = [];
-    this.currentBodies = [];
-    this.updateHeadlineSignature();
     this.setSafeContent(unsafeRawHtml(focusedEmptyHtml(t('focus.filter.emptyNews')), 'focus empty state: escaped by focusedEmptyHtml'));
   }
 
@@ -623,16 +647,9 @@ export class NewsPanel extends Panel {
     this.scopeSourceItems = null;
     this.scopeRows.clear();
     this.scopeFilter.hideStrip();
-    this.clearSearchReveal();
-    this.renderRequestId += 1; // Cancel in-flight clustering from previous renders.
-    this.lastRawClusters = null;
-    this.lastRawItems = null;
+    this.clearRenderedHeadlines();
     this.renderCurrentDataBadge();
     this.setCount(0);
-    this.relatedAssetContext.clear();
-    this.currentHeadlines = [];
-    this.currentBodies = [];
-    this.updateHeadlineSignature();
     this.setSafeContent(unsafeRawHtml(`<div class="panel-empty">${escapeHtml(message)}</div>`, 'legacy Panel.setContent() migration'));
   }
 
