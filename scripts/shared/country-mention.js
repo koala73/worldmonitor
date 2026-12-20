@@ -447,12 +447,13 @@ const TITLE_CASE_FOLLOWERS = new Set([
 function isTitleCaseNear(text, at) {
   const windowStart = Math.max(0, at - 200);
   const before = text.slice(windowStart, at);
-  const breakMatches = [...before.matchAll(/(?:[\r\n]|(?<=[\p{Ll}\p{N}])[.!?]\s+)/gu)];
+  const breakMatches = [...before.matchAll(/(?:[\r\n]|[\p{Ll}\p{N}][.!?]\s+)/gu)];
   const lastBreak = breakMatches.at(-1);
   const segStart = lastBreak ? windowStart + lastBreak.index + lastBreak[0].length : windowStart;
   const after = text.slice(at, at + 200);
-  const endIdx = after.search(/[\r\n]|(?<=[\p{Ll}\p{N}])[.!?](?:\s|$)/u);
-  const segment = text.slice(segStart, endIdx === -1 ? Math.min(text.length, at + 200) : at + endIdx);
+  const endMatch = after.match(/[\r\n]|[\p{Ll}\p{N}][.!?](?:\s|$)/u);
+  const segEnd = endMatch ? at + endMatch.index + (endMatch[0].length > 1 ? 1 : 0) : Math.min(text.length, at + 200);
+  const segment = text.slice(segStart, segEnd);
   const allWords = [...segment.matchAll(/\p{L}{4,}/gu)]
     .map((m) => m[0])
     .filter((w) => !MINOR_TITLE_WORDS.has(w.toLowerCase()));
