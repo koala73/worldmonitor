@@ -1334,4 +1334,102 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       assert.equal(h.record().cooldown, false);
     } finally { h.restore(); }
   });
+
+  it('does not count one alert twice when a matched rewrite shares receipts with a second user', async () => {
+    const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const A3 = 'Railway section of Kerch Bridge unusable after overnight strike – Ukraine General Staff';
+    const sameClusterVec = () => { const v = new Array(512).fill(0); v[0] = 1; return v; };
+    const h = installHarness({ users: ['user-1'], verdict: '{"same": 1}', vector: sameClusterVec });
+    try {
+      // user-1 receives A1.
+      await relay.processEvent(alert(A1));
+      // A2 matches A1 as a rewrite, skips user-1, and delivers only to user-2.
+      // recordAlertAnchor unions rewrite receipts across A1 and A2, but direct
+      // delivery receipts stay separate so user-1 still has only 1 delivery.
+      h.state.users = ['user-1', 'user-2'];
+      await relay.processEvent(alert(A2));
+      h.calls.sends.length = 0;
+      h.state.users = ['user-1'];
+      h.state.verdict = '{"same": 0}';
+      await relay.processEvent(alert(A3));
+      assert.deepEqual(h.sentTo(), ['chat-user-1'], 'user-1 only received one alert and must not be paced');
+      assert.equal(h.record().skippedUsers, 0);
+    } finally { h.restore(); }
+  });
+
+  it('paces per subscriber across all matching cluster anchors even when a third anchor ranks higher', async () => {
+    const A = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const B = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const C = 'Ukraine launches fresh attack on Crimea bridge: Russia';
+    const D = 'New Ukrainian strikes halt transport across Crimean Bridge, Kyiv says';
+    // C sits closest to D (0.98), A at 0.90, B at 0.80 — all >= 0.72.
+    const vec512 = (x, y) => { const v = new Array(512).fill(0); v[0] = x; v[1] = y; return v; };
+    const rankedVec = text => {
+      if (/halt transport/i.test(text)) return vec512(1, 0);
+      if (/fresh attack/i.test(text)) return vec512(0.98, Math.sqrt(1 - 0.98 * 0.98));
+      if (/explosions rock/i.test(text)) return vec512(0.9, Math.sqrt(1 - 0.81));
+      if (/200 drones/i.test(text)) return vec512(0.8, 0.6);
+      return vec512(0, 1);
+    };
+    const h = installHarness({ users: ['user-ab'], verdict: '{"same": 0}', vector: rankedVec });
+    try {
+      await relay.processEvent(alert(A));
+      await relay.processEvent(alert(B));
+      h.state.users = ['user-c'];
+      await relay.processEvent(alert(C));
+      h.calls.sends.length = 0;
+      h.state.users = ['user-ab', 'user-c'];
+      await relay.processEvent(alert(D));
+      // user-ab received A and B (2 cluster alerts) even though C ranked #1; user-c only received C (1 alert).
+      assert.deepEqual(h.sentTo(), ['chat-user-c']);
+      assert.equal(h.record().cooldown, true);
+      assert.equal(h.record().skippedUsers, 1);
+    } finally { h.restore(); }
+  });
+
+  it('uses observed Redis publisher coverage to bypass cluster pacing when build count is 1', async () => {
+    const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const A3 = 'Crimean Bridge collapses after third wave of strikes, officials confirm';
+    const sameClusterVec = () => { const v = new Array(512).fill(0); v[0] = 1; return v; };
+    const h = installHarness({
+      users: ['user-1'],
+      verdict: '{"same": 0}',
+      vector: sameClusterVec,
+      coverage: { [A3]: ['reuters', 'ap', 'bbc'] },
+    });
+    try {
+      await relay.processEvent(alert(A1));
+      await relay.processEvent(alert(A2));
+      h.calls.sends.length = 0;
+      // Payload corroborationCount is 1, but Redis coverage history holds 3 families.
+      await relay.processEvent(alert(A3));
+      assert.deepEqual(h.sentTo(), ['chat-user-1']);
+      assert.equal(h.record().cooldown, false);
+    } finally { h.restore(); }
+  });
+
+  for (const [label, verdicts] of [
+    ['out-of-range initial reply', ['{"same": 99}', '{"same": 0}']],
+    ['unreadable initial reply', ['They look similar.', '{"same": 0}']],
+    ['unreadable 3rd tie-breaker reply', ['{"same": 1}', '{"same": 0}', 'Maybe?']],
+  ]) {
+    it(`does not fall through to cluster pacing on ${label}`, async () => {
+      const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+      const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+      const A3 = 'Ukraine launches fresh attack on Crimea bridge: Russia';
+      const sameClusterVec = () => { const v = new Array(512).fill(0); v[0] = 1; return v; };
+      const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: sameClusterVec });
+      try {
+        await relay.processEvent(alert(A1));
+        await relay.processEvent(alert(A2));
+        h.calls.sends.length = 0;
+        h.state.verdict = [...verdicts];
+        await relay.processEvent(alert(A3));
+        assert.deepEqual(h.sentTo(), ['chat-user-1'], `${label} must fail open instead of pacing`);
+        assert.equal(h.record().cooldown, false);
+      } finally { h.restore(); }
+    });
+  }
 });

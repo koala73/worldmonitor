@@ -2634,7 +2634,9 @@ async function checkAlertRewrite(event, matching) {
     if (!lib.rewriteCheckApplies(event)) return NO_REWRITE;
     const decision = await lib.findRewriteAnchor(event);
     const userIds = [...new Set(matching.map(r => r.userId))];
-    const alreadyAlerted = decision.anchor ? await lib.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, userIds) : new Set();
+    const alreadyAlerted = !decision.anchor ? new Set()
+      : decision.cooldown ? await lib.usersOverClusterCooldown(decision.anchorIds ?? [], userIds)
+      : await lib.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, userIds);
     // Only a match both replies agree on joins the two stories' receipts and
     // publisher history; a split names two alerts that may be separate.
     const coverageMerged = matchedAnchorId(decision) ? await lib.mergeStoryCoverage(event, matchedAnchorId(decision)) : false;
@@ -3094,9 +3096,12 @@ async function deliverToRules(event, outcome) {
   }
 
   if (matching.length === 0) return;
-  // Before the coverage read: a matched rewrite merges both wordings' publishers.
-  const rewrite = await checkAlertRewrite(event, matching);
+  // Refresh publisher coverage before checkAlertRewrite so cluster pacing sees
+  // historical publisher counts, then re-read if a matched rewrite merged two
+  // wordings' publisher histories.
   await refreshAlertCoverage([event]);
+  const rewrite = await checkAlertRewrite(event, matching);
+  if (rewrite.coverageMerged) await refreshAlertCoverage([event]);
   const reachedUsers = new Set();
 
   // Batch tier check: resolve all unique userIds in parallel instead of

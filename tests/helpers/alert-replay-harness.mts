@@ -502,9 +502,9 @@ async function checkRepeat(
   if (!matchingIds.length) return { repeatOf: null, repeatCheckError: null };
   const decision = await rewrite.findRewriteAnchor(event, { now, pipeline, embed, judge, ...(deadlineMs ? { deadlineMs } : {}) });
   const matched = decision.anchor && decision.anchorIds?.length === 1 ? decision.anchor.id : null;
-  const alreadyAlerted = decision.anchor
-    ? await rewrite.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, matchingIds, { now, pipeline })
-    : new Set<string>();
+  const alreadyAlerted = !decision.anchor ? new Set<string>()
+    : decision.cooldown ? await rewrite.usersOverClusterCooldown(decision.anchorIds ?? [], matchingIds, { now, pipeline })
+    : await rewrite.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, matchingIds, { now, pipeline });
   if (matched) await rewrite.mergeStoryCoverage(event, matched, pipeline);
   const repeatCheckError = decision.error ?? null;
   const reached = matchingIds.filter((id) => !alreadyAlerted.has(id));

@@ -173,6 +173,10 @@ const describeError = err => `${err?.name || 'Error'}: ${String(err?.message ?? 
 const anchorsKey = variant => `news:alert-anchors:v1:${variant}`;
 const aliasesKey = variant => `news:alert-anchor-aliases:v1:${variant}`;
 const recipientsKey = id => `news:alert-anchor-recipients:v1:${id}`;
+// Direct per-anchor deliveries only (never ZUNIONSTORE'd across matched
+// wordings), so cluster pacing counts how many distinct alerts a subscriber
+// actually received rather than counting one alert twice via merged receipts.
+const deliveryRecipientsKey = id => `news:alert-anchor-deliveries:v1:${id}`;
 // The exact-headline identity the coverage history uses, as `<edition>:<sha256>`.
 const anchorIdFor = (variant, title) => {
   const key = newsPublisherCoverageKey(title);
@@ -721,16 +725,21 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
     const initialPicks = replies.map(parseReply);
     const matchedInitial = initialPicks.filter(p => p != null);
     let winningPicks = matchedInitial.length === REWRITE_JUDGE_VOTES ? matchedInitial : null;
+    // Every non-matching initial reply must be a valid explicit {"same":0} or
+    // {"same":[]}. Unreadable or out-of-range replies fail open immediately
+    // and never fall through to tie-breaking or cluster pacing.
+    const initialAllValid = replies.every((r, i) => initialPicks[i] != null || isExplicitNewVerdict(r, compound));
+    if (!winningPicks && !initialAllValid) return;
     // Clean 1-to-1 split: one valid match and one explicit {"same":0} or {"same":[]}.
-    if (!winningPicks && matchedInitial.length === 1 && replies.some((r, i) => initialPicks[i] == null && isExplicitNewVerdict(r, compound))) {
+    if (!winningPicks && matchedInitial.length === 1) {
       decision.tieBroken = true;
       const tieReply = await judge(systemPrompt, userPrompt, judgeOpts);
       replies.push(tieReply);
       decision.verdict = formatVerdicts(replies);
-      if (tieReply != null) {
-        const tiePick = parseReply(tieReply);
-        if (tiePick != null) winningPicks = [matchedInitial[0], tiePick];
-      }
+      if (tieReply == null) return;
+      const tiePick = parseReply(tieReply);
+      if (tiePick != null) winningPicks = [matchedInitial[0], tiePick];
+      else if (!isExplicitNewVerdict(tieReply, compound)) return;
     }
     if (winningPicks) {
       // The model alone must not hide a clause: each vote's anchors must, between
@@ -753,21 +762,21 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
       }
       return;
     }
-    // Anchor-cluster pacing brake: when the judge calls a headline new, check
+    // Anchor-cluster pacing brake: after a valid new-development verdict, check
     // whether this story cluster has already alerted >= 2 times in the last
     // 4 hours (by embedding cosine >= 0.72). Weakly corroborated updates
-    // (< 3 independent publishers) are skipped for users who already received
-    // both recent cluster alerts; >= 3-publisher developments break through.
+    // (< 3 independent publishers) are skipped for subscribers who actually
+    // received >= 2 of these recent cluster alerts; >= 3-publisher updates
+    // break through.
     if (decision.retrieval === 'embedding' && publisherCountFor(event) < STORY_COOLDOWN_MIN_PUBLISHERS) {
       const recentCluster = wholeScored.filter(a =>
         Number.isFinite(a.at) && (now - a.at) <= STORY_COOLDOWN_WINDOW_MS
         && a.score >= STORY_COOLDOWN_MIN_SIMILARITY);
       if (recentCluster.length >= STORY_COOLDOWN_MIN_ANCHORS) {
-        const chosen = recentCluster.slice(0, STORY_COOLDOWN_MIN_ANCHORS);
         decision.cooldown = true;
-        decision.anchor = { id: chosen[0].id, title: chosen[0].title, score: chosen[0].score };
-        decision.anchorIds = chosen.map(a => a.id);
-        decision.anchors = chosen.map(a => ({ id: a.id, title: a.title }));
+        decision.anchor = { id: recentCluster[0].id, title: recentCluster[0].title, score: recentCluster[0].score };
+        decision.anchorIds = recentCluster.map(a => a.id);
+        decision.anchors = recentCluster.map(a => ({ id: a.id, title: a.title }));
       }
     }
   } catch (err) {
@@ -776,6 +785,41 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
     decision.anchors = null;
     decision.cooldown = false;
     decision.error = err?.name === 'Error' ? err.message : (err?.name || 'error');
+  }
+}
+
+/**
+ * Of `userIds`, those who directly received at least `minDeliveries` distinct
+ * anchors in `anchorIds` within `windowMs` (using un-merged delivery receipts,
+ * so a single alert whose rewrite receipts were shared across two wordings
+ * never counts twice). Fails open to an empty set on any Redis error.
+ */
+export async function usersOverClusterCooldown(anchorIds, userIds, {
+  now = Date.now(),
+  windowMs = STORY_COOLDOWN_WINDOW_MS,
+  minDeliveries = STORY_COOLDOWN_MIN_ANCHORS,
+  pipeline = defaultRedisPipeline,
+} = {}) {
+  const ids = [...new Set((Array.isArray(anchorIds) ? anchorIds : [anchorIds]).filter(Boolean))];
+  if (ids.length < minDeliveries || !userIds.length) return new Set();
+  try {
+    const rows = await pipeline(ids.map(id => ['ZMSCORE', deliveryRecipientsKey(id), ...userIds]), { timeoutMs: 1_000 });
+    if (!Array.isArray(rows) || rows.length !== ids.length) return new Set();
+    const fresh = scores => Array.isArray(scores) && scores.length === userIds.length;
+    if (!rows.every(row => fresh(row?.result))) return new Set();
+    const cutoff = now - windowMs;
+    return new Set(userIds.filter((_, i) => {
+      let delivered = 0;
+      for (const row of rows) {
+        if (row.result[i] != null && Number(row.result[i]) > cutoff) {
+          delivered += 1;
+          if (delivered >= minDeliveries) return true;
+        }
+      }
+      return false;
+    }));
+  } catch {
+    return new Set();
   }
 }
 
@@ -921,6 +965,11 @@ export async function recordAlertAnchor(event, userIds, { now = Date.now(), pipe
       ['ZREMRANGEBYSCORE', recipientsKey(id), '-inf', now - REWRITE_WINDOW_MS],
       ['ZADD', recipientsKey(id), ...receipts],
       ['EXPIRE', recipientsKey(id), REWRITE_WINDOW_MS / 1000],
+      // Direct deliveries for this anchor only (never unioned with matched),
+      // used by cluster pacing so one alert cannot count twice.
+      ['ZREMRANGEBYSCORE', deliveryRecipientsKey(id), '-inf', now - STORY_COOLDOWN_WINDOW_MS],
+      ['ZADD', deliveryRecipientsKey(id), ...receipts],
+      ['EXPIRE', deliveryRecipientsKey(id), STORY_COOLDOWN_WINDOW_MS / 1000],
       // MAX keeps each user's own receipt time, so a skipped user's 48-hour
       // window is not restarted.
       ...(matched ? [
