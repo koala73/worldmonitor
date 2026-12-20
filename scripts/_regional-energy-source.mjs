@@ -452,25 +452,30 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   if (id === 'npa') {
     const listing = discoverNpaWorkbook(await read(NPA_DOCUMENTS_URL, 'json', undefined, 20000));
     const previous = await baseline();
-    const regresses = npaListingRegresses(listing.day, previous);
-    let floors = { points: [], current: false };
-    try {
-      floors = parseNpaPriceFloors(await read(NPA_INDUSTRY_DATA_URL), nowMs);
-    } catch (err) {
-      // The floors are the only new data when the listing regresses. Beside a usable listing they are extra.
-      if (regresses) throw err;
-      console.warn(`NPA price floors skipped: ${err?.message || err}`);
-    }
-    if (regresses) {
+    const readFloors = async () => parseNpaPriceFloors(await read(NPA_INDUSTRY_DATA_URL), nowMs);
+    if (npaListingRegresses(listing.day, previous)) {
+      const floors = await readFloors();
       if (!floors.current) throw new Error(`NPA listing of ${listing.day} is older than the saved prices and no price floor in effect is listed`);
       // Keep the newer saved prices, each with its own date, after the floors now in effect.
       console.warn(`NPA listing of ${listing.day} is older than the saved prices; keeping those`);
       points = [...floors.points, ...previous.observations.filter(p => p.metric !== 'fuel.price_floor')];
       carriedUrls = previous.dataUrls ?? [];
     } else {
+      // Beside a usable listing the floors are extra: they may fail, and they
+      // load alongside the workbook so they do not use up its time.
+      const [workbook, floors] = await Promise.all([
+        read(listing.url, 'bytes', undefined, 55000),
+        readFloors().catch(err => {
+          console.warn(`NPA price floors skipped: ${err?.message || err}`);
+          return { points: [] };
+        }),
+      ]);
+      // The workbook is the feed's main link, so it stays last whichever finished first.
+      const floorsAt = downloaded.indexOf(NPA_INDUSTRY_DATA_URL);
+      if (floorsAt >= 0) downloaded.unshift(...downloaded.splice(floorsAt, 1));
       // The workbook keeps one sheet per day with the newest first; only that
       // sheet is read, and it must be the day the upload is named for.
-      const prices = parseNpaExPumpRows(await readFirstSheetRows(await read(listing.url, 'bytes', undefined, 55000), 'NPA'));
+      const prices = parseNpaExPumpRows(await readFirstSheetRows(workbook, 'NPA'));
       if (prices[0].period !== listing.day) throw new Error('NPA listing sheet does not match its upload day');
       points = [...prices, ...floors.points];
     }
