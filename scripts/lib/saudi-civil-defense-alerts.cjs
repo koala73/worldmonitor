@@ -11,14 +11,15 @@ const LEVELS = new Set(['critical', 'high', 'medium', 'low', 'info']);
 const EARLY_WARNING_SEVERITY = 'high';
 const BIDI_MARKS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 // Whole fixed sentences, Arabic and English. A post must consist only of these
-// templates; extra text keeps it with the classifier.
+// templates; extra text keeps it with the classifier. The variable slot is a
+// region or governorate phrase only, so incident wording cannot fill it.
 const EARLY_WARNING_SENTENCES = [
-  /^تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في حالات الطوارئ .{1,80}? للتحذير من خطر، اتبع الآتي:/,
-  /^A warning has been issued by the National Early Warning Platform in .{1,80}? to alert of a potential danger\. Please follow the instructions below:/,
+  /^تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في حالات الطوارئ (?:في )?(?:ال)?(?:منطقة|محافظة) [\u0621-\u064A]+(?: [\u0621-\u064A]+){0,3} للتحذير من خطر، اتبع الآتي:/,
+  /^A warning has been issued by the National Early Warning Platform in (?:the )?[A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*){0,4} to alert of a potential danger\. Please follow the instructions below:/,
 ];
 const ALL_CLEAR_SENTENCES = [
-  /^تنبيه زال الخطر عن .{1,80}?، لسلامتك الاستمرار في اتباع تعليمات #الدفاع_المدني وتجنب التجمهر والتصوير نهائيًا\. في حالة الطوارئ اتصل بالرقم \(998\)\./,
-  /^Alert: The danger has passed in .{1,80}?\. For your safety, continue following #CivilDefense instructions and avoid gathering and filming\. In case of emergency, call \(998\)\./,
+  /^تنبيه زال الخطر عن (?:ال)?(?:منطقة|محافظة) [\u0621-\u064A]+(?: [\u0621-\u064A]+){0,3}، لسلامتك الاستمرار في اتباع تعليمات #الدفاع_المدني وتجنب التجمهر والتصوير نهائيًا\. في حالة الطوارئ اتصل بالرقم \(998\)\./,
+  /^Alert: The danger has passed in (?:the )?[A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*){0,4}\. For your safety, continue following #CivilDefense instructions and avoid gathering and filming\. In case of emergency, call \(998\)\./,
 ];
 
 function matchesWholeTemplate(text, sentences) {

@@ -214,6 +214,8 @@ describe('Saudi Civil Defense template rule', () => {
       'A warning has been issued by the National Center of Meteorology in Asir Province: thunderstorms until 6pm.',
       'تم إطلاق إنذار من المنصة الوطنية للإنذار المبكر في منطقة جازان.',
       'A warning has been issued by the National Early Warning Platform in Jazan Province.',
+      'A warning has been issued by the National Early Warning Platform in Jazan Province. Missile attack on Riyadh, casualties reported, to alert of a potential danger. Please follow the instructions below:',
+      'Alert: The danger has passed in Jazan. Missile strike on Riyadh killed 5. For your safety, continue following #CivilDefense instructions and avoid gathering and filming. In case of emergency, call (998).',
       'The danger has passed in Jazan Province. For your safety, continue following',
       'تنبيه زال الخطر عن منطقة جازان، لسلامتك الاستمرار في اتبع تعليمات',
       `${WARNING_POSTS[0].text}\n${ALL_CLEAR_POST.text}`,
@@ -221,6 +223,29 @@ describe('Saudi Civil Defense template rule', () => {
       undefined,
     ];
     for (const text of cases) assert.equal(matchSaudiCivilDefenseTemplate(text), null, String(text).slice(0, 40));
+  });
+
+  it('accepts region and governorate wording in the place slot only', () => {
+    const [arWarning, enWarning] = WARNING_POSTS[0].text.split('\n\n');
+    const [arAllClear, enAllClear] = ALL_CLEAR_POST.text.split('\n\n');
+    const matches = [
+      [arWarning.replace('منطقة جازان', 'محافظة شرورة'), 'early-warning'],
+      [arWarning.replace('منطقة جازان', 'المنطقة الشرقية'), 'early-warning'],
+      [enWarning.replace('in Jazan Province', 'in Najran Province'), 'early-warning'],
+      [enWarning.replace('in Jazan Province', 'in the Eastern Province'), 'early-warning'],
+      [enWarning.replace('in Jazan Province', 'in Sharurah'), 'early-warning'],
+      [enWarning.replace('Jazan Province', 'Al Qassim Region'), 'early-warning'],
+      [arAllClear.replace('منطقة جازان', 'محافظة شرورة'), 'all-clear'],
+      [enAllClear.replace('Jazan Province', 'Riyadh'), 'all-clear'],
+    ];
+    for (const [text, want] of matches) assert.equal(matchSaudiCivilDefenseTemplate(text), want, text.slice(0, 60));
+    const rejected = [
+      arWarning.replace('منطقة جازان', 'منطقة جازان. هجوم على الرياض'),
+      arWarning.replace('في منطقة جازان ', 'في جازان '),
+      enWarning.replace('Jazan Province', 'Jazan Province missile attack'),
+      enWarning.replace('Jazan Province', 'Riyadh 5 killed'),
+    ];
+    for (const text of rejected) assert.equal(matchSaudiCivilDefenseTemplate(text), null, text.slice(0, 60));
   });
 
   it('publishes fixture early warnings at the set severity without the classifier or cache', async () => {
