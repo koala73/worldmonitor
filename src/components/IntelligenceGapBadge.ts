@@ -307,7 +307,7 @@ export class IntelligenceFindingsBadge {
       this.badge.title = t('components.intelligenceFindings.reviewRecommended', { count: String(count) });
     } else if (count <= LOW_COUNT_THRESHOLD) {
       this.badge.classList.add('status-low');
-      this.badge.title = t('components.intelligenceFindings.count', { count: String(count) });
+      this.badge.title = t('components.intelligenceFindings.count', { count });
     } else {
       this.badge.classList.add('status-high');
       this.badge.title = t('components.intelligenceFindings.reviewRecommended', { count: String(count) });
