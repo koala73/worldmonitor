@@ -80,6 +80,38 @@ function classifyDigestRetryDecision({ attempt = 0, error, status } = {}) {
   return { retry: false, delayMs: 0 };
 }
 
+// The relay's cache warm-pings call the same API and lose the same boot race, but
+// their next try is a full interval (6-30 min) away. `request` runs once per
+// attempt so each gets its own timeout signal. Only a connection failure (undici
+// puts its code on `cause`) or a 502/503 is retried: a 504 or our own timeout
+// means the handler already ran long, so repeating it adds load.
+async function fetchWarmPing(label, request, {
+  sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+  warn = console.warn,
+} = {}) {
+  for (let attempt = 0; ; attempt++) {
+    let resp;
+    let failure;
+    try {
+      resp = await request();
+    } catch (error) {
+      failure = error;
+    }
+    const { retry, delayMs } = classifyDigestRetryDecision({
+      attempt,
+      error: failure?.cause,
+      status: resp?.status === 504 ? undefined : resp?.status,
+    });
+    if (!retry) {
+      if (failure) throw failure;
+      return resp;
+    }
+    await resp?.body?.cancel().catch(() => {});
+    warn(`[${label}] API not ready (${failure ? failure.cause.code || failure.cause.message : `HTTP ${resp.status}`}); retrying in ${delayMs / 1000}s`);
+    await sleep(delayMs);
+  }
+}
+
 // ── Build watch ──────────────────────────────────────────────────────────────
 // The relay used to read each edition's digest once per 15-minute cycle, so a
 // headline waited up to 15 minutes after the digest that carried it was built
@@ -270,4 +302,5 @@ module.exports = {
   isRetryableClassifyDigestStatus,
   classifyDigestRetryDelayMs,
   classifyDigestRetryDecision,
+  fetchWarmPing,
 };

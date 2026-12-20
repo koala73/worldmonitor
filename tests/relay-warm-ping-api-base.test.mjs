@@ -6,6 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,8 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const relaySrc = readFileSync(resolve(root, 'scripts/ais-relay.cjs'), 'utf-8');
 const require = createRequire(import.meta.url);
-const { resolveClassifyApiBase } = require('../scripts/lib/classify-digest-request.cjs');
+const classifyLib = require('../scripts/lib/classify-digest-request.cjs');
+const { resolveClassifyApiBase } = classifyLib;
 
 const WARM_PINGS = [
   ['SERVICE_STATUSES_RPC_URL', '/api/infrastructure/v1/list-service-statuses'],
@@ -42,5 +44,108 @@ describe('relay warm-ping API base', () => {
   it('resolver uses API_BASE_URL and falls back to production', () => {
     assert.equal(resolveClassifyApiBase({ API_BASE_URL: 'http://worldmonitor:8080/' }), 'http://worldmonitor:8080');
     assert.equal(resolveClassifyApiBase({}), 'https://api.worldmonitor.app');
+  });
+});
+
+// Compose starts ais-relay before worldmonitor, so the first ping can be refused
+// or answered 502 by nginx. Without a retry the cache waits a whole interval.
+describe('relay warm-ping startup retry', () => {
+  const SEEDERS = [
+    ['seedServiceStatuses', 'SERVICE_STATUSES_RPC_URL'],
+    ['seedCiiWarmPing', 'CII_RPC_URL'],
+    ['seedChokepointWarmPing', 'CHOKEPOINT_RPC_URL'],
+    ['seedCableHealthWarmPing', 'CABLE_HEALTH_RPC_URL'],
+  ];
+
+  function functionText(name) {
+    const start = relaySrc.search(new RegExp(`(?:async )?function ${name}\\(`));
+    assert.notEqual(start, -1, `missing function: ${name}`);
+    return relaySrc.slice(start, relaySrc.indexOf('\n}', start) + 2);
+  }
+
+  // Runs the relay's own seeder with real fetch; only the retry wait is injected.
+  function runSeeder(name, urlConst, url, sleep) {
+    const scope = {
+      [urlConst]: url,
+      warmPingHeaders: () => ({}),
+      RELAY_API_KEY: 'test',
+      console: { log() {}, warn() {} },
+      publishChokepointDisruptionAlerts: async () => ({ stateWritten: true }),
+      upstashGet: null,
+      upstashSet: null,
+      publishNotificationEvent: null,
+      fetchWarmPing: (label, request) => classifyLib.fetchWarmPing(label, request, { sleep, warn() {} }),
+    };
+    const helper = name === 'seedCiiWarmPing' ? functionText('ciiWarmPingUrl') : '';
+    return new Function(...Object.keys(scope), `${helper}\n${functionText(name)}\nreturn ${name}();`)(...Object.values(scope));
+  }
+
+  async function listen(server, port = 0) {
+    await new Promise((done, fail) => server.once('error', fail).listen(port, '127.0.0.1', done));
+    return server.address().port;
+  }
+  const close = (server) => new Promise((done) => { server.close(done); server.closeAllConnections(); });
+
+  for (const [name, urlConst] of SEEDERS) {
+    it(`${name} reaches an API that starts listening after the first ping`, async () => {
+      const probe = createServer();
+      const port = await listen(probe);
+      await close(probe);
+
+      let served = 0;
+      const api = createServer((_req, res) => { served++; res.setHeader('Content-Type', 'application/json'); res.end('{}'); });
+      let waits = 0;
+      try {
+        await runSeeder(name, urlConst, `http://127.0.0.1:${port}`, async () => {
+          if (++waits === 2) await listen(api, port);
+        });
+        assert.equal(waits, 2);
+        assert.equal(served, 1);
+      } finally {
+        if (api.listening) await close(api);
+      }
+    });
+  }
+
+  async function attempts(outcome) {
+    const delays = [];
+    let calls = 0;
+    let result;
+    try {
+      result = await classifyLib.fetchWarmPing('X', async () => { calls++; return outcome(calls); }, {
+        sleep: async (ms) => { delays.push(ms); },
+        warn() {},
+      });
+    } catch (error) { result = error; }
+    return { calls, delays, result };
+  }
+  const refused = () => Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+
+  it('retries 502 and 503, then returns the first usable response', async () => {
+    const { calls, result } = await attempts((n) => new Response('{}', { status: [502, 503, 200][n - 1] }));
+    assert.equal(calls, 3);
+    assert.equal(result.status, 200);
+  });
+
+  it('gives up after the Classify retry schedule and surfaces the last failure', async () => {
+    const thrown = await attempts(() => { throw refused(); });
+    assert.deepEqual(thrown.delays, [...classifyLib.CLASSIFY_DIGEST_RETRY_DELAYS_MS]);
+    assert.equal(thrown.calls, thrown.delays.length + 1);
+    assert.equal(thrown.result.cause.code, 'ECONNREFUSED');
+
+    const bad = await attempts(() => new Response('', { status: 502 }));
+    assert.equal(bad.calls, bad.delays.length + 1);
+    assert.equal(bad.result.status, 502);
+  });
+
+  // A slow handler already spent up to 60s. Repeating it six times would outlast
+  // the 6-minute chokepoint interval and stack pings on a struggling API.
+  it('does not retry auth failures, gateway timeouts, or our own 60s timeout', async () => {
+    for (const status of [401, 403, 500, 504]) {
+      assert.equal((await attempts(() => new Response('', { status }))).calls, 1, `HTTP ${status}`);
+    }
+    const timedOut = await attempts(() => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); });
+    assert.equal(timedOut.calls, 1);
+    assert.equal(timedOut.result.name, 'TimeoutError');
   });
 });
