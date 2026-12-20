@@ -99,8 +99,9 @@ export function countryTermIndex(text: string, term: string, matchCase = false):
   const caseSensitive = matchCase || /^[A-Z]{2,3}$/.test(trimmedTerm);
   // "İ" is the one letter that lowercases to two characters, which would shift
   // every index after it.
-  const matchText = caseSensitive ? text : text.replace(/\u0130/g, 'i').toLowerCase();
-  const matchTerm = caseSensitive ? trimmedTerm : trimmedTerm.toLowerCase();
+  const lower = (value: string) => value.replace(/\u0130/g, 'i').toLowerCase();
+  const matchText = caseSensitive ? text : lower(text);
+  const matchTerm = caseSensitive ? trimmedTerm : lower(trimmedTerm);
   const match = new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(matchTerm)}(?=$|[^A-Za-z0-9])`).exec(matchText);
   return match ? match.index + (match[1] ?? '').length : -1;
 }
@@ -120,6 +121,11 @@ function foldTitle(title: string): string {
   return Array.from({ length: title.length }, (_, i) => title.charAt(i).normalize('NFKD').charAt(0).toLowerCase()).join('');
 }
 
+/** Replaces part of `title` with spaces, keeping its length. */
+function blank(title: string, start: number, end: number): string {
+  return title.slice(0, start) + ' '.repeat(end - start) + title.slice(end);
+}
+
 /**
  * Blanks the phrases `mentionsCountry` ignores ("South Sudan" for Sudan),
  * keeping the length. As there, `exclusions` match as a prefix ("South
@@ -136,7 +142,7 @@ function blankExclusions(title: string, terms: CountryMentionTerms, gap: string)
   let out = title;
   for (const source of sources) {
     for (const match of foldTitle(out).matchAll(new RegExp(source, 'g'))) {
-      out = out.slice(0, match.index) + ' '.repeat(match[0].length) + out.slice(match.index + match[0].length);
+      out = blank(out, match.index, match.index + match[0].length);
     }
   }
   return out;
@@ -158,6 +164,27 @@ function firstNamePosition(title: string, names: readonly string[]): number {
     if (match) earliest = Math.min(earliest, match.index + (match[1] ?? '').length);
   }
   return earliest;
+}
+
+/**
+ * Earliest position of a weak name ("Jordan", "Chad") that `mentionsCountry`
+ * accepts as the country. Each occurrence is judged with the others blanked,
+ * so "Michael Jordan" does not stand in for a later "Jordan".
+ */
+function firstWeakNamePosition(title: string, terms: CountryMentionTerms): number {
+  const weakOnly = { ...terms, names: terms.weakNames ?? [], demonyms: [] };
+  const occurrences = weakOnly.names
+    .flatMap((name) => [...foldTitle(title).matchAll(new RegExp(`(^|[^a-z0-9])${escapeRegExp(name)}(?=$|[^a-z0-9])`, 'g'))]
+      .map((match) => ({ start: match.index + (match[1] ?? '').length, end: match.index + match[0].length })))
+    .sort((a, b) => a.start - b.start);
+  const accepted = occurrences.find((kept) => {
+    let alone = title;
+    for (const other of occurrences) {
+      if (other !== kept) alone = blank(alone, other.start, other.end);
+    }
+    return mentionsCountry(alone, weakOnly);
+  });
+  return accepted?.start ?? Infinity;
 }
 
 /** Every alias belonging to a country other than `code`. Memoized per code. */
@@ -224,8 +251,10 @@ export function isCountryHeadline(title: string, country: string, code: string):
   const terms = uncuratedTerms(code);
   let ourPos: number;
   if (terms) {
+    const nameText = blankExclusions(text, terms, "[\\s'‘’`.(),/-]+");
     ourPos = Math.min(
-      firstNamePosition(blankExclusions(text, terms, "[\\s'‘’`.(),/-]+"), terms.names),
+      firstNamePosition(nameText, terms.names.filter((name) => !terms.weakNames?.includes(name))),
+      firstWeakNamePosition(nameText, terms),
       // As in `mentionsCountry`: "Polish" is a country, "polish" is a verb.
       firstMentionPosition(blankExclusions(text, terms, '[\\s-]+'), terms.demonyms, true),
     );

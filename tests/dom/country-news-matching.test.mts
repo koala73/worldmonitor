@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CountryIntelManager } from '@/app/country-intel';
+import { countryTermIndex } from '../../shared/country-headline-match';
 
 describe('country brief news matching', () => {
   it('recognizes French demonym headlines for France', () => {
@@ -97,10 +98,20 @@ describe('country brief news matching', () => {
     expect(CountryIntelManager.isCountryHeadline(title, 'Sudan', 'SD')).toBe(true);
   });
 
+  it.each([
+    ['JO', 'Jordan', 'Michael Jordan meets Iranian envoy; Jordanian firms say', false],
+    ['TD', 'Chad', 'Chad Powers visits US as Chadian troops return', false],
+    ['JO', 'Jordan', 'Michael Jordan shoes land as Jordan, US sign deal', true],
+    ['TD', 'Chad', "Chad's army meets US envoy", true],
+  ])('does not count a person as the first mention of %s: "%s, %s"', (code, country, title, expected) => {
+    expect(CountryIntelManager.isCountryHeadline(title, country, code)).toBe(expected);
+  });
+
   it('keeps positions aligned after a letter that grows when lowercased', () => {
     expect(CountryIntelManager.isCountryHeadline('İİİ UAE Poland', 'Poland', 'PL')).toBe(false);
     expect(CountryIntelManager.isCountryHeadline('İİİ uk Poland', 'Poland', 'PL')).toBe(false);
     expect(CountryIntelManager.isCountryHeadline('TÜRKİYE raises rates', 'Türkiye', 'TR')).toBe(true);
+    expect(countryTermIndex('TÜRKİYE raises rates', 'TÜRKİYE')).toBe(0);
   });
 
   it.each(['Trinidad&Tobago', 'Trinidad & Tobago', 'Trinidad and Tobago'])('reads "%s" as the country name', (name) => {
