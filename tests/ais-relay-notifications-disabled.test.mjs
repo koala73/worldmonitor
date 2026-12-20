@@ -266,12 +266,18 @@ describe('ais-relay notification queueing switch (#12779)', () => {
     const end = src.indexOf('\nasync function seedCableHealthWarmPing()', start);
     assert.ok(start > 0 && end > start);
 
+    let fetchCalls = 0;
     let chokepointAlertCalls = 0;
+    const warnings = [];
     const context = {
       RELAY_NOTIFICATIONS_ENABLED: false,
       CHOKEPOINT_RPC_URL: 'http://chokepoint.test',
+      AbortSignal,
       warmPingHeaders: () => ({}),
-      fetch: async () => Response.json({ chokepoints: [{ id: 'hormuz', status: 'red', score: 90 }] }),
+      fetch: async () => {
+        fetchCalls += 1;
+        return Response.json({ chokepoints: [{ id: 'hormuz', status: 'red', score: 90, navigationalWarningsAvailable: true }] });
+      },
       publishChokepointDisruptionAlerts: async () => {
         chokepointAlertCalls += 1;
         return { published: 1, failed: 0, stateWritten: true };
@@ -279,11 +285,13 @@ describe('ais-relay notification queueing switch (#12779)', () => {
       upstashGet: async () => { throw new Error('must not read alert state when disabled'); },
       upstashSet: async () => { throw new Error('must not write alert state when disabled'); },
       publishNotificationEvent: async () => { throw new Error('must not publish when disabled'); },
-      console: { log() {}, warn() {} },
+      console: { log() {}, warn: (msg) => warnings.push(String(msg)) },
     };
 
     vm.createContext(context);
     await vm.runInContext(`${src.slice(start, end)}\nseedChokepointWarmPing()`, context);
+    assert.equal(fetchCalls, 1, 'warm ping must execute fetch and process the response');
+    assert.deepEqual(warnings, [], 'warm ping must not fail before reaching the notification guard');
     assert.equal(chokepointAlertCalls, 0);
   });
 
