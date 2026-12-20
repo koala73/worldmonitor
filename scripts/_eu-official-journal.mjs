@@ -414,6 +414,9 @@ const sharesValue = (a = [], b = []) => a.some(value => b.includes(value));
 // Numbers of one kind, such as two tax IDs, that differ name two different parties.
 const sameKind = (a, b) => a.slice(0, a.lastIndexOf(':')) === b.slice(0, b.lastIndexOf(':'));
 
+// The consolidated file sometimes keeps a registration number as a tax number.
+const numberKey = id => id.replace(/^(?:taxid|regnum):/, '');
+
 /** Full names in comparable form. Other scripts keep their own letters. */
 function nameKeys(entry) {
   return new Set([entry.name, ...(entry._aliases ?? [])].map(name => {
@@ -430,34 +433,37 @@ function indexListings(entries) {
       if (!byProgram.has(program)) byProgram.set(program, { names: new Map(), identifiers: new Map() });
       const index = byProgram.get(program);
       for (const name of listing.names) index.names.set(name, [...(index.names.get(name) ?? []), entry]);
-      for (const id of entry._identifiers ?? []) index.identifiers.set(id, entry);
+      for (const id of entry._identifiers ?? []) index.identifiers.set(numberKey(id), entry);
     }
   }
   return byProgram;
 }
 
-/** Whether `index` already carries this listing, under the same programme. */
-function hasListing(index, record) {
-  return record.programs.some(program => {
+/** The entry of `index` that is this listing, under the same programme. */
+function findListing(index, record) {
+  const differs = (a = [], b = []) => a.length && b.length && !sharesValue(a, b);
+  for (const program of record.programs) {
     const known = index.get(program);
-    if (!known) return false;
-    if (record._identifiers?.some(id => known.identifiers.has(id))) return true;
-    return [...nameKeys(record)].some(name => (known.names.get(name) ?? []).some(entry => {
-      // One name listed twice on one day is one listing, even where a birth date was mistyped.
-      if (entry.effectiveAt === record.effectiveAt) return true;
-      // An older namesake is someone else until an identifier says otherwise.
-      if (Number(entry.effectiveAt) < Number(record.effectiveAt)) return false;
-      const differs = (a = [], b = []) => a.length && b.length && !sharesValue(a, b);
-      return !differs(record._dobs, entry._dobs)
-        && !(record._identifiers ?? []).some(id => (entry._identifiers ?? []).some(other => sameKind(id, other)));
-    }));
-  });
+    const numbered = known && record._identifiers?.map(numberKey).find(key => known.identifiers.has(key));
+    if (numbered) return known.identifiers.get(numbered);
+    for (const name of known ? nameKeys(record) : []) {
+      const found = (known.names.get(name) ?? []).find(entry => {
+        if ((record._identifiers ?? []).some(id => (entry._identifiers ?? []).some(other => sameKind(id, other)))) return false;
+        // One name listed twice on one day is one listing, even where a birth date was mistyped.
+        if (entry.effectiveAt === record.effectiveAt) return true;
+        // An older namesake is someone else until an identifier says otherwise.
+        return Number(entry.effectiveAt) > Number(record.effectiveAt) && !differs(record._dobs, entry._dobs);
+      });
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
-/** Of `records`, the IDs of listings that `known` already carries. */
+/** For each of `records` that `known` already carries: its ID, and the ID it has there. */
 export function listingsAlreadyIn(records, known) {
   const index = indexListings(known);
-  return new Set(records.filter(record => hasListing(index, record)).map(record => record.id));
+  return new Map(records.map(record => [record.id, findListing(index, record)?.id]).filter(([, id]) => id));
 }
 
 const numberOf = record => record.id.slice(record.id.lastIndexOf('-') + 1);
@@ -465,8 +471,9 @@ const celexOf = record => record.id.split('-')[2];
 
 /**
  * Whether a later law took this name off the list it was added to. A number is
- * trusted only when the law gives the same regulation, annex, heading and section;
- * a doubtful deletion leaves the name listed.
+ * trusted only with the same regulation, annex, heading and section. A name needs
+ * the same regulation and annex, and must not contradict the number or section the
+ * law gives. A doubtful deletion leaves the name listed.
  */
 function isDeleted(record, deletions, list) {
   if (!list) return false;
@@ -476,9 +483,10 @@ function isDeleted(record, deletions, list) {
   return deletions.some(deletion => {
     const [deletedBase, deletedAnnex] = deletion.list.split('|');
     if (deletion.celex <= celexOf(record) || !base || deletedBase !== base) return false;
-    if (annex && deletedAnnex && annex !== deletedAnnex) return false;
-    return (name && deletion.names.includes(name))
-      || (annex && deletion.list === list && type && deletion.type === type && deletion.numbers.includes(numberOf(record)));
+    if (!annex || annex !== deletedAnnex || (deletion.type && type && deletion.type !== type)) return false;
+    const numbered = deletion.numbers.includes(numberOf(record));
+    return (name && deletion.names.includes(name) && (numbered || !deletion.numbers.length))
+      || (numbered && deletion.list === list && type && deletion.type === type);
   });
 }
 

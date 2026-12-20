@@ -164,6 +164,16 @@ describe('matching a law’s listings to the stored file', () => {
     assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { _dobs: ['1956-04-03'] })), true, 'a birth date mistyped in one copy');
   });
 
+  it('keeps a same-day namesake whose number differs', () => {
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { _identifiers: ['taxid:RU:111111111111'] })), false);
+    assert.equal(known(held(1, 'Ivan Ivanovich TESTOV', { _identifiers: ['eu:1'] })), true, 'an EU file number says nothing about the party');
+  });
+
+  it('recognises a number that the stored file keeps in the wrong field', () => {
+    const [company] = parse(ADDED + table(HEADER, ['988.', 'Test Automation', ['Registration number (OGRN): 1022101130314', 'INN: 2128006240'], 'A reason.', '17.12.2026'])).records;
+    assert.ok(listingsAlreadyIn([company], [held(1, 'Test Automation', { _identifiers: ['taxid:RU:1022101130314'] })]).has(company.id));
+  });
+
   it('does not let a namesake hide a new listing', () => {
     const earlier = String(Date.UTC(2026, 9, 12));
     const later = String(Date.UTC(2026, 11, 18));
@@ -284,6 +294,14 @@ describe('ingestEuOfficialJournal', () => {
       '32026R9005': { title: UKRAINE, body: act(annex + p('the following entry is deleted:') + p(text)) } })));
     for (const text of ['Test Bank', '‘Test Bank’;', 'Test Bank (TB)', 'Test Bank a.k.a. TB Group', 'TEST BANK']) assert.deepEqual(await left(text), [], text);
     for (const text of ['Test Bank Leasing', 'JSC Test Bank Leasing', 'Son of Test Bank']) assert.deepEqual(await left(text), ['Test Bank'], text);
+
+    const other = async (intro, instruction, ...lines) => names(await run({}, server({ '32026R9001': added,
+      '32026R9005': { title: UKRAINE, body: act(p(intro) + p(instruction) + lines.map(p).join('')) } })));
+    const annexOne = 'Annex I to Regulation (EU) No 269/2014 is amended as follows:';
+    assert.deepEqual(await other(annexOne, 'in the section ‘B. Entities’, the following entry is deleted:', '‘7.', 'Test Bank'), [], 'the same entry');
+    assert.deepEqual(await other(annexOne, 'the following entry is deleted:', '‘9.', 'Test Bank'), ['Test Bank'], 'a namesake with another number');
+    assert.deepEqual(await other(annexOne, 'in the section ‘A. Persons’, the following entry is deleted:', 'Test Bank'), ['Test Bank'], 'a namesake in another section');
+    assert.deepEqual(await other('The list is amended as follows:', 'the following entry is deleted:', 'Test Bank'), ['Test Bank'], 'no annex given');
   });
 
   it('never follows a redirect off the Publications Office', async () => {

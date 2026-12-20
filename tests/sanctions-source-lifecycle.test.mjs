@@ -561,7 +561,7 @@ describe('sanctions source lifecycle', () => {
         activated: true, clock: now + 12 * HOUR, io: {
           ingestEuOfficialJournal: () => assert.fail('the laws are not read while the official file works'),
           ingestEuEntries: async () => ({ error: null, publishedAtMs: now + 12 * HOUR,
-            records: [row(EU_SOURCE, 1), official(501, 'Law Listing 1'), official(502, 'Law Listing 2'), official(503, 'Not In Any Law Read')] }),
+            records: [row(EU_SOURCE, 1), { ...official(501, 'Law Listing 1'), effectiveAt: String(now + 86400000) }, official(502, 'Law Listing 2'), official(503, 'Not In Any Law Read')] }),
         } });
       assert.equal(recovered.data._sourceHealth[EU_SOURCE].status, 'ok');
       assert.deepEqual(euIds(recovered), [1, 501, 502, 503].map(id => `${EU_SOURCE}:${id}`));
@@ -571,6 +571,16 @@ describe('sanctions source lifecycle', () => {
       assert.equal(recovered.data._changes.events.some(event => event.op === 'removed'), false, 'law IDs never appear as removals');
       assert.deepEqual(normalize(recovered.data._changes.events.filter(event => event.op === 'added').map(event => event.id)),
         [501, 502, 503].map(id => `${EU_SOURCE}:${id}`), 'the change log records each listing when the file returns');
+    });
+
+    it('counts the stored names when the official file downloads but is not usable', async () => {
+      const first = await publish();
+      const down = await publish({ successes: DOWN, stored: await save(first), clock: now + 6 * HOUR, io: journal(supplementOf(lawRow(1), lawRow(2))) });
+      const future = await publish({ stored: await save(down), clock: now + 12 * HOUR,
+        io: { ingestEuEntries: async () => ({ error: null, publishedAtMs: now + 30 * 86400000, records: [row(EU_SOURCE, 1)] }) } });
+      assert.equal(future.data._sourceHealth[EU_SOURCE].status, 'retained');
+      assert.deepEqual(euIds(future), euIds(down));
+      assert.equal(future.data._sourceHealth[EU_SOURCE].recordCount, 3);
     });
 
     it('publishes none of a malformed result, and nothing once the stored file expires', async () => {

@@ -1116,8 +1116,9 @@ async function fetchSanctionsPressure() {
     _sourceSnapshots[source] = selected.snapshot;
     _sourceHealth[source] = selected.health;
   }
-  if (_sourceHealth[EU_SOURCE].status === 'retained' && euSupplement) {
-    _sourceSnapshots[EU_SOURCE].supplement = euSupplement;
+  if (_sourceHealth[EU_SOURCE].status === 'retained') {
+    // Without a new result, the stored one stays: the file can download and still be unusable.
+    if (euSupplement) _sourceSnapshots[EU_SOURCE].supplement = euSupplement;
     const added = euSupplementRecords(_sourceSnapshots[EU_SOURCE]).length;
     _sourceHealth[EU_SOURCE].recordCount += added;
     console.log(`  EU: ${added} listing(s) from the Official Journal on top of the stored file`);
@@ -1157,7 +1158,7 @@ async function fetchSanctionsPressure() {
     // The returning EU file gives its own IDs to names already added from the laws.
     const supplemented = _sourceHealth[EU_SOURCE].status === 'ok' ? euSupplementRecords(storedEu) : [];
     if (supplemented.length) {
-      const known = listingsAlreadyIn(euEntries, supplemented);
+      const known = new Set(listingsAlreadyIn(supplemented, euEntries).values());
       for (const entry of entries) if (known.has(entry.id)) entry.isNew = false;
     }
   }
