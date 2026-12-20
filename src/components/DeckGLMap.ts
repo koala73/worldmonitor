@@ -106,7 +106,8 @@ import { getCachedStorageFacilityRegistry } from '@/shared/storage-facility-regi
 import { getCachedFuelShortageRegistry } from '@/shared/fuel-shortage-registry-store';
 // getCountryCentroid is imported lower in the file alongside other
 // country-geometry helpers; don't re-import it here.
-import { tokenizeForMatch, matchesAnyKeyword, matchConflictNews, matchRelatedNews } from '@/utils/keyword-match';
+import { tokenizeForMatch, matchesAnyKeyword } from '@/utils/keyword-match';
+import { matchConflictNews, matchRelatedNews } from '@/utils/related-news-match';
 import { getCurrentLanguageTag, getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
 import { getCSSColor } from '@/utils/theme-colors';

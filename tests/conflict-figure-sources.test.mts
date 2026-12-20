@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { CONFLICT_ZONES, INTEL_HOTSPOTS } from '../shared/geo-data';
-import { findMatchingKeywords, matchConflictNews, matchRelatedNews, tokenizeForMatch } from '../src/utils/keyword-match';
+import { findMatchingKeywords, tokenizeForMatch } from '../src/utils/keyword-match';
+import { matchConflictNews, matchRelatedNews } from '../src/utils/related-news-match';
 
 const FIGURE_FIELDS = ['casualties', 'displaced'] as const;
 

@@ -40,7 +40,7 @@ const SCAN_DIRS = ['src/services', 'src/app'];
 const SCAN_FILES = [
   'scripts/shared/news-clustering-core.js',
   'scripts/shared/news-item-fields.js',
-  'src/utils/keyword-match.ts',
+  'src/utils/related-news-match.ts',
   'src/components/MapPopup.ts',
 ];
 
