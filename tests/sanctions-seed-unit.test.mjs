@@ -7,6 +7,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import sax from 'sax';
 import { ingestSemaEntries, mergeSanctionEntries, ofacRegistrationToIdentifier, parseSemaXml, SEMA_SOURCE, SEMA_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION } from '../scripts/_sema-sanctions.mjs';
 import { EU_SOURCE, EU_TIMEOUT_MS } from '../scripts/_eu-sanctions.mjs';
+import { EU_OJ_ROW_ID, EU_OJ_TIMEOUT_MS, listingsAlreadyIn } from '../scripts/_eu-official-journal.mjs';
 import { UK_SOURCE, UK_TIMEOUT_MS } from '../scripts/_uk-sanctions.mjs';
 import { UN_SOURCE, UN_TIMEOUT_MS } from '../scripts/_un-sanctions.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS } from '../scripts/_csl-sanctions.mjs';
@@ -37,7 +38,7 @@ const pureSrc = seedSrc
   .replace(/loadEnvFile\([^)]+\);/, '')
   .replace(/async function fetchSource[\s\S]*/, ''); // remove network + runSeed tail
 
-const ctx = vm.createContext({ console, Date, Math, Number, Array, Map, Set, String, RegExp, SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, assertSanctionsCountSourcesMapped });
+const ctx = vm.createContext({ console, Date, Math, Number, Array, Map, Set, String, RegExp, SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID, EU_OJ_ROW_ID, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, assertSanctionsCountSourcesMapped });
 vm.runInContext(pureSrc, ctx);
 
 const {
@@ -378,6 +379,8 @@ async function partialPublication({ sources = ['CONSOLIDATED'], cached = [], sna
     verifySeedKey: async (key) => key === 'sanctions:pressure:v1' ? { entries: cached } : null,
     readSeedSnapshot: async key => key === 'sanctions:source-snapshots:v1' ? snapshots : null,
     readExistingSeedMetaStrict: async () => null,
+    EU_OJ_ROW_ID, EU_OJ_TIMEOUT_MS, listingsAlreadyIn,
+    ingestEuOfficialJournal: async ({ previous }) => ({ supplement: previous ?? null, error: 'EU_OJ_FIXTURE_OFF' }),
     ingestEuEntries: async () => ({ records: [], publishedAtMs: 0, error: 'EU_FIXTURE_OFF' }),
     ingestUkEntries: async () => ({ records: [], publishedAtMs: 0, error: 'UK_FIXTURE_OFF' }),
     ingestUnEntries: async () => ({ records: [], publishedAtMs: 0, error: 'UN_FIXTURE_OFF' }),

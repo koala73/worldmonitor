@@ -19,6 +19,7 @@ import { isDesktopRuntime } from '@/services/runtime';
 import type { NewsLocationMarker as NewsLocationInput } from '@/types';
 import type { GlobeInstance, ConfigOptions } from 'globe.gl';
 import { INTEL_HOTSPOTS, CONFLICT_ZONES, STRATEGIC_WATERWAYS } from '@/config/geo';
+import { conflictFigureSourceLink, conflictFigureSourceText } from '@/components/conflict-figure';
 import { getCachedMilitaryBases, preloadMilitaryBases } from '@/services/military-base-config';
 import { pickClusterAnchor } from '@/services/military-cluster-anchor';
 import { ensurePipelineRoutes, getCachedPipelineRoutes, resolveStaticPipelineRoutes, type PipelineRouteSet } from '@/services/pipeline-routes';
@@ -71,7 +72,7 @@ import {
 } from '@/utils/globe-marker-budget';
 import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 import type { FeatureCollection, Geometry } from 'geojson';
-import type { MapLayers, Hotspot, MilitaryFlight, MilitaryVessel, MilitaryVesselCluster, NaturalEvent, InternetOutage, CyberThreat, SocialUnrestEvent, UcdpGeoEvent, MilitaryBase, GammaIrradiator, Spaceport, EconomicCenter, StrategicWaterway, CriticalMineralProject, AIDataCenter, UnderseaCable, Pipeline, CableAdvisory, RepairShip, AisDisruptionEvent, AisDensityZone, AisDisruptionType } from '@/types';
+import type { MapLayers, ConflictFigure, Hotspot, MilitaryFlight, MilitaryVessel, MilitaryVesselCluster, NaturalEvent, InternetOutage, CyberThreat, SocialUnrestEvent, UcdpGeoEvent, MilitaryBase, GammaIrradiator, Spaceport, EconomicCenter, StrategicWaterway, CriticalMineralProject, AIDataCenter, UnderseaCable, Pipeline, CableAdvisory, RepairShip, AisDisruptionEvent, AisDensityZone, AisDisruptionType } from '@/types';
 import type { Earthquake } from '@/services/earthquakes';
 import type { AirportDelayAlert } from '@/services/aviation';
 import { MapPopup, weatherPopupContent } from './MapPopup';
@@ -302,11 +303,10 @@ interface ConflictZoneMarker extends BaseMarker {
   name: string;
   intensity: string;
   parties: string[];
-  casualties?: string;
+  casualties?: ConflictFigure;
   center: [number, number];
   startDate?: string;
   peaceAgreements?: string[];
-  totalFatalities?: string;
 }
 interface MilBaseMarker extends BaseMarker {
   _kind: 'milbase';
@@ -539,7 +539,7 @@ interface GlobePolygon {
 
   intensity?: string;
   parties?: string[];
-  casualties?: string;
+  casualties?: ConflictFigure;
 
   satellite?: string;
   datetime?: string;
@@ -1172,7 +1172,7 @@ export class GlobeMap {
         if (d._kind === 'conflict') {
           let label = `<b>${escapeHtml(d.name)}</b>`;
           if (d.parties?.length) label += `<br/>${t('components.deckgl.tooltip.parties')}: ${d.parties.map(p => escapeHtml(p)).join(', ')}`;
-          if (d.casualties) label += `<br/>${t('components.deckgl.tooltip.casualties')}: ${escapeHtml(d.casualties)}`;
+          if (d.casualties) label += `<br/>${t('components.deckgl.tooltip.casualties')}: ${escapeHtml(d.casualties.value)} (${conflictFigureSourceText(d.casualties)})`;
           return label;
         }
         if (d._kind === 'imageryFootprint') {
@@ -1966,7 +1966,7 @@ export class GlobeMap {
       const ic = d.intensity === 'high' ? '#ff3030' : d.intensity === 'medium' ? '#ff8800' : '#ffcc00';
       html = `<span style="color:${ic};font-weight:bold;">⚔ ${esc(d.name)}</span>` +
              (d.parties.length ? `<br><span style="opacity:.7;">${d.parties.map(esc).join(', ')}</span>` : '') +
-             (d.casualties ? `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.casualties')}: ${esc(d.casualties)}</span>` : '') +
+             (d.casualties ? `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.casualties')}: ${esc(d.casualties.value)}</span><br>${conflictFigureSourceLink(d.casualties)}` : '') +
              `<details class="conflict-history-details" style="margin-top:6px;"><summary style="cursor:pointer;font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:.6;list-style:none;user-select:none;padding:2px 0;">📜 ${t('popups.mapPopup.historicalProfile')}</summary>` +
              `<div class="conflict-history-content" style="margin-top:4px;"><span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${t('common.loading')}</span></div></details>`;
     } else if (d._kind === 'milbase') {
@@ -2111,7 +2111,7 @@ export class GlobeMap {
               d.peaceAgreements?.length ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;display:block;margin-bottom:1px;">${t('popups.mapPopup.history.peaceAgreements')}</span>${d.peaceAgreements.map(a => `<div style="opacity:.7;">· ${esc(a)}</div>`).join('')}</div>` : '',
               recordedFatalities > 0
                 ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">${t('popups.mapPopup.history.recordedFatalities')}</span><span>~${recordedFatalities.toLocaleString(getLocale())}</span></div>`
-                : d.totalFatalities ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">${t('popups.mapPopup.history.totalFatalities')}</span><span>${esc(d.totalFatalities)}</span></div>` : '',
+                : '',
             ].filter(Boolean).join('');
             setTrustedHtml(content, trustedHtml(rows || `<span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${t('components.deckgl.tooltip.noUcdpData')}</span>`, 'legacy direct innerHTML migration'));
           } catch {
@@ -3195,7 +3195,6 @@ export class GlobeMap {
       center: z.center,
       startDate: z.startDate,
       peaceAgreements: z.peaceAgreements,
-      totalFatalities: z.totalFatalities,
     }));
     this.flushMarkers();
   }
