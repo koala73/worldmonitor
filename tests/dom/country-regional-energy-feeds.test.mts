@@ -65,6 +65,7 @@ describe('regional energy presentation', () => {
     expect(regionalMetricLabel('energy.wind')).toBe('Wind output');
     expect(regionalMetricLabel('fuel.retail_price')).toBe('Retail price');
     expect(regionalMetricLabel('fuel.distributor_price')).toBe('Distributor price');
+    expect(regionalMetricLabel('fuel.price_floor')).toBe('Price floor');
     expect(regionalMetricLabel('imports.india')).toBe('Imports from India');
     expect(regionalMetricLabel('gas.lng_share_of_supply')).toBe('LNG share of gas supply');
     expect(regionalMetricLabel('price.day_ahead')).toBe('Day-ahead price');

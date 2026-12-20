@@ -72,6 +72,8 @@ stored as `{ "date": ISO }`; the tests rebuild workbooks from these rows.
 `npa-documents-expump.json` is the unmodified first page of NPA's
 industry-data documents portal (`NPA_DOCUMENTS_URL`), captured on 2026-12-19
 after the portal replaced the WordPress media library.
+`npa-industry-data.html` is the payload fragment of `NPA_INDUSTRY_DATA_URL` that
+holds the price floors, captured on 2026-12-20 with staff ids removed.
 `sonabhy-page.html` keeps only the page's Nuxt state script tag and
 `sonabhy-state.js` is that state. `zera-home.html` is trimmed to the price
 widget, `creg-page.html` to the three newest price tables, `doe-ncr-page.html`

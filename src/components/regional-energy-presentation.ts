@@ -61,6 +61,7 @@ const METRIC_LABELS: Record<string, string> = {
   'fuel.retail_price.high': 'Highest retail price',
   'fuel.wholesale_price': 'Wholesale price',
   'fuel.distributor_price': 'Distributor price',
+  'fuel.price_floor': 'Price floor',
   'fuel.reference_price': 'Reference retail price',
   'fuel.import_parity_price': 'Import parity price',
   'fuel.fob_price': 'FOB price',
