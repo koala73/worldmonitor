@@ -3732,7 +3732,9 @@ export class App {
     try {
       ownershipMetadataExists = localStorage.getItem(STORAGE_KEYS.sourceGateOwnership) !== null;
     } catch { /* optional persistence */ }
-    const storedDisabled = loadDisabledFeedList(null);
+    const storedDisabled = SITE_VARIANT === 'full'
+      ? repairDisabledFeedList(this.currentSourceCapLanguage())
+      : loadDisabledFeedList(null);
     const persistedDisabled = new Set(storedDisabled ?? []);
     const pending = this.state.pendingSourcePreferences;
     const baselineDisabled = new Set(pending?.fallbackDisabledSources ?? storedDisabled ?? []);

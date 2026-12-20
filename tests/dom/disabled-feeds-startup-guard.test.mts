@@ -77,6 +77,35 @@ describe('disabled feeds startup guard (#12725)', () => {
     app.destroy();
   });
 
+  it('keeps the defaults through a plan check when the repaired list cannot be saved', () => {
+    seedReturningDisabledFeeds(JSON.stringify(['Reuters']));
+    const app = makeApp();
+    const live = app as unknown as {
+      state: { disabledSources: Set<string> };
+      applyCloudSyncedPrefsToRuntime(keys: readonly string[]): void;
+      reconcileSourceLimitForTier(pro: boolean): boolean;
+    };
+    localStorage.setItem(STORAGE_KEYS.disabledFeeds, '{}');
+    const storage = localStorage;
+    vi.stubGlobal('localStorage', {
+      getItem: storage.getItem.bind(storage),
+      removeItem: storage.removeItem.bind(storage),
+      setItem(key: string, value: string) {
+        if (key === STORAGE_KEYS.disabledFeeds) throw new DOMException('Full', 'QuotaExceededError');
+        storage.setItem(key, value);
+      },
+    });
+    try {
+      live.applyCloudSyncedPrefsToRuntime([STORAGE_KEYS.disabledFeeds]);
+      live.reconcileSourceLimitForTier(true);
+      expect(localStorage.getItem(STORAGE_KEYS.disabledFeeds)).toBe('{}');
+      expect([...live.state.disabledSources].sort()).toEqual(computeDefaultDisabledSources('en').sort());
+    } finally {
+      vi.unstubAllGlobals();
+      app.destroy();
+    }
+  });
+
   it('keeps every source on when cloud sync delivers an empty list', () => {
     seedReturningDisabledFeeds(JSON.stringify(['Reuters']));
     const app = makeApp();
