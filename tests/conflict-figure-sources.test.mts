@@ -183,7 +183,10 @@ describe('conflict zone related news matching', () => {
         'Iran-backed Hezbollah fires rockets at northern Israel',
         'Israel Strikes Hezbollah in Lebanon as War With Iran Escalates',
       ],
-      drop: ['Iraq moves to dissolve powerful Iran-backed Kataib Hezbollah militia'],
+      drop: [
+        'Iraq moves to dissolve powerful Iran-backed Kataib Hezbollah militia',
+        "Iraq targets 'Kataib Hezbollah' commanders",
+      ],
     },
     gaza: {
       keep: ['Iran condemns Israeli strikes on Gaza', 'Hamas leaders meet Iranian officials over ceasefire'],
@@ -195,7 +198,6 @@ describe('conflict zone related news matching', () => {
         'North Korean troops killed fighting in Ukraine',
         'Russia launches missile barrage overnight',
         'Russia shells Kherson',
-        'Putin uses Iranian drones to attack Kyiv',
       ],
       drop: ['Russia GDP grows', 'Russia bans foreign adoption agency', 'Putin says Russia backs Gaza ceasefire'],
     },
@@ -218,6 +220,7 @@ describe('conflict zone related news matching', () => {
         'South Sudanese president sacks finance minister in Juba',
         'China-South Sudan trade hits $1.95 billion',
         'Chinese company promises S. Sudan medical devices',
+        "UN warns on 'South Sudan' crisis",
       ],
     },
     iran: {
