@@ -59,6 +59,7 @@ import {
   loadFromStorage,
   markStorageQuotaExceeded,
   parseMapUrlState,
+  isDashboardPath,
   readDashboardSearchQuery,
   saveToStorage,
   showToast,
@@ -4283,7 +4284,7 @@ export class App {
     this.pendingDeepLinkSearchQuery = null;
     if (
       searchQuery
-      && (url.pathname === '/dashboard' || url.pathname === '/dashboard/')
+      && isDashboardPath(url.pathname)
     ) {
       void this.openSearch({ initialQuery: searchQuery });
       return;

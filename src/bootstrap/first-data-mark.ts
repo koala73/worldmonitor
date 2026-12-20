@@ -41,6 +41,18 @@ function showsData(element: Element | null | undefined): element is Element {
   return !!element && element.isConnected && inViewport(element);
 }
 
+/** `shownAt` is when the data's frame began; hidden before it means the data never painted while visible. */
+function record(source: string, shownAt: number, at: number): void {
+  reported = true;
+  if (shownAt >= firstHiddenAt) return;
+  try {
+    performance.mark(FIRST_DATA_MARK, { startTime: at, detail: { source } });
+  } catch {
+    // A browser without mark options still gets the RUM value below.
+  }
+  reportFirstDataRum(Math.round(at), source);
+}
+
 /**
  * Call right after real data was written. The candidate is checked again in
  * the next frame and once more after that frame paints: content that a later
@@ -48,28 +60,24 @@ function showsData(element: Element | null | undefined): element is Element {
  * screen, so it does not count and leaves the measurement to the next
  * candidate. The time recorded is just after the paint, so a debounced or
  * batched write is measured when it reaches the screen, not when it was queued.
- * `paintedAt` is for content the page painted before this module ran.
+ * `paintedAt` is for content already painted before this call: it counts at
+ * that time, whatever replaces it next.
  */
 export function reportFirstData(source: string, candidate: Element | FirstDataCandidate | null | undefined, paintedAt?: number): void {
   if (reported || !candidate || typeof window === 'undefined' || typeof performance === 'undefined') return;
   const current: FirstDataCandidate = typeof candidate === 'function' ? candidate : () => candidate;
   if (!showsData(current())) return;
+  if (paintedAt !== undefined) {
+    record(source, paintedAt, paintedAt);
+    return;
+  }
   requestAnimationFrame(() => {
     if (reported || !showsData(current())) return;
     const frameAt = performance.now();
     // A timer queued from a frame callback runs after that frame paints.
     setTimeout(() => {
       if (reported || !showsData(current())) return;
-      reported = true;
-      // Hidden before the frame means the data never painted while visible.
-      if ((paintedAt ?? frameAt) >= firstHiddenAt) return;
-      const at = paintedAt ?? performance.now();
-      try {
-        performance.mark(FIRST_DATA_MARK, { startTime: at, detail: { source } });
-      } catch {
-        // A browser without mark options still gets the RUM value below.
-      }
-      reportFirstDataRum(Math.round(at), source);
+      record(source, frameAt, performance.now());
     }, 0);
   });
 }

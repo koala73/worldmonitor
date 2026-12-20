@@ -51,6 +51,23 @@ describe('reportFirstData', () => {
     expect(rum).toHaveBeenCalledWith(5, 'shell-brief');
   });
 
+  it('keeps an earlier paint when the app replaces the content in the next frame', async () => {
+    const painted = element();
+    reportFirstData('shell-brief', painted, 5);
+    painted.remove();
+    await nextFrame();
+    expect(rum).toHaveBeenCalledWith(5, 'shell-brief');
+  });
+
+  it('drops an earlier paint that happened while the page was hidden', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    reportFirstData('shell-brief', element(), performance.now() + 1);
+    await nextFrame();
+    expect(marks()).toHaveLength(0);
+    expect(rum).not.toHaveBeenCalled();
+  });
+
   it('marks the next frame once and sends the source to RUM', async () => {
     reportFirstData('insights', element());
     reportFirstData('live-news', element());
