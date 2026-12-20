@@ -190,7 +190,27 @@ function releaseFailOpenFallback(key) {
   return failOpenFallbackDedup.delete(key);
 }
 
+/**
+ * Atomically claim a notification dedup key and push the serialized event onto
+ * wm:events:queue so a process exit between claim and push can never leave a
+ * claimed key with no queued alert (#12785).
+ *
+ * KEYS[1]: dedup key (wm:notif:scan-dedup:...)
+ * KEYS[2]: event queue key (wm:events:queue)
+ * ARGV[1]: serialized JSON event message
+ * ARGV[2]: dedup TTL in seconds (positive integer)
+ *
+ * Returns 'OK' when claimed and queued, or 'DUP' when KEYS[1] already exists.
+ */
+const CLAIM_AND_PUSH_NOTIFICATION_SCRIPT = [
+  "if redis.call('EXISTS', KEYS[1]) == 1 then return 'DUP' end",
+  "redis.call('LPUSH', KEYS[2], ARGV[1])",
+  "redis.call('SET', KEYS[1], '1', 'EX', ARGV[2])",
+  "return 'OK'",
+].join('\n');
+
 module.exports = {
+  CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
   buildDedupMaterial,
   classifySetNxResult,
   normalizeNotificationSeverity,

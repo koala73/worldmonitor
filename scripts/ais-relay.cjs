@@ -96,7 +96,7 @@ const {
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
 const labelPool = require('./lib/label-pool.cjs');
-const { createGoogleNewsTransport, googleNewsSiteHosts, payloadWithResolvedLink, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
+const { createGoogleNewsTransport, googleNewsArticleId, googleNewsSiteHosts, payloadWithResolvedLink, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -138,8 +138,10 @@ const {
 } = require('./_yahoo-sector-valuations.cjs');
 const { countryNameToIso2 } = require('./shared/country-name-to-iso2.cjs');
 const {
+  CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
   buildDedupMaterial,
   classifySetNxResult,
+  normalizeNotificationSeverity,
   recordDedupOutcome,
   releaseFailOpenFallback,
 } = require('./shared/notification-dedup.cjs');
@@ -910,11 +912,11 @@ function startBootSeedLoop(label, metaKey, intervalMs, seedFn, onInitialError, o
   });
 }
 
-function upstashDel(key) {
+function upstashKeyExists(key) {
   return new Promise((resolve) => {
     if (!UPSTASH_ENABLED) return resolve(false);
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
-    const body = JSON.stringify(['DEL', key]);
+    const body = JSON.stringify(['GET', key]);
     const req = UPSTASH_HTTP_MODULE.request(url, {
       method: 'POST',
       headers: {
@@ -926,7 +928,7 @@ function upstashDel(key) {
       let data = '';
       resp.on('data', (chunk) => { data += chunk; });
       resp.on('end', () => {
-        try { resolve(JSON.parse(data)?.result === 1); } catch { resolve(false); }
+        try { resolve(JSON.parse(data)?.result != null); } catch { resolve(false); }
       });
       // Settles a response cut off mid-body; a no-op after end.
       resp.on('close', () => resolve(false));
@@ -957,6 +959,8 @@ function upstashEval(script, keys, args) {
       resp.on('end', () => {
         try { resolve(JSON.parse(data)?.result); } catch { resolve(null); }
       });
+      // Settles a response cut off mid-body; a no-op after end.
+      resp.on('close', () => resolve(null));
     });
     req.on('error', () => resolve(null));
     req.on('timeout', () => { req.destroy(); resolve(null); });
@@ -1120,38 +1124,9 @@ function marketMoveFields(assetClass, q) {
   };
 }
 
-// Dedup claims this process took, whose queue write failed and whose rollback
-// DEL failed too (key -> expiry ms). Redis still holds the claim although
-// nothing was queued; without this, every later copy reads it as a duplicate
-// and the alert is lost for the claim's whole TTL.
-const unreleasedDedupClaims = new Map();
-const MAX_UNRELEASED_DEDUP_CLAIMS = 1_000;
-
-function holdsUnreleasedDedupClaim(key) {
-  const expiresAt = unreleasedDedupClaims.get(key);
-  if (expiresAt == null) return false;
-  if (expiresAt > Date.now()) return true;
-  unreleasedDedupClaims.delete(key);
-  return false;
-}
-
-function rememberUnreleasedDedupClaim(key, ttlSeconds) {
-  if (unreleasedDedupClaims.size >= MAX_UNRELEASED_DEDUP_CLAIMS) {
-    const now = Date.now();
-    for (const [k, expiresAt] of unreleasedDedupClaims) if (expiresAt <= now) unreleasedDedupClaims.delete(k);
-    if (unreleasedDedupClaims.size >= MAX_UNRELEASED_DEDUP_CLAIMS) {
-      unreleasedDedupClaims.delete(unreleasedDedupClaims.keys().next().value);
-    }
-  }
-  unreleasedDedupClaims.set(key, Date.now() + ttlSeconds * 1000);
-}
-
 // Publishes in flight per dedup key (key -> settled promise of the last one).
-// Callers publish without awaiting, so two same-key publishes race: the second
-// sees the first's claim and stops, and if the first's queue write then fails
-// and rolls the claim back, neither is queued. A claim kept in
-// unreleasedDedupClaims races the other way: both calls take it again and both
-// queue. Run in order, each sees the outcome of the one before it.
+// Serializes same-key publishes so concurrent copies during a fail-open outage
+// or link resolution run in order and each sees the prior outcome.
 const dedupKeyPublishes = new Map();
 
 function inDedupKeyOrder(key, publish) {
@@ -1190,20 +1165,11 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       : notifySimpleHash(dedupMaterial);
     const dedupKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${dedupHash}`;
     return await inDedupKeyOrder(dedupKey, async () => {
-      let dedupResult = await upstashSetNx(dedupKey, '1', dedupTtl);
-      // The existing claim is ours and was never queued: take it again.
-      if (dedupResult === 'duplicate' && holdsUnreleasedDedupClaim(dedupKey)) dedupResult = 'new';
-      const dedupDecision = recordDedupOutcome(dedupResult, {
-        surface: 'ais-relay',
-        eventType,
-        severity,
-        fallbackKey: dedupKey,
-        fallbackTtlSeconds: dedupTtl,
-        emitTelemetry: recordNotificationDedupSetNxError,
-      });
       // Returns true once the event is queued or was already queued; callers
       // that keep their own edge state retry on false.
       const publishedAt = Date.now();
+      const normalizedSeverity = normalizeNotificationSeverity(severity);
+      const ttlSeconds = Math.max(1, Math.round(Number(dedupTtl) || 1800));
       const fanout = API_FANOUT_EVENT_TYPES.has(eventType);
       // Stable per-story / per-move id for API subscribers (occurrence-events.cjs).
       // The relay ignores it; it rides along in the queue message unchanged.
@@ -1216,9 +1182,44 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       const message = async () => JSON.stringify({
         eventType,
         payload: resolveLink ? await payloadWithResolvedLink(payload, resolveLink) : payload,
-        severity: dedupDecision.severity,
+        severity: normalizedSeverity,
         ...(variant ? { variant } : {}),
         publishedAt,
+      });
+
+      let dedupResult;
+      let msg = null;
+      let queuedByEval = false;
+      if (!UPSTASH_ENABLED) {
+        dedupResult = 'disabled';
+      } else if (resolveLink && googleNewsArticleId(payload?.link) && await upstashKeyExists(dedupKey)) {
+        // Read-only pre-check avoids hitting Google News on an already-claimed
+        // story without writing a claim before the atomic EVAL below.
+        dedupResult = 'duplicate';
+      } else {
+        msg = await message();
+        const evalResult = await upstashEval(
+          CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
+          [dedupKey, 'wm:events:queue'],
+          [msg, ttlSeconds],
+        );
+        if (evalResult === 'OK') {
+          dedupResult = 'new';
+          queuedByEval = true;
+        } else if (evalResult === 'DUP') {
+          dedupResult = 'duplicate';
+        } else {
+          dedupResult = 'error';
+        }
+      }
+
+      const dedupDecision = recordDedupOutcome(dedupResult, {
+        surface: 'ais-relay',
+        eventType,
+        severity: normalizedSeverity,
+        fallbackKey: dedupKey,
+        fallbackTtlSeconds: ttlSeconds,
+        emitTelemetry: recordNotificationDedupSetNxError,
       });
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
@@ -1231,37 +1232,25 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         if (storyKey && fanout && !onlyIfUnclaimed) {
           const titleKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifySimpleHash(dedupMaterial)}`;
           const titleClaim = await upstashSetNx(titleKey, '1', 1800);
-          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, await message());
+          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, msg ?? await message());
         }
         return true;
       }
-      const msg = await message();
-      const ok = await upstashLpush('wm:events:queue', msg);
+
+      const ok = queuedByEval || await upstashLpush('wm:events:queue', msg);
       if (ok) {
-        unreleasedDedupClaims.delete(dedupKey);
         if (fanout) teeApiFanout(eventType, msg);
         console.log(`[Notify] Queued ${dedupDecision.severity} event: ${eventType} — ${String(payload.title ?? '').slice(0, 60)}`);
         // Only here is the event new in the queue: a dedup hit above also
-        // returns true, and a failed LPUSH returns false below.
+        // returns true, and a failed push returns false below.
         if (onQueued) {
           try { onQueued(Date.now()); } catch (e) { console.warn('[Notify] onQueued error:', e?.message || e); }
         }
         return true;
-      } else {
-        // Rollback the dedup key so the next poll cycle can retry — avoids silent
-        // suppression for the full dedupTtl when a transient LPUSH fails.
-        console.warn(`[Notify] LPUSH failed for ${eventType} — rolling back dedup key`);
-        // Awaited so a publish queued behind this one (inDedupKeyOrder)
-        // claims after the rollback, not before it.
-        const released = await upstashDel(dedupKey).catch(() => false);
-        // false also covers an absent key, which costs at most one re-claim.
-        if (released) unreleasedDedupClaims.delete(dedupKey);
-        else rememberUnreleasedDedupClaim(dedupKey, dedupTtl);
-        // During a SET NX outage the claim is an in-process reservation; drop
-        // it too, or it suppresses the story for the rest of its TTL.
-        if (dedupDecision.action === 'fail_open') releaseFailOpenFallback(dedupKey);
-        return false;
       }
+      console.warn(`[Notify] LPUSH failed for ${eventType}`);
+      if (dedupDecision.action === 'fail_open') releaseFailOpenFallback(dedupKey);
+      return false;
     });
   } catch (e) {
     console.warn(`[Notify] publishNotificationEvent error (${eventType}):`, e?.message || e);

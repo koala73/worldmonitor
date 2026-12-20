@@ -66,7 +66,7 @@ async function startUpstash(t) {
   const queued = [];
   const apiFanout = [];
   // `coverage` maps a publisher-coverage key to [family, last seen] pairs.
-  const state = { failLpush: false, failLpushCount: 0, failSetNx: false, truncateDel: false, failDel: false, onDedupWrite: null, coverage: new Map() };
+  const state = { failLpush: false, failLpushCount: 0, failSetNx: false, failEval: false, failEvalCount: 0, truncateDel: false, truncateEval: false, failDel: false, onDedupWrite: null, coverage: new Map() };
   const run = (command) => {
     const [name, key, value, ...rest] = command;
     if (name === 'GET') return store.has(key) ? store.get(key).value : null;
@@ -98,6 +98,18 @@ async function startUpstash(t) {
     if (name === 'EVAL') {
       // ['EVAL', script, numkeys, key, ...args]: the tee's first argument is the message.
       if (command[3] === API_FANOUT_LIST) apiFanout.push(JSON.parse(command[4]));
+      if (command[2] === '2' && command[4] === EVENT_QUEUE) {
+        if (state.failEval) return 'ERR simulated outage';
+        if (state.failEvalCount > 0) { state.failEvalCount -= 1; return 'ERR simulated outage'; }
+        const dedupKey = command[3];
+        const msg = command[5];
+        const ttl = Number(command[6]);
+        if (store.has(dedupKey)) return 'DUP';
+        queued.push(JSON.parse(msg));
+        store.set(dedupKey, { value: '1', ttl });
+        state.onDedupWrite?.(dedupKey);
+        return 'OK';
+      }
       return 1;
     }
     return 'OK';
@@ -113,6 +125,11 @@ async function startUpstash(t) {
       // Apply the delete, then drop the connection after the headers, so the
       // response closes without ever ending.
       run(command);
+      res.writeHead(200);
+      res.flushHeaders();
+      return setTimeout(() => res.socket?.destroy(), 20);
+    }
+    if (state.truncateEval && Array.isArray(command) && command[0] === 'EVAL' && command[4] === EVENT_QUEUE) {
       res.writeHead(200);
       res.flushHeaders();
       return setTimeout(() => res.socket?.destroy(), 20);
@@ -500,8 +517,9 @@ test('two different headlines never share a story claim', async (t) => {
 test('a failed queue write does not lose a copy of the story published in the same cycle', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
   // Both copies are in one digest build, so their publishes run concurrently.
-  // The first claims the story and its queue write fails; the second must not
-  // have given up on the strength of that claim.
+  // The first fails both atomic EVAL and fail-open LPUSH; the second must not
+  // have given up on the strength of a leaked claim.
+  upstash.state.failEvalCount = 1;
   upstash.state.failLpushCount = 1;
   await cycle([
     { title: CNN_TITLE, source: 'CNN World' },
@@ -512,11 +530,11 @@ test('a failed queue write does not lose a copy of the story published in the sa
 
 test('a Redis response cut off mid-body does not stall later copies of the story', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
-  // The first copy's queue write fails, and the rollback's response closes
-  // after its headers. The second copy waits on the first, so the rollback
-  // must settle for it to run.
+  // The first copy's EVAL response closes after its headers and fail-open
+  // LPUSH fails. The second copy waits on the first, so upstashEval must settle
+  // on close for the second copy to run.
+  upstash.state.truncateEval = true;
   upstash.state.failLpushCount = 1;
-  upstash.state.truncateDel = true;
   await cycle([
     { title: CNN_TITLE, source: 'CNN World' },
     { title: EGYPT_INDEPENDENT_TITLE, source: 'Egypt Independent' },
@@ -524,12 +542,10 @@ test('a Redis response cut off mid-body does not stall later copies of the story
   assert.deepEqual(titles(upstash.alerts()), [EGYPT_INDEPENDENT_TITLE], output());
 });
 
-test('a failed queue write whose rollback also fails does not lose a copy published in the same cycle', async (t) => {
+test('a failed queue write leaves no claim behind for a copy published in the same cycle', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
-  // The first copy's queue write fails and so does the DEL that would release
-  // its claim, so the claim stays in Redis although nothing was queued.
+  upstash.state.failEvalCount = 1;
   upstash.state.failLpushCount = 1;
-  upstash.state.failDel = true;
   await cycle([
     { title: CNN_TITLE, source: 'CNN World' },
     { title: EGYPT_INDEPENDENT_TITLE, source: 'Egypt Independent' },
@@ -537,28 +553,27 @@ test('a failed queue write whose rollback also fails does not lose a copy publis
   assert.deepEqual(titles(upstash.alerts()), [EGYPT_INDEPENDENT_TITLE], output());
 });
 
-test('a failed queue write whose rollback also fails does not hold the story for the next sighting', async (t) => {
+test('a failed queue write does not hold the story for the next sighting, and once queued the claim holds', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
+  upstash.state.failEval = true;
   upstash.state.failLpush = true;
-  upstash.state.failDel = true;
   await cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
   assert.deepEqual(titles(upstash.alerts()), []);
 
-  // Redis recovers; the stale claim is still there.
+  upstash.state.failEval = false;
   upstash.state.failLpush = false;
-  upstash.state.failDel = false;
   await cycle([{ title: EGYPT_INDEPENDENT_TITLE, source: 'Reuters' }]);
   assert.deepEqual(titles(upstash.alerts()), [EGYPT_INDEPENDENT_TITLE], output());
 
-  // Once a copy is queued, the claim holds again.
   await cycle([{ title: `${EGYPT_INDEPENDENT_TITLE} - Reuters`, source: 'Reuters' }]);
   assert.deepEqual(titles(upstash.alerts()), [EGYPT_INDEPENDENT_TITLE], output());
 });
 
 test('a failed queue write during a Redis outage does not hold the story in memory', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
-  // SET NX errors, so a critical alert fails open on an in-process claim.
-  upstash.state.failSetNx = true;
+  // EVAL errors, so a critical alert fails open on an in-process claim;
+  // when LPUSH also fails, that in-process reservation is released.
+  upstash.state.failEval = true;
   upstash.state.failLpush = true;
   await cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
   assert.deepEqual(titles(upstash.alerts()), []);
@@ -570,10 +585,12 @@ test('a failed queue write during a Redis outage does not hold the story in memo
 
 test('a story whose queue write failed is not claimed, so the next sighting alerts', async (t) => {
   const { upstash, cycle, output } = await startRelay(t);
+  upstash.state.failEval = true;
   upstash.state.failLpush = true;
   await cycle([{ title: CNN_TITLE, source: 'CNN World' }]);
   assert.deepEqual(titles(upstash.alerts()), []);
 
+  upstash.state.failEval = false;
   upstash.state.failLpush = false;
   await cycle([{ title: EGYPT_INDEPENDENT_TITLE, source: 'Reuters' }]);
   assert.deepEqual(titles(upstash.alerts()), [EGYPT_INDEPENDENT_TITLE], output());

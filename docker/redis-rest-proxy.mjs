@@ -1193,6 +1193,16 @@ const WRITE_REPORTS_SCRIPT = [
   "return 1",
 ].join('\n');
 
+// PINNED COPY of CLAIM_AND_PUSH_NOTIFICATION_SCRIPT in
+// scripts/shared/notification-dedup.cjs (#12785). Atomic dedup check + queue
+// LPUSH + EX claim so a relay restart between claim and push cannot drop an alert.
+const NOTIFICATION_CLAIM_AND_PUSH_SCRIPT = [
+  "if redis.call('EXISTS', KEYS[1]) == 1 then return 'DUP' end",
+  "redis.call('LPUSH', KEYS[2], ARGV[1])",
+  "redis.call('SET', KEYS[1], '1', 'EX', ARGV[2])",
+  "return 'OK'",
+].join('\n');
+
 const ALLOWED_EVAL_SCRIPTS = new Set([
   READ_REPORTS_SCRIPT,
   WRITE_REPORTS_SCRIPT,
@@ -1233,6 +1243,7 @@ const ALLOWED_EVAL_SCRIPTS = new Set([
   MILITARY_BASES_ARM_STAGING_KEY_TTL_IF_INACTIVE_SCRIPT,
   MILITARY_BASES_BACKFILL_META_IF_ACTIVE_SCRIPT,
   SENT_ALERT_WRITE_SCRIPT,
+  NOTIFICATION_CLAIM_AND_PUSH_SCRIPT,
   MERGE_TRANSIT_GATES_SCRIPT,
   MERGE_TRANSIT_WINDOW_SCRIPT,
 ]);
