@@ -20,7 +20,7 @@ import {
 import {
   QATARENERGY_PDF_URL, parseQatarFuel,
   ERB_INDEX_URL, discoverErbBuildUps, parseErbBuildUp,
-  NPA_DOCUMENTS_URL, discoverNpaWorkbook, assertNpaListingCurrent, parseNpaExPumpRows,
+  NPA_DOCUMENTS_URL, NPA_INDUSTRY_DATA_URL, discoverNpaWorkbook, npaListingRegresses, parseNpaExPumpRows, parseNpaPriceFloors,
   SONABHY_PAGE_URL, SONABHY_API_HOSTS, discoverSonabhyState, discoverSonabhyApi, parseSonabhyTariffs,
   ZERA_HOME_URL, parseZeraPrices,
   DOE_HOST, DOE_MEDIA_HOST, DOE_NCR_PAGE_URL, discoverDoeNcrPdfs, parseDoeNcrPrices,
@@ -367,11 +367,19 @@ export async function fetchRegionalEnergyFeed(id, { fetchFn = sourceFetch, nowMs
   }
   if (id === 'npa') {
     const listing = discoverNpaWorkbook(await read(NPA_DOCUMENTS_URL, 'json', undefined, 20000));
-    assertNpaListingCurrent(listing.day, await baseline());
-    // The workbook keeps one sheet per day with the newest first; only that
-    // sheet is read, and it must be the day the upload is named for.
-    points = parseNpaExPumpRows(await readFirstSheetRows(await read(listing.url, 'bytes', undefined, 55000), 'NPA'));
-    if (points[0].period !== listing.day) throw new Error('NPA listing sheet does not match its upload day');
+    const previous = await baseline();
+    const floors = parseNpaPriceFloors(await read(NPA_INDUSTRY_DATA_URL), nowMs);
+    if (npaListingRegresses(listing.day, previous)) {
+      // Keep the newer saved prices, each with its own date, beside today's floors.
+      console.warn(`NPA listing of ${listing.day} is older than the saved prices; keeping those`);
+      points = [...previous.observations.filter(p => p.metric !== 'fuel.price_floor'), ...floors];
+    } else {
+      // The workbook keeps one sheet per day with the newest first; only that
+      // sheet is read, and it must be the day the upload is named for.
+      const prices = parseNpaExPumpRows(await readFirstSheetRows(await read(listing.url, 'bytes', undefined, 55000), 'NPA'));
+      if (prices[0].period !== listing.day) throw new Error('NPA listing sheet does not match its upload day');
+      points = [...prices, ...floors];
+    }
   }
   if (id === 'sonabhy') {
     const state = await read(discoverSonabhyState(await read(SONABHY_PAGE_URL)));

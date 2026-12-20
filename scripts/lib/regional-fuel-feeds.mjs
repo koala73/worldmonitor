@@ -152,14 +152,11 @@ export function discoverNpaWorkbook(index) {
   return files[0];
 }
 
-export function assertNpaListingCurrent(day, previous) {
-  const saved = (previous?.observations ?? [])
-    .filter(point => typeof point?.metric === 'string' && point.metric.startsWith('fuel.retail_price'))
-    .map(point => point.period)
-    .filter(period => /^\d{4}-\d{2}-\d{2}$/.test(period ?? ''))
-    .sort()
-    .at(-1);
-  if (saved && day < saved) throw new Error(`NPA listing regresses: ${day} is older than saved ${saved}`);
+// True when the portal's newest listing is older than the retail prices already
+// saved: the portal that replaced the old site on 2026-12-19 lacks the October listings.
+export function npaListingRegresses(day, previous) {
+  return (previous?.observations ?? []).some(point => typeof point?.metric === 'string' && point.metric.startsWith('fuel.retail_price')
+    && /^\d{4}-\d{2}-\d{2}$/.test(point.period ?? '') && day < point.period);
 }
 
 const npaLabel = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : v);
@@ -205,6 +202,51 @@ export function parseNpaExPumpRows(sheetRows) {
   return [...points.values()];
 }
 const titleCase = s => s.split(' ').map(w => (/^[A-Z]{2,}\d*$/.test(w) && !/^RON\d*$|^LPG$|^MGO$/.test(w) ? w[0] + w.slice(1).toLowerCase() : w)).join(' ');
+
+// ---- Ghana NPA: ex-pump price floors (data block of the industry-data page) ----
+
+// The floors have no JSON endpoint; the page streams them as Next.js payload rows.
+export const NPA_INDUSTRY_DATA_URL = `https://${NPA_HOST}/industry-data`;
+// Named as in the ex-pump listing. The site labels all five "GH₵/Litre", but
+// NPA's signed notices head the column "GHS/Lt or Kg" and LPG is sold by weight.
+const NPA_FLOOR_PRODUCTS = {
+  PMS: ['Regular Petrol RON 91', 'GHS/l'], AGO: ['Diesel', 'GHS/l'], KEROSENE: ['Kerosene', 'GHS/l'],
+  'MGO-LOCAL': ['MGO Local', 'GHS/l'], LPG: ['LPG', 'GHS/kg'],
+};
+
+const findKey = (node, key) => {
+  if (!node || typeof node !== 'object') return undefined;
+  if (Object.hasOwn(node, key)) return node[key];
+  for (const child of Object.values(node)) {
+    const hit = findKey(child, key);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+};
+
+// The floor is the lowest price a marketer may charge for a two-week window,
+// before its own margins, so it has its own metric beside the retail prices.
+export function parseNpaPriceFloors(html, nowMs) {
+  const payload = [...String(html).matchAll(/<script[^>]*>self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g)].map(m => JSON.parse(m[1])[1]).join('');
+  const row = payload.split('\n').find(line => line.includes('"priceBands":['));
+  const bands = row && findKey(JSON.parse(row.replace(/^[0-9a-f]+:/, '')), 'priceBands');
+  if (!Array.isArray(bands)) throw new Error('Missing NPA price floors');
+  const points = new Map();
+  for (const band of bands) {
+    const from = String(band.effectiveFrom).match(/^(\d{4}-\d{2}-\d{2})T00:00:00\.000Z$/)?.[1];
+    if (!from || !validDay(from) || !Array.isArray(band.products) || !band.products.length) throw new Error('Changed NPA price floor window');
+    // Ghana keeps UTC, so a window posted ahead starts at its own timestamp.
+    if (Date.parse(band.effectiveFrom) > nowMs) continue;
+    for (const product of band.products) {
+      const known = Object.hasOwn(NPA_FLOOR_PRODUCTS, product.code) ? NPA_FLOOR_PRODUCTS[product.code] : null;
+      if (!known) throw new Error(`Changed NPA price floor product ${product.code}`);
+      if (product.unit !== 'GH₵/Litre' && !(product.code === 'LPG' && product.unit === 'GH₵/Kg')) throw new Error(`Changed NPA price floor unit ${product.unit}`);
+      addUnique(points, positive(observation('fuel.price_floor', from, product.floorPrice, known[1], known[0]), 1, 200, 'NPA price floor'));
+    }
+  }
+  if (!points.size) throw new Error('Missing NPA price floors');
+  return [...points.values()];
+}
 
 // ---- Burkina Faso SONABHY: official retail tariffs (Strapi JSON behind a Nuxt page) ----
 

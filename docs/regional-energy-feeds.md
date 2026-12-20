@@ -23,7 +23,7 @@ is added.
 | MEM | GT | Daily average prices monitored in Guatemala City: gasolines and diesel (GTQ/gal), LPG (GTQ per 25 lb cylinder and per lb); bunker, AvGas and Jet A-1 (GTQ/gal) | 12 hours |
 | QatarEnergy | QA | Monthly retail prices for premium and super gasoline and diesel (QAR/l), newest eight months served | 12 hours |
 | ERB | ZM | Monthly uniform pump price and wholesale price to marketers for petrol, diesel and kerosene (ZMW/l) | 12 hours |
-| NPA | GH | Average, lowest and highest ex-pump price across licensed marketers for petrol grades, diesel, kerosene and marine gas oil (GHS/l) and LPG (GHS/kg); crude and product FOB prices behind the price build-up in effect (USD/bbl, USD/MT) | 12 hours |
+| NPA | GH | Average, lowest and highest ex-pump price across licensed marketers for petrol grades, diesel, kerosene and marine gas oil (GHS/l) and LPG (GHS/kg); ex-pump price floors for the two-week window in effect and up to three earlier ones the page lists (same units) | 12 hours |
 | SONABHY | BF | Retail prices fixed by joint order in Ouagadougou and Bobo-Dioulasso: super, diesel, kerosene and DDO (XOF/l), butane by cylinder size | 1 day |
 | ZERA | ZW | Current petrol E20, diesel D50 and LPG prices in USD and ZWG; electricity tariff for the first 50 units | 12 hours |
 | DOE | PH | Weekly Metro Manila monitoring by city: common price, lowest and highest pump price per product (PHP/l) | 12 hours |
@@ -135,6 +135,15 @@ published per cubic metre and divided by 1,000 for ZMW per litre. The NPA
 ex-pump workbook keeps one sheet per publication day (hundreds of sheets), so
 the seeder streams only its first sheet; its summary rows (average, minimum,
 maximum across marketers) are the observations, not the per-company rows.
+The portal that replaced the NPA's old site lacks the October 2026 listings.
+While its newest listing is older than the saved prices, the seeder keeps the
+saved rows with their own dates. Each run also reads the price floors from the
+data block of the industry-data page. They are `fuel.price_floor`, never a
+retail price: a floor is the least a marketer may charge and excludes marketer
+and dealer margins. The site labels every floor per litre, but the NPA's signed
+notices say "GHS/Lt or Kg", so LPG is published per kilogram. The floors set
+this feed's content age, so health can be OK while the retail rows are old; the
+country page marks those rows on their own dates.
 SONABHY's page reads its tariffs from a Strapi CMS on a third-party host; the
 seeder reads the page's Nuxt state to confirm the CMS address before reading
 it, and a changed address fails the run. Burkina Faso prices are set by joint
