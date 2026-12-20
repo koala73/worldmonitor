@@ -89,7 +89,14 @@ async function publishSaudiCivilDefenseAlerts(items, { now, readCache, writeCach
   )));
   const misses = candidates.map((_, i) => i).filter((i) => !templates[i] && !LEVELS.has(levels[i]));
   if (misses.length) {
-    const result = await classify(misses.map((i) => candidates[i].title));
+    let result = null;
+    try {
+      result = await classify(misses.map((i) => candidates[i].title));
+    } catch (e) {
+      // A failed classify pass leaves free text unpublished and keeps template
+      // warnings eligible for the publish loop.
+      console.warn('[alerts] Saudi Civil Defense classification failed:', e?.message || e);
+    }
     if (Array.isArray(result)) {
       for (const entry of result) {
         if (!Number.isInteger(entry?.i) || entry.i < 0 || entry.i >= misses.length || !LEVELS.has(entry.l)) continue;

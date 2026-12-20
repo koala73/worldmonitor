@@ -298,6 +298,25 @@ describe('Saudi Civil Defense template rule', () => {
     ]);
   });
 
+  it('publishes template warnings when the classifier throws on a mixed batch', async () => {
+    const warnings = [];
+    const originalWarn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(' '));
+    const h = harness({ classify: async () => { throw new Error('bad provider url'); } });
+    try {
+      await publishSaudiCivilDefenseAlerts([
+        post({ id: 'SaudiDCD:401', text: ATTACK_POST.text }),
+        post({ id: 'SaudiDCD:402', text: WARNING_POSTS[0].text }),
+      ], h.deps);
+      await publishSaudiCivilDefenseAlerts([post({ id: 'SaudiDCD:403', text: ATTACK_POST.text })], h.deps);
+    } finally {
+      console.warn = originalWarn;
+    }
+    assert.deepEqual(h.events.map((event) => event.payload.coalesceKey), ['telegram:saudidcd:402']);
+    assert.equal(h.cache.size, 0);
+    assert.equal(warnings.length, 2);
+  });
+
   it('drops stale template warnings without calling the classifier', async () => {
     const h = harness();
     await publishSaudiCivilDefenseAlerts([
