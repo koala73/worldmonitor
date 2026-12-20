@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CountryIntelManager } from '@/app/country-intel';
+import { countryTermIndex } from '../../shared/country-headline-match';
 
 describe('country brief news matching', () => {
   it('recognizes French demonym headlines for France', () => {
@@ -81,6 +82,39 @@ describe('country brief news matching', () => {
     // "polish" the verb is not a mention of Poland.
     expect(CountryIntelManager.isCountryHeadline('Officials polish US deal before Poland visit', 'Poland', 'PL')).toBe(false);
     expect(CountryIntelManager.isCountryHeadline('Polish officials sign US deal', 'Poland', 'PL')).toBe(true);
+  });
+
+  it.each([
+    ['SD', 'Sudan', 'South Sudanese ask US officials to meet Sudanese delegates'],
+    ['IE', 'Ireland', 'Northern Irish ask US officials to meet Irish delegates'],
+    ['GN', 'Guinea', 'Guinea-Bissau asks US to mediate with Guinea'],
+    ['NE', 'Niger', 'Niger Delta oil pleases US firms leaving Niger'],
+  ])('does not count a neighbour\'s name as the first mention of %s', (code, country, title) => {
+    expect(CountryIntelManager.isCountryHeadline(title, country, code)).toBe(false);
+    expect(CountryIntelManager.isCountryHeadline(`${country} asks US officials for talks`, country, code)).toBe(true);
+  });
+
+  it.each([
+    'Crisis in the South: Sudanese flee fighting',
+    'Floods hit the South, Sudanese officials say',
+  ])('keeps "%s", where punctuation splits the neighbour\'s name', (title) => {
+    expect(CountryIntelManager.isCountryHeadline(title, 'Sudan', 'SD')).toBe(true);
+  });
+
+  it.each([
+    ['JO', 'Jordan', 'Michael Jordan meets Iranian envoy; Jordanian firms say', false],
+    ['TD', 'Chad', 'Chad Powers visits US as Chadian troops return', false],
+    ['JO', 'Jordan', 'Michael Jordan shoes land as Jordan, US sign deal', true],
+    ['TD', 'Chad', "Chad's army meets US envoy", true],
+  ])('does not count a person as the first mention of %s: "%s, %s"', (code, country, title, expected) => {
+    expect(CountryIntelManager.isCountryHeadline(title, country, code)).toBe(expected);
+  });
+
+  it('keeps positions aligned after a letter that grows when lowercased', () => {
+    expect(CountryIntelManager.isCountryHeadline('İİİ UAE Poland', 'Poland', 'PL')).toBe(false);
+    expect(CountryIntelManager.isCountryHeadline('İİİ uk Poland', 'Poland', 'PL')).toBe(false);
+    expect(CountryIntelManager.isCountryHeadline('TÜRKİYE raises rates', 'Türkiye', 'TR')).toBe(true);
+    expect(countryTermIndex('TÜRKİYE raises rates', 'TÜRKİYE')).toBe(0);
   });
 
   it.each(['Trinidad&Tobago', 'Trinidad & Tobago', 'Trinidad and Tobago'])('reads "%s" as the country name', (name) => {
