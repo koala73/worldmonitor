@@ -325,7 +325,7 @@ export async function resolveExtractions({ candidates, cached, llm = callLLM, de
  * by index, so a misaligned verdict must not place another article's attack.
  */
 export function groundMentions(candidate, rawIncidents) {
-  const text = `${candidate.title}\n${candidate.snippet}`;
+  const text = `${candidate.title}\n\n${candidate.snippet}`;
   const byId = new Map();
   for (const raw of sanitizeRawIncidents(rawIncidents) ?? []) {
     const country = raw.country.toUpperCase();

@@ -404,21 +404,43 @@ describe('reworded news alerts (#10916)', () => {
     } finally { h.restore(); }
   });
 
-  // Sonnet merged Tusk's confirmation of the Poland strike into the earlier
-  // "likely crossed into Poland" report in 1 of 8 runs. A skip needs both
-  // replies to name the same earlier headline.
-  for (const verdicts of [['{"same": 1}', '{"same": 0}'], ['{"same": 0}', '{"same": 1}'], ['{"same": 1}', 'They look similar.']]) {
-    it(`sends when the two judge replies disagree (${verdicts.join(' / ')})`, async () => {
+  // Clean 1-to-1 splits ask a 3rd tie-breaker vote: 2-of-3 repeat suppresses,
+  // 2-of-3 new keeps, and an unreadable reply fails open in 2 calls.
+  for (const verdicts of [['{"same": 1}', '{"same": 0}', '{"same": 1}'], ['{"same": 0}', '{"same": 1}', '{"same": 1}']]) {
+    it(`suppresses when a 3rd tie-breaker breaks a clean split toward repeat (${verdicts.join(' / ')})`, async () => {
       const h = installHarness();
       try {
         await relay.processEvent(alert(CNN));
         h.state.verdict = [...verdicts];
         await relay.processEvent(alert(SUN));
-        assert.equal(h.calls.judge.length, 2);
-        assert.equal(h.calls.sends.length, 2, 'a split verdict keeps the alert');
+        assert.equal(h.calls.judge.length, 3);
+        assert.equal(h.calls.sends.length, 1, '2-of-3 repeat verdict skips the alert');
+        const record = h.record();
+        assert.ok(record.anchor);
+        assert.equal(record.skippedUsers, 1);
+        assert.equal(record.tieBroken, true);
+        assert.equal(record.aliasRecorded, true);
+      } finally { h.restore(); }
+    });
+  }
+
+  for (const [verdicts, expectedCalls, expectedTieBroken] of [
+    [['{"same": 1}', '{"same": 0}', '{"same": 0}'], 3, true],
+    [['{"same": 0}', '{"same": 1}', '{"same": 0}'], 3, true],
+    [['{"same": 1}', 'They look similar.'], 2, false],
+  ]) {
+    it(`keeps the alert when split resolves to new or reply is unreadable (${verdicts.join(' / ')})`, async () => {
+      const h = installHarness();
+      try {
+        await relay.processEvent(alert(CNN));
+        h.state.verdict = [...verdicts];
+        await relay.processEvent(alert(SUN));
+        assert.equal(h.calls.judge.length, expectedCalls);
+        assert.equal(h.calls.sends.length, 2, '2-of-3 new or unreadable keeps the alert');
         const record = h.record();
         assert.equal(record.anchor, null);
         assert.equal(record.skippedUsers, 0);
+        assert.equal(record.tieBroken, expectedTieBroken);
         assert.match(record.verdict, /\|/);
       } finally { h.restore(); }
     });
@@ -965,8 +987,8 @@ describe('semicolon-joined compound headlines', () => {
     } finally { h.restore(); }
   });
 
-  it('keeps the alert when either compound vote returns [] or splits', async () => {
-    for (const verdict of [['{"same": []}', '{"same": []}'], ['{"same": [1, 2]}', '{"same": []}'], ['{"same": 1}', '{"same": 1}']]) {
+  it('keeps the alert when compound votes return [] or tie-break to []', async () => {
+    for (const verdict of [['{"same": []}', '{"same": []}'], ['{"same": [1, 2]}', '{"same": []}', '{"same": []}'], ['{"same": 1}', '{"same": 1}']]) {
       const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: topicVector });
       try {
         await relay.processEvent(alert(RIYADH));
@@ -1192,5 +1214,264 @@ describe('semicolon-joined compound headlines', () => {
     ]) {
       assert.equal(parseCompoundRewriteVerdict(bad, 3), null, String(bad));
     }
+  });
+});
+
+describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing', () => {
+  it('remembers a suppressed rewrite as an alias of its anchor so a later near-identical wording surfaces it', async () => {
+    const ANCHOR = "Railway section of Kerch Bridge unusable after overnight strike – Ukraine's General Staff";
+    const SUPPRESSED = 'New Ukrainian Strikes Halt Transport Across Crimean Bridge, Kyiv Says';
+    const LATER = 'New Ukrainian strikes fully halt transport across Crimean Bridge, Kyiv says';
+    const vec512 = (a, b, c = 0) => {
+      const v = new Array(512).fill(0);
+      v[0] = a; v[1] = b; v[2] = c;
+      return v;
+    };
+    // Canonical anchor sits at cosine 0.55 to LATER, while SUPPRESSED sits at 0.99 to LATER.
+    const bridgeVec = text => {
+      if (/railway section/i.test(text)) return vec512(0.7, Math.sqrt(1 - 0.49));
+      if (/fully halt/i.test(text)) return vec512(0.99, 0.05, Math.sqrt(1 - 0.99 * 0.99 - 0.0025));
+      if (/halt transport/i.test(text)) return vec512(0.98, 0.19, Math.sqrt(1 - 0.98 * 0.98 - 0.0361));
+      return vec512(0, 0, 1);
+    };
+    const h = installHarness({ users: ['user-1'], verdict: '{"same": 1}', vector: bridgeVec });
+    try {
+      await relay.processEvent(alert(ANCHOR));
+      await relay.processEvent(alert(SUPPRESSED));
+      assert.equal(h.record().aliasRecorded, true);
+      assert.deepEqual(h.calls.anchorWrites, [ANCHOR], 'suppressed rewrite must not write to delivered anchors');
+      h.calls.judge.length = 0;
+      await relay.processEvent(alert(LATER));
+      assert.deepEqual(h.sentTo(), ['chat-user-1'], 'LATER must be suppressed via anchor+alias');
+      assert.match(h.calls.judge[0], /Railway section of Kerch Bridge unusable.*\[also reported as: New Ukrainian Strikes Halt Transport Across Crimean Bridge, Kyiv Says\]/);
+      assert.equal(h.record().skippedUsers, 1);
+      assert.ok(h.record().anchor.score > 0.95);
+    } finally { h.restore(); }
+  });
+
+  it('splits two-event as/while conjunction roundups into compound clauses while leaving attribution/reaction as-clauses alone', async () => {
+    const { compoundClauses } = await import('../scripts/lib/news-alert-coverage.mjs');
+    assert.deepEqual(
+      compoundClauses('Crimea Bridge Hit Again As Russia Strikes Ukrainian Regions - Radio Free Europe/Radio Liberty'),
+      ['Crimea Bridge Hit Again', 'Russia Strikes Ukrainian Regions'],
+    );
+    assert.deepEqual(
+      compoundClauses('Houthi drone hits Jeddah gas firm while tanker blasts rock Hormuz'),
+      ['Houthi drone hits Jeddah gas firm', 'tanker blasts rock Hormuz'],
+    );
+    for (const single of [
+      "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine",
+      'Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News',
+      'Ukraine launches fresh attack on Kerch bridge as Russia-Europe tensions rise',
+      'Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted',
+    ]) {
+      assert.deepEqual(compoundClauses(single), [], single);
+    }
+  });
+
+  it('routes a two-event as-conjunction roundup through the compound judge', async () => {
+    const BRIDGE = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const REGIONS = 'Russia attacks Ukraine with over 300 drones across regions';
+    const AS_ROUNDUP = 'Crimea Bridge Hit Again As Russia Strikes Ukrainian Regions - Radio Free Europe/Radio Liberty';
+    const vec = text => {
+      const v = new Array(512).fill(0);
+      const b = /bridge|crimea/i.test(text);
+      const r = /russia|regions|ukraine|300 drones/i.test(text);
+      if (b && r) { v[0] = Math.SQRT1_2; v[1] = Math.SQRT1_2; }
+      else if (b) v[0] = 1;
+      else if (r) v[1] = 1;
+      else v[2] = 1;
+      return v;
+    };
+    const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: vec });
+    try {
+      await relay.processEvent(alert(BRIDGE));
+      await relay.processEvent(alert(REGIONS));
+      h.calls.sends.length = 0;
+      h.calls.judgeBodies.length = 0;
+      h.state.verdict = ['{"same": [1, 2]}', '{"same": [1, 2]}'];
+      await relay.processEvent(alert(AS_ROUNDUP));
+      assert.deepEqual(h.sentTo(), [], 'user who received both stories must be skipped');
+      assert.equal(h.calls.judgeBodies[0].response_format.json_schema.name, 'compound_rewrite_verdict');
+      assert.equal(h.record().clauses, 2);
+      assert.equal(h.record().skippedUsers, 1);
+    } finally { h.restore(); }
+  });
+
+  it('paces a 3rd weakly corroborated alert in the same 4h cluster while allowing >= 3 publishers through', async () => {
+    const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const A3 = 'Ukraine launches fresh attack on Crimea bridge: Russia';
+    const A4 = 'Crimean Bridge collapses after third wave of strikes, officials confirm';
+    const sameClusterVec = () => {
+      const v = new Array(512).fill(0);
+      v[0] = 1;
+      return v;
+    };
+    const h = installHarness({ users: ['user-both', 'user-only-a1'], verdict: '{"same": 0}', vector: sameClusterVec });
+    try {
+      await relay.processEvent(alert(A1));
+      h.state.users = ['user-both'];
+      await relay.processEvent(alert(A2));
+      h.calls.sends.length = 0;
+      h.state.users = ['user-both', 'user-only-a1'];
+      // Weakly corroborated (2 publishers < 3): user-both already got 2 cluster alerts -> cooled down; user-only-a1 still gets it.
+      const third = alert(A3);
+      third.payload.corroborationCount = 2;
+      await relay.processEvent(third);
+      assert.deepEqual(h.sentTo(), ['chat-user-only-a1']);
+      const rec3 = h.record();
+      assert.equal(rec3.cooldown, true);
+      assert.equal(rec3.skippedUsers, 1);
+      assert.equal(rec3.coverageMerged, false);
+
+      // Strongly corroborated (>= 3 independent publishers) breaks through cooldown for everyone.
+      h.calls.sends.length = 0;
+      const fourth = alert(A4);
+      fourth.payload.corroborationCount = 3;
+      await relay.processEvent(fourth);
+      assert.deepEqual(h.sentTo(), ['chat-user-both', 'chat-user-only-a1']);
+      assert.equal(h.record().cooldown, false);
+    } finally { h.restore(); }
+  });
+
+  it('does not count one alert twice when a matched rewrite shares receipts with a second user', async () => {
+    const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const A3 = 'Railway section of Kerch Bridge unusable after overnight strike – Ukraine General Staff';
+    const sameClusterVec = () => { const v = new Array(512).fill(0); v[0] = 1; return v; };
+    const h = installHarness({ users: ['user-1'], verdict: '{"same": 1}', vector: sameClusterVec });
+    try {
+      // user-1 receives A1.
+      await relay.processEvent(alert(A1));
+      // A2 matches A1 as a rewrite, skips user-1, and delivers only to user-2.
+      // recordAlertAnchor unions rewrite receipts across A1 and A2, but direct
+      // delivery receipts stay separate so user-1 still has only 1 delivery.
+      h.state.users = ['user-1', 'user-2'];
+      await relay.processEvent(alert(A2));
+      h.calls.sends.length = 0;
+      h.state.users = ['user-1'];
+      h.state.verdict = '{"same": 0}';
+      await relay.processEvent(alert(A3));
+      assert.deepEqual(h.sentTo(), ['chat-user-1'], 'user-1 only received one alert and must not be paced');
+      assert.equal(h.record().skippedUsers, 0);
+    } finally { h.restore(); }
+  });
+
+  it('paces per subscriber across all matching cluster anchors even when a third anchor ranks higher', async () => {
+    const A = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const B = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const C = 'Ukraine launches fresh attack on Crimea bridge: Russia';
+    const D = 'New Ukrainian strikes halt transport across Crimean Bridge, Kyiv says';
+    // C sits closest to D (0.98), A at 0.90, B at 0.80 — all >= 0.72.
+    const vec512 = (x, y) => { const v = new Array(512).fill(0); v[0] = x; v[1] = y; return v; };
+    const rankedVec = text => {
+      if (/halt transport/i.test(text)) return vec512(1, 0);
+      if (/fresh attack/i.test(text)) return vec512(0.98, Math.sqrt(1 - 0.98 * 0.98));
+      if (/explosions rock/i.test(text)) return vec512(0.9, Math.sqrt(1 - 0.81));
+      if (/200 drones/i.test(text)) return vec512(0.8, 0.6);
+      return vec512(0, 1);
+    };
+    const h = installHarness({ users: ['user-ab'], verdict: '{"same": 0}', vector: rankedVec });
+    try {
+      await relay.processEvent(alert(A));
+      await relay.processEvent(alert(B));
+      h.state.users = ['user-c'];
+      await relay.processEvent(alert(C));
+      h.calls.sends.length = 0;
+      h.state.users = ['user-ab', 'user-c'];
+      await relay.processEvent(alert(D));
+      // user-ab received A and B (2 cluster alerts) even though C ranked #1; user-c only received C (1 alert).
+      assert.deepEqual(h.sentTo(), ['chat-user-c']);
+      assert.equal(h.record().cooldown, true);
+      assert.equal(h.record().skippedUsers, 1);
+    } finally { h.restore(); }
+  });
+
+  it('uses observed Redis publisher coverage to bypass cluster pacing when build count is 1', async () => {
+    const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const A3 = 'Crimean Bridge collapses after third wave of strikes, officials confirm';
+    const sameClusterVec = () => { const v = new Array(512).fill(0); v[0] = 1; return v; };
+    const h = installHarness({
+      users: ['user-1'],
+      verdict: '{"same": 0}',
+      vector: sameClusterVec,
+      coverage: { [A3]: ['reuters', 'ap', 'bbc'] },
+    });
+    try {
+      await relay.processEvent(alert(A1));
+      await relay.processEvent(alert(A2));
+      h.calls.sends.length = 0;
+      // Payload corroborationCount is 1, but Redis coverage history holds 3 families.
+      await relay.processEvent(alert(A3));
+      assert.deepEqual(h.sentTo(), ['chat-user-1']);
+      assert.equal(h.record().cooldown, false);
+    } finally { h.restore(); }
+  });
+
+  for (const [label, verdicts] of [
+    ['out-of-range initial reply', ['{"same": 99}', '{"same": 0}']],
+    ['unreadable initial reply', ['They look similar.', '{"same": 0}']],
+    ['unreadable 3rd tie-breaker reply', ['{"same": 1}', '{"same": 0}', 'Maybe?']],
+  ]) {
+    it(`does not fall through to cluster pacing on ${label}`, async () => {
+      const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+      const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+      const A3 = 'Ukraine launches fresh attack on Crimea bridge: Russia';
+      const sameClusterVec = () => { const v = new Array(512).fill(0); v[0] = 1; return v; };
+      const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: sameClusterVec });
+      try {
+        await relay.processEvent(alert(A1));
+        await relay.processEvent(alert(A2));
+        h.calls.sends.length = 0;
+        h.state.verdict = [...verdicts];
+        await relay.processEvent(alert(A3));
+        assert.deepEqual(h.sentTo(), ['chat-user-1'], `${label} must fail open instead of pacing`);
+        assert.equal(h.record().cooldown, false);
+      } finally { h.restore(); }
+    });
+  }
+
+  it('never applies cluster pacing to a compound roundup carrying an unrelated or separate new clause', async () => {
+    const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const ROUNDUP_WITH_NEW = 'Kerch Bridge railway traffic halted after strike; Magnitude 7.4 earthquake hits off Japan coast';
+    const vec512 = (x, y) => { const v = new Array(512).fill(0); v[0] = x; v[1] = y; return v; };
+    const roundupVec = text => {
+      if (/kerch bridge/i.test(text) && /earthquake/i.test(text)) return vec512(0.85, Math.sqrt(1 - 0.85 * 0.85));
+      if (/earthquake/i.test(text)) return vec512(0, 1);
+      return vec512(1, 0);
+    };
+    const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: roundupVec });
+    try {
+      await relay.processEvent(alert(A1));
+      await relay.processEvent(alert(A2));
+      h.calls.sends.length = 0;
+      await relay.processEvent(alert(ROUNDUP_WITH_NEW));
+      assert.deepEqual(h.sentTo(), ['chat-user-1'], 'unrelated earthquake clause must not be vetoed by Kerch cluster pacing');
+      assert.equal(h.record().cooldown, false);
+      assert.equal(h.record().unrelatedClause, 2);
+    } finally { h.restore(); }
+  });
+
+  it('records cluster-paced skips under outcome.paced (not outcome.repeat) in shadow:score-log:v5', async () => {
+    const A1 = 'Explosions rock occupied Crimea as drone attack targets Kerch Bridge';
+    const A2 = 'Over 200 drones and missiles attack Crimean Bridge – occupation authorities';
+    const A3 = 'Ukraine launches fresh attack on Crimea bridge: Russia';
+    const sameClusterVec = () => { const v = new Array(512).fill(0); v[0] = 1; return v; };
+    const h = installHarness({ users: ['user-1'], verdict: '{"same": 0}', vector: sameClusterVec });
+    try {
+      await relay.processEvent(alert(A1));
+      await relay.processEvent(alert(A2));
+      await relay.processEvent(alert(A3));
+      assert.equal(await relay.drainShadowLog(1_000), true);
+      const rows = [...(h.zsets.get('shadow:score-log:v5') ?? new Map()).keys()].map(m => JSON.parse(m));
+      const outcome = rows.find(r => r.title === A3.slice(0, 160))?.outcome;
+      assert.equal(outcome.paced, 1);
+      assert.equal(outcome.repeat, undefined);
+      assert.ok(outcome.pacedOf?.title);
+      assert.equal(outcome.repeatOf, undefined);
+    } finally { h.restore(); }
   });
 });

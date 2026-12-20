@@ -85,12 +85,13 @@ describe('country coverage', () => {
       newsItem('Jordan executes three men over church attack - Reuters', 'conflict', recent),
     ] : []);
     const coverage = await fetchCountryCoverage('Jordan', [], {
-      headlineNames: ['jordan', 'hashemite kingdom'],
+      headlineNames: ['Jordan'],
+      headlineContextTerms: ['Jordanian', 'Amman'],
       isCountryHeadline: title => !title.startsWith('Michael'),
     });
     expect(coverage.headlines.map(item => item.title)).toEqual(['Jordan executes three men over church attack']);
     const proxyUrl = new URL(rssMocks.fetchFeed.mock.calls[0]![0].url, 'https://worldmonitor.test');
-    expect(new URL(proxyUrl.searchParams.get('url')!).searchParams.get('q')).toBe('("jordan" OR "hashemite kingdom") when:7d');
+    expect(new URL(proxyUrl.searchParams.get('url')!).searchParams.get('q')).toBe('("Jordan" ("Jordanian" OR "Amman")) when:7d');
   });
 
   it('loads recent country headlines and maps only timeline event categories', async () => {

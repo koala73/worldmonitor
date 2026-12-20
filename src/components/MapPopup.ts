@@ -26,6 +26,7 @@ import { HS2RingChart } from '@/utils/hs2-ring-chart';
 import type { GetChokepointStatusResponse, TransitDayCount } from '@/services/supply-chain';
 import { fetchChokepointHistory } from '@/services/supply-chain';
 import { t, getCurrentLanguageTag, getLocale } from '@/services/i18n';
+import { effectivePubDateMs } from '@/services/feed-date';
 import { chipCountPrefix, datacenterAttributionKey, formatCompactChips, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, isEpochFrontierDatacenter, EPOCH_GPU_CLUSTERS_URL, EPOCH_FRONTIER_DATA_CENTERS_URL, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
 import type { ReservoirLevel } from '@/services/climate';
 import type { CyberIncident } from '../../shared/cyber-incidents';
@@ -336,6 +337,7 @@ export class MapPopup {
   private static historyCache = new Map<string, TransitDayCount[]>();
   private static historyInflight = new Set<string>();
   private isMobileSheet = false;
+  private openConflict: ConflictZone | null = null;
   private sheetTouchStartY: number | null = null;
   private sheetCurrentOffset = 0;
   private readonly mobileDismissThreshold = 96;
@@ -429,6 +431,7 @@ export class MapPopup {
   public show(data: PopupData): void {
     this.hide('replacement');
 
+    this.openConflict = data.type === 'conflict' ? data.data as ConflictZone : null;
     this.isMobileSheet = isMobileDevice();
     this.popup = document.createElement('div');
     this.popup.className = this.isMobileSheet ? 'map-popup map-popup-sheet' : 'map-popup';
@@ -998,7 +1001,7 @@ export class MapPopup {
     switch (data.type) {
 
       case 'conflict':
-        return this.renderConflictPopup(data.data as ConflictZone);
+        return this.renderConflictPopup(data.data as ConflictZone, data.relatedNews);
       case 'hotspot':
         return this.renderHotspotPopup(data.data as Hotspot, data.relatedNews);
       case 'earthquake':
@@ -1172,7 +1175,7 @@ export class MapPopup {
   }
 
 
-  private renderConflictPopup(conflict: ConflictZone): string {
+  private renderConflictPopup(conflict: ConflictZone, relatedNews?: NewsItem[]): string {
     const severityClass = conflict.intensity === 'high' ? 'high' : conflict.intensity === 'medium' ? 'medium' : 'low';
     const intensityLabel = escapeHtml(conflict.intensity ? severityLabel(conflict.intensity) : t('popups.unknown').toLocaleUpperCase(getCurrentLanguageTag()));
     const figureStat = (label: string, figure: ConflictFigure | undefined) => figure ? `<div class="popup-stat">
@@ -1213,18 +1216,7 @@ export class MapPopup {
             </details>
           </div>
         ` : ''}
-        ${conflict.keyDevelopments && conflict.keyDevelopments.length > 0 ? `
-          <div class="popup-section">
-            <details open>
-              <summary>${t('popups.keyDevelopments')}</summary>
-              <div class="popup-section-content">
-                <ul class="popup-list">
-                  ${conflict.keyDevelopments.map(d => `<li>${escapeHtml(d)}</li>`).join('')}
-                </ul>
-              </div>
-            </details>
-          </div>
-        ` : ''}
+        <div data-conflict-headlines>${this.renderConflictHeadlines(relatedNews)}</div>
         <div class="popup-section">
           <details class="conflict-history-details">
             <summary>📜 ${t('popups.mapPopup.historicalProfile')}</summary>
@@ -1235,6 +1227,46 @@ export class MapPopup {
         </div>
       </div>
     `;
+  }
+
+  private renderConflictHeadlines(relatedNews: NewsItem[] = []): string {
+    if (relatedNews.length === 0) return '';
+    return `
+      <div class="popup-section">
+        <details open>
+          <summary>${t('popups.relatedHeadlines')}</summary>
+          <div class="popup-section-content">
+            <div class="popup-news">
+              ${relatedNews.slice(0, 5).map(n => {
+                const publishedAt = effectivePubDateMs(n);
+                const age = publishedAt ? this.getTimeAgo(new Date(publishedAt)) : '';
+                return `
+                <div class="popup-news-item">
+                  <span class="news-source">${escapeHtml(n.source)}${age ? ` · ${escapeHtml(age)}` : ''}</span>
+                  <a href="${sanitizeUrl(n.link)}" target="_blank" rel="noopener noreferrer" class="news-title">${escapeHtml(n.title)}</a>
+                  ${corroborationLabelHtml(assessCorroboration(evidenceFromItem(n)))}
+                </div>
+              `;
+              }).join('')}
+            </div>
+          </div>
+        </details>
+      </div>
+    `;
+  }
+
+  /**
+   * A conflict card opened before the feed loads has no headlines. Fill them in
+   * when news arrives. Headlines already on screen stay put, so a link does not
+   * move as the reader clicks it.
+   */
+  public fillConflictHeadlines(matchNews: (conflict: ConflictZone) => NewsItem[]): void {
+    const section = this.popup?.querySelector<HTMLElement>('[data-conflict-headlines]');
+    if (!section || section.childElementCount > 0 || !this.openConflict) return;
+    const html = this.renderConflictHeadlines(matchNews(this.openConflict));
+    if (!html) return;
+    setTrustedHtml(section, trustedHtml(html, 'conflict headlines; every feed value is escaped in renderConflictHeadlines'));
+    this.clampPopupToViewport();
   }
 
   private getLocalizedHotspotSubtext(subtext: string): string {

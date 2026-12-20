@@ -230,6 +230,11 @@ export function getCountryHeadlineNames(country: string, code: string): string[]
   return names.length > 1 ? names : [country];
 }
 
+/** Country-disambiguating terms for news headline queries when the country name is also a person's name. */
+export function getCountryHeadlineContextTerms(code: string): string[] {
+  return uncuratedTerms(code)?.headlineContext ?? [];
+}
+
 /** True when `title` names this country at all, whichever country leads. */
 export function isCountryMentioned(title: string, country: string, code: string): boolean {
   const terms = uncuratedTerms(code);

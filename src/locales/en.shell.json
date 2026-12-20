@@ -732,7 +732,8 @@
       "briefStoryDetails": "Story details ({{count}})",
       "briefFreshness": "Generated {{minutes}}m ago · newest source {{hours}}h old",
       "focalPoints": "FOCAL POINTS",
-      "newsSignals": "{{news}} news • {{signals}} signals",
+      "newsSignals_one": "{{news}} news • {{count}} signal",
+      "newsSignals_other": "{{news}} news • {{count}} signals",
       "signalTypesEvents": "{{types}} signal types • {{events}} events",
       "geographicConvergence": "GEOGRAPHIC CONVERGENCE",
       "multiSource": "Multi-source",
@@ -760,8 +761,10 @@
     "intelligenceFindings": {
       "title": "Intelligence Findings",
       "none": "No recent intelligence findings",
-      "reviewRecommended": "{{count}} intelligence findings - review recommended",
-      "count": "{{count}} intelligence finding"
+      "reviewRecommended_one": "{{count}} intelligence finding - review recommended",
+      "reviewRecommended_other": "{{count}} intelligence findings - review recommended",
+      "count_one": "{{count}} intelligence finding",
+      "count_other": "{{count}} intelligence findings"
     },
     "internetDisruptions": {
       "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: Cloudflare Radar outage reports by country, compared with IODA reachability measurements when IODA data is available</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>"

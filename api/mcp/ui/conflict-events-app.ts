@@ -165,7 +165,7 @@ const RENDER = `
       row.appendChild(main);
       var deaths = num(ev.deathsBest);
       if (deaths != null) {
-        var badge = el("span", "evt-deaths", deaths.toLocaleString() + (deaths === 1 ? " death" : " deaths"));
+        var badge = el("span", "evt-deaths", deaths.toLocaleString("en-US") + (deaths === 1 ? " death" : " deaths"));
         var dcol = deaths >= 100 ? cssVar("--severe") : (deaths >= 10 ? cssVar("--high") : (deaths >= 1 ? cssVar("--moderate") : cssVar("--muted")));
         badge.style.color = dcol || "";
         row.appendChild(badge);

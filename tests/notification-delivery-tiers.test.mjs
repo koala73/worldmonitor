@@ -234,13 +234,14 @@ describe('local news has its own realtime bar (#10977)', () => {
     assert.equal(delivers(ALL_RULE, story(73)), false);
   }));
 
-  it('keeps the global bar of 82 for a rule scoped to another country', () => withScoreGate(() => {
-    assert.equal(relay.shouldNotify(JP_RULE, story(80)), true);
-    assert.equal(relay.shouldNotify(US_RULE, story(80)), false);
-    assert.equal(relay.shouldNotify(ALL_RULE, story(80)), false);
-    assert.equal(delivers(US_RULE, story(80)), false);
-    assert.equal(delivers(US_RULE, story(82)), true);
-    assert.equal(delivers(ALL_RULE, story(82)), true);
+  it('keeps the global bar of 85 for a rule scoped to another country', () => withScoreGate(() => {
+    assert.equal(relay.shouldNotify(JP_RULE, story(83)), true);
+    assert.equal(relay.shouldNotify(US_RULE, story(83)), false);
+    assert.equal(relay.shouldNotify(ALL_RULE, story(83)), false);
+    assert.equal(delivers(US_RULE, story(84)), false);
+    assert.equal(delivers(ALL_RULE, story(84)), false);
+    assert.equal(delivers(US_RULE, story(85)), true);
+    assert.equal(delivers(ALL_RULE, story(85)), true);
   }));
 
   it('applies the local bar wherever the country scope matches', () => withScoreGate(() => {

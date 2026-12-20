@@ -8,6 +8,8 @@ import { GlobeMap } from '@/components/GlobeMap';
 import { MapPopup } from '@/components/MapPopup';
 import { CONFLICT_ZONES } from '@/config/geo';
 
+import type { NewsItem } from '@/types';
+
 type Zone = (typeof CONFLICT_ZONES)[number];
 const zone = (id: string): Zone => CONFLICT_ZONES.find((z) => z.id === id)!;
 
@@ -18,10 +20,10 @@ beforeAll(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); document.body.innerHTML = ''; });
 
-function popup(conflict: Zone): HTMLElement {
-  const host = Object.create(MapPopup.prototype) as { renderConflictPopup(z: Zone): string };
+function popup(conflict: Zone, relatedNews?: NewsItem[]): HTMLElement {
+  const host = Object.create(MapPopup.prototype) as { renderConflictPopup(z: Zone, news?: NewsItem[]): string };
   const el = document.createElement('div');
-  el.innerHTML = host.renderConflictPopup(conflict);
+  el.innerHTML = host.renderConflictPopup(conflict, relatedNews);
   return el;
 }
 
@@ -58,6 +60,29 @@ describe('conflict popup figures', () => {
     const el = popup({ ...zone('sudan'), casualties: { ...figure, asOf: '2026-12-01' }, displaced: { ...figure, asOf: '2026-10' } });
     expect(stat(el, 'CASUALTIES')!.querySelector('a')?.textContent).toBe('Test source · Dec 1, 2026');
     expect(stat(el, 'DISPLACED')!.querySelector('a')?.textContent).toBe('Test source · Oct 2026');
+  });
+
+  it('omits static key developments and renders live related headlines when provided', () => {
+    const emptyEl = popup(zone('sudan'));
+    expect(emptyEl.textContent).not.toMatch(/key developments/i);
+    expect(emptyEl.textContent).not.toContain('El Fasher');
+    expect(emptyEl.querySelector('.popup-news')).toBeNull();
+
+    const sampleNews: NewsItem[] = [
+      {
+        source: 'Reuters',
+        title: 'Sudan humanitarian corridor negotiations resume',
+        link: 'https://example.org/sudan-news',
+        pubDate: new Date('2026-12-20T10:00:00Z'),
+        isAlert: false,
+      },
+    ];
+    const withNewsEl = popup(zone('sudan'), sampleNews);
+    const newsLink = withNewsEl.querySelector<HTMLAnchorElement>('.popup-news a.news-title');
+    expect(newsLink?.textContent).toBe('Sudan humanitarian corridor negotiations resume');
+    expect(newsLink?.getAttribute('href')).toBe('https://example.org/sudan-news');
+    expect(newsLink?.rel).toBe('noopener noreferrer');
+    expect(withNewsEl.querySelector('.popup-news .news-source')?.textContent).toContain('Reuters · ');
   });
 });
 

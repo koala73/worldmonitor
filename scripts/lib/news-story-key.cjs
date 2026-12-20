@@ -56,7 +56,7 @@ try {
 // (shouldNotify in scripts/notification-relay.cjs, and
 // NEWS_GLOBAL_IMPORTANCE_SCORE in notification-delivery-tiers.cjs, which
 // tests/news-story-key.test.mts holds this to).
-const REALTIME_CRITICAL_IMPORTANCE_SCORE = 82;
+const REALTIME_CRITICAL_IMPORTANCE_SCORE = 85;
 // The bar for a local news story on a rule scoped to its country (#10977).
 const LOCAL_CRITICAL_IMPORTANCE_SCORE = 78;
 
@@ -87,8 +87,11 @@ function reachesLocalRules(severity, importanceScore) {
  * up the story before a later, higher-scoring one reaches a wider audience.
  * The cost is an extra queued event for such a story, never a missed alert.
  */
+// Versioned bucket name ('realtime85') so a claim written during mixed-version
+// rollout under the legacy 82 bar ('realtime') cannot block a later >= 85
+// corroborated copy once notification-relay enforces 85.
 function audienceBucket(severity, importanceScore, primaryCountryCode) {
-  return reachesRealtimeRules(severity, importanceScore) ? 'realtime'
+  return reachesRealtimeRules(severity, importanceScore) ? 'realtime85'
     : reachesLocalRules(severity, importanceScore) && primaryCountryCode ? 'local'
     : 'standard';
 }
