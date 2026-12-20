@@ -225,6 +225,9 @@ describe('country mention matcher', () => {
     assert.equal(mentions('TD', 'Boko Haram Raid in Chad Kills Dozens of Soldiers'), true);
     assert.equal(mentions('TD', 'Protests in Chad Turn Deadly After Opposition Leader Detained'), true);
     assert.equal(mentions('TD', 'French Troops Return to Chad Two Years After Military Split: Report'), true);
+    assert.equal(mentions('TD', 'French Troops Return To Chad Two Years After Military Split'), true);
+    assert.equal(mentions('JO', 'Saudi Arabia Sends Aid To Jordan Refugees'), true);
+    assert.equal(mentions('JO', 'Josh Allen Compared To Jordan After Critics Speak'), false);
     assert.equal(mentions('JO', 'Jury Reads Verdict in Jordan Porter Trial'), false);
     assert.equal(mentions('JO', 'Warriors Inch Closer To Jordan Poole Reunion After New Trade Rumors'), false);
   });

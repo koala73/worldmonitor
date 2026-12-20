@@ -415,7 +415,7 @@ const MINOR_TITLE_WORDS = new Set([
   'upon', 'amid', 'near', 'after', 'under', 'about',
 ]);
 // "In Jordan" is the place. "To Jordan" and "For Jordan" are as often a person,
-// so those count only in title case and with nothing capitalized after the name.
+// so those count only in title case, and a capitalized word after the name must be a follower below.
 const PLACE_PREPOSITIONS = new Set(['in', 'into', 'across', 'near', 'inside', 'outside', 'within']);
 const TITLE_CASE_PRECEDERS = new Set(['to', 'for', 'from', 'between', 'amid', 'toward', 'towards', 'and']);
 // Words that after "Jordan" or "Chad" mean the state, not a person of that name.
@@ -527,14 +527,10 @@ function standsAlone(rawText, name, firstName) {
     const previous = flat[at - 1] === ' ' ? flat.slice(flat.lastIndexOf(' ', at - 2) + 1, at - 1) : '';
     const prevWord = previous.replace(/^[^\p{L}\p{N}]+/u, '');
     const afterPlace = PLACE_PREPOSITIONS.has(prevWord.toLowerCase());
-    let usedTitleCasePreceder = false;
     if (previous) {
       if (INITIAL.test(prevWord)) return false;
       if (/\p{L}$/u.test(previous) && CAPITALIZED.test(prevWord)) {
-        if (!afterPlace) {
-          if (!(titleCase && TITLE_CASE_PRECEDERS.has(prevWord.toLowerCase()))) return false;
-          usedTitleCasePreceder = true;
-        }
+        if (!afterPlace && !(titleCase && TITLE_CASE_PRECEDERS.has(prevWord.toLowerCase()))) return false;
       }
     }
     const after = flat.slice(at + word.length);
@@ -543,7 +539,6 @@ function standsAlone(rawText, name, firstName) {
     if (!next) return true;
     if (INITIAL.test(next)) return false;
     if (!CAPITALIZED.test(next)) return true;
-    if (usedTitleCasePreceder) return false;
     if (!titleCase) return false;
     const nextWord = next.replace(/[^\p{L}\p{N}]+$/gu, '').toLowerCase();
     if (STATE_FOLLOWERS.has(nextWord)) return true;
