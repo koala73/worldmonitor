@@ -263,6 +263,7 @@ test('EMSC region names are spelled out, so a reader and the country lookup see 
     ['NEAR S.E. COAST OF AUSTRALIA', 'Near Southeast Coast of Australia'],
     ['KOSOVO-SERBIA-N MAC. BORDER REG.', 'Kosovo-Serbia-North Macedonia Border Region'],
     ['GEORGIA, USA', 'Georgia, USA'],
+    ["ST. GEORGE'S CHANNEL", "St. George's Channel"],
     [undefined, ''],
   ]) assert.equal(place(raw), expected);
 });

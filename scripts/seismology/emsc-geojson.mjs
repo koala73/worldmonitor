@@ -37,7 +37,7 @@ const REGION_WORDS = [
   [/\bMAC\b\./g, 'MACEDONIA'],
   [/\bS\.E\./g, 'SOUTHEAST'],
   [/\bN\b\.?(?= )/g, 'NORTH'],
-  [/\bS\b\.?(?= )/g, 'SOUTH'],
+  [/(?<!')\bS\b\.?(?= )/g, 'SOUTH'],
   [/\bE\b\.?(?= )/g, 'EAST'],
   [/\bW\b\.?(?= )/g, 'WEST'],
 ];

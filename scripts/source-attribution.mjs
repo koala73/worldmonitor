@@ -889,7 +889,7 @@ const PROVIDER_OVERRIDES = {
   'www.seismicportal.eu': {
     provider: 'EMSC-CSEM SeismicPortal',
     license: 'Creative Commons Attribution 4.0 International (CC BY 4.0), including commercial use',
-    attribution: 'Euro-Mediterranean Seismological Centre (EMSC-CSEM), SeismicPortal FDSN event service, https://www.seismicportal.eu/. Terms: https://www.seismicportal.eu/terms.html',
+    attribution: 'Credit: EMSC-CSEM SeismicPortal, https://www.seismicportal.eu. Terms: https://www.seismicportal.eu/terms.html',
     status: 'reviewed',
   },
   'www.earthquakescanada.nrcan.gc.ca': {

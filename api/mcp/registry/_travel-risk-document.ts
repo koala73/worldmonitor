@@ -42,7 +42,7 @@ export const TRAVEL_RISK_FEEDS: readonly TravelRiskFeed[] = [
   { id: 'advisories', key: 'intelligence:advisories:v1', metaKey: 'seed-meta:intelligence:advisories', maxStaleMin: 120, name: 'Government travel advisories (US State Dept, UK FCDO, Australia DFAT Smartraveller, CDC travel notices, US embassy alerts)' },
   { id: 'ucdp', key: 'conflict:ucdp-events:v1', metaKey: 'seed-meta:conflict:ucdp-events', maxStaleMin: 420, honorContentAge: true, name: 'UCDP Georeferenced Event Dataset, candidate events' },
   { id: 'unrest', key: 'unrest:events:v1', metaKey: 'seed-meta:unrest:events', maxStaleMin: 120, name: 'World Monitor unrest feed (unverified media signals)' },
-  { id: 'earthquakes', key: 'seismology:earthquakes:v1', metaKey: 'seed-meta:seismology:earthquakes', maxStaleMin: 30, name: 'USGS earthquakes of magnitude 4.5 and above over the past 7 days, plus Natural Resources Canada' },
+  { id: 'earthquakes', key: 'seismology:earthquakes:v1', metaKey: 'seed-meta:seismology:earthquakes', maxStaleMin: 30, name: 'Earthquakes of magnitude 4.5 and above over the past 7 days from USGS, Natural Resources Canada and EMSC' },
   { id: 'natural', key: 'natural:events:v1', metaKey: 'seed-meta:natural:events', maxStaleMin: 120, name: 'Natural events (GDACS, NASA EONET, NOAA NHC)' },
   { id: 'weather', key: 'weather:alerts:v1', metaKey: 'seed-meta:weather:alerts', maxStaleMin: 45, name: 'Weather alerts (US NWS, Environment Canada, WMO SWIC)' },
   { id: 'outbreaks', key: 'health:disease-outbreaks:v1', metaKey: 'seed-meta:health:disease-outbreaks', maxStaleMin: 2880, name: 'Disease outbreak reports (WHO, CDC, ECDC, CIDRAP and others)' },
@@ -709,8 +709,8 @@ function earthquakeBlock(source: SourceSnapshot, trip: TripCountry, cap: number)
   });
   const updated = updatedPhrase(source);
   return listBlock(topic, matched, cap, {
-    reported: `${plural(matched.length, 'earthquake', 'earthquakes')} of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS and Natural Resources Canada, ${updated}).`,
-    none: `No earthquake of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS and Natural Resources Canada, ${updated}).`,
+    reported: `${plural(matched.length, 'earthquake', 'earthquakes')} of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS, Natural Resources Canada and EMSC, ${updated}).`,
+    none: `No earthquake of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS, Natural Resources Canada and EMSC, ${updated}).`,
   });
 }
 

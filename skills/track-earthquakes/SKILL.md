@@ -1,7 +1,7 @@
 ---
 name: track-earthquakes
 version: 1
-description: Retrieve recent earthquakes (USGS) with magnitude, depth, location, and a concern score that flags proximity to nuclear test sites. Use when the user asks about recent seismic activity or whether an earthquake was natural.
+description: Retrieve recent earthquakes (USGS, NRCan, EMSC) with magnitude, depth, location, and a concern score that flags proximity to nuclear test sites. Use when the user asks about recent seismic activity or whether an earthquake was natural.
 ---
 
 # track-earthquakes

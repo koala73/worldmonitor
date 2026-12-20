@@ -169,11 +169,16 @@ export function textToIso2(text, { lat = Number.NaN, lon = Number.NaN } = {}) {
   return scanForCountry(normalize(text), lat, lon);
 }
 
-/** Every country a border region names: "Iran-Iraq Border Region" is IR and IQ. */
+/**
+ * Every country a border region names: "Iran-Iraq Border Region" is IR and IQ.
+ * When one side is not a country ("Kashmir-Xinjiang"), the point adds its own.
+ */
 function borderCountryCodes(text, point) {
   const match = /^(.+?) border region\b/i.exec(text ?? '');
   if (!match) return [];
-  return [...new Set(match[1].split('-').map((name) => scanForCountry(normalize(name), point.lat, point.lon)).filter(Boolean))];
+  const sides = match[1].split('-').map((name) => scanForCountry(normalize(name), point.lat, point.lon));
+  if (!sides.some(Boolean)) return [];
+  return [...new Set(sides.map((code) => code ?? pointToIso2(point.lat, point.lon)).filter(Boolean))];
 }
 
 /**

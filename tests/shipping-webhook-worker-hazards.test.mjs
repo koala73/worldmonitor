@@ -598,9 +598,10 @@ describe('EMSC earthquakes', () => {
   });
 
   it('names every country of a border region', () => {
-    const codes = place => earthquakeCandidate(emscQuake({ place, location: { latitude: 34.5, longitude: 45.8 } })).payload.countryCodes;
+    const codes = (place, latitude = 34.5, longitude = 45.8) => earthquakeCandidate(emscQuake({ place, location: { latitude, longitude } })).payload.countryCodes;
     assert.deepEqual(codes('Iran-Iraq Border Region').sort(), ['IQ', 'IR']);
     assert.deepEqual(codes('Turkey-Syria-Iraq Border Region').sort(), ['IQ', 'SY', 'TR']);
-    assert.deepEqual(codes('Sichuan-Guizhou Border Region, China'), ['CN']);
+    assert.deepEqual(codes('Sichuan-Guizhou Border Region, China', 27.5, 104), ['CN']);
+    assert.deepEqual(codes('Kashmir-Xinjiang Border Region', 33.5, 78), ['IN', 'CN']);
   });
 });

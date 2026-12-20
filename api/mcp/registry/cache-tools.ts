@@ -4781,7 +4781,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Nuclear test-site seismic activity',
     _outputBudgetBytes: 65536,
     description:
-      'Nuclear test-site seismic monitor: USGS earthquakes near known test sites scored for proliferation concern. ' +
+      'Nuclear test-site seismic monitor: earthquakes near known test sites scored for proliferation concern. ' +
       'Watches seismic events within 100 km of the monitored nuclear test sites (Punggye-ri, Lop Nur, Novaya Zemlya, the ' +
       'Nevada National Security Site, Semipalatinsk, and other historical sites) and scores each event 0-100 from magnitude, ' +
       'proximity, and depth — shallow events close to a site score highest, since underground tests are shallow by nature. ' +
