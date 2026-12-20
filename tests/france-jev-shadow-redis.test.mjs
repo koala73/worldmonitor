@@ -81,14 +81,41 @@ test('real Redis enforces Jev shadow reservations, replay, trial limits and expi
   assert.equal(redis('HLEN', trial.key), 4000);
   assert.equal(redis('PEXPIRETIME', trial.key), trial.end + 86_400_000);
 
-  // Force expiry between reservation and save. A late result cannot recreate the hash.
+  const extended = shadowTrial(start, start, start);
+  assert.deepEqual(shadowTrial(start, start, '2026-01-01T00:00:00Z'), paired);
+  assert.equal(extended.key, trial.key);
+  assert.equal(extended.end, trial.start + 14 * 86_400_000);
+  // A replay cannot consume the extension. Only the other correction is new.
+  assert.deepEqual(await run(extended), { reserved: 1, completed: 1 });
+  assert.equal(redis('HLEN', trial.key), 4001);
+  assert.equal(redis('PEXPIRETIME', trial.key), extended.end + 86_400_000);
+  redis('EVAL', "for i=4002,9999 do redis.call('HSET',KEYS[1],i,'pending') end return 1", 1, trial.key);
+  const secondWeek = { now: () => trial.end, reports: reports.map(r => ({ ...r, ingestedAt: trial.end, title: 'Late ' + r.title })) };
+  assert.deepEqual(await run(extended, secondWeek), { reserved: 1, completed: 1 });
+  await run(extended, secondWeek);
+  assert.equal(redis('HLEN', trial.key), 10_000);
+  assert.equal((await readFranceShadow(redis, extended)).reserved, 10_000);
+  assert.equal(geminiCalls.length, 15);
   redis('PEXPIRE', trial.key, 0);
+  await run(extended, secondWeek);
+  assert.equal(redis('EXISTS', trial.key), 0);
+  assert.equal(geminiCalls.length, 15);
+
+  // Clearing the extension below 4,000 still allows new default reservations.
+  await run(trial, { reports: reports.slice(0, 1) });
+  await run(extended, { reports: reports.slice(1, 2) });
+  await run(trial, { reports: reports.slice(2, 3) });
+  assert.equal(redis('HLEN', trial.key), 3);
+  assert.equal(redis('PEXPIRETIME', trial.key), extended.end + 86_400_000);
+  redis('PEXPIRE', trial.key, 0);
+
+  // Force expiry between reservation and save. A late result cannot recreate the hash.
   reports.length = 1;
   const late = run();
   assert.equal(redis('HLEN', trial.key), 1);
   redis('PEXPIRE', trial.key, 0);
   await late;
-  assert.equal(calls.length, 62);
+  assert.equal(calls.length, 67);
   assert.equal(redis('EXISTS', trial.key), 0);
 
   // Hold one response open and read the durable result before releasing it.
