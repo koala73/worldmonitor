@@ -1194,6 +1194,20 @@ describe('US restricted-party lists (1260H, Section 889, FCC Covered List, UFLPA
     }
   });
 
+  it('passes the date the UFLPA rows were last known current to later runs, through a failed one', async () => {
+    const asOf = now - 3 * 86400000;
+    const held = [];
+    const ingest = error => async ({ heldUflpa }) => {
+      held.push(heldUflpa?.asOf);
+      return { lists: Object.fromEntries(URP_SOURCES.map(source => [source, { records: error ? [] : urpLists[source],
+        publishedAt: error ? 0 : now - 86400000, error, ...(source === 'US-UFLPA' && !error && { asOf }) }])), error: null };
+    };
+    const first = await publish({ io: { ingestUsRestrictedEntries: ingest(null) } });
+    const failed = await publish({ stored: await save(first), clock: now + 6 * 3600000, io: { ingestUsRestrictedEntries: ingest('HTTP 403') } });
+    await publish({ stored: await save(failed), clock: now + 12 * 3600000, io: { ingestUsRestrictedEntries: ingest(null) } });
+    assert.deepEqual(held, [undefined, asOf, asOf]);
+  });
+
   it('logs a new listing with its Federal Register citation after a baseline run', async () => {
     const first = await publish();
     assert.ok(first.data._changes.gaps.filter(g => URP_SOURCES.includes(g.list)).every(g => g.reason === 'baseline-unavailable'));
