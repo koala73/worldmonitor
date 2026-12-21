@@ -1095,6 +1095,36 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     });
   });
 
+  it.each(['s1-confirm', 's0-confirm', 'soft-wall-confirm'] as const)(
+    'starts a global brief without adding a country when %s has no selection',
+    async (mode) => {
+      const deps = makeOverlayDeps({ followBeat: vi.fn() });
+      const handle = mountSignupLifecycleOverlay({ mode, emailVerified: true, deps });
+      const button = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+      expect(button.textContent).toContain('Global');
+      expect(button.hasAttribute('data-lifecycle-selected-country')).toBe(false);
+      button.click();
+      await flush();
+      expect(deps.followCountry).not.toHaveBeenCalled();
+      expect(deps.followBeat).not.toHaveBeenCalled();
+      expect(deps.startTrial).toHaveBeenCalledOnce();
+      handle.close();
+    },
+  );
+
+  it('keeps a recent country in the S1 confirmation', async () => {
+    const deps = makeOverlayDeps();
+    const handle = mountSignupLifecycleOverlay({ mode: 's1-confirm', recentCountryCode: 'JP', emailVerified: true, deps });
+    const button = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    expect(button.textContent).toContain('Japan');
+    expect(button.dataset.lifecycleSelectedCountry).toBe('JP');
+    button.click();
+    await flush();
+    expect(deps.followCountry).toHaveBeenCalledWith('JP');
+    expect(deps.startTrial).toHaveBeenCalledWith('s1');
+    handle.close();
+  });
+
   it('mounts s1-confirm overlay with lifecycle-s1 analytics, forwards source s1, and converts TRIAL_DAY0_DEFERRED into an ineligible notice', async () => {
     const startTrial = vi
       .fn<TrialConfirmDeps['startTrial']>()
