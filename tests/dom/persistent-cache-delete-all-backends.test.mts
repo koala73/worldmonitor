@@ -380,6 +380,30 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
     expect(JSON.parse(tauri.entries.get('news:a') ?? 'null')?.data).toEqual({ version: 2 });
   });
 
+  // Browser storage used to keep a reference to the caller's object and store
+  // it only after the database opened, so a change made right after the call
+  // reached IndexedDB or localStorage.
+  it.each([
+    ['browser, IndexedDB', false, 'idb'],
+    ['browser, localStorage fallback', false, 'local'],
+    ['desktop, Tauri failed', true, 'idb'],
+  ] as const)('a write stores the value it was called with (%s)', async (_name, isDesktop, backend) => {
+    desktop.enabled = isDesktop;
+    tauri.failWrites = true;
+    if (backend === 'local') {
+      (window as unknown as { indexedDB: unknown }).indexedDB = undefined;
+    }
+    const cache = await freshCache();
+    const data = { version: 2 };
+    const write = cache.setPersistentCache('news:browser', data);
+    data.version = 3;
+    await write;
+    const stored = backend === 'idb'
+      ? (idbRows.get('news:browser') as { data?: unknown } | undefined)?.data
+      : JSON.parse(localStorage.getItem('worldmonitor-persistent-cache:news:browser') ?? 'null')?.data;
+    expect(stored).toEqual({ version: 2 });
+  });
+
   it('deletes settle and reach localStorage when IndexedDB never answers', async () => {
     const cache = await freshCache();
     vi.useFakeTimers();

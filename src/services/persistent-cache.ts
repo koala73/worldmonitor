@@ -242,8 +242,9 @@ function runForPrefix(prefix: string, op: () => Promise<void>): Promise<void> {
 
 export function setPersistentCache<T>(key: string, data: T, updatedAt = Date.now()): Promise<void> {
   const payload: CacheEnvelope<T> = { key, data, updatedAt };
-  // Serialized now because a queued write starts later, when the caller may
-  // have changed `data`.
+  // Copied now because a queued write starts later, when the caller may have
+  // changed `data`. Desktop keeps the JSON it sends to Tauri; browser storage
+  // gets a structured clone, the same copy IndexedDB would have made.
   let desktopValue: string | null = null;
   if (isDesktopRuntime()) {
     try {
@@ -252,19 +253,41 @@ export function setPersistentCache<T>(key: string, data: T, updatedAt = Date.now
       console.warn('[persistent-cache] Desktop serialization failed; using browser storage', error);
     }
   }
-  return runForKey(key, () => writeToFirstWorkingBackend(payload, desktopValue));
+  const browserCopy = desktopValue === null ? cloneEnvelope(payload) : null;
+  return runForKey(key, () => writeToFirstWorkingBackend(
+    key,
+    desktopValue,
+    // A desktop write only reaches browser storage when Tauri fails, so the
+    // copy for that path is parsed from the JSON taken at call time.
+    () => browserCopy ?? (JSON.parse(desktopValue as string) as CacheEnvelope<T>),
+  ));
 }
 
-async function writeToFirstWorkingBackend<T>(payload: CacheEnvelope<T>, desktopValue: string | null): Promise<void> {
+function cloneEnvelope<T>(payload: CacheEnvelope<T>): CacheEnvelope<T> {
+  try {
+    return structuredClone(payload);
+  } catch {
+    // Not cloneable: IndexedDB rejects it the same way, and the write falls
+    // through to localStorage as before.
+    return payload;
+  }
+}
+
+async function writeToFirstWorkingBackend<T>(
+  key: string,
+  desktopValue: string | null,
+  browserCopy: () => CacheEnvelope<T>,
+): Promise<void> {
   if (desktopValue !== null) {
     try {
-      await invokeTauri<void>('write_cache_entry', { key: payload.key, value: desktopValue });
+      await invokeTauri<void>('write_cache_entry', { key, value: desktopValue });
       return;
     } catch (error) {
       console.warn('[persistent-cache] Desktop write failed; falling back to browser storage', error);
     }
   }
 
+  const payload = browserCopy();
   if (isIndexedDbAvailable() && !isStorageQuotaExceeded()) {
     try {
       await setInIndexedDb(payload);
@@ -278,7 +301,7 @@ async function writeToFirstWorkingBackend<T>(payload: CacheEnvelope<T>, desktopV
 
   if (isStorageQuotaExceeded()) return;
   try {
-    localStorage.setItem(`${CACHE_PREFIX}${payload.key}`, JSON.stringify(payload));
+    localStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(payload));
   } catch (error) {
     if (isQuotaError(error)) markStorageQuotaExceeded();
   }
