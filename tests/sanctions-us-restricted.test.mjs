@@ -187,7 +187,7 @@ describe('Section 1260H notices', () => {
     assert.equal(correction.error, 'URP_NOTICE_UNRECOGNIZED (FR Doc 2026-26000)');
   });
 
-  it('reads a full list of 134 names with a bracket typed for a parenthesis', async () => {
+  it('reads a full list of 133 names with a bracket typed for a parenthesis', async () => {
     const { 'US-1260H': list } = (await ingest({ 'search-1260h.json': editSearch(body => {
       body.results = [{ ...body.results[0], document_number: '2025-00070', publication_date: '2025-01-07', title: 'Notice of Availability of Designation of Chinese Military Companies' }];
       body.count = 1;
@@ -209,7 +209,8 @@ describe('Section 1260H notices', () => {
 
   it('reads the one-name-per-line layout and a removal that runs names together', () => {
     const full = parse1260hNotice(file('2025-00070.htm'));
-    assert.deepEqual([full.add.length, full.remove.length], [134, 6]);
+    assert.deepEqual([full.add.length, full.remove.length], [133, 6]);
+    assert.ok(!full.add.some(name => name.includes('Subsidiaries Listed')));
     assert.ok(full.add.includes('AVIC Airborne Systems Co., Ltd. (formerly China Avionics Systems Co., Ltd.)'));
     assert.deepEqual(parse1260hNotice(file('2024-30018.htm')).remove,
       ['IDG Capital Partners Co., Ltd.', 'Advanced Micro-Fabrication Equipment Inc. China.']);
@@ -290,6 +291,53 @@ describe('a blocked or changed page fails its own list and no other', () => {
       const { 'US-UFLPA': list } = (await ingest({ 'dhs-uflpa.html': 403 }, { heldUflpa: held })).lists;
       assert.equal(list.error, 'URP_NOTICE_OUTDATED (FR Doc 2026-22094)');
       assert.deepEqual(list.records, []);
+    }
+  });
+
+  it('accepts a later notice after re-reading an older one, but not over rows from the DHS page', async () => {
+    const newer = { document_number: '2026-26100', title: 'Notice Regarding the Uyghur Forced Labor Prevention Act Entity List', publication_date: '2026-12-21' };
+    const pages = { 'dhs-uflpa.html': 403, 'search-uflpa.json': addNotice(newer), '2026-26100.htm': file('2026-22094.htm') };
+    // Fetched later on the day of the new notice, with one row it does not have.
+    const extra = { id: 'US-UFLPA:us_dhs_uflpa-example-textile-co-ltd', effectiveAt: '0' };
+    const held = notice => ({ fetchedAt: now - 3_600_000, publishedAt: Date.UTC(2026, 9, 29),
+      records: [...HELD_UFLPA.records, extra].map(row => ({ ...row, _notice: notice })) });
+    const accepted = (await ingest(pages, { heldUflpa: held('FR Doc 2026-22094') })).lists['US-UFLPA'];
+    assert.equal(accepted.error, null);
+    assert.equal(accepted.records.length, 190);
+    assert.equal(accepted.records[0]._notice, 'FR Doc 2026-26100');
+    const refused = (await ingest(pages, { heldUflpa: held('DHS UFLPA Entity List') })).lists['US-UFLPA'];
+    assert.equal(refused.error, 'URP_NOTICE_OUTDATED (FR Doc 2026-26100)');
+    // The notice the rows came from cannot replace them with different names.
+    const same = (await ingest({ 'dhs-uflpa.html': 403 }, { heldUflpa: held('FR Doc 2026-22094') })).lists['US-UFLPA'];
+    assert.equal(same.error, 'URP_NOTICE_OUTDATED (FR Doc 2026-22094)');
+  });
+
+  it('reads the notice when one DHS cell holds two companies on separate lines', async () => {
+    for (const [cell, source] of [
+      ['Ninestar Corporation<br>Western Gold Co., Ltd.', 'FR Doc 2026-22094'],
+      ['<p>Ninestar Corporation</p><p>Western Gold Co., Ltd.</p>', 'FR Doc 2026-22094'],
+      ['<p>Example Gold Co., Ltd.</p><br/>', 'DHS UFLPA Entity List'],
+    ]) {
+      const { 'US-UFLPA': list } = (await ingest({ 'dhs-uflpa.html': text => {
+        const changed = text.replace(/(<td\b[^>]*>)[^<]+(?=<\/td>)/, `$1${cell}`);
+        assert.notEqual(changed, text);
+        return changed;
+      } }, { heldUflpa: HELD_UFLPA })).lists;
+      assert.equal(list.error, null);
+      assert.equal(list.records[0]._notice, source, cell);
+      assert.ok(!list.records.some(({ name }) => /Corporation.*Gold/.test(name)));
+    }
+  });
+
+  it('fails on an FCC row whose wording after the company names another one', async () => {
+    for (const tail of ['including Example Telecom Inc.', 'including Example Telecom', 'subject to the terms for Example Telecom Inc.',
+      'subject to section 214 of the Communications Act of 1934, and Example Telecom Inc.', 'or any of its partners.', 'specifically: Example Telecom.']) {
+      const { 'US-FCC': list } = (await ingest({ 'fcc-covered-list.html': text => {
+        const changed = text.replace(/(<td\b[^>]*>)(?=International)[\s\S]*?(?=<\/td>)/, `$1International telecommunications services provided by Digitalsystem Technology Inc., ${tail}`);
+        assert.notEqual(changed, text);
+        return changed;
+      } })).lists;
+      assert.match(list.error ?? `published: ${tail}`, /^URP_LAYOUT_CHANGED/);
     }
   });
 

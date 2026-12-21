@@ -65,7 +65,7 @@ const URP_MAX_REDIRECTS = 3;
 const NOTICE_MAX = 200;
 const ALIAS_MAX = 10;
 // Fewer rows than this means part of the page was missed. In December 2026 the
-// lists held 185, 14 and 190 rows; the full 1260H list of January 2025 held 134.
+// lists held 185, 14 and 190 rows; the full 1260H list of January 2025 held 133.
 const MIN_ROWS = { 'US-1260H': 100, 'US-FCC': 10, 'US-UFLPA': 150 };
 
 // Prefix of each source's row IDs.
@@ -120,8 +120,10 @@ const ALIAS_LEAD = /^(?:(?:and|including)\s+(?:\w+\s+)?aliase?s?:|also known as|
 
 // How a complete entry ends. "Group" and "Corporation" are left out: names go on after them.
 const NAME_END = /(?:\)|\b(?:Ltd|Limited|Inc|Incorporated|LLC|Corp|Co|PLC|subsidiaries|entities|S\.A|GmbH|L\.P)\.?)$/i;
-// "A Co., Ltd. B Co., Ltd.": one entry holding two companies.
-const TWO_COMPANIES = /\b(?:Ltd|Limited|Inc|LLC|Corp)\b[.,;]*\s+(?:(?:and|or|&)\s+)?(?!(?:Ltd|Limited|Inc|LLC|Corp|Co|Company)\b)[A-Z].*\b(?:Ltd|Limited|Inc|LLC|Corp|Co)\b\.?$/;
+// "A Co., Ltd. B Co., Ltd.": one entry holding two companies. "Corporation" and
+// "Company" are left out: "China South Industries Group Corporation No. 59
+// Research Institute Co., Ltd." is one company.
+const TWO_COMPANIES = /\b(?:Ltd|Limited|Inc|Incorporated|LLC|Corp)\b[.,;]*\s+(?:(?:and|or|&)\s+)?(?!(?:Ltd|Limited|Inc|Incorporated|LLC|Corp|Co|Company)\b)[A-Z].*\b(?:Ltd|Limited|Inc|LLC|Corp|Co)\b\.?$/;
 
 /** Split on a separator, only outside parentheses. `separator` must be sticky. */
 function splitTop(value, separator) {
@@ -391,8 +393,8 @@ export function parse1260hNotice(html) {
       previousName = '';
       continue;
     }
-    // Ruled lines and footnotes.
-    if (/^-{5,}$/.test(text) || /^\\\d+\\/.test(text)) continue;
+    // Ruled lines, footnotes and the note under the January 2025 list.
+    if (/^-{5,}$/.test(text) || /^\\\d+\\/.test(text) || text === '* Subsidiaries Listed with Parent Companies') continue;
     // In a notice that gives a reason under each name, two names in a row across
     // a page break may also be one name cut in two.
     const split = mayBeCut(previousName, line)
@@ -548,7 +550,13 @@ function listRows({ rows, complete }) {
 // "... produced by X", with the text after X limited to the wordings the page uses,
 // so a second company there is not dropped.
 const FCC_SUPPLIED_BY = /(?:produced|provided|supplied)(?:,\s*directly or indirectly,)?\s+by\s+(?=[A-Z])/g;
-const FCC_NAME = /^(.+?)[\s,.]*(?:$|[^\w\s.,]*\s*\b(?:subject to|or any of its|to the extent|including|specifically:)\s)/;
+const FCC_NAME = /^(.+?)[\s,.]*(?:$|[^\w\s.,]*\s*\b((?:subject to|or any of its|to the extent|including|specifically:)\s.*)$)/;
+const FCC_TAILS = [
+  /^subject to section \d+ of the Communications Act of 1934\.?$/,
+  /^or any of its (?:(?:predecessors|successors|assignees|parents|subsidiaries|affiliates|and|or)\b[ ,.]*)+$/,
+  /^(?:to the extent it is used for [a-z, ]+, )?including telecommunications or video surveillance services provided by such entity or using such equipment\.?$/,
+  /^specifically: \(a\) (?!.*\b(?:Inc|Ltd|LLC|Corp|Corporation|Company|Limited)\b)/,
+];
 // Rows that cover a type of equipment and name no company.
 const FCC_CATEGORY = /^(?:Foreign-produced\b|Routers\b.*\bproduced in a foreign country\b|Uncrewed aircraft systems\b.*\bproduced in a foreign country\b)/;
 
@@ -556,8 +564,9 @@ const FCC_CATEGORY = /^(?:Foreign-produced\b|Routers\b.*\bproduced in a foreign 
 function fccNames(text) {
   const parts = text.split(FCC_SUPPLIED_BY);
   if (parts.length === 1 && FCC_CATEGORY.test(text)) return [];
-  const names = parts.length === 2 ? FCC_NAME.exec(parts[1])?.[1].split(/\s+and its wholly-owned subsidiary\s+/) : null;
-  if (!names || FCC_CATEGORY.test(text) || names.some(name => /\b(?:and|or)\b|[;/]|\b(?:Inc|Ltd|LLC|Corp|Corporation|Co|Company|Limited)\b[.,]*\s*&|,(?!\s*(?:Inc|Ltd|LLC|Corp)\b)/i.test(name))) {
+  const [, named, tail] = (parts.length === 2 && FCC_NAME.exec(parts[1])) || [];
+  const names = named?.split(/\s+and its wholly-owned subsidiary\s+/);
+  if (!names || (tail && !FCC_TAILS.some(pattern => pattern.test(tail))) || FCC_CATEGORY.test(text) || names.some(name => /\b(?:and|or)\b|[;/]|\b(?:Inc|Ltd|LLC|Corp|Corporation|Co|Company|Limited)\b[.,]*\s*&|,(?!\s*(?:Inc|Ltd|LLC|Corp)\b)/i.test(name))) {
     fail('URP_LAYOUT_CHANGED', text.slice(0, 80));
   }
   return names;
@@ -583,7 +592,9 @@ async function fetchFcc(get) {
 const DHS_TABLES = 3;
 
 async function fetchUflpaPage(get) {
-  const html = await get(DHS_UFLPA_URL, { budgetShare: DHS_BUDGET_SHARE });
+  // A line break inside a cell becomes a character no entry may contain, so two
+  // companies on separate lines are not joined into one name.
+  const html = (await get(DHS_UFLPA_URL, { budgetShare: DHS_BUDGET_SHARE })).replace(/<(?:br|p|div|li)\b[^<>]*>/gi, '\ufffd');
   const tables = readTables(html);
   if (!/<\/html>$/i.test(html.trimEnd()) || tables.length !== DHS_TABLES
     || tables.some(({ header }) => !/^(?:Name of Entity|Entity Name)\|Effective Date$/.test(header.join('|')))) {
@@ -593,7 +604,7 @@ async function fetchUflpaPage(get) {
   const publishedOn = [];
   for (const { text, dates } of tables.flatMap(listRows)) {
     publishedOn.push(...dates);
-    list.add(text, { listedOn: dates[0], notice: 'DHS UFLPA Entity List', url: DHS_UFLPA_URL });
+    list.add(text.replace(/^[\s\ufffd]+|[\s\ufffd]+$/g, ''), { listedOn: dates[0], notice: 'DHS UFLPA Entity List', url: DHS_UFLPA_URL });
   }
   return { records: list.records(), publishedOn };
 }
@@ -602,6 +613,7 @@ async function fetchUflpaPage(get) {
  * The newest notice. It has no date per company: keep the dates already held, and
  * leave the rest unset. DHS can change its page after the notice, so a notice that
  * is not from a later day than the held rows must give the same names and aliases.
+ * Rows held from a notice are as old as that notice, however often it was re-read.
  */
 async function fetchUflpaNotice(get, held) {
   const [notice] = await searchNotices(get, '"UFLPA Entity List"', 'homeland-security-department', /Uyghur Forced Labor Prevention Act Entity List/i);
@@ -612,7 +624,8 @@ async function fetchUflpaNotice(get, held) {
   const names = ({ id, _aliases }) => [id, ...(_aliases ?? []).map(normKey).sort()].join('|');
   const heldNames = new Set(heldRecords.map(names));
   const sameRows = heldNames.size === records.length && records.every(record => heldNames.has(names(record)));
-  if (heldRecords.length && !sameRows && !(dayMs(notice.publication_date) > held.fetchedAt)) {
+  const heldAsOf = heldRecords.every(({ _notice }) => _notice?.startsWith('FR Doc ')) ? held?.publishedAt : held?.fetchedAt;
+  if (heldRecords.length && !sameRows && !(dayMs(notice.publication_date) > heldAsOf)) {
     fail(`URP_NOTICE_OUTDATED (FR Doc ${notice.document_number})`);
   }
   const heldDates = new Map(heldRecords.map(({ id, effectiveAt }) => [id, effectiveAt]));
