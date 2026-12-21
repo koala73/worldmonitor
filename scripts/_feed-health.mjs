@@ -45,13 +45,16 @@ export const SILENT_ZERO_THRESHOLD = 2;
  */
 export const SUSTAINED_FAILURE_THRESHOLD = SILENT_ZERO_THRESHOLD;
 
+/** Cause published in seed-meta with status=error; the health endpoints relay it. */
+export const SUSTAINED_ALARM_ERROR_CODE = 'CBC_FEED_SUSTAINED_FAILURE';
+
 /**
- * Count of listed native failures that escalate seed-meta to error.
+ * Listed failures that escalate seed-meta to error.
  * CBC only: listing every third-party outage must not flip the seed unhealthy (#12826).
  */
-export function sustainedAlarmCount(payload) {
+export function sustainedAlarms(payload) {
   const listed = Array.isArray(payload?.sustainedFailures) ? payload.sustainedFailures : [];
-  return listed.filter((feed) => isCbcRss(feed.url)).length;
+  return listed.filter((feed) => isCbcRss(feed.url));
 }
 
 /**
