@@ -205,9 +205,11 @@ cannot confirm arrival at Dodo. If navigation stops, a retry starts without the 
 Verify a test provider payment against the ledger and a refund
 against the report. Leave enrollment off if attribution cannot be reconciled.
 
-- Count Umami `checkout-auth-assigned` once per newly assigned browser. Group by
-  `authArm` and assignment viewport `vw`. Separate chooser clicks from form opens,
-  dismissals, open failures, resumed checkout starts and handoffs. The direct path
+- Count Umami `checkout-auth-assigned` once per newly assigned browser. Group
+  signed-out events by `authArm` and assignment viewport `vw`. Separate chooser
+  clicks from form opens, dismissals and open failures. Use signed-in resumes and
+  handoffs only as aggregate checks. They omit the arm because standalone Pro
+  cannot confirm the saved account preference before sending. The direct path
   generates no chooser click. Do not use only people who finished authentication as the denominator.
 - Run internal `payments/checkoutSessionLog:checkoutAuthFunnel` with the same UTC
   assignment interval [`sinceMs`, `untilMs`), fixed `asOfMs`, optional `vw`, `days` of 7
@@ -223,6 +225,13 @@ against the report. Leave enrollment off if attribution cannot be reconciled.
   `paidTimingUnknown` and `netUnknown` separately. A succeeded refund without a usable
   amount leaves net unknown unless a full reversal is established. Reconcile against provider records
   before interpreting net receipts as revenue.
+- Treat checkout labels as self-reported. Authentication identifies the account.
+  It cannot prove assignment or exposure. The endpoint accepts valid labels even
+  when browser enrollment is off. Restrict analysis to verified enrollment dates.
+  Cross-check arm counts and trends against assignment and form-open events by
+  day and viewport. Reconcile payments with provider records. Aggregate agreement
+  cannot verify individual assignments. Do not use the report alone for rollout.
+  If independent evidence cannot corroborate exposure, keep the result inconclusive.
 - These are estimates. Missing analytics, cross-device returns, account opt-outs and
   switches without a hosted session can break coverage. Compare assignment balance,
   resumes and logged sessions. Keep counts private. Mark unreliable joins inconclusive.

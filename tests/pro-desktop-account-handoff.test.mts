@@ -167,7 +167,9 @@ it('opens signup directly once assigned and carries the same plan through the si
   assert.equal(f.bodies[0]?.productId, proProduct);
   assert.equal(f.bodies[0]?.discountCode, 'SAVE');
   assert.deepEqual(f.bodies[0]?.authExperiment, JSON.parse(browser.localStorage.getItem('wm-checkout-auth-v1')!));
-  assert.equal(f.analyticsEvents.find(e => e.event === 'checkout-handoff')?.data?.authArm, 'signup');
+  const signedIn = f.analyticsEvents.filter(e => e.data?.surface === 'pro-resume' || e.event === 'checkout-handoff');
+  assert.deepEqual(signedIn.map(e => e.event), ['checkout-start', 'checkout-handoff']);
+  assert.ok(signedIn.every(e => !Object.hasOwn(e.data!, 'authArm')));
 });
 
 for (const retry of ['matching', 'different account', 'different plan', 'expired']) {

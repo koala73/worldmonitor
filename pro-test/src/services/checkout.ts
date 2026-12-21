@@ -639,11 +639,12 @@ export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
   // fired checkout-start{authed:false}; this marks the resumed attempt.
   // productId is URL-derived here — bucketed for analytics (round-4 F2).
   const newAccount = isRecentlyCreated(c.user.createdAt, Date.now());
-  const authExperiment = desktopHandoff ? undefined : authAttempt(productId, c.user.id, 'return');
+  // Bind retries locally. Only Convex checks the saved account preference,
+  // so signed-in Umami events must omit the arm, including on handoff.
+  if (!desktopHandoff) authAttempt(productId, c.user.id, 'return');
   trackFunnelEvent('checkout-start', {
     productId: bucketProductIdForAnalytics(productId),
     surface: 'pro-resume',
-    ...(authExperiment && { authArm: authExperiment.arm }),
     authed: true,
     newAccount,
     ...(checkoutAttribution
@@ -972,7 +973,6 @@ async function doCheckout(
     // dormant pending removal.
     if (savedAuth) rememberAuthAttempt(productId);
     trackFunnelEvent('checkout-handoff', {
-      ...(savedAuth && { authArm: savedAuth.arm }),
       surface: 'pro-page', productId: bucketProductIdForAnalytics(productId), ...viewportAnalyticsFields(),
     });
     window.location.assign(hostedCheckoutUrl);

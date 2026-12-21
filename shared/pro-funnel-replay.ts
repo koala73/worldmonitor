@@ -38,7 +38,6 @@ export function replayProFunnel(
       surface: data.surface === 'pro-resume' ? 'pro-resume' : 'pro-page',
     };
     if (isViewportBand(data.vw)) fields.vw = data.vw;
-    if (data.authArm === 'chooser' || data.authArm === 'signup') fields.authArm = data.authArm;
     if (event === 'checkout-start') {
       fields.authed = Boolean(data.authed);
       if (typeof data.newAccount === 'boolean') fields.newAccount = data.newAccount;
