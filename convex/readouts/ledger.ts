@@ -6,6 +6,7 @@ import { ResendSendError } from "../lib/resendEmail";
 import { isDigestTrialEligible } from "../digestTrials";
 import { isLifecycleSendingEnabled } from "../lifecycle/enrollment";
 import {
+  LIFECYCLE_CLAIM_LEASE_MS,
   LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS,
   LIFECYCLE_S1_DELAY_MS,
   LIFECYCLE_S1_MAX_AGE_MS,
@@ -1156,8 +1157,8 @@ interface S1TrialOffersPage {
 
 /** The stored trial payload can outlive an interrupted provider POST. */
 export function hasUnknownS1Acceptance(row: Doc<"lifecycleEmails">): boolean {
-  return !!row.s1Experiment && row.offersTrial === true && row.sentAt === undefined &&
-    (row.status === "skipped" || row.status === "abandoned");
+  return row.offersTrial === true && row.sentAt === undefined &&
+    (row.status === "claimed" || row.status === "skipped" || row.status === "abandoned");
 }
 
 /** Held or skipped S1 rows with these reasons mean the pipeline failed the account, not the reverse. */
@@ -1220,10 +1221,10 @@ export const readS1TrialOffersPage = internalQuery({
     pageSize: v.number(),
   },
   handler: async (ctx, args): Promise<S1TrialOffersPage> => {
-    // S1 runs on `firstSeenAt`: due at 48 h, sendable until 120 h plus the claim
-    // retry window. Enrollment can come any time after sign-up but always before
-    // the send, so the upper bound is the window end.
-    const enrolledFrom = args.startMs - LIFECYCLE_S1_MAX_AGE_MS - LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS;
+    // attemptAt is set before queueing and provider pacing. A final retry
+    // scheduled at the deadline can still run for its full lease.
+    const acceptanceWindow = LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS + LIFECYCLE_CLAIM_LEASE_MS;
+    const enrolledFrom = args.startMs - LIFECYCLE_S1_MAX_AGE_MS - acceptanceWindow;
     const page = await ctx.db
       .query("lifecycleEnrollments")
       .withIndex("by_cohort_enrolledAt", (q) =>
@@ -1256,9 +1257,10 @@ export const readS1TrialOffersPage = internalQuery({
         const sent = row?.status === "sent";
         const offered = sent && row.offersTrial === true;
         // A retry can cross midnight. Qualify any window overlapping the attempts.
-        if (row && hasUnknownS1Acceptance(row) && row.claimedAt < args.endMs &&
-            (row.attemptAt ?? row.claimedAt) >= args.startMs) {
-          acceptanceUnknown++;
+        if (row && hasUnknownS1Acceptance(row)) {
+          if (row.claimedAt < args.endMs && row.claimedAt + acceptanceWindow > args.startMs) {
+            acceptanceUnknown++;
+          }
           return;
         }
         if (sent) count(row.sentAt ?? row.claimedAt, offered ? "offersSent" : "sentWithoutOffer");

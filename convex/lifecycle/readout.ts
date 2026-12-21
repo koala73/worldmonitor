@@ -1112,7 +1112,7 @@ export const s1BriefExperiment = internalQuery({
       const bucket = arms[arm];
       bucket.assigned++;
       if (row.offersTrial && row.sentAt !== undefined && row.sentAt <= asOfMs) bucket.offersSent++;
-      if (hasUnknownS1Acceptance(row)) bucket.acceptanceUnknown++;
+      if (row.status !== "claimed" && hasUnknownS1Acceptance(row)) bucket.acceptanceUnknown++;
       const week = assignedAt + 7 * DAY_MS;
       if (week > asOfMs) continue;
       bucket.mature7d++;

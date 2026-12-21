@@ -223,6 +223,43 @@ describe("S1 brief experiment", () => {
     expect((await read(t, Date.now())).followerSample.assigned).toBe(0);
   });
 
+  test.each(["experiment", "ordinary"])("an unresolved %s claim spans midnight through expiry", async mode => {
+    const t = setup();
+    const midnight = assignedAt + day;
+    const claimedAt = midnight - 60_000;
+    const userId = await idFor("overnight", true);
+    if (mode === "ordinary") vi.stubEnv(flag, "");
+    await seed(t, userId, mode === "experiment");
+    vi.setSystemTime(claimedAt);
+    await scan(t);
+    const unknown = async (from: number, until: number) => (await t.query(
+      internal.readouts.ledger.readS1TrialOffersPage,
+      { startMs: from, endMs: until, now: Date.now(), cursor: null, pageSize: 25 },
+    )).acceptanceUnknown;
+    expect(await unknown(assignedAt, midnight)).toBe(0);
+    await t.mutation(internal.lifecycle.send.storeLifecyclePayload, {
+      userId, stage: "s1", payload: {
+        to: userId + "@worldmonitor-qa.io", subject: "sample", text: "sample",
+        html: "action=start-digest-trial", unsubscribeUrl: null,
+      },
+    });
+    vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "false");
+    vi.setSystemTime(midnight + 2 * 3_600_000);
+    await scan(t);
+    expect(await unknown(assignedAt, claimedAt)).toBe(0);
+    expect(await unknown(assignedAt, midnight)).toBe(1);
+    expect(await unknown(midnight, Date.now())).toBe(1);
+    expect((await read(t, Date.now())).followerSample.acceptanceUnknown).toBe(0);
+    vi.setSystemTime(midnight + day);
+    await scan(t);
+    expect((await t.run(ctx => ctx.db.query("lifecycleEmails").first()))?.status).toBe("abandoned");
+    expect(await unknown(midnight, midnight + day)).toBe(1);
+    const leaseEnd = claimedAt + 390 * 60_000;
+    expect(await unknown(leaseEnd - 1, midnight + day)).toBe(1);
+    expect(await unknown(leaseEnd, midnight + day)).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   test("stopping with a stored offer preserves uncertainty without retrying delivery", async () => {
     const t = setup();
     const userId = await idFor("interrupted", true);
