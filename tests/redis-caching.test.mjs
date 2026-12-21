@@ -2274,7 +2274,8 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
         counters.pipelineCalls = (counters.pipelineCalls ?? 0) + 1;
         const commands = JSON.parse(String(init.body || '[]'));
         return jsonResponse(commands.map(([verb]) => (
-          String(verb).toUpperCase() === 'SMEMBERS' ? { result: revoked } : { result: null }
+          String(verb).toUpperCase() !== 'SMEMBERS' ? { result: null }
+            : counters.revocationsUnreadable ? { error: 'unavailable' } : { result: revoked }
         )));
       }
       if (raw.includes('llm.example.test/v1/chat/completions')) {
@@ -2292,6 +2293,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       if (String(init.body || '').startsWith('["EVAL"')) {
         const [, , , key, expected] = JSON.parse(init.body);
         counters.beforeDelete?.(key);
+        if (counters.deletesFail) return jsonResponse({ error: 'unavailable' });
         const matches = store.get(key) === expected;
         if (matches) store.delete(key);
         return jsonResponse({ result: matches ? 1 : 0 });
@@ -3127,6 +3129,35 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       assert.deepEqual(out.sources, []);
       // The next request may still reuse the revocation read from before the rebuild.
       assert.deepEqual((await read()).sources, [], 'the withheld brief is not left in the cache');
+    });
+  });
+
+  it('keeps rejecting a rebuilt brief it could not delete', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ counters, revoked, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      counters.onLlmCall = () => {
+        revoked.push('https://example.com/il-ok');
+        counters.deletesFail = true;
+      };
+      assert.deepEqual((await read()).sources, []);
+      assert.deepEqual((await read()).sources, []);
+    });
+  });
+
+  it('does not delete a clean replacement it could not check', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ store, counters, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      let entry;
+      counters.beforeDelete = (key) => {
+        if (entry) return;
+        const clean = JSON.parse(store.get(key));
+        clean.sources = clean.sources.filter((source) => source.url.endsWith('il-ok'));
+        entry = { key, value: JSON.stringify(clean) };
+        store.set(key, entry.value);
+        counters.revocationsUnreadable = true;
+      };
+      assert.equal((await read()).brief, '', 'an unchecked brief is withheld');
+      assert.equal(store.get(entry.key), entry.value);
     });
   });
 
