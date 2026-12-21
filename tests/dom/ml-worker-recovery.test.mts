@@ -17,6 +17,7 @@ const workerHarness = vi.hoisted(() => ({
   autoLoadModels: true,
   failModelLoads: 0,
   deferEmbeds: false,
+  deferUnloads: false,
 }));
 
 vi.mock('@/services/ml-capabilities', () => ({
@@ -96,6 +97,7 @@ vi.mock('@/workers/ml.worker?worker', () => ({
         return;
       }
       if (message.type === 'unload-model') {
+        if (workerHarness.deferUnloads) return;
         queueMicrotask(() => this.onmessage?.({
           data: {
             type: 'model-unloaded',
@@ -158,6 +160,7 @@ describe('MLWorkerManager recovery', () => {
     workerHarness.autoLoadModels = true;
     workerHarness.failModelLoads = 0;
     workerHarness.deferEmbeds = false;
+    workerHarness.deferUnloads = false;
     managers.length = 0;
   });
 
@@ -520,7 +523,7 @@ describe('MLWorkerManager recovery', () => {
       expect(manager.isModelLoaded('embeddings')).toBe(false);
     });
 
-    it('still forgives an earlier crash after replacing the worker', async () => {
+    it('waits to replace the worker until an earlier crash is forgiven', async () => {
       const manager = createManager({ recoveryStableMs: 50 });
       expect(await manager.init()).toBe(true);
       expect(await manager.loadModel('embeddings')).toBe(true);
@@ -529,11 +532,14 @@ describe('MLWorkerManager recovery', () => {
       const internals = manager as unknown as { recoveryAttempts: number };
       expect(internals.recoveryAttempts).toBe(1);
 
+      // A swap gives up a working worker, so it needs the full retry budget.
       expect(await manager.loadModel('ner')).toBe(true);
       expect(await manager.unloadModel('ner')).toBe(true);
-      expect(workerHarness.instances).toHaveLength(3);
+      expect(workerHarness.instances).toHaveLength(2);
 
       await vi.waitFor(() => expect(internals.recoveryAttempts).toBe(0));
+      await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(3));
+      expect(workerHarness.instances[1]!.terminated).toBe(true);
     });
 
     it('replaces the worker when the last in-flight request fails', async () => {
@@ -585,28 +591,6 @@ describe('MLWorkerManager recovery', () => {
       }
     });
 
-    it('forgives an earlier crash even when the reload outlasts the stable window', async () => {
-      const manager = createManager({ recoveryStableMs: 300 });
-      expect(await manager.init()).toBe(true);
-      expect(await manager.loadModel('embeddings')).toBe(true);
-      workerHarness.instances[0]!.emitError('runtime crash');
-      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
-      const internals = manager as unknown as { recoveryAttempts: number };
-      expect(await manager.loadModel('ner')).toBe(true);
-
-      workerHarness.autoLoadModels = false;
-      expect(await manager.unloadModel('ner')).toBe(true);
-      expect(internals.recoveryAttempts).toBe(1);
-      const replacement = workerHarness.instances[workerHarness.instances.length - 1]!;
-      await vi.waitFor(() => expect(replacement.pendingModelLoads).toHaveLength(1));
-      // The reload is still pending when the stable window ends.
-      await new Promise(resolve => setTimeout(resolve, 400));
-      expect(internals.recoveryAttempts).toBe(1);
-
-      replacement.respondToNextModelLoad();
-      await vi.waitFor(() => expect(internals.recoveryAttempts).toBe(0));
-    });
-
     it('does not count the same model twice when it is unloaded repeatedly', async () => {
       const manager = createManager();
       expect(await manager.init()).toBe(true);
@@ -642,8 +626,6 @@ describe('MLWorkerManager recovery', () => {
       const manager = createManager({ readyTimeoutMs: 20, recoveryStableMs: 30 });
       expect(await manager.init()).toBe(true);
       expect(await manager.loadModel('embeddings')).toBe(true);
-      workerHarness.instances[0]!.emitError('runtime crash');
-      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
       expect(await manager.loadModel('ner')).toBe(true);
       const internals = manager as unknown as { recoveryAttempts: number; loadedModels: Set<string> };
 
@@ -706,6 +688,91 @@ describe('MLWorkerManager recovery', () => {
       const ingest = manager.vectorStoreIngest([{ text: 'a', pubDate: 1, source: 's', url: 'u' }]);
 
       await expect(ingest).resolves.toBe(1);
+    });
+
+    it('stores headlines handed over during a swap when two replacements in a row fail', async () => {
+      const manager = createManager({ readyTimeoutMs: 200 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      const ingest = manager.vectorStoreIngest([{ text: 'a', pubDate: 1, source: 's', url: 'u' }]);
+      // The replacement and the first retry both never report ready.
+      await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(3));
+      workerHarness.autoReady = true;
+
+      await expect(ingest).resolves.toBe(1);
+    });
+
+    it('drops a batch handed over during a swap when the manager is restarted', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      const ingest = manager.vectorStoreIngest([{ text: 'a', pubDate: 1, source: 's', url: 'u' }]);
+      manager.terminate();
+      workerHarness.autoReady = true;
+      expect(await manager.init()).toBe(true);
+
+      await expect(ingest).resolves.toBe(0);
+      const sent = workerHarness.instances.flatMap(worker => worker.posted.map(({ type }) => type));
+      expect(sent).not.toContain('vector-store-ingest');
+    });
+
+    it('does not search stored headlines when Headline Memory is turned off during the swap', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      for (const id of ['embeddings', 'sentiment', 'ner']) {
+        expect(await manager.loadModel(id)).toBe(true);
+      }
+
+      workerHarness.autoLoadModels = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      const replacement = workerHarness.instances[1]!;
+      await vi.waitFor(() => expect(replacement.pendingModelLoads).toHaveLength(1));
+      replacement.respondToNextModelLoad();
+      await vi.waitFor(() => expect(replacement.pendingModelLoads).toHaveLength(1));
+      // Embeddings is back, sentiment is still loading. A country brief asks
+      // for history, then the user turns Headline Memory off; the worker has
+      // not yet confirmed the unload when the swap completes.
+      const search = manager.vectorStoreSearch(['q']);
+      workerHarness.deferUnloads = true;
+      void manager.unloadModel('embeddings');
+      replacement.respondToNextModelLoad();
+
+      await expect(search).resolves.toEqual([]);
+      expect(replacement.posted.map(({ type }) => type)).not.toContain('vector-store-search');
+    });
+
+    it('counts an unload whose reply arrives after the request timed out', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+      const first = workerHarness.instances[0]!;
+
+      workerHarness.deferUnloads = true;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const unloading = manager.unloadModel('ner');
+        await vi.advanceTimersByTimeAsync(120_000);
+        await expect(unloading).resolves.toBe(false);
+        expect(first.terminated).toBe(false);
+
+        const unload = first.posted.find(({ type }) => type === 'unload-model')!;
+        first.onmessage?.({
+          data: { type: 'model-unloaded', id: unload.id, modelId: 'ner' },
+        } as MessageEvent);
+        expect(manager.isModelLoaded('ner')).toBe(false);
+        expect(first.terminated).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

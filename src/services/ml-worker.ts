@@ -157,14 +157,22 @@ export class MLWorkerManager {
 
   private async ensureReady(): Promise<boolean> {
     if (!this.enabled || this.recoveryBlocked) return false;
-    // A caller that arrives during a swap waits for it, so that a failed
-    // replacement sends the caller on to the retry below instead of failing.
+    // A caller that arrives during a swap was let in by the manager while it
+    // had no worker, so it waits for the swap and then for every retry the
+    // manager makes, instead of failing on the first one. A terminate in the
+    // meantime ends the wait: the caller belongs to the old lifecycle.
+    const lifecycleGeneration = this.lifecycleGeneration;
+    const arrivedDuringSwap = this.swapPromise !== null;
     if (this.swapPromise) {
       await this.swapPromise;
+      if (lifecycleGeneration !== this.lifecycleGeneration) return false;
       if (!this.enabled || this.recoveryBlocked) return false;
     }
-    if (this.recoveryPromise) {
-      if (!await this.recoveryPromise) return false;
+    while (this.recoveryPromise) {
+      const recovered = await this.recoveryPromise;
+      if (lifecycleGeneration !== this.lifecycleGeneration) return false;
+      if (recovered) break;
+      if (!arrivedDuringSwap || !this.enabled || this.recoveryBlocked) return false;
     }
     return this.ensureReadyNow();
   }
@@ -172,11 +180,6 @@ export class MLWorkerManager {
   private async ensureReadyNow(): Promise<boolean> {
     while (this.enabled && !this.recoveryBlocked) {
       if (this.isReady && this.hasRestoredDesiredModels()) {
-        // cleanup() drops the timer that forgives past crashes. Whenever a
-        // worker is fully restored with crashes still counted, restart it.
-        if (this.recoveryAttempts > 0 && !this.recoveryResetTimer && !this.recoveryScheduled) {
-          this.scheduleRecoveryBudgetReset();
-        }
         this.settleReadyWaiters(true);
         return true;
       }
@@ -357,6 +360,11 @@ export class MLWorkerManager {
         if ('id' in data && data.id) {
           const pending = this.pendingRequests.get(data.id);
           if (!pending && this.abandonedRequests > 0) this.abandonedRequests -= 1;
+          // The unload happened even when its request already timed out.
+          if (data.type === 'model-unloaded') {
+            this.loadedModels.delete(data.modelId);
+            this.unloadedModels.add(data.modelId);
+          }
           if (pending) {
             clearTimeout(pending.timeout);
             this.pendingRequests.delete(data.id);
@@ -364,8 +372,6 @@ export class MLWorkerManager {
             if (data.type === 'model-loaded') {
               pending.resolve(this.acceptModelLoaded(data.modelId));
             } else if (data.type === 'model-unloaded') {
-              this.loadedModels.delete(data.modelId);
-              this.unloadedModels.add(data.modelId);
               const shouldRemainUnloaded = !this.desiredModels.has(data.modelId);
               pending.resolve(shouldRemainUnloaded);
               if (!shouldRemainUnloaded) void this.ensureReady();
@@ -458,6 +464,9 @@ export class MLWorkerManager {
   private reclaimUnloadedMemory(): void {
     if (this.unloadedModels.size === 0 || !this.worker || !this.isReady) return;
     if (this.pendingRequests.size > 0 || this.abandonedRequests > 0 || this.initPromise) return;
+    // A swap gives up a working worker. It waits until earlier crashes are
+    // forgiven, so a replacement that fails has the full retry budget.
+    if (this.recoveryAttempts > 0) return;
     let reclaimableBytes = 0;
     for (const modelId of this.unloadedModels) reclaimableBytes += modelBytes(modelId);
     let keptBytes = 0;
@@ -555,6 +564,7 @@ export class MLWorkerManager {
       if (this.enabled && this.isReady && this.hasRestoredDesiredModels()) {
         this.recoveryAttempts = 0;
         this.recoveryBlocked = false;
+        this.reclaimUnloadedMemory();
       }
     }, this.recoveryStableMs);
     this.recoveryResetTimer.unref?.();
@@ -782,7 +792,10 @@ export class MLWorkerManager {
     topK = 5,
     minScore = 0.3,
   ): Promise<VectorSearchResult[]> {
+    const releases = this.embeddingsReleases;
     if (!await this.ensureReady() || !this.loadedModels.has('embeddings')) return [];
+    // Headline Memory was turned off while this search waited for a worker.
+    if (releases !== this.embeddingsReleases) return [];
     return this.request<VectorSearchResult[]>('vector-store-search', { queries, topK, minScore });
   }
 
