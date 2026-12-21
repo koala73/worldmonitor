@@ -169,7 +169,8 @@ async function attemptStageClaim(
       return { outcome: "deferred", reason: verdict.reason };
     }
     if (heldId) {
-      if (SKIP_WITHOUT_LEDGER_ROW.has(verdict.reason)) {
+      if (SKIP_WITHOUT_LEDGER_ROW.has(verdict.reason) &&
+          (!existingRow?.s1Experiment || verdict.reason === "account_deleting")) {
         await ctx.db.delete(heldId);
       } else {
         await ctx.db.patch(heldId, {
@@ -294,6 +295,19 @@ export const scanLifecycleEmails = internalMutation({
     }
 
     if (!enabled) {
+      // A global pause must not require enabling delivery to finish a rollback.
+      // Held rows have no in-flight payload. Claimed rows expire above.
+      if (!process.env.LIFECYCLE_S1_BRIEF_START_MS) {
+        const stopped = await ctx.db.query("lifecycleEmails")
+          .withIndex("by_status_s1_assigned", q => q.eq("status", "held").gt("s1Experiment.assignedAt", 0))
+          .take(SCAN_BATCH);
+        for (const row of stopped) {
+          await ctx.db.patch(row._id, {
+            status: "skipped", skippedReason: "s1_experiment_stopped", nextAttemptAt: undefined, expiresAt: undefined,
+          });
+        }
+        if (stopped.length) skipped.s1_experiment_stopped = stopped.length;
+      }
       const result = { enabled, abandoned, retried, claimed, skipped };
       console.log(JSON.stringify({ event: "lifecycle_email_scan", ...result }));
       return result;

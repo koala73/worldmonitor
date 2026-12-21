@@ -1556,6 +1556,7 @@ export default defineSchema({
   })
     .index("by_userId_stage", ["userId", "stage"])
     .index("by_s1_run", ["s1Experiment.startMs", "s1Experiment.assignedAt"])
+    .index("by_status_s1_assigned", ["status", "s1Experiment.assignedAt"])
     .index("by_userId_sentAt", ["userId", "sentAt"])
     .index("by_status_claimedAt", ["status", "claimedAt"])
     .index("by_status_nextAttemptAt", ["status", "nextAttemptAt"]),
@@ -1860,6 +1861,7 @@ export default defineSchema({
     reconciledAt: v.number(),
   })
     .index("by_dodoPaymentId", ["dodoPaymentId"])
+    .index("by_user_pending", ["userId", "pendingOccurredAt"])
     .index("by_reconciledAt", ["reconciledAt"]),
 
   // One reusable admission counter per account, independent of provider alarms.

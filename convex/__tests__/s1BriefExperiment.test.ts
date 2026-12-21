@@ -127,10 +127,10 @@ describe("S1 brief experiment", () => {
       await ctx.db.insert("digestTrials", {
         userId: "long", startedAt: assignedAt + day, endsAt: assignedAt + 8 * day, source: "s1",
       });
-      for (let i = 0; i < 102; i++) {
+      for (let i = 0; i < 202; i++) {
         const paid = i === 101;
         await ctx.db.insert("paymentEvents", {
-          userId: paid ? "paid" : "long", type: "charge", amount: 100, currency: "USD",
+          userId: i >= 101 ? "paid" : "long", type: "charge", amount: 100, currency: "USD",
           status: paid ? "succeeded" : "failed", dodoPaymentId: "pay_" + i,
           occurredAt: assignedAt + day + i, rawPayload: {},
         });
@@ -141,6 +141,19 @@ describe("S1 brief experiment", () => {
     expect(result.sample).toMatchObject({ mature21d: 2, trial7d: 1, firstPaid: 1, paidTimingUnknown: 1 });
     expect(result.isDone).toBe(true);
     expect(result.continueCursor).toEqual(expect.any(String));
+    // A later reconciliation can still point to a pre-assignment payment.
+    await t.run(async ctx => {
+      const reconciledAt = assignedAt + 2 * day;
+      await ctx.db.insert("paymentReconciliationAttempts", {
+        userId: "paid", dodoPaymentId: "late", pendingOccurredAt: assignedAt - day,
+        action: "terminal_reconciled", observedStatus: "succeeded", reconciledAt,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: "paid", dodoPaymentId: "late", occurredAt: reconciledAt, type: "charge",
+        status: "succeeded", amount: 100, currency: "USD", rawPayload: {},
+      });
+    });
+    expect((await read(t, Date.now())).sample).toMatchObject({ firstPaid: 0, paidTimingUnknown: 2 });
   });
 
   test.each(["", "invalid", String(startMs + 1), String(startMs - 28 * day)])(
@@ -176,6 +189,24 @@ describe("S1 brief experiment", () => {
       startMs: assignedAt, endMs: assignedAt + day, now: Date.now(), cursor: null, pageSize: 25,
     });
     expect(daily.days["2026-12-24"]).toMatchObject({ eligible: 1, notSent: 1, offersSent: 0 });
+  });
+
+  test.each(["cutoff", "paused", "missing key"])("keeps held assignments on stop with %s", async mode => {
+    const t = setup();
+    await seed(t, await idFor("held", true), true);
+    await scan(t);
+    vi.stubEnv("RESEND_API_KEY", "");
+    await finish(t);
+    vi.stubEnv(flag, "");
+    if (mode !== "missing key") vi.stubEnv("RESEND_API_KEY", "re_test");
+    if (mode === "paused") vi.stubEnv(LIFECYCLE_EMAILS_ENABLED_ENV, "false");
+    if (mode === "cutoff") vi.stubEnv("LIFECYCLE_LAUNCH_CUTOFF_MS", String(startMs + day));
+    vi.setSystemTime(assignedAt + day);
+    await scan(t);
+    expect(await t.run(ctx => ctx.db.query("lifecycleEmails").first())).toMatchObject({
+      status: "skipped", s1Experiment: { arm: "followerSample", assignedAt, startMs },
+    });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   test("a former customer who follows a country gets neither assignment nor email", async () => {

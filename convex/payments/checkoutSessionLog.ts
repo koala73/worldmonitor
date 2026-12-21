@@ -249,34 +249,39 @@ export async function firstPaymentOutcome(
     .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", asOfMs));
   let firstPaidAt = Infinity;
   // The index orders successes by event time, independent of arrival.
-  const earliest = new Map<string, { at: number; tied: boolean }>();
   let scanned = 0;
   for await (const charge of payments) {
     if (++scanned > HISTORY_LIMIT) throw new PaymentHistoryLimitError("Payment history exceeds report limit");
     if (charge.type !== "charge" || charge.status !== "succeeded" || charge.amount <= 0) continue;
-    firstPaidAt = Math.min(firstPaidAt, charge.occurredAt);
-    if (firstPaidAt < assignedAt) break;
-    const firstCharge = earliest.get(charge.dodoPaymentId);
-    if (!firstCharge) earliest.set(charge.dodoPaymentId, { at: charge.occurredAt, tied: false });
-    else if (firstCharge.at === charge.occurredAt) firstCharge.tied = true;
+    firstPaidAt = charge.occurredAt;
+    break;
   }
-  if (firstPaidAt < assignedAt) return null;
+  if (firstPaidAt < assignedAt || firstPaidAt === Infinity) return null;
 
-  let earliestPending = Infinity;
-  for (const [paymentId, { at, tied }] of earliest) {
-    // claimStuckPaymentReconciliation can insert only one terminal charge
-    // per payment. A second row at that instant confirms the success time.
-    if (tied) continue;
-    const marker = await ctx.db.query("paymentReconciliationAttempts")
-      .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", paymentId))
-      .first();
-    if (marker?.action === "terminal_reconciled" && marker.observedStatus === "succeeded" &&
-        marker.userId === userId && marker.reconciledAt === at) {
-      earliestPending = Math.min(earliestPending, marker.pendingOccurredAt);
+  // A later reconciliation can cross the relevant boundary even after a
+  // known first success. Inspect only those markers and their own charges.
+  const boundary = firstPaidAt < end ? assignedAt : end;
+  const markers = ctx.db.query("paymentReconciliationAttempts")
+    .withIndex("by_user_pending", q => q.eq("userId", userId).lt("pendingOccurredAt", boundary));
+  let checked = 0;
+  for await (const marker of markers) {
+    if (++checked > HISTORY_LIMIT) throw new PaymentHistoryLimitError("Reconciliation history exceeds report limit");
+    if (marker.action !== "terminal_reconciled" || marker.observedStatus !== "succeeded" ||
+        marker.reconciledAt > asOfMs || marker.reconciledAt < firstPaidAt) continue;
+    const history = ctx.db.query("paymentEvents")
+      .withIndex("by_dodoPaymentId", q => q.eq("dodoPaymentId", marker.dodoPaymentId));
+    let successes = 0;
+    for await (const event of history) {
+      if (++checked > HISTORY_LIMIT) throw new PaymentHistoryLimitError("Reconciliation history exceeds report limit");
+      if (event.userId !== userId || event.type !== "charge" || event.status !== "succeeded" ||
+          event.amount <= 0 || event.occurredAt > marker.reconciledAt) continue;
+      // An earlier webhook or a second success at the same instant confirms timing.
+      if (event.occurredAt < marker.reconciledAt || ++successes > 1) {
+        successes = 0;
+        break;
+      }
     }
-  }
-  if (earliestPending < assignedAt || (firstPaidAt >= end && earliestPending < end)) {
-    return "paidTimingUnknown";
+    if (successes === 1) return "paidTimingUnknown";
   }
   return firstPaidAt < end ? "firstPaid" : null;
 }
