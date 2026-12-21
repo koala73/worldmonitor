@@ -91,14 +91,15 @@ export function attemptMetaKey(variant: string, lang: string): string {
  *      Redis-served path within REVOCATION_MEMO_TTL_MS (10 s), the time each
  *      instance reuses its last read: fresh build, digest cache hit, durable
  *      snapshot, and warm-isolate replay.
- *   2. Wait one minute, then PURGE THE CDN for /api/news/v1/list-feed-digest
- *      and /api/news/v1/list-source-items.
+ *   2. Wait one minute, then PURGE THE CDN for /api/news/v1/list-feed-digest,
+ *      /api/news/v1/list-source-items and /api/news/v1/list-country-headlines
+ *      (every country_codes query; the country brief's Top News reads it).
  *      That covers the 10 s memo plus a 25 s request that started before the
  *      SADD; an earlier purge can be refilled by such a request.
  *      list-feed-digest is on the gateway's `slow` tier (s-maxage=1800,
- *      CDN-Cache-Control s-maxage=3600) and list-source-items is on the `fast`
+ *      CDN-Cache-Control s-maxage=3600) and the other two are on the `fast`
  *      tier, so copies already in shared caches survive step 1. Once a
- *      revocation is live both handlers stop feeding shared caches, but they
+ *      revocation is live no handler feeds the URL to shared caches, but they
  *      cannot evict what is already stored.
  *   3. Optional, to force an immediate rebuild rather than waiting out the
  *      900s digest TTL:
