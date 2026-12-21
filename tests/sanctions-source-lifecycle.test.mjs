@@ -1177,6 +1177,23 @@ describe('US restricted-party lists (1260H, Section 889, FCC Covered List, UFLPA
     ]);
   });
 
+  it('stores a deadline that the previous build accepts, so a rollback keeps the saved lists', async () => {
+    const io = { ingestUsRestrictedEntries: async () => ({ lists: {}, error: 'HTTP 404' }) };
+    const fresh = await publish();
+    const stored = await save(fresh);
+    const down = await publish({ stored, clock: now + 6 * 3600000, io });
+    for (const saved of [stored, await save(down)]) {
+      const snapshots = JSON.parse(gunzipSync(Buffer.from(saved.data, 'base64')).toString('utf8'));
+      for (const source of URP_SOURCES) {
+        // The build before the 30-day limit rejects any US deadline it did not write.
+        assert.equal(snapshots[source].retainedUntil, now + RETAIN_MS, source);
+        assert.equal(snapshots[source].records.length, 20);
+      }
+      const later = await publish({ stored: saved, clock: now + LONG_RETAIN_MS - 1, io });
+      for (const source of URP_SOURCES) assert.equal(later.data._sourceHealth[source].retainedUntil, now + LONG_RETAIN_MS, source);
+    }
+  });
+
   it('logs a new listing with its Federal Register citation after a baseline run', async () => {
     const first = await publish();
     assert.ok(first.data._changes.gaps.filter(g => URP_SOURCES.includes(g.list)).every(g => g.reason === 'baseline-unavailable'));

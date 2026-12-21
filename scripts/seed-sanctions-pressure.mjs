@@ -158,8 +158,12 @@ function decodeSourceSnapshots(stored) {
   }
 }
 
+// The build before the 30-day US limit deletes a US snapshot whose deadline it did
+// not write. Store the 48-hour deadline every build accepts, so a rollback keeps
+// the rows; selectSanctionsSourceSnapshot recalculates it from fetchedAt.
 function encodeSourceSnapshots(snapshots) {
-  const json = JSON.stringify(snapshots);
+  const json = JSON.stringify(Object.fromEntries(Object.entries(snapshots).map(([source, snapshot]) => [source,
+    snapshot && URP_SOURCES.includes(source) ? { ...snapshot, retainedUntil: snapshot.fetchedAt + SOURCE_RETAIN_MS } : snapshot])));
   if (Buffer.byteLength(json) > SNAPSHOT_MAX_BYTES) throw new Error('SANCTIONS_SNAPSHOT_TOO_LARGE');
   const data = gzipSync(json).toString('base64');
   if (data.length > 5 * 1024 * 1024 - 1024) throw new Error('SANCTIONS_SNAPSHOT_TOO_LARGE');
