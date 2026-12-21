@@ -242,7 +242,7 @@ const RSS_ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
 // Extra request headers for hosts whose edge refuses the default set. The
 // feed validator applies the same table (#12339).
-const { rssHostExtraHeaders } = require('./shared/rss-host-headers.cjs');
+const { RSS_BROWSER_UA, rssHostExtraHeaders } = require('./shared/rss-host-headers.cjs');
 const { COMPARE_AND_DELETE_SCRIPT } = requireShared('compare-and-delete-script.cjs');
 
 // Log effective heap limit at startup (verifies NODE_OPTIONS=--max-old-space-size is active)
@@ -15197,7 +15197,7 @@ async function handleRelayRequest(req, res) {
         const request = protocol.get(url, {
           headers: {
             'Accept': 'application/rss+xml, application/xml, text/xml, */*',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'User-Agent': RSS_BROWSER_UA,
             'Accept-Language': 'en-US,en;q=0.9',
             // Smartraveller's Akamai edge never answers a request without
             // Accept-Encoding (the relay logged `read ETIMEDOUT` on every miss).

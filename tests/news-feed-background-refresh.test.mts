@@ -15,6 +15,7 @@ import { __resetKeyPrefixCacheForTests, getCachedJson } from '../server/_shared/
 import { runWithUsageScope } from '../server/_shared/usage';
 import { DigestLifecycle } from '../server/worldmonitor/news/v1/digest-lifecycle';
 import { FeedReadMetrics } from '../server/worldmonitor/news/v1/_feed-read-metrics';
+import { RSS_BROWSER_UA } from '../api/_rss-fetch-headers.js';
 import { createRedisFetch, type FakeRedisState } from './helpers/fake-upstash-redis.mts';
 
 const FEED = { name: 'Reuters World', url: 'https://feeds.example.org/world.xml' };
@@ -151,6 +152,14 @@ describe('digest feed read measurements', () => {
 });
 
 describe('feed cache background refresh', () => {
+  it('fetches a feed as the same browser the daily feed validation uses', async () => {
+    install(({ headers }) => headers.get('user-agent') === RSS_BROWSER_UA
+      ? new Response(rss(['Story']))
+      : new Response('refused', { status: 502 }));
+    const result = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    assert.equal(result.items[0]?.title, 'Story');
+  });
+
   it('cancels unread direct and relay error bodies without waiting for cleanup', async () => {
     const cancelled: string[] = [];
     const unavailable = (leg: string) => new Response(new ReadableStream<Uint8Array>({

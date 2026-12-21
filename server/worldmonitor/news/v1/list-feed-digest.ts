@@ -24,6 +24,8 @@ import {
   REDIS_PIPELINE_TIMEOUT_MS,
 } from '../../../_shared/redis';
 // @ts-expect-error — JS module, no declaration file
+import { RSS_BROWSER_UA } from '../../../../api/_rss-fetch-headers.js';
+// @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
 import { readBoundedResponsePrefix } from '../../../../api/mcp/bounded-body';
 import {
@@ -56,7 +58,6 @@ import { markNoCacheResponse, setResponseHeader } from '../../../_shared/respons
 import { DigestLifecycle, type FeedRefreshOutcome, type RefreshStage } from './digest-lifecycle';
 import { getUsageScope } from '../../../_shared/usage';
 import { sha256Hex } from '../../../_shared/hash';
-import { CHROME_UA } from '../../../_shared/constants';
 import {
   isServerFeedReachableForLanguage,
   orderServerFeedEntries,
@@ -1206,7 +1207,7 @@ async function fetchRssText(
 
   try {
     const headers: Record<string, string> = {
-      'User-Agent': CHROME_UA,
+      'User-Agent': RSS_BROWSER_UA,
       'Accept': 'application/rss+xml, application/xml, text/xml, */*',
       'Accept-Language': 'en-US,en;q=0.9',
     };
