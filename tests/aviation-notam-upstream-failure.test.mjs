@@ -43,6 +43,7 @@ if (process.env.TEST_NMS_MODE) {
     },
   }));
 }
+if (process.env.TEST_PREV_CLOSED) values.set('notam:prev-closed-state:v1', process.env.TEST_PREV_CLOSED);
 if (process.env.TEST_NMS_ACTIVATED) values.set('seed-activated:aviation:notam-nms:v1', '1');
 const writes = [];
 const expires = [];
@@ -111,6 +112,7 @@ process.on('exit', () => {
     icaoCalls, writes, expires, pushes, initialFetchedAt: fetchedAt,
     notam: JSON.parse(values.get(notamKey) ?? 'null'),
     meta: JSON.parse(values.get(metaKey) ?? 'null'),
+    alerted: JSON.parse(values.get('notam:prev-closed-state:v1') ?? 'null'),
   }));
 });
 `;
@@ -226,6 +228,15 @@ test('ICAO outage with fresh NMS closures publishes the NMS observation', () => 
   assert.ok(state.meta.fetchedAt > state.initialFetchedAt, 'NMS is a current observation');
   const notice = state.pushes.find((p) => p.eventType === 'notam_closure');
   assert.equal(notice?.payload.source, 'FAA NMS NOTAM');
+});
+
+// EGKK is covered by NMS, which no longer lists it as closed; OEDF is not.
+test('an ICAO outage ends only the saved closures that NMS can vouch for', () => {
+  const TEST_PREV_CLOSED = JSON.stringify(['EGKK', 'OEDF']);
+  const outage = runAviation({ TEST_ICAO_MODE: 'retired', TEST_NMS_MODE: 'fresh', TEST_PREV_CLOSED });
+  assert.deepEqual(outage.state.alerted.sort(), ['OEDF', 'OEJN', 'ended:EGKK']);
+  const answered = runAviation({ TEST_ICAO_MODE: 'okEmpty', TEST_NMS_MODE: 'fresh', TEST_PREV_CLOSED });
+  assert.deepEqual(answered.state.alerted.sort(), ['OEJN', 'ended:EGKK', 'ended:OEDF']);
 });
 
 // Khartoum and London Gatwick were listed only in src/config/airports.ts, which

@@ -14,6 +14,7 @@ const {
   AVIATION_NOTIFY_SOURCES,
   AVIATION_PREV_ALERTED_KEY,
   NOTAM_PREV_CLOSED_KEY,
+  afterPublishIntl,
   dispatchAviationNotifications,
   dispatchNotamNotifications,
 } = await import('../scripts/seed-aviation.mjs');
@@ -77,15 +78,17 @@ const DISPATCHERS = {
     stateKey: NOTAM_PREV_CLOSED_KEY,
     airports: ['KJFK', 'KLAX', 'KORD', 'KATL', 'KDFW'],
     coalesceKey: icao => `notam:closure:${icao}`,
-    dispatch: icaos => dispatchNotamNotifications(icaos, Object.fromEntries(icaos.map(icao => [icao, 'AD CLSD']))),
+    dispatch: (icaos, unanswered = []) => dispatchNotamNotifications(
+      icaos, Object.fromEntries(icaos.map(icao => [icao, 'AD CLSD'])), {}, icao => unanswered.includes(icao),
+    ),
   },
   aviation: {
     stateKey: AVIATION_PREV_ALERTED_KEY,
     airports: ['JFK', 'LAX', 'ORD', 'ATL', 'DFW'],
     coalesceKey: iata => `aviation:closure:${iata}:critical`,
-    dispatch: iatas => dispatchAviationNotifications(iatas.map(iata => ({
+    dispatch: (iatas, unanswered = []) => dispatchAviationNotifications(iatas.map(iata => ({
       iata, city: iata, country: 'USA', reason: 'Severe delays', severity: 'FLIGHT_DELAY_SEVERITY_SEVERE', lat: 40.6, lon: -73.7,
-    })), AVIATION_NOTIFY_SOURCES.intl),
+    })), AVIATION_NOTIFY_SOURCES.intl, unanswered.map((iata, i) => ({ iata, status: i % 2 ? 'omitted' : 'failed' }))),
   },
 };
 
@@ -197,5 +200,54 @@ for (const [name, { stateKey, airports, coalesceKey, dispatch }] of Object.entri
       await dispatch([first]);
       assert.equal(redis.queue.length, 2);
     });
+
+    it('does not repeat an open closure after a run in which its source did not answer', async () => {
+      const redis = installRedis();
+      await dispatch([first, second]);
+      await dispatch([], [first, second]);
+      redis.expireDedupKeys();
+      await dispatch([first, second]);
+      assert.deepEqual(redis.queued(), [first, second].map(coalesceKey));
+    });
+
+    it('alerts a closure that returned within its dedup window once the key expires', async () => {
+      const redis = installRedis();
+      await dispatch([first]);
+      await dispatch([]);
+      await dispatch([first]);
+      await dispatch([first]);
+      assert.equal(redis.queue.length, 1, 'the held key keeps a flapping closure quiet');
+      redis.expireDedupKeys();
+      await dispatch([first]);
+      redis.expireDedupKeys();
+      await dispatch([first]);
+      assert.equal(redis.queue.length, 2, 'the return alerts once');
+    });
+
+    it('closures waiting on a held key do not use up the per-run cap', async () => {
+      const redis = installRedis();
+      await dispatch(airports.slice(0, 3));
+      await dispatch([]);
+      await dispatch(airports);
+      assert.deepEqual(redis.queued(), airports.map(coalesceKey));
+    });
   });
 }
+
+it('the AviationStack stage tells the dispatcher which hubs did not answer', async () => {
+  const redis = installRedis();
+  redis.values.set(AVIATION_PREV_ALERTED_KEY, JSON.stringify(['JFK:critical', 'LAX:critical']));
+  await afterPublishIntl({
+    alerts: [],
+    coverage: [{ iata: 'JFK', status: 'omitted' }, { iata: 'LAX', status: 'normal' }],
+  });
+  assert.deepEqual(JSON.parse(redis.values.get(AVIATION_PREV_ALERTED_KEY)), ['JFK:critical', 'ended:LAX:critical']);
+});
+
+it('an airport that worsens from major to severe alerts again (PR #4985)', async () => {
+  const redis = installRedis();
+  const at = severity => [{ iata: 'JFK', city: 'New York', country: 'USA', reason: 'Delays', severity, lat: 40.6, lon: -73.7 }];
+  await dispatchAviationNotifications(at('FLIGHT_DELAY_SEVERITY_MAJOR'), AVIATION_NOTIFY_SOURCES.intl);
+  await dispatchAviationNotifications(at('FLIGHT_DELAY_SEVERITY_SEVERE'), AVIATION_NOTIFY_SOURCES.intl);
+  assert.deepEqual(redis.queued(), ['aviation:closure:JFK:high', 'aviation:closure:JFK:critical']);
+});
