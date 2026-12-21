@@ -6,9 +6,10 @@
  * Do not bind a patched fetch globally — set the UA on the proxy fetch.
  *
  * CHROME_UA is the seeder convention (`scripts/_seed-utils.mjs`). Keep this
- * string identical so seed validation, the Edge proxy, and the Vite dev
- * plugin agree. Publishers such as CBC 403 Node/undici default UAs (and
- * some datacenter IPs) unless the request looks like a browser.
+ * string identical so seed validation, the Edge proxy, the news digest, the
+ * relay (`scripts/shared/rss-host-headers.cjs`) and the Vite dev plugin agree.
+ * Publishers such as CBC 403 Node/undici default UAs (and some datacenter IPs)
+ * unless the request looks like a browser.
  *
  * Some hosts also need a same-origin Referer. Add that as a per-host
  * override in `rssFetchHeadersForHost`, not as a global header.
