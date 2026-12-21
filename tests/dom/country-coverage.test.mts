@@ -10,7 +10,6 @@ const runtimeMocks = vi.hoisted(() => ({
 }));
 const rpcMocks = vi.hoisted(() => ({
   listCountryHeadlines: vi.fn(),
-  clientFetch: undefined as typeof fetch | undefined,
 }));
 
 vi.mock('@/services/rss', async (importOriginal) => ({
@@ -24,10 +23,6 @@ vi.mock('@/services/runtime', async (importOriginal) => ({
 vi.mock('@/services/generated-rpc-clients', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/generated-rpc-clients')>(),
   NewsServiceClient: class {
-    constructor(_baseUrl: string, options?: { fetch?: typeof fetch }) {
-      rpcMocks.clientFetch = options?.fetch;
-    }
-
     listCountryHeadlines = rpcMocks.listCountryHeadlines;
   },
 }));
@@ -384,7 +379,7 @@ describe('country coverage', () => {
 
     const coverage = await fetchCountryCoverage("Cote d'Ivoire", [], { countryCode: 'CI' });
 
-    expect(rpcMocks.listCountryHeadlines).toHaveBeenCalledWith({ countryCodes: ['CI'] }, undefined);
+    expect(rpcMocks.listCountryHeadlines).toHaveBeenCalledWith({ countryCodes: ['CI'] }, { signal: expect.any(AbortSignal) });
     expect(coverage.headlines.map(h => h.title)).toEqual([
       "Cote d'Ivoire launches port upgrade \u2013 talks",
       'Ivory Coast cocoa update',
@@ -463,28 +458,31 @@ describe('country coverage', () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it('puts a deadline on the pool request and keeps the caller\'s cancellation', async () => {
-      await fetchCountryCoverage('France', [], { countryCode: 'FR' });
+    // The generated client is loaded on first use, so the call can stall before any request exists.
+    it('gives up on a pool whose client never loads, and cancels the late request', async () => {
       const deadlines: number[] = [];
       const deadline = new AbortController();
       vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { deadlines.push(ms); return deadline.signal; });
-      const signals: AbortSignal[] = [];
-      vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
-        signals.push(init!.signal!);
-        return new Response('{}');
-      });
-
-      await rpcMocks.clientFetch!('https://example.com/pool', {});
+      rpcMocks.listCountryHeadlines.mockReturnValue(new Promise(() => {}));
+      const pending = fetchCountryCoverage('France', [], { countryCode: 'FR' });
       expect(deadlines).toEqual([8_000]);
-      deadline.abort();
-      expect(signals[0]!.aborted).toBe(true);
+      deadline.abort(new DOMException('signal timed out', 'TimeoutError'));
+      const coverage = await pending;
+      expect(coverage.headlines.map(item => item.title)).toEqual(['France reports stronger quarterly growth']);
+      expect(rpcMocks.listCountryHeadlines.mock.calls[0]![1].signal.aborted).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
 
-      vi.mocked(AbortSignal.timeout).mockImplementation(() => new AbortController().signal);
+    it('passes the caller\'s cancellation to the pool request', async () => {
       const caller = new AbortController();
-      await rpcMocks.clientFetch!('https://example.com/pool', { signal: caller.signal });
-      expect(signals[1]!.aborted).toBe(false);
+      rpcMocks.listCountryHeadlines.mockReturnValue(new Promise(() => {}));
+      const pending = fetchCountryCoverage('France', [], { countryCode: 'FR', signal: caller.signal });
+      const { signal } = rpcMocks.listCountryHeadlines.mock.calls[0]![1];
+      expect(signal.aborted).toBe(false);
       caller.abort();
-      expect(signals[1]!.aborted).toBe(true);
+      expect(signal.aborted).toBe(true);
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      expect(warn).not.toHaveBeenCalled();
     });
   });
 });

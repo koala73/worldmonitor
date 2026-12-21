@@ -5,7 +5,7 @@ import { decodeHtmlEntities } from '@/utils/html-entities';
 import { withoutOwnSourceSuffix } from '@/utils/headline-title';
 import { NewsServiceClient } from '@/services/generated-rpc-clients';
 import { getRpcBaseUrl } from '@/services/rpc-client';
-import { createRequestTimeoutSignal } from '@/services/timeout-signal';
+import { combineAbortSignals, createTimeoutSignal } from '@/services/timeout-signal';
 import { effectivePubDateMs } from './feed-date';
 import { BRIEF_ONLY_RSS_FETCH_POLICY, fetchFeed } from './rss';
 import { classifyByKeyword } from './threat-classifier';
@@ -62,10 +62,7 @@ let countryHeadlinesClient: InstanceType<typeof NewsServiceClient> | null = null
 
 function getCountryHeadlinesClient(): InstanceType<typeof NewsServiceClient> {
   countryHeadlinesClient ??= new NewsServiceClient(getRpcBaseUrl(), {
-    fetch: (input, init) => globalThis.fetch(input, {
-      ...init,
-      signal: createRequestTimeoutSignal(input, init, COUNTRY_POOL_TIMEOUT_MS),
-    }),
+    fetch: (...args) => globalThis.fetch(...args),
   });
   return countryHeadlinesClient;
 }
@@ -73,11 +70,17 @@ function getCountryHeadlinesClient(): InstanceType<typeof NewsServiceClient> {
 async function fetchCountryPoolHeadlines(countryCode: string, signal?: AbortSignal): Promise<NewsItem[]> {
   const code = countryCode.trim().toUpperCase();
   if (!code) return [];
+  // The first call also loads the client, which no signal can interrupt, so race the whole call.
+  const deadline = createTimeoutSignal(COUNTRY_POOL_TIMEOUT_MS);
+  const bounded = signal ? combineAbortSignals([signal, deadline]) : deadline;
+  const expired = new Promise<never>((_, reject) => {
+    bounded.addEventListener('abort', () => reject(bounded.reason), { once: true });
+  });
   try {
-    const response = await getCountryHeadlinesClient().listCountryHeadlines(
-      { countryCodes: [code] },
-      signal ? { signal } : undefined,
-    );
+    const response = await Promise.race([
+      getCountryHeadlinesClient().listCountryHeadlines({ countryCodes: [code] }, { signal: bounded }),
+      expired,
+    ]);
     if (response.state === 'unavailable') console.warn(`[country-coverage] headline pool unavailable for ${code}`);
     const items = response.countries?.[code]?.items ?? [];
     return items.map((row) => {

@@ -24,7 +24,7 @@ import {
   isSearchResultEffectHostExecutable,
   searchResultEffectRequiresCancellation,
 } from '../src/app/webmcp-search-effects.ts';
-import { searchMatchIdentity, type SearchMatch, type SearchResult } from '../src/components/search-types.ts';
+import { searchMatchIdentity, type SearchableSource, type SearchMatch, type SearchResult } from '../src/components/search-types.ts';
 import { OpaqueResultCache } from '../src/services/opaque-result-cache.ts';
 import {
   raceWebMcpAbort,
@@ -2752,8 +2752,8 @@ describe('SearchManager programmatic dashboard search (#6212)', () => {
       scenario.ctx.latestPredictions = [];
       scenario.ctx.latestMarkets = [];
       scenario.ctx.allNews = allNews;
-      const sources = new Map<string, any[]>();
-      scenario.ctx.searchModal.registerSource = (type: string, items: any[]) => { sources.set(type, items); };
+      const sources = new Map<string, SearchableSource['items']>();
+      scenario.ctx.searchModal.registerSource = (type: string, items: SearchableSource['items']) => { sources.set(type, items); };
       Object.getPrototypeOf(scenario.manager).updateSearchIndex.call(scenario.manager, { updateVisibleMetrics: false });
       const news = sources.get('news')!;
       const find = (rawInput: string) => querySearchIndex({
