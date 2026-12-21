@@ -106,6 +106,62 @@ const USER_API_KEY_RE = /^wm_[a-f0-9]{40}$/;
 const CACHE_TTL_SECONDS = 60; // 1 min — short to limit staleness on revocation
 const NEG_TTL_SECONDS = 60;   // negative cache: avoid hammering Convex with invalid keys
 const CACHE_KEY_PREFIX = 'user-api-key:';
+// Short isolate-local positive L1 cache for already-validated generic user API keys.
+// 15s is 4× shorter than the 60s Redis cache, never stores negative/unknown keys,
+// and eliminates 2 sequential Redis round-trips (pre-auth IP guard + key GET) on
+// steady-state authenticated API traffic.
+const ISOLATE_POSITIVE_L1_TTL_MS = 15_000;
+const ISOLATE_POSITIVE_L1_MAX_ENTRIES = 500;
+const isolatePositiveL1 = new Map<string, { principal: UserKeyPrincipal; expiresAt: number }>();
+
+function isIsolateL1Enabled(): boolean {
+  if (process.env.WM_TEST_ENABLE_L1_CACHE === '1') return true;
+  return !process.env.NODE_TEST_CONTEXT && !process.env.VITEST;
+}
+
+function readIsolatePositiveL1(key: string): UserKeyPrincipal | null {
+  if (!isIsolateL1Enabled()) return null;
+  const hit = isolatePositiveL1.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    isolatePositiveL1.delete(key);
+    return null;
+  }
+  return hit.principal;
+}
+
+function writeIsolatePositiveL1(key: string, principal: UserKeyPrincipal): void {
+  if (!isIsolateL1Enabled()) return;
+  isolatePositiveL1.delete(key);
+  isolatePositiveL1.set(key, {
+    principal,
+    expiresAt: Date.now() + ISOLATE_POSITIVE_L1_TTL_MS,
+  });
+  if (isolatePositiveL1.size > ISOLATE_POSITIVE_L1_MAX_ENTRIES) {
+    const now = Date.now();
+    for (const [k, v] of isolatePositiveL1) {
+      if (v.expiresAt <= now) isolatePositiveL1.delete(k);
+    }
+    for (const k of isolatePositiveL1.keys()) {
+      if (isolatePositiveL1.size <= ISOLATE_POSITIVE_L1_MAX_ENTRIES) break;
+      isolatePositiveL1.delete(k);
+    }
+  }
+}
+
+export function __resetUserApiKeyL1ForTests(): void {
+  isolatePositiveL1.clear();
+}
+
+/**
+ * Synchronous isolate-local lookup for a recently validated generic `wm_` key.
+ * Returns null on cold/unknown/expired keys so callers fall through to the
+ * pre-auth IP rate limit and Redis/Convex lookup unchanged.
+ */
+export function peekCachedUserApiKeyPrincipal(key: string): UserKeyPrincipal | null {
+  if (!USER_API_KEY_RE.test(key ?? '')) return null;
+  return readIsolatePositiveL1(key);
+}
 
 /** In-flight re-validations of stale cache entries, keyed by cache key. */
 const revalidateInFlight = new Map<string, Promise<UserKeyCacheEntry | null>>();
@@ -242,18 +298,33 @@ export async function validateUserApiKey(key: string): Promise<UserKeyResult | n
  * Same null / {@link UserApiKeyUnavailableError} contract as `validateUserApiKey`.
  */
 export async function validateUserApiKeyPrincipal(key: string): Promise<UserKeyPrincipal | null> {
-  const entry = await validateUserApiKeyEntry(key);
+  if (!USER_API_KEY_RE.test(key ?? '')) return null;
+  const cached = readIsolatePositiveL1(key);
+  if (cached) return cached;
+
+  const keyHash = await sha256Hex(key);
+  let entry: UserKeyCacheEntry | null;
+  try {
+    entry = await loadUserKeyEntry(keyHash);
+  } catch (err) {
+    const unavailable = toUnavailableError(err);
+    console.warn('[user-api-key] validateUserApiKey unavailable:', unavailable.message);
+    throw unavailable;
+  }
   if (entry === null || !isGenericUserKeyResult(entry)) return null;
-  return {
+  const principal: UserKeyPrincipal = {
     userId: entry.userId,
     keyId: entry.keyId,
     keyKind: entry.keyKind,
-    // The hash is what the entry was looked up by; recomputing it here keeps
-    // the function pure for callers that never saw the cache key.
-    keyHash: await sha256Hex(key),
+    keyHash,
     ...(entry.activeKeyRank === undefined ? {} : { activeKeyRank: entry.activeKeyRank }),
   };
+  writeIsolatePositiveL1(key, principal);
+  return principal;
 }
+(validateUserApiKeyPrincipal as typeof validateUserApiKeyPrincipal & {
+  peekCached?: typeof peekCachedUserApiKeyPrincipal;
+}).peekCached = peekCachedUserApiKeyPrincipal;
 
 async function validateUserApiKeyEntry(key: string): Promise<UserKeyCacheEntry | null> {
   // Reject malformed keys BEFORE hashing. `startsWith('wm_')` alone let `wm_x`
@@ -388,5 +459,8 @@ async function fetchFromConvex(keyHash: string): Promise<UserKeyCacheEntry | nul
  * Uses prefixed keys (no raw=true) matching the cache writes above.
  */
 export async function invalidateApiKeyCache(keyHash: string): Promise<void> {
+  for (const [k, v] of isolatePositiveL1) {
+    if (v.principal.keyHash === keyHash) isolatePositiveL1.delete(k);
+  }
   await deleteRedisKey(`${CACHE_KEY_PREFIX}${keyHash}`);
 }

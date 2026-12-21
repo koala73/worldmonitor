@@ -593,9 +593,59 @@ export interface GetEntitlementsOptions {
  * and in-process unavailable marker (e.g., when post-payment polling confirms
  * active paid access so stale free/negative cache entries clear immediately).
  */
+const ENTITLEMENT_L1_TTL_MS = 15_000;
+const ENTITLEMENT_L1_MAX_ENTRIES = 500;
+const _positiveL1 = new Map<string, { ent: CachedEntitlements; expiresAt: number }>();
+
+function isEntitlementL1Enabled(): boolean {
+  if (process.env.WM_TEST_ENABLE_L1_CACHE === '1') return true;
+  return !process.env.NODE_TEST_CONTEXT && !process.env.VITEST;
+}
+
+function readPositiveEntitlementL1(
+  userId: string,
+  options: GetEntitlementsOptions,
+): CachedEntitlements | null {
+  if (!isEntitlementL1Enabled() || options.bypassCache) return null;
+  const hit = _positiveL1.get(userId);
+  if (!hit) return null;
+  const now = Date.now();
+  if (hit.expiresAt <= now || hit.ent.validUntil < now) {
+    _positiveL1.delete(userId);
+    return null;
+  }
+  if (options.requireDesktopKeyShape && !hasDesktopKeyShape(hit.ent)) return null;
+  if (options.requireTravelRiskShape && !hasTravelRiskShape(hit.ent)) return null;
+  return hit.ent;
+}
+
+function writePositiveEntitlementL1(userId: string, ent: CachedEntitlements): void {
+  if (!isEntitlementL1Enabled()) return;
+  if (ent.verificationUnavailable || entitlementMarkerTtlSeconds(ent) !== null) return;
+  const now = Date.now();
+  if (ent.validUntil < now) return;
+  const expiresAt = Math.min(now + ENTITLEMENT_L1_TTL_MS, ent.validUntil);
+  _positiveL1.delete(userId);
+  _positiveL1.set(userId, { ent, expiresAt });
+  if (_positiveL1.size > ENTITLEMENT_L1_MAX_ENTRIES) {
+    for (const [k, v] of _positiveL1) {
+      if (v.expiresAt <= now) _positiveL1.delete(k);
+    }
+    for (const k of _positiveL1.keys()) {
+      if (_positiveL1.size <= ENTITLEMENT_L1_MAX_ENTRIES) break;
+      _positiveL1.delete(k);
+    }
+  }
+}
+
+export function __resetEntitlementL1ForTests(): void {
+  _positiveL1.clear();
+}
+
 export async function evictEntitlementCache(userId: string): Promise<void> {
   if (!userId) return;
   _unavailableUntil.delete(userId);
+  _positiveL1.delete(userId);
   try {
     await deleteRedisKey(`entitlements:${ENV_PREFIX}:${userId}`, true);
   } catch (err) {
@@ -608,6 +658,9 @@ export async function getEntitlements(
   userId: string,
   options: GetEntitlementsOptions = {},
 ): Promise<CachedEntitlements | null> {
+  const l1Hit = readPositiveEntitlementL1(userId, options);
+  if (l1Hit !== null) return l1Hit;
+
   // Negative cache first: a transient failure recorded moments ago is reused
   // rather than re-paying the backend's 3s budget. Only the synthesized
   // verificationUnavailable answer is cached here — never a confirmed row and
@@ -637,6 +690,8 @@ export async function getEntitlements(
     const result = await promise;
     if (result?.verificationUnavailable) {
       rememberVerificationUnavailable(userId, result.retryAfterSeconds);
+    } else if (result !== null) {
+      writePositiveEntitlementL1(userId, result);
     }
     return result;
   } finally {
@@ -651,6 +706,10 @@ export async function getEntitlements(
 function hasDesktopKeyShape(ent: CachedEntitlements): boolean {
   if (ent.features.tier < 1) return true;
   return typeof ent.features.desktopKeyAccess === 'boolean';
+}
+
+function hasTravelRiskShape(ent: CachedEntitlements): boolean {
+  return typeof ent.features.travelRiskAssessment === 'boolean';
 }
 
 // Free-shaped deny-side value for transient lookup failures. Grants nothing
@@ -716,7 +775,7 @@ async function _getEntitlementsImpl(
       // The opt-in travel shape applies here too: a marker row written before
       // `travelRiskAssessment` existed would otherwise admit the account at the
       // MCP pre-check and then deny the tool as a missing plan feature.
-      const hasRequestedTravelShape = !options.requireTravelRiskShape || typeof ent.features.travelRiskAssessment === 'boolean';
+      const hasRequestedTravelShape = !options.requireTravelRiskShape || hasTravelRiskShape(ent);
       if (hasCurrentEmbedAccessShape && hasRequestedTravelShape && entitlementMarkerTtlSeconds(ent) !== null) return ent;
       // Only use cached data if it hasn't expired AND has the post-U10 shape.
       //

@@ -1219,6 +1219,11 @@ export function hasCredentialBearingHeader(request: Request): boolean {
 // Only handlers with bounded Redis cache reads, no upstream fetches or side effects.
 const GLOBAL_RATE_LIMIT_OVERLAP_PATHS = new Set([
   '/api/news/v1/list-source-items',
+  '/api/conflict/v1/list-acled-events',
+  '/api/conflict/v1/list-ucdp-events',
+  '/api/unrest/v1/list-unrest-events',
+  '/api/intelligence/v1/get-pizzint-status',
+  '/api/military/v1/list-military-bases',
 ]);
 
 function stripTrailingSlashes(value: string): string {
@@ -1851,41 +1856,42 @@ export function createDomainGateway(
     if (isAccountPrivateRpc && keyCheck.required && !keyCheck.valid && wmKey.startsWith('wm_')) {
       keyCheck = { ...keyCheck, error: ACCOUNT_PRIVATE_SESSION_ERROR };
     } else if (keyCheck.required && !keyCheck.valid && wmKey.startsWith('wm_')) {
-      // Unknown wm_ credentials require a Convex-backed hash lookup before we
-      // know the account principal. Bound that unattributed work by IP first:
+      // Only destructure validateUserApiKeyPrincipal: several gateway unit tests
+      // mock this module with a partial surface (vitest's proxy throws on any
+      // unmocked export access). Attach peekCached onto the function itself so
+      // partial mocks never see an unknown export name.
+      const { validateUserApiKeyPrincipal } = await import('./_shared/user-api-key');
+      const peekCached = (
+        validateUserApiKeyPrincipal as { peekCached?: (key: string) => UserKeyPrincipal | null }
+      ).peekCached;
+      const warmUserKeyResult = typeof peekCached === 'function' ? peekCached(wmKey) : null;
+
+      // Unknown or cold wm_ credentials require a Redis/Convex hash lookup before
+      // we know the account principal. Bound that unattributed work by IP first:
       // otherwise an attacker can rotate syntactically-valid keys and evade the
-      // per-hash negative cache while every request reaches Convex. The 600/min
-      // ceiling matches the repo-wide global IP budget and deliberately fails
-      // closed when Redis is unavailable because this guard protects the auth
-      // backend itself.
-      const validationGuardResponse = await checkFailClosedScopedIpRateLimit(
-        request,
-        'user-api-key:pre-auth-validation',
-        600,
-        '60 s',
-        corsHeaders,
-      );
-      if (validationGuardResponse) {
-        const reason = getRateLimitTelemetryReason(
-          validationGuardResponse,
-          'rate_limit_429',
+      // per-hash negative cache while every request reaches Convex. A warm
+      // isolate-local positive hit already proved key validity with zero backend
+      // I/O and still proceeds to per-account burst + daily metering below.
+      if (!warmUserKeyResult) {
+        const validationGuardResponse = await checkFailClosedScopedIpRateLimit(
+          request,
+          'user-api-key:pre-auth-validation',
+          600,
+          '60 s',
+          corsHeaders,
         );
-        emitRequest(validationGuardResponse.status, reason, null);
-        return validationGuardResponse;
+        if (validationGuardResponse) {
+          const reason = getRateLimitTelemetryReason(
+            validationGuardResponse,
+            'rate_limit_429',
+          );
+          emitRequest(validationGuardResponse.status, reason, null);
+          return validationGuardResponse;
+        }
       }
 
-      // Only destructure validateUserApiKeyPrincipal: several gateway unit tests
-      // mock this module with a partial surface. Requiring
-      // isUserApiKeyUnavailableError at import time breaks those mocks (vitest
-      // throws "No export is defined"). Classify unavailability by the stable
-      // `code` field instead.
-      //
-      // The desktop-aware variant (KTD3): it returns `api` AND `desktop` keys
-      // with their kind, and the #4611 gate below decides what the kind may
-      // reach. The generic validator would answer 401 for every desktop key.
-      const { validateUserApiKeyPrincipal } = await import('./_shared/user-api-key');
       try {
-        const userKeyResult = await validateUserApiKeyPrincipal(wmKey);
+        const userKeyResult = warmUserKeyResult ?? await validateUserApiKeyPrincipal(wmKey);
         if (userKeyResult) {
           isUserApiKey = true;
           userKeyPrincipal = userKeyResult;
@@ -2526,6 +2532,8 @@ export function createDomainGateway(
     pendingDailyMeterReleases.set(originalRequest, releaseDailyMeter);
 
     let pendingGlobalRateLimit: Promise<Response | null> | null = null;
+    let pendingApiKeyRateLimit: Promise<{ response: Response | null; governed: boolean }> | null = null;
+    let apiKeyFallbackRateLimitOptions: RateLimitOptions | null = null;
 
     // Internal-MCP verified requests skip the remaining gateway layer: the MCP edge
     // already enforced 50/day + 60/min per userId in api/mcp.ts. A second
@@ -2667,102 +2675,137 @@ export function createDomainGateway(
           // #4635 — informative 429 upgrade link; omitted for enterprise/top tier.
           const upgradeUrl =
             planKey && planKey !== 'enterprise' ? 'https://worldmonitor.app/' : undefined;
-          // 1. Per-minute burst (hard limit).
-          const burst = await checkBurst(perMinute, identity);
-          if (burst.ok === false) {
-            if (enforce) {
-              const retryAfterSec = Math.max(1, Math.ceil((burst.reset - Date.now()) / 1000));
-              emitRequest(429, 'rl_min_429', null);
-              return new Response(JSON.stringify({
-                error: 'Too many requests',
-                plan: planKey || undefined,
-                limit: burst.limit,
-                limit_type: 'per_minute',
-                reset: new Date(burst.reset).toISOString(),
-                upgrade_url: upgradeUrl,
-              }), {
-                status: 429,
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Cache-Control': 'no-store',
-                  ...rateLimitHeaders({ limit: burst.limit, remaining: 0, resetMs: burst.reset, retryAfterSec, windowSec: 60 }),
-                  ...corsHeaders,
-                },
-              });
-            }
-            pendingShadowReason = 'rl_min_shadow';
-          } else if (allowance >= 0) {
-            // 2. Daily meter — hard-rejects at the sold allowance (#4635).
-            //    Skipped for unlimited (-1); reserveDailyMeter fail-opens on <=0.
-            const meter = await reserveDailyMeter({
-              userId: identity,
-              allowance,
-              pipeline: (cmds) => runRedisPipeline(cmds),
-              // Pooled meters also count the member, for the per-member
-              // breakdown of the account's day.
-              ...(account && sessionUserId ? { memberUserId: sessionUserId } : {}),
-            });
-            if (meter.metered) rollbackDailyMeter = meter.rollback;
-            // Tier-3 ceilings are circuit breakers; page well before one trips.
-            // A contract account has its own breaker (the safety limit below)
-            // and expected overage, so the self-serve Enterprise page is not
-            // for it.
-            if (meter.metered && planKey === 'enterprise' && !account) {
-              reportHighUsageIfCrossed({
-                meter: 'rest',
-                credential: isEnterpriseAuth ? 'operator-key' : 'enterprise-plan',
-                principal: identity,
-                newCount: meter.count,
-                ceiling: allowance,
-                ctx,
-              });
-            }
-            if (meter.overLimit && account) {
-              // The breaker, not the allowance (account-rate-limit.ts).
-              await meter.rollback();
-              emitRequest(429, 'rl_ceiling_429', null);
-              return accountSafetyLimitResponse(account, meter, corsHeaders, planKey);
-            }
-            if (meter.metered && account) {
-              usage.overage = meter.count > account.dailyAllowance;
-              accountResponseHeaders = accountServedHeaders(account, meter);
-            }
-            if (meter.overLimit) {
+          const runApiKeyLimit = async (): Promise<{ response: Response | null; governed: boolean }> => {
+            // 1. Per-minute burst (hard limit).
+            const burst = await checkBurst(perMinute, identity);
+            if (burst.ok === false) {
               if (enforce) {
-                await meter.rollback();
-                emitRequest(429, 'rl_ceiling_429', null);
-                return new Response(JSON.stringify({
-                  error: 'Daily request limit reached',
-                  plan: planKey || undefined,
-                  limit: allowance,
-                  limit_type: 'daily',
-                  reset: new Date(Date.now() + meter.retryAfterSec * 1000).toISOString(),
-                  upgrade_url: upgradeUrl,
-                }), {
-                  status: 429,
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'Cache-Control': 'no-store',
-                    ...rateLimitHeaders({
-                      limit: allowance,
-                      remaining: 0,
-                      resetMs: Date.now() + meter.retryAfterSec * 1000,
-                      retryAfterSec: meter.retryAfterSec,
-                      // Daily ceiling window (24 h) for the advertised policy.
-                      windowSec: 86_400,
-                    }),
-                    ...corsHeaders,
-                  },
+                const retryAfterSec = Math.max(1, Math.ceil((burst.reset - Date.now()) / 1000));
+                emitRequest(429, 'rl_min_429', null);
+                return {
+                  governed: true,
+                  response: new Response(JSON.stringify({
+                    error: 'Too many requests',
+                    plan: planKey || undefined,
+                    limit: burst.limit,
+                    limit_type: 'per_minute',
+                    reset: new Date(burst.reset).toISOString(),
+                    upgrade_url: upgradeUrl,
+                  }), {
+                    status: 429,
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'Cache-Control': 'no-store',
+                      ...rateLimitHeaders({ limit: burst.limit, remaining: 0, resetMs: burst.reset, retryAfterSec, windowSec: 60 }),
+                      ...corsHeaders,
+                    },
+                  }),
+                };
+              }
+              pendingShadowReason = 'rl_min_shadow';
+            } else if (allowance >= 0) {
+              // 2. Daily meter — hard-rejects at the sold allowance (#4635).
+              //    Skipped for unlimited (-1); reserveDailyMeter fail-opens on <=0.
+              const meter = await reserveDailyMeter({
+                userId: identity,
+                allowance,
+                pipeline: (cmds) => runRedisPipeline(cmds),
+                // Pooled meters also count the member, for the per-member
+                // breakdown of the account's day.
+                ...(account && sessionUserId ? { memberUserId: sessionUserId } : {}),
+              });
+              if (meter.metered) rollbackDailyMeter = meter.rollback;
+              // Tier-3 ceilings are circuit breakers; page well before one trips.
+              // A contract account has its own breaker (the safety limit below)
+              // and expected overage, so the self-serve Enterprise page is not
+              // for it.
+              if (meter.metered && planKey === 'enterprise' && !account) {
+                reportHighUsageIfCrossed({
+                  meter: 'rest',
+                  credential: isEnterpriseAuth ? 'operator-key' : 'enterprise-plan',
+                  principal: identity,
+                  newCount: meter.count,
+                  ceiling: allowance,
+                  ctx,
                 });
               }
-              pendingShadowReason = 'rl_ceiling_shadow';
+              if (meter.overLimit && account) {
+                // The breaker, not the allowance (account-rate-limit.ts).
+                await meter.rollback();
+                emitRequest(429, 'rl_ceiling_429', null);
+                return { governed: true, response: accountSafetyLimitResponse(account, meter, corsHeaders, planKey) };
+              }
+              if (meter.metered && account) {
+                usage.overage = meter.count > account.dailyAllowance;
+                accountResponseHeaders = accountServedHeaders(account, meter);
+              }
+              if (meter.overLimit) {
+                if (enforce) {
+                  await meter.rollback();
+                  emitRequest(429, 'rl_ceiling_429', null);
+                  return {
+                    governed: true,
+                    response: new Response(JSON.stringify({
+                      error: 'Daily request limit reached',
+                      plan: planKey || undefined,
+                      limit: allowance,
+                      limit_type: 'daily',
+                      reset: new Date(Date.now() + meter.retryAfterSec * 1000).toISOString(),
+                      upgrade_url: upgradeUrl,
+                    }), {
+                      status: 429,
+                      headers: {
+                        'Content-Type': 'application/json',
+                        'Cache-Control': 'no-store',
+                        ...rateLimitHeaders({
+                          limit: allowance,
+                          remaining: 0,
+                          resetMs: Date.now() + meter.retryAfterSec * 1000,
+                          retryAfterSec: meter.retryAfterSec,
+                          // Daily ceiling window (24 h) for the advertised policy.
+                          windowSec: 86_400,
+                        }),
+                        ...corsHeaders,
+                      },
+                    }),
+                  };
+                }
+                pendingShadowReason = 'rl_ceiling_shadow';
+              }
             }
+            // Confirmed burst admission + enforce ⇒ the per-account layer governs
+            // this request and skips the global fallback. If unavailable or in shadow, keep that
+            // fallback active: validated user keys use their trusted principal,
+            // while enterprise keys retain IP attribution.
+            return { governed: enforce && burst.ok === true, response: null };
+          };
+
+          const canOverlapApiKeyLimit = enforce
+            && !isServerSubRequest
+            && !hasEndpointRatePolicy(pathname)
+            && GLOBAL_RATE_LIMIT_OVERLAP_PATHS.has(pathname)
+            && request.method === 'GET'
+            && !isPublicNoAuthRpc
+            && !pendingPostToGetCompatError
+            && !requiresDirectLlmQuota
+            && !hasIdempotencyKey
+            && !isCountryHistoryRpc;
+
+          if (canOverlapApiKeyLimit) {
+            pendingApiKeyRateLimit = runApiKeyLimit();
+            void pendingApiKeyRateLimit.catch(() => {});
+            apiKeyFallbackRateLimitOptions = rateLimitPrincipalUserId
+              ? {
+                  principalUserId: rateLimitPrincipalUserId,
+                  principalScope: isUserApiKey ? 'api_key' : 'session',
+                }
+              : {};
+            governedByApiKeyLayer = true;
+          } else {
+            const apiKeyLimitOutcome = await runApiKeyLimit();
+            if (apiKeyLimitOutcome.response) return apiKeyLimitOutcome.response;
+            if (apiKeyLimitOutcome.governed) governedByApiKeyLayer = true;
           }
-          // Confirmed burst admission + enforce ⇒ the per-account layer governs
-          // this request and skips the global fallback. If unavailable or in shadow, keep that
-          // fallback active: validated user keys use their trusted principal,
-          // while enterprise keys retain IP attribution.
-          if (enforce && burst.ok === true) governedByApiKeyLayer = true;
         }
       }
 
@@ -3000,6 +3043,23 @@ export function createDomainGateway(
         },
         () => handlerCall(requestForHandler),
       );
+      if (pendingApiKeyRateLimit) {
+        // A denied request discards even a rejected handler result.
+        void handlerResult.catch(() => {});
+        const apiKeyLimitOutcome = await pendingApiKeyRateLimit;
+        if (apiKeyLimitOutcome.response) {
+          return apiKeyLimitOutcome.response;
+        }
+        if (!apiKeyLimitOutcome.governed && apiKeyFallbackRateLimitOptions) {
+          const fallbackResponse = await checkRateLimit(request, corsHeaders, apiKeyFallbackRateLimitOptions);
+          if (fallbackResponse) {
+            await releaseDailyMeter();
+            const reason = getRateLimitTelemetryReason(fallbackResponse, 'rate_limit_429_global');
+            emitRequest(fallbackResponse.status, reason, null);
+            return fallbackResponse;
+          }
+        }
+      }
       if (pendingGlobalRateLimit) {
         // A denied request discards even a rejected handler result.
         void handlerResult.catch(() => {});

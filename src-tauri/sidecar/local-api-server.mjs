@@ -1656,6 +1656,7 @@ const cloudPreferredExact = new Set([
   '/api/military/v1/get-theater-posture',
   '/api/military/v1/get-usni-fleet-report',
   '/api/military/v1/list-defense-patents',
+  '/api/military/v1/list-military-bases',
   '/api/news/v1/list-media-perspective',
   '/api/news/v1/list-news-pool',
   // Alert history is written by the cloud relay; the desktop holds none.
