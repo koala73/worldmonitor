@@ -8,6 +8,9 @@ const rssMocks = vi.hoisted(() => ({
 const runtimeMocks = vi.hoisted(() => ({
   isDesktopRuntime: vi.fn(() => false),
 }));
+const rpcMocks = vi.hoisted(() => ({
+  listCountryHeadlines: vi.fn(),
+}));
 
 vi.mock('@/services/rss', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/rss')>(),
@@ -16,6 +19,12 @@ vi.mock('@/services/rss', async (importOriginal) => ({
 vi.mock('@/services/runtime', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/runtime')>(),
   isDesktopRuntime: runtimeMocks.isDesktopRuntime,
+}));
+vi.mock('@/services/generated-rpc-clients', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/generated-rpc-clients')>(),
+  NewsServiceClient: class {
+    listCountryHeadlines = rpcMocks.listCountryHeadlines;
+  },
 }));
 
 import { fetchCountryCoverage } from '@/services/country-coverage';
@@ -315,5 +324,62 @@ describe('country coverage', () => {
     controller.abort();
     releaseFirst();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('sorts headlines newest-first before applying the limit so same-day items beat older relevance hits', async () => {
+    vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+    const older = Array.from({ length: 5 }, (_, i) => newsItem(
+      `France older story ${i + 1} - Reuters`,
+      'economic',
+      new Date(`2026-08-26T0${i}:00:00Z`),
+    ));
+    const sameDay = newsItem(
+      'France same-day breakthrough - Reuters',
+      'economic',
+      new Date('2026-08-31T11:30:00Z'),
+    );
+    rssMocks.fetchFeed.mockImplementation(async (feed) => (
+      feed.name === 'Country coverage: France' ? [...older, sameDay] : []
+    ));
+
+    const coverage = await fetchCountryCoverage('France');
+
+    expect(coverage.headlines[0]?.title).toBe('France same-day breakthrough');
+    expect(coverage.headlines).toHaveLength(5);
+  });
+
+  it('merges same-day server country-headline pool items when countryCode is passed', async () => {
+    vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+    const olderGoogle = newsItem(
+      'Ivory Coast cocoa update - Reuters',
+      'economic',
+      new Date('2026-08-26T08:00:00Z'),
+    );
+    rssMocks.fetchFeed.mockImplementation(async (feed) => (
+      feed.name === "Country coverage: Cote d'Ivoire" ? [olderGoogle] : []
+    ));
+    rpcMocks.listCountryHeadlines.mockResolvedValue({
+      countries: {
+        CI: {
+          items: [
+            {
+              source: 'BBC',
+              title: "Cote d'Ivoire launches port upgrade &#8211; talks - BBC",
+              link: 'https://example.com/ci-same-day',
+              publishedAt: Date.parse('2026-08-31T11:00:00Z'),
+            },
+          ],
+        },
+      },
+    });
+
+    const coverage = await fetchCountryCoverage("Cote d'Ivoire", [], { countryCode: 'CI' });
+
+    expect(rpcMocks.listCountryHeadlines).toHaveBeenCalledWith({ countryCodes: ['CI'] }, undefined);
+    expect(coverage.headlines.map(h => h.title)).toEqual([
+      "Cote d'Ivoire launches port upgrade \u2013 talks",
+      'Ivory Coast cocoa update',
+    ]);
+    expect(coverage.headlines[0]?.source).toBe('BBC');
   });
 });

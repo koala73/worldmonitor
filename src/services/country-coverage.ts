@@ -1,7 +1,13 @@
 import type { NewsItem } from '@/types';
+import { SITE_VARIANT } from '@/config';
 import { rssProxyUrl } from '@/utils';
+import { decodeHtmlEntities } from '@/utils/html-entities';
+import { withoutOwnSourceSuffix } from '@/utils/headline-title';
+import { NewsServiceClient } from '@/services/generated-rpc-clients';
+import { getRpcBaseUrl } from '@/services/rpc-client';
 import { effectivePubDateMs } from './feed-date';
 import { BRIEF_ONLY_RSS_FETCH_POLICY, fetchFeed } from './rss';
+import { classifyByKeyword } from './threat-classifier';
 import { hasReviewedSourceType } from '../../shared/source-provenance';
 import {
   clusterCountryTimelineIncidents,
@@ -49,11 +55,50 @@ function throwIfAborted(signal?: AbortSignal): void {
   throw new DOMException('The operation was aborted.', 'AbortError');
 }
 
+let countryHeadlinesClient: InstanceType<typeof NewsServiceClient> | null = null;
+
+function getCountryHeadlinesClient(): InstanceType<typeof NewsServiceClient> {
+  countryHeadlinesClient ??= new NewsServiceClient(getRpcBaseUrl(), {
+    fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
+  });
+  return countryHeadlinesClient;
+}
+
+async function fetchCountryPoolHeadlines(countryCode: string, signal?: AbortSignal): Promise<NewsItem[]> {
+  const code = countryCode.trim().toUpperCase();
+  if (!code) return [];
+  try {
+    const response = await getCountryHeadlinesClient().listCountryHeadlines(
+      { countryCodes: [code] },
+      signal ? { signal } : undefined,
+    );
+    const items = response.countries?.[code]?.items ?? [];
+    return items.map((row) => {
+      const title = withoutOwnSourceSuffix(decodeHtmlEntities(row.title), row.source);
+      return {
+        source: row.source,
+        title,
+        link: row.link,
+        pubDate: new Date(row.publishedAt),
+        isAlert: false,
+        threat: classifyByKeyword(title, SITE_VARIANT),
+      };
+    });
+  } catch (error) {
+    if (signal?.aborted || (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError')) {
+      throw error;
+    }
+    return [];
+  }
+}
+
 export async function fetchCountryCoverage(
   country: string,
   searchTerms: string[] = [],
   options: {
     signal?: AbortSignal;
+    /** ISO-2 country code for reading the server's cached country-headline pool. */
+    countryCode?: string;
     /** Names to search headlines for, when the display name is not one news uses. */
     headlineNames?: readonly string[];
     /** Country-disambiguating terms when the country name is also a common person's name. */
@@ -69,7 +114,7 @@ export async function fetchCountryCoverage(
     policy: BRIEF_ONLY_RSS_FETCH_POLICY,
     signal: options.signal,
   };
-  const [headlineItems, eventItems] = await Promise.all([
+  const [headlineItems, eventItems, poolHeadlines] = await Promise.all([
     fetchFeed({
       name: `Country coverage: ${country}`,
       url: rssProxyUrl(googleNewsSearchFeedUrl(countryHeadlineQuery(options.headlineNames ?? [country], options.headlineContextTerms))),
@@ -78,10 +123,11 @@ export async function fetchCountryCoverage(
       name: `Country events: ${country}`,
       url: rssProxyUrl(googleNewsSearchFeedUrl(`(${eventTerms}) (${COUNTRY_COVERAGE_EVENT_QUERY}) when:7d`)),
     }, feedOptions),
+    options.countryCode ? fetchCountryPoolHeadlines(options.countryCode, options.signal) : Promise.resolve([]),
   ]);
   throwIfAborted(options.signal);
   const cutoff = Date.now() - SEVEN_DAYS_MS;
-  const headlines = headlineItems
+  const googleHeadlines = headlineItems
     .filter(item => effectivePubDateMs(item) >= cutoff)
     .map(normalizeGoogleNewsItem)
     .filter(item => options.isCountryHeadline?.(item.title) ?? true)
@@ -90,6 +136,17 @@ export async function fetchCountryCoverage(
       if (hasReviewedSourceType(item.source)) return [item];
       const source = HEADLINE_PUBLISHER_ALIASES.get(item.source.toLowerCase());
       return source && hasReviewedSourceType(source) ? [{ ...item, source }] : [];
+    });
+  const recentPoolHeadlines = poolHeadlines
+    .filter(item => effectivePubDateMs(item) >= cutoff)
+    .filter(item => options.isCountryHeadline?.(item.title) ?? true);
+  const seenLinks = new Set<string>();
+  const headlines = [...recentPoolHeadlines, ...googleHeadlines]
+    .sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a))
+    .filter(item => {
+      if (seenLinks.has(item.link)) return false;
+      seenLinks.add(item.link);
+      return true;
     })
     .slice(0, COUNTRY_HEADLINE_LIMIT);
   const timelineEvents = clusterCountryTimelineIncidents(

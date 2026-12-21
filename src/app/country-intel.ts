@@ -790,6 +790,7 @@ export class CountryIntelManager implements AppModule {
       void import('@/services/country-coverage')
         .then(({ fetchCountryCoverage }) => fetchCountryCoverage(country, countrySearchTerms, {
           signal: coverageSignal,
+          countryCode: code,
           headlineNames: CountryIntelManager.getCountryHeadlineNames(country, code),
           headlineContextTerms: CountryIntelManager.getCountryHeadlineContextTerms(code),
           isCountryHeadline: title => CountryIntelManager.isCountryHeadline(title, country, code),

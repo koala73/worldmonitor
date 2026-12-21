@@ -34,6 +34,7 @@ import {
 import { withTimeout } from '../src/utils/with-timeout.ts';
 import { timeRangeCutoff } from '../src/utils/time-range.ts';
 import { effectivePubDateMs } from '../src/services/feed-date.ts';
+import { withoutOwnSourceSuffix } from '../src/utils/headline-title.ts';
 import { HeadlineHistorySearch } from '../src/app/headline-history-search.ts';
 import { headlineTitleKey } from '../src/shared/headline-title-key.ts';
 
@@ -234,6 +235,7 @@ function createHarness(variant: Variant, runtime: Runtime): new (ctx: any, callb
     'normalizeSearchText',
     'timeRangeCutoff',
     'effectivePubDateMs',
+    'withoutOwnSourceSuffix',
   ];
   // Regular `function`s, not arrow functions: the receiver check below only
   // reflects how the caller invoked us (arrow functions ignore call-site
@@ -372,6 +374,7 @@ function createHarness(variant: Variant, runtime: Runtime): new (ctx: any, callb
     (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'"),
     timeRangeCutoff,
     effectivePubDateMs,
+    withoutOwnSourceSuffix,
   ];
 
   // eslint-disable-next-line no-new-func

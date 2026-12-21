@@ -45,6 +45,7 @@ import { STOCK_EXCHANGES, FINANCIAL_CENTERS, CENTRAL_BANKS, COMMODITY_HUBS } fro
 import { trackSearchResultSelected, trackCountrySelected } from '@/services/analytics';
 import { getCurrentLanguage, getLocale, t } from '@/services/i18n';
 import { formatTime, saveToStorage, setTheme } from '@/utils';
+import { withoutOwnSourceSuffix } from '@/utils/headline-title';
 import { timeRangeCutoff } from '@/utils/time-range';
 import { withTimeout } from '@/utils/with-timeout';
 import { effectivePubDateMs } from '@/services/feed-date';
@@ -1026,12 +1027,17 @@ export class SearchManager implements AppModule {
     this.syncPanelSearchIndex(sourceOptions);
     this.ctx.searchModal.registerSource('country', this.buildCountrySearchItems(), sourceOptions);
 
-    const newsItems = this.ctx.allNews.slice(0, 500).map(n => ({
-      id: n.link,
-      title: n.title,
-      subtitle: n.source,
-      data: n,
-    }));
+    const newsItems = this.ctx.allNews.slice(0, 500).map(n => {
+      const sourceLabel = n.publisher?.trim() || n.source;
+      const pubMs = effectivePubDateMs(n);
+      const age = pubMs > 0 ? formatTime(new Date(pubMs)) : '';
+      return {
+        id: n.link,
+        title: withoutOwnSourceSuffix(n.title, sourceLabel),
+        subtitle: age ? `${sourceLabel} · ${age}` : sourceLabel,
+        data: n,
+      };
+    });
     console.log(`[Search] Indexing ${newsItems.length} news items (allNews total: ${this.ctx.allNews.length})`);
     this.ctx.searchModal.registerSource('news', newsItems, sourceOptions);
     // Only rows this source can return: a headline that is loaded but not

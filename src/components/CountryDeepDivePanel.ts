@@ -78,6 +78,7 @@ import { dedupeHeadlines } from './CountryDeepDivePanel-news-utils';
 import { assessCorroboration, corroborationFlag, evidenceFromCluster, publisherRoster } from '@/utils/corroboration-flag';
 import { describePublisherRoster, renderPublisherRosterElement } from './news/publisher-roster';
 import { decodeHtmlEntities } from '@/utils/html-entities';
+import { withoutOwnSourceSuffix } from '@/utils/headline-title';
 import { renderFollowButton } from '@/utils/follow-button';
 import { renderNotifyCountryLink } from '@/utils/notify-country-link';
 import { createCountryBriefSoftWall } from './CountryBriefSoftWall';
@@ -686,7 +687,12 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     this.newsBody.replaceChildren();
     this.currentHeadlines = [];
 
+    const newestTs = headlines.reduce((max, item) => Math.max(max, this.toTimestamp(item.pubDate)), 0);
+    const freshCutoff = newestTs > 0 ? newestTs - 24 * 60 * 60 * 1000 : 0;
     const compare = (a: NewsItem, b: NewsItem) => {
+      const aFresh = this.toTimestamp(a.pubDate) >= freshCutoff ? 1 : 0;
+      const bFresh = this.toTimestamp(b.pubDate) >= freshCutoff ? 1 : 0;
+      if (bFresh !== aFresh) return bFresh - aFresh;
       const sa = SEVERITY_ORDER[this.toThreatLevel(a.threat?.level)];
       const sb = SEVERITY_ORDER[this.toThreatLevel(b.threat?.level)];
       if (sb !== sa) return sb - sa;
@@ -695,7 +701,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
 
     const sorted = [...headlines].sort(compare);
 
-    const deduped = dedupeHeadlines(sorted, (it) => it.tier ?? getSourceTier(it.source))
+    const deduped = dedupeHeadlines(sorted, (it) => it.tier ?? getSourceTier(it.originPublisher || it.publisher?.trim() || it.source))
       .sort((a, b) => compare(a.item, b.item));
 
     this.currentHeadlineCount = deduped.length;
@@ -723,8 +729,10 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       }
 
       const top = this.el('div', 'cdp-news-top');
-      const tier = declaredSourceTier(item.source);
-      const sourceType = getSourceType(item.source);
+      const displaySource = item.publisher?.trim() || item.source;
+      const provenanceSource = item.originPublisher || displaySource;
+      const tier = declaredSourceTier(provenanceSource);
+      const sourceType = getSourceType(provenanceSource);
       if (tier !== null) {
         const tierBadge = this.badge(`T${tier} SRC`, `cdp-tier-badge tier-${tier}`);
         tierBadge.setAttribute(
@@ -741,7 +749,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       sevBadge.setAttribute('title', 'Article severity: how serious the event is. Independent of source tier.');
       top.append(sevBadge);
 
-      const risk = getSourcePropagandaRisk(item.source);
+      const risk = getSourcePropagandaRisk(provenanceSource);
       const riskDescription = describePropagandaBadge(risk, sourceType);
       if (riskDescription) {
         const riskBadge = this.badge(
@@ -758,8 +766,8 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         top.append(factBadge);
       }
 
-      const title = this.el('div', 'cdp-news-title', decodeHtmlEntities(item.title));
-      const meta = this.el('div', 'cdp-news-meta', `${item.source} • ${this.formatRelativeTime(item.pubDate)}`);
+      const title = this.el('div', 'cdp-news-title', withoutOwnSourceSuffix(decodeHtmlEntities(item.title), displaySource));
+      const meta = this.el('div', 'cdp-news-meta', `${displaySource} • ${this.formatRelativeTime(item.pubDate)}`);
       const flag = corroborationFlag(corroboration);
       if (flag) {
         const pill = this.el('span', 'corroboration-flag', flag.text);
@@ -3679,9 +3687,10 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         row.setAttribute('target', '_blank');
         row.setAttribute('rel', 'noopener');
       }
+      const displaySource = item.publisher?.trim() || item.source;
       row.append(
-        this.el('span', 'cdp-news-title', decodeHtmlEntities(item.title)),
-        this.el('span', 'cdp-news-meta', `${item.source} • ${this.formatRelativeTime(item.pubDate)}`),
+        this.el('span', 'cdp-news-title', withoutOwnSourceSuffix(decodeHtmlEntities(item.title), displaySource)),
+        this.el('span', 'cdp-news-meta', `${displaySource} • ${this.formatRelativeTime(item.pubDate)}`),
       );
       slot.append(row);
     }

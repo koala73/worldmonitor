@@ -32862,6 +32862,35 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
   transition: border-color 0.18s ease-out, box-shadow 0.18s ease-out;
 }
 
+.site-footer > .analyst-hud-dock {
+  position: static;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  height: 22px;
+  padding: 1px 4px 1px 8px;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.site-footer > .analyst-hud-dock.is-tucked {
+  padding: 1px 6px;
+}
+
+.site-footer > .analyst-hud-dock .analyst-hud-open {
+  padding: 2px 8px;
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+}
+
+.site-footer > .analyst-hud-dock .analyst-hud-tuck {
+  width: 18px;
+  height: 18px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
 /* Keep the dock & floating window over the panels column when the user flips the map to the right side. */
 #app:has(.main-content.map-right) .analyst-hud-dock,
 #app:has(.main-content.map-right) .analyst-floating-window {
