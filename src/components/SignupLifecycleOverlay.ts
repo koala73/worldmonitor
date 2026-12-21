@@ -815,16 +815,15 @@ function createTrialConfirmSection(options: TrialConfirmOptions, shell: OverlayS
   const doc = document;
   const { deps } = options;
   const { source: trialSource, umamiPrefix } = TRIAL_CONFIRM_SOURCES[options.mode];
-  const recentCountry = toIso2(options.recentCountryCode);
-  const countryCode = recentCountry ?? FEATURED_COUNTRIES[0];
+  const countryCode = toIso2(options.recentCountryCode);
   const softWallBeatId =
-    options.mode === 'soft-wall-confirm' && !recentCountry
+    options.mode === 'soft-wall-confirm' && !countryCode
       ? normalizeBeatId(options.recentBeatId)
       : null;
-  let startLabel = 'Start 7-day Pro digest trial';
+  let startLabel = 'Start 7-day Pro Daily Brief (Global)';
   if (softWallBeatId) {
     startLabel = `Start 7-day Pro Daily Brief for ${getBeat(softWallBeatId)?.shortLabel ?? softWallBeatId}`;
-  } else if (deps.followCountry) {
+  } else if (countryCode && deps.followCountry) {
     startLabel = `Start 7-day Pro Daily Brief for ${getCountryLabel(countryCode)}`;
   }
   let trialInFlight = false;
@@ -853,7 +852,7 @@ function createTrialConfirmSection(options: TrialConfirmOptions, shell: OverlayS
   startBtn.type = 'button';
   startBtn.className = 'wm-lifecycle-primary';
   startBtn.setAttribute('data-lifecycle-start-trial', '');
-  startBtn.setAttribute('data-lifecycle-selected-country', countryCode);
+  if (countryCode) startBtn.setAttribute('data-lifecycle-selected-country', countryCode);
   if (softWallBeatId) {
     startBtn.setAttribute('data-lifecycle-selected-beat', softWallBeatId);
   }
@@ -928,7 +927,7 @@ function createTrialConfirmSection(options: TrialConfirmOptions, shell: OverlayS
     let preFollowFailureReason: string | null = null;
     try {
       try {
-        if (!softWallBeatId && deps.followCountry) {
+        if (countryCode && deps.followCountry) {
           const preFollowResult = await deps.followCountry(countryCode);
           if (!preFollowResult.ok) preFollowFailureReason = preFollowResult.reason;
         }
@@ -970,7 +969,7 @@ function createTrialConfirmSection(options: TrialConfirmOptions, shell: OverlayS
       if (failedBeatId !== null) {
         const beatLabel = getBeat(failedBeatId)?.label ?? getBeat(failedBeatId)?.shortLabel ?? failedBeatId;
         trialStatus.textContent = `${baseText} ${beatLabel} could not be added right now — you can follow it in Notification Settings.`;
-      } else if (preFollowFailureReason !== null) {
+      } else if (countryCode && preFollowFailureReason !== null) {
         const countryName = getCountryLabel(countryCode);
         const followNote =
           preFollowFailureReason === 'FREE_CAP'
