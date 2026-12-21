@@ -72,6 +72,14 @@ describe('/api/create-checkout acquisition relay', () => {
   });
 });
 
+it('keeps checkout auth assignments separate and drops malformed analytics without blocking checkout', async () => {
+  const authExperiment = { arm: 'signup', assignedAt: Date.now(), vw: 'phone' };
+  assert.deepEqual((await relayedBody(undefined, { authExperiment })).authExperiment, authExperiment);
+  for (const invalid of [{ arm: 'value' }, { extra: 'private' }, { vw: 'mobile' }, { assignedAt: 1 }, { assignedAt: Date.now() + 60000 }]) {
+    assert.equal((await relayedBody(undefined, { authExperiment: { ...authExperiment, ...invalid } })).authExperiment, undefined);
+  }
+});
+
 it('relays only a complete, recent welcome assignment without blocking checkout', async () => {
   const assignment = { arm: 'value', channel: 'github-readme', vw: 'narrow-split', assignedAt: Date.now() };
   assert.deepEqual((await relayedBody(undefined, { welcomeExperiment: assignment })).welcomeExperiment, assignment);

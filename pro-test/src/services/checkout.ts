@@ -1,4 +1,6 @@
 import { welcomeExperiment } from '../../../shared/welcome-experiment';
+import type { CheckoutAuthExperiment } from '../../../shared/checkout-auth-experiment';
+import { consumeAuthAttempt, currentAuthExperiment, enrollCheckoutAuth, rememberAuthAttempt } from './checkout-auth-experiment';
 import { signupIntentProps } from '../../../shared/clerk-signup-intent';
 import { withCheckoutEntry } from '../../../shared/collector-receipt';
 /**
@@ -436,7 +438,7 @@ async function startCheckoutInner(
   });
 
   if (!c.user) {
-    // Signed-out buyers pick the form before Clerk opens (#10842). Under strict
+    // The control picks a form before Clerk opens (#10842). Under strict
     // enumeration protection each form strands the other group: a new address
     // in sign-in, or an existing one in sign-up, reaches a code screen that
     // sends no code. Both return URLs carry the checkout intent, so the footer
@@ -446,18 +448,36 @@ async function startCheckoutInner(
     // Auth has loaded: release the CTA so focus can return to it on cancel.
     // The chooser's backdrop blocks clicks and the entry guard blocks re-entry.
     if (_phase.kind === 'loading_auth') setPhase({ kind: 'idle' });
-    trackFunnelEvent('checkout-chooser-shown', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page' });
-    const form = await askCheckoutAuthForm(trigger);
-    trackFunnelEvent('checkout-auth-choice', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', choice: form });
-    if (form === 'cancel' || form === 'dismiss') return false;
+    const enrollment = !options?.desktopHandoff && KNOWN_PRODUCT_IDS.has(productId)
+      ? await enrollCheckoutAuth(Boolean(getUmami()?.track)) : undefined;
+    if (c.user) return checkoutAs(c, productId, options ?? {});
+    const assignment = enrollment?.assignment;
+    const fields = assignment && { authArm: assignment.arm, vw: assignment.vw };
+    if (enrollment?.fresh) trackFunnelEvent('checkout-auth-assigned', {
+      productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', ...fields,
+    });
+    const direct = assignment?.arm === 'signup';
+    let form: CheckoutAuthForm = 'sign-up';
+    if (!direct) {
+      trackFunnelEvent('checkout-chooser-shown', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', ...fields });
+      const choice = await askCheckoutAuthForm(trigger);
+      trackFunnelEvent('checkout-auth-choice', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', choice, ...fields });
+      if (choice === 'cancel' || choice === 'dismiss') return false;
+      form = choice;
+    }
+    rememberAuthAttempt(productId, assignment);
     const returnUrl = buildCheckoutReturnUrl(window.location.href, productId, options);
     setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
     try {
-      if (form === 'sign-up') c.openSignUp({ forceRedirectUrl: returnUrl, signInForceRedirectUrl: returnUrl, ...signupIntentProps('plan') });
+      if (form === 'sign-up') c.openSignUp({
+        forceRedirectUrl: returnUrl, signInForceRedirectUrl: returnUrl, ...signupIntentProps('plan'),
+        ...(direct && { appearance: { elements: { footerActionLink: { fontWeight: 700, textDecoration: 'underline' } } } }),
+      });
       else c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl, ...signupIntentProps('plan') });
     } catch (err) {
       console.error(`[checkout] Failed to open ${form}:`, err);
-      trackFunnelEvent('checkout-auth-open-failed', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', form });
+      rememberAuthAttempt(productId);
+      trackFunnelEvent('checkout-auth-open-failed', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', form, ...fields });
       trackProAuthUnavailable('pro-page', 'auth_open_failed', `checkout-${form}`);
       Sentry.captureException(err, {
         tags: { surface: 'pro-marketing', action: `checkout-${form}`, kind: 'auth_surface_failed' },
@@ -466,7 +486,7 @@ async function startCheckoutInner(
       showCheckoutErrorToast(`${form === 'sign-up' ? 'Sign-up' : 'Sign-in'} could not open. Please try again.`);
       return false;
     }
-    trackAuthStep(c, productId, form);
+    trackAuthStep(c, productId, form, fields);
     return false;
   }
 
@@ -476,8 +496,8 @@ async function startCheckoutInner(
 type CheckoutAuthForm = 'sign-in' | 'sign-up';
 
 /** Funnel: the auth modal opened for a checkout click, and whether it closed without sign-in. */
-function trackAuthStep(c: LoadedClerk, productId: string, form: CheckoutAuthForm): void {
-  trackFunnelEvent('checkout-auth-shown', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', form });
+function trackAuthStep(c: LoadedClerk, productId: string, form: CheckoutAuthForm, fields?: { authArm: string; vw: string }): void {
+  trackFunnelEvent('checkout-auth-shown', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', form, ...fields });
   try {
     watchAuthModalDismissal({
       isSignedIn: () => Boolean(c.user),
@@ -485,6 +505,7 @@ function trackAuthStep(c: LoadedClerk, productId: string, form: CheckoutAuthForm
         trackFunnelEvent('checkout-auth-dismissed', {
           productId: bucketProductIdForAnalytics(productId),
           surface: 'pro-page',
+          ...fields,
           form,
           reachedCodeStep,
         });
@@ -505,7 +526,9 @@ export function isRecentlyCreated(createdAt: Date | number | null | undefined, n
   return age >= 0 && age < NEW_ACCOUNT_WINDOW_MS;
 }
 
-type ProCheckoutOptions = NonNullable<Parameters<typeof startCheckout>[1]>;
+type ProCheckoutOptions = NonNullable<Parameters<typeof startCheckout>[1]> & {
+  authExperiment?: CheckoutAuthExperiment;
+};
 
 /**
  * A desktop handoff names the account signed in to the app (#10342), but
@@ -617,9 +640,11 @@ export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
   // fired checkout-start{authed:false}; this marks the resumed attempt.
   // productId is URL-derived here — bucketed for analytics (round-4 F2).
   const newAccount = isRecentlyCreated(c.user.createdAt, Date.now());
+  const authExperiment = desktopHandoff ? undefined : consumeAuthAttempt(productId);
   trackFunnelEvent('checkout-start', {
     productId: bucketProductIdForAnalytics(productId),
     surface: 'pro-resume',
+    ...(authExperiment && { authArm: authExperiment.arm }),
     authed: true,
     newAccount,
     ...(checkoutAttribution
@@ -627,6 +652,7 @@ export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
       : {}),
   });
   return checkoutAs(c, productId, {
+    authExperiment,
     referralCode,
     discountCode,
     attributionSource,
@@ -637,14 +663,7 @@ export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
 
 async function doCheckout(
   productId: string,
-  options: {
-    referralCode?: string;
-    discountCode?: string;
-    attributionSource?: string;
-    checkoutAttribution?: CheckoutAttribution;
-    desktopHandoff?: DesktopCheckoutHandoff;
-    bypassPendingGuard?: boolean;
-  },
+  options: ProCheckoutOptions,
   account?: { userId: string; restart: () => Promise<boolean> },
 ): Promise<boolean> {
   const cooldownSeconds = currentCheckoutRateLimitSeconds();
@@ -736,6 +755,7 @@ async function doCheckout(
     // Transient CF/origin 502s on this POST are retried once with an
     // Idempotency-Key (server dedupes replays — api/_idempotency.ts).
     // WORLDMONITOR-Q4: without this, every transient was a lost checkout.
+    const savedAuth = options.authExperiment && currentAuthExperiment();
     const resp = await postCreateCheckout(createDefaultCheckoutTransportDeps(), {
       url: `${apiBase}/create-checkout`,
       fallbackUrl: checkoutFallbackUrl,
@@ -755,6 +775,8 @@ async function doCheckout(
         referralCode: options.referralCode,
         attributionSource: options.attributionSource,
         welcomeExperiment: welcomeExperiment(),
+        authExperiment: savedAuth && savedAuth.assignedAt === options.authExperiment?.assignedAt &&
+          savedAuth.arm === options.authExperiment.arm ? savedAuth : undefined,
         acquisition: getFirstTouchAcquisitionForCheckout(),
         // #4438: only set when the user confirmed "start a new checkout anyway"
         // from the pending-payment dialog. Skips the backend pending guard.
@@ -952,6 +974,7 @@ async function doCheckout(
     // the primary flow. The overlay Initialize/onEvent machinery above is left
     // dormant pending removal.
     trackFunnelEvent('checkout-handoff', {
+      ...(options.authExperiment && { authArm: options.authExperiment.arm }),
       surface: 'pro-page', productId: bucketProductIdForAnalytics(productId), ...viewportAnalyticsFields(),
     });
     window.location.assign(hostedCheckoutUrl);

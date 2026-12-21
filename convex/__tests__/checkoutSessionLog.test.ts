@@ -211,6 +211,31 @@ describe("welcome experiment", () => {
   const assignment = { arm: "value", channel: "search", vw: "phone", assignedAt: start } as const;
   const range = { sinceMs: start, untilMs: start + 2 * day, asOfMs: start + 8 * day, cursor: null };
   const report = internal.payments.checkoutSessionLog.welcomeExperimentFunnel;
+  const authExperiment = { arm: "signup", vw: "phone", assignedAt: start } as const;
+
+  test("auth attribution is independent of welcome, counts the first buyer once and nets partial refunds", async () => {
+    const t = setup();
+    await t.run(async ctx => {
+      const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start };
+      await ctx.db.insert("checkoutSessionEvents", { ...session, welcomeExperiment: assignment });
+      await ctx.db.insert("checkoutSessionEvents", { ...session, authExperiment });
+      await ctx.db.insert("checkoutSessionEvents", { ...session, authExperiment: { ...authExperiment, arm: "chooser" } });
+      const payment = { userId: USER_ID, type: "charge", status: "succeeded", occurredAt: start + 1,
+        currency: "USD", amount: 4000, dodoPaymentId: "first", rawPayload: {} } as const;
+      await ctx.db.insert("paymentEvents", payment);
+      await ctx.db.insert("paymentEvents", { ...payment, dodoPaymentId: "repeat", occurredAt: start + 2 });
+      for (const offset of [3, 4]) {
+        await ctx.db.insert("paymentEvents", { ...payment, type: "refund", amount: 500,
+          rawPayload: { refund_id: "refund" }, occurredAt: start + offset });
+      }
+    });
+    const query = internal.payments.checkoutSessionLog.checkoutAuthFunnel;
+    const page = await t.query(query, { ...range, days: 7 });
+    expect(page.signup).toEqual({ hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0, netFirstChargeMinor: { USD: 3500 }, netUnknown: 0 });
+    expect(page.chooser.hostedCheckout).toBe(0);
+    expect((await t.query(query, { ...range, days: 14 })).signup.hostedCheckout).toBe(0);
+    expect((await t.query(report, range)).value.firstPaid).toBe(1);
+  });
 
   test.each(["1", "0"])("honors the buyer's saved analytics choice %s before storing attribution", async (choice) => {
     const t = setup();
@@ -227,12 +252,13 @@ describe("welcome experiment", () => {
     });
     vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
     const result = await t.action(internal.payments.checkout.internalCreateCheckout, {
-      userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment: assignment,
+      userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment: assignment, authExperiment,
     });
     expect(result).toEqual({ checkout_url: SESSION.checkout_url });
     const logged = await rows(t);
     expect(logged).toHaveLength(1);
     expect(logged[0]?.welcomeExperiment).toEqual(choice === "1" ? undefined : assignment);
+    expect(logged[0]?.authExperiment).toEqual(choice === "1" ? undefined : authExperiment);
   });
 
   test.each([assignment, { ...assignment, extra: "private" }])(
@@ -244,12 +270,13 @@ describe("welcome experiment", () => {
         const response = await t.fetch("/relay/create-checkout", {
           method: "POST",
           headers: { Authorization: "Bearer test-relay", "Content-Type": "application/json" },
-          body: JSON.stringify({ userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment }),
+          body: JSON.stringify({ userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment, authExperiment }),
         });
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ checkout_url: SESSION.checkout_url });
         expect((await rows(t))[0]?.welcomeExperiment).toEqual("extra" in welcomeExperiment ? undefined : assignment);
-        expect(JSON.stringify(vi.mocked(createDodoCheckoutSession).mock.calls)).not.toMatch(/welcomeExperiment|assignedAt|search/);
+        expect((await rows(t))[0]?.authExperiment).toEqual(authExperiment);
+        expect(JSON.stringify(vi.mocked(createDodoCheckoutSession).mock.calls)).not.toMatch(/authExperiment|welcomeExperiment|assignedAt|search/);
       } finally {
         vi.unstubAllEnvs();
       }
