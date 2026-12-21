@@ -162,16 +162,17 @@ export class MLWorkerManager {
     if (!this.enabled || this.recoveryBlocked) return false;
     // A caller that arrives during a swap was let in by the manager while it
     // had no worker, so it waits for the whole swap, retries included. A
-    // terminate in the meantime ends the wait: the caller belongs to the old
+    // terminate during either wait ends it: the caller belongs to the old
     // lifecycle.
+    const lifecycleGeneration = this.lifecycleGeneration;
     if (this.swapPromise) {
-      const lifecycleGeneration = this.lifecycleGeneration;
       await this.swapPromise;
       if (lifecycleGeneration !== this.lifecycleGeneration) return false;
       if (!this.enabled || this.recoveryBlocked) return false;
     }
     if (this.recoveryPromise) {
       if (!await this.recoveryPromise) return false;
+      if (lifecycleGeneration !== this.lifecycleGeneration) return false;
     }
     return this.ensureReadyNow();
   }
@@ -179,12 +180,6 @@ export class MLWorkerManager {
   private async ensureReadyNow(): Promise<boolean> {
     while (this.enabled && !this.recoveryBlocked) {
       if (this.isReady && this.hasRestoredDesiredModels()) {
-        // The timer that forgives past crashes does nothing when it fires
-        // during a model load, and cleanup() drops it. Whenever a worker is
-        // fully restored with crashes still counted, restart it.
-        if (this.recoveryAttempts > 0 && !this.recoveryResetTimer && !this.recoveryScheduled) {
-          this.scheduleRecoveryBudgetReset();
-        }
         this.settleReadyWaiters(true);
         return true;
       }
@@ -469,14 +464,20 @@ export class MLWorkerManager {
   private reclaimUnloadedMemory(): void {
     if (this.unloadedModels.size === 0 || !this.worker || !this.isReady) return;
     if (this.pendingRequests.size > 0 || this.abandonedRequests > 0 || this.initPromise) return;
-    // A swap gives up a working worker. It waits until earlier crashes are
-    // forgiven, so a replacement that fails has the full retry budget.
-    if (this.recoveryAttempts > 0) return;
     let reclaimableBytes = 0;
     for (const modelId of this.unloadedModels) reclaimableBytes += modelBytes(modelId);
     let keptBytes = 0;
     for (const modelId of this.desiredModels) keptBytes += modelBytes(modelId);
     if (keptBytes > reclaimableBytes) return;
+    // A swap gives up a working worker. It waits until earlier crashes are
+    // forgiven, so a replacement that fails has the full retry budget. The
+    // forgiveness timer does nothing when it fires while a wanted model is
+    // missing (still loading, or failed), so start it again if it has run out;
+    // it calls back here.
+    if (this.recoveryAttempts > 0) {
+      if (!this.recoveryResetTimer && !this.recoveryScheduled) this.scheduleRecoveryBudgetReset();
+      return;
+    }
 
     const reloading = new Set(
       Array.from(this.desiredModels).filter(modelId => this.loadedModels.has(modelId)),
@@ -705,7 +706,11 @@ export class MLWorkerManager {
   async unloadModel(modelId: string): Promise<boolean> {
     const wasDesired = this.desiredModels.delete(modelId);
     if (modelId === 'embeddings') this.embeddingsReleases += 1;
-    if (!this.isReady || !this.loadedModels.has(modelId)) return wasDesired;
+    if (!this.isReady || !this.loadedModels.has(modelId)) {
+      // No reply will come, but giving up a wanted model can make a swap due.
+      this.reclaimUnloadedMemory();
+      return wasDesired;
+    }
     try {
       return await this.requestModelUnload(modelId);
     } catch {

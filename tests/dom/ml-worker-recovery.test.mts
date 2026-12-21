@@ -863,5 +863,74 @@ describe('MLWorkerManager recovery', () => {
       await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(3));
       expect(recovered.terminated).toBe(true);
     });
+
+    // Crash and recover, then let a model load outlast the forgiveness window
+    // and fail on every attempt, so the crash is still counted.
+    const failLoadAcrossForgivenessWindow = async (manager: MLWorkerManager) => {
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('sentiment')).toBe(true);
+      workerHarness.instances[0]!.emitError('runtime crash');
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
+      const recovered = workerHarness.instances[1]!;
+
+      workerHarness.autoLoadModels = false;
+      const loading = manager.loadModel('ner');
+      await vi.waitFor(() => expect(recovered.pendingModelLoads).toHaveLength(1));
+      await new Promise(resolve => setTimeout(resolve, 120));
+      workerHarness.failModelLoads = 10;
+      const first = recovered.pendingModelLoads.shift()!;
+      recovered.onmessage?.({
+        data: { type: 'error', id: first.id, error: 'model load failed' },
+      } as MessageEvent);
+      expect(await loading).toBe(false);
+      workerHarness.failModelLoads = 0;
+      workerHarness.autoLoadModels = true;
+      return recovered;
+    };
+
+    it('still replaces the worker when a load that outlasted the forgiveness window failed', async () => {
+      const manager = createManager({ recoveryStableMs: 50 });
+      const recovered = await failLoadAcrossForgivenessWindow(manager);
+
+      await manager.unloadOptionalModels();
+      await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(3));
+      expect(recovered.terminated).toBe(true);
+    });
+
+    it('replaces the worker once a model that never loaded is given up later', async () => {
+      const manager = createManager({ recoveryStableMs: 50 });
+      const recovered = await failLoadAcrossForgivenessWindow(manager);
+
+      expect(await manager.unloadModel('sentiment')).toBe(true);
+      // ner is still wanted, so the forgiveness window passes without effect.
+      await new Promise(resolve => setTimeout(resolve, 120));
+      expect(recovered.terminated).toBe(false);
+
+      await manager.unloadModel('ner');
+      await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(3));
+      expect(recovered.terminated).toBe(true);
+    });
+
+    it('drops a request that waited for a crash recovery when the manager is restarted', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      workerHarness.instances[0]!.emitError('runtime crash');
+
+      // The restart lands after the recovery succeeded and before the waiting
+      // request resumes: this continuation is queued ahead of the request's.
+      const { recoveryPromise } = manager as unknown as { recoveryPromise: Promise<boolean> };
+      let restarted: Promise<boolean> | null = null;
+      void recoveryPromise.then(() => {
+        manager.terminate();
+        restarted = manager.init();
+      });
+      const ingest = manager.vectorStoreIngest([{ text: 'a', pubDate: 1, source: 's', url: 'u' }]);
+
+      await expect(ingest).resolves.toBe(0);
+      expect(await restarted).toBe(true);
+      const sent = workerHarness.instances.flatMap(worker => worker.posted.map(({ type }) => type));
+      expect(sent).not.toContain('vector-store-ingest');
+    });
   });
 });

@@ -51,7 +51,9 @@ Rules the swap follows:
 
 Hidden tab: 411 to 413 MB before (three runs), 124 to 129 MB after (eleven runs across the commits of this change). Outputs were identical in every run.
 
-Using all three models again after the unload took 6990 ms before and 6994 to 7136 ms after in the first session. In a later session, with the machine under heavy load from other work (load average 18, batch times up to twice as slow), it took 7013 and 9535 ms before and 9219 and 13201 ms after. That session cannot show whether the swap adds to the time to resume; the first session showed no difference.
+Using all three models again after the unload took 6990 ms before and 6994 to 7136 ms after in the first session. In a later session, with the machine under heavy load from other work (load average 18, batch times up to twice as slow), it took 7013 and 9535 ms before and 9219 and 13201 ms after. That session cannot show whether the swap adds to the time to resume.
+
+A third session alternated the two versions on the same machine with 20 headlines (one-minute load average 5 to 8 at the start of each run): 1899, 2139 and 4012 ms before, 2133 and 2967 ms after. The ranges overlap, and there are too few runs to rule out a small slowdown. A model that was swapped out still has to be loaded again in both versions; what the swap adds is starting a worker and reloading embeddings, which happens at the unload and not at the resume.
 
 Cost: the first embeddings request after the unload waits for the new worker and a reload of embeddings from the browser cache, 236 to 292 ms in the first session and 390 and 425 ms under load. `isAvailable` and `isModelLoaded('embeddings')` stay true through the swap, so callers that branch on them without awaiting take the same path as before.
 
