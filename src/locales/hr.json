@@ -5088,8 +5088,8 @@
     "noEvents": "Za ovaj datum nisu zabilježeni odabrani naslovi. To ne dokazuje da nije bilo događaja.",
     "unlock90": "Otključajte 90 dana uz Pro",
     "unlock365": "Otključajte 365 dana uz API paket",
-    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
-    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
+    "snapshotNoteWithTime": "Dnevni snimak ({{time}} UTC) · aktualni Indeks nestabilnosti iznad ažurira se tijekom dana.",
+    "snapshotNote": "Dnevni snimak · aktualni Indeks nestabilnosti iznad ažurira se tijekom dana."
   },
   "layerExplanation": {
     "labels": {

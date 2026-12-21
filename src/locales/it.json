@@ -5078,8 +5078,8 @@
     "noEvents": "Nessun titolo selezionato acquisito per questa data. Ciò non dimostra l’assenza di eventi.",
     "unlock90": "Sblocca 90 giorni con Pro",
     "unlock365": "Sblocca 365 giorni con un piano API",
-    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
-    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
+    "snapshotNoteWithTime": "Istantanea giornaliera ({{time}} UTC) · l’Indice di Instabilità in tempo reale sopra si aggiorna durante la giornata.",
+    "snapshotNote": "Istantanea giornaliera · l’Indice di Instabilità in tempo reale sopra si aggiorna durante la giornata."
   },
   "layerExplanation": {
     "labels": {

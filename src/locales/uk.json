@@ -5111,8 +5111,8 @@
     "noEvents": "Для цієї дати вибрані заголовки не записані. Це не доводить відсутності подій.",
     "unlock90": "Відкрийте 90 днів із Pro",
     "unlock365": "Відкрийте 365 днів із тарифом API",
-    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
-    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
+    "snapshotNoteWithTime": "Щоденний знімок ({{time}} UTC) · поточний індекс нестабільності вище оновлюється протягом дня.",
+    "snapshotNote": "Щоденний знімок · поточний індекс нестабільності вище оновлюється протягом дня."
   },
   "layerExplanation": {
     "labels": {

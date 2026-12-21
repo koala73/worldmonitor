@@ -5045,8 +5045,8 @@
     "noEvents": "Inga utvalda rubriker registrerades för detta datum. Det bevisar inte att inga händelser inträffade.",
     "unlock90": "Lås upp 90 dagar med Pro",
     "unlock365": "Lås upp 365 dagar med ett API-abonnemang",
-    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
-    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
+    "snapshotNoteWithTime": "Daglig ögonblicksbild ({{time}} UTC) · live-instabilitetsindexet ovan uppdateras under dagen.",
+    "snapshotNote": "Daglig ögonblicksbild · live-instabilitetsindexet ovan uppdateras under dagen."
   },
   "layerExplanation": {
     "labels": {

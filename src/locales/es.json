@@ -5078,8 +5078,8 @@
     "noEvents": "No se capturaron titulares seleccionados para esta fecha. Esto no demuestra que no ocurrieran eventos.",
     "unlock90": "Desbloquea 90 días con Pro",
     "unlock365": "Desbloquea 365 días con un plan API",
-    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
-    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
+    "snapshotNoteWithTime": "Instantánea diaria ({{time}} UTC) · el Índice de Inestabilidad en vivo de arriba se actualiza durante el día.",
+    "snapshotNote": "Instantánea diaria · el Índice de Inestabilidad en vivo de arriba se actualiza durante el día."
   },
   "layerExplanation": {
     "labels": {

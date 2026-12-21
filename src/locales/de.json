@@ -5045,8 +5045,8 @@
     "noEvents": "Für dieses Datum wurden keine ausgewählten Schlagzeilen erfasst. Das beweist nicht, dass keine Ereignisse stattfanden.",
     "unlock90": "90 Tage mit Pro freischalten",
     "unlock365": "365 Tage mit einem API-Tarif freischalten",
-    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
-    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
+    "snapshotNoteWithTime": "Tages-Snapshot ({{time}} UTC) · der aktuelle Instabilitätsindex oben wird untertägig aktualisiert.",
+    "snapshotNote": "Tages-Snapshot · der aktuelle Instabilitätsindex oben wird untertägig aktualisiert."
   },
   "layerExplanation": {
     "labels": {

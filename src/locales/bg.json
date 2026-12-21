@@ -5045,8 +5045,8 @@
     "noEvents": "За тази дата няма записани избрани заглавия. Това не доказва липса на събития.",
     "unlock90": "Отключете 90 дни с Pro",
     "unlock365": "Отключете 365 дни с API план",
-    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
-    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
+    "snapshotNoteWithTime": "Дневна снимка ({{time}} UTC) · актуалният индекс на нестабилност по-горе се обновява през деня.",
+    "snapshotNote": "Дневна снимка · актуалният индекс на нестабилност по-горе се обновява през деня."
   },
   "layerExplanation": {
     "labels": {
