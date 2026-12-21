@@ -140,15 +140,20 @@ export async function fetchCountryCoverage(
   const recentPoolHeadlines = poolHeadlines
     .filter(item => effectivePubDateMs(item) >= cutoff)
     .filter(item => options.isCountryHeadline?.(item.title) ?? true);
+  const topGoogleHeadlines = [...googleHeadlines]
+    .sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a))
+    .slice(0, COUNTRY_HEADLINE_LIMIT);
+  const topPoolHeadlines = [...recentPoolHeadlines]
+    .sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a))
+    .slice(0, COUNTRY_HEADLINE_LIMIT);
   const seenLinks = new Set<string>();
-  const headlines = [...recentPoolHeadlines, ...googleHeadlines]
+  const headlines = [...topPoolHeadlines, ...topGoogleHeadlines]
     .sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a))
     .filter(item => {
       if (seenLinks.has(item.link)) return false;
       seenLinks.add(item.link);
       return true;
-    })
-    .slice(0, COUNTRY_HEADLINE_LIMIT);
+    });
   const timelineEvents = clusterCountryTimelineIncidents(
     eventItems
       .filter(item => effectivePubDateMs(item) >= cutoff)

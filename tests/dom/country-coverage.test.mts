@@ -382,4 +382,34 @@ describe('country coverage', () => {
     ]);
     expect(coverage.headlines[0]?.source).toBe('BBC');
   });
+
+  it('does not let 5 pool headlines crowd out distinct Google News headlines', async () => {
+    vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+    const googleStory = newsItem(
+      'France distinct Google News story - Reuters',
+      'economic',
+      new Date('2026-08-31T08:00:00Z'),
+    );
+    googleStory.link = 'https://example.com/google-distinct';
+    rssMocks.fetchFeed.mockImplementation(async (feed) => (
+      feed.name === 'Country coverage: France' ? [googleStory] : []
+    ));
+    rpcMocks.listCountryHeadlines.mockResolvedValue({
+      countries: {
+        FR: {
+          items: Array.from({ length: 5 }, (_, i) => ({
+            source: 'BBC',
+            title: `France pool story ${i + 1}`,
+            link: `https://example.com/pool-${i + 1}`,
+            publishedAt: Date.parse(`2026-08-31T1${i}:00:00Z`),
+          })),
+        },
+      },
+    });
+
+    const coverage = await fetchCountryCoverage('France', [], { countryCode: 'FR' });
+
+    expect(coverage.headlines.some(h => h.link === 'https://example.com/google-distinct')).toBe(true);
+    expect(coverage.headlines).toHaveLength(6);
+  });
 });
