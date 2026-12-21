@@ -21,9 +21,11 @@ const {
 const QUEUE = 'wm:events:queue';
 
 // A Redis that outlives several seeder runs. Assign a hook to break one command:
-// `fail` drops the request before it runs, `loseReply` runs it and drops the answer.
+// `fail` drops the request before it runs, `loseReply` runs it and drops the
+// answer, `refuse` answers HTTP 403, as an older redis-rest image does to a script
+// it does not know.
 function installRedis() {
-  const redis = { values: new Map(), queue: [], commands: [], fail: () => false, loseReply: () => false };
+  const redis = { values: new Map(), queue: [], commands: [], fail: () => false, loseReply: () => false, refuse: () => false };
   const push = (key, message) => {
     assert.equal(key, QUEUE);
     redis.queue.push(JSON.parse(message));
@@ -54,11 +56,12 @@ function installRedis() {
     const command = JSON.parse(options.body);
     redis.commands.push(command);
     if (redis.fail(command)) throw new Error('fixture: connection refused');
+    if (redis.refuse(command)) return Response.json({ error: 'Command not allowed' }, { status: 403 });
     const result = run(command);
     if (redis.loseReply(command)) throw new Error('fixture: reply lost');
     return Response.json({ result });
   });
-  redis.heal = () => { redis.fail = () => false; redis.loseReply = () => false; };
+  redis.heal = () => { redis.fail = () => false; redis.loseReply = () => false; redis.refuse = () => false; };
   redis.expireDedupKeys = () => {
     for (const key of [...redis.values.keys()]) if (key.startsWith('wm:notif:scan-dedup:')) redis.values.delete(key);
   };
@@ -130,6 +133,25 @@ for (const [name, { stateKey, airports, coalesceKey, dispatch }] of Object.entri
       redis.heal();
       await dispatch([first]);
       assert.equal(lost, 2, 'the lost reply was asked for again');
+      assert.deepEqual(redis.queued(), [coalesceKey(first)]);
+    });
+
+    it('queues one alert when Redis ran the write but no reply ever arrived', async () => {
+      const redis = installRedis();
+      redis.loseReply = ([verb]) => verb === 'EVAL';
+      await dispatch([first]);
+      redis.heal();
+      await dispatch([first]);
+      redis.expireDedupKeys();
+      await dispatch([first]);
+      assert.deepEqual(redis.queued(), [coalesceKey(first)]);
+    });
+
+    it('queues the alert at once when Redis refuses the script', async () => {
+      const redis = installRedis();
+      redis.refuse = ([verb]) => verb === 'EVAL';
+      await dispatch([first]);
+      await dispatch([first]);
       assert.deepEqual(redis.queued(), [coalesceKey(first)]);
     });
 

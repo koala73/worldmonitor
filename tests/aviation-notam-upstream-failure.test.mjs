@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
+import notificationDedup from '../scripts/shared/notification-dedup.cjs';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 const NOTAM_KEY = 'aviation:notam:closures:v2';
 const NOTAM_META_KEY = 'seed-meta:aviation:notam';
@@ -18,6 +20,7 @@ const NOTAM_META_KEY = 'seed-meta:aviation:notam';
 const preload = `
 const notamKey = ${JSON.stringify(NOTAM_KEY)};
 const metaKey = ${JSON.stringify(NOTAM_META_KEY)};
+const claimScript = ${JSON.stringify(notificationDedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT)};
 const fetchedAt = Date.now() - Number(process.env.TEST_META_AGE_MIN ?? 30) * 60_000;
 const lastGood = { closedIcaos: ['OEDF'], restrictedIcaos: [], reasons: { OEDF: 'AD CLSD' } };
 const values = new Map([
@@ -58,7 +61,14 @@ const command = ([verb, key, value, ...args]) => {
     expires.push([key, value]);
     return values.has(key) ? 1 : 0;
   }
-  if (verb === 'EVAL') { values.delete(args[0]); return 1; }
+  if (verb === 'EVAL') {
+    const [firstKey, , message, , token] = args;
+    if (key !== claimScript) { values.delete(firstKey); return 1; }
+    if (values.has(firstKey)) return values.get(firstKey) === token ? 'OK' : 'DUP';
+    pushes.push(JSON.parse(message));
+    values.set(firstKey, token);
+    return 'OK';
+  }
   if (verb === 'LPUSH') { pushes.push(JSON.parse(value)); return 1; }
   if (verb === 'DEL') { values.delete(key); return 1; }
   throw new Error('Unexpected Redis command ' + verb);

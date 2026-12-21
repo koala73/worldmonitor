@@ -367,7 +367,7 @@ async function upstashCommand(cmd) {
     body: JSON.stringify(cmd),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!resp.ok) throw new Error(`Upstash ${cmd[0]} failed: HTTP ${resp.status}`);
+  if (!resp.ok) throw Object.assign(new Error(`Upstash ${cmd[0]} failed: HTTP ${resp.status}`), { status: resp.status });
   return resp.json();
 }
 
@@ -398,17 +398,21 @@ async function upstashSet(key, value, ttlSeconds) {
 
 // Queue the event and claim its dedup key in one step, so a held key always
 // means the event was queued. The token makes the second attempt safe when the
-// first one ran but its reply was lost.
+// first one ran but its reply was lost. 'error' means Redis refused the script
+// both times, so nothing was queued; 'unknown' means it may have run.
 async function upstashClaimAndPush(dedupKey, msg, ttlSeconds) {
   const command = ['EVAL', CLAIM_AND_PUSH_NOTIFICATION_SCRIPT, '2', dedupKey, 'wm:events:queue', msg, String(ttlSeconds), randomUUID()];
+  let refusals = 0;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const { result } = await upstashCommand(command);
       if (result === 'OK') return 'new';
       if (result === 'DUP') return 'duplicate';
-    } catch { /* ask again, then report the error below */ }
+    } catch (e) {
+      if (e?.status >= 400 && e.status < 500) refusals++;
+    }
   }
-  return 'error';
+  return refusals === 2 ? 'error' : 'unknown';
 }
 
 async function upstashLpush(key, value) {
@@ -428,10 +432,11 @@ async function upstashDel(key) {
 
 // ─── Notification publishing ─────────────────────────────────────────────────
 // Mirrors ais-relay.cjs::publishNotificationEvent: one EVAL queues the event on
-// wm:events:queue and claims its dedup key (TTL = dedupTtl). If that EVAL fails,
-// high and critical events are pushed without a claim. Returns true once the
-// event is queued, by this call or an earlier one; callers that keep their own
-// "already alerted" state retry on false (#12806).
+// wm:events:queue and claims its dedup key (TTL = dedupTtl). If Redis refuses
+// that EVAL, high and critical events are pushed without a claim. If it does not
+// answer, nothing more is pushed: the next run asks again, and the key tells it
+// whether the event was queued. Returns true once the event is queued, by this
+// call or an earlier one; callers retry on false (#12806).
 
 function notifyHash(str) {
   let h = 0;
@@ -448,6 +453,10 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
     const normalizedSeverity = notificationDedup.normalizeNotificationSeverity(severity);
     const msg = JSON.stringify({ eventType, payload, severity: normalizedSeverity, ...(variant ? { variant } : {}), publishedAt: Date.now() });
     const dedupResult = await upstashClaimAndPush(dedupKey, msg, dedupTtl);
+    if (dedupResult === 'unknown') {
+      console.warn(`[Notify] No answer from Redis for ${eventType}, retrying next run: ${String(payload.title ?? '').slice(0, 60)}`);
+      return false;
+    }
     const dedupDecision = recordDedupOutcome(dedupResult, {
       surface: 'seed-aviation',
       eventType,
