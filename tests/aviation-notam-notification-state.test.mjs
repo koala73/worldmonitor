@@ -22,7 +22,7 @@ const QUEUE = 'wm:events:queue';
 
 // A Redis that outlives several seeder runs. Assign a hook to break one command:
 // `fail` drops the request before it runs, `loseReply` runs it and drops the
-// answer, `refuse` answers HTTP 403, as an older redis-rest image does to a script
+// answer, `refuse` answers HTTP 500, as an older redis-rest image does to a script
 // it does not know.
 function installRedis() {
   const redis = { values: new Map(), queue: [], commands: [], fail: () => false, loseReply: () => false, refuse: () => false };
@@ -56,7 +56,7 @@ function installRedis() {
     const command = JSON.parse(options.body);
     redis.commands.push(command);
     if (redis.fail(command)) throw new Error('fixture: connection refused');
-    if (redis.refuse(command)) return Response.json({ error: 'Command not allowed' }, { status: 403 });
+    if (redis.refuse(command)) return Response.json({ error: 'Command not allowed: EVAL (script not in the pinned allowlist)' }, { status: 500 });
     const result = run(command);
     if (redis.loseReply(command)) throw new Error('fixture: reply lost');
     return Response.json({ result });

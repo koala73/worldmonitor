@@ -409,7 +409,9 @@ async function upstashClaimAndPush(dedupKey, msg, ttlSeconds) {
       if (result === 'OK') return 'new';
       if (result === 'DUP') return 'duplicate';
     } catch (e) {
-      if (e?.status >= 400 && e.status < 500) refusals++;
+      // docker/redis-rest-proxy.mjs answers 500 to a script it does not allow.
+      // A gateway error (502 and up) says nothing about whether Redis ran it.
+      if (e?.status && e.status < 502) refusals++;
     }
   }
   return refusals === 2 ? 'error' : 'unknown';
