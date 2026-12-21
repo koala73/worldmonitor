@@ -16388,9 +16388,9 @@ async function enrichScenariosWithLLM(predictions) {
   // Call 1: Combined scenario + perspectives for top-2
   if (topWithPerspectives.length > 0) {
     const hash = buildNarrativeCacheHash(COMBINED_SYSTEM_PROMPT, buildUserPrompt(topWithPerspectives));
-    // v2 (2026-07-06, #4944 U6): narrative moved to deepseek-v4-flash — the
-    // prompt hash is not model-sensitive, so retire old-model rows explicitly.
-    const cacheKey = `forecast:llm-combined:v2:${hash}`;
+    // v3 (2026-12-21, #12813): combined maxTokens raised 1500 -> 3000 and
+    // finish_reason=length rejected; retire v2 rows that may hold clipped text.
+    const cacheKey = `forecast:llm-combined:v3:${hash}`;
     console.log(`  [LLM:combined] start selected=${topWithPerspectives.length} cacheKey=${cacheKey}`);
     const cached = await redisGet(url, token, cacheKey);
 
