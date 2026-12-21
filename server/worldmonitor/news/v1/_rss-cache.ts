@@ -20,10 +20,14 @@ export function __resetFeedBatchL1ForTests(): void {
 
 const FEED_KEY_PREFIX = 'rss:feed:v11:';
 const FEED_COUNTRY_KEY_PREFIX = 'rss:feed-country:v1:';
-// Tracks feed generations whose feed+country pairing was already validated live
-// against Redis during this L1 window so confirmed empty/older country pools do
-// not trigger repeated Redis refreshes on every paired request.
-const pairedValidatedGen = new Map<string, { parsedAt: number | null; expiresAt: number }>();
+// Tracks feed+country generation pairs already validated live against Redis
+// during this L1 window so confirmed empty/older country pools do not trigger
+// repeated Redis refreshes while still revalidating whenever either generation
+// (or country presence) changes.
+const pairedValidatedGen = new Map<
+  string,
+  { feedParsedAt: number | null; countryParsedAt: number | null; expiresAt: number }
+>();
 
 function writeFeedL1(key: string, value: unknown, expiresAt: number): void {
   decodedFeedL1.delete(key);
@@ -34,23 +38,33 @@ function writeFeedL1(key: string, value: unknown, expiresAt: number): void {
   }
 }
 
-function recordPairedValidatedGen(feedKey: string, parsedAt: number | null, expiresAt: number): void {
+function recordPairedValidatedGen(
+  feedKey: string,
+  feedParsedAt: number | null,
+  countryParsedAt: number | null,
+  expiresAt: number,
+): void {
   pairedValidatedGen.delete(feedKey);
-  pairedValidatedGen.set(feedKey, { parsedAt, expiresAt });
+  pairedValidatedGen.set(feedKey, { feedParsedAt, countryParsedAt, expiresAt });
   if (pairedValidatedGen.size > FEED_L1_MAX_ENTRIES) {
     const oldest = pairedValidatedGen.keys().next();
     if (!oldest.done) pairedValidatedGen.delete(oldest.value);
   }
 }
 
-function isPairedGenValidated(feedKey: string, parsedAt: number | null, now: number): boolean {
+function isPairedGenValidated(
+  feedKey: string,
+  feedParsedAt: number | null,
+  countryParsedAt: number | null,
+  now: number,
+): boolean {
   const rec = pairedValidatedGen.get(feedKey);
   if (!rec) return false;
   if (rec.expiresAt <= now) {
     pairedValidatedGen.delete(feedKey);
     return false;
   }
-  return rec.parsedAt === parsedAt;
+  return rec.feedParsedAt === feedParsedAt && rec.countryParsedAt === countryParsedAt;
 }
 
 function getParsedAt(value: unknown): number | null {
@@ -102,7 +116,7 @@ export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown
   // country pools do not trigger repeated refreshes.
   if (l1Enabled && l1HitKeys.size > 0) {
     const refreshKeys: string[] = [];
-    const refreshedFeedKeys: string[] = [];
+    const refreshedPairs: Array<{ feedKey: string; countryKey: string }> = [];
     const seenRefresh = new Set<string>();
     const checkNow = Date.now();
     for (const key of requestedSet) {
@@ -115,7 +129,7 @@ export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown
       const countryEntry = result.get(key);
       const feedParsedAt = getParsedAt(feedEntry);
       const countryParsedAt = getParsedAt(countryEntry);
-      if (isPairedGenValidated(feedKey, feedParsedAt, checkNow)) continue;
+      if (isPairedGenValidated(feedKey, feedParsedAt, countryParsedAt, checkNow)) continue;
 
       const needsRefresh =
         (feedEntry != null && countryEntry != null && feedParsedAt !== countryParsedAt) ||
@@ -123,7 +137,7 @@ export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown
         (feedEntry != null && countryEntry == null && !Array.isArray((feedEntry as { countryItems?: unknown }).countryItems));
 
       if (needsRefresh) {
-        refreshedFeedKeys.push(feedKey);
+        refreshedPairs.push({ feedKey, countryKey: key });
         if (!seenRefresh.has(feedKey)) {
           seenRefresh.add(feedKey);
           refreshKeys.push(feedKey);
@@ -154,8 +168,13 @@ export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown
         }
       }
       if (freshEntries.size > 0) {
-        for (const feedKey of refreshedFeedKeys) {
-          recordPairedValidatedGen(feedKey, getParsedAt(result.get(feedKey)), refreshExpiresAt);
+        for (const { feedKey, countryKey } of refreshedPairs) {
+          recordPairedValidatedGen(
+            feedKey,
+            getParsedAt(result.get(feedKey)),
+            getParsedAt(result.get(countryKey)),
+            refreshExpiresAt,
+          );
         }
       }
     }
