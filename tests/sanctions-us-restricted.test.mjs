@@ -18,7 +18,7 @@ const now = Date.UTC(2026, 11, 21, 18);
 // The UFLPA rows the seeder holds from its last good fetch.
 const HELD_UFLPA = {
   fetchedAt: now - 6 * 3_600_000,
-  records: Object.entries(lastRelease['US-UFLPA']).map(([id, [, listedAt]]) => ({ id, effectiveAt: String(listedAt) })),
+  records: Object.entries(lastRelease['US-UFLPA']).map(([id, [, listedAt, ...aliases]]) => ({ id, effectiveAt: String(listedAt), _aliases: aliases })),
 };
 const NOVOGENE = 'US-1260H:us_dod_1260h-novogene-company-limited';
 
@@ -265,16 +265,19 @@ describe('a blocked or changed page fails its own list and no other', () => {
 
   it('reads table rows with uppercase tags or without closing tags', async () => {
     const { lists } = await ingest({
-      'dhs-uflpa.html': text => text.replaceAll('</tr>', '').replaceAll('<tr>', '<TR>'),
+      'dhs-uflpa.html': text => text.replaceAll('</tr>', '').replaceAll('<tr>', '<TR>').replace('</html>', '</HTML>'),
       'fcc-covered-list.html': text => text.replaceAll('<tr>', '<TR>').replaceAll('</td>', '</TD>'),
+      '2026-11571.htm': text => text.replace('<pre>', '<PRE>').replace('</pre>', '</PRE>'),
     });
-    assert.deepEqual([lists['US-UFLPA'].records.length, lists['US-FCC'].records.length], [190, 14]);
+    assert.deepEqual(['US-UFLPA', 'US-FCC', 'US-1260H'].map(source => lists[source].records.length), [190, 14, 185]);
     assert.equal(lists['US-UFLPA'].records[0]._notice, 'DHS UFLPA Entity List');
   });
 
   it('keeps the held UFLPA rows when the only notice is older than they are and differs', async () => {
     const heldUflpa = { ...HELD_UFLPA, records: [...HELD_UFLPA.records, { id: 'US-UFLPA:us_dhs_uflpa-example-textile-co-ltd', effectiveAt: '0' }] };
-    for (const held of [heldUflpa, { ...HELD_UFLPA, records: HELD_UFLPA.records.slice(1) }]) {
+    const newAlias = { ...HELD_UFLPA, records: HELD_UFLPA.records.map((row, i) => (i ? row : { ...row, _aliases: ['Example New Name'] })) };
+    const sameDay = { ...heldUflpa, fetchedAt: Date.UTC(2026, 9, 29, 18) };
+    for (const held of [heldUflpa, { ...HELD_UFLPA, records: HELD_UFLPA.records.slice(1) }, newAlias, sameDay]) {
       const { 'US-UFLPA': list } = (await ingest({ 'dhs-uflpa.html': 403 }, { heldUflpa: held })).lists;
       assert.equal(list.error, 'URP_NOTICE_OUTDATED (FR Doc 2026-22094)');
       assert.deepEqual(list.records, []);
@@ -283,6 +286,7 @@ describe('a blocked or changed page fails its own list and no other', () => {
 
   for (const [name, change] of [
     ['a name cut by a page break', text => text.replace('[[Page 68165]]\n', '').replace(/^(Aksu Aodu Sugar) (Industry Co\., Ltd\.)/m, '$1\n\n[[Page 68165]]\n\n$2')],
+    ['a name cut after "Group"', text => text.replace('[[Page 68165]]\n', '').replace(/^(China Cotton Group) (Nangong)/m, '$1\n\n[[Page 68165]]\n\n$2')],
     ['a signature after the list', text => text.replace(/\n+\[FR Doc\. 2026-22094/, '\nJane Example,\nActing Deputy Secretary\n[FR Doc. 2026-22094')],
   ]) {
     it(`fails on a UFLPA notice with ${name}`, async () => {
@@ -298,6 +302,7 @@ describe('a blocked or changed page fails its own list and no other', () => {
   for (const [name, change] of [
     ['two companies joined by "or"', text => text.replace(/ZTE Corporation/, 'ZTE Corporation or Example Telecom')],
     ['two companies joined by "and"', text => text.replace(/Digitalsystem Technology Inc\.?/, '$& and Example Telecom Inc.')],
+    ['two companies joined by "&"', text => text.replace(/Digitalsystem Technology Inc\.?/, '$& &amp; Example Telecom Inc.')],
     ['a second company after a comma', text => text.replace(/(Digitalsystem Technology Inc\.?)/, '$1, Example Telecom Inc.')],
     ['a category that names a company', text => text.replace('Foreign-produced power inverters', 'Foreign-produced power inverters produced by Example Power Inc.')],
     ['the list split over two tables', text => text.replace('</table>', '</table><table><tr><th>Covered Equipment</th><th>Date of Inclusion on Covered List</th></tr></table>')],
@@ -345,6 +350,13 @@ describe('US restricted-party list requests', () => {
     const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now });
     assert.equal(error, null);
     for (const source of URP_SOURCES) assert.equal(lists[source].error, source === 'US-FCC' ? 'URP_FETCH_DEADLINE' : null);
+  });
+
+  it('reads the DHS page when the deadline is not a round number of milliseconds', async () => {
+    for (const ms of [7_341, 12_343, 27_347]) {
+      const { lists } = await ingest({}, { deadlineAt: Date.now() + ms });
+      assert.equal(lists['US-UFLPA'].records[0]._notice, 'DHS UFLPA Entity List');
+    }
   });
 
   it('leaves time for the UFLPA notice when the DHS page never answers', async t => {

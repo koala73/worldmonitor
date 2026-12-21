@@ -118,8 +118,8 @@ const LEGAL_TAIL = /^(?:Ltd\.?|Limited|Inc\.?|LLC|L\.L\.C\.|Corp\.?|Co\.?|PLC|S\
 const NAME_WORDS = new Set(['limited', 'group', 'holdings', 'shanshan', 'baotou', 'shenzhen', 'beijing', 'usa', 'americas', 'bvi', 'tianjin', 'dalian']);
 const ALIAS_LEAD = /^(?:(?:and|including)\s+(?:\w+\s+)?aliase?s?:|also known as|formerly known as|formerly|a\.?k\.?a\.?|f\/k\/a|d\/b\/a)\s*/i;
 
-// How a complete entry usually ends.
-const NAME_END = /(?:\)|\b(?:Ltd|Limited|Inc|Incorporated|LLC|Corp|Corporation|Co|Company|PLC|Group|Factory|subsidiaries|entities|S\.A|GmbH|L\.P)\.?)$/i;
+// How a complete entry ends. "Group" and "Corporation" are left out: names go on after them.
+const NAME_END = /(?:\)|\b(?:Ltd|Limited|Inc|Incorporated|LLC|Corp|Co|PLC|subsidiaries|entities|S\.A|GmbH|L\.P)\.?)$/i;
 
 /** Split on a separator, only outside parentheses. `separator` must be sticky. */
 function splitTop(value, separator) {
@@ -306,8 +306,7 @@ function urpRecord(row, source) {
  * after one also joins an open parenthesis or an unfinished sentence.
  */
 function noticeLines(html) {
-  const start = html.indexOf('<pre>');
-  const body = start < 0 ? '' : html.slice(start + 5, html.indexOf('</pre>', start));
+  const body = html.split(/<\/?pre>/i)[1] ?? '';
   if (!body.includes('[FR Doc. ')) fail('URP_NOTICE_UNREADABLE');
   const lines = [];
   let current = '';
@@ -548,7 +547,7 @@ function fccNames(text) {
   const parts = text.split(FCC_SUPPLIED_BY);
   if (parts.length === 1 && FCC_CATEGORY.test(text)) return [];
   const names = parts.length === 2 ? FCC_NAME.exec(parts[1])?.[1].split(/\s+and its wholly-owned subsidiary\s+/) : null;
-  if (!names || FCC_CATEGORY.test(text) || names.some(name => /\b(?:and|or)\b|[;/]|,(?!\s*(?:Inc|Ltd|LLC|Corp)\b)/i.test(name))) {
+  if (!names || FCC_CATEGORY.test(text) || names.some(name => /\b(?:and|or)\b|[;/]|\b(?:Inc|Ltd|LLC|Corp|Corporation|Co|Company|Limited)\b[.,]*\s*&|,(?!\s*(?:Inc|Ltd|LLC|Corp)\b)/i.test(name))) {
     fail('URP_LAYOUT_CHANGED', text.slice(0, 80));
   }
   return names;
@@ -576,7 +575,7 @@ const DHS_TABLES = 3;
 async function fetchUflpaPage(get) {
   const html = await get(DHS_UFLPA_URL, { budgetShare: DHS_BUDGET_SHARE });
   const tables = readTables(html);
-  if (!html.trimEnd().endsWith('</html>') || tables.length !== DHS_TABLES
+  if (!/<\/html>$/i.test(html.trimEnd()) || tables.length !== DHS_TABLES
     || tables.some(({ header }) => !/^(?:Name of Entity|Entity Name)\|Effective Date$/.test(header.join('|')))) {
     fail('URP_LAYOUT_CHANGED', 'DHS page');
   }
@@ -591,18 +590,22 @@ async function fetchUflpaPage(get) {
 
 /**
  * The newest notice. It has no date per company: keep the dates already held, and
- * leave the rest unset. DHS can change its page after the notice, so a notice from
- * before the held rows were read must give the same rows.
+ * leave the rest unset. DHS can change its page after the notice, so a notice that
+ * is not from a later day than the held rows must give the same names and aliases.
  */
 async function fetchUflpaNotice(get, held) {
   const [notice] = await searchNotices(get, '"UFLPA Entity List"', 'homeland-security-department', /Uyghur Forced Labor Prevention Act Entity List/i);
   const list = new EntityList('US-UFLPA');
   for (const name of await readNotice(get, notice, parseUflpaNotice)) list.add(name, { ...noticeOrigin(notice), listedOn: '' });
   const records = list.records();
-  const heldDates = new Map((held?.records ?? []).map(({ id, effectiveAt }) => [id, effectiveAt]));
-  const sameRows = heldDates.size === records.length && records.every(({ id }) => heldDates.has(id));
-  const readBefore = heldDates.size > 0 && dayMs(notice.publication_date) + 86_400_000 > held.fetchedAt;
-  if (heldDates.size && !sameRows && !readBefore) fail(`URP_NOTICE_OUTDATED (FR Doc ${notice.document_number})`);
+  const heldRecords = held?.records ?? [];
+  const names = ({ id, _aliases }) => [id, ...(_aliases ?? []).map(normKey).sort()].join('|');
+  const heldNames = new Set(heldRecords.map(names));
+  const sameRows = heldNames.size === records.length && records.every(record => heldNames.has(names(record)));
+  if (heldRecords.length && !sameRows && !(dayMs(notice.publication_date) > held.fetchedAt)) {
+    fail(`URP_NOTICE_OUTDATED (FR Doc ${notice.document_number})`);
+  }
+  const heldDates = new Map(heldRecords.map(({ id, effectiveAt }) => [id, effectiveAt]));
   return {
     records: records.map(record => ({ ...record, effectiveAt: heldDates.get(record.id) ?? '0' })),
     publishedOn: [notice.publication_date],
@@ -666,7 +669,7 @@ export async function ingestUsRestrictedEntries({
   const lists = await Promise.all(URP_SOURCES.map(async source => {
     const get = (url, { accept = 'text/html', budgetShare = 1 } = {}) => withSourceRequestDiagnostics({ source: 'us-restricted-parties', stage: source },
       observe => download(fetchFn, url, {
-        accept, observe, signal: budgetShare < 1 ? AbortSignal.any([signal, AbortSignal.timeout(budget * budgetShare)]) : signal,
+        accept, observe, signal: budgetShare < 1 ? AbortSignal.any([signal, AbortSignal.timeout(Math.floor(budget * budgetShare))]) : signal,
       }));
     try {
       const { records, publishedOn } = await URP_FETCHERS[source](get, heldUflpa);
