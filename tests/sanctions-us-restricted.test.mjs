@@ -329,8 +329,13 @@ describe('a blocked or changed page fails its own list and no other', () => {
     // Rows read from the DHS page, then found again in the old notice.
     const dhs = await read({}, null, morning);
     assert.equal(dhs.asOf, morning);
-    const overMidnight = await ingest({}, { now: morning, clock: () => now });
-    assert.equal(overMidnight.lists['US-UFLPA'].asOf, now, 'the time the page was read, not the start of the run');
+    // A run that starts before midnight and reads the DHS page after it.
+    const readAt = Date.UTC(2026, 11, 21, 0, 1);
+    const overMidnight = (await ingest({}, { now: Date.UTC(2026, 11, 20, 23, 59), clock: () => readAt })).lists['US-UFLPA'];
+    assert.equal(overMidnight.asOf, readAt, 'the time the page was read, not the start of the run');
+    // The notice dated that day differs and is not newer than the read.
+    const sameDayNotice = await read(laterPages, { ...overMidnight, fetchedAt: readAt }, now);
+    assert.equal(sameDayNotice.error, 'URP_NOTICE_OUTDATED (FR Doc 2026-26100)');
     const same = await read(oldNotice, { ...dhs, fetchedAt: morning }, now);
     assert.deepEqual([same.error, same.asOf, same.publishedAt], [null, morning, noticeDay]);
     const refused = await read(laterPages, { ...same, fetchedAt: now }, now);
