@@ -50,8 +50,7 @@ const FAR_889_URL = 'https://www.ecfr.gov/current/title-48/section-52.204-25';
 export const FCC_COVERED_LIST_URL = 'https://www.fcc.gov/supplychain/coveredlist';
 export const DHS_UFLPA_URL = 'https://www.dhs.gov/uflpa-entity-list';
 
-// The largest page is under 150 KB today.
-export const URP_MAX_BYTES = 4 * 1024 * 1024;
+const URP_MAX_BYTES = 4 * 1024 * 1024;
 // Runs alongside SEMA (45s), so it adds nothing to the fetch phase.
 export const URP_TIMEOUT_MS = 30_000;
 const URP_MIN_BUDGET_MS = 5_000;
@@ -74,8 +73,7 @@ const URP_ID_PREFIX = {
 export const URP_SOURCES = Object.keys(URP_ID_PREFIX);
 export const URP_ROW_ID = /^[a-z0-9_]{1,32}-[a-z0-9-]{1,160}$/;
 
-class UrpError extends Error {}
-const fail = (code, detail = '') => { throw new UrpError(detail ? `${code}: ${detail}` : code); };
+const fail = (code, detail = '') => { throw new Error(detail ? `${code}: ${detail}` : code); };
 
 // ---------------------------------------------------------------- text
 
@@ -327,13 +325,13 @@ export function parse1260hNotice(html) {
   const changes = { add: [], remove: [] };
   let block = null;
   let ended = false;
-  let previous = null;
+  let afterName = false;
   for (const line of noticeLines(html)) {
     const text = clean(line.text);
     if (/following (?:previously listed )?entit(?:y|ies)\b/.test(text) && text.endsWith(':')) {
       block = /delist|remov/.test(text) ? changes.remove : changes.add;
       ended = false;
-      previous = null;
+      afterName = false;
       continue;
     }
     if (!block || ended) continue;
@@ -342,14 +340,14 @@ export function parse1260hNotice(html) {
       continue;
     }
     if (line.bullet) {
-      previous = 'bullet';
+      afterName = false;
       continue;
     }
     // Ruled lines and footnotes.
     if (/^-{5,}$/.test(text) || /^\\\d+\\/.test(text)) continue;
     // Two names in a row across a page break, in a notice that gives a reason
     // under each name, may be one name cut in two.
-    const split = line.afterPage && previous === 'name' && html.includes('<bullet>') && block === changes.add;
+    const split = line.afterPage && afterName && html.includes('<bullet>') && block === changes.add;
     const outside = text.replace(/\([^)]*\)/g, '');
     if (split || /\b(?:is|are|was|were|because|has|have)\b/.test(outside)) fail('URP_NOTICE_UNRECOGNIZED', text.slice(0, 80));
     const names = splitNames(text);
@@ -357,7 +355,7 @@ export function parse1260hNotice(html) {
     // matches no row and fails. A wrong split of an added name would be published.
     if (names.length > 1 && block === changes.add) fail('URP_NOTICE_UNRECOGNIZED', text.slice(0, 80));
     block.push(...names);
-    previous = 'name';
+    afterName = true;
   }
   if (!block || !ended || !(changes.add.length + changes.remove.length)) fail('URP_NOTICE_UNRECOGNIZED');
   return changes;
@@ -413,7 +411,7 @@ async function fetch1260h(get) {
     try {
       return { notice, ...parse1260hNotice(await noticeHtml(get, notice)) };
     } catch (error) {
-      throw new UrpError(`${error.message} (FR Doc ${notice.document_number})`);
+      throw new Error(`${error.message} (FR Doc ${notice.document_number})`, { cause: error.cause });
     }
   }));
   const list = new EntityList('US-1260H');
@@ -447,7 +445,7 @@ async function fetch889(get) {
   return { records: list.records(), publishedOn: [asOf] };
 }
 
-/** The two-column rows of a table: [first cell HTML, date cell text]. Header rows have no <td>. */
+/** Each row's first cell as text and the days in its last cell. Header rows have no <td>. */
 function tableRows(html) {
   const rows = (html.match(/<tr[\s\S]*?<\/tr>/g) ?? []).map(row => row.match(/<td[\s\S]*?<\/td>/g)).filter(Boolean);
   if (rows.some(cells => cells.length < 2)) fail('URP_LAYOUT_CHANGED', 'table row');
@@ -517,18 +515,18 @@ const URP_FETCHERS = { 'US-1260H': fetch1260h, 'US-889': fetch889, 'US-FCC': fet
 // ---------------------------------------------------------------- requests
 
 /** Milliseconds the downloads may take before `deadlineAt`, or 0 when too little is left. */
-export function urpFetchBudget(deadlineAt, nowMs, timeoutMs = URP_TIMEOUT_MS) {
-  const budget = Math.min(timeoutMs, deadlineAt - nowMs);
+export function urpFetchBudget(deadlineAt, nowMs) {
+  const budget = Math.min(URP_TIMEOUT_MS, deadlineAt - nowMs);
   return budget >= URP_MIN_BUDGET_MS ? budget : 0;
 }
 
-async function download(fetchFn, url, { accept, signal, maxBytes, observe }) {
+async function download(fetchFn, url, { accept, signal, observe }) {
   let target = new URL(url);
   for (let hop = 0; ; hop += 1) {
     if (target.protocol !== 'https:' || !URP_HOSTS.has(target.hostname)) fail('URP_UNEXPECTED_HOST');
     const response = await fetchFn(target.href, { headers: { Accept: accept, 'User-Agent': CHROME_UA }, redirect: 'manual', signal });
     observe(response);
-    if (response.ok) return (await readResponseLimited(response, maxBytes)).text;
+    if (response.ok) return (await readResponseLimited(response, URP_MAX_BYTES)).text;
     await response.body?.cancel();
     if (!URP_REDIRECT_STATUSES.has(response.status)) fail(`HTTP ${response.status}`, target.hostname);
     const location = response.headers.get('Location');
@@ -551,17 +549,15 @@ function errorText(error) {
 export async function ingestUsRestrictedEntries({
   fetchFn = globalThis.fetch,
   now = Date.now(),
-  maxBytes = URP_MAX_BYTES,
-  timeoutMs = URP_TIMEOUT_MS,
   deadlineAt = Infinity,
   heldUflpaRecords = [],
 } = {}) {
-  const budget = urpFetchBudget(deadlineAt, Date.now(), timeoutMs);
+  const budget = urpFetchBudget(deadlineAt, Date.now());
   if (!budget) return { lists: {}, error: 'URP_FETCH_DEADLINE' };
   const signal = AbortSignal.timeout(budget);
   const lists = await Promise.all(URP_SOURCES.map(async source => {
     const get = (url, accept = 'text/html') => withSourceRequestDiagnostics({ source: 'us-restricted-parties', stage: source },
-      observe => download(fetchFn, url, { accept, signal, maxBytes, observe }));
+      observe => download(fetchFn, url, { accept, signal, observe }));
     try {
       const { records, publishedOn } = await URP_FETCHERS[source](get, heldUflpaRecords);
       const publishedAt = Math.max(0, ...publishedOn.map(dayMs).filter(ms => ms <= now));
