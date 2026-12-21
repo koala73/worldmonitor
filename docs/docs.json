@@ -1487,6 +1487,110 @@
       "destination": "/zh/getting-started"
     },
     {
+      "source": "/accounts-signup",
+      "destination": "/accounts"
+    },
+    {
+      "source": "/analyst",
+      "destination": "/panels/chat-analyst"
+    },
+    {
+      "source": "/terminal",
+      "destination": "/cli-dashboard"
+    },
+    {
+      "source": "/api-quickstart",
+      "destination": "/usage-quickstart"
+    },
+    {
+      "source": "/morning-brief",
+      "destination": "/morning-world-risk-brief"
+    },
+    {
+      "source": "/incident-feed-api",
+      "destination": "/incident-feed"
+    },
+    {
+      "source": "/notification-webhooks",
+      "destination": "/api-notifications"
+    },
+    {
+      "source": "/open-datasets/chokepoint-status",
+      "destination": "/chokepoint-status-api"
+    },
+    {
+      "source": "/ai",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/ai-features",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/ai-providers",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/panels/ai-insights",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/api-reference/authentication",
+      "destination": "/usage-auth"
+    },
+    {
+      "source": "/market-data",
+      "destination": "/finance-data"
+    },
+    {
+      "source": "/hyperliquid-flow",
+      "destination": "/finance-data"
+    },
+    {
+      "source": "/methodology/data-sources",
+      "destination": "/data-sources"
+    },
+    {
+      "source": "/data-sources/finance-and-economics",
+      "destination": "/data-sources"
+    },
+    {
+      "source": "/self-hosting/troubleshooting",
+      "destination": "/self-hosting"
+    },
+    {
+      "source": "/methodology/chokepoint-disruption-scoring",
+      "destination": "/methodology/chokepoints"
+    },
+    {
+      "source": "/methodology/source-credibility",
+      "destination": "/methodology/news-credibility"
+    },
+    {
+      "source": "/methodology/sdmx-lbs",
+      "destination": "/methodology/capital-flows"
+    },
+    {
+      "source": "/panels/social-velocity",
+      "destination": "/panels/indicators-and-signals"
+    },
+    {
+      "source": "/supply-chain",
+      "destination": "/panels/supply-chain"
+    },
+    {
+      "source": "/map-layers",
+      "destination": "/features"
+    },
+    {
+      "source": "/layers",
+      "destination": "/features"
+    },
+    {
+      "source": "/live-tv",
+      "destination": "/features"
+    },
+    {
       "source": "/zh/api-reference/aviationservice/:slug*",
       "destination": "/api-reference/aviationservice/:slug*"
     },
