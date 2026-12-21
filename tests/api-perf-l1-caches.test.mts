@@ -378,7 +378,7 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
     assert.ok(pipeCalls > pipeAfterFirstWide);
   });
 
-  it('caches decoded RSS feeds in L1 and refreshes paired feed+country keys on parsedAt mismatch', async () => {
+  it('caches feed-only RSS batches in L1 and bypasses L1 for paired feed+country reads', async () => {
     const feedUrl = 'https://example.com/rss';
     const feedKey = rssFeedCacheKey('full', feedUrl);
     const countryKey = rssFeedCountryCacheKey('full', feedUrl);
@@ -402,32 +402,22 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
     assert.equal((first.get(feedKey) as { parsedAt: number }).parsedAt, 1_000);
     assert.equal(mgetCalls, 1);
 
-    // 2. Warm single-key read hits L1 (0 Redis calls)
+    // 2. Warm feed-only read hits L1 (0 Redis calls)
     const warm = await readFeedBatch([feedKey]);
     assert.equal((warm.get(feedKey) as { parsedAt: number }).parsedAt, 1_000);
     assert.equal(mgetCalls, 1);
 
     // 3. Producer republishes at parsedAt=2000; list-country-headlines reads BOTH keys together.
-    //    readFeedBatch detects parsedAt 1000 !== 2000 and refreshes the pair together from Redis!
+    //    Paired reads bypass L1 and fetch both keys fresh from Redis in one batch,
+    //    so feedRowsWithCountryItems always receives matching parsedAt timestamps.
     parsedAt = 2_000;
     const paired = await readFeedBatch([feedKey, countryKey]);
     const feedEntry = paired.get(feedKey) as { parsedAt: number; items: unknown[] };
     const countryEntry = paired.get(countryKey) as { parsedAt: number; items: unknown[] };
     assert.equal(feedEntry.parsedAt, 2_000);
     assert.equal(countryEntry.parsedAt, 2_000);
+    assert.equal(mgetCalls, 2);
     const merged = feedRowsWithCountryItems(feedEntry, countryEntry);
     assert.equal(merged.length, 2);
-
-    // 4. Subsequent paired read hits L1 cleanly with 0 extra Redis calls
-    const mgetBefore = mgetCalls;
-    const pairedWarm = await readFeedBatch([feedKey, countryKey]);
-    assert.equal(mgetCalls, mgetBefore);
-    assert.equal(
-      feedRowsWithCountryItems(
-        pairedWarm.get(feedKey) as { items: unknown[] },
-        pairedWarm.get(countryKey),
-      ).length,
-      2,
-    );
   });
 });

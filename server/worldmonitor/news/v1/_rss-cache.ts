@@ -15,19 +15,9 @@ function isFeedL1Enabled(): boolean {
 
 export function __resetFeedBatchL1ForTests(): void {
   decodedFeedL1.clear();
-  pairedValidatedGen.clear();
 }
 
-const FEED_KEY_PREFIX = 'rss:feed:v11:';
 const FEED_COUNTRY_KEY_PREFIX = 'rss:feed-country:v1:';
-// Tracks feed+country generation pairs already validated live against Redis
-// during this L1 window so confirmed empty/older country pools do not trigger
-// repeated Redis refreshes while still revalidating whenever either generation
-// (or country presence) changes.
-const pairedValidatedGen = new Map<
-  string,
-  { feedParsedAt: number | null; countryParsedAt: number | null; expiresAt: number }
->();
 
 function writeFeedL1(key: string, value: unknown, expiresAt: number): void {
   decodedFeedL1.delete(key);
@@ -38,57 +28,24 @@ function writeFeedL1(key: string, value: unknown, expiresAt: number): void {
   }
 }
 
-function recordPairedValidatedGen(
-  feedKey: string,
-  feedParsedAt: number | null,
-  countryParsedAt: number | null,
-  expiresAt: number,
-): void {
-  pairedValidatedGen.delete(feedKey);
-  pairedValidatedGen.set(feedKey, { feedParsedAt, countryParsedAt, expiresAt });
-  if (pairedValidatedGen.size > FEED_L1_MAX_ENTRIES) {
-    const oldest = pairedValidatedGen.keys().next();
-    if (!oldest.done) pairedValidatedGen.delete(oldest.value);
-  }
-}
-
-function isPairedGenValidated(
-  feedKey: string,
-  feedParsedAt: number | null,
-  countryParsedAt: number | null,
-  now: number,
-): boolean {
-  const rec = pairedValidatedGen.get(feedKey);
-  if (!rec) return false;
-  if (rec.expiresAt <= now) {
-    pairedValidatedGen.delete(feedKey);
-    return false;
-  }
-  return rec.feedParsedAt === feedParsedAt && rec.countryParsedAt === countryParsedAt;
-}
-
-function getParsedAt(value: unknown): number | null {
-  if (!value || typeof value !== 'object') return null;
-  const parsedAt = (value as { parsedAt?: unknown }).parsedAt;
-  return typeof parsedAt === 'number' ? parsedAt : null;
-}
-
 export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown>> {
   const result = new Map<string, unknown>();
   if (keys.length === 0) return result;
 
-  const l1Enabled = isFeedL1Enabled();
+  // Paired feed + country callers (list-country-headlines, search-claim-headlines,
+  // list-media-perspective) join feed and country entries by parsedAt. Bypass L1
+  // whenever country keys are requested so paired reads always come from one
+  // fresh Redis batch, while feed-only hot paths (list-source-items, 249k/day)
+  // get the full decoded L1 cache.
+  const useL1 = isFeedL1Enabled() && !keys.some((k) => k.startsWith(FEED_COUNTRY_KEY_PREFIX));
   const now = Date.now();
   const missing: string[] = [];
-  const l1HitKeys = new Set<string>();
-  const requestedSet = new Set(keys);
 
   for (const key of keys) {
-    if (l1Enabled) {
+    if (useL1) {
       const hit = decodedFeedL1.get(key);
       if (hit && hit.expiresAt > now) {
         result.set(key, hit.value);
-        l1HitKeys.add(key);
         continue;
       }
       if (hit) decodedFeedL1.delete(key);
@@ -96,88 +53,15 @@ export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown
     missing.push(key);
   }
 
-  if (missing.length > 0) {
-    const entries = await getCachedJsonBatch(missing);
-    const expiresAt = Date.now() + FEED_L1_TTL_MS;
-    for (const [key, value] of entries) {
-      const decoded = key.startsWith('rss:feed:') ? decodeFeedEntry(value) : value;
-      if (decoded == null) continue;
-      result.set(key, decoded);
-      if (l1Enabled) writeFeedL1(key, decoded, expiresAt);
-    }
-  }
+  if (missing.length === 0) return result;
 
-  // If a caller requested paired feed + country keys and at least one came from
-  // L1, verify their parsedAt timestamps match. When a feed republishes between
-  // an earlier list-source-items read and a later list-country-headlines read,
-  // refresh the mismatched pair together from Redis so feedRowsWithCountryItems
-  // never drops valid country stories. Once a feed generation has been validated
-  // live against Redis, remember it for the L1 window so confirmed empty/older
-  // country pools do not trigger repeated refreshes.
-  if (l1Enabled && l1HitKeys.size > 0) {
-    const refreshKeys: string[] = [];
-    const refreshedPairs: Array<{ feedKey: string; countryKey: string }> = [];
-    const seenRefresh = new Set<string>();
-    const checkNow = Date.now();
-    for (const key of requestedSet) {
-      if (!key.startsWith(FEED_COUNTRY_KEY_PREFIX)) continue;
-      const feedKey = `${FEED_KEY_PREFIX}${key.slice(FEED_COUNTRY_KEY_PREFIX.length)}`;
-      if (!requestedSet.has(feedKey)) continue;
-      if (!l1HitKeys.has(feedKey) && !l1HitKeys.has(key)) continue;
-
-      const feedEntry = result.get(feedKey);
-      const countryEntry = result.get(key);
-      const feedParsedAt = getParsedAt(feedEntry);
-      const countryParsedAt = getParsedAt(countryEntry);
-      if (isPairedGenValidated(feedKey, feedParsedAt, countryParsedAt, checkNow)) continue;
-
-      const needsRefresh =
-        (feedEntry != null && countryEntry != null && feedParsedAt !== countryParsedAt) ||
-        (feedEntry == null && countryEntry != null) ||
-        (feedEntry != null && countryEntry == null && !Array.isArray((feedEntry as { countryItems?: unknown }).countryItems));
-
-      if (needsRefresh) {
-        refreshedPairs.push({ feedKey, countryKey: key });
-        if (!seenRefresh.has(feedKey)) {
-          seenRefresh.add(feedKey);
-          refreshKeys.push(feedKey);
-        }
-        if (!seenRefresh.has(key)) {
-          seenRefresh.add(key);
-          refreshKeys.push(key);
-        }
-      }
-    }
-
-    if (refreshKeys.length > 0) {
-      const freshEntries = await getCachedJsonBatch(refreshKeys);
-      const refreshExpiresAt = Date.now() + FEED_L1_TTL_MS;
-      for (const key of refreshKeys) {
-        const raw = freshEntries.get(key);
-        // Preserve existing entries when Redis returns no value (which also
-        // covers transient batch errors in getCachedJsonBatch); delete only
-        // when a present payload fails to decode.
-        if (raw == null) continue;
-        const decoded = key.startsWith('rss:feed:') ? decodeFeedEntry(raw) : raw;
-        if (decoded == null) {
-          result.delete(key);
-          decodedFeedL1.delete(key);
-        } else {
-          result.set(key, decoded);
-          writeFeedL1(key, decoded, refreshExpiresAt);
-        }
-      }
-      if (freshEntries.size > 0) {
-        for (const { feedKey, countryKey } of refreshedPairs) {
-          recordPairedValidatedGen(
-            feedKey,
-            getParsedAt(result.get(feedKey)),
-            getParsedAt(result.get(countryKey)),
-            refreshExpiresAt,
-          );
-        }
-      }
-    }
+  const entries = await getCachedJsonBatch(missing);
+  const expiresAt = Date.now() + FEED_L1_TTL_MS;
+  for (const [key, value] of entries) {
+    const decoded = key.startsWith('rss:feed:') ? decodeFeedEntry(value) : value;
+    if (decoded == null) continue;
+    result.set(key, decoded);
+    if (useL1) writeFeedL1(key, decoded, expiresAt);
   }
 
   return result;
