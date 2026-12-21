@@ -189,9 +189,9 @@ for (const page of ['pro-test/index.html', 'pro-test/welcome.html']) test(`${pag
   const win = {};
   vm.runInNewContext(hookScript[1], { window: win, location: { origin: 'https://www.worldmonitor.app' }, URL, Object });
   const hook = win.__wmUmamiBeforeSend;
-  const sensitive = ['wm_checkout_ref', 'wm_checkout_discount', 'wm_checkout_account', '__clerk_ticket', '__clerk_status', 'token', 'email'];
+  const sensitive = ['wm_checkout_ref', 'wm_checkout_discount', 'wm_checkout_account', 'wm_checkout_attempt', '__clerk_ticket', '__clerk_status', 'token', 'email'];
   const url = `/pro?utm_source=mcp&utm_medium=tool&wm_checkout_product=pdt_1&${sensitive.map((k) => `${k}=x`).join('&')}#frag`;
-  const out = hook('event', { url, referrer: `https://x.test/?token=t&utm_source=chatgpt.com` });
+  const out = hook('event', { url, referrer: `https://x.test/?token=t&wm_checkout_attempt=x&utm_source=chatgpt.com` });
   const params = new URL(out.url, 'https://www.worldmonitor.app').searchParams;
   for (const k of sensitive) assert.equal(params.has(k), false, `${page}: ${k} must be removed`);
   assert.equal(params.get('utm_source'), 'mcp');
@@ -200,6 +200,7 @@ for (const page of ['pro-test/index.html', 'pro-test/welcome.html']) test(`${pag
   assert.ok(!out.url.startsWith('http'), 'relative url stays relative');
   assert.ok(!out.url.includes('#'), 'hash dropped');
   assert.equal(new URL(out.referrer).searchParams.has('token'), false);
+  assert.equal(new URL(out.referrer).searchParams.has('wm_checkout_attempt'), false);
   assert.equal(new URL(out.referrer).searchParams.get('utm_source'), 'chatgpt.com');
 });
 

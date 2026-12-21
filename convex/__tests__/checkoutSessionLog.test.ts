@@ -211,6 +211,88 @@ describe("welcome experiment", () => {
   const assignment = { arm: "value", channel: "search", vw: "phone", assignedAt: start } as const;
   const range = { sinceMs: start, untilMs: start + 2 * day, asOfMs: start + 8 * day, cursor: null };
   const report = internal.payments.checkoutSessionLog.welcomeExperimentFunnel;
+  const authExperiment = { arm: "signup", vw: "phone", assignedAt: start } as const;
+
+  test("auth attribution is independent of welcome, counts the first buyer once and nets partial refunds", async () => {
+    const t = setup();
+    await t.run(async ctx => {
+      const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start };
+      await ctx.db.insert("checkoutSessionEvents", { ...session, welcomeExperiment: assignment });
+      await ctx.db.insert("checkoutSessionEvents", { ...session, authExperiment });
+      await ctx.db.insert("checkoutSessionEvents", { ...session, authExperiment: { ...authExperiment, arm: "chooser" } });
+      const payment = { userId: USER_ID, type: "charge", status: "succeeded", occurredAt: start + 1,
+        currency: "USD", amount: 4000, dodoPaymentId: "first", rawPayload: { currency: "USD" } } as const;
+      await ctx.db.insert("paymentEvents", payment);
+      await ctx.db.insert("paymentEvents", { ...payment, dodoPaymentId: "repeat", occurredAt: start + 2 });
+      for (const offset of [3, 4]) {
+        await ctx.db.insert("paymentEvents", { ...payment, type: "refund", amount: 500,
+          rawPayload: { refund_id: "refund", currency: "USD" }, occurredAt: start + offset });
+      }
+    });
+    const query = internal.payments.checkoutSessionLog.checkoutAuthFunnel;
+    const page = await t.query(query, { ...range, days: 7 });
+    expect(page.signup).toEqual({ hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0, netFirstChargeMinor: { USD: 3500 }, netUnknown: 0 });
+    expect(page.chooser.hostedCheckout).toBe(0);
+    expect((await t.query(query, { ...range, days: 14 })).signup.hostedCheckout).toBe(0);
+    expect((await t.query(report, range)).value.firstPaid).toBe(1);
+  });
+
+  test.each(["charge", "refund", "dispute"] as const)("does not infer USD from missing %s currency", async (missing) => {
+    const t = setup();
+    await t.run(async ctx => {
+      await ctx.db.insert("checkoutSessionEvents", { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start, authExperiment });
+      const currency = missing === "dispute" ? "EUR" : "USD";
+      const payment = { userId: USER_ID, dodoPaymentId: "first", currency, amount: 4000, occurredAt: start + 1 };
+      await ctx.db.insert("paymentEvents", { ...payment, type: "charge", status: "succeeded",
+        rawPayload: missing === "charge" ? {} : { currency } });
+      if (missing !== "charge") {
+        await ctx.db.insert("paymentEvents", { ...payment, currency: "USD", rawPayload: {}, occurredAt: start + 2,
+          ...(missing === "dispute" ? { type: "charge", status: "dispute_lost" } as const
+            : { type: "refund", status: "succeeded", amount: 500 } as const) });
+      }
+    });
+    const { signup } = await t.query(internal.payments.checkoutSessionLog.checkoutAuthFunnel, { ...range, days: 7 });
+    expect(signup.netUnknown).toBe(missing === "dispute" ? 0 : 1);
+    expect(signup.netFirstChargeMinor).toEqual(missing === "dispute" ? { EUR: 0 } : {});
+  });
+
+  test.each([true, undefined, false])("reports a zero-amount refund with is_partial=%s", async (partial) => {
+    const t = setup();
+    await t.run(async ctx => {
+      await ctx.db.insert("checkoutSessionEvents", { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start, authExperiment });
+      const payment = { userId: USER_ID, status: "succeeded", currency: "USD", dodoPaymentId: "first" } as const;
+      await ctx.db.insert("paymentEvents", { ...payment, type: "charge", amount: 4000, occurredAt: start + 1, rawPayload: { currency: "USD" } });
+      await ctx.db.insert("paymentEvents", { ...payment, type: "refund", amount: 0, occurredAt: start + 2,
+        rawPayload: partial === undefined ? { currency: "USD" } : { currency: "USD", is_partial: partial } });
+    });
+    const { signup } = await t.query(internal.payments.checkoutSessionLog.checkoutAuthFunnel, { ...range, days: 7 });
+    expect(signup.firstPaid).toBe(1);
+    expect(signup.netUnknown).toBe(partial === false ? 0 : 1);
+    expect(signup.netFirstChargeMinor).toEqual(partial === false ? { USD: 0 } : {});
+  });
+
+  test("isolates long untagged histories and continues the auth report", async () => {
+    const t = setup();
+    await t.run(async ctx => {
+      const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start };
+      for (let i = 0; i < 100; i++) {
+        await ctx.db.insert("checkoutSessionEvents", { ...session, occurredAt: start - 1 });
+      }
+      await ctx.db.insert("checkoutSessionEvents", { ...session, authExperiment });
+      for (let i = 1; i <= 25; i++) {
+        await ctx.db.insert("checkoutSessionEvents", { ...session, userId: `other-${i}`, occurredAt: start + i, authExperiment });
+      }
+    });
+    const query = internal.payments.checkoutSessionLog.checkoutAuthFunnel;
+    const page = await t.query(query, { ...range, days: 7 });
+    expect(page.skippedHistorySessions).toBe(1);
+    expect(page.signup.hostedCheckout).toBe(24);
+    expect(page.isDone).toBe(false);
+    const next = await t.query(query, { ...range, days: 7, cursor: page.continueCursor });
+    expect(next.skippedHistorySessions).toBe(0);
+    expect(next.signup.hostedCheckout).toBe(1);
+    expect(next.isDone).toBe(true);
+  });
 
   test.each(["1", "0"])("honors the buyer's saved analytics choice %s before storing attribution", async (choice) => {
     const t = setup();
@@ -227,12 +309,13 @@ describe("welcome experiment", () => {
     });
     vi.mocked(createDodoCheckoutSession).mockResolvedValue(SESSION);
     const result = await t.action(internal.payments.checkout.internalCreateCheckout, {
-      userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment: assignment,
+      userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment: assignment, authExperiment,
     });
     expect(result).toEqual({ checkout_url: SESSION.checkout_url });
     const logged = await rows(t);
     expect(logged).toHaveLength(1);
     expect(logged[0]?.welcomeExperiment).toEqual(choice === "1" ? undefined : assignment);
+    expect(logged[0]?.authExperiment).toEqual(choice === "1" ? undefined : authExperiment);
   });
 
   test.each([assignment, { ...assignment, extra: "private" }])(
@@ -244,12 +327,13 @@ describe("welcome experiment", () => {
         const response = await t.fetch("/relay/create-checkout", {
           method: "POST",
           headers: { Authorization: "Bearer test-relay", "Content-Type": "application/json" },
-          body: JSON.stringify({ userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment }),
+          body: JSON.stringify({ userId: USER_ID, productId: PRODUCT_ID, welcomeExperiment, authExperiment }),
         });
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ checkout_url: SESSION.checkout_url });
         expect((await rows(t))[0]?.welcomeExperiment).toEqual("extra" in welcomeExperiment ? undefined : assignment);
-        expect(JSON.stringify(vi.mocked(createDodoCheckoutSession).mock.calls)).not.toMatch(/welcomeExperiment|assignedAt|search/);
+        expect((await rows(t))[0]?.authExperiment).toEqual(authExperiment);
+        expect(JSON.stringify(vi.mocked(createDodoCheckoutSession).mock.calls)).not.toMatch(/authExperiment|welcomeExperiment|assignedAt|search/);
       } finally {
         vi.unstubAllEnvs();
       }
@@ -319,7 +403,7 @@ describe("welcome experiment", () => {
     expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: preference read failed");
   });
 
-  test("a rejected tagged transaction queues only the operational session", async () => {
+  test.each(["none", "attempt", "succeeded"] as const)("a queued operational retry recovers matching payment evidence: %s", async (evidence) => {
     const t = setup();
     const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, sessionId: "commit-conflict" };
     const runMutation = vi.fn().mockRejectedValue(new Error("transaction conflict"));
@@ -329,13 +413,24 @@ describe("welcome experiment", () => {
       const occurredAt = Date.now();
       await t.run(ctx => recordCreatedCheckoutSession(
         { runMutation, scheduler: ctx.scheduler } as unknown as ActionCtx,
-        { ...session, welcomeExperiment: assignment },
+        { ...session, authExperiment },
       ));
       expect(runMutation).toHaveBeenCalledTimes(1);
+      await t.run(async ctx => {
+        const payment = { userId: USER_ID, type: "charge", status: "succeeded", amount: 4000, currency: "USD",
+          dodoPaymentId: "first", occurredAt, rawPayload: { checkout_session_id: session.sessionId } } as const;
+        await ctx.db.insert("paymentEvents", { ...payment, userId: "other" });
+        await ctx.db.insert("paymentEvents", { ...payment, rawPayload: { checkout_session_id: "other" } });
+        await ctx.db.insert("paymentEvents", { ...payment, status: "dispute_lost" });
+        if (evidence === "succeeded") await ctx.db.insert("paymentEvents", payment);
+        if (evidence !== "none") await ctx.db.insert("paymentEvents", { ...payment, status: "failed" });
+      });
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       const logged = await rows(t);
       expect(logged).toHaveLength(1);
       expect(logged[0]).toMatchObject({ ...session, occurredAt });
+      expect(logged[0].paymentObserved).toBe(evidence === "none" ? undefined : evidence);
+      expect(logged[0].authExperiment).toBeUndefined();
       expect(logged[0].welcomeExperiment).toBeUndefined();
       expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: operational retry queued");
     } finally {

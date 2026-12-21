@@ -31,6 +31,7 @@ const originalGlobals = new Map<string, PropertyDescriptor | undefined>();
 before(async () => {
   const result = await build({
     entryPoints: ['pro-test/src/services/checkout.ts'],
+    define: { 'import.meta.env': '{"VITE_CHECKOUT_AUTH_EXPERIMENT":"on"}' },
     bundle: true, write: false, format: 'esm', platform: 'browser',
     plugins: [{ name: 'checkout-fixtures', setup(builder) {
       builder.onResolve({ filter: /^(\.\/clerk|@sentry\/react)$/ }, args => ({ path: args.path, namespace: 'fixture' }));
@@ -64,6 +65,7 @@ async function fixture(options: {
   href?: string;
   responses?: Response[];
   onGetToken?: (state: { user: unknown }) => void;
+  failSignIn?: boolean;
   createdAt?: Date;
 }) {
   mock.method(console, 'error', () => {});
@@ -87,6 +89,9 @@ async function fixture(options: {
     document: browser.document,
     requestAnimationFrame: (callback: () => void) => { callback(); return 1; },
     window: {
+      innerWidth: 390,
+      localStorage: browser.localStorage,
+      navigator: { locks: { request: async (_key: string, _options: unknown, fn: (lock: object) => unknown) => fn({}) } },
       addEventListener: () => {},
       removeEventListener: () => {},
       location: {
@@ -110,7 +115,10 @@ async function fixture(options: {
     __checkoutFixture: { authReturnUrls, clerk: async () => ({
       get user() { return state.user; },
       session: { getToken: async () => { options.onGetToken?.(state); return 'synthetic-token'; } },
-      openSignIn: (intent: { forceRedirectUrl?: string; signUpForceRedirectUrl?: string }) => { signIns.push(intent); },
+      openSignIn: (intent: { forceRedirectUrl?: string; signUpForceRedirectUrl?: string }) => {
+        signIns.push(intent);
+        if (options.failSignIn) throw new Error('sign-in unavailable');
+      },
       openSignUp: (intent: { forceRedirectUrl?: string; signInForceRedirectUrl?: string }) => { signUps.push(intent); },
       // Clerk navigates to its after-sign-out URL unless given a callback.
       signOut: async (callback?: () => void) => {
@@ -141,6 +149,165 @@ async function waitFor(condition: () => boolean, label: string): Promise<void> {
   while (!condition() && performance.now() < deadline) await new Promise((resolve) => setImmediate(resolve));
   assert.ok(condition(), label);
 }
+
+const proProduct = 'pdt_0Nbtt71uObulf7fGXhQup';
+
+it('opens signup directly once assigned and carries the same plan through the sign-in alternative', async () => {
+  const f = await fixture({ browserUser: null });
+  const draw = mock.method(Math, 'random', () => 0.9);
+  await f.checkout.startCheckout(proProduct, { discountCode: 'SAVE' });
+  assert.equal(f.signUps.length, 1);
+  assert.equal(f.signUps[0]!.forceRedirectUrl, f.signUps[0]!.signInForceRedirectUrl);
+  assert.deepEqual(f.analyticsEvents.map(e => e.event), ['checkout-start', 'checkout-auth-assigned', 'checkout-auth-shown']);
+  assert.equal(f.analyticsEvents[1]!.data?.authArm, 'signup');
+  assert.equal(f.bodies.length, 0);
+  draw.mock.mockImplementation(() => 0.1);
+  await f.checkout.startCheckout(proProduct, { discountCode: 'SAVE' });
+  assert.equal(f.signUps.length, 2);
+  assert.equal(f.analyticsEvents.filter(e => e.event === 'checkout-auth-assigned').length, 1);
+  window.location.search = new URL(f.signUps[1]!.signInForceRedirectUrl!).search;
+  f.state.user = { id: BROWSER_USER, primaryEmailAddress: { emailAddress: 'test@example.com' }, createdAt: undefined };
+  await f.checkout.tryResumeCheckoutFromUrl();
+  assert.equal(f.bodies[0]?.productId, proProduct);
+  assert.equal(f.bodies[0]?.discountCode, 'SAVE');
+  assert.deepEqual(f.bodies[0]?.authExperiment, JSON.parse(browser.localStorage.getItem('wm-checkout-auth-v1')!));
+  assert.equal(f.replacedUrls[0]?.includes('wm_checkout_attempt'), false);
+  const attemptId = new URL(f.signUps[1]!.forceRedirectUrl!).searchParams.get('wm_checkout_attempt');
+  assert.ok(attemptId);
+  assert.equal(JSON.stringify(f.bodies[0]).includes(attemptId), false);
+  const signedIn = f.analyticsEvents.filter(e => e.data?.surface === 'pro-resume' || e.event === 'checkout-handoff');
+  assert.deepEqual(signedIn.map(e => e.event), ['checkout-start', 'checkout-handoff']);
+  assert.ok(signedIn.every(e => !Object.hasOwn(e.data!, 'authArm')));
+});
+
+for (const stale of ['older', 'missing']) {
+  it(`resumes checkout with an ID that is ${stale} without binding the newer same-plan modal`, async () => {
+    const f = await fixture({ browserUser: null });
+    mock.method(Math, 'random', () => 0.9);
+    await f.checkout.startCheckout(proProduct);
+    await f.checkout.startCheckout(proProduct);
+    const pending = browser.sessionStorage.getItem('wm-checkout-auth-v1');
+    const url = new URL(f.signUps[0]!.forceRedirectUrl!);
+    if (stale === 'missing') url.searchParams.delete('wm_checkout_attempt');
+    window.location.search = url.search;
+    f.state.user = { id: BROWSER_USER, primaryEmailAddress: { emailAddress: 'test@example.com' }, createdAt: undefined };
+    await f.checkout.tryResumeCheckoutFromUrl();
+    assert.equal(f.bodies[0]?.productId, proProduct);
+    assert.equal(f.bodies[0]?.authExperiment, undefined);
+    assert.equal(browser.sessionStorage.getItem('wm-checkout-auth-v1'), pending);
+  });
+}
+
+for (const retry of ['matching', 'different account', 'different plan', 'expired']) {
+  it(`bounds attribution after a rate-limited sign-in return: ${retry}`, async () => {
+    const f = await fixture({ browserUser: null, responses: [Response.json({}, { status: 429 })] });
+    mock.method(Math, 'random', () => 0.9);
+    await f.checkout.startCheckout(proProduct);
+    window.location.search = new URL(f.signUps[0]!.forceRedirectUrl!).search;
+    f.state.user = { id: BROWSER_USER, primaryEmailAddress: { emailAddress: 'test@example.com' }, createdAt: undefined };
+    await f.checkout.tryResumeCheckoutFromUrl();
+    const assigned = JSON.parse(browser.localStorage.getItem('wm-checkout-auth-v1')!);
+    assert.deepEqual(f.bodies[0]?.authExperiment, assigned);
+    if (retry === 'different account') f.state.user.id = DESKTOP_USER;
+    const later = Date.now() + (retry === 'expired' ? 3_600_000 : 600_000);
+    mock.method(Date, 'now', () => later);
+    await f.checkout.startCheckout(retry === 'different plan' ? 'another-plan' : proProduct);
+    assert.equal(f.bodies.length, 2);
+    assert.deepEqual(f.bodies[1]?.authExperiment, retry === 'matching' ? assigned : undefined);
+    if (retry === 'matching') assert.equal(browser.sessionStorage.getItem('wm-checkout-auth-v1'), null);
+  });
+}
+
+for (const failSignIn of [false, true]) {
+  it(`preserves a pending web retry when desktop sign-in ${failSignIn ? 'fails' : 'opens'}`, async () => {
+    const f = await fixture({ browserUser: null, failSignIn });
+    const key = 'wm-checkout-auth-v1';
+    const pending = JSON.stringify({ productId: proProduct, userId: BROWSER_USER, started: Date.now(), arm: 'signup' });
+    browser.sessionStorage.setItem(key, pending);
+    const attempt = f.checkout.startCheckout(proProduct, { desktopHandoff: { account: digest(DESKTOP_USER) } });
+    await waitFor(() => !!button(/sign in/i), 'desktop chooser');
+    button(/sign in/i)!.click();
+    await attempt;
+    assert.equal(f.signIns.length, 1);
+    assert.equal(browser.sessionStorage.getItem(key), pending);
+  });
+}
+
+for (const cancel of [false, true]) {
+  it(`omits the arm after sign-in during the chooser on ${cancel ? 'cancel' : 'selection'}`, async () => {
+    const f = await fixture({ browserUser: null });
+    mock.method(Math, 'random', () => 0.1);
+    const attempt = f.checkout.startCheckout(proProduct);
+    await waitFor(() => !!button(/sign in/i), 'chooser');
+    assert.equal(f.analyticsEvents.at(-1)?.data?.authArm, 'chooser');
+    const before = f.analyticsEvents.length;
+    f.state.user = { id: BROWSER_USER, primaryEmailAddress: { emailAddress: 'test@example.com' }, createdAt: undefined };
+    button(cancel ? /cancel/i : /sign in/i)!.click();
+    await attempt;
+    assert.ok(f.analyticsEvents.slice(before).every(e => !e.data?.authArm));
+    assert.equal(f.signIns.length + f.signUps.length, 0);
+    assert.equal(f.bodies.length, cancel ? 0 : 1);
+    assert.equal(f.bodies[0]?.authExperiment, undefined);
+  });
+}
+
+it('keeps sign-in available without assigning an arm when Web Locks are unavailable', async () => {
+  const f = await fixture({ browserUser: null });
+  Reflect.deleteProperty(window.navigator, 'locks');
+  const attempt = f.checkout.startCheckout(proProduct);
+  await waitFor(() => !!button(/sign in/i), 'chooser without Web Locks');
+  button(/sign in/i)!.click();
+  await attempt;
+  assert.equal(f.signIns.length, 1);
+  assert.equal(browser.localStorage.getItem('wm-checkout-auth-v1'), null);
+  assert.ok(f.analyticsEvents.every(e => !e.data?.authArm));
+});
+
+it('does not flush a saved arm after sign-in when the tracker loads late', async () => {
+  const f = await fixture({ browserUser: null });
+  browser.localStorage.setItem('wm-checkout-auth-v1', JSON.stringify({ arm: 'signup', assignedAt: Date.now(), vw: 'phone' }));
+  const tracker = Object.getOwnPropertyDescriptor(window, 'umami')!;
+  Reflect.deleteProperty(window, 'umami');
+  let flush = () => {};
+  Object.assign(window, { setInterval: (fn: () => void) => { flush = fn; return 1; }, clearInterval: () => {} });
+  await f.checkout.startCheckout(proProduct);
+  assert.equal(f.signUps.length, 1);
+  f.state.user = { id: BROWSER_USER, primaryEmailAddress: { emailAddress: 'test@example.com' }, createdAt: undefined };
+  Object.defineProperty(window, 'umami', tracker);
+  flush();
+  assert.ok(f.analyticsEvents.some(e => e.event === 'checkout-auth-shown'));
+  assert.ok(f.analyticsEvents.every(e => !e.data?.authArm));
+});
+
+it('retains the chooser without enrollment if storage contains an expired assignment', async () => {
+  const f = await fixture({ browserUser: null });
+  const stale = JSON.stringify({ arm: 'signup', assignedAt: Date.now() - 15 * 86400000, vw: 'phone' });
+  browser.localStorage.setItem('wm-checkout-auth-v1', stale);
+  const attempt = f.checkout.startCheckout(proProduct);
+  await waitFor(() => !!button(/cancel/i), 'chooser');
+  button(/cancel/i)!.click();
+  await attempt;
+  assert.equal(f.analyticsEvents.some(e => e.event === 'checkout-auth-assigned'), false);
+  assert.equal(browser.localStorage.getItem('wm-checkout-auth-v1'), stale);
+  assert.equal(f.bodies.length, 0);
+});
+
+it('keeps the control chooser and never attributes a return after opt-out', async () => {
+  const f = await fixture({ browserUser: null });
+  mock.method(Math, 'random', () => 0.1);
+  const attempt = f.checkout.startCheckout(proProduct);
+  await waitFor(() => !!document.querySelector('#wm-pro-auth-form-dialog'), 'chooser');
+  const buttons = document.querySelectorAll<HTMLButtonElement>('#wm-pro-auth-form-dialog button');
+  [...buttons].find(b => /sign in/i.test(b.textContent ?? ''))!.click();
+  await attempt;
+  assert.equal(f.analyticsEvents.find(e => e.event === 'checkout-auth-choice')?.data?.authArm, 'chooser');
+  browser.localStorage.setItem('wm-analytics-opt-out', '1');
+  window.location.search = new URL(f.signIns[0]!.forceRedirectUrl!).search;
+  f.state.user = { id: BROWSER_USER, primaryEmailAddress: { emailAddress: 'test@example.com' }, createdAt: undefined };
+  await f.checkout.tryResumeCheckoutFromUrl();
+  assert.equal(f.bodies[0]?.productId, proProduct);
+  assert.equal(f.bodies[0]?.authExperiment, undefined);
+});
 
 it('does not start checkout for the browser account when the desktop app uses another one', async () => {
   const f = await fixture({ browserUser: BROWSER_USER });

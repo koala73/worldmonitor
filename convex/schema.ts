@@ -1,4 +1,4 @@
-import { welcomeExperiment } from "./lib/welcomeExperiment";
+import { authExperiment, welcomeExperiment } from "./lib/welcomeExperiment";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { deliveryAttemptValidator, deliveryFailureValidator } from "./lib/notificationDelivery";
@@ -1922,6 +1922,7 @@ export default defineSchema({
     checkoutChannel: v.optional(v.string()),
     attributionSource: v.optional(v.string()),
     welcomeExperiment: v.optional(welcomeExperiment),
+    authExperiment: v.optional(authExperiment),
     anonymous: v.boolean(),
     occurredAt: v.number(),
   })

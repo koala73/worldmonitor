@@ -202,9 +202,9 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
     analytics.resetAnalyticsForTesting();
     const storage = new MemoryStorage();
     storage.setItem('wm-pro-funnel-pending', JSON.stringify([
-      { event: 'checkout-start', data: { productId: 'pdt_0Nbtt71uObulf7fGXhQup', surface: 'pro-resume', authed: true } },
+      { event: 'checkout-start', data: { productId: 'pdt_0Nbtt71uObulf7fGXhQup', surface: 'pro-resume', authed: true, authArm: 'signup' } },
       { event: 'checkout-start', data: { productId: 'pdt_crafted_junk', surface: 'nonsense', authed: 'yes' } },
-      { event: 'checkout-handoff', data: { productId: 'untrusted', vw: 'phone', extra: 'drop' } },
+      { event: 'checkout-handoff', data: { productId: 'untrusted', vw: 'phone', extra: 'drop', authArm: 'chooser' } },
       { event: 'totally-made-up-event', data: { productId: 'x' } },
       'garbage-entry',
     ]));

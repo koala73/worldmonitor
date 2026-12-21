@@ -40,7 +40,7 @@ import {
   recordTerminalCheckoutRateLimit,
   recordTerminalCheckoutTimeout,
 } from "./checkoutRateLimitAlarm";
-import { welcomeExperiment, type WelcomeExperiment } from "../lib/welcomeExperiment";
+import { authExperiment, type AuthExperiment, welcomeExperiment, type WelcomeExperiment } from "../lib/welcomeExperiment";
 import { recordCreatedCheckoutSession } from "./checkoutSessionLog";
 
 // MCP paid-funnel campaign marker (#6716). Imported, never re-declared: a
@@ -222,6 +222,7 @@ interface CheckoutArgs {
   /** First-touch acquisition source from the browser; re-validated here. */
   acquisition?: unknown;
   welcomeExperiment?: WelcomeExperiment;
+  authExperiment?: AuthExperiment;
 }
 
 interface UserInfo {
@@ -625,10 +626,10 @@ async function _createCheckoutSession(
       return result;
     }
     const { session_id: sessionId, ...session } = result;
-    let assignment = anonymousClaimToken || args.checkoutChannel ? undefined : args.welcomeExperiment;
-    if (assignment && Date.now() >= attributionDeadline) {
+    const eligible = !anonymousClaimToken && !args.checkoutChannel;
+    const inBudget = Date.now() < attributionDeadline;
+    if (eligible && (args.welcomeExperiment || args.authExperiment) && !inBudget) {
       console.warn("[checkout-session-log] attribution skipped: checkout budget elapsed");
-      assignment = undefined;
     }
     await recordCreatedCheckoutSession(ctx, {
       userId: user.userId,
@@ -637,7 +638,8 @@ async function _createCheckoutSession(
       ...(args.checkoutChannel ? { checkoutChannel: args.checkoutChannel } : {}),
       ...(attributionSource ? { attributionSource } : {}),
       anonymous: anonymousClaimToken !== null,
-      welcomeExperiment: assignment,
+      welcomeExperiment: eligible && inBudget ? args.welcomeExperiment : undefined,
+      authExperiment: eligible && inBudget ? args.authExperiment : undefined,
     });
     return anonymousClaimToken
       ? { ...session, anonymous_claim_token: anonymousClaimToken }
@@ -682,6 +684,7 @@ export const internalCreateCheckout = internalAction({
     mcpClientSource: v.optional(v.string()),
     acquisition: v.optional(acquisitionValidator),
     welcomeExperiment: v.optional(welcomeExperiment),
+    authExperiment: v.optional(authExperiment),
     // "Start a new checkout anyway" — skips ONLY the pending-payment guard
     // (#4438). The subscription guard still applies.
     bypassPendingGuard: v.optional(v.boolean()),
@@ -742,6 +745,7 @@ export const internalCreateCheckout = internalAction({
         mcpClientSource: args.mcpClientSource,
         acquisition: args.acquisition,
         welcomeExperiment: args.welcomeExperiment,
+        authExperiment: args.authExperiment,
       },
       {
         userId: args.userId,

@@ -10,3 +10,10 @@ export const welcomeExperiment = v.object({
   assignedAt: v.number(),
 });
 export type WelcomeExperiment = Infer<typeof welcomeExperiment>;
+
+export const authExperiment = v.object({
+  arm: v.union(v.literal("chooser"), v.literal("signup")),
+  vw: welcomeViewport,
+  assignedAt: v.number(),
+});
+export type AuthExperiment = Infer<typeof authExperiment>;
