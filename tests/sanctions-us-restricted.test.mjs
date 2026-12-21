@@ -258,6 +258,11 @@ describe('a blocked or changed page fails its own list and no other', () => {
   const changedDhsPages = [
     ...[0, 1, 2].map(n => [`is missing table ${n + 1}`, nthTable(n, () => '')]),
     ['prints one table in place of another', text => nthTable(1, () => text.match(/<table[\s\S]*?<\/table>/g)[0])(text)],
+    ['prints one table in place of another in a different order', text => nthTable(1, () => {
+      const [first] = text.match(/<table[\s\S]*?<\/table>/g);
+      const rows = first.match(/<tr>[\s\S]*?<\/tr>/g);
+      return first.replace(rows.slice(1).join(''), () => rows.slice(1).reverse().join(''));
+    })(text)],
     ['has a table of removed companies', text => text.replace('</body>', `<table><tr><th>Name</th><th>Removal Date</th></tr>${dhsRow('Example Textile Co., Ltd.')}</table></body>`)],
     ['has a row with one cell', nthTable(0, table => table.replace(/<td>June 21, 2022<\/td>/, ''))],
     ['has a row inside a comment', nthTable(0, table => table.replace('<tbody>', `<tbody><!-- ${dhsRow('Example Textile Co., Ltd.')} -->`))],
@@ -289,6 +294,11 @@ describe('a blocked or changed page fails its own list and no other', () => {
     const heldUflpa = { ...HELD_UFLPA, records: [...HELD_UFLPA.records, { id: 'US-UFLPA:us_dhs_uflpa-example-textile-co-ltd', effectiveAt: '0' }] };
     const newAlias = { ...HELD_UFLPA, records: HELD_UFLPA.records.map((row, i) => (i ? row : { ...row, _aliases: ['Example New Name'] })) };
     const splitAlias = { ...HELD_UFLPA, records: HELD_UFLPA.records.map(row => ({ ...row, _aliases: row._aliases.map(alias => alias.replace(/ /, '')) })) };
+    // Screening ignores accents, so these are the same aliases and the notice may refresh them.
+    const accented = { ...HELD_UFLPA, records: HELD_UFLPA.records.map(row => ({ ...row, _aliases: row._aliases.map(alias => alias.replace(/a/, 'á')) })) };
+    assert.ok(accented.records.some(row => row._aliases.some(alias => alias.includes('á'))));
+    const refreshed = (await ingest({ 'dhs-uflpa.html': 403 }, { heldUflpa: accented })).lists['US-UFLPA'];
+    assert.equal(refreshed.error, null);
     const sameDay = { ...heldUflpa, asOf: Date.UTC(2026, 9, 29, 18) };
     for (const held of [heldUflpa, { ...HELD_UFLPA, records: HELD_UFLPA.records.slice(1) }, newAlias, splitAlias, sameDay]) {
       const { 'US-UFLPA': list } = (await ingest({ 'dhs-uflpa.html': 403 }, { heldUflpa: held })).lists;
@@ -300,7 +310,7 @@ describe('a blocked or changed page fails its own list and no other', () => {
   it('accepts a later notice after re-reading an older one, but not one from before the last DHS read', async () => {
     const newer = { document_number: '2026-26100', title: 'Notice Regarding the Uyghur Forced Labor Prevention Act Entity List', publication_date: '2026-12-21' };
     const extra = '\nExample Textile Co., Ltd.\n\n[FR Doc. ';
-    const laterPages = { 'dhs-uflpa.html': 403, 'search-uflpa.json': addNotice(newer), '2026-26100.htm': file('2026-22094.htm').replace(/\n\[FR Doc\. /, extra) };
+    const laterPages = { 'dhs-uflpa.html': 403, 'search-uflpa.json': addNotice(newer), '2026-26100.htm': file('2026-22094.htm').replace(/\n\[FR Doc\. /, extra).replace('there are 190 entities', 'there are 191 entities') };
     const read = async (pages, held, at) => (await ingest(pages, { heldUflpa: held, now: at })).lists['US-UFLPA'];
     const morning = Date.UTC(2026, 11, 21, 6);
     const noticeDay = Date.UTC(2026, 9, 29);
@@ -361,6 +371,9 @@ describe('a blocked or changed page fails its own list and no other', () => {
     ['a name cut by a page break', text => text.replace('[[Page 68165]]\n', '').replace(/^(Aksu Aodu Sugar) (Industry Co\., Ltd\.)/m, '$1\n\n[[Page 68165]]\n\n$2')],
     ['a name cut after "Group"', text => text.replace('[[Page 68165]]\n', '').replace(/^(China Cotton Group) (Nangong)/m, '$1\n\n[[Page 68165]]\n\n$2')],
     ['an indented company name', text => text.replace(/^Aksu Aodu Sugar Industry/m, '    $&')],
+    ['section (ii) missing its companies', text => text.replace(/^Zhuhai Ninestar Management[\s\S]*?^Zhuhai Seine Printing Technology Co\., Ltd\.\n/m, '')],
+    ['section (iv) left out', text => text.replace(/^UFLPA Section 2\(d\)\(2\)\(B\)\(iv\)[\s\S]*?criteria\.\n/m, '')],
+    ['a total that does not match its list', text => text.replace('there are 190 entities', 'there are 194 entities')],
     ['a signature after the list', text => text.replace(/\n+\[FR Doc\. 2026-22094/, '\nJane Example,\nActing Deputy Secretary\n[FR Doc. 2026-22094')],
   ]) {
     it(`fails on a UFLPA notice with ${name}`, async () => {

@@ -419,12 +419,28 @@ function parseUflpaNotice(html) {
   const start = lines.findIndex(({ text }) => /^UFLPA Entity List [A-Z][a-z]+ \d{1,2}, \d{4}$/.test(text));
   const end = lines.findIndex(({ text }) => text.startsWith('[FR Doc. '));
   if (start < 0 || end < start) fail('URP_NOTICE_UNRECOGNIZED');
-  // Section headings, and the one paragraph every notice prints under section (iv).
-  const names = lines.slice(start + 1, end).filter(({ text }) => !/^(?:UFLPA Section|Entities identified in sections)\b/.test(text));
+  // Every notice since 2023 prints the statute's sections (i), (ii), (iv) and (v) in
+  // order. Section (iv) holds one paragraph and no names; the others hold names.
+  const sections = [];
+  const names = [];
+  for (const line of lines.slice(start + 1, end)) {
+    const heading = /^UFLPA Section ?2 ?\(d\)\(2\)\(B\)\(([iv]+)\)/.exec(line.text);
+    if (heading) sections.push({ part: heading[1], names: 0 });
+    else if (sections.at(-1)?.part === 'iv' && /^Entities identified in sections\b/.test(line.text)) continue;
+    else if (sections.length) {
+      sections.at(-1).names += 1;
+      names.push(line);
+    } else fail('URP_NOTICE_UNRECOGNIZED', line.text.slice(0, 80));
+  }
+  if (sections.map(({ part }) => part).join() !== 'i,ii,iv,v' || sections.some(({ part, names: n }) => (part === 'iv') !== !n)) {
+    fail('URP_NOTICE_UNRECOGNIZED', 'UFLPA sections');
+  }
   names.forEach((line, i) => {
     if (line.indented || mayBeCut(names[i - 1]?.text, line)) fail('URP_NOTICE_UNRECOGNIZED', line.text.slice(0, 80));
   });
-  return names.map(({ text }) => text);
+  // Recent notices also state the total.
+  const total = /\bthere are (\d+) entities\b/.exec(lines.map(({ text }) => text).join(' '))?.[1];
+  return { names: names.map(({ text }) => text), total: total && Number(total) };
 }
 
 function searchUrl(term, agency) {
@@ -598,7 +614,7 @@ async function fetchUflpaPage(get) {
   const html = (await get(DHS_UFLPA_URL, { budgetShare: DHS_BUDGET_SHARE })).replace(/<(?:br|p|div|li)\b[^<>]*>/gi, '\ufffd');
   const tables = readTables(html);
   if (!/<\/html>$/i.test(html.trimEnd()) || tables.length !== DHS_TABLES
-    || new Set(tables.map(({ rows }) => JSON.stringify(rows))).size !== DHS_TABLES
+    || new Set(tables.map(({ rows }) => JSON.stringify(rows.map(String).sort()))).size !== DHS_TABLES
     || tables.some(({ header }) => !/^(?:Name of Entity|Entity Name)\|Effective Date$/.test(header.join('|')))) {
     fail('URP_LAYOUT_CHANGED', 'DHS page');
   }
@@ -621,11 +637,13 @@ async function fetchUflpaPage(get) {
 async function fetchUflpaNotice(get, held) {
   const [notice] = await searchNotices(get, '"UFLPA Entity List"', 'homeland-security-department', /Uyghur Forced Labor Prevention Act Entity List/i);
   const list = new EntityList('US-UFLPA');
-  for (const name of await readNotice(get, notice, parseUflpaNotice)) list.add(name, { ...noticeOrigin(notice), listedOn: '' });
+  const { names: listed, total } = await readNotice(get, notice, parseUflpaNotice);
+  for (const name of listed) list.add(name, { ...noticeOrigin(notice), listedOn: '' });
   const records = list.records();
+  if (total && records.length !== total) fail(`URP_NOTICE_UNRECOGNIZED (FR Doc ${notice.document_number}): ${records.length} of ${total} entities`);
   const heldRecords = held?.records ?? [];
-  // Screening matches whole words, so an alias with different word breaks is a different alias.
-  const words = alias => alias.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // Screening matches whole words and ignores accents: compare aliases the same way.
+  const words = alias => alias.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const names = ({ id, _aliases }) => [id, ...(_aliases ?? []).map(words).sort()].join('|');
   const heldNames = new Set(heldRecords.map(names));
   const sameRows = heldNames.size === records.length && records.every(record => heldNames.has(names(record)));
