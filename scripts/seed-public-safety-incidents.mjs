@@ -334,7 +334,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   loadEnvFile(import.meta.url);
   const { url, token } = getRedisCredentials();
   const read = async (...args) => (await withRetry(() => redisCommand(url, token, args))).result;
-  const trial = shadowTrial(process.env.FRANCE_JEV_SHADOW_START_UTC, process.env.FRANCE_GEMINI_SHADOW_FOR_TRIAL_UTC);
+  const trial = shadowTrial(
+    process.env.FRANCE_JEV_SHADOW_START_UTC,
+    process.env.FRANCE_GEMINI_SHADOW_FOR_TRIAL_UTC,
+    process.env.FRANCE_SHADOW_EXTEND_FOR_TRIAL_UTC,
+  );
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (process.env.FRANCE_JEV_SHADOW_START_UTC && (!trial || !apiKey)) {
     console.warn('[incidents] Jev shadow disabled: check UTC start and OpenRouter credentials');

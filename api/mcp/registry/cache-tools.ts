@@ -1809,7 +1809,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Earthquakes, wildfires and natural hazards',
     _uiResourceUri: NATURAL_DISASTERS_UI_URI,
     _outputBudgetBytes: 131072,
-    description: 'Recent M4.5+ earthquakes (USGS and Earthquakes Canada / NRCan), active wildfires (NASA FIRMS), and natural hazard events. Pro panels charge one allocation per opening; repeated views reuse the admission. Snapshot reuse is bounded by source clocks and known health, not complete provider coverage. An oversized response simplifies or omits storm geometry and regional detail, with explicit transportCoverage counts; a jmespath projection that fits returns the original detail. bbox or lat/lon/radius_km limit the area, since_days the last N days; geo_filter counts rows lacking coordinates or dates.',
+    description: 'Recent M4.5+ earthquakes (USGS, Earthquakes Canada / NRCan and EMSC), active wildfires (NASA FIRMS), and natural hazard events. Pro panels charge one allocation per opening; repeated views reuse the admission. Snapshot reuse is bounded by source clocks and known health, not complete provider coverage. An oversized response simplifies or omits storm geometry and regional detail, with explicit transportCoverage counts; a jmespath projection that fits returns the original detail. bbox or lat/lon/radius_km limit the area, since_days the last N days; geo_filter counts rows lacking coordinates or dates.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1819,7 +1819,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         dataset: {
           type: 'array',
           items: { type: 'string', enum: ['earthquakes', 'wildfires', 'other'] },
-          description: 'Hazard lists to return: earthquakes (USGS and NRCan quakes), wildfires (NASA FIRMS fire detections) or other (natural hazard events such as storms and volcanoes). Omit for all three.',
+          description: 'Hazard lists to return: earthquakes (USGS, NRCan and EMSC quakes), wildfires (NASA FIRMS fire detections) or other (natural hazard events such as storms and volcanoes). Omit for all three.',
         },
         min_magnitude: { type: 'number', description: 'Minimum magnitude to keep. For earthquakes this is the reported seismic magnitude (e.g. 6 keeps M6.0+); for other natural events it is compared with each event\'s magnitude in that event\'s own magnitudeUnit (tropical cyclones use maximum wind in knots). Rows without a magnitude are dropped; wildfires are unaffected.' },
         active_only: { type: 'boolean', description: 'Keep only natural events that are still active (not closed).' },
@@ -4781,7 +4781,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Nuclear test-site seismic activity',
     _outputBudgetBytes: 65536,
     description:
-      'Nuclear test-site seismic monitor: USGS earthquakes near known test sites scored for proliferation concern. ' +
+      'Nuclear test-site seismic monitor: earthquakes near known test sites scored for proliferation concern. ' +
       'Watches seismic events within 100 km of the monitored nuclear test sites (Punggye-ri, Lop Nur, Novaya Zemlya, the ' +
       'Nevada National Security Site, Semipalatinsk, and other historical sites) and scores each event 0-100 from magnitude, ' +
       'proximity, and depth — shallow events close to a site score highest, since underground tests are shallow by nature. ' +

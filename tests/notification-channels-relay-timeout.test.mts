@@ -73,6 +73,11 @@ function installInMemoryUpstash() {
       const operation = rawOperation?.toUpperCase();
       if (operation === 'GET') return { result: store.get(key!) ?? null };
       if (operation === 'DEL') return { result: store.delete(key!) ? 1 : 0 };
+      if (operation === 'EVAL') {
+        // The idempotency owned-marker release: EVAL script 1 key owner.
+        const [releasedKey, owner] = options;
+        return { result: store.get(releasedKey!) === owner && store.delete(releasedKey!) ? 1 : 0 };
+      }
       if (operation === 'SET') {
         const hasNx = options.some((option) => option.toUpperCase() === 'NX');
         if (hasNx && store.has(key!)) return { result: null };
@@ -178,9 +183,9 @@ describe('/api/notification-channels relay timeout recovery', () => {
     );
     assert.equal(redis.store.size, 0, 'retryable 500 must release the processing marker');
     assert.equal(
-      redis.batches.some((batch) => batch.some(([operation]) => operation === 'DEL')),
+      redis.batches.some((batch) => batch.some(([operation]) => operation === 'EVAL')),
       true,
-      'timeout path must issue the idempotency DEL cleanup',
+      'timeout path must issue the idempotency release',
     );
 
     const second = await mod.default(makeSetChannelRequest(), ctx);

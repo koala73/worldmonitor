@@ -126,4 +126,15 @@ describe('country code query alias (#12657)', { concurrency: 1 }, () => {
     const snake = await call('intelligence', SNAKE_ROUTE, 'countryCode=FR&country_code=DE');
     assert.equal(snake.body.echoed, 'DE');
   });
+
+  it('fast-path skips cloning unrelated queries while still aliasing percent-encoded names', async () => {
+    const { withCountryCodeQueryAlias } = await import('../server/gateway.ts');
+    const unrelated = new Request(`https://api.worldmonitor.app${CAMEL_ROUTE}?variant=full&lang=en`);
+    assert.strictEqual(withCountryCodeQueryAlias(unrelated), unrelated);
+
+    const encoded = new Request(`https://api.worldmonitor.app${SNAKE_ROUTE}?%63ountryCode=DE`);
+    const aliased = withCountryCodeQueryAlias(encoded);
+    assert.notStrictEqual(aliased, encoded);
+    assert.equal(new URL(aliased.url).searchParams.get('country_code'), 'DE');
+  });
 });

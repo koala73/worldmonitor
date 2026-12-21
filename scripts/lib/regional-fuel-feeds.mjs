@@ -130,28 +130,33 @@ export function parseErbBuildUp(items, period) {
   return [...points.values()];
 }
 
-// ---- Ghana NPA: ex-pump price listing and price indicators (XLSX via WP media) ----
+// ---- Ghana NPA: ex-pump price listing (XLSX via the industry-data documents portal) ----
 
 const NPA_HOST = 'npa.gov.gh';
-export const npaMediaUrl = title => `https://${NPA_HOST}/wp-json/wp/v2/media?search=${encodeURIComponent(title)}&per_page=10&orderby=date&order=desc&_fields=id,date,date_gmt,title,source_url,mime_type`;
-const NPA_TITLES = {
-  expump: new RegExp(`^Ex-Pump Prices of OMCs and LPGMCs as of (\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH_RE}),? (20\\d{2})`, 'i'),
-  indicators: new RegExp(`^Petroleum Price Indicators \\(As of (\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH_RE}),? (20\\d{2})\\)`, 'i'),
-};
+// The portal's default order is newest upload first, so the first page holds
+// any new listing; the computation templates in the same category carry a
+// different title.
+export const NPA_DOCUMENTS_URL = `https://${NPA_HOST}/api/industry-data/documents?category=Ex-Pump+Prices&search=Ex+Pump+Prices+of+OMCs&fileType=xlsx&pageSize=20`;
+const NPA_LISTING_TITLE = new RegExp(`^Ex[- ]Pump Prices of OMCs and LPGMCs as of (\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH_RE}),? (20\\d{2})`, 'i');
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-// Re-uploads carry "(1)" or "Copy" suffixes; the newest "as of" day wins, then the newest upload.
-export function discoverNpaWorkbook(media, kind) {
-  if (!Array.isArray(media)) throw new Error('Invalid NPA media index');
-  const pattern = NPA_TITLES[kind];
-  if (!pattern) throw new Error('Unknown NPA workbook');
-  const files = media.flatMap(item => {
-    const m = decodeTitle(item?.title?.rendered ?? '').match(pattern);
-    if (!m || item.mime_type !== XLSX_MIME || typeof item.source_url !== 'string' || typeof item.date_gmt !== 'string') return [];
-    return [{ day: ymd(m[3], monthIndex(m[2]), m[1]), url: publicUrl(item.source_url, [NPA_HOST]), uploadedAt: item.date_gmt }];
+// Re-uploads carry "revised" or "1" suffixes; the newest "as of" day wins, then the newest upload.
+export function discoverNpaWorkbook(index) {
+  if (!Array.isArray(index?.documents)) throw new Error('Invalid NPA documents index');
+  const files = index.documents.flatMap(doc => {
+    const m = typeof doc?.title === 'string' ? npaLabel(doc.title).match(NPA_LISTING_TITLE) : null;
+    if (!m || doc.mimeType !== XLSX_MIME || typeof doc.fileUrl !== 'string' || typeof doc.publishedAt !== 'string') return [];
+    return [{ day: ymd(m[3], monthIndex(m[2]), m[1]), url: publicUrl(new URL(doc.fileUrl, `https://${NPA_HOST}/`).href, [NPA_HOST]), uploadedAt: doc.publishedAt }];
   }).sort((a, b) => b.day.localeCompare(a.day) || b.uploadedAt.localeCompare(a.uploadedAt));
-  if (!files.length) throw new Error(`Missing NPA ${kind} workbook`);
+  if (!files.length) throw new Error('Missing NPA ex-pump workbook');
   return files[0];
+}
+
+// True when the portal's newest listing is older than the retail prices already
+// saved: the portal that replaced the old site on 2026-12-19 lacks the October listings.
+export function npaListingRegresses(day, previous) {
+  return (previous?.observations ?? []).some(point => typeof point?.metric === 'string' && point.metric.startsWith('fuel.retail_price')
+    && /^\d{4}-\d{2}-\d{2}$/.test(point.period ?? '') && day < point.period);
 }
 
 const npaLabel = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : v);
@@ -198,35 +203,54 @@ export function parseNpaExPumpRows(sheetRows) {
 }
 const titleCase = s => s.split(' ').map(w => (/^[A-Z]{2,}\d*$/.test(w) && !/^RON\d*$|^LPG$|^MGO$/.test(w) ? w[0] + w.slice(1).toLowerCase() : w)).join(' ');
 
-const NPA_INDICATORS = {
-  'Crude Oil (USD/BBL)': ['Crude Oil', 'USD/bbl'],
-  'Petrol (USD/MT)': ['Petrol', 'USD/MT'],
-  'Diesel (USD/MT)': ['Diesel', 'USD/MT'],
-  'LPG (USD/MT)': ['LPG', 'USD/MT'],
-  'Jet/Kerosene (USD/MT)': ['Jet/Kerosene', 'USD/MT'],
-  'Fuel Oil (USD/MT)': ['Fuel Oil', 'USD/MT'],
+// ---- Ghana NPA: ex-pump price floors (data block of the industry-data page) ----
+
+// The floors have no JSON endpoint; the page streams them as Next.js payload rows.
+export const NPA_INDUSTRY_DATA_URL = `https://${NPA_HOST}/industry-data`;
+// Named as in the ex-pump listing. The site labels all five "GH₵/Litre", but
+// NPA's signed notices head the column "GHS/Lt or Kg" and LPG is sold by weight.
+const NPA_FLOOR_PRODUCTS = {
+  PMS: ['Regular Petrol RON 91', 'GHS/l'], AGO: ['Diesel', 'GHS/l'], KEROSENE: ['Kerosene', 'GHS/l'],
+  'MGO-LOCAL': ['MGO Local', 'GHS/l'], LPG: ['LPG', 'GHS/kg'],
 };
 
-// The "Media Publication" sheet: average FOB prices behind the price build-up
-// (PBU) in effect, dated from the window's effective day. The estimated next
-// window and the exchange-rate row are not read.
-export function parseNpaIndicatorRows(sheetRows) {
-  const header = sheetRows.find(row => row.some(v => typeof v === 'string' && /^Average FOB Prices for the PBU Effective /i.test(npaLabel(v))));
-  if (!header) throw new Error('Changed NPA indicator header');
-  const column = header.findIndex(v => typeof v === 'string' && /^Average FOB Prices for the PBU Effective /i.test(npaLabel(v)));
-  const e = npaLabel(header[column]).match(/Effective (\d{1,2})(?:st|nd|rd|th)? ([A-Za-z]+),? (20\d{2})/);
-  if (!e) throw new Error('Changed NPA indicator header');
-  const period = ymd(e[3], monthIndex(e[2]), e[1]);
-  const points = new Map();
-  for (const row of sheetRows) {
-    const known = NPA_INDICATORS[npaLabel(row[1])];
-    if (!known) continue;
-    const raw = row[column];
-    if (raw == null || raw === '') throw new Error(`Missing NPA ${known[0]} indicator`);
-    addUnique(points, positive(observation('fuel.fob_price', period, Number(number(raw).toFixed(4)), known[1], known[0]), 10, 10000, 'NPA indicator'));
+const findKey = (node, key) => {
+  if (!node || typeof node !== 'object') return undefined;
+  if (Object.hasOwn(node, key)) return node[key];
+  for (const child of Object.values(node)) {
+    const hit = findKey(child, key);
+    if (hit !== undefined) return hit;
   }
-  if (points.size !== Object.keys(NPA_INDICATORS).length) throw new Error('Missing NPA indicator rows');
-  return [...points.values()];
+  return undefined;
+};
+
+// The floor is the lowest price a marketer may charge for a two-week window,
+// before its own margins, so it has its own metric beside the retail prices.
+// `current` says whether any window covers nowMs; NPA skips some windows.
+export function parseNpaPriceFloors(html, nowMs) {
+  const payload = [...String(html).matchAll(/<script[^>]*>self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g)].map(m => JSON.parse(m[1])[1]).join('');
+  const row = payload.split('\n').find(line => line.includes('"priceBands":['));
+  const bands = row && findKey(JSON.parse(row.replace(/^[0-9a-f]+:/, '')), 'priceBands');
+  if (!Array.isArray(bands)) throw new Error('Missing NPA price floors');
+  const points = new Map();
+  let current = false;
+  for (const band of bands) {
+    const from = String(band.effectiveFrom).match(/^(\d{4}-\d{2}-\d{2})T00:00:00\.000Z$/)?.[1];
+    const until = Date.parse(band.effectiveTo);
+    if (!from || !validDay(from) || !(until > Date.parse(band.effectiveFrom)) || !Array.isArray(band.products) || !band.products.length) throw new Error('Changed NPA price floor window');
+    // Ghana keeps UTC, so a window posted ahead starts at its own timestamp.
+    if (Date.parse(band.effectiveFrom) > nowMs) continue;
+    if (until >= nowMs) current = true;
+    for (const product of band.products) {
+      const known = Object.hasOwn(NPA_FLOOR_PRODUCTS, product.code) ? NPA_FLOOR_PRODUCTS[product.code] : null;
+      if (!known) throw new Error(`Changed NPA price floor product ${product.code}`);
+      if (product.unit !== 'GH₵/Litre' && !(product.code === 'LPG' && product.unit === 'GH₵/Kg')) throw new Error(`Changed NPA price floor unit ${product.unit}`);
+      addUnique(points, positive(observation('fuel.price_floor', from, product.floorPrice, known[1], known[0]), 1, 200, 'NPA price floor'));
+    }
+    if (Object.keys(NPA_FLOOR_PRODUCTS).some(code => !band.products.some(p => p.code === code))) throw new Error(`Incomplete NPA price floor window ${from}`);
+  }
+  if (!points.size) throw new Error('Missing NPA price floors');
+  return { points: [...points.values()], current };
 }
 
 // ---- Burkina Faso SONABHY: official retail tariffs (Strapi JSON behind a Nuxt page) ----
@@ -1021,7 +1045,9 @@ export const ANRE_FETCH_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
   Referer: ANRE_RESULTS_URL,
 };
-const ANRE_FILE = /href="([^"]*\/statistics\/petroleum_and_lpgas\/pl007\/xlsx\/(\d{2})(\d{2})(\d{2})\.xlsx)"/g;
+// "12月16日（水）結果詳細版". The label is the only date on the link: since the
+// 16 Dec 2026 release the file is /files/<serial>.xlsx, not YYMMDD.xlsx.
+const ANRE_FILE = /<a\b[^>]*\bhref="([^"]+\.xlsx)"[^>]*>\s*(\d{1,2})月(\d{1,2})日（[^）]*）\s*結果詳細版/g;
 const anreNorm = value => String(value ?? '').replace(/[\s\u3000]/g, '').replace(/[¥￥\\]/g, ''); // pragma: allowlist secret
 const anreDay = value => {
   if (value instanceof Date && Number.isFinite(value.getTime())) return validDay(value.toISOString().slice(0, 10));
@@ -1029,17 +1055,23 @@ const anreDay = value => {
   return null;
 };
 
-// Newest unsuffixed detail workbook on the results page. The file name is the
-// publication day, not the Monday the prices were surveyed.
-export function discoverAnreWorkbook(html) {
+// Newest detail workbook on the results page. Its label is the publication day,
+// not the Monday the prices were surveyed, and has no year: it is the latest
+// such day that has begun in Japan. parseAnrePrices checks it against the sheet.
+export function discoverAnreWorkbook(html, nowMs = Date.now()) {
   if (typeof html !== 'string') throw new Error('Invalid ANRE results page');
   // Comments are not published links. The page warns that a refresh can still
   // show an older copy, and a commented newer file must not win.
   const weekly = cleanHtml(html).split(/<h2\b[^>]*\bid=["']headline2["']/i)[0];
+  const today = new Date(nowMs + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const year = Number(today.slice(0, 4));
   let best;
   for (const match of weekly.matchAll(ANRE_FILE)) {
     let day;
-    try { day = ymd(2000 + Number(match[2]), match[3], match[4]); } catch { continue; }
+    try {
+      day = ymd(year, match[2], match[3]);
+      if (day > today) day = ymd(year - 1, match[2], match[3]);
+    } catch { continue; }
     const url = publicUrl(new URL(match[1], ANRE_RESULTS_URL).href, [ANRE_HOST]);
     if (!best || day > best.day) best = { day, url };
   }
@@ -1074,7 +1106,7 @@ function anreColumnUnit(rawHeader, product) {
   if (pack !== product.pack) throw new Error(`Changed ANRE ${product.name} unit`);
 }
 
-/** Parse the prefecture sheet of one weekly ANRE workbook. `publishedOn` is the file name's day. */
+/** Parse the prefecture sheet of one weekly ANRE workbook. `publishedOn` is the link label's day. */
 export function parseAnrePrices(rows, publishedOn, nowMs = Date.now()) {
   if (!Array.isArray(rows) || !rows.slice(0, 4).some(row => row?.some(cell => anreNorm(cell).includes('都道府県別')))) throw new Error('Unknown ANRE price sheet');
   const headerAt = rows.findIndex(row => row?.some(cell => anreNorm(cell).startsWith('レギュラー')));

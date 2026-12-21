@@ -38,6 +38,7 @@ import {
   evaluateTripwireOutcome,
   verifyTripwireAgainstSensorOutcome,
 } from './lib/investigation-brier.mjs';
+import { notificationQueueingEnabled } from './shared/notification-dedup.cjs';
 import { publisherFamilyFor } from './shared/publisher-families.js';
 import { wireAwareFamilyFor } from './shared/wire-reprints.js';
 
@@ -275,6 +276,7 @@ function canEnqueueTripwireWithDeps(creds, deps = {}) {
 }
 
 export async function enqueueTripwireTriggeredEvent(inv, tripwire, nowMs, creds, deps = {}) {
+  if (!notificationQueueingEnabled()) return false;
   const eventPayload = {
     eventType: 'investigation_tripwire_triggered',
     severity: 'high',

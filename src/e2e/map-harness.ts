@@ -1528,6 +1528,7 @@ const seedAllDynamicData = (): void => {
       concernLevel: '',
       source: 'usgs',
       category: '',
+      agencyIds: {},
     },
   ];
 

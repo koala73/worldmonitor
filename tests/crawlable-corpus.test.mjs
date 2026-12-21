@@ -109,6 +109,7 @@ import {
 import { buildSitemapEntries } from '../scripts/build-sitemap.mjs';
 import { MAX_REFERENCE_MONTH_AGE_DAYS } from '../scripts/active-wars.mjs';
 import { answerFact } from '../scripts/answer-facts.mjs';
+import { FIRST_TOUCH_SCRIPT_TAG } from '../scripts/first-touch-script.mjs';
 import { FREE_ACCOUNT_CALLS_PER_DAY } from '../api/mcp/upgrade-constants.ts';
 import { buildLlmsFullText } from '../scripts/build-llms-full.mjs';
 import { CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE, chokepointAnswerHead, replaceChokepointAnswerHead } from '../scripts/crawlable-chokepoint-live.mjs';
@@ -3080,6 +3081,7 @@ describe('crawlable corpus generator', () => {
         'crises/red-sea-security/tracker.json',
         'tools/index.html',
         'tools/live-tools.js',
+        'tools/first-touch.js',
         'tools/natural-hazard-pulse/index.html',
         'tools/airspace-disruption-checker/index.html',
         'tools/signal-convergence/index.html',
@@ -3100,6 +3102,7 @@ describe('crawlable corpus generator', () => {
       );
 
       const norway = read(outDir, 'countries/norway/index.html');
+      assert.ok(norway.includes(FIRST_TOUCH_SCRIPT_TAG), 'the middleware no longer records a first visit to these pages');
       assert.match(norway, /<h1>Norway country risk and resilience<\/h1>/);
       assert.match(norway, /<link rel="canonical" href="https:\/\/www\.worldmonitor\.app\/countries\/norway\/">/);
       assert.match(norway, /<link rel="alternate" hreflang="x-default" href="https:\/\/www\.worldmonitor\.app\/countries\/norway\/">/);

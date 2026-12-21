@@ -1,6 +1,9 @@
 import './bootstrap/abort-signal-fallbacks';
 import './bootstrap/dom-fallbacks';
+import './bootstrap/first-touch-page';
 import { createRequestTimeoutSignal } from '@/services/timeout-signal';
+import { SITE_DATA_BLOCKED_MESSAGE } from '../shared/clerk-umd-loader';
+import { classifyAuthUnavailableThrown } from '../shared/checkout-unavailable-telemetry';
 /**
  * Apex `/mcp-grant` page bootstrap.
  *
@@ -714,14 +717,21 @@ async function bootstrap(): Promise<void> {
     return;
   }
   show('keyAlt');
+  await startGrantSignIn(nonce);
+}
 
+async function startGrantSignIn(nonce: string): Promise<void> {
   try {
     await initClerk();
-  } catch {
-    showErrorView('Sign-in is unavailable. Please try again later.', 'Sign-in unavailable');
-    // Only sign-in is down; the authorization request itself is still valid,
-    // so the API-key form (served by api.worldmonitor.app, no Clerk) still works.
-    show('keyAlt');
+  } catch (error) {
+    const blocked = classifyAuthUnavailableThrown(error) === 'site_data_blocked';
+    showRetryableContextView(blocked ? SITE_DATA_BLOCKED_MESSAGE : 'Sign-in is unavailable. Please try again later.');
+    setText('errorTitle', 'Sign-in unavailable');
+    // After initialization, the same button retries only the grant context.
+    $('retryContextBtn').addEventListener('click', () => {
+      showContextLoading();
+      void startGrantSignIn(nonce);
+    }, { once: true });
     return;
   }
 

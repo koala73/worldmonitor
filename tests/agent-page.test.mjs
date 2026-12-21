@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { STATIC_ROUTE_MANIFEST } from '../scripts/build-sitemap.mjs';
 import { UMAMI_SCRIPT_TAG } from '../scripts/build-research-reports.mjs';
+import { FIRST_TOUCH_SCRIPT_TAG } from '../scripts/first-touch-script.mjs';
 import { TOOL_LIST_RESPONSE } from '../api/mcp/registry/index.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -70,7 +71,8 @@ describe('/agent page content', () => {
     assert.doesNotMatch(PAGE, /href="[^"]*[?&]ref=/, 'same-site links carry no query tag');
     assert.ok(PAGE.includes(UMAMI_SCRIPT_TAG), 'the shared first-party Umami tag');
     const scripts = [...PAGE.matchAll(/<script\b[^>]*>/gi)].map((match) => match[0]);
-    assert.equal(scripts.length, 2, 'only the page script and Umami');
+    assert.ok(PAGE.includes(FIRST_TOUCH_SCRIPT_TAG), 'the shared first-touch tag');
+    assert.equal(scripts.length, 3, 'only the page script, first touch and Umami');
     for (const tag of scripts) assert.match(tag, /nonce="wm-static-bootstrap"/);
     assert.ok((PAGE.match(/data-umami-event="agent-copy-command"/g) ?? []).length >= 8);
   });

@@ -146,6 +146,7 @@ const harnessPlugin: Plugin = {
 };
 
 async function loadProCheckoutModule(): Promise<{
+  consumeCheckoutCancellation: () => void;
   startCheckout: (productId: string) => Promise<boolean>;
   subscribeCheckoutPhase: (
     callback: (phase: { kind: string; retryAtMs?: number }) => void,
@@ -156,6 +157,7 @@ async function loadProCheckoutModule(): Promise<{
     stdin: {
       contents: `
         export {
+          consumeCheckoutCancellation,
           startCheckout,
           subscribeCheckoutPhase,
         } from './pro-test/src/services/checkout.ts';
@@ -221,4 +223,91 @@ describe('/pro checkout rate-limit policy', () => {
     assert.equal(globalThis.__proRateLimitHarness.fetchCalls, 1);
     assert.match(globalThis.__proRateLimitHarness.toastMessages.at(-1) ?? '', /10 seconds/i);
   });
+});
+
+it('replays the saved funnel on a pricing cancellation with a delayed tracker and no checkout', async () => {
+  resetHarness();
+  const checkout = await loadProCheckoutModule();
+  const key = 'wm-pro-funnel-pending';
+  const productId = 'pdt_0Nbtt71uObulf7fGXhQup';
+  window.location.search = '?wm_checkout_cancel=' + productId;
+  const start = { event: 'checkout-start', data: { productId, surface: 'pro-page', authed: true } };
+  window.sessionStorage.setItem(key, JSON.stringify([
+    start, { event: 'checkout-handoff', data: { productId, surface: 'pro-page' } },
+    { event: 'untrusted', data: {} },
+  ]));
+  const browser = window as unknown as { umami?: { track: (name: string) => Promise<void> }; setInterval: (fn: () => void) => number };
+  delete browser.umami;
+  let flush = () => {};
+  browser.setInterval = (fn) => { flush = fn; return 1; };
+  const dashboard = { id: 'dashboard-entry-1', event: 'checkout-handoff', data: { productId, surface: 'dashboard' } };
+  window.sessionStorage.setItem('wm-conversion-pending', JSON.stringify([dashboard]));
+  checkout.consumeCheckoutCancellation();
+  const sent: string[] = [];
+  const wire: string[] = [];
+  window.fetch = async (_, init) => {
+    wire.push(String(init?.body));
+    const { name, data } = JSON.parse(String(init?.body)).payload;
+    if (name === 'checkout-start') throw new Error('unavailable');
+    if (data.surface === 'dashboard') return Response.json({});
+    return Response.json({ cache: 'c', sessionId: 's', visitId: 'v' });
+  };
+  const writes: Promise<void>[] = [];
+  browser.umami = { track: async (name, data?: unknown) => {
+    sent.push(name);
+    const write = Promise.resolve().then(async () => {
+      await window.fetch('https://abacus.worldmonitor.app/api/send', {
+        method: 'POST', body: JSON.stringify({ type: 'event', payload: { name, data } }),
+      }).then(response => response.json()).catch(() => undefined);
+    });
+    writes.push(write);
+    return write;
+  } };
+  flush();
+  await Promise.all(writes);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(wire.length, 4);
+  assert.doesNotMatch(wire.join(''), /_wmEntry|dashboard-entry-1/);
+  assert.deepEqual(sent, ['checkout-start', 'checkout-handoff', 'checkout-handoff', 'checkout-cancel-return']);
+  assert.deepEqual(JSON.parse(window.sessionStorage.getItem(key)!), [start]);
+  assert.deepEqual(JSON.parse(window.sessionStorage.getItem('wm-conversion-pending')!), [dashboard]);
+  assert.equal(globalThis.__proRateLimitHarness.fetchCalls, 0);
+});
+
+it('honors the product opt-out before cancellation and again at delayed flush', async () => {
+  for (const delayed of [false, true]) {
+    resetHarness();
+    const checkout = await loadProCheckoutModule();
+    window.location.search = '?wm_checkout_cancel=pdt_0Nbtt71uObulf7fGXhQup';
+    let optedOut = !delayed;
+    Object.defineProperty(window, 'localStorage', { value: { getItem: (k: string) => optedOut && k === 'wm-analytics-opt-out' ? '1' : null } });
+    const sent: string[] = [];
+    const tracker = { track: (event: string) => sent.push(event) };
+    const browser = window as unknown as { umami?: typeof tracker; setInterval: (fn: () => void) => number };
+    let flush = () => {};
+    browser.setInterval = fn => { flush = fn; return 1; };
+    if (delayed) delete browser.umami;
+    else browser.umami = tracker;
+    checkout.consumeCheckoutCancellation();
+    optedOut = true;
+    browser.umami = tracker;
+    flush();
+    assert.deepEqual(sent, []);
+  }
+});
+
+it('replays valid dashboard variants when local storage is blocked and drops unknown variants', async () => {
+  resetHarness();
+  const checkout = await loadProCheckoutModule();
+  window.location.search = '?wm_checkout_cancel=pdt_0Nbtt71uObulf7fGXhQup';
+  window.sessionStorage.setItem('wm-conversion-pending', JSON.stringify(['finance', 'crafted'].map(variant => ({
+    event: 'checkout-start', data: { variant, surface: 'dashboard', authed: true },
+  }))));
+  Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
+  const variants: unknown[] = [];
+  Object.assign(window, { umami: { track(name: string, data: Record<string, unknown>) {
+    if (name === 'checkout-start') variants.push(data.variant);
+  } } });
+  checkout.consumeCheckoutCancellation();
+  assert.deepEqual(variants, ['finance', undefined]);
 });

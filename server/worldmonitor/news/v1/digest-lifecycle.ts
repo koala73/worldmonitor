@@ -38,21 +38,25 @@ type RefreshCursor = { stage: RefreshStage; since: number; host?: string; chars:
 const ticker = {
   timer: undefined as ReturnType<typeof setTimeout> | undefined,
   due: 0,
+  // When this burst of work began, or when its last `tick` line was written. 0 while idle.
+  anchor: 0,
   early: 0,
   settled: 0,
   parsed: 0,
   parsedChars: 0,
+  parsedMs: 0,
   slowest: undefined as [string, number, number] | undefined,
 };
 
 function takeTickCounts() {
   const counts = {
     settled: ticker.settled,
-    parsed: { count: ticker.parsed, chars: ticker.parsedChars, slowest: ticker.slowest },
+    parsed: { count: ticker.parsed, chars: ticker.parsedChars, ms: ticker.parsedMs, slowest: ticker.slowest },
   };
   ticker.settled = 0;
   ticker.parsed = 0;
   ticker.parsedChars = 0;
+  ticker.parsedMs = 0;
   ticker.slowest = undefined;
   return counts;
 }
@@ -85,6 +89,22 @@ function tick(): void {
     else ticker.timer = undefined;
     return;
   }
+  logTick(now, Math.max(0, now - ticker.due));
+}
+
+// In production the line stopped for the rest of a worker's life on a third of
+// workers, while their refreshes kept changing stage. Whether the runtime drops
+// the timer or keeps firing it early, a stage change that finds no line for two
+// seconds writes it and lets this request arm a new timer.
+function tickFromStage(): void {
+  const now = Date.now();
+  if (now - ticker.anchor < 2 * TICK_MS) return;
+  if (ticker.timer !== undefined) clearTimeout(ticker.timer);
+  logTick(now, now - ticker.anchor - TICK_MS, 'stage');
+}
+
+/** `via` is set when a stage change wrote the line because the timer had not. */
+function logTick(now: number, lagMs: number, via?: 'stage'): void {
   const stages: Partial<Record<RefreshStage, number>> = {};
   const holding: Array<[string, RefreshStage, number]> = [];
   let working = false;
@@ -98,11 +118,13 @@ function tick(): void {
   const counts = takeTickCounts();
   if (!working && !counts.settled && !counts.parsed.count) {
     ticker.timer = undefined;
+    ticker.anchor = 0;
     return;
   }
+  ticker.anchor = now;
   holding.sort((a, b) => b[2] - a[2]);
   logRefresh({
-    event: 'tick', lag_ms: Math.max(0, now - ticker.due), live: worker.live.size, stages, holding, ...counts,
+    event: 'tick', via, lag_ms: lagMs, live: worker.live.size, stages, holding, ...counts,
   });
   armTick();
 }
@@ -129,8 +151,6 @@ export class DigestLifecycle implements GatewayCtx {
   // Use the feed and adoption deadline clock. Edge performance.now() can
   // advance less than the wall time consumed by the feed workers.
   private readonly start = Date.now();
-  private releaseRefreshes!: () => void;
-  readonly gatewayFinished = new Promise<void>(resolve => { this.releaseRefreshes = resolve; });
   private readonly stages: Partial<Record<Stage, number>> = {};
   private readonly pending = { refresh: 0, probe: 0, retention: 0, other: 0 };
   private timer: ReturnType<typeof setTimeout>;
@@ -194,6 +214,7 @@ export class DigestLifecycle implements GatewayCtx {
       const ms = now - since;
       ticker.parsed++;
       ticker.parsedChars += cursor.chars;
+      ticker.parsedMs += ms;
       if (ticker.slowest === undefined || ms >= ticker.slowest[2]) ticker.slowest = [cursor.host ?? 'unknown', cursor.chars, ms];
       if (ms >= SLOW_PARSE_MS) logRefresh({ event: 'slow_parse', host: cursor.host, chars: cursor.chars, ms });
     };
@@ -207,12 +228,17 @@ export class DigestLifecycle implements GatewayCtx {
         if (stage === 'parse' && cursor.chars >= LARGE_BODY_CHARS) {
           logRefresh({ event: 'large', host: cursor.host, chars: cursor.chars });
         }
+        if (ticker.anchor === 0) ticker.anchor = Date.now();
         if (ticker.timer === undefined) armTick();
+        tickFromStage();
       },
       settle: (result: FeedRefreshOutcome | undefined) => {
         record();
         this.active.delete(cursor);
-        if (ticker.timer !== undefined) ticker.settled++;
+        if (ticker.anchor !== 0) {
+          ticker.settled++;
+          tickFromStage();
+        }
         const outcome = result ?? 'expired';
         this.outcomes[outcome] = (this.outcomes[outcome] ?? 0) + 1;
       },
@@ -262,8 +288,6 @@ export class DigestLifecycle implements GatewayCtx {
 
   finish(status: number): void {
     this.status = status;
-    // The gateway calls finish in finally, including on a thrown dispatch.
-    this.releaseRefreshes();
     if (!this.count) this.clearSnapshot();
     if (this.stages.feeds !== undefined || status === 0 || status >= 500 || Date.now() - this.start >= SLOW_MS) {
       this.report('gateway');
@@ -310,5 +334,6 @@ export function resetWorkerForTests(): void {
   worker.inflight.clear();
   if (ticker.timer !== undefined) clearTimeout(ticker.timer);
   ticker.timer = undefined;
+  ticker.anchor = 0;
   takeTickCounts();
 }

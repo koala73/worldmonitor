@@ -52,6 +52,7 @@ async function until(check, waitingFor) {
 // empty and remembers what the relay writes, like the real one.
 async function startUpstash(t, stamps, { dedupHit = false, lpushFails = false } = {}) {
   const commands = [];
+  const queuedEvents = [];
   const classifyCache = new Map();
   const storedValue = (key) => {
     const ledger = /^news:coverage-ledger:v1:([a-z]+):en$/.exec(String(key));
@@ -84,7 +85,16 @@ async function startUpstash(t, stamps, { dedupHit = false, lpushFails = false } 
       if (dedupHit && command[0] === 'SET' && String(command[1]).startsWith('wm:notif:scan-dedup:')) {
         return res.end(JSON.stringify({ result: null }));
       }
-      if (command[0] === 'LPUSH') return res.end(JSON.stringify({ result: lpushFails ? 0 : 1 }));
+      if (command[0] === 'EVAL' && command[2] === '2' && command[4] === QUEUE_KEY) {
+        if (dedupHit) return res.end(JSON.stringify({ result: 'DUP' }));
+        if (lpushFails) return res.end(JSON.stringify({ error: 'ERR simulated outage' }));
+        queuedEvents.push(JSON.parse(command[5]));
+        return res.end(JSON.stringify({ result: 'OK' }));
+      }
+      if (command[0] === 'LPUSH') {
+        if (command[1] === QUEUE_KEY) queuedEvents.push(JSON.parse(command[2]));
+        return res.end(JSON.stringify({ result: lpushFails ? 0 : 1 }));
+      }
       return res.end(JSON.stringify({ result: command[0] === 'EVAL' ? 1 : 'OK' }));
     });
   });
@@ -92,7 +102,7 @@ async function startUpstash(t, stamps, { dedupHit = false, lpushFails = false } 
   t.after(() => new Promise((resolve) => server.close(resolve)));
   return {
     commands,
-    queued: () => commands.filter((c) => c[0] === 'LPUSH' && c[1] === QUEUE_KEY).map((c) => JSON.parse(c[2])),
+    queued: () => queuedEvents,
     wrote: (key) => commands.some((c) => (c[0] === 'SET' || c[0] === 'ZADD') && c[1] === key),
     url: `http://127.0.0.1:${port}`,
   };

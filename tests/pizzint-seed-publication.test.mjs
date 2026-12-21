@@ -1221,21 +1221,31 @@ test('a closed-zero publication with a failing venue publishes but withholds the
   assert.equal(run.state.cache.get(metaKey).data.fetchedAt, heartbeat, 'BestTime did not answer cleanly');
 });
 
+// pizzint.watch has answered 402 DEPLOYMENT_DISABLED since 2026-12-19 (#12711), so
+// BestTime is the source that matters: its clean answer alone is a quiet poll.
 for (const closed of [false, true]) {
-  test(`a PizzINT fetch failure with ${closed ? 'closed' : 'unavailable'} BestTime venues withholds the quiet heartbeat`, async () => {
+  test(`a PizzINT fetch failure with ${closed ? 'closed' : 'unavailable'} BestTime venues still advances the quiet heartbeat`, async () => {
     const run = await quietAfterLive();
     const heartbeat = structuredClone(run.state.cache.get(metaKey).data);
     run.state.source = new Error('PizzINT down');
     if (closed) run.state.besttime.set(run.ids[0], closedZero());
     for (let tick = 0; tick < 4; tick++) await advance(run);
-    assert.deepEqual(run.state.cache.get(metaKey).data, heartbeat);
-    assert.equal(classifyPizzint(run.state).status, 'STALE_SEED');
-    run.state.source = emptyResponse;
-    await advance(run);
     assert.equal(run.state.cache.get(metaKey).data.fetchedAt, run.state.now);
+    // Not a live reading: the 24-hour dead-sensor cap still runs from the last one.
     assert.equal(run.state.cache.get(metaKey).data.lastLiveAt, heartbeat.lastLiveAt);
+    assert.equal(classifyPizzint(run.state).status, 'OK');
   });
 }
+
+test('a PizzINT fetch failure with a failing BestTime venue still withholds the heartbeat', async () => {
+  const run = await quietAfterLive();
+  const heartbeat = structuredClone(run.state.cache.get(metaKey).data);
+  run.state.source = new Error('PizzINT down');
+  run.state.besttime.set(run.ids[0], { ok: false, status: 429 });
+  for (let tick = 0; tick < 4; tick++) await advance(run);
+  assert.deepEqual(run.state.cache.get(metaKey).data, heartbeat);
+  assert.equal(classifyPizzint(run.state).status, 'STALE_SEED');
+});
 
 test('a real BestTime live reading renews health even when PizzINT is down', async () => {
   const run = await quietAfterLive();

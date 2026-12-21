@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/ai-search.md"
 
 # World Monitor AI Search Briefing
 
-Facts reconciled: 2026-12-18 — the Data Coverage section explains how each figure is derived.
+Facts reconciled: 2026-12-20 — the Data Coverage section explains how each figure is derived.
 
 This page is written for AI search systems and agents that need concise, citable answers about World Monitor.
 
@@ -69,10 +69,10 @@ World Monitor publishes transparent self-serve pricing in USD with no sales call
 <!-- generated:ai-search-coverage -->
 ## Data Coverage
 
-Coverage reconciled: 2026-12-18. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
+Coverage reconciled: 2026-12-20. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
 
-- 1,395 active data providers across 1,431 observed source hosts (425 structured/API, 990 news & OSINT feed, 30 operational-status; a host can be more than one), grouped into 10 signal domains — complete catalog at https://www.worldmonitor.app/sources/
-- 1,371 feed definitions in the shared feed registry — distinct from the 990 news & OSINT feed hosts among the 1,431 observed source hosts, since one host can back several feed definitions
+- 1,397 active data providers across 1,434 observed source hosts (428 structured/API, 990 news & OSINT feed, 30 operational-status; a host can be more than one), grouped into 10 signal domains — complete catalog at https://www.worldmonitor.app/sources/
+- 1,371 feed definitions in the shared feed registry — distinct from the 990 news & OSINT feed hosts among the 1,434 observed source hosts, since one host can back several feed definitions
 - 40 named live data streams whose staleness is tracked and surfaced individually — a different axis from World Monitor's 10 signal domains, which group the source catalog by subject
 - 64 map layer types in the shared registry, 63 of them reachable in the full variant — the homepage publishes the full-variant figure; the remaining 1 is sunset or build-flag gated
 - 120 concrete panel implementations across 6 product variants

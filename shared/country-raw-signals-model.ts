@@ -14,7 +14,7 @@ export const RAW_SIGNAL_READS = {
 } as const;
 
 export const RAW_SIGNAL_PROFILES = {
-  earthquakes: { scope: 'Returned global weekly USGS and NRCan earthquake sample, at most 500 events; country matches only.', attribution: 'USGS and Natural Resources Canada (NRCan). Original event times; provider completeness is unknown.', observationWindow: 'Weekly USGS feed and NRCan merge' },
+  earthquakes: { scope: 'Returned global weekly USGS, NRCan and EMSC earthquake sample, at most 500 events; country matches only.', attribution: 'USGS, Natural Resources Canada (NRCan) and EMSC-CSEM (CC BY 4.0). Original event times; provider completeness is unknown.', observationWindow: 'Weekly USGS feed with NRCan and EMSC merge' },
   outages: { scope: 'Curated Cloudflare Radar observations from the 28-day, at most 50-annotation profile; includes ended outages and supported first locations.', attribution: 'Cloudflare Radar Internet outage observations.', observationWindow: '28-day producer profile' },
   advisories: { scope: 'Returned recency-sorted advisory sample, at most 15 rows per publisher; full country index is not counted. Producer success is unknown.', attribution: 'Travel advisory publishers identified on each returned row.', observationWindow: null },
   thermal: { scope: 'First 12 global thermal clusters, then country filter. Reported window is producer metadata; capture time and complete coverage are unknown.', attribution: 'Derived thermal watch combines NASA FIRMS, Canadian Wildland Fire Information System (CWFIS), and British Columbia wildfire inputs.', observationWindow: 'Reported producer window' },

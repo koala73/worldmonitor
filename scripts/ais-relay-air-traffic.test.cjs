@@ -53,6 +53,19 @@ function createRedis({ abortPipelines = 0, firstPipelineDelayMs = 0, seedHashes 
         lists.get(key).unshift(args[0]);
         return lists.get(key).length;
       }
+      case 'EVAL': {
+        const numKeys = Number(args[0]);
+        const evalKeys = args.slice(1, 1 + numKeys);
+        const evalArgs = args.slice(1 + numKeys);
+        if (numKeys === 2 && evalKeys[1] === 'wm:events:queue') {
+          if (strings.has(evalKeys[0])) return 'DUP';
+          if (!lists.has(evalKeys[1])) lists.set(evalKeys[1], []);
+          lists.get(evalKeys[1]).unshift(evalArgs[0]);
+          strings.set(evalKeys[0], '1');
+          return 'OK';
+        }
+        return 1;
+      }
       case 'HSET': {
         if (!hashes.has(key)) hashes.set(key, new Map());
         const isNew = !hashes.get(key).has(args[0]);

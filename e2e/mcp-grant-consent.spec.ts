@@ -54,7 +54,7 @@ const HOSTILE_REDIRECTS: ReadonlyArray<[label: string, redirect: string]> = [
  */
 async function stubClerkModule(
   page: Page,
-  opts: { trackSignIn?: boolean; signedOut?: boolean; tokenUpdates?: boolean; stallFirstToken?: boolean } = {},
+  opts: { trackSignIn?: boolean; signedOut?: boolean; tokenUpdates?: boolean; stallFirstToken?: boolean; blockedLoads?: number } = {},
 ): Promise<void> {
   const openSignInBody = opts.trackSignIn ? 'window.__openSignInCalled = true;' : '';
   // Signed-out mode models the real Clerk modal as a `.cl-modalBackdrop` node:
@@ -86,7 +86,10 @@ async function stubClerkModule(
           user = { id: 'user-b', email: 'other@worldmonitor.app' };
           window.__emitClerkSubscription?.();
         };
-        export async function initClerk() {}
+        let blockedLoads = ${opts.blockedLoads ?? 0};
+        export async function initClerk() {
+          if (blockedLoads-- > 0) throw Object.assign(new Error('blocked'), { name: 'SiteDataBlockedError' });
+        }
         export function getClerkToken() { return Promise.resolve(user ? 'stub-jwt-token' : null); }
         // The grant page sends the STANDARD session token (it carries \`sid\`,
         // which /api/internal/mcp-grant-mint checks for liveness); a missing
@@ -1321,6 +1324,22 @@ test.describe('MCP Grant Consent — single consent screen', () => {
     await page.goto(GRANT_PAGE);
     await expect(page.locator('#errorView')).toBeVisible();
     await expect(page.locator('#keyAlt')).toBeHidden();
+  });
+
+  test('retries blocked site data in place before showing consent', async ({ page }, testInfo) => {
+    await stubClerkModule(page, { blockedLoads: 2 });
+    await stubContextSuccess(page);
+    await page.goto(GRANT_PAGE);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(page.locator('#errorBody')).toContainText('site data');
+      await expect(page.locator('#keyAlt')).toBeVisible();
+      await expect(page.locator('#consent')).toBeHidden();
+      if (attempt === 0) await evidenceScreenshot(page, { path: testInfo.outputPath('blocked.png') });
+      await page.locator('#retryContextBtn').click();
+    }
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#errorView')).toBeHidden();
+    await expect(page).toHaveURL(/mcp-grant\?nonce=test-nonce-e2e$/);
   });
 
   test('a sign-in outage keeps the API-key path', async ({ page }) => {

@@ -45,9 +45,20 @@ import {
 } from './checkout-return-url';
 import { applyProBannerEntitlementHint } from './pro-banner-policy';
 
+/**
+ * Which signal made a browser return count as a success. Reported with the
+ * entitlement timeout, because the URL is cleaned before anything can fail.
+ *   - 'provider-status' → Dodo IDs plus a success status
+ *   - 'success-marker'  → bare `?wm_checkout=success`
+ *   - 'saved-attempt'   → `?wm_checkout=return` with an attempt saved in this tab
+ *   - 'overlay-flag'    → legacy session flag, no URL signal
+ */
+export type CheckoutReturnTrigger = 'provider-status' | 'success-marker' | 'saved-attempt' | 'overlay-flag';
+
 export type CheckoutReturnResult =
   | { kind: 'none' }
-  | { kind: 'success'; source?: CheckoutReturnSource }
+  | { kind: 'success'; source: CheckoutReturnSource; trigger?: undefined }
+  | { kind: 'success'; source?: undefined; trigger: CheckoutReturnTrigger }
   | { kind: 'pending' }
   | { kind: 'failed'; rawStatus: string };
 
@@ -171,14 +182,14 @@ export function handleCheckoutReturn(): CheckoutReturnResult {
       if (!isDesktopReturn) markJustPaidProBannerHint();
       return isDesktopReturn
         ? { kind: 'success', source: DESKTOP_CHECKOUT_SOURCE }
-        : { kind: 'success' };
+        : { kind: 'success', trigger: 'provider-status' };
     }
     if (FAILED_STATUSES.has(status)) return { kind: 'failed', rawStatus: status };
     if (isUnsettledStatus(status)) return { kind: 'pending' };
   }
   if (hasWmSuccess) {
     markJustPaidProBannerHint();
-    return { kind: 'success' };
+    return { kind: 'success', trigger: 'success-marker' };
   }
   if (!hasDodoParams && hasWmReturn && !status) {
     if (isDesktopReturn) {
@@ -186,7 +197,7 @@ export function handleCheckoutReturn(): CheckoutReturnResult {
     }
     if (loadCheckoutAttempt()) {
       markJustPaidProBannerHint();
-      return { kind: 'success' };
+      return { kind: 'success', trigger: 'saved-attempt' };
     }
   }
   if (hasDodoParams && status) return { kind: 'failed', rawStatus: status };

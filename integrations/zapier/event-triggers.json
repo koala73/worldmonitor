@@ -452,7 +452,7 @@
       "kind": "occurrence",
       "label": "Natural Hazard",
       "noun": "Natural Hazard",
-      "description": "Triggers when WorldMonitor first sees a natural hazard that clears the subscription's hazard types, earthquake magnitude, GDACS alert level and countries: an earthquake from USGS or Earthquakes Canada, or a storm, wildfire, flood, volcano or other event from NASA EONET, GDACS, the National Hurricane Center or the western-Pacific cyclone feed.",
+      "description": "Triggers when WorldMonitor first sees a natural hazard that clears the subscription's hazard types, earthquake magnitude, GDACS alert level and countries: an earthquake from USGS, Earthquakes Canada or EMSC, or a storm, wildfire, flood, volcano or other event from NASA EONET, GDACS, the National Hurricane Center or the western-Pacific cyclone feed.",
       "source": {
         "redisKeys": ["seismology:earthquakes:v1", "natural:events:v1"],
         "rpcs": ["/api/seismology/v1/list-earthquakes", "/api/natural/v1/list-natural-events"],
@@ -507,14 +507,14 @@
       "dedupe": {
         "seenWindowSeconds": 2592000,
         "newWithinSeconds": { "earthquakes": 86400, "other": 259200 },
-        "crossSource": "An unseen earthquake within 120 seconds, 150 km and 0.6 magnitude of a seen one is the same quake under another id when the seen one came from the other agency or has left the feed (an Earthquakes Canada row replaced by USGS, or a USGS preferred-id change); two quakes the feed still lists side by side are separate events. An unseen storm whose name (classification and season suffix stripped) matches a seen storm is the same storm from another agency (NHC, EONET from JTWC or NOAA, GDACS)."
+        "crossSource": "An unseen earthquake within 120 seconds, 150 km and 0.6 magnitude of a seen one is the same quake under another id when the seen one came from another agency or has left the feed (an Earthquakes Canada or EMSC row replaced by USGS, or a USGS preferred-id change); two quakes that one agency still lists side by side are separate events, even when one of them is merged into another agency's row. An unseen storm whose name (classification and season suffix stripped) matches a seen storm is the same storm from another agency (NHC, EONET from JTWC or NOAA, GDACS)."
       },
       "id": {
         "field": "deliveryId",
         "header": "X-WM-Delivery-Id",
         "construction": "whd_ + 32 lowercase hex, minted once per (subscription, eventId) and kept across retries",
         "eventIdField": "eventId",
-        "eventIdConstruction": "eq: + the earthquake feed id (a USGS event id, or nrcan: plus the Earthquakes Canada id); nat: + the natural-events id (EONET_<n>, gdacs-<type>-<eventid>, cyclone:wp:<season>:<agency>:<id>), with :red appended to a GDACS event at Red; National Hurricane Center rows, whose id embeds the advisory number (nhc-AL09-12): those are keyed on basin and storm number (nat:nhc-AL09) so a new advisory is not a new storm."
+        "eventIdConstruction": "eq: + the earthquake feed id (a USGS event id, nrcan: plus the Earthquakes Canada id, or emsc: plus the EMSC id); nat: + the natural-events id (EONET_<n>, gdacs-<type>-<eventid>, cyclone:wp:<season>:<agency>:<id>), with :red appended to a GDACS event at Red; National Hurricane Center rows, whose id embeds the advisory number (nhc-AL09-12): those are keyed on basin and storm number (nat:nhc-AL09) so a new advisory is not a new storm."
       },
       "payloadSchema": {
         "type": "object",
@@ -524,11 +524,11 @@
           "eventId": { "type": "string", "pattern": "^(eq|nat):.+$" },
           "hazardType": { "type": "string", "description": "earthquakes, or the natural-events category (severeStorms, wildfires, floods, volcanoes, drought, seaLakeIce, ...)." },
           "title": { "type": "string", "description": "M<magnitude> - <place> for earthquakes; the agency's title otherwise, without the GDACS alert emoji." },
-          "source": { "type": "string", "description": "usgs, nrcan, eonet, gdacs or nhc; a western-Pacific cyclone names the agency it was built from." },
+          "source": { "type": "string", "description": "usgs, nrcan, emsc, eonet, gdacs or nhc; a western-Pacific cyclone names the agency it was built from." },
           "sourceUrl": { "type": ["string", "null"] },
           "lat": { "type": "number" },
           "lon": { "type": "number" },
-          "countryCodes": { "type": "array", "items": { "type": "string" }, "description": "The ISO2 country the agency's text names, else the smallest country bounding box containing the point; empty in open ocean." },
+          "countryCodes": { "type": "array", "items": { "type": "string" }, "description": "The ISO2 country the agency's text names (every country of a named border region), else the smallest country bounding box containing the point; empty in open ocean." },
           "occurredAt": { "type": "string", "format": "date-time", "description": "Earthquake origin time; for other hazards the agency's event or latest-observation time." },
           "magnitude": { "type": ["number", "null"], "description": "Earthquake magnitude; null for other hazards." },
           "depthKm": { "type": ["number", "null"], "description": "Earthquake depth; null for other hazards." },

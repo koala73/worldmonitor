@@ -11,6 +11,7 @@ async function mount(page, options) {
   await page.evaluate(async (opts) => {
     const { mountSignupLifecycleOverlay } = await import('/src/components/SignupLifecycleOverlay.ts');
     window.__d0Calls = [];
+    window.__offerViews = 0;
     const record = (name) => async (value) => {
       window.__d0Calls.push([name, value]);
       return name === 'markAction' ? true : { ok: true, beats: [value], count: 1 };
@@ -22,6 +23,8 @@ async function mount(page, options) {
         followCountry: record('followCountry'),
         followBeat: record('followBeat'),
         markAction: record('markAction'),
+        canShowProOffer: () => true,
+        onProOfferVisible: () => { window.__offerViews++; },
       },
     });
   }, options);
@@ -61,6 +64,8 @@ export default async function ({ page, base, shot, log, expectVisible }) {
 
     await overlay.locator('[data-lifecycle-beat="shipping"]').click();
     await overlay.getByText('You now follow Shipping & Chokepoints.').waitFor();
+    await page.waitForFunction(() => window.__offerViews === 1);
+    await shot(`${name}-beat-offer`);
     await overlay.locator('[data-lifecycle-focus-tab="countries"]').click();
     await shot(`${name}-countries`);
     await overlay.locator('[data-lifecycle-dismiss]').click();
@@ -74,6 +79,10 @@ export default async function ({ page, base, shot, log, expectVisible }) {
     await shot(`${name}-recent-country`);
     await overlay.locator('[data-lifecycle-follow]').click();
     await overlay.getByText('You now follow Japan.').waitFor();
+    await page.waitForFunction(() => window.__offerViews === 1);
+    const pricing = overlay.getByRole('link', { name: /View Pro/ });
+    assert((await pricing.getAttribute('href')).endsWith('/pro?wm_reactivate_plan=pro_monthly#pricing'), `${name}: monthly pricing link`);
+    assert(await overlay.getByRole('button', { name: 'Continue for free' }).isVisible(), `${name}: free exit`);
     const focused = await page.evaluate(() => document.activeElement?.hasAttribute('data-lifecycle-dismiss'));
     assert(focused, `${name}: focus moves to the exit after the follow`);
     await shot(`${name}-country-followed`);

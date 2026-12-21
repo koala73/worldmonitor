@@ -37,6 +37,7 @@ interface PendingDialogOptions {
 interface HarnessState {
   fetchBodies: Array<Record<string, unknown>>;
   assignedUrls: string[];
+  handoffs: string[];
   dialogCalls: PendingDialogOptions[];
   clearAttemptReasons: string[];
   entitlementTimeoutCount: number;
@@ -144,6 +145,7 @@ function resetHarness(): void {
   globalThis.__pendingDialogHarness = {
     fetchBodies: [],
     assignedUrls: [],
+    handoffs: [],
     dialogCalls: [],
     clearAttemptReasons: [],
     entitlementTimeoutCount: 0,
@@ -199,6 +201,8 @@ const stubSources: Record<string, string> = {
   // these stubs don't provide) stays out of the bundle; the facade's own
   // behavior is covered by tests/secondary-startup.test.mts.
   './analytics': `
+    export const trackCheckoutHandoff = (id) => globalThis.__pendingDialogHarness.handoffs.push(id);
+    export const isAnalyticsHeldForAccountRestore = () => false;
     export const trackCheckoutStart = () => {};
     export const trackCheckoutUnavailable = () => {};
     export const trackCheckoutEntitlementTimeout = () => {
@@ -312,7 +316,7 @@ async function loadCheckoutModule(): Promise<{
     options?: { discountCode?: string; referralCode?: string; bypassPendingGuard?: boolean },
     behavior?: { fallbackToPricingPage?: boolean },
   ) => Promise<boolean>;
-  showCheckoutSuccess: (options?: { waitForEntitlement?: boolean }) => void;
+  showCheckoutSuccess: typeof import('../src/services/checkout').showCheckoutSuccess;
 }> {
   const result = await build({
     absWorkingDir: process.cwd(),
@@ -345,6 +349,7 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     const opened = await checkout.startCheckout('prod_monthly');
     const harness = globalThis.__pendingDialogHarness;
 
+    assert.deepEqual(harness.handoffs, []);
     assert.equal(opened, false, 'a blocked checkout does not open');
     assert.equal(harness.assignedUrls.length, 0, 'must not navigate while a payment is pending');
     assert.equal(harness.dialogCalls.length, 1, 'the pending dialog is shown exactly once');
@@ -366,6 +371,7 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
 
     assert.equal(harness.fetchBodies.length, 2, 'confirm issues a second checkout request');
     assert.equal(harness.fetchBodies[1].bypassPendingGuard, true, 'the retry carries the override flag');
+    assert.deepEqual(harness.handoffs, ['prod_monthly']);
     assert.deepEqual(harness.assignedUrls, [BYPASS_URL], 'the override navigates to the hosted checkout');
   });
 
@@ -515,7 +521,11 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     });
 
     try {
-      checkout.showCheckoutSuccess({ waitForEntitlement: true });
+      checkout.showCheckoutSuccess({
+        waitForEntitlement: true,
+        returnTrigger: 'provider-status',
+        hadCheckoutAttempt: false,
+      });
       const settleTimer = timers.find((t) => t.ms === 2_000 && !t.cleared);
       assert.ok(settleTimer, '2s sign-in-required settle timer must be scheduled');
       settleTimer.fn();
@@ -528,6 +538,8 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
 
       const report = globalThis.__pendingDialogHarness.sentryMessages.at(-1);
       assert.equal((report?.options.tags as Record<string, string>)?.timeout_reason, 'signed_out_after_checkout');
+      assert.equal((report?.options.tags as Record<string, string>)?.return_trigger, 'provider-status');
+      assert.equal((report?.options.tags as Record<string, string>)?.had_checkout_attempt, 'false');
       assert.deepEqual(report?.options.fingerprint, ['dodo-checkout', 'entitlement-timeout', 'signed_out_after_checkout']);
     } finally {
       win.setTimeout = prevSetTimeout;

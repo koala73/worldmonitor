@@ -33,13 +33,23 @@ type TrackedCall = { name: string; data?: Record<string, unknown> };
 
 function installWindow(
   storage: MemoryStorage,
-  opts: { withUmami: boolean },
+  opts: { withUmami: boolean; receipts?: boolean },
 ): TrackedCall[] {
   const calls: TrackedCall[] = [];
   const fakeWindow: Record<string, unknown> = { sessionStorage: storage };
   if (opts.withUmami) {
+    if (opts.receipts) fakeWindow.fetch = async (_url: unknown, init: RequestInit) => {
+      const { name, data } = JSON.parse(String(init.body)).payload;
+      calls.push({ name, data });
+      return Response.json({ cache: 'c', sessionId: 's', visitId: 'v' });
+    };
     fakeWindow.umami = {
-      track: (name: string, data?: Record<string, unknown>) => calls.push({ name, data }),
+      track: (name: string, data?: Record<string, unknown>) => {
+        if (!opts.receipts) calls.push({ name, data });
+        if (opts.receipts) return window.fetch('https://abacus.worldmonitor.app/api/send', {
+          method: 'POST', body: JSON.stringify({ type: 'event', payload: { name, data } }),
+        });
+      },
       identify: () => {},
     };
   }
@@ -70,6 +80,123 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
     delete (globalThis as { window?: unknown }).window;
   });
 
+  it('never replays checkout actions taken while opted out after opt-in and reload', async (t) => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const storage = new MemoryStorage();
+    const preferences = new MemoryStorage();
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: preferences });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+      else Reflect.deleteProperty(globalThis, 'localStorage');
+    });
+    preferences.setItem(analytics.ANALYTICS_OPT_OUT_KEY, '1');
+    const calls = installWindow(storage, { withUmami: true });
+    analytics.trackCheckoutStart('unknown', true);
+    analytics.trackCheckoutHandoff('unknown');
+    analytics.trackHostedCheckoutReturn('pending', true);
+    assert.deepEqual(calls, []);
+    assert.equal(storage.getItem('wm-conversion-pending'), null);
+
+    preferences.setItem(analytics.ANALYTICS_OPT_OUT_KEY, '0');
+    analytics.resetAnalyticsForTesting();
+    const replay = installWindow(storage, { withUmami: true });
+    analytics.replayPendingConversionEvents();
+    assert.deepEqual(replay, []);
+  });
+
+  it('keeps checkout markers when a tracker resolves without an observable write', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const storage = new MemoryStorage();
+    installWindow(storage, { withUmami: true });
+    const key = 'wm-pro-funnel-pending';
+    const entry = { event: 'checkout-handoff', data: { productId: 'unknown', surface: 'pro-page' } };
+    storage.setItem(key, JSON.stringify([entry]));
+    analytics.replayPendingProFunnelEvents();
+    analytics.trackCheckoutHandoff('unknown');
+    analytics.trackHostedCheckoutReturn('pending', true);
+    assert.deepEqual(JSON.parse(storage.getItem(key)!), [entry]);
+    assert.equal(JSON.parse(storage.getItem('wm-conversion-pending')!).length, 2);
+  });
+
+  it('reserves ten starts when repeated handoffs fill their own slots', async () => {
+    const { persistFunnelEventForReplay, acknowledgeProFunnel } = await import('../shared/pro-funnel-replay.ts');
+    const storage = new MemoryStorage();
+    installWindow(storage, { withUmami: false });
+    const data = { productId: 'unknown', surface: 'pro-page' };
+    for (let i = 0; i < 10; i++) persistFunnelEventForReplay('checkout-start', data);
+    const ids = Array.from({ length: 12 }, () => persistFunnelEventForReplay('checkout-handoff', data));
+    acknowledgeProFunnel('checkout-handoff', { ...data, _wmEntry: ids[0] });
+    assert.equal(JSON.parse(storage.getItem('wm-pro-funnel-pending')!).length, 20);
+    acknowledgeProFunnel('checkout-handoff', { ...data, _wmEntry: ids[11] });
+    const entries = JSON.parse(storage.getItem('wm-pro-funnel-pending')!);
+    assert.equal(entries.length, 19);
+    assert.equal(entries.at(-1).id, ids[10]);
+    assert.equal(entries.filter((entry: { event: string }) => entry.event === 'checkout-start').length, 10);
+  });
+
+  it('does not clear a newer hosted return when an evicted return receives a late receipt', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const storage = new MemoryStorage();
+    installWindow(storage, { withUmami: true, receipts: true });
+    analytics.trackHostedCheckoutReturn('pending', true);
+    const newer = { event: 'checkout-hosted-return', data: { outcome: 'success', providerReferrer: true } };
+    storage.setItem('wm-conversion-pending', JSON.stringify([newer]));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(JSON.parse(storage.getItem('wm-conversion-pending')!), [newer]);
+  });
+
+  it('retains all five identical replacements after the evicted send receives a receipt', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const storage = new MemoryStorage();
+    installWindow(storage, { withUmami: true, receipts: true });
+    analytics.trackHostedCheckoutReturn('pending', true);
+    delete (window as { umami?: unknown }).umami;
+    for (let i = 0; i < 5; i++) analytics.trackHostedCheckoutReturn('pending', true);
+    const before = storage.getItem('wm-conversion-pending')!;
+    assert.equal(JSON.parse(before).length, 5);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(storage.getItem('wm-conversion-pending'), before);
+  });
+
+  it('keeps the five existing conversion slots when handoffs and returns accumulate', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    analytics.resetAnalyticsForTesting();
+    const storage = new MemoryStorage();
+    installWindow(storage, { withUmami: false });
+    for (let i = 0; i < 5; i++) analytics.trackCheckoutStart('unknown', true);
+    for (let i = 0; i < 4; i++) {
+      analytics.trackCheckoutHandoff('unknown');
+      analytics.trackHostedCheckoutReturn('pending', false);
+    }
+    const items = JSON.parse(storage.getItem('wm-conversion-pending')!);
+    assert.equal(items.length, 10);
+    assert.equal(items.filter((item: { event: string }) => item.event === 'checkout-start').length, 5);
+  });
+
+  it('retains dashboard handoff and hosted return until the next boot delivers them once', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    const storage = new MemoryStorage();
+    analytics.resetAnalyticsForTesting();
+    installWindow(storage, { withUmami: false });
+    analytics.trackCheckoutHandoff('crafted');
+    analytics.trackHostedCheckoutReturn('pending', true);
+    analytics.resetAnalyticsForTesting();
+    const calls = installWindow(storage, { withUmami: true, receipts: true });
+    analytics.replayPendingConversionEvents();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(storage.getItem('wm-conversion-pending'), null);
+    analytics.replayPendingConversionEvents();
+    assert.deepEqual(calls, [
+      { name: 'checkout-handoff', data: { productId: 'unknown', surface: 'dashboard', replayed: true } },
+      { name: 'checkout-hosted-return', data: { outcome: 'pending', providerReferrer: true, replayed: true } },
+    ]);
+  });
+
   it('replays sanitized events and clears the marker ON DELIVERY (tracker present)', async () => {
     const analytics = await import('../src/services/analytics.ts');
     analytics.resetAnalyticsForTesting();
@@ -77,12 +204,14 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
     storage.setItem('wm-pro-funnel-pending', JSON.stringify([
       { event: 'checkout-start', data: { productId: 'pdt_0Nbtt71uObulf7fGXhQup', surface: 'pro-resume', authed: true } },
       { event: 'checkout-start', data: { productId: 'pdt_crafted_junk', surface: 'nonsense', authed: 'yes' } },
+      { event: 'checkout-handoff', data: { productId: 'untrusted', vw: 'phone', extra: 'drop' } },
       { event: 'totally-made-up-event', data: { productId: 'x' } },
       'garbage-entry',
     ]));
-    const calls = installWindow(storage, { withUmami: true });
+    const calls = installWindow(storage, { withUmami: true, receipts: true });
 
     analytics.replayPendingProFunnelEvents();
+    await new Promise<void>(resolve => setImmediate(resolve));
 
     assert.deepEqual(calls, [
       {
@@ -92,6 +221,10 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
       {
         name: 'checkout-start',
         data: { productId: 'unknown', surface: 'pro-page', authed: true, replayed: true },
+      },
+      {
+        name: 'checkout-handoff',
+        data: { productId: 'unknown', surface: 'pro-page', vw: 'phone', replayed: true },
       },
     ], 'unknown events dropped; crafted fields collapsed to closed vocabularies');
     assert.equal(storage.getItem('wm-pro-funnel-pending'), null,
@@ -117,8 +250,9 @@ describe('/pro funnel replay across the Dodo redirect (#4934 rounds 5+6)', () =>
 
     // Entitlement-watcher reload: in-memory queue dies, storage survives.
     analytics.resetAnalyticsForTesting();
-    const calls = installWindow(storage, { withUmami: true });
+    const calls = installWindow(storage, { withUmami: true, receipts: true });
     analytics.replayPendingProFunnelEvents();
+    await new Promise<void>(resolve => setImmediate(resolve));
 
     assert.deepEqual(calls, [
       { name: 'checkout-start', data: { productId: 'unknown', surface: 'pro-resume', authed: true, replayed: true } },

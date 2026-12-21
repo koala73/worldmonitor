@@ -114,6 +114,7 @@ const SOURCE_DOMAIN_MATCHERS = [
 // Keep ambiguous structured providers explicit so a new unmatched provider
 // fails the build instead of silently becoming "geopolitics".
 const SOURCE_DOMAIN_OVERRIDES = new Map([
+  ['Publications Office of the European Union (Official Journal)', 'geopolitics'],
   ['IODA (Georgia Tech)', 'infrastructure'],
   ['interactives.cnas.org', 'technology'],
   ['epoch.ai', 'technology'],
@@ -198,6 +199,7 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['NASA GIBS', 'environment'],
   ['EUMETSAT EUMETView', 'environment'],
   ['Earthquakes Canada (NRCan)', 'environment'],
+  ['EMSC-CSEM SeismicPortal', 'environment'],
   ['en.sge.com.cn', 'finance'],
   ['Environment and Climate Change Canada (ECCC)', 'environment'],
   ['SEC EDGAR Full-Text Search', 'finance'],

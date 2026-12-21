@@ -969,6 +969,71 @@ describe('X Post budget key scope', () => {
     assert.equal(redis.store.get(DAY_KEY), String(JAPAN_MOD_X_SLOT_POSTS));
   });
 
+  // #12702: the first RESERVE commits, its reply is lost, and the retry reaches
+  // Redis after the source slot ended. The refusal stands, but X was never
+  // called, so the committed charge and in-flight lock must not outlive it.
+  for (const [label, coverage] of [
+    ['the slot read', { coverageId: 'list-slot:2026-09-02T12:00:00.000Z', coverageUnitPosts: 5 }],
+    ['the spare-capacity retry', {}],
+  ]) {
+    it(`releases ${label} when a lost reserve reply is retried after the slot ended`, async () => {
+      const slotEndsAt = Date.parse('2026-09-02T12:15:00.000Z');
+      const clock = { now: slotEndsAt - 2_000 };
+      const base = makeRedis({}, clock.now);
+      const redis = {
+        ...base,
+        call(command, args) {
+          if (String(command).toUpperCase() === 'TIME') return [Math.floor(clock.now / 1000), (clock.now % 1000) * 1000];
+          return base.call(command, args);
+        },
+      };
+      let lost = 0;
+      let id = 0;
+      const budget = createXPostBudget({
+        ...X_SHARED_COVERAGE_MODEL,
+        now: () => clock.now,
+        idFactory: () => `late-${++id}`,
+        evalCommand: async (script, keys, args) => {
+          const result = runScript(script, keys, args, redis, script === ACK_RECEIPTS_LUA ? null : 6);
+          if (script === RESERVE_LUA && lost === 0) {
+            lost += 1;
+            clock.now += 5_000; // the relay's Upstash call times out after 5 s
+            return null;
+          }
+          return result;
+        },
+      });
+      const read = {
+        consumer: 'curated-feed',
+        operation: 'list-feed',
+        requestedPosts: 5,
+        coverageTotal: (96 * 5) + 25,
+        receiptScope: 'list:123',
+        deadlineMs: slotEndsAt,
+        ...coverage,
+      };
+
+      const refused = await budget.reserve(read);
+      assert.equal(refused.allowed, false);
+      assert.equal(refused.reason, 'source_window_expired');
+      assert.equal(refused.status.dailyUsed, 0, 'the returned status reflects the refund');
+      assert.equal(refused.status.monthlyUsed, 0, 'the returned status reflects the refund');
+      assert.equal(redis.store.get(DAY_KEY), '0', 'the day counter keeps no posts for a read that never ran');
+      assert.equal(redis.store.get(MONTH_KEY), '0', 'the month counter keeps no posts for a read that never ran');
+      const leftLocks = [...redis.store.keys()].filter(key => key.includes(':receipt-inflight:'));
+      assert.deepEqual(leftLocks, [], 'no receipt-inflight lock outlives the refused read');
+      assert.match(redis.store.get('intelligence:x-post-budget:v1:reservation:late-1'), /^settled:0:/);
+
+      clock.now = slotEndsAt + 60_000;
+      const next = await budget.reserve({
+        ...read,
+        deadlineMs: slotEndsAt + (15 * 60_000),
+        ...(coverage.coverageId ? { coverageId: 'list-slot:2026-09-02T12:15:00.000Z' } : {}),
+      });
+      assert.equal(next.allowed, true, `the next slot is not blocked (${next.reason})`);
+    });
+  }
+
   it('replays an own receipt-scoped reservation but not after its source window ends', () => {
     const nowMs = Date.parse('2026-09-02T12:00:00.000Z');
     const redis = makeRedis({}, nowMs);

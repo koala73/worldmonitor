@@ -19,7 +19,6 @@ afterEach(() => {
 });
 
 const PAID_MODEL = 'deepseek/deepseek-v4-flash';
-const FREE_MODEL = 'google/gemma-4-26b-a4b-it:free';
 const BACKUP_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 const modelOf = (init) => JSON.parse(init.body).model;
 
@@ -147,7 +146,7 @@ describe('seed-insights callLLM retry/budget', () => {
 
     const result = await callLLM('Some breaking headline', { retryDelayMs: 0 });
 
-    assert.deepEqual(models, [PAID_MODEL, FREE_MODEL, BACKUP_MODEL]);
+    assert.deepEqual(models, [PAID_MODEL, BACKUP_MODEL]);
     assert.equal(result?.provider, 'openrouter-free-backup');
   });
 });
@@ -276,7 +275,7 @@ describe('seed-insights callLLM does not sleep on an unreachable Retry-After (#6
       });
 
       assert.deepEqual(waits, [], 'equality must fail-fast, not sleep the full remainder');
-      assert.deepEqual(models, [PAID_MODEL, FREE_MODEL, BACKUP_MODEL], 'saved budget must reach the next provider');
+      assert.deepEqual(models, [PAID_MODEL, BACKUP_MODEL], 'saved budget must reach the next provider');
       assert.equal(result?.provider, 'openrouter-free-backup');
       assert.equal(result?.text, LONG_BRIEF);
     } finally {
@@ -339,14 +338,14 @@ describe('seed-insights callLLM output acceptance (#6001)', () => {
     );
     assert.equal(
       seen.filter((model) => model !== BACKUP_MODEL).length,
-      4,
-      'each of the two rejecting providers is sampled exactly twice',
+      2,
+      'the rejecting provider is sampled exactly twice',
     );
-    assert.equal(seen.length, 5);
+    assert.equal(seen.length, 3);
 
     // The resample must be the SAME model, back to back — a retry that
     // silently moved to the next model would satisfy the counts above.
-    const rejecting = seen.slice(0, 4);
+    const rejecting = seen.slice(0, 2);
     for (let i = 0; i < rejecting.length; i += 2) {
       assert.equal(
         rejecting[i], rejecting[i + 1],
@@ -455,9 +454,9 @@ describe('seed-insights callLLM output acceptance (#6001)', () => {
 
     assert.ok(result, 'the chain still lands on the provider whose sample is accepted');
     assert.equal(result.provider, 'openrouter-free-backup');
-    // No resample: each faulting provider is asked exactly once. Two faulting
-    // providers + the accepting backup = 3 calls, not 5.
-    assert.equal(bodies.length, 3, 'a faulted acceptor never earns a resample');
+    // No resample: the faulting provider is asked exactly once. One faulting
+    // provider + the accepting backup = 2 calls, not 3.
+    assert.equal(bodies.length, 2, 'a faulted acceptor never earns a resample');
     for (const { body } of bodies) {
       assert.equal(body.temperature, 0.1, 'a fault in our own gate must not heat the sampler');
       assert.equal(body.messages[1].content, 'user', 'no correction is appended for our own fault');

@@ -106,6 +106,7 @@ import {
   trackGateHit,
   trackLayoutCustomized,
 } from '@/services/analytics';
+import { canShowD0ProOffer } from '@/services/d0-pro-offer';
 import { scheduleD0ModalCloseRetry } from '@/services/signup-lifecycle';
 import {
   getLastViewedBeat,
@@ -1623,6 +1624,9 @@ export class EventHandlerManager implements AppModule {
           }),
           followBeat: (beatId) => addBeat(beatId),
           markAction: (action) => lifecycle.markD0Action(userId, action),
+          canShowProOffer: () => stillCurrent() && canShowD0ProOffer(userId, state.cohort),
+          onProOfferShown: () => trackGateHit('lifecycle-d0-follow-pro'),
+          onProOfferVisible: () => trackGateHit('lifecycle-d0-follow-pro-visible'),
           openNotificationsSettings: () => this.ctx.unifiedSettings?.open('notifications'),
         },
       });

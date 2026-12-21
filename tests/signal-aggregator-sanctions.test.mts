@@ -8,10 +8,11 @@ import { UK_SOURCE } from '../scripts/_uk-sanctions.mjs';
 import { UN_SOURCE } from '../scripts/_un-sanctions.mjs';
 import { CSL_ROW_ID, CSL_SOURCES } from '../scripts/_csl-sanctions.mjs';
 import { URP_ROW_ID, URP_SOURCES } from '../scripts/_us-restricted-sanctions.mjs';
+import { assertSanctionsCountSourcesMapped } from '../shared/sanctions-count-authorities.js';
 import { signalAggregator } from '@/services/signal-aggregator';
 
 const seedSource = readFileSync('scripts/seed-sanctions-pressure.mjs', 'utf8');
-const producer = vm.createContext({ console, Date, Math, Number, Array, Map, Set, String, RegExp, SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID });
+const producer = vm.createContext({ console, Date, Math, Number, Array, Map, Set, String, RegExp, SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID, assertSanctionsCountSourcesMapped });
 vm.runInContext(seedSource.replace(/^import\s.*$/gm, '')
   .replace(/loadEnvFile\([^)]+\);/, '')
   .replace(/async function fetchSource[\s\S]*/, ''), producer);

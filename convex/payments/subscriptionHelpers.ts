@@ -87,6 +87,7 @@ interface DodoSubscriptionData {
 }
 
 interface DodoPaymentData {
+  checkout_session_id?: string | null;
   payment_id: string;
   customer?: DodoCustomer;
   // Dodo payment payloads typically send these as numbers; dispute payloads
@@ -3008,6 +3009,17 @@ export async function handlePaymentOrRefundEvent(
   // unexpected value throws (loudly) in derivePaymentEventStatus.
   const status = derivePaymentEventStatus(eventType as RoutedPaymentEvent, data);
   const amount = webhookAmount(data);
+
+  // A retry may deliver processing or failure after success. Only advance
+  // evidence, and never infer the session from a recent checkout by this user.
+  const sessionId = data.checkout_session_id;
+  if (type === "charge" && !deletion && typeof sessionId === "string" && sessionId && sessionId.length <= 200) {
+    const session = await ctx.db.query("checkoutSessionEvents")
+      .withIndex("by_sessionId", (q) => q.eq("sessionId", sessionId)).first();
+    if (session?.userId === userId && session.paymentObserved !== "succeeded") {
+      await ctx.db.patch(session._id, { paymentObserved: status === "succeeded" ? "succeeded" : "attempt" });
+    }
+  }
 
   await ctx.db.insert("paymentEvents", {
     userId,

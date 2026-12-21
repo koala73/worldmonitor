@@ -95,10 +95,13 @@ const SECTION_RULES: ReadonlyArray<{
 ];
 
 const SOURCE_CITATION_RE = /^(?:([1-6])|\[([1-6])\])$/;
+// A model sometimes sends the whole list as one string, such as "[1]" or "[1, 2]".
+const SOURCE_LIST_STRING_RE = /^\[\s*\d+(?:\s*,\s*\d+)*\s*\]$/;
 const EVIDENCE_ID_RE = /^E\d{1,2}$/;
 
-function parseSourceCitations(value: unknown, sourceCount: number): number[] | 'malformed' | 'out-of-range' {
-  if (value === undefined) return [];
+function parseSourceCitations(raw: unknown, sourceCount: number): number[] | 'malformed' | 'out-of-range' {
+  if (raw === undefined) return [];
+  const value = typeof raw === 'string' && SOURCE_LIST_STRING_RE.test(raw.trim()) ? raw.trim().slice(1, -1).split(',') : raw;
   if (!Array.isArray(value) || value.length > 6) return 'malformed';
   const indexes: number[] = [];
   for (const entry of value) {
@@ -595,7 +598,7 @@ Each array contains zero to three objects with exactly these fields:
 Code supplies the section headings. Claims that break a section rule are discarded.
 
 Sections:
-- situation: what is happening, from the headlines. Cite at least one headline. At most two claims.
+- situation: what is happening, from the headlines. Cite at least one headline. At most two claims. This section is required: when a headline is hard to rephrase, repeat its own words as the sentence.
 - implications: what a headline means for ${countryName} in light of a data point. Cite at least one headline and at least one data point. Do not merely restate a data point.
 - risks: a risk to ${countryName} that a data point establishes, optionally tied to a headline. Cite at least one data point.
 - outlook: only data points of kind market or forecast, stating the probability and date as written. Leave empty when none are supplied.
@@ -612,6 +615,8 @@ Rules:
 - A sentence that states a number may cite only one data point that has a value. Put each data point's number in its own sentence.
 - In a sentence that cites only headlines, copy numbers exactly from the cited headlines.
 - Copy names and labels exactly as written, e.g. "Country Instability Index". Do not expand acronyms, and do not add titles or roles such as former or acting that the cited text does not state.
+- Before you return a sentence, check every name in it against the text it cites. Name a country, person, place or organization only when the cited headline or data point names it, and only in that form: a surname stays a surname, with no first name, office or title added. This includes the country of this brief: when the cited headline does not name it, leave it out.
+- Report the event, not the headline. Never write "the headline says" or put a bracketed number in "text". Use a form of "urge" only when the cited headline does; otherwise keep its own verb. State a year only when the cited text does.
 - Do not invent causes, impacts, quantities or forecasts, and do not use background knowledge.
 - Use empty arrays for sections the material does not support. Keep the whole brief under 300 words.
 ` : fallbackSystemPrompt;

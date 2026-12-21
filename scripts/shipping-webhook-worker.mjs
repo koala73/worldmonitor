@@ -532,6 +532,9 @@ function hazardTimeMs(value) {
   return ms !== null && ms > 0 ? ms : null;
 }
 
+// Same order the earthquake seeder merges in.
+const QUAKE_PRIORITY = Object.freeze({ usgs: 0, nrcan: 1, emsc: 2 });
+
 /**
  * Pure. One earthquake row of seismology:earthquakes:v1 as a candidate:
  * its event id, seen-set fingerprint, event time and delivery payload (minus
@@ -546,6 +549,7 @@ export function earthquakeCandidate(row) {
   const occurredMs = hazardTimeMs(row.occurredAt);
   const place = typeof row.place === 'string' ? row.place.trim() : '';
   const eventId = `eq:${row.id}`;
+  const source = quakeAgency(eventId);
   const quake = occurredMs === null ? null : { t: occurredMs, lat, lon, mag: magnitude };
   return {
     eventId,
@@ -553,16 +557,21 @@ export function earthquakeCandidate(row) {
     alsoRecord: [],
     windowExempt: false,
     feed: 'eq',
-    priority: row.source === 'nrcan' ? 1 : 0,
+    priority: QUAKE_PRIORITY[source],
     timeMs: occurredMs,
     closed: false,
     quake,
+    // This event's id at each agency that reported it.
+    agencyEventIds: Object.fromEntries([
+      ...Object.entries(row.agencyIds ?? {}).map(([agency, id]) => [agency, `eq:${id}`]),
+      [source, eventId],
+    ]),
     storm: null,
     payload: {
       eventId,
       hazardType: 'earthquakes',
       title: place ? `M${magnitude.toFixed(1)} - ${place}` : `M${magnitude.toFixed(1)} earthquake`,
-      source: row.source === 'nrcan' ? 'nrcan' : 'usgs',
+      source,
       sourceUrl: typeof row.sourceUrl === 'string' && row.sourceUrl ? row.sourceUrl : null,
       lat,
       lon,
@@ -710,13 +719,23 @@ function distanceKm(a, b) {
 }
 
 function quakeAgency(eventId) {
-  return eventId.startsWith('eq:nrcan:') ? 'nrcan' : 'usgs';
+  if (eventId.startsWith('eq:nrcan:')) return 'nrcan';
+  return eventId.startsWith('eq:emsc:') ? 'emsc' : 'usgs';
 }
 
 function sameQuake(a, b) {
   return Math.abs(a.t - b.t) <= QUAKE_MATCH.seconds * 1000
     && Math.abs(a.mag - b.mag) <= QUAKE_MATCH.magnitude + 1e-9
     && distanceKm(a, b) <= QUAKE_MATCH.km;
+}
+
+/**
+ * Two events the feed lists at once are separate quakes when one agency
+ * reported both. Without a shared agency they may be two agencies' copies.
+ */
+function listedSeparately(candidate, other) {
+  return Boolean(candidate.agencyEventIds && other && candidate.eventId !== other.eventId
+    && Object.keys(candidate.agencyEventIds).some((agency) => agency in other.agencyEventIds));
 }
 
 export function emptyHazardCounters() {
@@ -737,7 +756,7 @@ export function emptyHazardCounters() {
  *     registry's new window and it is not closed, unless it is another
  *     agency's copy of a seen quake or storm (registry dedupe.crossSource).
  * Within a tick the higher-priority row of one hazard goes first (USGS over
- * Earthquakes Canada; NHC, then GDACS and western-Pacific cyclones, then
+ * Earthquakes Canada over EMSC; NHC, then GDACS and western-Pacific cyclones, then
  * EONET), so the richer record is the one delivered.
  * Returns the occurrences, the [score, member] seen writes, the feeds to
  * mark initialized and counters.
@@ -762,7 +781,8 @@ export function diffHazards(feeds, seen, now, rule = HAZARD_RULE) {
     if (!initialized.has(feed)) initWrites.push(feed);
     const candidates = rows.map(toCandidate).filter(Boolean)
       .sort((a, b) => a.priority - b.priority || (a.timeMs ?? 0) - (b.timeMs ?? 0));
-    const feedIds = new Set(candidates.map((candidate) => candidate.eventId));
+    // Every id the feed still carries, including ids merged into another agency's event.
+    const listed = new Map(candidates.flatMap((candidate) => Object.values(candidate.agencyEventIds ?? {}).map((eventId) => [eventId, candidate])));
     const tickIds = new Set();
     for (const candidate of candidates) {
       if (tickIds.has(candidate.eventId)) continue;
@@ -784,12 +804,11 @@ export function diffHazards(feeds, seen, now, rule = HAZARD_RULE) {
       }
       // Another agency's copy of a seen hazard; never the same event's own
       // lower alert level (a GDACS escalation shares its storm name).
-      // A matching quake is a copy only when it came from the other agency or
-      // its id has left the feed (replaced): two quakes the feed still lists
-      // side by side are a doublet, not one event.
+      // A matching quake is a copy unless one agency still lists both: that
+      // is a doublet, not one event.
       const duplicate = [...known.values()].some((other) => !(other.eventId === candidate.family || other.eventId.startsWith(`${candidate.family}:`))
         && ((candidate.quake && other.quake && sameQuake(candidate.quake, other.quake)
-            && (!feedIds.has(other.eventId) || quakeAgency(other.eventId) !== quakeAgency(candidate.eventId)))
+            && !listedSeparately(candidate, listed.get(other.eventId)))
           || (candidate.storm && other.storms.has(candidate.storm))));
       for (const eventId of [candidate.eventId, ...candidate.alsoRecord]) {
         const member = hazardMember(candidate, eventId);

@@ -104,7 +104,7 @@ function ukProgramCode(regimeName) {
   return slug ? `UK-${slug}` : 'UK-FCDO';
 }
 
-function resolveCountry(rawName) {
+export function resolveCountry(rawName) {
   const trimmed = String(rawName || '').trim();
   if (!trimmed) return null;
   const demonymCode = UK_DEMONYM_TO_ISO2[trimmed.toLowerCase()];

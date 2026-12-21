@@ -1,3 +1,4 @@
+import productFacts from '../../shared/product-facts.generated.json';
 import { CURATED_COUNTRIES } from '@/config/countries';
 import {
   FLAGSHIP_BEATS,
@@ -8,6 +9,8 @@ import {
 } from '../../shared/beats';
 import { iso2ToCountryName, toIso2 } from '@/utils/country-codes';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
+import { getLocale } from '@/services/i18n';
+import { getReactivationHref } from '@/services/billing-state';
 import { openExternalUrl } from '@/services/external-navigation';
 import type { FollowBeatResult } from '@/services/followed-beats';
 import type { FollowMutationResult } from '@/services/followed-countries';
@@ -27,6 +30,9 @@ const FEATURED_COUNTRIES = ['US', 'UA', 'IR', 'IL', 'CN', 'TW'] as const;
 export interface D0FollowDeps {
   followCountry: (code: string) => Promise<FollowMutationResult>;
   followBeat: (beatId: BeatId) => Promise<FollowBeatResult>;
+  canShowProOffer?: () => boolean;
+  onProOfferShown?: () => void;
+  onProOfferVisible?: () => void;
   markAction?: (action: LifecycleD0Action) => Promise<boolean>;
   openNotificationsSettings?: () => void;
 }
@@ -164,6 +170,17 @@ const OVERLAY_CSS = `
   text-transform: uppercase;
   color: #7d8998;
   margin: 0 0 8px;
+}
+.wm-lifecycle-example {
+  border-top: 1px solid #34404f;
+  padding-top: 14px;
+  margin-top: 12px;
+}
+.wm-lifecycle-example p {
+  margin: 6px 0 12px;
+  font-size: var(--fs-body);
+  line-height: 1.45;
+  color: #e6edf3;
 }
 .wm-lifecycle-facts {
   margin: 0 0 12px;
@@ -402,8 +419,18 @@ interface OverlayShell {
   readonly title: HTMLElement;
   readonly subtitle: HTMLElement;
   readonly dismissBtn: HTMLButtonElement;
+  stopObservingOffer?: () => void;
   isClosed(): boolean;
 }
+
+const BEAT_QUESTIONS: Record<BeatId, string> = {
+  energy: 'Which oil supply disruptions this week could push prices higher?',
+  shipping: 'Which shipping routes face delays this week? Show me the sources.',
+  commodities: 'Which supply disruptions could affect critical mineral prices?',
+  conflict: 'Which airspace closures could force airlines to reroute today?',
+  cyber: 'Which recent internet outages affected more than one country?',
+  macro: 'Which currencies moved most this week, and what drove the moves?',
+};
 
 interface FollowPickerConfig<Id extends string> {
   kind: 'country' | 'beat';
@@ -412,6 +439,7 @@ interface FollowPickerConfig<Id extends string> {
   /** Offered by the follow button before anything is clicked. */
   initialChoice: Id | null;
   labelOf: (id: Id) => string;
+  question: (id: Id) => string;
   follow: (id: Id) => Promise<{ ok: boolean; reason?: string }>;
   action: LifecycleD0Action;
   capMessage: string;
@@ -455,6 +483,49 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
     status.textContent = text;
   };
 
+  let offerShown = false;
+  const showProOffer = (question: string): void => {
+    if (offerShown || !deps.canShowProOffer?.()) return;
+    const plan = productFacts.plans.find((p) => p.planKey === 'pro_monthly' && p.currentForCheckout && p.billingPeriod === 'monthly');
+    if (!plan?.price) return;
+    const price = new Intl.NumberFormat(getLocale(), { style: 'currency', currency: plan.priceCurrency }).format(plan.price);
+    const example = doc.createElement('div');
+    example.className = 'wm-lifecycle-example';
+    const heading = doc.createElement('strong');
+    heading.className = 'wm-lifecycle-kicker';
+    heading.textContent = 'Ask WM Analyst with Pro';
+    const prompt = doc.createElement('p');
+    prompt.textContent = `“${question}”`;
+    const link = doc.createElement('a');
+    link.className = 'wm-lifecycle-primary';
+    link.href = new URL(getReactivationHref(plan.planKey), plan.url).href;
+    link.textContent = `View Pro · ${price}/month`;
+    link.setAttribute('data-umami-event', 'lifecycle-d0-follow-pro-click');
+    example.append(heading, prompt, link);
+    section.append(example);
+    shell.dismissBtn.textContent = 'Continue for free';
+    offerShown = true;
+    deps.onProOfferShown?.();
+    // Keep the historical render count separate from actual viewport reach.
+    if (!deps.onProOfferVisible || typeof IntersectionObserver === 'undefined') return;
+    const observe = (): void => {
+      observer.disconnect();
+      if (!doc.hidden) observer.observe(link);
+    };
+    const observer = new IntersectionObserver((entries) => {
+      if (!shell.stopObservingOffer || doc.hidden || shell.isClosed() || !entries.some(e => e.intersectionRatio >= 0.5)) return;
+      shell.stopObservingOffer();
+      shell.stopObservingOffer = undefined;
+      if (deps.canShowProOffer?.()) deps.onProOfferVisible?.();
+    }, { threshold: 0.5 });
+    shell.stopObservingOffer = () => {
+      observer.disconnect();
+      doc.removeEventListener('visibilitychange', observe);
+    };
+    doc.addEventListener('visibilitychange', observe);
+    observe();
+  };
+
   const createPicker = <Id extends string>(config: FollowPickerConfig<Id>) => {
     const { followed, labelOf } = config;
     const inFlight = new Set<Id>();
@@ -495,8 +566,13 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
       if (res.ok) {
         followed.add(id);
         lastFollowed = id;
-        shell.dismissBtn.textContent = 'Go to dashboard';
+        if (!offerShown) shell.dismissBtn.textContent = 'Go to dashboard';
         void deps.markAction?.(config.action);
+        try {
+          showProOffer(config.question(id));
+        } catch {
+          // Offer eligibility and analytics must never block a saved follow.
+        }
       }
       // A refusal by the free limit cannot be retried, so it is not left selected.
       if (choice === id && (res.ok || res.reason === 'FREE_CAP')) choice = null;
@@ -546,6 +622,7 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
     followed: followedCountries,
     initialChoice: recentCountry,
     labelOf: getCountryLabel,
+    question: (id) => `What changed in ${getCountryLabel(id)} in the last 24 hours? Show me the sources.`,
     follow: deps.followCountry,
     action: 'country_followed',
     capMessage: 'Free accounts can follow up to 3 countries.',
@@ -565,6 +642,7 @@ function createD0FollowSection(options: D0FollowOptions, shell: OverlayShell): H
     followed: followedBeats,
     initialChoice: recentBeat,
     labelOf: (id) => getBeat(id)?.label ?? id,
+    question: (id) => BEAT_QUESTIONS[id],
     follow: deps.followBeat,
     action: 'beat_followed',
     capMessage: `Free accounts can follow ${FREE_TIER_BEAT_LIMIT} beat (Pro unlocks all ${FLAGSHIP_BEATS.length}).`,
@@ -1021,6 +1099,7 @@ export function mountSignupLifecycleOverlay(
   const closeWithoutDismiss = (): void => {
     if (closed) return;
     closed = true;
+    shell.stopObservingOffer?.();
     if (activeOverlayHandle === handle) activeOverlayHandle = null;
     focusTrap.deactivate();
     overlay.remove();

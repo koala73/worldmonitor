@@ -7,6 +7,7 @@ import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
 import { getCountryEnergyProfile } from '../server/worldmonitor/intelligence/v1/get-country-energy-profile';
 import { installRedis } from './helpers/fake-upstash-redis.mts';
 import { drainResponseHeaders } from '../server/_shared/response-headers';
+import { emsLoadUrl } from '../scripts/lib/regional-energy-feeds.mjs';
 
 const now = Date.parse('2026-10-29T16:00:00Z');
 const snapshot = (sourceId = 'pgcb', overrides = {}) => ({
@@ -189,4 +190,28 @@ test('optional cache failures disable response caching and recovery clears the m
       assert.equal(drainResponseHeaders(request)?.['X-No-Cache'], expectedError ? '1' : undefined);
     }
   }
+});
+
+test('Serbia does not present live hours as current once the live part stops updating', async () => {
+  // Every partial run renews fetchedAt, so age alone must take the kept hours out.
+  const fixture = (name: string) => readFileSync(new URL(`./fixtures/regional-energy/${name}`, import.meta.url), 'utf8');
+  const start = Date.parse('2026-11-26T03:11:00Z');
+  let liveBroken = false;
+  const fetchFn = async (url: string) => new Response(
+    url === emsLoadUrl('2026-11-26') ? (liveBroken ? '<html>maintenance</html>' : fixture('ems-live-2026-11-26.json'))
+      : url === emsLoadUrl('2026-11-24') ? fixture('ems-live-2026-11-24-consolidated.json') : 'null');
+  let snapshot: unknown = null;
+  const liveHours: number[] = [];
+  for (let run = 0; run <= 4; run++) {
+    const nowMs = start + run * 3600000;
+    const previous = snapshot;
+    snapshot = await fetchRegionalEnergyFeed('ems', { fetchFn, nowMs, readSnapshot: async () => previous });
+    const [feed] = await readRegionalEnergyFeeds('RS', async () => snapshot, nowMs);
+    assert.equal(feed.status, 'available');
+    assert.equal(feed.observations.filter(p => p.area === '').length, 8, `run ${run}: the consolidated day stays`);
+    liveHours.push(feed.observations.filter(p => p.area === 'provisional').length);
+    liveBroken = true;
+  }
+  // The newest live hour starts at 01:00Z: 2 h 11 min old at the first run, over five hours at the fourth.
+  assert.deepEqual(liveHours, [3, 3, 3, 0, 0]);
 });

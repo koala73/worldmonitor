@@ -431,6 +431,7 @@ function notifyHash(str) {
 }
 
 async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800 }) {
+  if (!notificationDedup.notificationQueueingEnabled()) return false;
   try {
     const variantSuffix = variant ? `:${variant}` : '';
     const dedupMaterial = buildDedupMaterial(eventType, payload?.title, payload?.coalesceKey);
@@ -1182,6 +1183,7 @@ async function dispatchAviationNotifications(alerts, notifySource) {
   const aviationSeverityBand = notifySource.band;
   const aviationAlertKey = a => `${a.iata}:${aviationSeverityBand(a)}`;
   const currentKeys = new Set(severeAlerts.filter(a => a.iata).map(aviationAlertKey));
+  if (!notificationDedup.notificationQueueingEnabled()) return forgetClearedClosures(notifySource.prevKey, currentKeys);
   const prev = await upstashGet(notifySource.prevKey);
   const prevSet = new Set(Array.isArray(prev) ? prev : []);
   const newAlerts = severeAlerts.filter(a => a.iata && !prevSet.has(aviationAlertKey(a)));
@@ -1229,6 +1231,7 @@ async function dispatchAviationNotifications(alerts, notifySource) {
 }
 
 async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {}) {
+  if (!notificationDedup.notificationQueueingEnabled()) return forgetClearedClosures(NOTAM_PREV_CLOSED_KEY, new Set(closedIcaos));
   const prev = await upstashGet(NOTAM_PREV_CLOSED_KEY);
   const prevSet = new Set(Array.isArray(prev) ? prev : []);
   const newClosures = closedIcaos.filter(icao => !prevSet.has(icao));
@@ -1259,6 +1262,15 @@ async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {
       dedupTtl: 21_600, // 6h
     });
   }
+}
+
+// Notifications are off (#12779). Drop closures that ended, so one that returns
+// after re-enabling alerts again; keep the active ones, so they do not repeat.
+// Nothing is added: a closure nobody was alerted to is still owed an alert.
+async function forgetClearedClosures(prevKey, active) {
+  const prev = await upstashGet(prevKey);
+  if (!Array.isArray(prev) || prev.length === 0) return;
+  await upstashSet(prevKey, prev.filter(key => active.has(key)), PREV_STATE_TTL);
 }
 
 // ─── Page-load bootstrap aggregate ───────────────────────────────────────────

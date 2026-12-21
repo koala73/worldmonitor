@@ -23,6 +23,8 @@
 
 import type { Clerk } from '@clerk/clerk-js';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
+import type { SignupIntent } from '../../shared/signup-intent';
+import { signupIntentProps } from '../../shared/clerk-signup-intent';
 import { EULA_PATH, PRIVACY_PATH, absoluteLegalUrl } from '../../shared/legal';
 import {
   SIGN_IN_CODE_SUBTITLE,
@@ -47,6 +49,9 @@ import {
   CLERK_SCRIPT_LOAD_TIMEOUT_MS,
   injectScript,
   joinOrStartClerkLoad,
+  requireClerkSiteData,
+  SITE_DATA_BLOCKED_MESSAGE,
+  SiteDataBlockedError,
 } from '../../shared/clerk-umd-loader';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
@@ -294,11 +299,12 @@ export { CLERK_SCRIPT_LOAD_TIMEOUT_MS, injectScript };
  * clerk-auth-gotchas skill. Clears the cached promise on failure so a transient
  * network error doesn't permanently poison auth.
  */
-function loadClerkUmd(
+async function loadClerkUmd(
   publishableKey: string,
   timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
 ): Promise<void> {
-  if (getClerkInstance() && getClerkUICtor()) return Promise.resolve();
+  requireClerkSiteData();
+  if (getClerkInstance() && getClerkUICtor()) return;
   if (umdLoadPromise) return umdLoadPromise;
   umdLoadPromise = (async () => {
     const host = clerkFapiHost(publishableKey);
@@ -500,17 +506,6 @@ export function getClerk(): ClerkInstance | null {
   return clerkInstance;
 }
 
-// Chinese in-app browsers (WeChat/Weibo/QQ/UC/Baidu) routinely block or
-// time out script loads from Cloudflare-fronted third-party hosts like
-// clerk.worldmonitor.app — a `clerk-load-failed` there is environmental
-// (Great-Firewall-class), not actionable, and not a Clerk-CDN-outage
-// Chinese in-app WebViews (WeChat, Weibo, QQ, UC, Baidu) routinely fail to
-// reach Clerk's CDN due to local network/WebView policies rather than an
-// outage on our side; dropping their `clerk-load-failed` events keeps both
-// Sentry and the daily auth-unavailable readout focused on actionable signal
-// (WORLDMONITOR-T7). A real CDN outage still alarms via every other browser,
-// so the load-failure capture keeps its value.
-
 /**
  * Map a dashboard Clerk surface failure reason + thrown error to the closed
  * `auth-unavailable` telemetry vocabulary shared with `/pro` and the daily
@@ -535,7 +530,9 @@ export function toDashboardAuthUnavailableReason(
 // Sentry queue keeps @sentry/browser behind the shared scheduler, and telemetry
 // stays strictly best-effort — it must never throw into a click handler.
 function captureClerkSurfaceFailure(action: string, err: unknown, reason: string): void {
-  if (reason === 'clerk-load-failed' && isChineseInAppBrowserUserAgent()) return;
+  const failure = toDashboardAuthUnavailableReason(reason, err);
+  // These WebViews often cannot reach Clerk's CDN (WORLDMONITOR-T7).
+  if ((failure === 'clerk_load_failed' || failure === 'clerk_load_timeout') && isChineseInAppBrowserUserAgent()) return;
   if (
     isAuthUnavailableAction(action)
     && typeof window !== 'undefined'
@@ -544,7 +541,7 @@ function captureClerkSurfaceFailure(action: string, err: unknown, reason: string
   ) {
     try {
       const detail: AuthUnavailableDomDetail = {
-        reason: toDashboardAuthUnavailableReason(reason, err),
+        reason: failure,
         action,
       };
       window.dispatchEvent(new CustomEvent<AuthUnavailableDomDetail>(AUTH_UNAVAILABLE_DOM_EVENT, { detail }));
@@ -590,7 +587,8 @@ export function reportClerkSurfaceFailure(
   effects.log(`[clerk] ${action} failed (${reason}):`, err);
   effects.capture(action, err, reason);
   const what = action === 'open-sign-in' ? 'Sign in' : 'Create account';
-  effects.notify(`${what} could not open. ${AUTH_BLOCKED_HINT}`);
+  const hint = err instanceof SiteDataBlockedError ? SITE_DATA_BLOCKED_MESSAGE : AUTH_BLOCKED_HINT;
+  effects.notify(`${what} could not open. ${hint}`);
 }
 
 function scheduleNextFrame(cb: () => void): void {
@@ -636,22 +634,30 @@ export function runClerkSurfaceOpen(
   }
 }
 
-function openLoadedClerkSignIn(): void {
+// The two code-card escape actions reopen the opposite form. Each new
+// launcher resets the context, including an ordinary header sign-in.
+let modalIntent: SignupIntent = 'other';
+
+function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
+  modalIntent = source;
   // Never pass withSignUp here. Under strict enumeration protection the served
   // Clerk UI turns an unknown email into a "no account found" notice instead of a
   // sign-up, and hides the footer Sign up link that new visitors need.
-  clerkInstance?.openSignIn({ appearance: getAppearance() });
+  clerkInstance?.openSignIn({ appearance: getAppearance(), ...signupIntentProps(source) });
 }
 
-function openClerkSurface(action: 'open-sign-in' | 'open-sign-up'): Promise<void> {
+function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: SignupIntent): Promise<void> {
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
     if (typeof document !== 'undefined') showToast('Sign-in is not available in this build.', 6000);
     return Promise.resolve();
   }
   const open = action === 'open-sign-in'
-    ? openLoadedClerkSignIn
-    : () => clerkInstance?.openSignUp({ appearance: getAppearance() });
+    ? () => openLoadedClerkSignIn(source)
+    : () => {
+      modalIntent = source;
+      clerkInstance?.openSignUp({ appearance: getAppearance(), ...signupIntentProps(source) });
+    };
   // Distinct reasons so Sentry can tell the "components not attached" race
   // (the surface open threw) apart from a "Clerk bundle never loaded" failure
   // (initClerk rejected: dynamic-import 4xx/5xx, transient network) — querying
@@ -731,8 +737,8 @@ async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
 }
 
 /** Open the Clerk sign-in modal. Resolves once it opened or failed visibly; never rejects. */
-export function openSignIn(): Promise<void> {
-  return openClerkSurface('open-sign-in');
+export function openSignIn(source: SignupIntent = 'other'): Promise<void> {
+  return openClerkSurface('open-sign-in', source);
 }
 
 function summarizeClerkHydrationError(err: unknown): { name: string; message: string } {
@@ -931,8 +937,8 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
  * first-class action rather than hiding it behind Clerk's sign-in
  * footer link.
  */
-export function openSignUp(): Promise<void> {
-  return openClerkSurface('open-sign-up');
+export function openSignUp(source: SignupIntent = 'other'): Promise<void> {
+  return openClerkSurface('open-sign-up', source);
 }
 
 /**
@@ -964,6 +970,7 @@ function installSignUpEscapeToSignIn(clerk: ClerkInstance): void {
       runClerkSurfaceOpen(
         () => clerk.openSignIn({
           appearance: getAppearance(),
+          ...signupIntentProps(modalIntent),
           ...(emailAddress ? { initialValues: { emailAddress } } : {}),
         }),
         (err) => reportClerkSurfaceFailure('open-sign-in', 'sign-up-escape', err),
@@ -999,6 +1006,7 @@ function installSignInEscapeToSignUp(clerk: ClerkInstance): void {
       runClerkSurfaceOpen(
         () => clerk.openSignUp({
           appearance: getAppearance(),
+          ...signupIntentProps(modalIntent),
           ...(emailAddress ? { initialValues: { emailAddress } } : {}),
         }),
         (err) => reportClerkSurfaceFailure('open-sign-up', 'sign-in-escape', err),

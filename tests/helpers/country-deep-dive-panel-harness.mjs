@@ -164,7 +164,7 @@ async function compileCountryDeepDivePanelBundle(resilienceWidgetMode) {
       }
     `],
     ['sanitize-stub', `
-      export function sanitizeUrl(value) {
+      export function validateUrl(value) {
         if (!value) return '';
         try {
           const parsed = new URL(value, 'https://example.com');
@@ -173,6 +173,7 @@ async function compileCountryDeepDivePanelBundle(resilienceWidgetMode) {
           return '';
         }
       }
+      export const sanitizeUrl = validateUrl;
       export function escapeHtml(value) { return value ?? ''; }
       export function safeHtmlToString(value) { return String(value ?? ''); }
     `],

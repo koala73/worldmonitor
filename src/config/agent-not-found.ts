@@ -355,6 +355,7 @@ export function buildHumanNotFoundHtml(path?: string): string {
     '    @media (max-width: 420px) { nav { gap: 0 11px; font-size: 13px; } }',
     '    @media (prefers-reduced-motion: reduce) { .card { transition: none; } }',
     '  </style>',
+    '  <script async nonce="wm-static-bootstrap" src="/tools/first-touch.js"></script>',
     '</head>',
     '<body>',
     '  <header>',

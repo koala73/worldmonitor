@@ -11613,6 +11613,20 @@
       ]
     },
     {
+      "host": "publications.europa.eu",
+      "provider": "Publications Office of the European Union (Official Journal)",
+      "kind": "structured",
+      "observed": true,
+      "license": "EU reuse notice (2011/833/EU); reuse permitted with source acknowledgement.",
+      "attribution": "Official Journal of the European Union, Publications Office; https://publications.europa.eu",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_eu-official-journal.mjs"
+        }
+      ]
+    },
+    {
       "host": "publiceyenews.com",
       "provider": "publiceyenews.com",
       "kind": "feed",
@@ -13482,6 +13496,20 @@
         },
         {
           "path": "scripts/seed-capital-flows.mjs"
+        }
+      ]
+    },
+    {
+      "host": "stats.wto.org",
+      "provider": "api.wto.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit stats.wto.org and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_wto-bulk-flows.mjs"
         }
       ]
     },
@@ -22068,6 +22096,20 @@
         },
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.seismicportal.eu",
+      "provider": "EMSC-CSEM SeismicPortal",
+      "kind": "structured",
+      "observed": true,
+      "license": "Creative Commons Attribution 4.0 International (CC BY 4.0), including commercial use",
+      "attribution": "Credit: EMSC-CSEM SeismicPortal, https://www.seismicportal.eu. Terms: https://www.seismicportal.eu/terms.html",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/seismology/emsc-geojson.mjs"
         }
       ]
     },

@@ -337,7 +337,7 @@ it('logs once a second what the worker is refreshing, and stops when refreshes a
   assert.equal(lines[0].live, 2);
   assert.deepEqual(lines[0].stages, { queue: 1, direct_headers: 1, direct_body: 1, parse: 1 });
   assert.deepEqual(lines[0].holding, [['parse.example', 'parse', 40_000], ['body.example', 'direct_body', 0]]);
-  assert.deepEqual(lines[0].parsed, { count: 0, chars: 0 });
+  assert.deepEqual(lines[0].parsed, { count: 0, chars: 0, ms: 0 });
 
   // The loop was held for 2.5 s past the next tick.
   hold(2_500);
@@ -353,14 +353,14 @@ it('logs once a second what the worker is refreshing, and stops when refreshes a
   assert.deepEqual(lines.map(line => line.event), ['tick', 'tick', 'slow_parse', 'tick']);
   assert.equal(lines[2].ms, 4_500);
   assert.deepEqual(lines[3].holding, [['parse.example', 'write', 40_000]]);
-  assert.deepEqual(lines[3].parsed, { count: 2, chars: 40_700, slowest: ['parse.example', 40_000, 4_500] });
+  assert.deepEqual(lines[3].parsed, { count: 2, chars: 40_700, ms: 4_500, slowest: ['parse.example', 40_000, 4_500] });
   assert.equal(lines[3].settled, 1);
 
   parsing.settle('updated');
   advance(1_000);
   assert.deepEqual(lines[4].holding, []);
   assert.deepEqual(lines[4].stages, { queue: 1, direct_headers: 1 });
-  assert.deepEqual(lines[4].parsed, { count: 0, chars: 0 });
+  assert.deepEqual(lines[4].parsed, { count: 0, chars: 0, ms: 0 });
   waiting.settle('failed');
   advance(10_000);
   assert.equal(lines.length, 6, 'one last line reports the settlement, then silence');
@@ -403,9 +403,37 @@ it('names the slowest parse even when every parse took under a millisecond', asy
   second.mark('parse', 900);
   second.mark('write');
   advance(1_000);
-  assert.deepEqual(lines[0].parsed, { count: 2, chars: 1_200, slowest: ['second.example', 900, 0] });
+  assert.deepEqual(lines[0].parsed, { count: 2, chars: 1_200, ms: 0, slowest: ['second.example', 900, 0] });
   first.settle('updated');
   second.settle('updated');
+  trace.finish(200);
+});
+
+it('logs from a stage change when the heartbeat timer never fires, then keeps a fresh timer', async t => {
+  const { ctx, lines, advance, hold } = refreshLines(t);
+  const trace = new DigestLifecycle(ctx);
+  const first = trace.beginRefresh('first.example');
+  const second = trace.beginRefresh('second.example');
+  first.mark('direct_headers');
+  // The runtime dropped the timer: 2.5 s pass and it has not run.
+  hold(2_500);
+  first.mark('parse', 9_000);
+  assert.deepEqual(lines.map(line => [line.event, line.via, line.lag_ms]), [['tick', 'stage', 1_500]]);
+  assert.deepEqual(lines[0].holding, [['first.example', 'parse', 9_000]]);
+
+  hold(40);
+  first.mark('write');
+  second.mark('direct_headers');
+  assert.equal(lines.length, 1, 'a stage change inside the second does not log');
+  advance(1_000);
+  assert.deepEqual(lines.map(line => line.via), ['stage', undefined], 'the dropped timer does not log a second line');
+  assert.deepEqual(lines[1].parsed, { count: 1, chars: 9_000, ms: 40, slowest: ['first.example', 9_000, 40] });
+
+  // Dropped again, and only settlements follow.
+  hold(2_000);
+  first.settle('updated');
+  assert.deepEqual([lines[2].via, lines[2].settled, lines[2].lag_ms], ['stage', 1, 1_000]);
+  second.settle('failed');
   trace.finish(200);
 });
 
@@ -427,8 +455,8 @@ it('waits out the rest of the second when the runtime fires the heartbeat timer 
   trace.finish(200);
 });
 
-it('stops re-arming a heartbeat that keeps firing early, and resumes on the next stage change', async t => {
-  const { ctx, lines, advance } = refreshLines(t);
+it('logs from a stage change when the heartbeat timer keeps firing early', async t => {
+  const { ctx, lines, advance, hold } = refreshLines(t);
   const trace = new DigestLifecycle(ctx);
   const refresh = trace.beginRefresh('feed.example');
   refresh.mark('direct_headers');
@@ -436,10 +464,16 @@ it('stops re-arming a heartbeat that keeps firing early, and resumes on the next
   advance(5_000);
   assert.equal(lines.length, 0, 'the sixth early call leaves no timer');
 
+  // Every later timer fires early too: only stage changes can write the line.
   refresh.mark('direct_body');
-  advance(1_000);
-  assert.deepEqual(lines.map(line => line.event), ['tick']);
+  assert.deepEqual(lines.map(line => [line.via, line.lag_ms]), [['stage', 4_000]]);
   assert.deepEqual(lines[0].holding, [['feed.example', 'direct_body', 0]]);
-  refresh.settle('failed');
+  for (let i = 0; i < 6; i++) t.mock.timers.tick(1_000);
+  hold(1_900);
+  refresh.mark('parse', 500);
+  assert.equal(lines.length, 1, 'under two seconds since the last line');
+  hold(100);
+  refresh.settle('updated');
+  assert.deepEqual([lines[1].via, lines[1].lag_ms, lines[1].settled, lines[1].parsed.count], ['stage', 1_000, 1, 1]);
   trace.finish(200);
 });

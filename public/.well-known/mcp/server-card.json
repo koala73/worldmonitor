@@ -103,7 +103,7 @@
     },
     {
       "name": "get_natural_disasters",
-      "description": "USGS and NRCan earthquakes at M4.5+, NASA FIRMS wildfires and other hazards. Coverage can be incomplete. geo_filter counts missing dates or coordinates. transportCoverage reports reduced storm or regional detail in large results. A smaller projection can retain it.",
+      "description": "USGS, NRCan and EMSC earthquakes at M4.5+, NASA FIRMS wildfires and other hazards. Coverage can be incomplete. geo_filter counts missing dates or coordinates. transportCoverage reports reduced storm or regional detail in large results. A smaller projection can retain it.",
       "_meta": {
         "ui": {
           "resourceUri": "ui://worldmonitor/natural-disasters-v3.html"
@@ -331,7 +331,7 @@
     },
     {
       "name": "get_test_site_seismicity",
-      "description": "USGS earthquakes within 100 km of monitored nuclear test sites, with a 0-100 concern score and per-site counts and maxima. Scores cannot confirm a test. A fresh, empty unfiltered result means no nearby events in the current feed window.",
+      "description": "Earthquakes within 100 km of monitored nuclear test sites, with a 0-100 concern score and per-site counts and maxima. Scores cannot confirm a test. A fresh, empty unfiltered result means no nearby events in the current feed window.",
       "_meta": {
         "worldmonitor/access": "free-account",
         "worldmonitor/category": "geopolitical-security"
@@ -564,7 +564,7 @@
     },
     {
       "name": "get_signal_convergence",
-      "description": "Ranks one-degree cells by overlap and volume of protests, military flights, USNI fleet region centroids and USGS earthquakes over 24 hours. Alerts include location, domains and counts. With fresh inputs, an empty list means no cell met the threshold.",
+      "description": "Ranks one-degree cells by overlap and volume of protests, military flights, USNI fleet region centroids and earthquakes over 24 hours. Alerts include location, domains and counts. With fresh inputs, an empty list means no cell met the threshold.",
       "_meta": {
         "worldmonitor/access": "subscription",
         "worldmonitor/category": "geopolitical-security"

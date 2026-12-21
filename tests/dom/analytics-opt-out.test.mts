@@ -35,6 +35,7 @@ import {
   destroyAuthAnalytics,
   identifyUser,
   initAuthAnalytics,
+  isAnalyticsHeldForAccountRestore,
   initAnalytics,
   isAnalyticsOptedOut,
   resetAnalyticsForTesting,
@@ -225,6 +226,22 @@ describe('product analytics opt-out', () => {
         detail: { accountId, authGeneration: 1, handoffGeneration: 1, origin: 'sign-in', outcome },
       }));
     }
+
+    it('holds checkout attribution through initial restore and later account changes', () => {
+      initAnalytics({ waitForAccountRestore: true });
+      initAuthAnalytics();
+      expect(isAnalyticsHeldForAccountRestore()).toBe(true);
+      emitAuth({ user: { id: 'user_1' }, isPending: false });
+      expect(isAnalyticsHeldForAccountRestore()).toBe(true);
+      restoreFinished('user_1');
+      expect(isAnalyticsHeldForAccountRestore()).toBe(false);
+      emitAuth({ user: { id: 'user_2' }, isPending: false });
+      expect(isAnalyticsHeldForAccountRestore()).toBe(true);
+      restoreFinished('user_2', 'error');
+      expect(isAnalyticsHeldForAccountRestore()).toBe(true);
+      restoreFinished('user_2');
+      expect(isAnalyticsHeldForAccountRestore()).toBe(false);
+    });
 
     it('holds the tracker until the signed-in account\'s preferences are restored', () => {
       initAnalytics({ waitForAccountRestore: true });
