@@ -293,6 +293,8 @@ writeFileSync(new URL('./seen', import.meta.url), String(process.env.RELAY_NOTIF
     const context = {
       RELAY_NOTIFICATIONS_ENABLED: false,
       CHOKEPOINT_RPC_URL: 'http://chokepoint.test',
+      RELAY_API_BASE: 'http://relay-api.test',
+      fetchWarmPing: (_label, request) => request(),
       AbortSignal,
       warmPingHeaders: () => ({}),
       fetch: async () => {

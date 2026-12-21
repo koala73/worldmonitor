@@ -118,7 +118,12 @@ const {
   buildPassEditions,
   alertLatency,
   formatAlertLatency,
+  resolveClassifyApiBase,
+  fetchWarmPing,
 } = require('./lib/classify-digest-request.cjs');
+// Base for the cache warm-pings below: API_BASE_URL on self-host (compose points
+// it at the app container), production otherwise. Same resolver as Classify (#7437).
+const RELAY_API_BASE = resolveClassifyApiBase();
 const {
   DIGEST_WARM_ACTIVATION_KEY,
   DIGEST_WARM_HEARTBEAT_KEY,
@@ -7185,16 +7190,17 @@ function startMiddleEastStrikesV2Loop() {
 // so service statuses are always cached (TTL is 30 min).
 // ─────────────────────────────────────────────────────────────
 const SERVICE_STATUSES_SEED_INTERVAL_MS = 15 * 60 * 1000; // 15 min (TTL/2)
-const SERVICE_STATUSES_RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1/list-service-statuses';
+const SERVICE_STATUSES_RPC_URL = `${RELAY_API_BASE}/api/infrastructure/v1/list-service-statuses`;
 
 async function seedServiceStatuses() {
   try {
-    const resp = await fetch(SERVICE_STATUSES_RPC_URL, {
+    const resp = await fetchWarmPing('ServiceStatuses', () => fetch(SERVICE_STATUSES_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[ServiceStatuses] Seed ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
@@ -8273,9 +8279,12 @@ function startTheaterPostureSeedLoop() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Warm-ping shared auth — relay → api.worldmonitor.app
+// Warm-ping shared auth — relay → RELAY_API_BASE
 //
-// All warm-pings call api.worldmonitor.app/api/* edge functions. These are
+// Every warm-ping sets redirect: 'manual'. fetch resends custom headers across
+// origins, so following a redirect could hand the relay key to another host.
+//
+// All warm-pings call ${RELAY_API_BASE}/api/* edge functions. These are
 // non-premium but NOT anonymous: in normal traffic they require a browser
 // session token or an API key. Origin-trust used to satisfy them, but the
 // gateway dropped all Origin/Referer trust in the #3541 hardening — Origin
@@ -8323,7 +8332,7 @@ function warmPingHeaders(extra = {}) {
 // keeps CDN caching from hiding the handler from the warm-ping loop.
 // ─────────────────────────────────────────────────────────────
 const CII_WARM_PING_INTERVAL_MS = 8 * 60 * 1000; // 8 min (live cache TTL is 10 min)
-const CII_RPC_URL = 'https://api.worldmonitor.app/api/intelligence/v1/get-risk-scores';
+const CII_RPC_URL = `${RELAY_API_BASE}/api/intelligence/v1/get-risk-scores`;
 
 function ciiWarmPingUrl() {
   return `${CII_RPC_URL}?_wm_warm_ping=${Date.now()}`;
@@ -8331,10 +8340,11 @@ function ciiWarmPingUrl() {
 
 async function seedCiiWarmPing() {
   try {
-    const resp = await fetch(ciiWarmPingUrl(), {
+    const resp = await fetchWarmPing('CII', () => fetch(ciiWarmPingUrl(), {
       headers: warmPingHeaders(),
+      redirect: 'manual',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[CII] Warm-ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
@@ -8363,16 +8373,17 @@ function startCiiWarmPingLoop() {
 // seconds after the interval starts, so a 5-minute tick could land just before
 // expiry and re-read the cached reading on every other tick.
 const CHOKEPOINT_WARM_PING_INTERVAL_MS = 6 * 60 * 1000;
-const CHOKEPOINT_RPC_URL = 'https://api.worldmonitor.app/api/supply-chain/v1/get-chokepoint-status';
+const CHOKEPOINT_RPC_URL = `${RELAY_API_BASE}/api/supply-chain/v1/get-chokepoint-status`;
 
 async function seedChokepointWarmPing() {
   try {
-    const resp = await fetch(CHOKEPOINT_RPC_URL, {
+    const resp = await fetchWarmPing('Chokepoints', () => fetch(CHOKEPOINT_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[Chokepoints] Warm-ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
@@ -8416,17 +8427,18 @@ function startChokepointWarmPingLoop() {
 // seed-meta on every live fetch; we just need to call it regularly.
 // ─────────────────────────────────────────────────────────────
 const CABLE_HEALTH_WARM_PING_INTERVAL_MS = 30 * 60 * 1000; // 30 min
-const CABLE_HEALTH_RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1/get-cable-health';
+const CABLE_HEALTH_RPC_URL = `${RELAY_API_BASE}/api/infrastructure/v1/get-cable-health`;
 
 async function seedCableHealthWarmPing() {
   try {
     const startedAt = Date.now();
-    const resp = await fetch(CABLE_HEALTH_RPC_URL, {
+    const resp = await fetchWarmPing('CableHealth', () => fetch(CABLE_HEALTH_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[CableHealth] Warm-ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
