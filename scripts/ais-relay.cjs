@@ -4,7 +4,7 @@
  * Proxies aisstream.io data to browsers via WebSocket
  *
  * Deploy on Railway with:
- *   AISSTREAM_API_KEY=your_key
+ *   AISSTREAM_API_KEY=your_key (or AIS_FEED_PROVIDER=pelyr with PELYR_API_KEY)
  *
  * Local: node scripts/ais-relay.cjs
  *
@@ -208,6 +208,13 @@ const {
   classifyAisFailure,
   createAisReconnectPolicy,
 } = require('../shared/ais-watchdog.js');
+const {
+  PELYR_STREAM_URL,
+  buildPelyrSubscription,
+  createPelyrTranslator,
+  pelyrCloseDetail,
+  pelyrErrorDetail,
+} = require('../shared/pelyr-feed.js');
 const chinaCountryStockIndexHelpersPromise = import('./_country-stock-index.mjs');
 // Terminal handler attached AT DECLARATION. This promise is created at module
 // load but not awaited until seedWeatherAlerts() runs, so without a .catch()
@@ -250,10 +257,29 @@ const _heapStats = v8.getHeapStatistics();
 console.log(`[Relay] Heap limit: ${(_heapStats.heap_size_limit / 1024 / 1024).toFixed(0)}MB`);
 
 const RELAY_TEST_MODE = process.env.RELAY_TEST_MODE === 'true';
+// Which vendor feeds ship positions. Chosen explicitly rather than by which key is
+// present, so storing a Pelyr key never switches production on its own.
+const AIS_PROVIDER = (process.env.AIS_FEED_PROVIDER || '').trim().toLowerCase() || 'aisstream';
+if (AIS_PROVIDER !== 'aisstream' && AIS_PROVIDER !== 'pelyr') {
+  console.error('[Relay] AIS disabled: AIS_FEED_PROVIDER must be "aisstream" or "pelyr"');
+}
+const AIS_IS_PELYR = AIS_PROVIDER === 'pelyr';
+const AIS_KEY_NAME = AIS_IS_PELYR ? 'PELYR_API_KEY' : 'AISSTREAM_API_KEY';
 const AISSTREAM_URL = RELAY_TEST_MODE && process.env.AISSTREAM_URL
   ? process.env.AISSTREAM_URL
   : 'wss://stream.aisstream.io/v0/stream';
-const API_KEY = process.env.AISSTREAM_API_KEY || process.env.VITE_AISSTREAM_API_KEY;
+const PELYR_URL = RELAY_TEST_MODE && process.env.PELYR_STREAM_URL
+  ? process.env.PELYR_STREAM_URL
+  : PELYR_STREAM_URL;
+// Test-only: lets the relay run against an area-limited Pelyr plan.
+const PELYR_TEST_BBOX = RELAY_TEST_MODE && process.env.PELYR_TEST_BBOX
+  ? JSON.parse(process.env.PELYR_TEST_BBOX)
+  : undefined;
+const API_KEY = AIS_IS_PELYR
+  ? process.env.PELYR_API_KEY
+  : AIS_PROVIDER === 'aisstream'
+    ? process.env.AISSTREAM_API_KEY || process.env.VITE_AISSTREAM_API_KEY
+    : undefined;
 const PORT = process.env.PORT || 3004;
 // Unset = every interface, which Railway and the Docker network need. A native
 // install with no container boundary sets RELAY_BIND_HOST=127.0.0.1.
@@ -269,7 +295,7 @@ const RELAY_SELF_HOST = !RELAY_BIND_HOST || RELAY_BIND_HOST === '0.0.0.0' || REL
 let relayBoundPort = PORT;
 
 if (!API_KEY) {
-  console.warn('[Relay] AIS disabled: AISSTREAM_API_KEY is not set (other relay and seed services remain available)');
+  console.warn(`[Relay] AIS disabled: ${AIS_KEY_NAME} is not set (other relay and seed services remain available)`);
 }
 
 const MAX_WS_CLIENTS = 10; // Cap WS clients — app uses HTTP snapshots, not WS
@@ -11303,6 +11329,7 @@ function getRelayRollingMetrics() {
     },
     ais: {
       enabled: !!API_KEY,
+      provider: AIS_PROVIDER,
       connected: upstreamSocket?.readyState === WebSocket.OPEN,
       currentPositionReady: aisPositionFreshness.currentPositionReady,
       positionStale: aisPositionFreshness.positionStale,
@@ -11462,6 +11489,9 @@ const SNAPSHOT_INTERVAL_MS = Math.max(2000, Number(process.env.AIS_SNAPSHOT_INTE
 const CANDIDATE_RETENTION_MS = 2 * 60 * 60 * 1000; // 2 hours
 const MAX_DENSITY_ZONES = 200;
 const MAX_CANDIDATE_REPORTS = 1500;
+const translatePelyrFrame = createPelyrTranslator();
+let pelyrDroppedFrames = 0;
+
 // Hard size cap for vesselMeta. Active global AIS fleet is ~50-70k unique
 // MMSIs at any given time (UNCTAD/MarineTraffic estimates). 50k headroom
 // covers steady state with the 24h TTL; a hostile or buggy upstream that
@@ -11687,7 +11717,41 @@ function updateVesselChokepoints(mmsi, lat, lon) {
   else vesselChokepoints.set(mmsi, next);
 }
 
-function processRawUpstreamMessage(raw, onSubscriptionError) {
+// Pelyr frames that are about the connection, not a ship. Returns true when the
+// frame was one of those.
+function handlePelyrControlFrame(frame, { onSubscriptionError, sendSubscription }) {
+  switch (frame?.type) {
+    case 'position':
+      return false;
+    case 'welcome':
+      pelyrDroppedFrames = 0;
+      sendSubscription();
+      return true;
+    case 'subscribed':
+      console.log(`[Relay] Pelyr subscription active${frame.notes?.length ? `: ${frame.notes.join('; ')}` : ''}`);
+      return true;
+    case 'heartbeat':
+      // Cumulative per connection, so only the increase is news.
+      if (frame.dropped > pelyrDroppedFrames) {
+        console.warn(`[Relay] Pelyr dropped ${frame.dropped - pelyrDroppedFrames} frames: this relay is reading too slowly`);
+        pelyrDroppedFrames = frame.dropped;
+      }
+      return true;
+    case 'notice':
+      console.warn(`[Relay] Pelyr notice ${frame.code}: ${frame.message}`);
+      return true;
+    case 'error': {
+      const { message, statusCode } = pelyrErrorDetail(frame);
+      console.error(`[Relay] Pelyr error ${message}`);
+      onSubscriptionError(message, statusCode);
+      return true;
+    }
+    default:
+      return true;
+  }
+}
+
+function processRawUpstreamMessage(raw, { onSubscriptionError, sendSubscription }) {
   messageCount++;
   if (messageCount % 5000 === 0) {
     const mem = process.memoryUsage();
@@ -11696,8 +11760,11 @@ function processRawUpstreamMessage(raw, onSubscriptionError) {
 
   let acceptedType = null;
   try {
-    const parsed = JSON.parse(raw);
-    if (typeof parsed?.error === 'string' && parsed.error.trim()) {
+    let parsed = JSON.parse(raw);
+    if (AIS_IS_PELYR) {
+      if (handlePelyrControlFrame(parsed, { onSubscriptionError, sendSubscription })) return null;
+      parsed = translatePelyrFrame(parsed);
+    } else if (typeof parsed?.error === 'string' && parsed.error.trim()) {
       onSubscriptionError(parsed.error);
       return null;
     }
@@ -11716,7 +11783,8 @@ function processRawUpstreamMessage(raw, onSubscriptionError) {
 
   // Heavily throttled WS fanout: every 50th message only
   // The app primarily uses HTTP snapshot polling, WS is for rare external consumers
-  if (clients.size > 0 && messageCount % 50 === 0) {
+  // Never for Pelyr: its licence forbids re-serving stream frames.
+  if (!AIS_IS_PELYR && clients.size > 0 && messageCount % 50 === 0) {
     const message = raw.toString();
     for (const client of clients) {
       if (client.readyState === WebSocket.OPEN) {
@@ -17129,10 +17197,13 @@ function connectUpstream() {
   // replacing a failed socket during the error-to-close gap.
   if (upstreamSocket) return;
 
-  console.log('[Relay] Connecting to aisstream.io...');
+  const providerName = AIS_IS_PELYR ? 'Pelyr' : 'aisstream.io';
+  console.log(`[Relay] Connecting to ${providerName}...`);
   aisUpstreamMetrics.connectionAttempts++;
-  const socket = new WebSocket(AISSTREAM_URL, {
+  const socket = new WebSocket(AIS_IS_PELYR ? PELYR_URL : AISSTREAM_URL, {
     handshakeTimeout: AIS_HANDSHAKE_TIMEOUT_MS,
+    // Pelyr authenticates the upgrade; aisstream.io takes the key in the subscription.
+    ...(AIS_IS_PELYR ? { headers: { Authorization: `Bearer ${API_KEY}` } } : {}),
   });
   let socketServedData = false;
   let socketFailureRecorded = false;
@@ -17238,11 +17309,17 @@ function connectUpstream() {
     setImmediate(drainUpstreamQueue);
   };
 
-  const onSubscriptionError = (message) => {
-    recordUpstreamOutcome({ message });
+  const onSubscriptionError = (message, statusCode = 0) => {
+    recordUpstreamOutcome({ message, statusCode });
     // The key is sent after upgrade, so subscription errors arrive as data.
     // The close handler releases the socket and schedules the classified delay.
     socket.terminate();
+  };
+
+  // Pelyr sends a welcome frame first and closes a socket that has not subscribed
+  // within 5 s of it.
+  const sendSubscription = () => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(buildPelyrSubscription(PELYR_TEST_BBOX)));
   };
 
   const drainUpstreamQueue = () => {
@@ -17261,7 +17338,7 @@ function connectUpstream() {
            Date.now() - startedAt < UPSTREAM_DRAIN_BUDGET_MS) {
       const raw = dequeueUpstreamMessage();
       if (!raw) break;
-      const acceptedType = processRawUpstreamMessage(raw, onSubscriptionError);
+      const acceptedType = processRawUpstreamMessage(raw, { onSubscriptionError, sendSubscription });
       if (socketFailureRecorded) return;
       if (acceptedType) {
         // A successful WebSocket upgrade or arbitrary JSON frame is not AIS
@@ -17313,10 +17390,11 @@ function connectUpstream() {
       socket.terminate();
       return;
     }
-    console.log('[Relay] Connected to aisstream.io');
+    console.log(`[Relay] Connected to ${providerName}`);
     socketOpenedAt = Date.now();
     upstreamSocketOpenedMono = monoNow();
     armPositionWatchdog();
+    if (AIS_IS_PELYR) return;
     socket.send(JSON.stringify({
       APIKey: API_KEY,
       BoundingBoxes: [[[-90, -180], [90, 180]]],
@@ -17349,18 +17427,24 @@ function connectUpstream() {
     scheduleUpstreamDrain();
   });
 
-  socket.on('close', (_code, reason) => {
+  socket.on('close', (code, reason) => {
     if (upstreamSocket === socket) {
+      const pelyrClose = AIS_IS_PELYR ? pelyrCloseDetail(code) : null;
       if (!relayShuttingDown && !socketFailureRecorded) {
         const message = reason.toString();
-        const failure = classifyAisFailure({ message });
+        const statusCode = pelyrClose?.statusCode || 0;
+        const failure = classifyAisFailure({ message, statusCode });
         if (failure.kind !== 'rate-limit') aisReconnectPolicy.onCleanClose();
         recordUpstreamOutcome({
           // A generic policy close can mean a malformed subscription, not auth.
           message: failure.kind === 'transport' ? '' : message,
+          statusCode,
           servedData: socketServedData,
           positionTimedOut: socketPositionTimedOut,
         });
+      }
+      if (pelyrClose?.reconnectAfterMs) {
+        upstreamPendingReconnectDelayMs = Math.max(upstreamPendingReconnectDelayMs ?? 0, pelyrClose.reconnectAfterMs);
       }
       releaseUpstreamSocket();
       console.log('[Relay] Disconnected');

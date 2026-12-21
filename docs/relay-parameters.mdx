@@ -41,6 +41,8 @@ Set these before enabling strict relay auth.
 | Variable | Set On | Default | Required | Purpose |
 | --- | --- | --- | --- | --- |
 | `AISSTREAM_API_KEY` | Railway | none | Yes | Auth for AIS upstream stream source. |
+| `AIS_FEED_PROVIDER` | Railway | `aisstream` | No | Vendor that feeds ship positions: `aisstream` or `pelyr`. |
+| `PELYR_API_KEY` | Railway | none | Only when `AIS_FEED_PROVIDER=pelyr` | Auth for the Pelyr stream. Needs a plan with no area limit. |
 | `VITE_AISSTREAM_API_KEY` | Local dev only | none | No | Local fallback if `AISSTREAM_API_KEY` is missing. Not recommended for production. |
 | `PORT` | Railway/local | `3004` | No | HTTP server listen port for relay process. |
 | `RELAY_BIND_HOST` | Local | all interfaces | No | Address the relay listens on. Native installs outside Docker set `127.0.0.1`; leave unset on Railway. |
