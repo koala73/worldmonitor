@@ -124,10 +124,15 @@ vi.mock('@/config/panels', () => ({
   isFreePanelCapCounted: () => false,
 }));
 vi.mock('@/config/variant', () => ({ SITE_VARIANT: 'full' }));
+let subscription: { planKey: string; status: string } | null = null;
+let billingChanged: () => void;
 vi.mock('@/services/billing', () => ({
-  getSubscription: () => null,
+  getSubscription: () => subscription,
   isSubscriptionLoaded: () => true,
-  onSubscriptionChange: () => () => {},
+  onSubscriptionChange: (callback: () => void) => {
+    billingChanged = callback;
+    return () => {};
+  },
   openBillingPortal: async () => ({ outcome: 'no-customer' as const }),
   prereserveBillingPortalTab: () => null,
   listBusinessSeats: async () => ({
@@ -233,6 +238,7 @@ beforeAll(async () => {
 beforeEach(() => {
   session.user = { id: 'A', name: 'User A', email: 'a@example.com', role: 'pro' };
   entitlementState = proState();
+  subscription = null;
   document.body.replaceChildren();
   storageValues.clear();
   vi.stubGlobal('localStorage', storage);
@@ -270,6 +276,7 @@ describe('Settings -> API Keys: which section each plan sees', () => {
   // and this tab was their way in. #9687 replaced it with the desktop section
   // and no Starter offer; Starter sales fell from 3-8 a week to about zero.
   it('offers a Pro owner API Starter below their desktop keys, Terms first', async () => {
+    subscription = { planKey: 'pro_monthly', status: 'active' };
     openApiKeysPage();
     await keysLoaded();
 
@@ -281,14 +288,30 @@ describe('Settings -> API Keys: which section each plan sees', () => {
     expect(consent).not.toBeNull();
     const price = offer?.querySelector('[data-api-starter-price]');
     await vi.waitFor(() => expect(price?.textContent).toMatch(/USD\s99\.99 per month/));
-    expect(price?.textContent).toMatch(/USD\s899\.99 per year/);
-    expect(price?.parentElement?.textContent).toContain('Switching from individual Pro keeps your billing cycle.');
+    expect(price?.textContent).not.toContain('per year');
     expect(price!.compareDocumentPosition(consent!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(consent!.compareDocumentPosition(cta!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     cta!.click();
     const { DODO_PRODUCTS } = await import('@/config/products');
     await vi.waitFor(() => expect(startCheckout).toHaveBeenCalledWith(DODO_PRODUCTS.API_STARTER_MONTHLY));
+  });
+
+  it('shows monthly checkout for Pro Business and updates only the price when an annual Pro subscription arrives', async () => {
+    entitlementState = { ...proState(), planKey: 'pro_business_annual' };
+    subscription = { planKey: 'pro_business_annual', status: 'active' };
+    openApiKeysPage();
+    await keysLoaded();
+    const price = panel().querySelector('[data-api-starter-price]');
+    await vi.waitFor(() => expect(price?.textContent).toMatch(/USD\s99\.99 per month/));
+    expect(price?.parentElement?.textContent).not.toContain('per year');
+    nameInput()!.value = 'Work laptop';
+    entitlementState = { ...proState(), planKey: 'pro_annual' };
+    subscription = { planKey: 'pro_annual', status: 'active' };
+    billingChanged();
+    await vi.waitFor(() => expect(price?.textContent).toMatch(/USD\s899\.99 per year/));
+    expect(price?.parentElement?.textContent).not.toContain('per month');
+    expect(nameInput()?.value).toBe('Work laptop');
   });
 
   it('shows an API-plan owner the existing API key section unchanged', async () => {
