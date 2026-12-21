@@ -237,6 +237,44 @@ describe("welcome experiment", () => {
     expect((await t.query(report, range)).value.firstPaid).toBe(1);
   });
 
+  test.each([true, undefined, false])("reports a zero-amount refund with is_partial=%s", async (partial) => {
+    const t = setup();
+    await t.run(async ctx => {
+      await ctx.db.insert("checkoutSessionEvents", { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start, authExperiment });
+      const payment = { userId: USER_ID, status: "succeeded", currency: "USD", dodoPaymentId: "first" } as const;
+      await ctx.db.insert("paymentEvents", { ...payment, type: "charge", amount: 4000, occurredAt: start + 1, rawPayload: {} });
+      await ctx.db.insert("paymentEvents", { ...payment, type: "refund", amount: 0, occurredAt: start + 2,
+        rawPayload: partial === undefined ? {} : { is_partial: partial } });
+    });
+    const { signup } = await t.query(internal.payments.checkoutSessionLog.checkoutAuthFunnel, { ...range, days: 7 });
+    expect(signup.firstPaid).toBe(1);
+    expect(signup.netUnknown).toBe(partial === false ? 0 : 1);
+    expect(signup.netFirstChargeMinor).toEqual(partial === false ? { USD: 0 } : {});
+  });
+
+  test("isolates long untagged histories and continues the auth report", async () => {
+    const t = setup();
+    await t.run(async ctx => {
+      const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start };
+      for (let i = 0; i < 100; i++) {
+        await ctx.db.insert("checkoutSessionEvents", { ...session, occurredAt: start - 1 });
+      }
+      await ctx.db.insert("checkoutSessionEvents", { ...session, authExperiment });
+      for (let i = 1; i <= 25; i++) {
+        await ctx.db.insert("checkoutSessionEvents", { ...session, userId: `other-${i}`, occurredAt: start + i, authExperiment });
+      }
+    });
+    const query = internal.payments.checkoutSessionLog.checkoutAuthFunnel;
+    const page = await t.query(query, { ...range, days: 7 });
+    expect(page.skippedHistorySessions).toBe(1);
+    expect(page.signup.hostedCheckout).toBe(24);
+    expect(page.isDone).toBe(false);
+    const next = await t.query(query, { ...range, days: 7, cursor: page.continueCursor });
+    expect(next.skippedHistorySessions).toBe(0);
+    expect(next.signup.hostedCheckout).toBe(1);
+    expect(next.isDone).toBe(true);
+  });
+
   test.each(["1", "0"])("honors the buyer's saved analytics choice %s before storing attribution", async (choice) => {
     const t = setup();
     await t.run(async (ctx) => {

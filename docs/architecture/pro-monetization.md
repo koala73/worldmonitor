@@ -198,8 +198,10 @@ Deploy the optional Convex field and relay first. Before enabling production enr
 verify both paths with test accounts, including the sign-in link, opt-out, cancellation,
 retry and entitlement delivery. The matching same-tab return binds the attempt to
 the Clerk account in session storage. Only that account and product can retry with
-the arm until hosted checkout opens or one hour after the original attempt, whichever
-comes first. The account ID stays out of the experiment payload.
+the arm until Pro receives a valid Dodo checkout URL or one hour after the original
+attempt, whichever comes first. The account ID stays out of the experiment payload.
+Pro clears the attempt and emits `checkout-handoff` before navigation. This event
+cannot confirm arrival at Dodo. If navigation stops, a retry starts without the tag.
 Verify a test provider payment against the ledger and a refund
 against the report. Leave enrollment off if attribution cannot be reconciled.
 
@@ -210,11 +212,16 @@ against the report. Leave enrollment off if attribution cannot be reconciled.
 - Run internal `payments/checkoutSessionLog:checkoutAuthFunnel` with the same UTC
   assignment interval [`sinceMs`, `untilMs`), fixed `asOfMs`, optional `vw`, `days` of 7
   or 14, and null `cursor`. Follow `continueCursor` until `isDone` and sum pages.
+  Sum `skippedHistorySessions` across pages. It counts candidate sessions whose
+  first arm could not be established within 100 retained rows. Multiple sessions
+  can belong to one account. Any skips make coverage incomplete. Reconcile them
+  before deciding on rollout.
   Wait for the entire interval to mature. Each account's first retained tagged hosted
   checkout fixes its arm. Count first paid accounts per assigned browser. Compare
   `netFirstChargeMinor` per assignment separately by currency, after refunds and lost
   disputes through the cutoff. Exclude renewals and later charges. Report
-  `paidTimingUnknown` and `netUnknown` separately. Reconcile against provider records
+  `paidTimingUnknown` and `netUnknown` separately. A succeeded refund without a usable
+  amount leaves net unknown unless a full reversal is established. Reconcile against provider records
   before interpreting net receipts as revenue.
 - These are estimates. Missing analytics, cross-device returns, account opt-outs and
   switches without a hosted session can break coverage. Compare assignment balance,

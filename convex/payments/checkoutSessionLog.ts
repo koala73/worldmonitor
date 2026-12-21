@@ -192,8 +192,8 @@ const cohortArgs = {
 export const welcomeExperimentFunnel = internalQuery({
   args: { ...cohortArgs, channel: v.optional(welcomeChannel) },
   handler: async (ctx, args) => {
-    const { arms, ...page } = await experimentPage(ctx, args, "welcomeExperiment", WEEK_MS);
-    return { control: arms.control, value: arms.value, ...page };
+    const { arms, isDone, continueCursor } = await experimentPage(ctx, args, "welcomeExperiment", WEEK_MS);
+    return { control: arms.control, value: arms.value, isDone, continueCursor };
   },
 });
 
@@ -231,8 +231,14 @@ async function addFirstChargeNet(
     return;
   }
   const reversals = summarizePaymentRevocations(relevant);
-  const net = isPaymentChargeRevoked(reversals, charge.dodoPaymentId, charge.amount)
-    ? 0 : charge.amount - (reversals.refunded.get(charge.dodoPaymentId) ?? 0);
+  const revoked = isPaymentChargeRevoked(reversals, charge.dodoPaymentId, charge.amount);
+  // Webhook ingestion stores unusable amounts as zero. A known full reversal
+  // still establishes zero net even if a partial refund lacks an amount.
+  if (!revoked && relevant.some(row => row.type === "refund" && row.status === "succeeded" && row.amount === 0)) {
+    bucket.netUnknown++;
+    return;
+  }
+  const net = revoked ? 0 : charge.amount - (reversals.refunded.get(charge.dodoPaymentId) ?? 0);
   bucket.netFirstChargeMinor[charge.currency] = (bucket.netFirstChargeMinor[charge.currency] ?? 0) + net;
 }
 
@@ -261,6 +267,7 @@ async function experimentPage(
       q.gte("occurredAt", sinceMs).lt("occurredAt", Math.min(untilMs + windowMs, asOfMs)))
     .paginate({ cursor, numItems: 25 });
   const arms = { control: experimentCounts(), value: experimentCounts(), chooser: authCounts(), signup: authCounts() };
+  let skippedHistorySessions = 0;
   for (const session of page) {
     const assignment = session[key];
     if (!assignment || session.anonymous) continue;
@@ -276,7 +283,13 @@ async function experimentPage(
     let scanned = 0;
     let first = false;
     for await (const prior of sessions) {
-      if (++scanned > HISTORY_LIMIT) throw new Error("Checkout history exceeds report limit");
+      if (++scanned > HISTORY_LIMIT) {
+        // Existing welcome readers do not check for incomplete coverage.
+        if (key === "welcomeExperiment") throw new Error("Checkout history exceeds report limit");
+        // The first arm is unknown. Count candidate sessions outside both arms.
+        skippedHistorySessions++;
+        break;
+      }
       if (!prior.anonymous && prior[key]) {
         first = prior._id === session._id;
         break;
@@ -292,7 +305,7 @@ async function experimentPage(
       await addFirstChargeNet(ctx, arms[arm], userId, assignedAt, end, asOfMs);
     }
   }
-  return { arms, isDone, continueCursor };
+  return { arms, isDone, continueCursor, skippedHistorySessions };
 }
 
 export class PaymentHistoryLimitError extends Error {}
