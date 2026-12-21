@@ -133,6 +133,9 @@ async function attemptStageClaim(
     s4CountryActivityCache: args.s4CountryActivityCache,
   });
 
+  // Persist assignment with the decision, including the no-send arm. A
+  // re-held claim retains its original arm and clock through every retry.
+  const experiment = verdict.s1Experiment ? { s1Experiment: verdict.s1Experiment } : {};
   if (!verdict.ok) {
     if (verdict.retryWithinWindow) {
       const nextAttemptAt = args.now + holdRetryDelayMs(args.stage, verdict.reason);
@@ -171,6 +174,7 @@ async function attemptStageClaim(
       } else {
         await ctx.db.patch(heldId, {
           status: "skipped",
+          ...experiment,
           skippedReason: verdict.reason,
           expiresAt: undefined,
           nextAttemptAt: undefined,
@@ -181,6 +185,7 @@ async function attemptStageClaim(
         userId: args.userId,
         stage: args.stage,
         status: "skipped",
+        ...experiment,
         claimedAt: args.now,
         skippedReason: verdict.reason,
       });
@@ -200,6 +205,7 @@ async function attemptStageClaim(
   if (heldId) {
     await ctx.db.patch(heldId, {
       status: "claimed",
+      ...experiment,
       claimedAt: args.now,
       attemptAt: args.now,
       nextAttemptAt: nextClaimAttemptAt,
@@ -212,6 +218,7 @@ async function attemptStageClaim(
       userId: args.userId,
       stage: args.stage,
       status: "claimed",
+      ...experiment,
       claimedAt: args.now,
       attemptAt: args.now,
       nextAttemptAt: nextClaimAttemptAt,
@@ -409,7 +416,13 @@ export const scanLifecycleEmails = internalMutation({
       .take(SCAN_BATCH);
     for (const held of heldRows) {
       if (now >= (held.expiresAt ?? 0)) {
-        await ctx.db.delete(held._id);
+        if (held.s1Experiment) {
+          await ctx.db.patch(held._id, {
+            status: "skipped", skippedReason: "window_closed", nextAttemptAt: undefined, expiresAt: undefined,
+          });
+        } else {
+          await ctx.db.delete(held._id);
+        }
         continue;
       }
       await runCandidate(held.userId, held.stage, { existingHeldId: held._id });

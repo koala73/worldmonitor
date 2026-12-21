@@ -112,6 +112,50 @@ Check unknown intent coverage before comparing cohorts. Keep this account report
 
 After the first labeled write, deploying the old Convex schema can fail validation. To stop attribution, roll back the browser launchers and deploy a backend revision that stops reading the label from Clerk but retains `signupIntent: v.optional(v.string())` on `users`. This preserves existing labels and lets the backend ignore metadata from older tabs and delayed webhooks. Keep the optional field until no stored user document contains it.
 
+## S1 Daily Brief trial experiment (#12491)
+
+**Off by default.** After the Convex schema, index and functions are deployed and launch is approved,
+set `LIFECYCLE_S1_BRIEF_START_MS` in Convex to a future UTC epoch time in milliseconds.
+Keep that value fixed. The run covers accounts first seen in the next 28 days, including the start
+and excluding the end. Allow five more days for the last S1 scans. Existing lifecycle switches,
+the original holdout, verified email, suppression, frequency and entitlement checks still apply.
+
+At the first eligible S1 scan (48 to under 120 hours after signup), trial-eligible accounts in
+the lifecycle treatment group enter one of two comparisons. An independent account hash splits
+each group 50/50. The ledger keeps the assignment and its time across retries.
+
+| Country follow at assignment | Control | Treatment | Effect measured |
+| --- | --- | --- | --- |
+| Yes | `followerSilent` receives no S1 | `followerSample` receives the example | Introducing the sample invitation |
+| No | `standard` receives the existing invitation | `sample` receives the example | Changing the subject and content |
+
+Both offers require dashboard confirmation. Later follows can suppress an ordinary invitation
+without moving the account between groups. Never pool these comparisons or infer a copy-only
+effect for followers. The existing lifecycle reports mix treatments.
+
+Run internal `lifecycle/readout:s1BriefExperiment` with the original `startMs`, a fixed
+`asOfMs` and `cursor: null`. Sum each arm across pages using `continueCursor` until `isDone`.
+Keep results private. Count from assignment, including failed and skipped sends.
+
+- Primary outcome is `trial7d / mature7d` from any source. Silent controls can start in settings.
+  Use `s1Trial7d` only to diagnose attribution. `offersSent` records provider acceptance, not inbox delivery.
+- Compare `hostedCheckout` and `firstPaid` per `mature21d`. Report `paidTimingUnknown` separately.
+  Trial lift alone does not establish paid lift. Missing checkout logs and account deletion limit coverage.
+- Monitor provider complaints and unintended sends immediately. Pause on either, including any
+  S1 send to a silent control or holdout. Check seven-day unsubscribes and complaints per mature
+  account before expanding. Address changes and later suppression updates can hide earlier events.
+
+Make one final comparison 54 days after start, within the 90-day checkout retention window.
+Require at least 150 mature accounts per follower arm or 1,000 per nonfollower arm and at least
+10 trial starts across each comparison. These are reporting floors, not a power guarantee.
+Report absolute differences with 95% confidence intervals. Use two-sided Fisher exact tests
+with Holm correction across the two comparisons at 5%. Treat sparse or inconclusive results
+as insufficient evidence to expand. Review any increase in unsubscribes before rollout.
+
+To stop, unset the variable. This blocks new assignments and pending experimental sends at their
+next eligibility check. It cannot recall in-flight mail. Unassigned accounts resume ordinary
+S1 rules. Preserve the optional ledger field and index during a code rollback.
+
 ## First five minutes after signup (#12491)
 
 The first successful country or beat save in the Day 0 screen shows one sample WM Analyst question. The follow stays saved on exit. Only lifecycle treatment accounts with verified free access in their first five minutes qualify. Exclude trial history, pending checkouts and active Pro flows. The link selects monthly pricing without starting checkout.

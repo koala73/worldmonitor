@@ -1536,6 +1536,14 @@ export default defineSchema({
     skippedReason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
     offersTrial: v.optional(v.boolean()),
+    s1Experiment: v.optional(v.object({
+      startMs: v.number(),
+      assignedAt: v.number(),
+      arm: v.union(
+        v.literal("followerSilent"), v.literal("followerSample"),
+        v.literal("standard"), v.literal("sample"),
+      ),
+    })),
     payload: v.optional(
       v.object({
         to: v.string(),
@@ -1547,6 +1555,7 @@ export default defineSchema({
     ),
   })
     .index("by_userId_stage", ["userId", "stage"])
+    .index("by_s1_run", ["s1Experiment.startMs", "s1Experiment.assignedAt"])
     .index("by_userId_sentAt", ["userId", "sentAt"])
     .index("by_status_claimedAt", ["status", "claimedAt"])
     .index("by_status_nextAttemptAt", ["status", "nextAttemptAt"]),

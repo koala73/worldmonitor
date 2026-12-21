@@ -22,7 +22,7 @@ const UNSUBSCRIBE_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=Unsubscribe%20from%2
 
 export type LifecycleEmailInput =
   | { stage: "s0"; unsubscribeUrl: string | null }
-  | { stage: "s1"; trialEligible?: boolean; unsubscribeUrl: string | null }
+  | { stage: "s1"; trialEligible?: boolean; sampleBrief?: boolean; unsubscribeUrl: string | null }
   | {
       stage: "s2";
       proMonthlyPriceCents: number;
@@ -139,6 +139,26 @@ function buildStageCopy(input: LifecycleEmailInput): StageCopy {
         };
       }
       const ctaUrl = lifecycleUrl("/dashboard", "s1", { action: "start-digest-trial" });
+      if (input.sampleBrief) {
+        return {
+          kicker: "Pro Daily Brief",
+          subject: "Inside a Pro brief | Why delays outlasted the Suez blockage",
+          preheader: "A sample from the Suez Canal blockage. Try 7 morning briefs free, no card needed.",
+          heading: "The canal reopened. When would cargo arrive?",
+          intro: "Here’s a sample morning brief from the day the Suez Canal reopened.",
+          cardLabel: "Historical example",
+          bullets: [
+            "29 March 2021 — Crews freed the Ever Given after six days. Hundreds of ships were waiting to pass through Suez.",
+            "Ships that normally arrive days apart could reach European ports together, moving the queue to the docks.",
+            "Watch Rotterdam. If ships wait longer for a berth as the canal clears, expect delivery delays to continue.",
+          ],
+          body: "Get a morning brief on global events and the countries you follow. Confirm on your dashboard. No card required. The trial stops after 7 days.",
+          buttonLabel: "Start 7-day free trial",
+          ctaUrl,
+          secondaryLink: { label: "Or set up free critical country alerts", url: alertsUrl },
+          note: "You can change your email preferences in Notification Settings.",
+        };
+      }
       return {
         kicker: "7-day Pro brief trial",
         subject: "Still exploring WorldMonitor? Try the daily Pro brief free for 7 days",
