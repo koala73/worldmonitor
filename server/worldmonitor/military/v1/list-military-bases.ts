@@ -48,11 +48,16 @@ interface BboxL1Slot {
   entryCount: number;
   expiresAt: number;
 }
+type BboxLookupOutcome =
+  | { kind: 'result'; value: ListMilitaryBasesResponse }
+  | { kind: 'retry'; next: { version: string; rawKeys: boolean; fromL1: boolean } }
+  | { kind: 'missing-active' };
+
 let activeVersionL1: ActiveVersionSlot | null = null;
 let activeVersionInFlight: Promise<{ version: string; rawKeys: boolean } | null> | null = null;
 const bboxResultL1 = new Map<string, BboxL1Slot>();
 let bboxResultL1TotalEntries = 0;
-const bboxInFlight = new Map<string, Promise<ListMilitaryBasesResponse | null>>();
+const bboxInFlight = new Map<string, Promise<BboxLookupOutcome>>();
 const baseMetaL1ByVersion = new Map<string, Map<string, Record<string, unknown>>>();
 
 function isMilitaryBasesL1Enabled(): boolean {
@@ -369,11 +374,7 @@ export async function listMilitaryBases(
       const l1Hit = readBboxResultL1(cacheKey);
       if (l1Hit) return l1Hit;
 
-      const executeLookup = async (): Promise<
-        | { kind: 'result'; value: ListMilitaryBasesResponse; cacheable: boolean }
-        | { kind: 'retry'; next: { version: string; rawKeys: boolean; fromL1: boolean } }
-        | { kind: 'missing-active' }
-      > => {
+      const executeLookup = async (): Promise<BboxLookupOutcome> => {
         const antimeridian = swLon > neLon;
         const cap = getGeoSearchCap(zoom);
         const prefix = getKeyPrefix();
@@ -403,7 +404,7 @@ export async function listMilitaryBases(
           try {
             const parsed = unwrapEnvelope(JSON.parse(rawCached)).data as ListMilitaryBasesResponse | null;
             if (parsed && typeof parsed === 'object' && Array.isArray(parsed.bases)) {
-              return { kind: 'result', value: parsed, cacheable: true };
+              return { kind: 'result', value: parsed };
             }
           } catch {
             // Fall through to GEOSEARCH results on malformed cached entry.
@@ -438,7 +439,7 @@ export async function listMilitaryBases(
           }
           const computed: ListMilitaryBasesResponse = { bases: [], clusters: [], totalInView: 0, truncated: false };
           scheduleBackgroundWrite(setCachedJson(cacheKey, computed, BBOX_REDIS_TTL_SECONDS));
-          return { kind: 'result', value: computed, cacheable: true };
+          return { kind: 'result', value: computed };
         }
 
         const metaMap = await resolveBaseMetaMap(v, metaKey, allIds, rawKeys);
@@ -485,39 +486,25 @@ export async function listMilitaryBases(
           truncated,
         };
         scheduleBackgroundWrite(setCachedJson(cacheKey, computed, BBOX_REDIS_TTL_SECONDS));
-        return { kind: 'result', value: computed, cacheable: true };
+        return { kind: 'result', value: computed };
       };
 
       let pending = bboxInFlight.get(cacheKey);
-      let retryNext: { version: string; rawKeys: boolean; fromL1: boolean } | null = null;
-      let missingActive = false;
       if (!pending) {
-        pending = (async (): Promise<ListMilitaryBasesResponse | null> => {
-          const outcome = await executeLookup();
-          if (outcome.kind === 'retry') {
-            retryNext = outcome.next;
-            return null;
-          }
-          if (outcome.kind === 'missing-active') {
-            missingActive = true;
-            return null;
-          }
-          return outcome.value;
-        })().finally(() => {
+        pending = executeLookup().finally(() => {
           bboxInFlight.delete(cacheKey);
         });
         bboxInFlight.set(cacheKey, pending);
       }
 
-      const result = await pending;
-      if (retryNext) return queryVersion(retryNext, false);
-      if (missingActive) {
+      const outcome = await pending;
+      if (outcome.kind === 'retry') return queryVersion(outcome.next, false);
+      if (outcome.kind === 'missing-active') {
         setResponseHeader(ctx.request, 'X-Bases-Debug', 'no-active-version');
         return null;
       }
-      if (!result) return null;
-      writeBboxResultL1(cacheKey, result);
-      return result;
+      writeBboxResultL1(cacheKey, outcome.value);
+      return outcome.value;
     };
 
     const result = await queryVersion(active, true);

@@ -2847,12 +2847,20 @@ export function createDomainGateway(
             return { governed: enforce && burst.ok === true, response: null };
           };
 
+          const fallbackRateLimitOptions: RateLimitOptions = rateLimitPrincipalUserId
+            ? {
+                principalUserId: rateLimitPrincipalUserId,
+                principalScope: isUserApiKey ? 'api_key' : 'session',
+              }
+            : {};
+
           const canOverlapApiKeyLimit = enforce
             && !isServerSubRequest
             && !hasEndpointRatePolicy(pathname)
             && GLOBAL_RATE_LIMIT_OVERLAP_PATHS.has(pathname)
             && request.method === 'GET'
             && !isApiKeyRateLimitDenialKnown(identity)
+            && !isGlobalRateLimitDenialKnown(request, fallbackRateLimitOptions)
             && !isPublicNoAuthRpc
             && !pendingPostToGetCompatError
             && !requiresDirectLlmQuota
@@ -2862,12 +2870,7 @@ export function createDomainGateway(
           if (canOverlapApiKeyLimit) {
             pendingApiKeyRateLimit = runApiKeyLimit();
             void pendingApiKeyRateLimit.catch(() => {});
-            apiKeyFallbackRateLimitOptions = rateLimitPrincipalUserId
-              ? {
-                  principalUserId: rateLimitPrincipalUserId,
-                  principalScope: isUserApiKey ? 'api_key' : 'session',
-                }
-              : {};
+            apiKeyFallbackRateLimitOptions = fallbackRateLimitOptions;
             governedByApiKeyLayer = true;
           } else {
             const apiKeyLimitOutcome = await runApiKeyLimit();
