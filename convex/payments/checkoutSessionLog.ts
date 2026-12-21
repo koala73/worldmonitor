@@ -13,7 +13,7 @@ import { PREFERENCE_VARIANTS } from "../../shared/cloud-preferences-contract";
 import { welcomeExperiment, welcomeChannel, welcomeViewport, type WelcomeExperiment } from "../lib/welcomeExperiment";
 import { resolveProductToPlan } from "../config/productCatalog";
 import { v } from "convex/values";
-import { internalMutation, internalQuery, type ActionCtx } from "../_generated/server";
+import { internalMutation, internalQuery, type QueryCtx, type ActionCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { isAccountDeleting } from "../accountDeletion/guard";
 
@@ -230,44 +230,71 @@ export const welcomeExperimentFunnel = internalQuery({
       const bucket = arms[arm];
       bucket.hostedCheckout++;
 
-      // Bound raw payment rows, including failed attempts. Fail explicitly
-      // rather than treating a partial history as evidence of a first charge.
-      const payments = ctx.db.query("paymentEvents")
-        .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", asOfMs));
-      let firstPaidAt = Infinity;
-      // The index orders successes by event time, independent of arrival.
-      const earliest = new Map<string, { at: number; tied: boolean }>();
-      scanned = 0;
-      for await (const charge of payments) {
-        if (++scanned > HISTORY_LIMIT) throw new Error("Payment history exceeds report limit");
-        if (charge.type !== "charge" || charge.status !== "succeeded" || charge.amount <= 0) continue;
-        firstPaidAt = Math.min(firstPaidAt, charge.occurredAt);
-        if (firstPaidAt < assignedAt) break;
-        const firstCharge = earliest.get(charge.dodoPaymentId);
-        if (!firstCharge) earliest.set(charge.dodoPaymentId, { at: charge.occurredAt, tied: false });
-        else if (firstCharge.at === charge.occurredAt) firstCharge.tied = true;
-      }
-      if (firstPaidAt < assignedAt) continue;
-
-      let earliestPending = Infinity;
-      for (const [paymentId, { at, tied }] of earliest) {
-        // claimStuckPaymentReconciliation can insert only one terminal charge
-        // per payment. A second row at that instant confirms the success time.
-        if (tied) continue;
-        const marker = await ctx.db.query("paymentReconciliationAttempts")
-          .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", paymentId))
-          .first();
-        if (marker?.action === "terminal_reconciled" && marker.observedStatus === "succeeded" &&
-            marker.userId === userId && marker.reconciledAt === at) {
-          earliestPending = Math.min(earliestPending, marker.pendingOccurredAt);
-        }
-      }
-      if (earliestPending < assignedAt || (firstPaidAt >= end && earliestPending < end)) {
-        bucket.paidTimingUnknown++;
-      } else if (firstPaidAt < end) {
-        bucket.firstPaid++;
-      }
+      const outcome = await reportPaymentOutcome(ctx, userId, assignedAt, end, asOfMs);
+      if (outcome) bucket[outcome]++;
     }
     return { ...arms, isDone, continueCursor };
   },
 });
+
+export class PaymentHistoryLimitError extends Error {}
+
+/** Keep bounded payment lookups local to one account in both paginated reports. */
+export async function reportPaymentOutcome(
+  ctx: QueryCtx, userId: string, assignedAt: number, end: number, asOfMs: number,
+) {
+  try {
+    return await firstPaymentOutcome(ctx, userId, assignedAt, end, asOfMs);
+  } catch (error) {
+    if (!(error instanceof PaymentHistoryLimitError)) throw error;
+    return "paidTimingUnknown" as const;
+  }
+}
+
+/** Account-level first charge in [assignedAt, end), shared by funnel reports. */
+export async function firstPaymentOutcome(
+  ctx: QueryCtx, userId: string, assignedAt: number, end: number, asOfMs: number,
+): Promise<"firstPaid" | "paidTimingUnknown" | null> {
+  // Bound raw payment rows, including failed attempts. Fail explicitly
+  // rather than treating a partial history as evidence of a first charge.
+  const payments = ctx.db.query("paymentEvents")
+    .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", asOfMs));
+  let firstPaidAt = Infinity;
+  // The index orders successes by event time, independent of arrival.
+  let scanned = 0;
+  for await (const charge of payments) {
+    if (++scanned > HISTORY_LIMIT) throw new PaymentHistoryLimitError("Payment history exceeds report limit");
+    if (charge.type !== "charge" || charge.status !== "succeeded" || charge.amount <= 0) continue;
+    firstPaidAt = charge.occurredAt;
+    break;
+  }
+  if (firstPaidAt < assignedAt || firstPaidAt === Infinity) return null;
+
+  // A later reconciliation can cross the relevant boundary even after a
+  // known first success. Inspect only those markers and their own charges.
+  const boundary = firstPaidAt < end ? assignedAt : end;
+  const markers = ctx.db.query("paymentReconciliationAttempts")
+    .withIndex("by_user_result_pending", q => q.eq("userId", userId)
+      .eq("action", "terminal_reconciled").eq("observedStatus", "succeeded")
+      .lt("pendingOccurredAt", boundary));
+  let checked = 0;
+  for await (const marker of markers) {
+    if (marker.reconciledAt > asOfMs || marker.reconciledAt < firstPaidAt) continue;
+    if (++checked > HISTORY_LIMIT) throw new PaymentHistoryLimitError("Reconciliation history exceeds report limit");
+    const history = ctx.db.query("paymentEvents")
+      .withIndex("by_dodoPaymentId", q => q.eq("dodoPaymentId", marker.dodoPaymentId));
+    let successes = 0;
+    for await (const event of history) {
+      if (++checked > HISTORY_LIMIT) throw new PaymentHistoryLimitError("Reconciliation history exceeds report limit");
+      if (event.userId !== userId || event.type !== "charge" || event.status !== "succeeded" ||
+          event.amount <= 0 || event.occurredAt > marker.reconciledAt) continue;
+      // An earlier webhook or a second success at the same instant confirms timing.
+      if (event.occurredAt < marker.reconciledAt || ++successes > 1) {
+        successes = 0;
+        break;
+      }
+    }
+    if (successes === 1) return "paidTimingUnknown";
+  }
+  return firstPaidAt < end ? "firstPaid" : null;
+}

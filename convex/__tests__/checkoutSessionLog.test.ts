@@ -6,6 +6,8 @@ import type { ActionCtx } from "../_generated/server";
 import { createDodoCheckoutSession } from "../lib/dodo";
 import {
   CHECKOUT_SESSION_EVENT_RETENTION_MS,
+  firstPaymentOutcome,
+  PaymentHistoryLimitError,
   recordCreatedCheckoutSession,
   recordCheckoutSessionCreated,
 } from "../payments/checkoutSessionLog";
@@ -378,6 +380,37 @@ describe("welcome experiment", () => {
     expect(await counts()).toEqual({ hostedCheckout: 1, firstPaid: 1, paidTimingUnknown: 0 });
     await reconcile("pay_other");
     expect((await counts()).paidTimingUnknown).toBe(1);
+  });
+
+  test("irrelevant markers preserve first payment and excessive candidates leave the page readable", async () => {
+    const t = setup();
+    await t.run(async ctx => {
+      await ctx.db.insert("checkoutSessionEvents", {
+        userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start, welcomeExperiment: assignment,
+      });
+      await ctx.db.insert("paymentEvents", {
+        userId: USER_ID, dodoPaymentId: "known", type: "charge", amount: 100,
+        status: "succeeded", currency: "USD", occurredAt: start + day, rawPayload: {},
+      });
+    });
+    const addMarkers = (relevant: boolean) => t.run(async ctx => {
+      for (let i = 0; i < 101; i++) {
+        await ctx.db.insert("paymentReconciliationAttempts", {
+          userId: USER_ID, dodoPaymentId: `marker_${relevant}_${i}`,
+          action: "terminal_reconciled", observedStatus: "succeeded",
+          pendingOccurredAt: start - day,
+          reconciledAt: relevant ? start + day : range.asOfMs + day,
+        });
+      }
+    });
+    await addMarkers(false);
+    expect((await t.query(report, range)).value).toMatchObject({ firstPaid: 1, paidTimingUnknown: 0 });
+    await addMarkers(true);
+    await expect(t.run(ctx => firstPaymentOutcome(ctx, USER_ID, start, start + 7 * day, range.asOfMs)))
+      .rejects.toThrow(PaymentHistoryLimitError);
+    expect(await t.query(report, range)).toMatchObject({
+      isDone: true, value: { hostedCheckout: 1, firstPaid: 0, paidTimingUnknown: 1 },
+    });
   });
 
   test("a webhook tied with reconciliation confirms the first payment only once", async () => {

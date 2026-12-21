@@ -6,6 +6,7 @@ import { ResendSendError } from "../lib/resendEmail";
 import { isDigestTrialEligible } from "../digestTrials";
 import { isLifecycleSendingEnabled } from "../lifecycle/enrollment";
 import {
+  LIFECYCLE_CLAIM_LEASE_MS,
   LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS,
   LIFECYCLE_S1_DELAY_MS,
   LIFECYCLE_S1_MAX_AGE_MS,
@@ -1141,15 +1142,23 @@ export interface S1TrialOffersCounts {
 }
 
 export interface S1TrialOffersSummary extends S1TrialOffersCounts {
+  acceptanceUnknown: number;
   sendingEnabled: boolean;
   days: Array<S1TrialOffersCounts & { day: string }>;
   truncated: boolean;
 }
 
 interface S1TrialOffersPage {
+  acceptanceUnknown: number;
   days: Record<string, S1TrialOffersCounts>;
   isDone: boolean;
   continueCursor: string;
+}
+
+/** The stored trial payload can outlive an interrupted provider POST. */
+export function hasUnknownS1Acceptance(row: Doc<"lifecycleEmails">): boolean {
+  return row.offersTrial === true && row.sentAt === undefined &&
+    (row.status === "claimed" || row.status === "skipped" || row.status === "abandoned");
 }
 
 /** Held or skipped S1 rows with these reasons mean the pipeline failed the account, not the reverse. */
@@ -1173,13 +1182,17 @@ function mayHaveMissedS1(row: Doc<"lifecycleEmails"> | null): boolean {
  * times, so a trial, follow or plan begun later does not hide a missed offer.
  * Past and present payers get S1 without the trial link, so they are excluded.
  */
-async function wasTrialOfferDue(ctx: QueryCtx, user: Doc<"users">, at: number): Promise<boolean> {
+async function wasTrialOfferDue(
+  ctx: QueryCtx, user: Doc<"users">, at: number, experiment: Doc<"lifecycleEmails">["s1Experiment"],
+): Promise<boolean> {
+  if (experiment?.arm === "followerSilent") return false;
   const email = user.email?.trim().toLowerCase();
   if (!email) return false;
   const { userId } = user;
   const [trial, follow, subscription] = await Promise.all([
     ctx.db.query("digestTrials").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
-    ctx.db.query("followedCountries").withIndex("by_user", (q) => q.eq("userId", userId)).first(),
+    experiment?.arm === "followerSample" ? null :
+      ctx.db.query("followedCountries").withIndex("by_user", (q) => q.eq("userId", userId)).first(),
     ctx.db.query("subscriptions").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
   ]);
   if (trial && trial.startedAt <= at) return false;
@@ -1208,10 +1221,10 @@ export const readS1TrialOffersPage = internalQuery({
     pageSize: v.number(),
   },
   handler: async (ctx, args): Promise<S1TrialOffersPage> => {
-    // S1 runs on `firstSeenAt`: due at 48 h, sendable until 120 h plus the claim
-    // retry window. Enrollment can come any time after sign-up but always before
-    // the send, so the upper bound is the window end.
-    const enrolledFrom = args.startMs - LIFECYCLE_S1_MAX_AGE_MS - LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS;
+    // attemptAt is set before queueing and provider pacing. A final retry
+    // scheduled at the deadline can still run for its full lease.
+    const acceptanceWindow = LIFECYCLE_CLAIM_RETRY_MAX_AGE_MS + LIFECYCLE_CLAIM_LEASE_MS;
+    const enrolledFrom = args.startMs - LIFECYCLE_S1_MAX_AGE_MS - acceptanceWindow;
     const page = await ctx.db
       .query("lifecycleEnrollments")
       .withIndex("by_cohort_enrolledAt", (q) =>
@@ -1223,6 +1236,7 @@ export const readS1TrialOffersPage = internalQuery({
       });
 
     const days: Record<string, S1TrialOffersCounts> = {};
+    let acceptanceUnknown = 0;
     const count = (at: number, key: keyof S1TrialOffersCounts) => {
       if (at < args.startMs || at >= args.endMs) return;
       const day = new Date(at).toISOString().slice(0, 10);
@@ -1242,6 +1256,13 @@ export const readS1TrialOffersPage = internalQuery({
         ]);
         const sent = row?.status === "sent";
         const offered = sent && row.offersTrial === true;
+        // A retry can cross midnight. Qualify any window overlapping the attempts.
+        if (row && hasUnknownS1Acceptance(row)) {
+          if (row.claimedAt < args.endMs && row.claimedAt + acceptanceWindow > args.startMs) {
+            acceptanceUnknown++;
+          }
+          return;
+        }
         if (sent) count(row.sentAt ?? row.claimedAt, offered ? "offersSent" : "sentWithoutOffer");
 
         if (!user || enrollment.emailVerifiedAt === undefined || !enrollment.verifiedEmail) return;
@@ -1255,14 +1276,14 @@ export const readS1TrialOffersPage = internalQuery({
         if (!offered) {
           if (dueAt >= user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS) return;
           if (!sent && !mayHaveMissedS1(row)) return;
-          if (!(await wasTrialOfferDue(ctx, user, dueAt))) return;
+          if (!(await wasTrialOfferDue(ctx, user, dueAt, row?.s1Experiment))) return;
         }
         count(dueAt, "eligible");
         if (!sent) count(dueAt, "notSent");
       }),
     );
 
-    return { days, isDone: page.isDone, continueCursor: page.continueCursor };
+    return { days, acceptanceUnknown, isDone: page.isDone, continueCursor: page.continueCursor };
   },
 });
 
@@ -1279,6 +1300,7 @@ export async function collectS1TrialOffers(
   },
 ): Promise<S1TrialOffersSummary> {
   const byDay = new Map<string, S1TrialOffersCounts>();
+  let acceptanceUnknown = 0;
   const total: S1TrialOffersCounts = { offersSent: 0, sentWithoutOffer: 0, eligible: 0, notSent: 0 };
   let cursor: string | null = null;
   let truncated = true;
@@ -1291,6 +1313,7 @@ export async function collectS1TrialOffers(
       cursor,
       pageSize: opts.pageSize ?? S1_OFFERS_PAGE_SIZE,
     });
+    acceptanceUnknown += page.acceptanceUnknown;
     for (const [day, counts] of Object.entries(page.days)) {
       const row = byDay.get(day) ?? { offersSent: 0, sentWithoutOffer: 0, eligible: 0, notSent: 0 };
       for (const key of Object.keys(total) as Array<keyof S1TrialOffersCounts>) {
@@ -1307,6 +1330,7 @@ export async function collectS1TrialOffers(
   }
   return {
     ...total,
+    acceptanceUnknown,
     sendingEnabled: isLifecycleSendingEnabled(opts.now),
     days: [...byDay.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
