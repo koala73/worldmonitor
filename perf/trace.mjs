@@ -23,7 +23,8 @@ let activeTrace = null;
 
 globalThis.fetch = async function tracedFetch(input, init) {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  if (!activeTrace || !url.startsWith(srv.backendUrl)) {
+  const trace = activeTrace;
+  if (!trace || !url.startsWith(srv.backendUrl)) {
     return origFetch(input, init);
   }
   const t0 = performance.now();
@@ -41,12 +42,14 @@ globalThis.fetch = async function tracedFetch(input, init) {
   }
   const res = await origFetch(input, init);
   const t1 = performance.now();
-  activeTrace.calls.push({
-    label,
-    startMs: Number((t0 - activeTrace.t0).toFixed(2)),
-    endMs: Number((t1 - activeTrace.t0).toFixed(2)),
-    durMs: Number((t1 - t0).toFixed(2)),
-  });
+  if (!trace.finished) {
+    trace.calls.push({
+      label,
+      startMs: Number((t0 - trace.t0).toFixed(2)),
+      endMs: Number((t1 - trace.t0).toFixed(2)),
+      durMs: Number((t1 - t0).toFixed(2)),
+    });
+  }
   return res;
 };
 
@@ -56,11 +59,13 @@ async function traceEndpoint(name, path, headers, resetEphemeral = false) {
   }
   await origFetch(`${srv.backendUrl}/__reset-stats`, { method: 'POST' });
   const t0 = performance.now();
-  activeTrace = { t0, calls: [] };
+  const trace = { t0, calls: [], finished: false };
+  activeTrace = trace;
   const res = await origFetch(`${srv.apiUrl}${path}`, { headers });
   const body = await res.arrayBuffer();
   const totalMs = Number((performance.now() - t0).toFixed(2));
-  const calls = activeTrace.calls;
+  trace.finished = true;
+  const calls = trace.calls;
   activeTrace = null;
   const stats = await (await origFetch(`${srv.backendUrl}/__stats`)).json();
 

@@ -109,6 +109,7 @@ import {
   DESKTOP_KEY_CLIENT_ERROR,
   DESKTOP_KEY_LIMIT_ERROR,
   admitsDesktopKeyClientRequest,
+  needsDesktopKeyShape,
   resolveUserKeyEntitlement,
   resolveUserKeyScope,
 } from './_shared/desktop-key-principal';
@@ -1226,6 +1227,39 @@ const GLOBAL_RATE_LIMIT_OVERLAP_PATHS = new Set([
   '/api/military/v1/list-military-bases',
 ]);
 
+// Bounded per-isolate memo of accounts currently denied by the per-account burst
+// or daily limiter, mirroring isGlobalRateLimitDenialKnown so denied accounts do
+// not run speculative handler reads until their rate-limit window resets.
+const API_KEY_DENIAL_MEMO_MAX = 512;
+const apiKeyRateLimitDenialUntil = new Map<string, number>();
+
+function isApiKeyRateLimitDenialKnown(identity: string, now = Date.now()): boolean {
+  const until = apiKeyRateLimitDenialUntil.get(identity);
+  if (until === undefined) return false;
+  if (until <= now) {
+    apiKeyRateLimitDenialUntil.delete(identity);
+    return false;
+  }
+  return true;
+}
+
+function recordApiKeyRateLimitDenial(identity: string, resetMs: number, now = Date.now()): void {
+  if (!Number.isFinite(resetMs) || resetMs <= now) return;
+  const existing = apiKeyRateLimitDenialUntil.get(identity);
+  const nextUntil = existing !== undefined ? Math.max(existing, resetMs) : resetMs;
+  apiKeyRateLimitDenialUntil.delete(identity);
+  apiKeyRateLimitDenialUntil.set(identity, nextUntil);
+  if (apiKeyRateLimitDenialUntil.size > API_KEY_DENIAL_MEMO_MAX) {
+    for (const [k, v] of apiKeyRateLimitDenialUntil) {
+      if (v <= now) apiKeyRateLimitDenialUntil.delete(k);
+    }
+    for (const k of apiKeyRateLimitDenialUntil.keys()) {
+      if (apiKeyRateLimitDenialUntil.size <= API_KEY_DENIAL_MEMO_MAX) break;
+      apiKeyRateLimitDenialUntil.delete(k);
+    }
+  }
+}
+
 function stripTrailingSlashes(value: string): string {
   let end = value.length;
   while (end > 1 && value.charCodeAt(end - 1) === 47) end -= 1;
@@ -1847,6 +1881,9 @@ export function createDomainGateway(
     // The validated wm_ principal with its kind (plan 2026-10-25-001). Set
     // together with isUserApiKey; the #4611 gate below reads the kind.
     let userKeyPrincipal: UserKeyPrincipal | null = null;
+    // Live-Redis prefetched entitlement row (populated ONLY from a live shared
+    // Redis pipeline read on this exact request, never from isolate memory).
+    let prefetchedUserKeyEntitlement: CachedEntitlements | undefined;
     const wmKey = getHeaderApiKey(request);
     const dockerSelfHostSessionAuthorized =
       isDockerSelfHostCountryBrief &&
@@ -1858,40 +1895,62 @@ export function createDomainGateway(
     } else if (keyCheck.required && !keyCheck.valid && wmKey.startsWith('wm_')) {
       // Only destructure validateUserApiKeyPrincipal: several gateway unit tests
       // mock this module with a partial surface (vitest's proxy throws on any
-      // unmocked export access). Attach peekCached onto the function itself so
-      // partial mocks never see an unknown export name.
+      // unmocked export access). Attach prefetchLiveWithEntitlement onto the
+      // function itself so partial mocks never see an unknown export name.
       const { validateUserApiKeyPrincipal } = await import('./_shared/user-api-key');
-      const peekCached = (
-        validateUserApiKeyPrincipal as { peekCached?: (key: string) => UserKeyPrincipal | null }
-      ).peekCached;
-      const warmUserKeyResult = typeof peekCached === 'function' ? peekCached(wmKey) : null;
-
-      // Unknown or cold wm_ credentials require a Redis/Convex hash lookup before
-      // we know the account principal. Bound that unattributed work by IP first:
-      // otherwise an attacker can rotate syntactically-valid keys and evade the
-      // per-hash negative cache while every request reaches Convex. A warm
-      // isolate-local positive hit already proved key validity with zero backend
-      // I/O and still proceeds to per-account burst + daily metering below.
-      if (!warmUserKeyResult) {
-        const validationGuardResponse = await checkFailClosedScopedIpRateLimit(
-          request,
-          'user-api-key:pre-auth-validation',
-          600,
-          '60 s',
-          corsHeaders,
-        );
-        if (validationGuardResponse) {
-          const reason = getRateLimitTelemetryReason(
-            validationGuardResponse,
-            'rate_limit_429',
-          );
-          emitRequest(validationGuardResponse.status, reason, null);
-          return validationGuardResponse;
+      const prefetchLiveWithEntitlement = (
+        validateUserApiKeyPrincipal as {
+          prefetchLiveWithEntitlement?: (
+            key: string,
+            entitlementKeyForUser: ((userId: string) => string) | null,
+          ) => Promise<{ principal: UserKeyPrincipal; rawEntitlement?: unknown } | null>;
         }
+      ).prefetchLiveWithEntitlement;
+      const entHelpers = getEntitlements as typeof getEntitlements & {
+        acceptCachedRow?: (cached: unknown) => CachedEntitlements | null;
+        redisKeyForUser?: (userId: string) => string;
+      };
+      const canPrefetchLive =
+        typeof prefetchLiveWithEntitlement === 'function' &&
+        typeof entHelpers.acceptCachedRow === 'function' &&
+        typeof entHelpers.redisKeyForUser === 'function';
+
+      // Always enforce the fail-closed pre-auth IP rate limit before trusting
+      // any credential or touching Convex. For previously-seen key hashes only
+      // (unknown/rotating keys skip speculation with 0 Redis calls), overlap a
+      // live shared-Redis pipeline reading BOTH user-api-key:<hash> and
+      // entitlements:<env>:<hintUserId> in the same RTT so revocations and
+      // permission removals take effect immediately across all isolates.
+      const validationGuardPromise = checkFailClosedScopedIpRateLimit(
+        request,
+        'user-api-key:pre-auth-validation',
+        600,
+        '60 s',
+        corsHeaders,
+      );
+      const livePrefetchPromise = canPrefetchLive
+        ? prefetchLiveWithEntitlement(wmKey, entHelpers.redisKeyForUser!).catch(() => null)
+        : Promise.resolve(null);
+
+      const [validationGuardResponse, livePrefetch] = await Promise.all([
+        validationGuardPromise,
+        livePrefetchPromise,
+      ]);
+      if (validationGuardResponse) {
+        const reason = getRateLimitTelemetryReason(
+          validationGuardResponse,
+          'rate_limit_429',
+        );
+        emitRequest(validationGuardResponse.status, reason, null);
+        return validationGuardResponse;
       }
 
       try {
-        const userKeyResult = warmUserKeyResult ?? await validateUserApiKeyPrincipal(wmKey);
+        const userKeyResult = livePrefetch?.principal ?? await validateUserApiKeyPrincipal(wmKey);
+        if (livePrefetch?.principal && livePrefetch.rawEntitlement !== undefined && entHelpers.acceptCachedRow) {
+          const accepted = entHelpers.acceptCachedRow(livePrefetch.rawEntitlement);
+          if (accepted) prefetchedUserKeyEntitlement = accepted;
+        }
         if (userKeyResult) {
           isUserApiKey = true;
           userKeyPrincipal = userKeyResult;
@@ -2102,9 +2161,14 @@ export function createDomainGateway(
     let userKeyEntitlement: CachedEntitlements | null | undefined;
     let isDesktopPrincipal = false;
     if (isUserApiKey && sessionUserId && userKeyPrincipal) {
-      // One cached read; a pre-deploy entry that cannot answer the desktop
-      // decision is refetched through Convex (desktop-key-principal.ts).
-      userKeyEntitlement = await resolveUserKeyEntitlement(sessionUserId, userKeyPrincipal);
+      // Reuse the live-Redis entitlement row already fetched in the key+entitlement
+      // pipeline on this exact request when it satisfies the desktop-key shape check;
+      // otherwise run resolveUserKeyEntitlement (which fetches from Redis/Convex).
+      userKeyEntitlement =
+        prefetchedUserKeyEntitlement !== undefined &&
+        !needsDesktopKeyShape(userKeyPrincipal, prefetchedUserKeyEntitlement)
+          ? prefetchedUserKeyEntitlement
+          : await resolveUserKeyEntitlement(sessionUserId, userKeyPrincipal);
       recordUsageEntitlement(userKeyEntitlement);
       const keyScope = resolveUserKeyScope(userKeyPrincipal, userKeyEntitlement);
       const billingDenial = denyForBillingVerification(
@@ -2680,6 +2744,7 @@ export function createDomainGateway(
             const burst = await checkBurst(perMinute, identity);
             if (burst.ok === false) {
               if (enforce) {
+                recordApiKeyRateLimitDenial(identity, burst.reset);
                 const retryAfterSec = Math.max(1, Math.ceil((burst.reset - Date.now()) / 1000));
                 emitRequest(429, 'rl_min_429', null);
                 return {
@@ -2731,6 +2796,7 @@ export function createDomainGateway(
               }
               if (meter.overLimit && account) {
                 // The breaker, not the allowance (account-rate-limit.ts).
+                recordApiKeyRateLimitDenial(identity, Date.now() + meter.retryAfterSec * 1000);
                 await meter.rollback();
                 emitRequest(429, 'rl_ceiling_429', null);
                 return { governed: true, response: accountSafetyLimitResponse(account, meter, corsHeaders, planKey) };
@@ -2741,6 +2807,7 @@ export function createDomainGateway(
               }
               if (meter.overLimit) {
                 if (enforce) {
+                  recordApiKeyRateLimitDenial(identity, Date.now() + meter.retryAfterSec * 1000);
                   await meter.rollback();
                   emitRequest(429, 'rl_ceiling_429', null);
                   return {
@@ -2785,6 +2852,7 @@ export function createDomainGateway(
             && !hasEndpointRatePolicy(pathname)
             && GLOBAL_RATE_LIMIT_OVERLAP_PATHS.has(pathname)
             && request.method === 'GET'
+            && !isApiKeyRateLimitDenialKnown(identity)
             && !isPublicNoAuthRpc
             && !pendingPostToGetCompatError
             && !requiresDirectLlmQuota

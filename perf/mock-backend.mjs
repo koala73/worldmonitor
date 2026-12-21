@@ -6,6 +6,7 @@
  * Never touches production Upstash, production Convex, or any external host.
  */
 import http from 'node:http';
+import { pathToFileURL } from 'node:url';
 import { buildFixtures, PERF_CONVEX_SECRET } from './fixtures.mjs';
 
 function delay(ms) {
@@ -297,7 +298,7 @@ export function createMockBackend({
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PERF_MOCK_PORT ?? 4101);
   const backend = createMockBackend();
   const actualPort = await backend.listen(port);

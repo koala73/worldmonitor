@@ -25,10 +25,17 @@ const VALID_TYPES = new Set(filterParamContracts.militaryBaseTypes);
 const VALID_KINDS = new Set(filterParamContracts.militaryBaseKinds);
 const COUNTRY_RE = /^[A-Z]{2}$/;
 
-const ACTIVE_VERSION_L1_TTL_MS = 60_000;
+// Keep active-version L1 well below the seeder's 30s post-publish cleanup grace
+// (scripts/seed-military-bases.mjs::GRACE_PERIOD_MS) and retry live on empty views.
+const ACTIVE_VERSION_L1_TTL_MS = 10_000;
 const BBOX_RESULT_L1_TTL_MS = 30_000;
 const BBOX_RESULT_L1_MAX_SLOTS = 128;
+// Cap per-slot and total retained entries so anonymous callers cannot pin
+// megabytes of unclustered zoom>=8 whole-world snapshots in an Edge isolate.
+const BBOX_RESULT_L1_MAX_ENTRIES = 500;
+const BBOX_RESULT_L1_MAX_TOTAL_ENTRIES = 8_000;
 const BASE_META_L1_MAX_ENTRIES = 5_000;
+const BASE_META_L1_MAX_VERSIONS = 2;
 const BBOX_REDIS_TTL_SECONDS = 3_600;
 
 interface ActiveVersionSlot {
@@ -36,24 +43,34 @@ interface ActiveVersionSlot {
   rawKeys: boolean;
   expiresAt: number;
 }
+interface BboxL1Slot {
+  value: ListMilitaryBasesResponse;
+  entryCount: number;
+  expiresAt: number;
+}
 let activeVersionL1: ActiveVersionSlot | null = null;
 let activeVersionInFlight: Promise<{ version: string; rawKeys: boolean } | null> | null = null;
-const bboxResultL1 = new Map<string, { value: ListMilitaryBasesResponse; expiresAt: number }>();
+const bboxResultL1 = new Map<string, BboxL1Slot>();
+let bboxResultL1TotalEntries = 0;
 const bboxInFlight = new Map<string, Promise<ListMilitaryBasesResponse | null>>();
-let baseMetaL1Version = '';
-const baseMetaL1 = new Map<string, Record<string, unknown>>();
+const baseMetaL1ByVersion = new Map<string, Map<string, Record<string, unknown>>>();
 
 function isMilitaryBasesL1Enabled(): boolean {
   if (process.env.WM_TEST_ENABLE_L1_CACHE === '1') return true;
   return !process.env.NODE_TEST_CONTEXT && !process.env.VITEST;
 }
 
-async function resolveActiveBasesVersion(): Promise<{ version: string; rawKeys: boolean } | null> {
+async function resolveActiveBasesVersion(
+  forceRefresh = false,
+): Promise<{ version: string; rawKeys: boolean; fromL1: boolean } | null> {
   const l1Enabled = isMilitaryBasesL1Enabled();
-  if (l1Enabled && activeVersionL1 && activeVersionL1.expiresAt > Date.now()) {
-    return { version: activeVersionL1.version, rawKeys: activeVersionL1.rawKeys };
+  if (!forceRefresh && l1Enabled && activeVersionL1 && activeVersionL1.expiresAt > Date.now()) {
+    return { version: activeVersionL1.version, rawKeys: activeVersionL1.rawKeys, fromL1: true };
   }
-  if (l1Enabled && activeVersionInFlight) return activeVersionInFlight;
+  if (!forceRefresh && l1Enabled && activeVersionInFlight) {
+    const inflight = await activeVersionInFlight;
+    return inflight ? { ...inflight, fromL1: false } : null;
+  }
 
   const load = (async () => {
     let activeVersion = await getCachedJson('military:bases:active') as string | null;
@@ -62,7 +79,10 @@ async function resolveActiveBasesVersion(): Promise<{ version: string; rawKeys: 
       activeVersion = await getCachedJson('military:bases:active', true) as string | null;
       rawKeys = true;
     }
-    if (!activeVersion) return null;
+    if (!activeVersion) {
+      if (l1Enabled) activeVersionL1 = null;
+      return null;
+    }
     const resolved = { version: String(activeVersion), rawKeys };
     if (l1Enabled) {
       activeVersionL1 = { ...resolved, expiresAt: Date.now() + ACTIVE_VERSION_L1_TTL_MS };
@@ -70,13 +90,24 @@ async function resolveActiveBasesVersion(): Promise<{ version: string; rawKeys: 
     return resolved;
   })();
 
-  if (!l1Enabled) return load;
+  if (!l1Enabled || forceRefresh) {
+    const fresh = await load;
+    return fresh ? { ...fresh, fromL1: false } : null;
+  }
   activeVersionInFlight = load;
   try {
-    return await load;
+    const fresh = await load;
+    return fresh ? { ...fresh, fromL1: false } : null;
   } finally {
     if (activeVersionInFlight === load) activeVersionInFlight = null;
   }
+}
+
+function deleteBboxResultL1(cacheKey: string): void {
+  const existing = bboxResultL1.get(cacheKey);
+  if (!existing) return;
+  bboxResultL1.delete(cacheKey);
+  bboxResultL1TotalEntries = Math.max(0, bboxResultL1TotalEntries - existing.entryCount);
 }
 
 function readBboxResultL1(cacheKey: string): ListMilitaryBasesResponse | null {
@@ -84,7 +115,7 @@ function readBboxResultL1(cacheKey: string): ListMilitaryBasesResponse | null {
   const hit = bboxResultL1.get(cacheKey);
   if (!hit) return null;
   if (hit.expiresAt <= Date.now()) {
-    bboxResultL1.delete(cacheKey);
+    deleteBboxResultL1(cacheKey);
     return null;
   }
   bboxResultL1.delete(cacheKey);
@@ -94,11 +125,26 @@ function readBboxResultL1(cacheKey: string): ListMilitaryBasesResponse | null {
 
 function writeBboxResultL1(cacheKey: string, value: ListMilitaryBasesResponse): void {
   if (!isMilitaryBasesL1Enabled()) return;
-  bboxResultL1.delete(cacheKey);
-  bboxResultL1.set(cacheKey, { value, expiresAt: Date.now() + BBOX_RESULT_L1_TTL_MS });
-  if (bboxResultL1.size > BBOX_RESULT_L1_MAX_SLOTS) {
+  const entryCount = value.bases.length + value.clusters.length;
+  if (entryCount > BBOX_RESULT_L1_MAX_ENTRIES) {
+    deleteBboxResultL1(cacheKey);
+    return;
+  }
+  deleteBboxResultL1(cacheKey);
+  bboxResultL1.set(cacheKey, {
+    value,
+    entryCount,
+    expiresAt: Date.now() + BBOX_RESULT_L1_TTL_MS,
+  });
+  bboxResultL1TotalEntries += entryCount;
+
+  while (
+    bboxResultL1.size > BBOX_RESULT_L1_MAX_SLOTS ||
+    bboxResultL1TotalEntries > BBOX_RESULT_L1_MAX_TOTAL_ENTRIES
+  ) {
     const oldest = bboxResultL1.keys().next();
-    if (!oldest.done) bboxResultL1.delete(oldest.value);
+    if (oldest.done) break;
+    deleteBboxResultL1(oldest.value);
   }
 }
 
@@ -116,6 +162,23 @@ function scheduleBackgroundWrite(promise: Promise<unknown>): void {
   void bg;
 }
 
+function getVersionMetaMap(version: string): Map<string, Record<string, unknown>> {
+  let versionMap = baseMetaL1ByVersion.get(version);
+  if (versionMap) {
+    baseMetaL1ByVersion.delete(version);
+    baseMetaL1ByVersion.set(version, versionMap);
+    return versionMap;
+  }
+  versionMap = new Map<string, Record<string, unknown>>();
+  baseMetaL1ByVersion.set(version, versionMap);
+  while (baseMetaL1ByVersion.size > BASE_META_L1_MAX_VERSIONS) {
+    const oldest = baseMetaL1ByVersion.keys().next();
+    if (oldest.done) break;
+    baseMetaL1ByVersion.delete(oldest.value);
+  }
+  return versionMap;
+}
+
 async function resolveBaseMetaMap(
   version: string,
   metaKey: string,
@@ -123,14 +186,14 @@ async function resolveBaseMetaMap(
   rawKeys: boolean,
 ): Promise<Map<string, Record<string, unknown>>> {
   const l1Enabled = isMilitaryBasesL1Enabled();
-  if (l1Enabled && baseMetaL1Version !== version) {
-    baseMetaL1.clear();
-    baseMetaL1Version = version;
-  }
+  // Capture the version-scoped map BEFORE awaiting Redis so a concurrent
+  // publish cannot cause an in-flight old-version read to leak rows into the
+  // new version's cache.
+  const versionMap = l1Enabled ? getVersionMetaMap(version) : null;
   const resolved = new Map<string, Record<string, unknown>>();
   const missing: string[] = [];
   for (const id of allIds) {
-    const cached = l1Enabled ? baseMetaL1.get(id) : undefined;
+    const cached = versionMap ? versionMap.get(id) : undefined;
     if (cached) {
       resolved.set(id, cached);
     } else {
@@ -145,12 +208,12 @@ async function resolveBaseMetaMap(
       let meta: Record<string, unknown>;
       try { meta = JSON.parse(raw); } catch { continue; }
       resolved.set(id, meta);
-      if (l1Enabled) {
-        if (baseMetaL1.size >= BASE_META_L1_MAX_ENTRIES) {
-          const oldest = baseMetaL1.keys().next();
-          if (!oldest.done) baseMetaL1.delete(oldest.value);
+      if (versionMap) {
+        if (versionMap.size >= BASE_META_L1_MAX_ENTRIES) {
+          const oldest = versionMap.keys().next();
+          if (!oldest.done) versionMap.delete(oldest.value);
         }
-        baseMetaL1.set(id, meta);
+        versionMap.set(id, meta);
       }
     }
   }
@@ -161,9 +224,9 @@ export function __resetMilitaryBasesL1ForTests(): void {
   activeVersionL1 = null;
   activeVersionInFlight = null;
   bboxResultL1.clear();
+  bboxResultL1TotalEntries = 0;
   bboxInFlight.clear();
-  baseMetaL1Version = '';
-  baseMetaL1.clear();
+  baseMetaL1ByVersion.clear();
 }
 
 const quantize = (v: number, step: number, upper = false) => (upper ? Math.ceil(v / step) : Math.floor(v / step)) * step;
@@ -291,20 +354,26 @@ export async function listMilitaryBases(
       console.warn('military:bases:active key missing — run seed script');
       return empty;
     }
-    const { version: v, rawKeys } = active;
-    setResponseHeader(ctx.request, 'X-Bases-Debug', `v=${v},raw=${rawKeys}`);
-    const geoKey = `military:bases:geo:${v}`;
-    const metaKey = `military:bases:meta:${v}`;
 
     const qBB = [swLat, swLon, neLat, neLon].join(':');
-    const cacheKey = `military:bases:v2:${qBB}:${zoom}:${typeFilter}:${kindFilter}:${countryFilter}:${v}`;
+    const queryVersion = async (
+      versionInfo: { version: string; rawKeys: boolean; fromL1: boolean },
+      allowVersionRetry: boolean,
+    ): Promise<ListMilitaryBasesResponse | null> => {
+      const { version: v, rawKeys, fromL1 } = versionInfo;
+      setResponseHeader(ctx.request, 'X-Bases-Debug', `v=${v},raw=${rawKeys}`);
+      const geoKey = `military:bases:geo:${v}`;
+      const metaKey = `military:bases:meta:${v}`;
+      const cacheKey = `military:bases:v2:${qBB}:${zoom}:${typeFilter}:${kindFilter}:${countryFilter}:${v}`;
 
-    const l1Hit = readBboxResultL1(cacheKey);
-    if (l1Hit) return l1Hit;
+      const l1Hit = readBboxResultL1(cacheKey);
+      if (l1Hit) return l1Hit;
 
-    let pending = bboxInFlight.get(cacheKey);
-    if (!pending) {
-      pending = (async (): Promise<ListMilitaryBasesResponse | null> => {
+      const executeLookup = async (): Promise<
+        | { kind: 'result'; value: ListMilitaryBasesResponse; cacheable: boolean }
+        | { kind: 'retry'; next: { version: string; rawKeys: boolean; fromL1: boolean } }
+        | { kind: 'missing-active' }
+      > => {
         const antimeridian = swLon > neLon;
         const cap = getGeoSearchCap(zoom);
         const prefix = getKeyPrefix();
@@ -334,7 +403,7 @@ export async function listMilitaryBases(
           try {
             const parsed = unwrapEnvelope(JSON.parse(rawCached)).data as ListMilitaryBasesResponse | null;
             if (parsed && typeof parsed === 'object' && Array.isArray(parsed.bases)) {
-              return parsed;
+              return { kind: 'result', value: parsed, cacheable: true };
             }
           } catch {
             // Fall through to GEOSEARCH results on malformed cached entry.
@@ -357,9 +426,19 @@ export async function listMilitaryBases(
 
         const truncated = allIds.length >= cap;
         if (allIds.length === 0) {
+          // If the active version came from L1 and GEOSEARCH returned nothing,
+          // the seeder may have published a new version and cleaned up the old
+          // geo key. Re-read military:bases:active before caching an empty view.
+          if (allowVersionRetry && fromL1) {
+            const refreshed = await resolveActiveBasesVersion(true);
+            if (!refreshed) return { kind: 'missing-active' };
+            if (refreshed.version !== v || refreshed.rawKeys !== rawKeys) {
+              return { kind: 'retry', next: refreshed };
+            }
+          }
           const computed: ListMilitaryBasesResponse = { bases: [], clusters: [], totalInView: 0, truncated: false };
           scheduleBackgroundWrite(setCachedJson(cacheKey, computed, BBOX_REDIS_TTL_SECONDS));
-          return computed;
+          return { kind: 'result', value: computed, cacheable: true };
         }
 
         const metaMap = await resolveBaseMetaMap(v, metaKey, allIds, rawKeys);
@@ -406,20 +485,46 @@ export async function listMilitaryBases(
           truncated,
         };
         scheduleBackgroundWrite(setCachedJson(cacheKey, computed, BBOX_REDIS_TTL_SECONDS));
-        return computed;
-      })().finally(() => {
-        bboxInFlight.delete(cacheKey);
-      });
-      bboxInFlight.set(cacheKey, pending);
-    }
+        return { kind: 'result', value: computed, cacheable: true };
+      };
 
-    const result = await pending;
+      let pending = bboxInFlight.get(cacheKey);
+      let retryNext: { version: string; rawKeys: boolean; fromL1: boolean } | null = null;
+      let missingActive = false;
+      if (!pending) {
+        pending = (async (): Promise<ListMilitaryBasesResponse | null> => {
+          const outcome = await executeLookup();
+          if (outcome.kind === 'retry') {
+            retryNext = outcome.next;
+            return null;
+          }
+          if (outcome.kind === 'missing-active') {
+            missingActive = true;
+            return null;
+          }
+          return outcome.value;
+        })().finally(() => {
+          bboxInFlight.delete(cacheKey);
+        });
+        bboxInFlight.set(cacheKey, pending);
+      }
 
+      const result = await pending;
+      if (retryNext) return queryVersion(retryNext, false);
+      if (missingActive) {
+        setResponseHeader(ctx.request, 'X-Bases-Debug', 'no-active-version');
+        return null;
+      }
+      if (!result) return null;
+      writeBboxResultL1(cacheKey, result);
+      return result;
+    };
+
+    const result = await queryVersion(active, true);
     if (!result) {
       markNoCacheResponse(ctx.request);
       return empty;
     }
-    writeBboxResultL1(cacheKey, result);
     return result;
   } catch (err) {
     markNoCacheResponse(ctx.request);

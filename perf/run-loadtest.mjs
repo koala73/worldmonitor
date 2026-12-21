@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startPerfApiServer } from './api-server.mjs';
 import { runContractLock } from './contract-lock.mjs';
 import { PERF_SESSION_SECRET, USER_A_KEY, USER_B_KEY } from './fixtures.mjs';
@@ -104,7 +104,7 @@ export async function runLoadtest({
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   const labelIdx = args.indexOf('--label');
   const label = labelIdx >= 0 ? args[labelIdx + 1] : 'run';

@@ -1,6 +1,6 @@
 {
   "schema": "worldmonitor-api-perf-budgets/v1",
-  "recordedAt": "2026-12-21T03:26:00.000Z",
+  "recordedAt": "2026-12-21T04:05:00.000Z",
   "loadProfile": {
     "rate": 50,
     "duration": "15s",
@@ -10,13 +10,13 @@
   "noiseFloorPct": 5.0,
   "ciHeadroomMultiplier": 1.35,
   "endpoints": {
-    "ALL": { "baselineP99Ms": 93.37, "currentP99Ms": 35.37, "maxP99Ms": 55.0 },
-    "list-acled-events": { "baselineP99Ms": 85.06, "currentP99Ms": 44.05, "maxP99Ms": 62.0 },
-    "list-ucdp-events": { "baselineP99Ms": 87.83, "currentP99Ms": 29.20, "maxP99Ms": 48.0 },
-    "list-unrest-events": { "baselineP99Ms": 81.65, "currentP99Ms": 27.46, "maxP99Ms": 48.0 },
-    "list-military-bases": { "baselineP99Ms": 128.78, "currentP99Ms": 38.70, "maxP99Ms": 68.0 },
-    "get-pizzint-status": { "baselineP99Ms": 82.43, "currentP99Ms": 27.80, "maxP99Ms": 45.0 },
-    "list-source-items": { "baselineP99Ms": 83.59, "currentP99Ms": 28.22, "maxP99Ms": 45.0 },
-    "user-api-key": { "baselineP99Ms": 128.97, "currentP99Ms": 65.77, "maxP99Ms": 92.0 }
+    "ALL": { "baselineP99Ms": 93.37, "currentP99Ms": 50.49, "maxP99Ms": 68.0 },
+    "list-acled-events": { "baselineP99Ms": 85.06, "currentP99Ms": 55.42, "maxP99Ms": 72.0 },
+    "list-ucdp-events": { "baselineP99Ms": 87.83, "currentP99Ms": 40.61, "maxP99Ms": 60.0 },
+    "list-unrest-events": { "baselineP99Ms": 81.65, "currentP99Ms": 46.81, "maxP99Ms": 65.0 },
+    "list-military-bases": { "baselineP99Ms": 128.78, "currentP99Ms": 44.40, "maxP99Ms": 72.0 },
+    "get-pizzint-status": { "baselineP99Ms": 82.43, "currentP99Ms": 42.78, "maxP99Ms": 60.0 },
+    "list-source-items": { "baselineP99Ms": 83.59, "currentP99Ms": 40.74, "maxP99Ms": 60.0 },
+    "user-api-key": { "baselineP99Ms": 128.97, "currentP99Ms": 68.13, "maxP99Ms": 95.0 }
   }
 }

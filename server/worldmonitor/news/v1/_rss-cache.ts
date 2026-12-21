@@ -17,6 +17,24 @@ export function __resetFeedBatchL1ForTests(): void {
   decodedFeedL1.clear();
 }
 
+const FEED_KEY_PREFIX = 'rss:feed:v11:';
+const FEED_COUNTRY_KEY_PREFIX = 'rss:feed-country:v1:';
+
+function writeFeedL1(key: string, value: unknown, expiresAt: number): void {
+  decodedFeedL1.delete(key);
+  decodedFeedL1.set(key, { value, expiresAt });
+  if (decodedFeedL1.size > FEED_L1_MAX_ENTRIES) {
+    const oldest = decodedFeedL1.keys().next();
+    if (!oldest.done) decodedFeedL1.delete(oldest.value);
+  }
+}
+
+function getParsedAt(value: unknown): number | null {
+  if (!value || typeof value !== 'object') return null;
+  const parsedAt = (value as { parsedAt?: unknown }).parsedAt;
+  return typeof parsedAt === 'number' ? parsedAt : null;
+}
+
 export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown>> {
   const result = new Map<string, unknown>();
   if (keys.length === 0) return result;
@@ -24,12 +42,15 @@ export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown
   const l1Enabled = isFeedL1Enabled();
   const now = Date.now();
   const missing: string[] = [];
+  const l1HitKeys = new Set<string>();
+  const requestedSet = new Set(keys);
 
   for (const key of keys) {
     if (l1Enabled) {
       const hit = decodedFeedL1.get(key);
       if (hit && hit.expiresAt > now) {
         result.set(key, hit.value);
+        l1HitKeys.add(key);
         continue;
       }
       if (hit) decodedFeedL1.delete(key);
@@ -37,23 +58,69 @@ export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown
     missing.push(key);
   }
 
-  if (missing.length === 0) return result;
+  if (missing.length > 0) {
+    const entries = await getCachedJsonBatch(missing);
+    const expiresAt = Date.now() + FEED_L1_TTL_MS;
+    for (const [key, value] of entries) {
+      const decoded = key.startsWith('rss:feed:') ? decodeFeedEntry(value) : value;
+      if (decoded == null) continue;
+      result.set(key, decoded);
+      if (l1Enabled) writeFeedL1(key, decoded, expiresAt);
+    }
+  }
 
-  const entries = await getCachedJsonBatch(missing);
-  const expiresAt = Date.now() + FEED_L1_TTL_MS;
-  for (const [key, value] of entries) {
-    const decoded = key.startsWith('rss:feed:') ? decodeFeedEntry(value) : value;
-    if (decoded == null) continue;
-    result.set(key, decoded);
-    if (l1Enabled) {
-      decodedFeedL1.delete(key);
-      decodedFeedL1.set(key, { value: decoded, expiresAt });
-      if (decodedFeedL1.size > FEED_L1_MAX_ENTRIES) {
-        const oldest = decodedFeedL1.keys().next();
-        if (!oldest.done) decodedFeedL1.delete(oldest.value);
+  // If a caller requested paired feed + country keys and at least one came from
+  // L1, verify their parsedAt timestamps match. When a feed republishes between
+  // an earlier list-source-items read and a later list-country-headlines read,
+  // refresh the mismatched pair together from Redis so feedRowsWithCountryItems
+  // never drops valid country stories.
+  if (l1Enabled && l1HitKeys.size > 0) {
+    const refreshKeys: string[] = [];
+    const seenRefresh = new Set<string>();
+    for (const key of requestedSet) {
+      if (!key.startsWith(FEED_COUNTRY_KEY_PREFIX)) continue;
+      const feedKey = `${FEED_KEY_PREFIX}${key.slice(FEED_COUNTRY_KEY_PREFIX.length)}`;
+      if (!requestedSet.has(feedKey)) continue;
+      if (!l1HitKeys.has(feedKey) && !l1HitKeys.has(key)) continue;
+
+      const feedEntry = result.get(feedKey);
+      const countryEntry = result.get(key);
+      const feedParsedAt = getParsedAt(feedEntry);
+      const countryParsedAt = getParsedAt(countryEntry);
+      const needsRefresh =
+        (feedEntry != null && countryEntry != null && feedParsedAt !== countryParsedAt) ||
+        (feedEntry == null && countryEntry != null) ||
+        (feedEntry != null && countryEntry == null && !Array.isArray((feedEntry as { countryItems?: unknown }).countryItems));
+
+      if (needsRefresh) {
+        if (!seenRefresh.has(feedKey)) {
+          seenRefresh.add(feedKey);
+          refreshKeys.push(feedKey);
+        }
+        if (!seenRefresh.has(key)) {
+          seenRefresh.add(key);
+          refreshKeys.push(key);
+        }
+      }
+    }
+
+    if (refreshKeys.length > 0) {
+      const freshEntries = await getCachedJsonBatch(refreshKeys);
+      const refreshExpiresAt = Date.now() + FEED_L1_TTL_MS;
+      for (const key of refreshKeys) {
+        const raw = freshEntries.get(key);
+        const decoded = raw == null ? null : (key.startsWith('rss:feed:') ? decodeFeedEntry(raw) : raw);
+        if (decoded == null) {
+          result.delete(key);
+          decodedFeedL1.delete(key);
+        } else {
+          result.set(key, decoded);
+          writeFeedL1(key, decoded, refreshExpiresAt);
+        }
       }
     }
   }
+
   return result;
 }
 

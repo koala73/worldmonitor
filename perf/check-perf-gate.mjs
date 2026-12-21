@@ -44,14 +44,26 @@ const summary = await runLoadtest({
 });
 
 const failures = [];
+if (!Number.isFinite(summary.droppedIterations) || summary.droppedIterations > 0) {
+  failures.push(`loadtest: droppedIterations=${String(summary.droppedIterations)} (k6 failed to sustain ${budgets.loadProfile.rate} req/s)`);
+}
+
 for (const [ep, budget] of Object.entries(budgets.endpoints)) {
   const actual = summary.endpoints[ep];
   if (!actual) {
     failures.push(`${ep}: missing from k6 summary`);
     continue;
   }
-  if (actual.errPct > 0) {
-    failures.push(`${ep}: error rate ${actual.errPct}% > 0%`);
+  if (!Number.isFinite(actual.count) || actual.count <= 0) {
+    failures.push(`${ep}: expected >0 samples, got count=${String(actual.count)}`);
+    continue;
+  }
+  if (!Number.isFinite(actual.errPct) || actual.errPct > 0) {
+    failures.push(`${ep}: error rate ${String(actual.errPct)}% > 0%`);
+  }
+  if (!Number.isFinite(actual.p50) || !Number.isFinite(actual.p95) || !Number.isFinite(actual.p99)) {
+    failures.push(`${ep}: missing/non-finite latency percentiles (p50=${String(actual.p50)}, p95=${String(actual.p95)}, p99=${String(actual.p99)})`);
+    continue;
   }
   const limitMs = Number((budget.maxP99Ms * multiplier).toFixed(2));
   if (actual.p99 > limitMs) {

@@ -17,7 +17,7 @@
 import crypto from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startPerfApiServer } from './api-server.mjs';
 import {
   INVALID_USER_KEY,
@@ -287,8 +287,22 @@ export async function runContractLock({
     }
     const expected = JSON.parse(readFileSync(SNAPSHOT_PATH, 'utf8'));
     const failures = [];
+    const expectedIds = Object.keys(expected.cases ?? {});
+    const actualById = new Map();
+
+    if (typeof expected.caseCount === 'number' && expected.caseCount !== expectedIds.length) {
+      failures.push({
+        id: '__snapshot__',
+        reason: `snapshot caseCount mismatch: header says ${expected.caseCount}, cases map has ${expectedIds.length}`,
+      });
+    }
 
     for (const actual of results) {
+      if (actualById.has(actual.id)) {
+        failures.push({ id: actual.id, reason: 'duplicate case ID produced by current run' });
+        continue;
+      }
+      actualById.set(actual.id, actual);
       const exp = expected.cases[actual.id];
       if (!exp) {
         failures.push({ id: actual.id, reason: 'unexpected case not in snapshot' });
@@ -314,6 +328,19 @@ export async function runContractLock({
       }
     }
 
+    for (const expId of expectedIds) {
+      if (!actualById.has(expId)) {
+        failures.push({ id: expId, reason: 'locked snapshot case missing from current run' });
+      }
+    }
+
+    if (results.length !== expectedIds.length) {
+      failures.push({
+        id: '__count__',
+        reason: `case count mismatch: expected ${expectedIds.length} locked cases, ran ${results.length}`,
+      });
+    }
+
     if (failures.length > 0) {
       console.error(`[contract-lock] FAILED (${failures.length}/${results.length} cases):`);
       for (const f of failures.slice(0, 10)) {
@@ -329,7 +356,7 @@ export async function runContractLock({
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const record = process.argv.includes('--record');
   const concurrent = process.argv.includes('--concurrent');
   const noRebuild = process.argv.includes('--no-rebuild');

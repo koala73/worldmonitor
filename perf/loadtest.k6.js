@@ -123,16 +123,20 @@ export function handleSummary(data) {
     const t = data.metrics[trendKey]?.values ?? {};
     const e = data.metrics[errKey]?.values ?? {};
     const errPct = ((e.rate ?? e.value ?? 0) * 100);
+    const count = label === 'ALL'
+      ? (t.count ?? data.metrics.http_reqs?.values?.count ?? 0)
+      : (t.count ?? 0);
     rows[label] = {
-      count: t.count ?? data.metrics.http_reqs?.values?.count ?? 0,
+      count,
       p50: fmt(t.med),
       p95: fmt(t['p(95)']),
       p99: fmt(t['p(99)']),
       max: fmt(t.max),
       errPct: fmt(errPct),
     };
+    const errDisplay = typeof rows[label].errPct === 'number' ? rows[label].errPct.toFixed(1) : '-';
     lines.push(
-      `${label.padEnd(24)} | ${String(rows[label].count).padStart(5)} | ${String(rows[label].p50 ?? '-').padStart(7)} | ${String(rows[label].p95 ?? '-').padStart(7)} | ${String(rows[label].p99 ?? '-').padStart(7)} | ${rows[label].errPct.toFixed(1).padStart(5)}`,
+      `${label.padEnd(24)} | ${String(rows[label].count).padStart(5)} | ${String(rows[label].p50 ?? '-').padStart(7)} | ${String(rows[label].p95 ?? '-').padStart(7)} | ${String(rows[label].p99 ?? '-').padStart(7)} | ${errDisplay.padStart(5)}`,
     );
   }
   lines.push('');
