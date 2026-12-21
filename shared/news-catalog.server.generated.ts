@@ -160,11 +160,11 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Vancouver Sun",
-          "url": "https://vancouversun.com/feed/"
+          "url": "https://vancouversun.com/news-sitemap.xml"
         },
         {
           "name": "Calgary Herald",
-          "url": "https://calgaryherald.com/feed/"
+          "url": "https://calgaryherald.com/news-sitemap.xml"
         },
         {
           "name": "Winnipeg Free Press",
@@ -172,11 +172,11 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Ottawa Citizen",
-          "url": "https://ottawacitizen.com/feed/"
+          "url": "https://ottawacitizen.com/news-sitemap.xml"
         },
         {
           "name": "Edmonton Journal",
-          "url": "https://edmontonjournal.com/feed/"
+          "url": "https://edmontonjournal.com/news-sitemap.xml"
         },
         {
           "name": "Maclean's",
@@ -2074,7 +2074,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "RTD Djibouti",
-          "url": "https://rtd.dj/feed/",
+          "url": "https://news.google.com/rss/search?q=site%3Artd.dj%20(pr%C3%A9sident%20OR%20ministre%20OR%20nationale%20OR%20coop%C3%A9ration%20OR%20gouvernement%20OR%20r%C3%A9gion)%20-intitle%3AArchives%20-intitle%3AActualit%C3%A9s%20-intitle%3AProgrammes%20-intitle%3A%22en%20direct%22%20-intitle%3Aconfidentialit%C3%A9%20-intitle%3A%22Mentions%20l%C3%A9gales%22%20when%3A7d&hl=fr&gl=FR&ceid=FR:fr",
           "lang": "fr",
           "fetchInAllLanguages": true
         },
@@ -2272,7 +2272,12 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Yahoo Finance",
-          "url": "https://finance.yahoo.com/news/rssindex"
+          "url": "https://finance.yahoo.com/news-sitemap.xml",
+          "excludePathSegments": [
+            "articles",
+            "news",
+            "personal-finance"
+          ]
         },
         {
           "name": "Financial Times",
@@ -3409,7 +3414,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "The Citizen Tanzania",
-          "url": "https://www.thecitizen.co.tz/rss.xml",
+          "url": "https://www.thecitizen.co.tz/tanzania/rss.xml",
           "lang": "en",
           "fetchInAllLanguages": true
         },
@@ -3427,7 +3432,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "The Monitor Uganda",
-          "url": "https://www.monitor.co.ug/rss.xml",
+          "url": "https://www.monitor.co.ug/uganda/rss.xml",
           "lang": "en",
           "fetchInAllLanguages": true
         },
@@ -3581,7 +3586,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Primicias",
-          "url": "https://www.primicias.ec/feed/",
+          "url": "https://www.primicias.ec/sitemap-google-news.xml",
           "lang": "es"
         },
         {
@@ -4955,7 +4960,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Japan Wire by Kyodo News",
-          "url": "https://english.kyodonews.net/list/feed/rss4kyodonews-fzone",
+          "url": "https://news.google.com/rss/search?q=site%3Aenglish.kyodonews.net%20(Kyodo%20OR%20TOKYO)%20-%22press%20release%22%20-PRNewswire%20-%22Media%20OutReach%22%20-%22JCN%20Newswire%22%20-%22Business%20Wire%22%20when%3A7d&hl=en-US&gl=US&ceid=US:en",
           "lang": "en",
           "fetchInAllLanguages": true
         },
@@ -6064,7 +6069,12 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Yahoo Finance",
-          "url": "https://finance.yahoo.com/rss/topstories"
+          "url": "https://finance.yahoo.com/news-sitemap.xml",
+          "excludePathSegments": [
+            "articles",
+            "news",
+            "personal-finance"
+          ]
         },
         {
           "name": "MarketWatch Tech",
@@ -6268,7 +6278,12 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Yahoo Finance",
-          "url": "https://finance.yahoo.com/rss/topstories"
+          "url": "https://finance.yahoo.com/news-sitemap.xml",
+          "excludePathSegments": [
+            "articles",
+            "news",
+            "personal-finance"
+          ]
         },
         {
           "name": "Seeking Alpha",
@@ -6867,7 +6882,7 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
       "markets": [
         {
           "name": "Yahoo Finance Commodities",
-          "url": "https://finance.yahoo.com/rss/topstories"
+          "url": "https://news.google.com/rss/search?q=site%3Afinance.yahoo.com%20(intitle%3A%22oil%20prices%22%20OR%20intitle%3Acrude%20OR%20intitle%3A%22gold%20price%22%20OR%20intitle%3A%22gold%20prices%22%20OR%20intitle%3Acopper%20OR%20intitle%3Acommodities%20OR%20intitle%3AOPEC)%20-intitle%3Aquote%20-intitle%3Achart%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
         },
         {
           "name": "CNBC Markets",
@@ -6893,7 +6908,12 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         },
         {
           "name": "Yahoo Finance",
-          "url": "https://finance.yahoo.com/news/rssindex"
+          "url": "https://finance.yahoo.com/news-sitemap.xml",
+          "excludePathSegments": [
+            "articles",
+            "news",
+            "personal-finance"
+          ]
         },
         {
           "name": "Financial Times",

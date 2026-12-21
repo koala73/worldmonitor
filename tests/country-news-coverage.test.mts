@@ -257,6 +257,14 @@ describe('optional country news coverage', () => {
     }
   });
 
+  it('records the address the catalog fetches for every addition (#12825)', () => {
+    for (const [name, addition] of Object.entries(audit.additions)) {
+      const feed = NEWS_CATALOG.feeds.find(row => row.name === name);
+      assert.ok(feed, `${name} is not in the news catalog`);
+      assert.equal(addition.url, feed.url, name);
+    }
+  });
+
   it('keeps every addition off in every supported content language', () => {
     assert.deepEqual([...optIns].sort(), Object.keys(audit.additions).sort());
     for (const lang of new Set(['en', 'pt-BR', ...Object.values(audit.additions).map(source => source.language)])) {
