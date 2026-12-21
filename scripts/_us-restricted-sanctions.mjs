@@ -120,6 +120,8 @@ const ALIAS_LEAD = /^(?:(?:and|including)\s+(?:\w+\s+)?aliase?s?:|also known as|
 
 // How a complete entry ends. "Group" and "Corporation" are left out: names go on after them.
 const NAME_END = /(?:\)|\b(?:Ltd|Limited|Inc|Incorporated|LLC|Corp|Co|PLC|subsidiaries|entities|S\.A|GmbH|L\.P)\.?)$/i;
+// "A Co., Ltd. B Co., Ltd.": one entry holding two companies.
+const TWO_COMPANIES = /\b(?:Ltd|Limited|Inc|LLC|Corp)\b[.,;]*\s+(?:(?:and|or|&)\s+)?(?!(?:Ltd|Limited|Inc|LLC|Corp|Co|Company)\b)[A-Z].*\b(?:Ltd|Limited|Inc|LLC|Corp|Co)\b\.?$/;
 
 /** Split on a separator, only outside parentheses. `separator` must be sticky. */
 function splitTop(value, separator) {
@@ -208,7 +210,7 @@ function parseEntry(value) {
   const [name, groups] = trailingGroups(rest);
   const primary = name.replace(/,+$/, '').trim();
   // A name cut in two by a changed line format starts mid-phrase or is only a suffix.
-  if (!normKey(primary) || /^[a-z](?![A-Z])/.test(primary) || LEGAL_TAIL.test(primary) || /&[a-z][a-z0-9]*;|[<>\ufffd]/i.test(text)) {
+  if (!normKey(primary) || /^[a-z](?![A-Z])/.test(primary) || LEGAL_TAIL.test(primary) || TWO_COMPANIES.test(primary) || /&[a-z][a-z0-9]*;|[<>\ufffd]/i.test(text)) {
     fail('URP_ENTRY_INVALID', text.slice(0, 80));
   }
   const seen = new Set([normKey(primary)]);
@@ -408,9 +410,10 @@ function parseUflpaNotice(html) {
   const start = lines.findIndex(({ text }) => /^UFLPA Entity List [A-Z][a-z]+ \d{1,2}, \d{4}$/.test(text));
   const end = lines.findIndex(({ text }) => text.startsWith('[FR Doc. '));
   if (start < 0 || end < start) fail('URP_NOTICE_UNRECOGNIZED');
-  const names = lines.slice(start + 1, end).filter(({ text, indented }) => !indented && !text.startsWith('UFLPA Section'));
+  // Section headings, and the one paragraph every notice prints under section (iv).
+  const names = lines.slice(start + 1, end).filter(({ text }) => !/^(?:UFLPA Section|Entities identified in sections)\b/.test(text));
   names.forEach((line, i) => {
-    if (mayBeCut(names[i - 1]?.text, line)) fail('URP_NOTICE_UNRECOGNIZED', line.text.slice(0, 80));
+    if (line.indented || mayBeCut(names[i - 1]?.text, line)) fail('URP_NOTICE_UNRECOGNIZED', line.text.slice(0, 80));
   });
   return names.map(({ text }) => text);
 }

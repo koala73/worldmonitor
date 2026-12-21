@@ -251,6 +251,8 @@ describe('a blocked or changed page fails its own list and no other', () => {
     ['has a table of removed companies', text => text.replace('</body>', `<table><tr><th>Name</th><th>Removal Date</th></tr>${dhsRow('Example Textile Co., Ltd.')}</table></body>`)],
     ['has a row with one cell', nthTable(0, table => table.replace(/<td>June 21, 2022<\/td>/, ''))],
     ['has a row inside a comment', nthTable(0, table => table.replace('<tbody>', `<tbody><!-- ${dhsRow('Example Textile Co., Ltd.')} -->`))],
+    ['has two companies in one cell', addDhsRows(dhsRow('Example Textile Co., Ltd.<br>Example Cotton Co., Ltd.'))],
+    ['has two companies in one cell, joined by "and"', addDhsRows(dhsRow('Example Textile Co., Ltd. and Example Cotton Co., Ltd.'))],
     ['has two names with one row ID', addDhsRows(...['Shanghai', 'Beijing'].map(city =>
       dhsRow(`China Aerospace Science and Technology Corporation International Engineering and Construction ${city} Co., Ltd.`)))],
   ];
@@ -287,6 +289,7 @@ describe('a blocked or changed page fails its own list and no other', () => {
   for (const [name, change] of [
     ['a name cut by a page break', text => text.replace('[[Page 68165]]\n', '').replace(/^(Aksu Aodu Sugar) (Industry Co\., Ltd\.)/m, '$1\n\n[[Page 68165]]\n\n$2')],
     ['a name cut after "Group"', text => text.replace('[[Page 68165]]\n', '').replace(/^(China Cotton Group) (Nangong)/m, '$1\n\n[[Page 68165]]\n\n$2')],
+    ['an indented company name', text => text.replace(/^Aksu Aodu Sugar Industry/m, '    $&')],
     ['a signature after the list', text => text.replace(/\n+\[FR Doc\. 2026-22094/, '\nJane Example,\nActing Deputy Secretary\n[FR Doc. 2026-22094')],
   ]) {
     it(`fails on a UFLPA notice with ${name}`, async () => {
