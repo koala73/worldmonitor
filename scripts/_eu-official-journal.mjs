@@ -3,12 +3,13 @@
 // The EU's consolidated sanctions file (FSF, see _eu-sanctions.mjs) has needed
 // an authorised EU Login since 2026-12-17. The regulations that add names to it
 // stay public: the Publications Office serves each one with no login. This
-// module reads the "added" tables of those regulations, so a stored copy of the
-// file keeps gaining new names while the file is locked.
+// module reads the "added" tables of those regulations and returns the names the
+// file lacks. It is needed while the file downloads too: on 2026-12-21 the file
+// came back as its 2026-12-16 edition, without 402 names the laws list.
 //
-// It only adds names. Entries of the stored file that a law replaces or deletes
-// stay as they are until the file returns; a deletion applies only to names this
-// module added itself. A law whose annex it cannot fully read contributes nothing.
+// It only adds names. Entries of the file that a law replaces or deletes stay as
+// the file has them; a deletion applies only to names this module added itself.
+// A law whose annex it cannot fully read contributes nothing.
 
 import sax from 'sax';
 import { CHROME_UA } from './_seed-utils.mjs';
@@ -540,16 +541,19 @@ function usableSupplement(value) {
 }
 
 /**
- * Listings made since a stored consolidated file was published, for names it
- * does not carry. `previous` is the last run's result: laws are never edited
- * once published, so each is read once. Never throws; on failure the previous
- * result stands.
+ * Listings that recent laws make and the consolidated file in use does not carry.
+ * A name it added earlier is dropped once that file carries it. `previous` is the
+ * last run's result: laws are never edited once published, so each is read once.
+ * Never throws; on failure the rest of the previous result stands.
  */
 export async function ingestEuOfficialJournal({
   heldRecords, publishedAt, previous = null,
   timeoutMs = EU_OJ_TIMEOUT_MS, fetchFn = (...args) => globalThis.fetch(...args),
 }) {
-  const known = usableSupplement(previous);
+  const stored = usableSupplement(previous);
+  const nowHeld = listingsAlreadyIn(stored.records, heldRecords);
+  const lacking = stored.records.filter(({ id }) => !nowHeld.has(id));
+  const known = { ...stored, records: lacking, lists: Object.fromEntries(lacking.map(({ id }) => [id, stored.lists[id]])) };
   const acts = new Set(known.acts);
   const records = [...known.records];
   const deletions = [...known.deletions];
@@ -571,7 +575,7 @@ export async function ingestEuOfficialJournal({
       .map(deletion => ({ celex: act.celex, ...deletion })));
     acts.add(act.celex);
     if (parsed.records.length) {
-      console.log(`  EU Official Journal ${act.celex} (${parsed.program}): ${parsed.records.length} listed, ${missing.length} not in the stored file`);
+      console.log(`  EU Official Journal ${act.celex} (${parsed.program}): ${parsed.records.length} listed, ${missing.length} not in the official file`);
     }
   };
 

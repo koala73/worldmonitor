@@ -51,9 +51,9 @@ const EXTENDED_RETAIN_SOURCES = new Set(['US-1260H', 'US-UFLPA']);
 // No other public copy of the full EU list exists: on 2026-12-17 the Commission's
 // file server began redirecting every download to EU Login, and its own sanctions
 // tracker and OpenSanctions stopped with it (#12666). Names listed before the
-// outage stay designated, so keep serving them for 30 days. New listings come
-// from the laws themselves (_eu-official-journal.mjs); removals do not, so the
-// source stays "retained" and the 30 days do not restart.
+// outage stay designated, so keep serving them for 30 days. New listings also come
+// from the laws themselves (_eu-official-journal.mjs); removals do not, so during
+// an outage the source stays "retained" and the 30 days do not restart.
 const EU_RETAIN_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_RETAIN_MS = EU_RETAIN_MS;
 const SOURCE_SNAPSHOTS_TTL = MAX_RETAIN_MS / 1000 + 6 * 60 * 60; // retention + one cron interval
@@ -217,9 +217,9 @@ function selectSanctionsSourceSnapshot(source, result, previous, now, prior) {
   };
 }
 
-// Listings read from EU laws while the consolidated file is locked. They sit
-// beside the stored file's rows, not among them: the change log compares whole
-// files, and must see these names as added when the file returns.
+// Listings read from EU laws that the consolidated file lacks. They sit beside
+// the file's rows, not among them: the change log compares whole files, and must
+// see these names as added when the file carries them.
 function euSupplementRecords(snapshot) {
   const records = snapshot?.supplement?.records;
   return validSourceRecords(EU_SOURCE, records) && records.every(record => EU_OJ_ROW_ID.test(record.id.slice(7))) ? records : [];
@@ -1057,14 +1057,16 @@ async function fetchSanctionsPressure() {
     : { records: [], publishedAtMs: 0, error: 'EU_BUDGET_EXHAUSTED' };
   outcomes[EU_SOURCE] = { records: eu.records, publishedAt: eu.publishedAtMs || 0, quarantinedCount: 0, error: eu.error };
   if (eu.error) console.warn(`  EU FSF fetch failed: ${eu.error}`);
-  const storedEu = selectSanctionsSourceSnapshot(EU_SOURCE, { error: 'baseline' }, previousSnapshots[EU_SOURCE], Date.now()).snapshot;
+  const euCheckedAt = Date.now();
+  const storedEu = selectSanctionsSourceSnapshot(EU_SOURCE, { error: 'baseline' }, previousSnapshots[EU_SOURCE], euCheckedAt).snapshot;
+  // The file just downloaded, or the stored one when that failed or is not usable.
+  const euFile = selectSanctionsSourceSnapshot(EU_SOURCE, outcomes[EU_SOURCE], previousSnapshots[EU_SOURCE], euCheckedAt).snapshot;
   let euSupplement = null;
-  if (eu.error && storedEu) {
-    const journalRemainingMs = deadlineAt - Date.now() - downstreamReserveMs - UK_TIMEOUT_MS;
-    const journal = journalRemainingMs >= 5_000
-      ? await ingestEuOfficialJournal({ heldRecords: storedEu.records, publishedAt: storedEu.publishedAt,
-        previous: storedEu.supplement, timeoutMs: Math.min(EU_OJ_TIMEOUT_MS, journalRemainingMs) })
-      : { supplement: storedEu.supplement ?? null, error: 'EU_OJ_BUDGET_EXHAUSTED' };
+  if (euFile) {
+    // With no time left this reads nothing and still drops the names the file now has.
+    const journalRemainingMs = Math.max(0, deadlineAt - Date.now() - downstreamReserveMs - UK_TIMEOUT_MS);
+    const journal = await ingestEuOfficialJournal({ heldRecords: euFile.records, publishedAt: euFile.publishedAt,
+      previous: storedEu?.supplement, timeoutMs: Math.min(EU_OJ_TIMEOUT_MS, journalRemainingMs) });
     euSupplement = journal.supplement;
     if (journal.error) console.warn(`  EU Official Journal incomplete: ${journal.error}`);
   }
@@ -1116,12 +1118,11 @@ async function fetchSanctionsPressure() {
     _sourceSnapshots[source] = selected.snapshot;
     _sourceHealth[source] = selected.health;
   }
-  if (_sourceHealth[EU_SOURCE].status === 'retained') {
-    // Without a new result, the stored one stays: the file can download and still be unusable.
+  if (_sourceSnapshots[EU_SOURCE]) {
     if (euSupplement) _sourceSnapshots[EU_SOURCE].supplement = euSupplement;
     const added = euSupplementRecords(_sourceSnapshots[EU_SOURCE]).length;
     _sourceHealth[EU_SOURCE].recordCount += added;
-    console.log(`  EU: ${added} listing(s) from the Official Journal on top of the stored file`);
+    console.log(`  EU: ${added} listing(s) from the Official Journal on top of the official file`);
   }
   const eligiblePrevious = Object.fromEntries(Object.keys(outcomes).map(source => [source,
     selectSanctionsSourceSnapshot(source, { error: 'baseline' }, previousSnapshots[source], now).snapshot,
@@ -1155,7 +1156,7 @@ async function fetchSanctionsPressure() {
     for (const entry of entries) {
       entry.isNew = !previousIds.has(entry.id);
     }
-    // The returning EU file gives its own IDs to names already added from the laws.
+    // A newer EU file gives its own IDs to names already added from the laws.
     // Only names already published count: a run can save its snapshot and then fail.
     const supplemented = _sourceHealth[EU_SOURCE].status === 'ok'
       ? euSupplementRecords(storedEu).filter(record => previousIds.has(record.id)) : [];

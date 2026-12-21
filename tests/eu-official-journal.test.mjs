@@ -247,6 +247,18 @@ describe('ingestEuOfficialJournal', () => {
     }
   });
 
+  it('drops an earlier name once the official file carries it, even when the Official Journal is down', async () => {
+    const { supplement } = await run({}, server({ '32026R9001': { title: UKRAINE, body: ukraineAct } }));
+    const heldRecords = [held(1, 'Held PERSON'), held(2, 'Missing PERSON')];
+    const reachable = server({ '32026R9001': { title: UKRAINE, body: ukraineAct } });
+    for (const stub of [reachable, server({}, { index: () => new Response('down', { status: 503 }) })]) {
+      const result = await run({ previous: supplement, heldRecords }, stub);
+      assert.deepEqual(names(result), []);
+      assert.deepEqual(result.supplement.lists, {});
+      assert.deepEqual(result.supplement.acts, ['32026R9001'], 'the law stays read');
+    }
+  });
+
   it('skips a law it cannot read, keeps the rest, and tries it again', async () => {
     const broken = { title: CYBER, body: act(p('Annex I shall read as follows:') + table(HEADER, person('1.', 'Unclear PERSON'))) };
     const result = await run({}, server({ '32026R9001': { title: UKRAINE, body: ukraineAct }, '32026R9002': broken,
