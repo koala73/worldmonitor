@@ -5011,7 +5011,9 @@
     "resilienceMissing": "レジリエンスは利用できません",
     "noEvents": "この日付の選択された見出しは記録されていません。出来事がなかったことを意味するものではありません。",
     "unlock90": "Proで90日間を利用",
-    "unlock365": "APIプランで365日間を利用"
+    "unlock365": "APIプランで365日間を利用",
+    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
+    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
   },
   "layerExplanation": {
     "labels": {

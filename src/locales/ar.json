@@ -5176,7 +5176,9 @@
     "resilienceMissing": "القدرة على الصمود غير متاحة",
     "noEvents": "لم تُسجّل عناوين مختارة لهذا التاريخ. هذا لا يثبت عدم وقوع أحداث.",
     "unlock90": "افتح سجل 90 يومًا مع Pro",
-    "unlock365": "افتح سجل 365 يومًا مع خطة API"
+    "unlock365": "افتح سجل 365 يومًا مع خطة API",
+    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
+    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
   },
   "layerExplanation": {
     "labels": {

@@ -5011,7 +5011,9 @@
     "resilienceMissing": "ความยืดหยุ่นไม่พร้อมใช้งาน",
     "noEvents": "ไม่มีพาดหัวข่าวที่เลือกบันทึกไว้ในวันนี้ ไม่ได้พิสูจน์ว่าไม่มีเหตุการณ์เกิดขึ้น",
     "unlock90": "ปลดล็อก 90 วันด้วย Pro",
-    "unlock365": "ปลดล็อก 365 วันด้วยแผน API"
+    "unlock365": "ปลดล็อก 365 วันด้วยแผน API",
+    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
+    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
   },
   "layerExplanation": {
     "labels": {

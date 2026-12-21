@@ -5044,7 +5044,9 @@
     "resilienceMissing": "تاب‌آوری در دسترس نیست",
     "noEvents": "برای این تاریخ تیتر منتخبی ثبت نشده است. این به معنای رخ ندادن رویداد نیست.",
     "unlock90": "۹۰ روز را با Pro باز کنید",
-    "unlock365": "۳۶۵ روز را با طرح API باز کنید"
+    "unlock365": "۳۶۵ روز را با طرح API باز کنید",
+    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
+    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
   },
   "layerExplanation": {
     "labels": {

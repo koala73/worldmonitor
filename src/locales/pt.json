@@ -5077,7 +5077,9 @@
     "resilienceMissing": "Resiliência indisponível",
     "noEvents": "Nenhuma manchete selecionada foi capturada nesta data. Isso não prova que não ocorreram eventos.",
     "unlock90": "Desbloqueie 90 dias com Pro",
-    "unlock365": "Desbloqueie 365 dias com um plano API"
+    "unlock365": "Desbloqueie 365 dias com um plano API",
+    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
+    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
   },
   "layerExplanation": {
     "labels": {

@@ -5044,7 +5044,9 @@
     "resilienceMissing": "Az ellenálló képesség nem érhető el",
     "noEvents": "Erre a napra nem rögzítettek kiválasztott hírcímeket. Ez nem bizonyítja az események hiányát.",
     "unlock90": "90 nap feloldása Pro csomaggal",
-    "unlock365": "365 nap feloldása API-csomaggal"
+    "unlock365": "365 nap feloldása API-csomaggal",
+    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
+    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
   },
   "layerExplanation": {
     "labels": {

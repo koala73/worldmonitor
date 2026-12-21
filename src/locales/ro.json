@@ -5077,7 +5077,9 @@
     "resilienceMissing": "Reziliență indisponibilă",
     "noEvents": "Nu au fost capturate titluri selectate pentru această dată. Acest lucru nu dovedește absența evenimentelor.",
     "unlock90": "Deblocați 90 de zile cu Pro",
-    "unlock365": "Deblocați 365 de zile cu un plan API"
+    "unlock365": "Deblocați 365 de zile cu un plan API",
+    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
+    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
   },
   "layerExplanation": {
     "labels": {

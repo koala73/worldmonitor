@@ -5110,7 +5110,9 @@
     "resilienceMissing": "Устойчивость недоступна",
     "noEvents": "Для этой даты выбранные заголовки не записаны. Это не доказывает отсутствие событий.",
     "unlock90": "Откройте 90 дней с Pro",
-    "unlock365": "Откройте 365 дней с тарифом API"
+    "unlock365": "Откройте 365 дней с тарифом API",
+    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
+    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
   },
   "layerExplanation": {
     "labels": {

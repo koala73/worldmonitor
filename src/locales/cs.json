@@ -5110,7 +5110,9 @@
     "resilienceMissing": "Odolnost není k dispozici",
     "noEvents": "Pro toto datum nebyly zaznamenány vybrané titulky. To nedokazuje, že se nic nestalo.",
     "unlock90": "Odemkněte 90 dní s Pro",
-    "unlock365": "Odemkněte 365 dní s tarifem API"
+    "unlock365": "Odemkněte 365 dní s tarifem API",
+    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
+    "snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
   },
   "layerExplanation": {
     "labels": {
