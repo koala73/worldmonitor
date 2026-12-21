@@ -472,8 +472,8 @@ async function startCheckoutInner(
       if (c.user) return checkoutAs(c, productId, options ?? {});
       form = choice;
     }
-    if (!options?.desktopHandoff) rememberAuthAttempt(productId, assignment);
-    const returnUrl = buildCheckoutReturnUrl(window.location.href, productId, options);
+    const attemptId = options?.desktopHandoff ? undefined : rememberAuthAttempt(productId, assignment);
+    const returnUrl = buildCheckoutReturnUrl(window.location.href, productId, { ...options, attemptId });
     setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
     try {
       if (form === 'sign-up') c.openSignUp({
@@ -601,7 +601,7 @@ async function checkoutAs(c: LoadedClerk, productId: string, options: ProCheckou
   // second subscription. Every other account continues to checkout.
   if (API_STARTER_PRODUCT_IDS.has(productId) && await offerApiStarterSwitch() === 'shown') return false;
   const { bypassPendingGuard: _dropped, ...fresh } = options;
-  return doCheckout(productId, { ...confirmed.options, skipAuthAttempt: !!options.desktopHandoff }, confirmed.userId
+  return doCheckout(productId, { ...confirmed.options, skipAuthAttempt: !!options.desktopHandoff || options.skipAuthAttempt }, confirmed.userId
     ? { userId: confirmed.userId, restart: () => checkoutAs(c, productId, fresh) }
     : undefined);
 }
@@ -649,7 +649,7 @@ export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
   const newAccount = isRecentlyCreated(c.user.createdAt, Date.now());
   // Bind retries locally. Only Convex checks the saved account preference,
   // so signed-in Umami events must omit the arm, including on handoff.
-  if (!desktopHandoff) authAttempt(productId, c.user.id, 'return');
+  const matched = !desktopHandoff && authAttempt(productId, c.user.id, { returnId: intent.attemptId });
   trackFunnelEvent('checkout-start', {
     productId: bucketProductIdForAnalytics(productId),
     surface: 'pro-resume',
@@ -660,6 +660,7 @@ export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
       : {}),
   });
   return checkoutAs(c, productId, {
+    skipAuthAttempt: !matched,
     referralCode,
     discountCode,
     attributionSource,

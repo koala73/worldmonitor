@@ -196,8 +196,10 @@ directly with a highlighted sign-in link. Both paths preserve the same checkout 
 
 Deploy the optional Convex field and relay first. Before enabling production enrollment,
 verify both paths with test accounts, including the sign-in link, opt-out, cancellation,
-retry and entitlement delivery. The matching same-tab return binds the attempt to
-the Clerk account in session storage. Only that account and product can retry with
+retry and entitlement delivery. Each enrolled modal gets a random return ID.
+Pro strips it from the URL and binds the attempt to the Clerk account in session
+storage only when the product and ID match. A stale or missing ID still resumes
+checkout without attribution. Only the matching account and product can retry with
 the arm until Pro receives a valid Dodo checkout URL or one hour after the original
 attempt, whichever comes first. The account ID stays out of the experiment payload.
 Pro clears the attempt and emits `checkout-handoff` before navigation. This event

@@ -171,10 +171,32 @@ it('opens signup directly once assigned and carries the same plan through the si
   assert.equal(f.bodies[0]?.productId, proProduct);
   assert.equal(f.bodies[0]?.discountCode, 'SAVE');
   assert.deepEqual(f.bodies[0]?.authExperiment, JSON.parse(browser.localStorage.getItem('wm-checkout-auth-v1')!));
+  assert.equal(f.replacedUrls[0]?.includes('wm_checkout_attempt'), false);
+  const attemptId = new URL(f.signUps[1]!.forceRedirectUrl!).searchParams.get('wm_checkout_attempt');
+  assert.ok(attemptId);
+  assert.equal(JSON.stringify(f.bodies[0]).includes(attemptId), false);
   const signedIn = f.analyticsEvents.filter(e => e.data?.surface === 'pro-resume' || e.event === 'checkout-handoff');
   assert.deepEqual(signedIn.map(e => e.event), ['checkout-start', 'checkout-handoff']);
   assert.ok(signedIn.every(e => !Object.hasOwn(e.data!, 'authArm')));
 });
+
+for (const stale of ['older', 'missing']) {
+  it(`resumes checkout with an ID that is ${stale} without binding the newer same-plan modal`, async () => {
+    const f = await fixture({ browserUser: null });
+    mock.method(Math, 'random', () => 0.9);
+    await f.checkout.startCheckout(proProduct);
+    await f.checkout.startCheckout(proProduct);
+    const pending = browser.sessionStorage.getItem('wm-checkout-auth-v1');
+    const url = new URL(f.signUps[0]!.forceRedirectUrl!);
+    if (stale === 'missing') url.searchParams.delete('wm_checkout_attempt');
+    window.location.search = url.search;
+    f.state.user = { id: BROWSER_USER, primaryEmailAddress: { emailAddress: 'test@example.com' }, createdAt: undefined };
+    await f.checkout.tryResumeCheckoutFromUrl();
+    assert.equal(f.bodies[0]?.productId, proProduct);
+    assert.equal(f.bodies[0]?.authExperiment, undefined);
+    assert.equal(browser.sessionStorage.getItem('wm-checkout-auth-v1'), pending);
+  });
+}
 
 for (const retry of ['matching', 'different account', 'different plan', 'expired']) {
   it(`bounds attribution after a rate-limited sign-in return: ${retry}`, async () => {

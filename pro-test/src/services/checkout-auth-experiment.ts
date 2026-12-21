@@ -43,14 +43,19 @@ export async function enrollCheckoutAuth(canMeasure: boolean) {
 // Only a matching sign-in return in this tab can carry an arm to checkout.
 export function rememberAuthAttempt(productId: string, assignment?: CheckoutAuthExperiment) {
   try {
-    if (assignment) window.sessionStorage.setItem(CHECKOUT_AUTH_KEY, JSON.stringify({ productId, started: Date.now(), ...assignment }));
-    else window.sessionStorage.removeItem(CHECKOUT_AUTH_KEY);
+    if (!assignment) {
+      window.sessionStorage.removeItem(CHECKOUT_AUTH_KEY);
+      return;
+    }
+    const attemptId = crypto.randomUUID();
+    window.sessionStorage.setItem(CHECKOUT_AUTH_KEY, JSON.stringify({ productId, attemptId, started: Date.now(), ...assignment }));
+    return attemptId;
   } catch { /* Do not block authentication. */ }
 }
 
 // Only the redirect can bind an attempt. A pricing click may reuse that binding
 // after a failed request, without extending the original one-hour window.
-export function authAttempt(productId: string, userId: string, mode: 'return' | 'retry') {
+export function authAttempt(productId: string, userId: string, source: 'retry' | { returnId?: string }) {
   try {
     const store = window.sessionStorage;
     const raw = store.getItem(CHECKOUT_AUTH_KEY);
@@ -64,7 +69,8 @@ export function authAttempt(productId: string, userId: string, mode: 'return' | 
       return;
     }
     if (attempt.productId !== productId) return;
-    if (mode === 'return' && attempt.userId === undefined) {
+    if (source !== 'retry' && (!source.returnId || source.returnId !== attempt.attemptId)) return;
+    if (source !== 'retry' && attempt.userId === undefined) {
       store.setItem(CHECKOUT_AUTH_KEY, JSON.stringify({ ...attempt, userId }));
     } else if (attempt.userId !== userId) return;
     return saved;
