@@ -600,7 +600,9 @@ export async function ingestEuOfficialJournal({
     }));
   } catch (err) {
     // Without the index, which laws are unread is unknown: the previous result stands.
-    return { supplement: known, error: String(err?.message || err || 'EU_OJ_FAILED') };
+    // The newest edition compared stays on record, so the next run still sees an older one.
+    const fileDate = Math.max(publishedAt, known.fileDate ?? publishedAt);
+    return { supplement: { ...known, fileDate }, error: String(err?.message || err || 'EU_OJ_FAILED') };
   }
   if (unread.length) {
     console.warn(`  EU Official Journal laws not read: ${unread.map(({ celex, reason }) => `${celex} ${reason}`).sort().join('; ')}`);

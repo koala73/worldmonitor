@@ -278,6 +278,17 @@ describe('ingestEuOfficialJournal', () => {
     assert.equal(settled.requests.length, 1, 'the same edition does not read the laws again');
   });
 
+  it('restores a name dropped during an index outage when the file goes back an edition', async () => {
+    const acts = { '32026R9001': { title: UKRAINE, body: ukraineAct } };
+    const down = () => server({}, { index: () => new Response('down', { status: 503 }) });
+    const { supplement } = await run({}, server(acts));
+    const newer = await run({ previous: supplement, publishedAt: publishedAt + DAY,
+      heldRecords: [held(1, 'Held PERSON'), held(2, 'Missing PERSON')] }, down());
+    assert.deepEqual(names(newer), []);
+    const older = await run({ previous: newer.supplement }, down());
+    assert.deepEqual(names(await run({ previous: older.supplement }, server(acts))), ['Missing PERSON']);
+  });
+
   it('reads a law again without repeating the names it still adds', async () => {
     const acts = { '32026R9001': { title: UKRAINE, body: ukraineAct } };
     const { supplement } = await run({ publishedAt: publishedAt + DAY }, server(acts));
