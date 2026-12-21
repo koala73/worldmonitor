@@ -14,6 +14,7 @@ import {
   getSourceType,
 } from '@/config/source-provenance';
 import { getCountryCentroid, ME_STRIKE_BOUNDS } from '@/services/country-geometry';
+import { effectivePubDateMs } from '@/services/feed-date';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import type { CountryScore } from '@/services/country-instability';
@@ -687,16 +688,18 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     this.newsBody.replaceChildren();
     this.currentHeadlines = [];
 
-    const newestTs = headlines.reduce((max, item) => Math.max(max, this.toTimestamp(item.pubDate)), 0);
+    const newestTs = headlines.reduce((max, item) => Math.max(max, effectivePubDateMs(item)), 0);
     const freshCutoff = newestTs > 0 ? newestTs - 24 * 60 * 60 * 1000 : 0;
     const compare = (a: NewsItem, b: NewsItem) => {
-      const aFresh = this.toTimestamp(a.pubDate) >= freshCutoff ? 1 : 0;
-      const bFresh = this.toTimestamp(b.pubDate) >= freshCutoff ? 1 : 0;
+      const aTs = effectivePubDateMs(a);
+      const bTs = effectivePubDateMs(b);
+      const aFresh = freshCutoff > 0 && aTs >= freshCutoff ? 1 : 0;
+      const bFresh = freshCutoff > 0 && bTs >= freshCutoff ? 1 : 0;
       if (bFresh !== aFresh) return bFresh - aFresh;
       const sa = SEVERITY_ORDER[this.toThreatLevel(a.threat?.level)];
       const sb = SEVERITY_ORDER[this.toThreatLevel(b.threat?.level)];
       if (sb !== sa) return sb - sa;
-      return this.toTimestamp(b.pubDate) - this.toTimestamp(a.pubDate);
+      return bTs - aTs;
     };
 
     const sorted = [...headlines].sort(compare);
