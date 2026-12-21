@@ -1777,7 +1777,10 @@ async function buildAiOverlay(
       },
     ],
     temperature: 0.2,
-    maxTokens: 800,
+    // Replies run 400-800 tokens; the cap is a ceiling for the long tail, since
+    // JSON cut off at the cap is unusable.
+    maxTokens: 1600,
+    retryOnLengthLimit: true,
     timeoutMs: 20_000,
     stage: 'analyze-stock',
     providerOrder: ['openrouter', 'generic'],
