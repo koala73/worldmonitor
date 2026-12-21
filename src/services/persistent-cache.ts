@@ -126,6 +126,26 @@ function validateBreakerPrefix(prefix: string): void {
   }
 }
 
+// A read that never settles would block the caller's network request (#12852).
+// The limit is well above a slow but healthy read, which took up to 2.4 s on a
+// dashboard load with a 6x slower CPU: giving up on one loses a cached entry.
+// Callers read many keys in turn, so once a backend has timed out, reads give
+// up on it sooner until it answers again.
+const BACKEND_READ_MS = 5_000;
+const STUCK_BACKEND_READ_MS = 500;
+const stuckBackends = new Set<string>();
+
+function readFrom<T>(backend: 'desktop' | 'idb', read: Promise<T>): Promise<T> {
+  const answered = () => { stuckBackends.delete(backend); };
+  void read.then(answered, answered);
+  return withTimeout(
+    read,
+    stuckBackends.has(backend) ? STUCK_BACKEND_READ_MS : BACKEND_READ_MS,
+    `persistent-cache-${backend}-read`,
+    () => { stuckBackends.add(backend); },
+  );
+}
+
 export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<T> | null> {
   const pending = pendingForKey(key);
   if (pending.length > 0) {
@@ -140,11 +160,7 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
 
   if (isDesktopRuntime()) {
     try {
-      const value = await withTimeout(
-        invokeTauri<CacheEnvelope<T> | null>('read_cache_entry', { key }),
-        BACKEND_READ_MS,
-        'persistent-cache-desktop-read',
-      );
+      const value = await readFrom('desktop', invokeTauri<CacheEnvelope<T> | null>('read_cache_entry', { key }));
       return value ?? null;
     } catch (error) {
       console.warn('[persistent-cache] Desktop read failed; falling back to browser storage', error);
@@ -153,7 +169,7 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
 
   if (isIndexedDbAvailable()) {
     try {
-      return await withTimeout(getFromIndexedDb<T>(key), BACKEND_READ_MS, 'persistent-cache-idb-read');
+      return await readFrom('idb', getFromIndexedDb<T>(key));
     } catch (error) {
       console.warn('[persistent-cache] IndexedDB read failed; falling back to localStorage', error);
       cacheDbPromise = null;
@@ -184,10 +200,6 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
 const READ_WAIT_MS = 500;
 const OPERATION_HOLD_MS = 10_000;
 const BACKEND_DELETE_MS = 4_000;
-// A read that never settles would block the caller's network request (#12852).
-// Kept well above a slow but healthy read, which took up to 2.4 s on a
-// dashboard load with a 6x slower CPU: giving up on one loses a cached entry.
-const BACKEND_READ_MS = 5_000;
 
 const keyQueues = new Map<string, Promise<void>>();
 const prefixDeletes = new Set<{ prefix: string; done: Promise<void> }>();

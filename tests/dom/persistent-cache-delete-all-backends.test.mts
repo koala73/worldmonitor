@@ -599,6 +599,9 @@ describe('persistent-cache reads do not wait for a stuck backend (#12852)', () =
     expect(await settlesWithin(5_500, () => cache.getPersistentCache('news:a')))
       .toMatchObject({ data: 'from IndexedDB' });
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('Desktop read failed'), expect.any(Error));
+    // IndexedDB answering does not mean Tauri has recovered.
+    expect(await settlesWithin(600, () => cache.getPersistentCache('news:a')))
+      .toMatchObject({ data: 'from IndexedDB' });
   });
 
   it.each(['open', 'get'] as const)(
@@ -621,6 +624,45 @@ describe('persistent-cache reads do not wait for a stuck backend (#12852)', () =
       expect(open).toHaveBeenCalledTimes(2);
     },
   );
+
+  // A dashboard load makes many reads one after another; at 5 s each, a stuck
+  // backend held some requests back for more than 40 s.
+  it.each([['desktop', true], ['browser', false]])(
+    'reads after a timeout give up quickly until the backend answers again (%s)',
+    async (_name, isDesktop) => {
+      desktop.enabled = isDesktop;
+      const cache = await freshCache();
+      const stuck = isDesktop ? { hang: 'open' as const, delay: null } : { hang: 'get' as const, delay: 0 };
+      idb.hang = stuck.hang;
+      tauri.readDelayMs = stuck.delay;
+      await settlesWithin(11_000, () => cache.getPersistentCache('news:a'));
+      expect(await settlesWithin(1_100, () => cache.getPersistentCache('news:b'))).toBeNull();
+
+      // One answer restores the full limit, so a slow read is a hit again.
+      idb.hang = null;
+      tauri.readDelayMs = 0;
+      await cache.setPersistentCache('news:a', 'slow');
+      expect(await cache.getPersistentCache('news:a')).toMatchObject({ data: 'slow' });
+      if (!isDesktop) return;
+      tauri.readDelayMs = 4_000;
+      expect(await settlesWithin(4_100, () => cache.getPersistentCache('news:a'))).toMatchObject({ data: 'slow' });
+    },
+  );
+
+  it('an answer that arrives after its read timed out restores the full limit', async () => {
+    const cache = await freshCache();
+    await cache.setPersistentCache('news:a', 'slow');
+    tauri.readDelayMs = 6_000;
+    vi.useFakeTimers();
+    try {
+      void cache.getPersistentCache('news:a');
+      await vi.advanceTimersByTimeAsync(6_100);
+    } finally {
+      vi.useRealTimers();
+    }
+    tauri.readDelayMs = 4_000;
+    expect(await settlesWithin(4_100, () => cache.getPersistentCache('news:a'))).toMatchObject({ data: 'slow' });
+  });
 
   it('a read is a miss when every backend is stuck', async () => {
     const cache = await freshCache();
@@ -653,15 +695,18 @@ describe('persistent-cache reads do not wait for a stuck backend (#12852)', () =
     expect(await settlesWithin(0, () => breaker.execute(live, 'default'))).toBe('live');
   });
 
-  it('fetchWithProxy still sends its request', async () => {
+  it.each([
+    ['sends its request', 'no-store'],
+    ['returns a response it cannot save', 'max-age=60'],
+  ])('fetchWithProxy still %s', async (_name, cacheControl) => {
     desktop.enabled = false;
     await freshCache();
     const { fetchWithProxy } = await import('@/utils/proxy');
     idb.hang = 'open';
-    const send = vi.fn(async () => new Response('live', { headers: { 'cache-control': 'no-store' } }));
+    const send = vi.fn(async () => new Response('live', { headers: { 'cache-control': cacheControl } }));
     vi.stubGlobal('fetch', send);
     try {
-      const response = await settlesWithin(5_500, () => fetchWithProxy('/api/news'));
+      const response = await settlesWithin(6_100, () => fetchWithProxy('/api/news'));
       expect(await response.text()).toBe('live');
       expect(send).toHaveBeenCalledTimes(1);
     } finally {
