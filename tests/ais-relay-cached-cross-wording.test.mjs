@@ -87,6 +87,13 @@ async function startUpstash(t) {
     }
     if (name === 'EVAL') {
       if (command[3] === API_FANOUT_LIST) apiFanout.push(JSON.parse(command[4]));
+      if (command[2] === '2' && command[4] === EVENT_QUEUE) {
+        const dedupKey = command[3];
+        if (strings.has(dedupKey)) return 'DUP';
+        queued.push(JSON.parse(command[5]));
+        strings.set(dedupKey, '1');
+        return 'OK';
+      }
       return 1;
     }
     if (name === 'ZADD') {

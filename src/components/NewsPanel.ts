@@ -8,7 +8,7 @@ import { computeNewSinceVisit } from '@/utils/new-since-visit';
 import { assessCorroboration, badgePublisherCount, corroborationFlagHtml, evidenceFromCluster, evidenceFromItem, publisherRoster } from '@/utils/corroboration-flag';
 import { analysisWorker } from '@/services/analysis-worker';
 import { enrichWithVelocityML } from '@/services/velocity';
-import { activityTracker } from '@/services/activity-tracker';
+import { activityTracker, type ActivityRow } from '@/services/activity-tracker';
 import { getClusterAssetContext, MAX_DISTANCE_KM, preloadRelatedAssetTables } from '@/services/related-assets';
 import { generateSummary, translateText } from '@/services/summarization';
 import { SITE_VARIANT } from '@/config';
@@ -39,7 +39,7 @@ type SortMode = 'relevance' | 'newest';
 type NewsIdentity = Pick<NewsItem, 'link' | 'title' | 'source'>;
 
 /** Identity of a headline across the clustering worker, which hands back copies. */
-function newsScopeKey(item: NewsIdentity): string {
+function newsItemKey(item: NewsIdentity): string {
   return `${item.link}\u0000${item.title}\u0000${item.source}`;
 }
 
@@ -52,14 +52,6 @@ const VIRTUAL_SCROLL_THRESHOLD = 15;
 
 /** Summary cache TTL in milliseconds (10 minutes) */
 const SUMMARY_CACHE_TTL = 10 * 60 * 1000;
-
-/** Prepared cluster data for rendering */
-interface PreparedCluster {
-  cluster: ClusteredEvent;
-  isNew: boolean;
-  shouldHighlight: boolean;
-  showNewTag: boolean;
-}
 
 export interface NewsPanelServices {
   clusterNews: (items: NewsItem[]) => Promise<ClusteredEvent[]>;
@@ -80,14 +72,17 @@ export class NewsPanel extends Panel {
   private isFirstRender = true;
   private translateAllowed = false;
   private readonly accessUnsubscribers: Array<() => void> = [];
-  /** Cluster ids that arrived while the user was away (#4923) — their NEW
+  /** Article IDs that arrived while the user was away (#4923) — their NEW
    * ribbons persist until seen instead of expiring with the 2-min window. */
   private newSinceAwayIds = new Set<string>();
-  private windowedList: WindowedList<PreparedCluster> | null = null;
+  private windowedList: WindowedList<ClusteredEvent> | null = null;
   private useVirtualScroll = true;
   private renderRequestId = 0;
   private searchReveal: { link: string; identity?: NewsIdentity; renderRequestId: number; expiresAt: number } | null = null;
   private searchRevealTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastScrollTop = 0;
+  /** Whether the latest scroll event came from the reader, until the rows are replaced. */
+  private readerScrolled = false;
   private boundScrollHandler: (() => void) | null = null;
   private boundClickHandler: (() => void) | null = null;
 
@@ -164,19 +159,18 @@ export class NewsPanel extends Panel {
   }
 
   private initWindowedList(): void {
-    this.windowedList = new WindowedList<PreparedCluster>(
+    this.windowedList = new WindowedList<ClusteredEvent>(
       {
         container: this.content,
         chunkSize: 8, // Render 8 items per chunk
         bufferChunks: 1, // 1 chunk buffer above/below
       },
-      (prepared) => this.renderClusterHtmlSafely(
-        prepared.cluster,
-        prepared.isNew,
-        prepared.shouldHighlight,
-        prepared.showNewTag
-      ),
-      () => this.bindRelatedAssetEvents()
+      (cluster, index) => this.renderClusterHtmlSafely(cluster, index),
+      () => {
+        this.renderActivityBadges();
+        // A long scroll lands before its rows are drawn.
+        if (this.readerScrolled) this.acknowledgeRowsOnScreen();
+      }
     );
   }
 
@@ -190,17 +184,37 @@ export class NewsPanel extends Panel {
       this.setNewBadge(newCount, newCount > 0);
     });
 
-    // Mark as seen when panel content is scrolled
     this.boundScrollHandler = () => {
-      activityTracker.markAsSeen(this.panelId);
+      const previousTop = this.lastScrollTop;
+      this.lastScrollTop = this.content.scrollTop;
+      // Replacing the rows can move the scroll position. That event reports the
+      // offset recorded at the last paint, so it is not the reader scrolling.
+      this.readerScrolled = this.lastScrollTop !== previousTop;
+      if (this.readerScrolled) this.acknowledgeRowsOnScreen(previousTop);
     };
     this.content.addEventListener('scroll', this.boundScrollHandler);
+    this.boundClickHandler = () => this.acknowledgeRowsOnScreen();
+    // Capture: a button such as Sort may replace the rows before the click bubbles.
+    this.element.addEventListener('click', this.boundClickHandler, true);
+  }
 
-    // Mark as seen on click anywhere in panel
-    this.boundClickHandler = () => {
-      activityTracker.markAsSeen(this.panelId);
-    };
-    this.element.addEventListener('click', this.boundClickHandler);
+  /** Mark read the headlines on screen now, or at the offset the reader just left. */
+  private acknowledgeRowsOnScreen(previousTop = this.content.scrollTop): void {
+    if (!this.content.querySelector('[data-news-activity]')) return;
+    const region = this.content.getBoundingClientRect();
+    const top = Math.max(region.top, 0);
+    const bottom = Math.min(region.bottom, window.innerHeight || document.documentElement.clientHeight);
+    const scrolledBy = this.content.scrollTop - previousTop;
+    const reached: number[] = [];
+    for (const row of this.content.querySelectorAll<HTMLElement>('.item-new')) {
+      const headline = (row.querySelector('.item-title') ?? row).getBoundingClientRect();
+      const middle = (headline.top + headline.bottom) / 2;
+      const onScreen = (y: number) => y >= top && y <= bottom;
+      if (!onScreen(middle) && !onScreen(middle + scrolledBy)) continue;
+      reached.push(Number(row.querySelector<HTMLElement>('[data-news-activity]')?.dataset.newsActivity));
+    }
+    activityTracker.markAsSeen(this.panelId, reached);
+    if (reached.length > 0) this.renderActivityBadges();
   }
 
   public setRelatedAssetHandlers(options: {
@@ -500,6 +514,7 @@ export class NewsPanel extends Panel {
   }
 
   public override showError(message?: string, onRetry?: () => void, autoRetrySeconds?: number): void {
+    this.renderRequestId += 1;
     this.lastRawClusters = null;
     this.lastRawItems = null;
     // A failure is not "nothing for these countries": no counts, and a later
@@ -508,6 +523,20 @@ export class NewsPanel extends Panel {
     this.scopeFilter.hideStrip();
     this.renderedBadgeState = 'unavailable';
     super.showError(message, onRetry, autoRetrySeconds);
+    if (!this.isLocked) activityTracker.updateItems(this.panelId, []);
+  }
+
+  /** Also called by the Panel constructor, before this class's fields exist. */
+  public override showLoading(message?: string): void {
+    super.showLoading(message);
+    if (this.isLocked) return;
+    // Pending grouping or a later re-render must not paint old headlines over the loader.
+    this.renderRequestId += 1;
+    this.lastRawClusters = null;
+    this.lastRawItems = null;
+    this.scopeSourceItems = null;
+    this.scopeFilter?.hideStrip();
+    activityTracker.updateItems(this.panelId, []);
   }
 
   /**
@@ -557,7 +586,7 @@ export class NewsPanel extends Panel {
       const title = withoutOwnSourceSuffix(item.title, item.source).slice(0, MAX_ATTRIBUTION_CHARS - location.length);
       return headlineCountries(`${title}${location}`, candidates, item.lang);
     });
-    this.scopeRows = new Map(view.partition ? view.rows.map((row) => [newsScopeKey(row.item), row]) : []);
+    this.scopeRows = new Map(view.partition ? view.rows.map((row) => [newsItemKey(row.item), row]) : []);
     this.scopeFilter.renderStrip(resolved && items.length > 0 ? view : null);
     if (view.emptyByFocus) {
       this.renderFocusedEmpty();
@@ -578,20 +607,23 @@ export class NewsPanel extends Panel {
     this.currentHeadlines = [];
     this.currentBodies = [];
     this.updateHeadlineSignature();
-    this.setSafeContent(unsafeRawHtml(focusedEmptyHtml(t('focus.filter.emptyNews')), 'focus empty state: escaped by focusedEmptyHtml'));
+    this.setSafeContent(
+      unsafeRawHtml(focusedEmptyHtml(t('focus.filter.emptyNews')), 'focus empty state: escaped by focusedEmptyHtml'),
+      () => activityTracker.updateItems(this.panelId, []),
+    );
   }
 
   /** 0 chosen country (or unfocused), 1 neighbour, 2 no country. */
   private scopeRank(item: NewsIdentity): number {
     if (this.scopeRows.size === 0) return 0;
-    return this.scopeRows.get(newsScopeKey(item))?.rank ?? 2;
+    return this.scopeRows.get(newsItemKey(item))?.rank ?? 2;
   }
 
   private clusterScopeRow(cluster: ClusteredEvent): ScopeRow<NewsItem> | null {
     if (this.scopeRows.size === 0) return null;
     let best: ScopeRow<NewsItem> | null = null;
     for (const item of cluster.allItems) {
-      const row = this.scopeRows.get(newsScopeKey(item));
+      const row = this.scopeRows.get(newsItemKey(item));
       if (row && (!best || row.rank < best.rank)) best = row;
     }
     return best;
@@ -633,7 +665,10 @@ export class NewsPanel extends Panel {
     this.currentHeadlines = [];
     this.currentBodies = [];
     this.updateHeadlineSignature();
-    this.setSafeContent(unsafeRawHtml(`<div class="panel-empty">${escapeHtml(message)}</div>`, 'legacy Panel.setContent() migration'));
+    this.setSafeContent(
+      unsafeRawHtml(`<div class="panel-empty">${escapeHtml(message)}</div>`, 'legacy Panel.setContent() migration'),
+      () => activityTracker.updateItems(this.panelId, []),
+    );
   }
 
   private async renderClustersAsync(items: NewsItem[]): Promise<void> {
@@ -685,7 +720,7 @@ export class NewsPanel extends Panel {
     this.updateHeadlineSignature();
 
     const html = sorted
-      .map((item) => {
+      .map((item, index) => {
         const attribution = itemAttribution(item);
         const provenance = renderPrimarySourceProvenance(attribution.provenanceName);
         const titleLink = sanitizeUrl(item.link);
@@ -697,13 +732,14 @@ export class NewsPanel extends Panel {
           ${renderCredibilityBadge(attribution.provenanceName, item)}
           ${provenance.riskBadge}
           ${provenance.facts}
+          <span data-news-activity="${index}" hidden></span>
           ${corroborationFlagHtml(assessCorroboration(evidenceFromItem(item)))}
           ${item.lang && item.lang !== getCurrentLanguage() ? `<span class="lang-badge">${item.lang.toUpperCase()}</span>` : ''}
           ${item.storyMeta?.phase === 'breaking' ? '<span class="phase-badge breaking">BREAKING</span>' : ''}
           ${item.storyMeta?.phase === 'developing' ? `<span class="phase-badge developing">DEVELOPING${item.storyMeta.mentionCount > 1 ? ` ×${item.storyMeta.mentionCount}` : ''}</span>` : ''}
           ${item.storyMeta?.phase === 'sustained' ? '<span class="phase-badge sustained">ONGOING</span>' : ''}
           ${item.isAlert ? '<span class="alert-tag">ALERT</span>' : ''}
-          ${scopeTagHtml(this.scopeRows.get(newsScopeKey(item)))}
+          ${scopeTagHtml(this.scopeRows.get(newsItemKey(item)))}
         </div>
         ${titleLink ? `<a class="item-title" href="${titleLink}" target="_blank" rel="noopener">${escapeHtml(item.title)}</a>` : `<span class="item-title">${escapeHtml(item.title)}</span>`}
         ${item.snippet ? `<div class="item-snippet">${escapeHtml(item.snippet.length > 200 ? item.snippet.slice(0, 200).replace(/\s+\S*$/, '') + '…' : item.snippet)}</div>` : ''}
@@ -717,9 +753,56 @@ export class NewsPanel extends Panel {
       .join('');
 
     this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+      // A slow or failed worker leaves these rows interactive. Only track the
+      // flat list if it actually paints before the grouped view replaces it.
+      this.trackActivity(sorted.map(item => ({ id: newsItemKey(item), firstSeen: item.pubDate })));
+      this.renderActivityBadges();
       this.revealSearchItem();
       this.reportDataPainted(() => this.firstVisibleNewsItem());
     });
+  }
+
+  private trackActivity(rows: (ActivityRow & { firstSeen: Date })[]): void {
+    activityTracker.updateItems(this.panelId, rows);
+    if (!this.isFirstRender) {
+      // A later report can take over the headline of a story that arrived while
+      // away. Its ribbon lasts as long as that story stays unread.
+      for (const { id, articleIds = [] } of rows) {
+        if (activityTracker.isUnread(this.panelId, id)
+          && articleIds.some(article => this.newSinceAwayIds.has(article) && activityTracker.isUnread(this.panelId, article))) {
+          this.newSinceAwayIds.add(id);
+        }
+      }
+      return;
+    }
+    if (rows.length === 0) return;
+
+    // #4923: the oldest report determines whether the story arrived while
+    // away. Keep that decision for each article if a filter splits the group.
+    const { newIds, seenIds } = computeNewSinceVisit(
+      rows.flatMap(row => (row.articleIds ?? [row.id]).map(id => ({ id, firstSeen: row.firstSeen }))),
+      activityTracker.getPreviousVisitTime(),
+    );
+    this.newSinceAwayIds = new Set(newIds);
+    activityTracker.markItemsSeen(this.panelId, seenIds);
+    this.isFirstRender = false;
+  }
+
+  // The panel coalesces writes. Mark only the rows that actually painted,
+  // including chunks mounted later by the windowed list.
+  private renderActivityBadges(): void {
+    for (const tag of this.content.querySelectorAll<HTMLElement>('[data-news-activity]')) {
+      const row = tag.closest('.item');
+      const id = activityTracker.getUnreadItemId(this.panelId, Number(tag.dataset.newsActivity));
+      if (!row || (id === undefined && !row.classList.contains('item-new'))) continue;
+      const showTag = id !== undefined && (this.newSinceAwayIds.has(id) || activityTracker.isNewItem(this.panelId, id));
+      row.classList.toggle('item-new', id !== undefined);
+      row.classList.toggle('item-new-highlight', id !== undefined && activityTracker.shouldHighlight(this.panelId, id));
+      tag.classList.toggle('new-tag', showTag);
+      tag.hidden = !showTag;
+      tag.textContent = showTag ? t('common.new') : '';
+    }
+    this.lastScrollTop = this.content.scrollTop;
   }
 
   private renderClusters(clusters: ClusteredEvent[]): void {
@@ -757,61 +840,31 @@ export class NewsPanel extends Panel {
 
     this.updateHeadlineSignature();
 
-    const clusterIds = sorted.map(c => c.id);
-    let newItemIds: Set<string>;
-
-    if (this.isFirstRender) {
-      // #4923: returning-user continuity. Stories that first appeared
-      // AFTER the previous visit stay NEW on the first render; everything
-      // older is marked seen. First-ever visits (no persisted state)
-      // keep the old mark-everything-seen behavior. Partition logic lives
-      // in computeNewSinceVisit (pure, unit-tested).
-      activityTracker.updateItems(this.panelId, clusterIds);
-      const { newIds, seenIds } = computeNewSinceVisit(
-        sorted,
-        activityTracker.getPreviousVisitTime(),
-      );
-      newItemIds = new Set(newIds);
-      // Away-item NEW ribbons persist until actually seen — NOT limited to
-      // the 2-minute arrival window that gates streaming-item tags (the
-      // badge and ribbon would otherwise diverge after 2 minutes).
-      for (const id of newIds) this.newSinceAwayIds.add(id);
-      activityTracker.markItemsSeen(this.panelId, seenIds);
-      this.isFirstRender = false;
-    } else {
-      // Subsequent renders: track new items
-      const newIds = activityTracker.updateItems(this.panelId, clusterIds);
-      newItemIds = new Set(newIds);
-    }
-
-    // Prepare all clusters with their rendering data (defer HTML creation)
-    const prepared: PreparedCluster[] = sorted.map(cluster => {
-      const isNew = newItemIds.has(cluster.id);
-      const shouldHighlight = activityTracker.shouldHighlight(this.panelId, cluster.id);
-      const showNewTag = isNew
-        && (activityTracker.isNewItem(this.panelId, cluster.id) || this.newSinceAwayIds.has(cluster.id));
-
-      return {
-        cluster,
-        isNew,
-        shouldHighlight,
-        showNewTag,
-      };
-    });
+    // Cluster IDs change when a report is filtered out and can collide
+    // between unrelated headlines. Track the articles behind each row.
+    const trackRows = () => this.trackActivity(sorted.map(cluster => ({
+      id: newsItemKey({ link: cluster.primaryLink, title: cluster.primaryTitle, source: cluster.primarySource }),
+      articleIds: cluster.allItems.map(newsItemKey),
+      firstSeen: cluster.firstSeen,
+    })));
 
     // Use windowed rendering for large lists, direct render for small
     if (this.useVirtualScroll && sorted.length > VIRTUAL_SCROLL_THRESHOLD && this.windowedList) {
       this.setContentNodes();
       if (this.isLocked) return;
-      this.windowedList.setItems(prepared);
+      trackRows();
+      this.readerScrolled = false;
+      this.windowedList.setItems(sorted);
       this.revealSearchItem();
       this.reportDataPainted(() => this.firstVisibleNewsItem());
     } else {
       // Direct render for small lists
-      const html = prepared
-        .map(p => this.renderClusterHtmlSafely(p.cluster, p.isNew, p.shouldHighlight, p.showNewTag))
+      const html = sorted
+        .map((cluster, index) => this.renderClusterHtmlSafely(cluster, index))
         .join('');
       this.setSafeContentFirstPaint(unsafeRawHtml(html, 'legacy Panel.setContent() migration'), () => {
+        trackRows();
+        this.renderActivityBadges();
         this.revealSearchItem();
         this.reportDataPainted(() => this.firstVisibleNewsItem());
       });
@@ -859,14 +912,9 @@ export class NewsPanel extends Panel {
     return null;
   }
 
-  private renderClusterHtmlSafely(
-    cluster: ClusteredEvent,
-    isNew: boolean,
-    shouldHighlight: boolean,
-    showNewTag: boolean
-  ): string {
+  private renderClusterHtmlSafely(cluster: ClusteredEvent, index: number): string {
     try {
-      return this.renderClusterHtml(cluster, isNew, shouldHighlight, showNewTag);
+      return this.renderClusterHtml(cluster, index);
     } catch (error) {
       console.error('[NewsPanel] Failed to render cluster card:', error, cluster);
       const clusterId = typeof cluster?.id === 'string' ? cluster.id : 'unknown-cluster';
@@ -882,12 +930,7 @@ export class NewsPanel extends Panel {
   /**
    * Render a single cluster to HTML string
    */
-  private renderClusterHtml(
-    cluster: ClusteredEvent,
-    isNew: boolean,
-    shouldHighlight: boolean,
-    showNewTag: boolean
-  ): string {
+  private renderClusterHtml(cluster: ClusteredEvent, index: number): string {
     // #6428: "N sources" is a corroboration claim, so it counts PUBLISHERS.
     // cluster.sourceCount is the article count, which read nine reprints of
     // one wire across one newsroom's feeds as nine sources. The velocity
@@ -909,7 +952,6 @@ export class NewsPanel extends Panel {
       ? `<span class="sentiment-badge ${velocity?.sentiment}">${sentimentIcon}</span>`
       : '';
 
-    const newTag = showNewTag ? `<span class="new-tag">${t('common.new')}</span>` : '';
     const langBadge = cluster.lang && cluster.lang !== getCurrentLanguage()
       ? `<span class="lang-badge">${cluster.lang.toUpperCase()}</span>`
       : '';
@@ -980,8 +1022,6 @@ export class NewsPanel extends Panel {
       'item',
       'clustered',
       cluster.isAlert ? 'alert' : '',
-      shouldHighlight ? 'item-new-highlight' : '',
-      isNew ? 'item-new' : '',
     ].filter(Boolean).join(' ');
 
     const titleLink = sanitizeUrl(cluster.primaryLink);
@@ -995,7 +1035,7 @@ export class NewsPanel extends Panel {
           ${primaryPropBadge}
           ${primaryProvenanceFacts}
           ${langBadge}
-          ${newTag}
+          <span data-news-activity="${index}" hidden></span>
           ${sourceBadge}
           ${corroborationFlagHtml(corroboration)}
           ${velocityBadge}
@@ -1058,11 +1098,6 @@ export class NewsPanel extends Panel {
       if (related && container.contains(related)) return;
       this.onRelatedAssetsClear?.();
     });
-  }
-
-  private bindRelatedAssetEvents(): void {
-    // Event delegation is set up in setupContentDelegation() — this is now a no-op
-    // kept for WindowedList callback compatibility
   }
 
   private getLocalizedAssetLabel(type: RelatedAsset['type']): string {
@@ -1137,7 +1172,7 @@ export class NewsPanel extends Panel {
       }
     };
     if (cluster && this.useVirtualScroll && this.lastRawClusters && this.lastRawClusters.length > VIRTUAL_SCROLL_THRESHOLD && this.windowedList) {
-      if (this.windowedList.scrollToItem(prepared => prepared.cluster.id === cluster.id)) setTimeout(reveal, 350);
+      if (this.windowedList.scrollToItem(item => item.id === cluster.id)) setTimeout(reveal, 350);
       return;
     }
     reveal();
@@ -1165,7 +1200,7 @@ export class NewsPanel extends Panel {
       this.boundScrollHandler = null;
     }
     if (this.boundClickHandler) {
-      this.element.removeEventListener('click', this.boundClickHandler);
+      this.element.removeEventListener('click', this.boundClickHandler, true);
       this.boundClickHandler = null;
     }
 

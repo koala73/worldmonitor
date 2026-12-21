@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { buildDedupMaterial } from '../shared/notification-dedup.cjs';
+import { buildDedupMaterial, notificationQueueingEnabled } from '../shared/notification-dedup.cjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -32,6 +32,7 @@ export async function publishWatchlistNotificationEvent(
   { upstashRest, nowMs = () => Date.now(), logger = console } = {},
 ) {
   if (typeof upstashRest !== 'function') throw new Error('upstashRest dependency is required');
+  if (!notificationQueueingEnabled()) return false;
   const dedupMaterial = buildDedupMaterial(eventType, payload?.title, payload?.coalesceKey);
   const dedupHash = createHash('sha256').update(dedupMaterial).digest('hex').slice(0, 16);
   const dedupKey = `wm:notif:scan-dedup:${eventType}:${dedupHash}`;

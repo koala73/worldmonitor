@@ -3,13 +3,29 @@
  * Tracks new items in panels to show "new" badges and highlights.
  */
 
+import { MAX_CLUSTER_NEWS_ITEMS } from '../../shared/news-clustering-core.js';
 import { CLOUD_PREFS_APPLIED_EVENT } from '../utils/cloud-prefs-events';
 
+interface StoryActivity {
+  firstSeenTime: number;
+  seen: boolean;
+  grouped: boolean;
+  /** Seen because it predates the previous visit, not because it was read now. */
+  predatesVisit?: boolean;
+}
+
+export interface ActivityRow {
+  /** The headline shown in this row owns its badge. */
+  id: string;
+  /** All reports including the headline, omitted while grouping is pending. */
+  articleIds?: readonly string[];
+}
+
 export interface ActivityState {
-  /** IDs of items the user has "seen" (panel was visible or scrolled to) */
-  seenIds: Set<string>;
-  /** When items were first observed (for fading "NEW" tags) */
-  firstSeenTime: Map<string, number>;
+  /** One displayed headline per row, in render order. */
+  visibleIds: string[];
+  /** Article ID to its original story, including recently hidden articles. */
+  history: Map<string, StoryActivity>;
   /** Count of new items since last panel focus */
   newCount: number;
   /** Timestamp of last user interaction with this panel */
@@ -175,85 +191,85 @@ class ActivityTracker {
    */
   register(panelId: string): void {
     this.installLifecycleListeners();
-    // Cloud prefs may have applied between module load and the first
-    // panel registering — re-read (monotonic) so the first partition
-    // sees a cross-device visit that landed in that window.
-    this.refreshPreviousVisitFromStorage();
+    // Pick up cloud prefs applied before registration. Once we have written
+    // this session's visit, only the cloud event can advance the prior visit.
+    if (this.lastInteractionAt === null) this.refreshPreviousVisitFromStorage();
     if (!this.panels.has(panelId)) {
       this.panels.set(panelId, {
-        seenIds: new Set(),
-        firstSeenTime: new Map(),
+        visibleIds: [],
+        history: new Map(),
         newCount: 0,
         lastInteraction: Date.now(),
       });
     }
   }
 
-  /**
-   * Update items for a panel and compute new item count
-   * @returns Array of new item IDs (items not seen before)
-   */
-  updateItems(panelId: string, itemIds: string[]): string[] {
+  /** Replace the rows displayed in a panel. */
+  updateItems(panelId: string, rows: readonly ActivityRow[]): void {
     this.register(panelId);
     const state = this.panels.get(panelId)!;
     const now = Date.now();
-    const newItems: string[] = [];
-
-    for (const id of itemIds) {
-      // Track when we first saw this item
-      if (!state.firstSeenTime.has(id)) {
-        state.firstSeenTime.set(id, now);
+    state.visibleIds = [];
+    let visibleCount = 0;
+    // Each row is read on its own, even when its reports were grouped before.
+    const rowOfStory = new Map<StoryActivity, number>();
+    rows.forEach((row, rowIndex) => {
+      const copies = new Map<StoryActivity, StoryActivity>();
+      const reports = (row.articleIds ?? [row.id]).map(id => ({ id, prior: state.history.get(id) }));
+      // Only reports grouped together for the first time share a read state.
+      // A later filter can bring independent stories into the same row.
+      const previews = reports.flatMap(({ prior }) => (prior && !prior.grouped ? [prior] : []));
+      // A story that began before the previous visit is old as a whole, up to
+      // the reports shown by then. Reading a slow worker's preview covers only
+      // the headlines reached, so the others stay unread.
+      const oldUpTo = Math.max(-Infinity, ...previews.filter(prior => prior.predatesVisit).map(prior => prior.firstSeenTime));
+      const grouped = row.articleIds !== undefined;
+      const read: StoryActivity = { firstSeenTime: now, seen: true, grouped };
+      const unread: StoryActivity = { firstSeenTime: now, seen: false, grouped };
+      for (const { id, prior } of reports) {
+        let story = prior;
+        if (!prior?.grouped) {
+          story = prior && (prior.seen || prior.firstSeenTime <= oldUpTo) ? read : unread;
+          if (prior) story.firstSeenTime = Math.min(story.firstSeenTime, prior.firstSeenTime);
+        }
+        if ((rowOfStory.get(story!) ?? rowIndex) !== rowIndex) {
+          const original = story!;
+          story = copies.get(original) ?? { ...original };
+          copies.set(original, story);
+        }
+        rowOfStory.set(story!, rowIndex);
+        // Move visible articles to the end of the eviction order.
+        state.history.delete(id);
+        state.history.set(id, story!);
+        visibleCount++;
       }
+      state.visibleIds.push(row.id);
+    });
 
-      // If not in seenIds, it's "new" to the user
-      if (!state.seenIds.has(id)) {
-        newItems.push(id);
-      }
+    // Keep one full batch of hidden articles in addition to the current rows.
+    for (const id of state.history.keys()) {
+      if (state.history.size <= visibleCount + MAX_CLUSTER_NEWS_ITEMS) break;
+      state.history.delete(id);
     }
 
-    // Update new count (items present but not seen)
-    state.newCount = newItems.length;
-
-    // Notify listeners of change
-    const callback = this.onChangeCallbacks.get(panelId);
-    if (callback) {
-      callback(state.newCount);
-    }
-
-    // Clean up old entries (items no longer present)
-    const currentIds = new Set(itemIds);
-    for (const id of state.firstSeenTime.keys()) {
-      if (!currentIds.has(id)) {
-        state.firstSeenTime.delete(id);
-        state.seenIds.delete(id);
-      }
-    }
-
-    return newItems;
+    state.newCount = state.visibleIds.filter(id => !state.history.get(id)?.seen).length;
+    this.onChangeCallbacks.get(panelId)?.(state.newCount);
   }
 
   /**
-   * Mark all current items as "seen" (user interacted with panel)
+   * Record that the user interacted with the panel, and mark the rows at these
+   * positions as seen (every current row when omitted).
    */
-  markAsSeen(panelId: string): void {
+  markAsSeen(panelId: string, rowIndexes?: readonly number[]): void {
     const state = this.panels.get(panelId);
-    if (!state) return;
+    // A click on an empty or loading panel must not move the previous-visit
+    // timestamp before the first headlines have even appeared.
+    if (!state?.visibleIds.length) return;
 
-    // Add all currently tracked items to seen set
-    for (const id of state.firstSeenTime.keys()) {
-      state.seenIds.add(id);
-    }
+    this.markSeen(panelId, rowIndexes?.flatMap(index => state.visibleIds[index] ?? []) ?? state.visibleIds, false);
 
-    state.newCount = 0;
-    state.lastInteraction = Date.now();
-    this.lastInteractionAt = Date.now();
+    this.lastInteractionAt = state.lastInteraction;
     this.persistLastVisit();
-
-    // Notify listeners
-    const callback = this.onChangeCallbacks.get(panelId);
-    if (callback) {
-      callback(0);
-    }
   }
 
   /**
@@ -262,17 +278,20 @@ class ActivityTracker {
    * that arrived while away keep their NEW state.
    */
   markItemsSeen(panelId: string, itemIds: string[]): void {
+    this.markSeen(panelId, itemIds, true);
+  }
+
+  private markSeen(panelId: string, itemIds: string[], predatesVisit: boolean): void {
     const state = this.panels.get(panelId);
     if (!state) return;
 
     for (const id of itemIds) {
-      state.seenIds.add(id);
+      const story = state.history.get(id);
+      if (!story) continue;
+      story.seen = true;
+      if (predatesVisit) story.predatesVisit = true;
     }
-    let unseen = 0;
-    for (const id of state.firstSeenTime.keys()) {
-      if (!state.seenIds.has(id)) unseen++;
-    }
-    state.newCount = unseen;
+    state.newCount = state.visibleIds.filter(id => !state.history.get(id)?.seen).length;
     state.lastInteraction = Date.now();
     // Deliberately NO persistence here: this is programmatic bootstrap
     // marking, not user acknowledgement (#4926 external review P1).
@@ -290,6 +309,17 @@ class ActivityTracker {
     return this.panels.get(panelId)?.newCount ?? 0;
   }
 
+  /** The unread headline at this position in the currently displayed list. */
+  getUnreadItemId(panelId: string, index: number): string | undefined {
+    const id = this.panels.get(panelId)?.visibleIds[index];
+    return id !== undefined && this.isUnread(panelId, id) ? id : undefined;
+  }
+
+  /** Whether this article is tracked and not yet acknowledged. */
+  isUnread(panelId: string, itemId: string): boolean {
+    return this.panels.get(panelId)?.history.get(itemId)?.seen === false;
+  }
+
   /**
    * Check if an item should show the "NEW" tag (within NEW_TAG_DURATION_MS of first seen)
    */
@@ -297,8 +327,8 @@ class ActivityTracker {
     const state = this.panels.get(panelId);
     if (!state) return false;
 
-    const firstSeen = state.firstSeenTime.get(itemId);
-    if (!firstSeen) return false;
+    const firstSeen = state.history.get(itemId)?.firstSeenTime;
+    if (firstSeen === undefined) return false;
 
     return Date.now() - firstSeen < NEW_TAG_DURATION_MS;
   }
@@ -307,16 +337,8 @@ class ActivityTracker {
    * Check if an item should show highlight glow (within HIGHLIGHT_DURATION_MS)
    */
   shouldHighlight(panelId: string, itemId: string): boolean {
-    const state = this.panels.get(panelId);
-    if (!state) return false;
-
-    // Only highlight if not yet seen by user
-    if (state.seenIds.has(itemId)) return false;
-
-    const firstSeen = state.firstSeenTime.get(itemId);
-    if (!firstSeen) return false;
-
-    return Date.now() - firstSeen < HIGHLIGHT_DURATION_MS;
+    const story = this.panels.get(panelId)?.history.get(itemId);
+    return !!story && !story.seen && Date.now() - story.firstSeenTime < HIGHLIGHT_DURATION_MS;
   }
 
   /**
@@ -326,8 +348,8 @@ class ActivityTracker {
     const state = this.panels.get(panelId);
     if (!state) return '';
 
-    const firstSeen = state.firstSeenTime.get(itemId);
-    if (!firstSeen) return '';
+    const firstSeen = state.history.get(itemId)?.firstSeenTime;
+    if (firstSeen === undefined) return '';
 
     const elapsed = Date.now() - firstSeen;
 

@@ -241,3 +241,99 @@ test('the relay delivers queued FAA events to matching realtime rules and respec
     cleanup();
   }
 });
+
+test('an install without a notification worker queues nothing and records nothing as sent (#12779)', () => {
+  const { run, cleanup } = makeRunner();
+  try {
+    const feed = { stops: ['JFK'] };
+    const off = run(feed, { RELAY_NOTIFICATIONS_ENABLED: 'false' });
+    assert.deepEqual([...off], []);
+    assert.ok(off.faaAlerts.length > 0, 'the FAA data itself is still published');
+    assert.equal(closureTitles(run(feed)).length, 1, 'the closure alerts once a worker is attached');
+  } finally {
+    cleanup();
+  }
+});
+
+// NOTAM dispatch runs only with an ICAO key, so drive the function itself.
+async function loadNotamDispatch() {
+  const { readFileSync } = await import('node:fs');
+  const vm = await import('node:vm');
+  const src = readFileSync(new URL('../scripts/seed-aviation.mjs', import.meta.url), 'utf8');
+  const start = src.indexOf('async function dispatchNotamNotifications(');
+  const end = src.indexOf('\n// ─── Page-load bootstrap aggregate', start);
+  assert.ok(start > 0 && end > start);
+  const state = { enabled: true, store: new Map(), published: [] };
+  const context = {
+    NOTAM_PREV_CLOSED_KEY,
+    PREV_STATE_TTL: 86_400,
+    AIRPORTS: [{ icao: 'KJFK', country: 'United States', lat: 40.64, lon: -73.78 }],
+    notificationDedup: { notificationQueueingEnabled: () => state.enabled },
+    upstashGet: async (key) => state.store.get(key) ?? null,
+    // Round-trip through JSON, as Redis does.
+    upstashSet: async (key, value) => { state.store.set(key, JSON.parse(JSON.stringify(value))); return true; },
+    countryNameToIso2: () => 'US',
+    airportNotifyLocation: () => ({ lat: 40.64, lon: -73.78 }),
+    publishNotificationEvent: async (event) => {
+      state.published.push(event);
+      return true;
+    },
+    console: { log() {}, warn() {} },
+    Array,
+    Set,
+  };
+  vm.createContext(context);
+  vm.runInContext(src.slice(start, end), context);
+  return { state, dispatch: (icaos) => context.dispatchNotamNotifications(icaos, { KJFK: 'Runway closed' }) };
+}
+const NOTAM_PREV_CLOSED_KEY = 'aviation:notam:prev-closed:v1';
+
+test('dispatchNotamNotifications records no closure as alerted while notifications are disabled (#12779)', async () => {
+  const { state, dispatch } = await loadNotamDispatch();
+  state.enabled = false;
+  await dispatch(['KJFK']);
+  assert.equal(state.store.size, 0);
+  assert.equal(state.published.length, 0);
+
+  state.enabled = true;
+  await dispatch(['KJFK']);
+  assert.equal(state.published.length, 1, 'closure alerts once notifications are enabled');
+  assert.deepEqual(state.store.get(NOTAM_PREV_CLOSED_KEY), ['KJFK']);
+});
+
+test('a NOTAM closure that clears while notifications are off alerts again when it returns (#12779)', async () => {
+  const { state, dispatch } = await loadNotamDispatch();
+  await dispatch(['KJFK']);
+  state.enabled = false;
+  await dispatch(['KJFK']);
+  assert.deepEqual(state.store.get(NOTAM_PREV_CLOSED_KEY), ['KJFK'], 'a closure still active stays recorded');
+  await dispatch([]);
+  state.enabled = true;
+  await dispatch(['KJFK']);
+  assert.equal(state.published.length, 2);
+});
+
+test('a closure that clears while notifications are off alerts again when it returns (#12779)', () => {
+  const { run, cleanup } = makeRunner();
+  const off = { RELAY_NOTIFICATIONS_ENABLED: 'false' };
+  try {
+    const feed = { stops: ['JFK'] };
+    assert.equal(closureTitles(run(feed)).length, 1, 'the first closure alerts');
+    run({ stops: [] }, off);
+    assert.equal(closureTitles(run(feed, { TEST_EXPIRE_DEDUP: '1' })).length, 1, 'the returning closure is a new one');
+  } finally {
+    cleanup();
+  }
+});
+
+test('a closure that stays active while notifications are off does not alert again (#12779)', () => {
+  const { run, cleanup } = makeRunner();
+  try {
+    const feed = { stops: ['JFK'] };
+    assert.equal(closureTitles(run(feed)).length, 1);
+    run(feed, { RELAY_NOTIFICATIONS_ENABLED: 'false' });
+    assert.equal(closureTitles(run(feed, { TEST_EXPIRE_DEDUP: '1' })).length, 0);
+  } finally {
+    cleanup();
+  }
+});

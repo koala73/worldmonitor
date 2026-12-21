@@ -762,17 +762,23 @@ export async function fetchEcccAlertFeatures({
 } = {}) {
   const byteBudget = { remaining: ECCC_MAX_AGGREGATE_BYTES };
   const deadline = Date.now() + totalTimeoutMs;
+  let deadlineExceeded = false;
   const fetchPage = async (url) => {
     const bytesBefore = byteBudget.remaining;
     for (let attempt = 1; ; attempt += 1) {
       const timeLeft = deadline - Date.now();
-      if (timeLeft <= 0) throw new Error('ECCC_TIME_LIMIT');
+      if (deadlineExceeded || timeLeft <= 0) throw new Error('ECCC_TIME_LIMIT');
+      const cappedByDeadline = timeLeft <= requestTimeoutMs;
       try {
         return await fetchApprovedWeatherJson(url, {
           allowedHosts: [ECCC_HOST], maxBytes, fetchFn, userAgent, byteBudget,
-          timeoutMs: Math.min(requestTimeoutMs, timeLeft),
+          timeoutMs: cappedByDeadline ? timeLeft : requestTimeoutMs,
         });
       } catch (err) {
+        if (err?.name === 'TimeoutError' && cappedByDeadline) {
+          deadlineExceeded = true;
+          throw new Error('ECCC_TIME_LIMIT');
+        }
         if (err?.name !== 'TimeoutError' || attempt > 1) throw err;
         // The partial body is discarded, so its bytes are not part of the set.
         byteBudget.remaining = bytesBefore;
