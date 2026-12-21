@@ -242,6 +242,7 @@ test('decodes direct and relayed feeds in the charset the publisher declares', a
     ['BOM-less UTF-16 header', Buffer.from(utf16, 'utf16le'), 'application/xml; charset=utf-16', utf16],
     ['Latin-1 prolog only', Buffer.from(feed('alemães', latin1Prolog), 'latin1'), 'text/xml', feed('alemães', latin1Prolog)],
     ['UTF-8 mislabelled as Latin-1', Buffer.from(feed('Alzheimer’s', latin1Prolog)), 'application/xml; charset=ISO-8859-1', feed('Alzheimer’s', latin1Prolog)],
+    ['charset text inside another parameter', Buffer.from(feed('café')), 'text/xml; other="; charset=utf-16"; Charset="utf-8"', feed('café')],
     ['unknown label', Buffer.from(feed('café')), 'text/xml; charset=nope', feed('café')],
   ];
   for (const url of ['https://techcrunch.com/feed', 'https://rss.cnn.com/rss/edition.rss']) {

@@ -4,6 +4,15 @@ export const FEED_CHARSET_SNIFF_BYTES = 256;
 // WHATWG names of the encodings where one byte is always one character.
 const SINGLE_BYTE_ENCODING = /^(?:windows-(?:125\d|874)|iso-8859-|koi8-|ibm866|macintosh|x-mac-cyrillic)/;
 
+// Reads whole parameters, so `other="; charset=x"` cannot pass for a charset.
+// MIMEType is not available in the Edge runtime.
+function headerCharset(contentType) {
+  for (const [, name, quoted, bare] of contentType.matchAll(/(?:^|[;,\s])([\w-]+)\s*=\s*(?:"([^"]*)"|'?([\w.:-]+))/g)) {
+    if (name.toLowerCase() === 'charset') return (quoted ?? bare).trim();
+  }
+  return undefined;
+}
+
 /**
  * The encoding a feed body declares, as a name TextDecoder accepts: the
  * byte-order mark, else the Content-Type charset, else the XML prolog's
@@ -20,7 +29,7 @@ export function feedEncoding(bytes, contentType) {
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return 'utf-8';
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le';
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be';
-  let label = /charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType ?? '')?.[1];
+  let label = headerCharset(contentType ?? '');
   if (!label) {
     // The prolog is ASCII in every encoding a feed declares, so a Latin-1
     // read of the first bytes finds it without knowing the charset yet.
