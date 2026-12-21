@@ -57,7 +57,7 @@ import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
-import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
+import { matchPreparedKeyword, prepareKeyword, tokenizeForMatch } from '@/utils/keyword-match';
 import { matchConflictNews, matchRelatedNews } from '@/utils/related-news-match';
 import { MapPopup, weatherPopupContent } from './MapPopup';
 import { fireDetectionPopupData } from './map-popup-fire';
@@ -4827,14 +4827,16 @@ export class MapComponent {
     this.news = news; // Store for related news lookup
     this.popup.fillConflictHeadlines(conflict => matchConflictNews(news, conflict));
 
+    const headlines = news.map(item => ({ item, tokens: tokenizeForMatch(item.title) }));
+
     this.hotspots.forEach((spot) => {
       let score = 0;
       let hasBreaking = false;
       let matchedCount = 0;
+      const keywords = spot.keywords.map(prepareKeyword);
 
-      news.forEach((item) => {
-        const tokens = tokenizeForMatch(item.title);
-        const matches = spot.keywords.filter((kw) => matchKeyword(tokens, kw));
+      headlines.forEach(({ item, tokens }) => {
+        const matches = keywords.filter(keyword => matchPreparedKeyword(tokens, keyword));
 
         if (matches.length > 0) {
           matchedCount++;
