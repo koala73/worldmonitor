@@ -94,10 +94,12 @@ export class MLWorkerManager {
   private desiredModels = new Set<string>();
   private pendingModelUnloads = new Map<string, Promise<boolean>>();
   /**
-   * Weight bytes unloaded from the current worker. The runtime's WASM heap only
-   * grows, so those bytes stay charged to the tab until the worker ends.
+   * Models unloaded from the current worker and not loaded again since. The
+   * runtime's WASM heap only grows, so their bytes stay charged to the tab
+   * until the worker ends. A set, because a model that reloads reuses the
+   * space it left.
    */
-  private reclaimableBytes = 0;
+  private unloadedModels = new Set<string>();
   /**
    * Models a replacement worker is reloading after {@link reclaimUnloadedMemory}.
    * They were loaded a moment ago and requests for them wait for the new
@@ -167,7 +169,13 @@ export class MLWorkerManager {
           return false;
         }
       } finally {
-        if (this.initPromise === initialization) this.initPromise = null;
+        if (this.initPromise === initialization) {
+          this.initPromise = null;
+          // An unload that finished during initialization could not reclaim.
+          // A task later, callers released by this initialization have posted
+          // their requests, so the usual in-flight check protects them.
+          if (this.unloadedModels.size > 0) setTimeout(() => this.reclaimUnloadedMemory(), 0);
+        }
       }
     }
     this.settleReadyWaiters(false);
@@ -317,6 +325,7 @@ export class MLWorkerManager {
             clearTimeout(pending.timeout);
             this.pendingRequests.delete(data.id!);
             pending.reject(new Error(data.error));
+            this.reclaimUnloadedMemory();
           } else {
             console.error('[MLWorker] Error:', data.error);
           }
@@ -333,7 +342,7 @@ export class MLWorkerManager {
               pending.resolve(this.acceptModelLoaded(data.modelId));
             } else if (data.type === 'model-unloaded') {
               this.loadedModels.delete(data.modelId);
-              this.reclaimableBytes += modelBytes(data.modelId);
+              this.unloadedModels.add(data.modelId);
               const shouldRemainUnloaded = !this.desiredModels.has(data.modelId);
               pending.resolve(shouldRemainUnloaded);
               if (!shouldRemainUnloaded) void this.ensureReady();
@@ -417,32 +426,36 @@ export class MLWorkerManager {
   /**
    * Replace the worker when that returns more memory than it costs to reload.
    * Unloading a model frees nothing the browser can reuse (see
-   * {@link reclaimableBytes}); a fresh worker starts with an empty heap and
+   * {@link unloadedModels}); a fresh worker starts with an empty heap and
    * reloads only the models still wanted, from the browser cache. Runs only
    * between requests, so no caller loses work.
    */
   private reclaimUnloadedMemory(): void {
-    if (this.reclaimableBytes === 0 || !this.worker || !this.isReady) return;
+    if (this.unloadedModels.size === 0 || !this.worker || !this.isReady) return;
     if (this.pendingRequests.size > 0 || this.initPromise) return;
+    let reclaimableBytes = 0;
+    for (const modelId of this.unloadedModels) reclaimableBytes += modelBytes(modelId);
     let keptBytes = 0;
     for (const modelId of this.desiredModels) keptBytes += modelBytes(modelId);
-    if (keptBytes > this.reclaimableBytes) return;
+    if (keptBytes > reclaimableBytes) return;
 
     const reloading = new Set(
       Array.from(this.desiredModels).filter(modelId => this.loadedModels.has(modelId)),
     );
     this.cleanup(false, new Error('ML Worker recycled'));
-    // cleanup() dropped the timer that forgives past crashes; keep that clock running.
-    if (this.recoveryAttempts > 0) this.scheduleRecoveryBudgetReset();
     this.recyclingModels = reloading;
-    void this.ensureReady().finally(() => {
+    void this.ensureReady().then((ready) => {
       if (this.recyclingModels === reloading) this.recyclingModels = null;
+      // cleanup() dropped the timer that forgives past crashes. Restart it once
+      // the models are back: it only forgives a worker that is fully restored.
+      if (ready && this.recoveryAttempts > 0) this.scheduleRecoveryBudgetReset();
     });
   }
 
   private acceptModelLoaded(modelId: string): boolean {
     if (this.desiredModels.has(modelId)) {
       this.loadedModels.add(modelId);
+      this.unloadedModels.delete(modelId);
       return true;
     }
 
@@ -562,7 +575,7 @@ export class MLWorkerManager {
       this.worker = null;
     }
     this.isReady = false;
-    this.reclaimableBytes = 0;
+    this.unloadedModels.clear();
     this.recyclingModels = null;
     this.loadedModels.clear();
     this.pendingModelUnloads.clear();
@@ -589,6 +602,7 @@ export class MLWorkerManager {
       const timeout = setTimeout(() => {
         this.pendingRequests.delete(id);
         reject(new Error(`ML request ${type} timed out after ${timeoutMs}ms`));
+        this.reclaimUnloadedMemory();
       }, timeoutMs);
 
       this.pendingRequests.set(id, {

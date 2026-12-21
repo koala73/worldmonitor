@@ -498,6 +498,85 @@ describe('MLWorkerManager recovery', () => {
       await vi.waitFor(() => expect(internals.recoveryAttempts).toBe(0));
     });
 
+    it('replaces the worker when the last in-flight request fails', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+      const first = workerHarness.instances[0]!;
+
+      workerHarness.deferEmbeds = true;
+      const embedding = manager.embedTexts(['will fail']);
+      await vi.waitFor(() => expect(first.posted.some(({ type }) => type === 'embed')).toBe(true));
+      expect(await manager.unloadModel('ner')).toBe(true);
+      expect(first.terminated).toBe(false);
+
+      const embed = first.posted.find(({ type }) => type === 'embed')!;
+      first.onmessage?.({ data: { type: 'error', id: embed.id, error: 'inference failed' } } as MessageEvent);
+      await expect(embedding).rejects.toThrow('inference failed');
+      expect(first.terminated).toBe(true);
+    });
+
+    it('replaces the worker when the last in-flight request times out', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+      const first = workerHarness.instances[0]!;
+
+      workerHarness.deferEmbeds = true;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const embedding = manager.embedTexts(['will hang']);
+        embedding.catch(() => {});
+        await vi.waitFor(() => expect(first.posted.some(({ type }) => type === 'embed')).toBe(true));
+        expect(await manager.unloadModel('ner')).toBe(true);
+        expect(first.terminated).toBe(false);
+
+        await vi.advanceTimersByTimeAsync(120_000);
+        await expect(embedding).rejects.toThrow('timed out');
+        expect(first.terminated).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('forgives an earlier crash even when the reload outlasts the stable window', async () => {
+      const manager = createManager({ recoveryStableMs: 300 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      workerHarness.instances[0]!.emitError('runtime crash');
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
+      const internals = manager as unknown as { recoveryAttempts: number };
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoLoadModels = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      expect(internals.recoveryAttempts).toBe(1);
+      const replacement = workerHarness.instances.at(-1)!;
+      await vi.waitFor(() => expect(replacement.pendingModelLoads).toHaveLength(1));
+      // The reload is still pending when the stable window ends.
+      await new Promise(resolve => setTimeout(resolve, 400));
+      expect(internals.recoveryAttempts).toBe(1);
+
+      replacement.respondToNextModelLoad();
+      await vi.waitFor(() => expect(internals.recoveryAttempts).toBe(0));
+    });
+
+    it('does not count the same model twice when it is unloaded repeatedly', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('summarization')).toBe(true);
+
+      for (let round = 0; round < 6; round += 1) {
+        expect(await manager.loadModel('sentiment')).toBe(true);
+        expect(await manager.unloadModel('sentiment')).toBe(true);
+      }
+
+      expect(workerHarness.instances).toHaveLength(1);
+      expect(workerHarness.instances[0]!.terminated).toBe(false);
+    });
+
     it('serves a request made while the replacement worker starts', async () => {
       const manager = createManager();
       expect(await manager.init()).toBe(true);
