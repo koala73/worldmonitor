@@ -6821,9 +6821,6 @@
           "path": "api/health.js"
         },
         {
-          "path": "scripts/_us-restricted-sanctions.mjs"
-        },
-        {
           "path": "scripts/build-accuracy-page.mjs"
         },
         {
@@ -11991,15 +11988,10 @@
       "host": "release-assets.githubusercontent.com",
       "provider": "US Restricted Parties feed (Tensorust LLC)",
       "kind": "structured",
-      "observed": true,
+      "observed": false,
       "license": "CC BY 4.0 (Creative Commons Attribution 4.0 International)",
       "attribution": "US Restricted Parties feed by Tensorust LLC (https://github.com/Mattbusel/us-restricted-parties), CC BY 4.0.",
-      "status": "reviewed",
-      "references": [
-        {
-          "path": "scripts/_us-restricted-sanctions.mjs"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "reliefweb.int",
@@ -12164,10 +12156,13 @@
       "provider": "India Meteorological Department",
       "kind": "structured",
       "observed": true,
-      "license": "Official RSMC New Delhi visualization pages cited for attribution and source links, not scraped.",
+      "license": "Official coastal weather bulletin PDFs from IMD's regional offices, read when the same bulletin page on mausam.imd.gov.in fails. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to these bulletins too. World Monitor public-display and redistribution rights are validated.",
       "attribution": "Data source: India Meteorological Department / RSMC New Delhi. Link https://rsmcnewdelhi.imd.gov.in/.",
       "status": "reviewed",
       "references": [
+        {
+          "path": "scripts/lib/imd-alternate-sources.mjs"
+        },
         {
           "path": "scripts/lib/imd-cyclone-marine.mjs"
         }
@@ -14364,6 +14359,20 @@
         },
         {
           "path": "scripts/ais-relay.cjs"
+        }
+      ]
+    },
+    {
+      "host": "tgftp.nws.noaa.gov",
+      "provider": "India Meteorological Department",
+      "kind": "structured",
+      "observed": true,
+      "license": "The IMD GMDSS high-seas bulletin (FQIN01 DEMS), relayed as plain text by the US National Weather Service Telecommunications Gateway. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to the bulletin. The relay host has no separate terms review.",
+      "attribution": "Data source: India Meteorological Department, relayed by the US National Weather Service. Link the bulletin file.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/lib/imd-cyclone-marine.mjs"
         }
       ]
     },
@@ -18082,6 +18091,20 @@
       ]
     },
     {
+      "host": "www.dhs.gov",
+      "provider": "US Department of Homeland Security",
+      "kind": "structured",
+      "observed": true,
+      "license": "US government work, public domain",
+      "attribution": "Credit DHS and link the UFLPA Entity List (https://www.dhs.gov/uflpa-entity-list).",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/_us-restricted-sanctions.mjs"
+        }
+      ]
+    },
+    {
       "host": "www.diariandorra.ad",
       "provider": "www.diariandorra.ad",
       "kind": "feed",
@@ -18311,6 +18334,20 @@
         },
         {
           "path": "scripts/seed-security-advisories.mjs"
+        }
+      ]
+    },
+    {
+      "host": "www.ecfr.gov",
+      "provider": "eCFR (US National Archives)",
+      "kind": "structured",
+      "observed": true,
+      "license": "US government work, public domain",
+      "attribution": "Credit the eCFR and link 48 CFR 52.204-25; the page states the date the text is current to.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/_us-restricted-sanctions.mjs"
         }
       ]
     },
@@ -18767,6 +18804,34 @@
       ]
     },
     {
+      "host": "www.fcc.gov",
+      "provider": "US Federal Communications Commission",
+      "kind": "structured",
+      "observed": true,
+      "license": "US government work, public domain",
+      "attribution": "Credit the FCC and link the Covered List (https://www.fcc.gov/supplychain/coveredlist); company names are parsed from the list entries.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/_us-restricted-sanctions.mjs"
+        }
+      ]
+    },
+    {
+      "host": "www.federalregister.gov",
+      "provider": "Federal Register (US National Archives)",
+      "kind": "structured",
+      "observed": true,
+      "license": "US government work, public domain",
+      "attribution": "Credit the Federal Register and link the notice; used to find Section 1260H and UFLPA Entity List notices.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/_us-restricted-sanctions.mjs"
+        }
+      ]
+    },
+    {
       "host": "www.federalreserve.gov",
       "provider": "www.federalreserve.gov",
       "kind": "feed+structured",
@@ -19205,6 +19270,20 @@
         },
         {
           "path": "server/worldmonitor/displacement/v1/cross-border-data.ts"
+        }
+      ]
+    },
+    {
+      "host": "www.govinfo.gov",
+      "provider": "GovInfo (US Government Publishing Office)",
+      "kind": "structured",
+      "observed": true,
+      "license": "US government work, public domain",
+      "attribution": "Credit the Federal Register via GovInfo and link the notice; Section 1260H and UFLPA Entity List rows are parsed from the notice text.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/_us-restricted-sanctions.mjs"
         }
       ]
     },

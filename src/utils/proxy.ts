@@ -1,6 +1,7 @@
 import { isDesktopRuntime, toApiUrl, toRuntimeUrl } from '../services/runtime';
 import { getPersistentCache, setPersistentCache } from '../services/persistent-cache';
 import { createRequestTimeoutSignal } from '../services/timeout-signal';
+import { withTimeout } from './with-timeout';
 
 const isDev = import.meta.env.DEV;
 const RESPONSE_CACHE_PREFIX = 'api-response:';
@@ -74,6 +75,8 @@ export function proxyUrl(localPath: string): string {
 
   return toApiUrl(localPath);
 }
+
+const PERSIST_WAIT_MS = 500;
 
 function shouldPersistResponse(url: string): boolean {
   return url.startsWith('/api/');
@@ -172,7 +175,12 @@ async function fetchAndPersist(url: string, init: RequestInit = {}): Promise<Res
     try {
       const body = await response.clone().text();
       throwIfAborted(init.signal);
-      await setPersistentCache(buildResponseCacheKey(url), toCachedPayload(url, response, body)).catch(() => {});
+      // The write goes on after the limit; only the caller stops waiting for it.
+      await withTimeout(
+        setPersistentCache(buildResponseCacheKey(url), toCachedPayload(url, response, body)),
+        PERSIST_WAIT_MS,
+        'proxy-persist-response',
+      ).catch(() => {});
       throwIfAborted(init.signal);
     } catch (error) {
       // Panel-close / country-switch abort mid-body-read is expected. Do not

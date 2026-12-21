@@ -1,0 +1,22 @@
+{
+  "schema": "worldmonitor-api-perf-budgets/v2",
+  "recordedAt": "2026-12-21T05:57:17Z",
+  "loadProfile": {
+    "rate": 50,
+    "duration": "15s",
+    "redisDelayMs": 10,
+    "convexDelayMs": 25
+  },
+  "maxRedisHttpCalls": 1220,
+  "paidSamplesPerAccountPerRoute": 9,
+  "endpoints": {
+    "ALL": {"samples": 750, "baselineP95Ms": 86.25, "currentP95Ms": 41.33, "maxP95Ms": 58},
+    "list-acled-events": {"samples": 125, "distinctPaths": 31, "baselineP95Ms": 85.91, "currentP95Ms": 40.95, "maxP95Ms": 58},
+    "list-ucdp-events": {"samples": 125, "distinctPaths": 31, "baselineP95Ms": 80.52, "currentP95Ms": 40.26, "maxP95Ms": 56},
+    "list-unrest-events": {"samples": 125, "distinctPaths": 30, "baselineP95Ms": 79.4, "currentP95Ms": 41.05, "maxP95Ms": 56},
+    "list-military-bases": {"samples": 125, "distinctPaths": 30, "baselineP95Ms": 94.93, "currentP95Ms": 44.14, "maxP95Ms": 65},
+    "get-pizzint-status": {"samples": 125, "distinctPaths": 2, "baselineP95Ms": 84.18, "currentP95Ms": 40.34, "maxP95Ms": 58},
+    "list-source-items": {"samples": 125, "distinctPaths": 30, "baselineP95Ms": 85.07, "currentP95Ms": 41.48, "maxP95Ms": 58},
+    "user-api-key": {"samples": 108, "baselineP95Ms": 98.93, "currentP95Ms": 66.37, "maxP95Ms": 82}
+  }
+}

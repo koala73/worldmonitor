@@ -1350,6 +1350,7 @@ export const CONFIGURED_SOURCE_PROVENANCE_DECLARATIONS: Readonly<
   "Y Combinator Blog": { risk: 'unknown', type: 'unknown' },
   "Yaga Burundi": { risk: 'reviewed', type: 'reviewed' },
   "Yahoo Finance": { risk: 'unknown', type: 'reviewed' },
+  "Yahoo Finance Commodities": { risk: 'unknown', type: 'unknown' },
   "YC Launches": { risk: 'unknown', type: 'unknown' },
   "YC News": { risk: 'unknown', type: 'unknown' },
   "Yemen Online": { risk: 'reviewed', type: 'reviewed' },

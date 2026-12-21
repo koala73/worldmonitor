@@ -157,6 +157,24 @@ describe("switch action", () => {
     return t;
   }
 
+  test("the offer follows switch eligibility even when annual Pro remains the display row", async () => {
+    const t = await setup({ planKey: "pro_annual", dodoProductId: product("pro_annual") });
+    const read = () => t.withIdentity(USER).query(api.payments.billing.getSubscriptionForUser, {});
+    expect(await read()).toMatchObject({ planKey: "pro_annual", apiStarterOfferPeriod: "annual" });
+    await t.run((ctx) => ctx.db.insert("subscriptions", {
+      userId: USER.subject,
+      dodoSubscriptionId: "sub_business",
+      dodoProductId: product("pro_business_monthly"),
+      planKey: "pro_business_monthly",
+      status: "active",
+      currentPeriodStart: NOW - DAY_MS,
+      currentPeriodEnd: NOW + DAY_MS,
+      rawPayload: {},
+      updatedAt: NOW,
+    }));
+    expect(await read()).toMatchObject({ planKey: "pro_annual", apiStarterOfferPeriod: "monthly" });
+  });
+
   const run = (
     t: ReturnType<typeof convexTest>,
     args: { confirm: boolean; acceptedChargeAmount?: number; acceptedChargeCurrency?: string },

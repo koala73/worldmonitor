@@ -185,6 +185,72 @@ Compare the previous offer and the new one over matched UTC weekdays and hours a
 - For treatment enrollments in each window, count distinct accounts with a hosted session in the first 24 hours from enrollment using `checkoutSessionEvents.by_userId_occurredAt`. Include accounts that never followed. Wait a full day after the window closes. Separate plan-first, free-feature and unknown signup intent. Check for changes in signup mix and concurrent homepage changes.
 - Review at least 14 complete post-launch days and 100 treatment accounts per period. Allow seven additional days for first payments and net revenue per account. Report absolute differences with 95% intervals for account rates. Sparse outcomes or insufficient baseline mean inconclusive. A before/after difference alone cannot establish causality. Check saved follows per screen shown and save errors. Revert the UI for lost follows, blocked free exits or checkout interference. Keep production counts private.
 
+## Signed-out checkout experiment (#11507, #12491)
+
+The default is the existing chooser. Only a Pro web build with `VITE_CHECKOUT_AUTH_EXPERIMENT=on`
+enrolls signed-out visitors who select a known product. Desktop handoffs and signed-in
+buyers bypass enrollment. A visible page, analytics, writable storage and Web Locks
+are required for a new assignment. The browser keeps its independent 50/50 draw for
+14 days. An expired entry prevents re-enrollment. The signup arm opens Clerk sign-up
+directly with a highlighted sign-in link. Both paths preserve the same checkout intent.
+
+Deploy the optional Convex field and relay first. Before enabling production enrollment,
+verify both paths with test accounts, including the sign-in link, opt-out, cancellation,
+retry and entitlement delivery. Each enrolled modal gets a random return ID.
+Pro strips it from the URL and binds the attempt to the Clerk account in session
+storage only when the product and ID match. A stale or missing ID still resumes
+checkout without attribution. Only the matching account and product can retry with
+the arm until Pro receives a valid Dodo checkout URL or one hour after the original
+attempt, whichever comes first. The account ID stays out of the experiment payload.
+Pro clears the attempt and emits `checkout-handoff` before navigation. This event
+cannot confirm arrival at Dodo. If navigation stops, a retry starts without the tag.
+Verify a test provider payment against the ledger and a refund
+against the report. Leave enrollment off if attribution cannot be reconciled.
+
+- Count Umami `checkout-auth-assigned` once per newly assigned browser. Group
+  assignments and tagged chooser and form events by `authArm` and assignment
+  viewport `vw`. The initial signed-out `checkout-start` precedes enrollment
+  and has no arm. Separate chooser clicks from form opens, dismissals and open
+  failures. Use signed-in resumes and handoffs only as aggregate checks.
+  Delayed events also omit the arm because the account can change before delivery.
+  Standalone Pro cannot confirm the saved account preference before sending. The direct path
+  generates no chooser click. Do not use only people who finished authentication as the denominator.
+- Run internal `payments/checkoutSessionLog:checkoutAuthFunnel` with the same UTC
+  assignment interval [`sinceMs`, `untilMs`), fixed `asOfMs`, optional `vw`, `days` of 7
+  or 14, and null `cursor`. Follow `continueCursor` until `isDone` and sum pages.
+  Sum `skippedHistorySessions` across pages. It counts candidate sessions whose
+  first arm could not be established within 100 retained rows. Multiple sessions
+  can belong to one account. Any skips make coverage incomplete. Reconcile them
+  before deciding on rollout.
+  Wait for the entire interval to mature. Each account's first retained tagged hosted
+  checkout fixes its arm. Count first paid accounts per assigned browser. Compare
+  `netFirstChargeMinor` per assignment separately by currency, after refunds and lost
+  disputes through the cutoff. Exclude renewals and later charges. Report
+  `paidTimingUnknown` and `netUnknown` separately. Require provider currency evidence
+  for charges and partial refund amounts. A succeeded refund without a usable
+  amount leaves net unknown unless a full reversal is established. Reconcile against provider records
+  before interpreting net receipts as revenue.
+- Treat checkout labels as self-reported. Authentication identifies the account.
+  It cannot prove assignment or exposure. The endpoint accepts valid labels even
+  when browser enrollment is off. Restrict analysis to verified enrollment dates.
+  Cross-check arm counts and trends against assignment and form-open events by
+  day and viewport. Reconcile payments with provider records. Aggregate agreement
+  cannot verify individual assignments. Do not use the report alone for rollout.
+  If independent evidence cannot corroborate exposure, keep the result inconclusive.
+- These are estimates. Missing analytics, cross-device returns, account opt-outs and
+  switches without a hosted session can break coverage. Compare assignment balance,
+  resumes and logged sessions. Keep counts private. Mark unreliable joins inconclusive.
+- Use at least 14 complete UTC days and the #12491 planning floor of 4,700 per arm.
+  Recheck power with the observed browser baseline before launch. Require a positive
+  seven-day first-payment lift at the adjusted 97.5% confidence level without a net
+  revenue decline. Check again at 14 days. Small groups remain inconclusive.
+  Pause for wrong plans, duplicate charges, broken sign-in, Clerk open failures at
+  5%, a one percentage point checkout error increase or a 5% relative activation drop.
+
+Unset the flag and rebuild Pro to restore the chooser. Already open pages need a reload.
+Keep the optional field for the checkout log's 90-day retention. No changes to the
+homepage experiment, Day-0 holdout or lifecycle assignments are needed.
+
 ## Homepage value preview experiment (#12491)
 
 The English homepage keeps the current price link until React is interactive and Umami is available. Visitors with a live session redirect, a hidden page, disabled analytics, unavailable storage, no Web Locks support or no native dialog support do not enroll while those conditions apply. Each eligible browser has a 50% chance of seeing the current price link (control) or a sample workflow with a direct price link (value). The browser keeps its original arm, channel, viewport band and assignment time in local storage for 30 days. An expired assignment returns to the control UI without enrolling again. Clearing site data or switching origins can break attribution.

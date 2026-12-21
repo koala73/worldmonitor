@@ -293,8 +293,8 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
   }),
   imd: Object.freeze({
     provider: 'India Meteorological Department',
-    memberHosts: Object.freeze(['api.imd.gov.in', 'rsmcnewdelhi.imd.gov.in', 'mausam.imd.gov.in']),
-    reason: 'The API gateway, RSMC New Delhi visualization, and Mausam marine bulletin pages belong to one IMD identity.',
+    memberHosts: Object.freeze(['api.imd.gov.in', 'rsmcnewdelhi.imd.gov.in', 'mausam.imd.gov.in', 'tgftp.nws.noaa.gov']),
+    reason: 'The API gateway, RSMC New Delhi visualization, and Mausam marine bulletin pages belong to one IMD identity, as does the IMD high-seas bulletin relayed by the US National Weather Service.',
     reviewReference: 'Issue #7005 source-rights probe',
   }),
   interfax: Object.freeze({
@@ -405,10 +405,41 @@ const PROVIDER_OVERRIDES = {
     attribution: "Credit MEPSO, the North Macedonia transmission system operator, daily information report, and link to https://www.mepso.com.mk/; net cross-border flow is derived.",
     status: 'reviewed',
   },
+  // Retired 2026-12-21; a retired row keeps its credit.
   'release-assets.githubusercontent.com': {
     provider: 'US Restricted Parties feed (Tensorust LLC)',
     license: 'CC BY 4.0 (Creative Commons Attribution 4.0 International)',
     attribution: 'US Restricted Parties feed by Tensorust LLC (https://github.com/Mattbusel/us-restricted-parties), CC BY 4.0.',
+    status: 'reviewed',
+  },
+  'www.federalregister.gov': {
+    provider: 'Federal Register (US National Archives)',
+    license: 'US government work, public domain',
+    attribution: 'Credit the Federal Register and link the notice; used to find Section 1260H and UFLPA Entity List notices.',
+    status: 'reviewed',
+  },
+  'www.govinfo.gov': {
+    provider: 'GovInfo (US Government Publishing Office)',
+    license: 'US government work, public domain',
+    attribution: 'Credit the Federal Register via GovInfo and link the notice; Section 1260H and UFLPA Entity List rows are parsed from the notice text.',
+    status: 'reviewed',
+  },
+  'www.ecfr.gov': {
+    provider: 'eCFR (US National Archives)',
+    license: 'US government work, public domain',
+    attribution: 'Credit the eCFR and link 48 CFR 52.204-25; the page states the date the text is current to.',
+    status: 'reviewed',
+  },
+  'www.fcc.gov': {
+    provider: 'US Federal Communications Commission',
+    license: 'US government work, public domain',
+    attribution: 'Credit the FCC and link the Covered List (https://www.fcc.gov/supplychain/coveredlist); company names are parsed from the list entries.',
+    status: 'reviewed',
+  },
+  'www.dhs.gov': {
+    provider: 'US Department of Homeland Security',
+    license: 'US government work, public domain',
+    attribution: 'Credit DHS and link the UFLPA Entity List (https://www.dhs.gov/uflpa-entity-list).',
     status: 'reviewed',
   },
   'massoutage.com': {
@@ -571,9 +602,16 @@ const PROVIDER_OVERRIDES = {
   'rsmcnewdelhi.imd.gov.in': {
     provider: 'India Meteorological Department',
     identityGroup: 'imd',
-    license: 'Official RSMC New Delhi visualization pages cited for attribution and source links, not scraped.',
+    license: 'Official coastal weather bulletin PDFs from IMD\'s regional offices, read when the same bulletin page on mausam.imd.gov.in fails. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to these bulletins too. World Monitor public-display and redistribution rights are validated.',
     attribution: 'Data source: India Meteorological Department / RSMC New Delhi. Link https://rsmcnewdelhi.imd.gov.in/.',
     status: 'reviewed',
+  },
+  'tgftp.nws.noaa.gov': {
+    provider: 'India Meteorological Department',
+    identityGroup: 'imd',
+    license: 'The IMD GMDSS high-seas bulletin (FQIN01 DEMS), relayed as plain text by the US National Weather Service Telecommunications Gateway. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to the bulletin. The relay host has no separate terms review.',
+    attribution: 'Data source: India Meteorological Department, relayed by the US National Weather Service. Link the bulletin file.',
+    status: 'terms-review',
   },
   'api.worldbank.org': {
     provider: 'World Bank Open Data',
@@ -1503,7 +1541,6 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // review unchanged).
   // Data Centers layer: identify QLever (OpenStreetMap, ODbL) and the PNNL data-center dataset on Zenodo (451 Research by S&P Global, CC BY 4.0, free tier only).
   // PR #12165: add NOAA Space Weather Prediction Center (SWPC) for curated planetary K-index investigation discovery sensor.
-  // PR #10998: identify the restricted-party feed on its release asset host.
   // 2026-12-11 (#12352): add EU FSF (webgate.ec.europa.eu), UK FCDO (sanctionslist.fcdo.gov.uk),
   // and UN Security Council (scsanctions.un.org) consolidated sanctions list hosts under terms-review.
   // #12060: identify Insee as the publisher of the French monthly retail food prices.
@@ -1518,7 +1555,14 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // Sud Ouest, La Dépêche du Midi, Le Progrès, DNA, BFMTV Police-Justice).
   // 2026-12-20 (#12666): add the EU Publications Office (publications.europa.eu),
   // which serves the Official Journal, under terms-review.
-  sha256: 'c0a149519b4cb12884cd917077eb96a59930c101274414e82232dab4da033cee',
+  // 2026-12-21 (#12845): read IMD bulletins from the RSMC New Delhi PDFs and from the US
+  // National Weather Service relay (tgftp.nws.noaa.gov, under terms-review) when
+  // the mausam pages fail.
+  // PR #10998: identify the restricted-party feed on its release asset host.
+  // 2026-12-21 (#12850): read the US restricted-party lists from the agencies
+  // (Federal Register, GovInfo, eCFR, FCC, DHS) instead of the us-restricted-parties
+  // release assets, whose GitHub account is offline.
+  sha256: '0f1fe87d0ebaac343d0e16c9f6a759af0510e92c93e2363484c8e0285b8d30ca',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
