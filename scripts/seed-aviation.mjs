@@ -399,9 +399,10 @@ async function upstashSet(key, value, ttlSeconds) {
 // Queue the event and claim its dedup key in one step, so a held key always
 // means the event was queued. The token makes the second attempt safe when the
 // first one ran but its reply was lost. 'error' means Redis refused the script
-// both times, so nothing was queued; 'unknown' means it may have run.
+// both times and nobody holds the key; 'unknown' means it may have run.
 async function upstashClaimAndPush(dedupKey, msg, ttlSeconds) {
-  const command = ['EVAL', CLAIM_AND_PUSH_NOTIFICATION_SCRIPT, '2', dedupKey, 'wm:events:queue', msg, String(ttlSeconds), randomUUID()];
+  const token = randomUUID();
+  const command = ['EVAL', CLAIM_AND_PUSH_NOTIFICATION_SCRIPT, '2', dedupKey, 'wm:events:queue', msg, String(ttlSeconds), token];
   let refusals = 0;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -414,7 +415,15 @@ async function upstashClaimAndPush(dedupKey, msg, ttlSeconds) {
       if (e?.status && e.status < 502) refusals++;
     }
   }
-  return refusals === 2 ? 'error' : 'unknown';
+  if (refusals < 2) return 'unknown';
+  // The proxy also answers 500 when Redis ran the script and the reply was lost.
+  // The key tells the two apart.
+  try {
+    const { result: held } = await upstashCommand(['GET', dedupKey]);
+    if (held === null) return 'error';
+    if (held === undefined) return 'unknown';
+    return held === token ? 'new' : 'duplicate';
+  } catch { return 'unknown'; }
 }
 
 async function upstashLpush(key, value) {
@@ -435,7 +444,7 @@ async function upstashDel(key) {
 // ─── Notification publishing ─────────────────────────────────────────────────
 // Mirrors ais-relay.cjs::publishNotificationEvent: one EVAL queues the event on
 // wm:events:queue and claims its dedup key (TTL = dedupTtl). If Redis refuses
-// that EVAL, high and critical events are pushed without a claim. If it does not
+// that EVAL, high and critical events are pushed first and claimed after. If it does not
 // answer, nothing more is pushed: the next run asks again, and the key tells it
 // whether the event was queued. Returns 'queued' when this call queued the event,
 // 'duplicate' when an earlier one did, and false when it is not known to be
@@ -473,7 +482,9 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
       return 'duplicate';
     }
-    if (dedupResult === 'new' || await upstashLpush('wm:events:queue', msg)) {
+    const pushedDirectly = dedupResult !== 'new' && await upstashLpush('wm:events:queue', msg);
+    if (pushedDirectly) await upstashSet(dedupKey, '1', dedupTtl);
+    if (dedupResult === 'new' || pushedDirectly) {
       console.log(`[Notify] Queued ${dedupDecision.severity} event: ${eventType} — ${String(payload.title ?? '').slice(0, 60)}`);
       return 'queued';
     }
@@ -1302,7 +1313,10 @@ async function alertNewDisruptions(prevKey, current, isUnobserved, publish) {
     next.add(key);
     next.delete(ENDED_PREFIX + key);
   }
-  await upstashSet(prevKey, [...next], PREV_STATE_TTL);
+  // Without this write, a closure that returned stays marked as ended and alerts a
+  // second time once its dedup key expires, so try twice.
+  const state = [...next];
+  if (!await upstashSet(prevKey, state, PREV_STATE_TTL)) await upstashSet(prevKey, state, PREV_STATE_TTL);
 }
 
 // Keep what is still active and what this run could not observe; mark the rest

@@ -23,10 +23,10 @@ const QUEUE = 'wm:events:queue';
 
 // A Redis that outlives several seeder runs. Assign a hook to break one command:
 // `fail` drops the request before it runs, `loseReply` runs it and drops the
-// answer, `refuse` answers HTTP 500, as an older redis-rest image does to a script
+// answer (`answer500` replaces it with HTTP 500), `refuse` answers HTTP 500, as an older redis-rest image does to a script
 // it does not know.
 function installRedis() {
-  const redis = { values: new Map(), queue: [], commands: [], fail: () => false, loseReply: () => false, refuse: () => false };
+  const redis = { values: new Map(), queue: [], commands: [], fail: () => false, loseReply: () => false, answer500: () => false, refuse: () => false };
   const push = (key, message) => {
     assert.equal(key, QUEUE);
     redis.queue.push(JSON.parse(message));
@@ -60,11 +60,16 @@ function installRedis() {
     if (redis.refuse(command)) return Response.json({ error: 'Command not allowed: EVAL (script not in the pinned allowlist)' }, { status: 500 });
     const result = run(command);
     if (redis.loseReply(command)) throw new Error('fixture: reply lost');
+    if (redis.answer500(command)) return Response.json({ error: 'fixture: connection closed' }, { status: 500 });
     return Response.json({ result });
   });
-  redis.heal = () => { redis.fail = () => false; redis.loseReply = () => false; redis.refuse = () => false; };
+  redis.heal = () => { redis.fail = () => false; redis.loseReply = () => false; redis.answer500 = () => false; redis.refuse = () => false; };
   redis.expireDedupKeys = () => {
     for (const key of [...redis.values.keys()]) if (key.startsWith('wm:notif:scan-dedup:')) redis.values.delete(key);
+  };
+  // The seeder is a cron job: a new process has no in-memory fallback dedup.
+  redis.newProcess = () => {
+    for (const [verb, , , dedupKey] of redis.commands) if (verb === 'EVAL') notificationDedup.releaseFailOpenFallback(dedupKey);
   };
   redis.queued = () => redis.queue.map(event => event.payload.coalesceKey);
   return redis;
@@ -154,8 +159,59 @@ for (const [name, { stateKey, airports, coalesceKey, dispatch }] of Object.entri
       const redis = installRedis();
       redis.refuse = ([verb]) => verb === 'EVAL';
       await dispatch([first]);
+      redis.newProcess();
+      await dispatch([first]);
+      redis.newProcess();
+      assert.deepEqual(redis.queued(), [coalesceKey(first)]);
+    });
+
+    it('queues one alert when Redis ran the script but both answers were HTTP 500', async () => {
+      const redis = installRedis();
+      redis.answer500 = ([verb]) => verb === 'EVAL';
+      await dispatch([first]);
+      redis.newProcess();
+      assert.deepEqual(redis.queued(), [coalesceKey(first)]);
+    });
+
+    it('waits for the next run when the script is refused and the claim cannot be read', async () => {
+      const redis = installRedis();
+      redis.refuse = ([verb]) => verb === 'EVAL';
+      redis.fail = ([verb, key]) => verb === 'GET' && key.startsWith('wm:notif:scan-dedup:');
+      await dispatch([first]);
+      redis.newProcess();
+      assert.deepEqual(redis.queued(), []);
+      redis.heal();
       await dispatch([first]);
       assert.deepEqual(redis.queued(), [coalesceKey(first)]);
+    });
+
+    it('keeps the quiet window when Redis refuses the script', async () => {
+      const redis = installRedis();
+      redis.refuse = ([verb]) => verb === 'EVAL';
+      await dispatch([first]);
+      redis.newProcess();
+      await dispatch([]);
+      await dispatch([first]);
+      redis.newProcess();
+      assert.deepEqual(redis.queued(), [coalesceKey(first)], 'a return inside the window stays quiet');
+      redis.expireDedupKeys();
+      await dispatch([first]);
+      redis.newProcess();
+      assert.equal(redis.queue.length, 2, 'the return alerts once the key expires');
+    });
+
+    it('does not repeat a returned closure after one failed write of the saved state', async () => {
+      const redis = installRedis();
+      await dispatch([first]);
+      await dispatch([]);
+      redis.expireDedupKeys();
+      let failed = 0;
+      redis.fail = ([verb, key]) => verb === 'SET' && key === stateKey && failed++ === 0;
+      await dispatch([first]);
+      redis.heal();
+      redis.expireDedupKeys();
+      await dispatch([first]);
+      assert.equal(redis.queue.length, 2);
     });
 
     it('alerts closures past the first three on the next run, each once', async () => {
