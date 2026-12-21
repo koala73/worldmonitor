@@ -460,11 +460,15 @@ async function startCheckoutInner(
     if (!direct) {
       trackFunnelEvent('checkout-chooser-shown', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', ...fields });
       const choice = await askCheckoutAuthForm(trigger);
-      trackFunnelEvent('checkout-auth-choice', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', choice, ...fields });
+      // Another tab can sign in while the chooser is open.
+      trackFunnelEvent('checkout-auth-choice', {
+        productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', choice, ...(!c.user && fields),
+      });
       if (choice === 'cancel' || choice === 'dismiss') return false;
+      if (c.user) return checkoutAs(c, productId, options ?? {});
       form = choice;
     }
-    rememberAuthAttempt(productId, assignment);
+    if (!options?.desktopHandoff) rememberAuthAttempt(productId, assignment);
     const returnUrl = buildCheckoutReturnUrl(window.location.href, productId, options);
     setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
     try {
@@ -475,7 +479,7 @@ async function startCheckoutInner(
       else c.openSignIn({ forceRedirectUrl: returnUrl, signUpForceRedirectUrl: returnUrl, ...signupIntentProps('plan') });
     } catch (err) {
       console.error(`[checkout] Failed to open ${form}:`, err);
-      rememberAuthAttempt(productId);
+      if (!options?.desktopHandoff) rememberAuthAttempt(productId);
       trackFunnelEvent('checkout-auth-open-failed', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', form, ...fields });
       trackProAuthUnavailable('pro-page', 'auth_open_failed', `checkout-${form}`);
       Sentry.captureException(err, {

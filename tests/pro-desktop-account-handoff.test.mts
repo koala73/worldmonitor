@@ -65,6 +65,7 @@ async function fixture(options: {
   href?: string;
   responses?: Response[];
   onGetToken?: (state: { user: unknown }) => void;
+  failSignIn?: boolean;
   createdAt?: Date;
 }) {
   mock.method(console, 'error', () => {});
@@ -114,7 +115,10 @@ async function fixture(options: {
     __checkoutFixture: { authReturnUrls, clerk: async () => ({
       get user() { return state.user; },
       session: { getToken: async () => { options.onGetToken?.(state); return 'synthetic-token'; } },
-      openSignIn: (intent: { forceRedirectUrl?: string; signUpForceRedirectUrl?: string }) => { signIns.push(intent); },
+      openSignIn: (intent: { forceRedirectUrl?: string; signUpForceRedirectUrl?: string }) => {
+        signIns.push(intent);
+        if (options.failSignIn) throw new Error('sign-in unavailable');
+      },
       openSignUp: (intent: { forceRedirectUrl?: string; signInForceRedirectUrl?: string }) => { signUps.push(intent); },
       // Clerk navigates to its after-sign-out URL unless given a callback.
       signOut: async (callback?: () => void) => {
@@ -189,6 +193,39 @@ for (const retry of ['matching', 'different account', 'different plan', 'expired
     assert.equal(f.bodies.length, 2);
     assert.deepEqual(f.bodies[1]?.authExperiment, retry === 'matching' ? assigned : undefined);
     if (retry === 'matching') assert.equal(browser.sessionStorage.getItem('wm-checkout-auth-v1'), null);
+  });
+}
+
+for (const failSignIn of [false, true]) {
+  it(`preserves a pending web retry when desktop sign-in ${failSignIn ? 'fails' : 'opens'}`, async () => {
+    const f = await fixture({ browserUser: null, failSignIn });
+    const key = 'wm-checkout-auth-v1';
+    const pending = JSON.stringify({ productId: proProduct, userId: BROWSER_USER, started: Date.now(), arm: 'signup' });
+    browser.sessionStorage.setItem(key, pending);
+    const attempt = f.checkout.startCheckout(proProduct, { desktopHandoff: { account: digest(DESKTOP_USER) } });
+    await waitFor(() => !!button(/sign in/i), 'desktop chooser');
+    button(/sign in/i)!.click();
+    await attempt;
+    assert.equal(f.signIns.length, 1);
+    assert.equal(browser.sessionStorage.getItem(key), pending);
+  });
+}
+
+for (const cancel of [false, true]) {
+  it(`omits the arm after sign-in during the chooser on ${cancel ? 'cancel' : 'selection'}`, async () => {
+    const f = await fixture({ browserUser: null });
+    mock.method(Math, 'random', () => 0.1);
+    const attempt = f.checkout.startCheckout(proProduct);
+    await waitFor(() => !!button(/sign in/i), 'chooser');
+    assert.equal(f.analyticsEvents.at(-1)?.data?.authArm, 'chooser');
+    const before = f.analyticsEvents.length;
+    f.state.user = { id: BROWSER_USER, primaryEmailAddress: { emailAddress: 'test@example.com' }, createdAt: undefined };
+    button(cancel ? /cancel/i : /sign in/i)!.click();
+    await attempt;
+    assert.ok(f.analyticsEvents.slice(before).every(e => !e.data?.authArm));
+    assert.equal(f.signIns.length + f.signUps.length, 0);
+    assert.equal(f.bodies.length, cancel ? 0 : 1);
+    assert.equal(f.bodies[0]?.authExperiment, undefined);
   });
 }
 

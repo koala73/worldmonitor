@@ -206,9 +206,11 @@ Verify a test provider payment against the ledger and a refund
 against the report. Leave enrollment off if attribution cannot be reconciled.
 
 - Count Umami `checkout-auth-assigned` once per newly assigned browser. Group
-  signed-out events by `authArm` and assignment viewport `vw`. Separate chooser
-  clicks from form opens, dismissals and open failures. Use signed-in resumes and
-  handoffs only as aggregate checks. They omit the arm because standalone Pro
+  assignments and tagged chooser and form events by `authArm` and assignment
+  viewport `vw`. The initial signed-out `checkout-start` precedes enrollment
+  and has no arm. Separate chooser clicks from form opens, dismissals and open
+  failures. Use signed-in resumes and handoffs only as aggregate checks.
+  They omit the arm because standalone Pro
   cannot confirm the saved account preference before sending. The direct path
   generates no chooser click. Do not use only people who finished authentication as the denominator.
 - Run internal `payments/checkoutSessionLog:checkoutAuthFunnel` with the same UTC
