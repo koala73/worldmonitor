@@ -482,10 +482,14 @@ export async function getCountryIntelBrief(
   const imageryFlags = lang === 'en' ? await readCountryImageryFlags(req.countryCode.toUpperCase()) : [];
   const energyImportYear = importDependency.available ? String(importDependency.year) : '';
 
+  // The caller sources a brief can cite; any other source it cites is ours.
+  const callerSources = lang === 'en'
+    ? sources.filter((source) => isBriefRelevantTitle(source.title))
+    : sources;
   let cacheContext = '';
   if (isPremium && !sharedDefault) {
     cacheContext = lang === 'en' && !frameworkRaw
-      ? JSON.stringify(sources.filter(source => isBriefRelevantTitle(source.title)))
+      ? JSON.stringify(callerSources)
       : JSON.stringify({ contextSnapshot, sources });
   }
   // The routing policy is independent of the two content digests, and all
@@ -732,7 +736,7 @@ Rules:
     result = await loadBrief();
     // A cached brief outlives a revocation: rebuild one that cites a withdrawn
     // article from our digest, and serve none when the set cannot be read (#7084).
-    const callerUrls = new Set(sources.map((source) => source.url));
+    const callerUrls = new Set(callerSources.map((source) => source.url));
     const digestUrls = (brief: GetCountryIntelBriefResponse | null) =>
       (brief?.sources ?? []).map((source) => source.url).filter((url) => !callerUrls.has(url));
     if (digestUrls(result).length > 0) {

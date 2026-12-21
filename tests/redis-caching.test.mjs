@@ -3060,8 +3060,8 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
 
   // Caches a brief citing `link` and il-ok, then hands over to `run` with a
   // `revoke` that also moves the clock past the revocation memo.
-  async function withCachedBrief(t, link, run) {
-    const { module, cleanup } = await importCountryIntelBrief();
+  async function withCachedBrief(t, link, run, { premium = false, context = '', framework = '' } = {}) {
+    const { module, cleanup } = await importCountryIntelBrief({ premium });
     const restoreEnv = withEnv(INTEL_TEST_ENV);
     const originalFetch = globalThis.fetch;
     const store = new Map([['news:digest:v1:full:en', JSON.stringify([
@@ -3071,9 +3071,9 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
     const counters = { llmCalls: 0 };
     const revoked = [];
     installIntelFetchMock({ store, setKeys: [], userPrompts: [], counters, revoked });
-    const read = () => module.getCountryIntelBrief(
-      makeCtx('https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL'),
-      { countryCode: 'IL' },
+    const read = (callerContext = context) => module.getCountryIntelBrief(
+      makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL&context=${encodeURIComponent(callerContext)}`),
+      { countryCode: 'IL', framework },
     );
     const revoke = (url) => {
       revoked.push(url);
@@ -3128,6 +3128,27 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       // The next request may still reuse the revocation read from before the rebuild.
       assert.deepEqual((await read()).sources, [], 'the withheld brief is not left in the cache');
     });
+  });
+
+  it('checks a digest source the caller also sent under a headline the cache key ignores', async (t) => {
+    const link = 'https://example.com/il-revoked';
+    const context = 'Signals: protests rising';
+    const sports = `${context}\nSource [1]: ${JSON.stringify({ title: 'Israel win football World Cup qualifier', source: 'Reuters', url: link })}`;
+    await withCachedBrief(t, link, async ({ counters, read, revoke }) => {
+      assert.equal((await read(sports)).sources.length, 2);
+      assert.equal(counters.llmCalls, 1, 'both requests share one entry');
+      revoke(link);
+      assert.deepEqual((await read(sports)).sources.map((source) => source.url), ['https://example.com/il-ok']);
+    }, { premium: true, context });
+  });
+
+  it('checks a digest source behind a framework brief whose caller sources were all dropped', async (t) => {
+    const link = 'https://example.com/il-revoked';
+    const context = `Source [1]: ${JSON.stringify({ title: 'Israel win football World Cup qualifier', source: 'Reuters', url: link })}`;
+    await withCachedBrief(t, link, async ({ read, revoke }) => {
+      revoke(link);
+      assert.deepEqual((await read()).sources.map((source) => source.url), ['https://example.com/il-ok']);
+    }, { premium: true, context, framework: 'CUSTOM LENS' });
   });
 
   it('names every country in the prompt, not only the tier-1 table', async () => {
