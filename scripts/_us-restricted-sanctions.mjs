@@ -50,18 +50,23 @@ const FAR_889_URL = 'https://www.ecfr.gov/current/title-48/section-52.204-25';
 export const FCC_COVERED_LIST_URL = 'https://www.fcc.gov/supplychain/coveredlist';
 export const DHS_UFLPA_URL = 'https://www.dhs.gov/uflpa-entity-list';
 
-const URP_MAX_BYTES = 4 * 1024 * 1024;
+// The largest of these pages is about 140 KB. Pattern matching on a malformed
+// page takes far longer as it grows.
+const URP_MAX_BYTES = 1024 * 1024;
+const LINE_MAX = 20_000;
 // Runs alongside SEMA (45s), so it adds nothing to the fetch phase.
 export const URP_TIMEOUT_MS = 30_000;
 const URP_MIN_BUDGET_MS = 5_000;
+// A DHS page that never answers must leave time to read the notice instead.
+const DHS_BUDGET_SHARE = 0.4;
 const URP_HOSTS = new Set([FR_SEARCH_URL, GOVINFO_URL, ECFR_URL, FCC_COVERED_LIST_URL, DHS_UFLPA_URL].map(url => new URL(url).hostname));
 const URP_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const URP_MAX_REDIRECTS = 3;
 const NOTICE_MAX = 200;
 const ALIAS_MAX = 10;
 // Fewer rows than this means part of the page was missed. In December 2026 the
-// lists held 185, 14 and 190 rows; agencies remove a few names at a time.
-const MIN_ROWS = { 'US-1260H': 150, 'US-FCC': 10, 'US-UFLPA': 150 };
+// lists held 185, 14 and 190 rows; the full 1260H list of January 2025 held 134.
+const MIN_ROWS = { 'US-1260H': 100, 'US-FCC': 10, 'US-UFLPA': 150 };
 
 // Prefix of each source's row IDs.
 const URP_ID_PREFIX = {
@@ -81,7 +86,7 @@ const clean = value => decodeHtmlEntities(value).normalize('NFKC')
   .replace(/’/g, "'").replace(/[“”]/g, '"')
   .replace(/\s+/g, ' ').trim()
   .replace(/\s+([,.;)])/g, '$1').replace(/\(\s+/g, '(');
-const stripTags = html => clean(html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' '));
+const stripTags = html => clean(html.replace(/<[^<>]+>/g, ' '));
 const slug = value => value.normalize('NFKD').replace(/[^\x00-\x7f]/g, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 const normKey = value => value.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -90,6 +95,15 @@ const legalKey = value => normKey(value.toLowerCase()
   .replace(/\bcompany\b/g, 'co').replace(/\blimited\b/g, 'ltd')
   .replace(/\bcorporation\b/g, 'corp').replace(/\bincorporated\b/g, 'inc'));
 const parenDepth = value => value.split('(').length - value.split(')').length;
+/** Every parenthesis closes one that opened before it. */
+const balanced = value => {
+  let depth = 0;
+  for (const char of value) {
+    if (char === '(') depth += 1;
+    else if (char === ')' && (depth -= 1) < 0) return false;
+  }
+  return depth === 0;
+};
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 /** Every "March 5, 2026" in the text, as ISO days. */
@@ -103,6 +117,9 @@ const LEGAL_TAIL = /^(?:Ltd\.?|Limited|Inc\.?|LLC|L\.L\.C\.|Corp\.?|Co\.?|PLC|S\
 // "(Group)" or "(Shanshan)" at the end is part of the name, not an alias.
 const NAME_WORDS = new Set(['limited', 'group', 'holdings', 'shanshan', 'baotou', 'shenzhen', 'beijing', 'usa', 'americas', 'bvi', 'tianjin', 'dalian']);
 const ALIAS_LEAD = /^(?:(?:and|including)\s+(?:\w+\s+)?aliase?s?:|also known as|formerly known as|formerly|a\.?k\.?a\.?|f\/k\/a|d\/b\/a)\s*/i;
+
+// How a complete entry usually ends.
+const NAME_END = /(?:\)|\b(?:Ltd|Limited|Inc|Incorporated|LLC|Corp|Corporation|Co|Company|PLC|Group|Factory|subsidiaries|entities|S\.A|GmbH|L\.P)\.?)$/i;
 
 /** Split on a separator, only outside parentheses. `separator` must be sticky. */
 function splitTop(value, separator) {
@@ -179,7 +196,8 @@ const aliasList = inner => inner
  */
 function parseEntry(value) {
   const text = clean(value).replace(/\)\.$/, ')');
-  if (parenDepth(text) !== 0) fail('URP_ENTRY_INVALID', text.slice(0, 80));
+  // "Jane Example," is a signature line; "Example Co., Ltd.," is a typo in a real entry.
+  if (!balanced(text) || (text.endsWith(',') && !NAME_END.test(text.slice(0, -1)))) fail('URP_ENTRY_INVALID', text.slice(0, 80));
   let rest = text.replace(/,?\s+and\s+(?:its\s+)?(?:subsidiaries|subordinate and affiliated entities)\s*$/i, '').trimEnd();
   let subsidiaries = [];
   const lead = /\s*\(and\s+[^():]*?subsidiar(?:y|ies):\s*/.exec(rest);
@@ -246,7 +264,11 @@ class EntityList {
 
   records() {
     const records = new Map();
-    for (const row of this.rows.values()) if (!records.has(row.id)) records.set(row.id, urpRecord(row, this.source));
+    for (const row of this.rows.values()) {
+      // Long names are cut to 80 characters in the ID, so two can share one.
+      if (records.has(row.id)) fail('URP_DUPLICATE_ID', row.name.slice(0, 80));
+      records.set(row.id, urpRecord(row, this.source));
+    }
     if (records.size < (MIN_ROWS[this.source] ?? 1)) fail('URP_LIST_TOO_SHORT', `${records.size} rows`);
     return [...records.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   }
@@ -284,13 +306,15 @@ function urpRecord(row, source) {
  * after one also joins an open parenthesis or an unfinished sentence.
  */
 function noticeLines(html) {
-  const body = /<pre>([\s\S]*?)<\/pre>/.exec(html)?.[1];
-  if (!body?.includes('[FR Doc. ')) fail('URP_NOTICE_UNREADABLE');
+  const start = html.indexOf('<pre>');
+  const body = start < 0 ? '' : html.slice(start + 5, html.indexOf('</pre>', start));
+  if (!body.includes('[FR Doc. ')) fail('URP_NOTICE_UNREADABLE');
   const lines = [];
   let current = '';
   let afterPage = false;
   const flush = () => {
     const text = current.replace('<bullet>', '').trim();
+    if (text.length > LINE_MAX) fail('URP_NOTICE_UNREADABLE', 'line too long');
     if (text) {
       const last = lines.at(-1);
       if (afterPage && last && (parenDepth(last.text) > 0 || (last.bullet && !last.text.endsWith('.')) || /^(?:[a-z]|1260H\()/.test(text))) {
@@ -301,7 +325,7 @@ function noticeLines(html) {
     current = '';
   };
   // Tags go first: decoding first would turn escaped text into tags.
-  for (const line of decodeHtmlEntities(body.replace(/<(?!bullet>)[^>]+>/g, '')).split('\n')) {
+  for (const line of decodeHtmlEntities(body.replace(/<(?!bullet>)[^<>]+>/g, '')).split('\n')) {
     if (/^\s*\[\[Page \d+\]\]\s*$/.test(line)) {
       flush();
       afterPage = true;
@@ -316,22 +340,37 @@ function noticeLines(html) {
   return lines;
 }
 
+// A name before a page break without a usual ending may go on after it.
+const mayBeCut = (previous, line) => line.afterPage && previous && !NAME_END.test(previous);
+
+const ENTITIES_ADDED = /\bfollowing entit(?:y|ies) qualif(?:y|ies)\b/;
+const ENTITIES_REMOVED = /\bdecided to delist the following entit(?:y|ies)\b|\bfollowing (?:previously listed )?entit(?:y|ies) should be removed from\b/;
+const SENTENCE_VERB = /\b(?:is|are|was|were|because|has|have)\b/;
+
 /**
  * The names a 1260H notice adds and removes. Each block opens with "... the
  * following entities ...:" and ends at the closing text. Anything inside a block
- * that is neither a name nor a bulleted reason fails the notice.
+ * that is neither a name nor a bulleted reason fails the notice, and so does an
+ * opening that is not clearly one or the other: a removal read as a designation
+ * would keep a delisted company on the list.
  */
 export function parse1260hNotice(html) {
   const changes = { add: [], remove: [] };
   let block = null;
   let ended = false;
-  let afterName = false;
+  let previousName = '';
+  let reasonsAllowed = false;
   for (const line of noticeLines(html)) {
-    const text = clean(line.text);
-    if (/following (?:previously listed )?entit(?:y|ies)\b/.test(text) && text.endsWith(':')) {
-      block = /delist|remov/.test(text) ? changes.remove : changes.add;
+    let text = clean(line.text);
+    // The January 2025 list prints "(SMIC Tianjin]".
+    if (!text.includes('[')) text = text.replace(/\]/g, ')');
+    if (/\bfollowing\b[^.:]*\bentit(?:y|ies)\b/.test(text)) {
+      const adds = ENTITIES_ADDED.test(text) && !/delist|remov|delet|no longer/i.test(text);
+      if (!text.endsWith(':') || adds === ENTITIES_REMOVED.test(text)) fail('URP_NOTICE_UNRECOGNIZED', text.slice(-80));
+      block = adds ? changes.add : changes.remove;
       ended = false;
-      afterName = false;
+      previousName = '';
+      reasonsAllowed = false;
       continue;
     }
     if (!block || ended) continue;
@@ -340,22 +379,25 @@ export function parse1260hNotice(html) {
       continue;
     }
     if (line.bullet) {
-      afterName = false;
+      if (!reasonsAllowed || !SENTENCE_VERB.test(text)) fail('URP_NOTICE_UNRECOGNIZED', text.slice(0, 80));
+      previousName = '';
       continue;
     }
     // Ruled lines and footnotes.
     if (/^-{5,}$/.test(text) || /^\\\d+\\/.test(text)) continue;
-    // Two names in a row across a page break, in a notice that gives a reason
-    // under each name, may be one name cut in two.
-    const split = line.afterPage && afterName && html.includes('<bullet>') && block === changes.add;
-    const outside = text.replace(/\([^)]*\)/g, '');
-    if (split || /\b(?:is|are|was|were|because|has|have)\b/.test(outside)) fail('URP_NOTICE_UNRECOGNIZED', text.slice(0, 80));
+    // In a notice that gives a reason under each name, two names in a row across
+    // a page break may also be one name cut in two.
+    const split = mayBeCut(previousName, line)
+      || (line.afterPage && previousName && html.includes('<bullet>') && block === changes.add);
+    const outside = text.replace(/\([^()]*\)/g, '');
+    if (split || SENTENCE_VERB.test(outside)) fail('URP_NOTICE_UNRECOGNIZED', text.slice(0, 80));
     const names = splitNames(text);
     // Removal notices have run names together on one line; a wrong split there
     // matches no row and fails. A wrong split of an added name would be published.
     if (names.length > 1 && block === changes.add) fail('URP_NOTICE_UNRECOGNIZED', text.slice(0, 80));
     block.push(...names);
-    afterName = true;
+    previousName = text;
+    reasonsAllowed = true;
   }
   if (!block || !ended || !(changes.add.length + changes.remove.length)) fail('URP_NOTICE_UNRECOGNIZED');
   return changes;
@@ -367,7 +409,11 @@ function parseUflpaNotice(html) {
   const start = lines.findIndex(({ text }) => /^UFLPA Entity List [A-Z][a-z]+ \d{1,2}, \d{4}$/.test(text));
   const end = lines.findIndex(({ text }) => text.startsWith('[FR Doc. '));
   if (start < 0 || end < start) fail('URP_NOTICE_UNRECOGNIZED');
-  return lines.slice(start + 1, end).filter(({ text, indented }) => !indented && !text.startsWith('UFLPA Section')).map(({ text }) => text);
+  const names = lines.slice(start + 1, end).filter(({ text, indented }) => !indented && !text.startsWith('UFLPA Section'));
+  names.forEach((line, i) => {
+    if (mayBeCut(names[i - 1]?.text, line)) fail('URP_NOTICE_UNRECOGNIZED', line.text.slice(0, 80));
+  });
+  return names.map(({ text }) => text);
 }
 
 function searchUrl(term, agency) {
@@ -381,14 +427,12 @@ function searchUrl(term, agency) {
 
 /** Notices whose title matches, newest first. */
 async function searchNotices(get, term, agency, title) {
-  const body = JSON.parse(await get(searchUrl(term, agency), 'application/json'));
+  const body = JSON.parse(await get(searchUrl(term, agency), { accept: 'application/json' }));
   // More results than one page would hide a notice.
   if (!Array.isArray(body?.results) || body.count !== body.results.length) fail('URP_SEARCH_INCOMPLETE');
   const notices = body.results.filter(notice => title.test(notice?.title ?? ''));
-  for (const { document_number: doc, publication_date: date, html_url: url } of notices) {
-    if (!/^\d{4}-\d{4,6}$/.test(doc) || !calendarIsoDate(date) || !String(url).startsWith('https://www.federalregister.gov/documents/')) {
-      fail('URP_SEARCH_INVALID', String(doc).slice(0, 40));
-    }
+  for (const { document_number: doc, publication_date: date } of notices) {
+    if (typeof doc !== 'string' || !calendarIsoDate(date)) fail('URP_SEARCH_INVALID', String(doc).slice(0, 40));
   }
   if (!notices.length) fail('URP_SEARCH_EMPTY');
   return notices.sort((a, b) => b.publication_date.localeCompare(a.publication_date) || b.document_number.localeCompare(a.document_number));
@@ -396,24 +440,41 @@ async function searchNotices(get, term, agency, title) {
 
 // federalregister.gov answers automated readers of the notice text with a CAPTCHA
 // page and HTTP 200, so the text is read from GovInfo.
-const noticeHtml = (get, notice) => get(`${GOVINFO_URL}FR-${notice.publication_date}/html/${notice.document_number}.htm`);
+async function readNotice(get, notice, parse) {
+  const { document_number: doc, publication_date: date, html_url: url } = notice;
+  try {
+    // Checked only for a notice that is read: corrections are numbered "C1-2026-00001".
+    if (!/^\d{4}-\d{4,6}$/.test(doc) || !String(url).startsWith('https://www.federalregister.gov/documents/')) fail('URP_SEARCH_INVALID');
+    return parse(await get(`${GOVINFO_URL}FR-${date}/html/${doc}.htm`));
+  } catch (error) {
+    throw new Error(`${error.message} (FR Doc ${doc.slice(0, 40)})`, { cause: error.cause });
+  }
+}
 const noticeOrigin = notice => ({ listedOn: notice.publication_date, notice: `FR Doc ${notice.document_number}`, url: notice.html_url });
 
 // ---------------------------------------------------------------- lists
 
-/** The newest full 1260H list, then every later notice applied in order. */
+// The most names one notice has added outside a full list is 1. A notice that adds
+// more than this is probably a new full list, which replaces the old one.
+const LATER_ADDITIONS_MAX = 30;
+
+/** Names from a notice after the full list, which must do what its title says. */
+function parseLater1260hNotice(html, title) {
+  const changes = parse1260hNotice(html);
+  if ((changes.add.length && !/\bdesignation\b/i.test(title)) || (changes.remove.length && !/\bremov/i.test(title))
+    || changes.add.length > LATER_ADDITIONS_MAX) fail('URP_NOTICE_UNRECOGNIZED', title.slice(0, 80));
+  return changes;
+}
+
+/** The newest full 1260H list, then every notice from that day on applied in order. */
 async function fetch1260h(get) {
   const notices = await searchNotices(get, '"Chinese military companies" 1260H', 'defense-department', /Chinese Military Compan/i);
-  const base = notices.findIndex(({ title }) => /Notice of Availability of Designation/i.test(title));
-  if (base < 0) fail('URP_SEARCH_EMPTY');
-  const current = notices.slice(0, base + 1);
-  const parsed = await Promise.all(current.map(async notice => {
-    try {
-      return { notice, ...parse1260hNotice(await noticeHtml(get, notice)) };
-    } catch (error) {
-      throw new Error(`${error.message} (FR Doc ${notice.document_number})`, { cause: error.cause });
-    }
-  }));
+  const base = notices.find(({ title }) => /Notice of Availability of Designation/i.test(title) && !/correct|supplement/i.test(title));
+  if (!base) fail('URP_SEARCH_EMPTY');
+  const current = notices.filter(notice => notice !== base && notice.publication_date >= base.publication_date);
+  const parsed = await Promise.all([...current, base].map(async notice => ({
+    notice, ...await readNotice(get, notice, html => (notice === base ? parse1260hNotice(html) : parseLater1260hNotice(html, notice.title))),
+  })));
   const list = new EntityList('US-1260H');
   const [full, ...later] = parsed.reverse();
   // The names this notice removes are already absent from the list it prints.
@@ -425,7 +486,7 @@ async function fetch1260h(get) {
     for (const { remove } of sameDay) for (const name of remove) list.remove(name);
     for (const { notice, add } of sameDay) for (const name of add) list.add(name, noticeOrigin(notice));
   }
-  return { records: list.records(), publishedOn: [current[0].publication_date] };
+  return { records: list.records(), publishedOn: [notices[0].publication_date] };
 }
 
 // FAR 52.204-25 implements the statute, which names these five companies.
@@ -433,11 +494,11 @@ const FAR_889_NAMES = ['Huawei Technologies Company', 'ZTE Corporation', 'Hytera
   'Hangzhou Hikvision Digital Technology Company', 'Dahua Technology Company'];
 
 async function fetch889(get) {
-  const title = JSON.parse(await get(`${ECFR_URL}titles.json`, 'application/json'))?.titles?.find(({ number }) => number === 48);
+  const title = JSON.parse(await get(`${ECFR_URL}titles.json`, { accept: 'application/json' }))?.titles?.find(({ number }) => number === 48);
   const asOf = calendarIsoDate(title?.up_to_date_as_of);
   if (!asOf) fail('URP_LAYOUT_CHANGED', 'eCFR titles');
-  const text = stripTags(await get(`${ECFR_URL}full/${asOf}/title-48.xml?part=52&section=52.204-25`, 'application/xml'));
-  const named = [...text.matchAll(/equipment produced by ([^()]+) \(or any subsidiary or affiliate of such entities\)/g)]
+  const text = stripTags(await get(`${ECFR_URL}full/${asOf}/title-48.xml?part=52&section=52.204-25`, { accept: 'application/xml' }));
+  const named = [...text.matchAll(/equipment produced by ([^()]{1,400}) \(or any subsidiary or affiliate of such entities\)/g)]
     .flatMap(match => match[1].split(/,\s+(?:or\s+)?|\s+or\s+/));
   if (named.slice().sort().join('|') !== FAR_889_NAMES.slice().sort().join('|')) fail('URP_LAYOUT_CHANGED', 'FAR 52.204-25');
   const list = new EntityList('US-889');
@@ -445,68 +506,115 @@ async function fetch889(get) {
   return { records: list.records(), publishedOn: [asOf] };
 }
 
-/** Each row's first cell as text and the days in its last cell. Header rows have no <td>. */
-function tableRows(html) {
-  const rows = (html.match(/<tr[\s\S]*?<\/tr>/g) ?? []).map(row => row.match(/<td[\s\S]*?<\/td>/g)).filter(Boolean);
-  if (rows.some(cells => cells.length < 2)) fail('URP_LAYOUT_CHANGED', 'table row');
-  return rows.map(cells => {
-    const dates = usDates(stripTags(cells.at(-1)));
-    if (!dates.length) fail('URP_LAYOUT_CHANGED', stripTags(cells[0]).slice(0, 80));
-    return { text: stripTags(cells[0]), dates };
+/**
+ * Every table on the page as its header cells and data rows. Splitting on opening
+ * tags drops nothing: closing tags are optional in HTML, and any other shape fails.
+ */
+function readTables(html) {
+  return html.split(/<table\b[^<>]*>/i).slice(1).map(part => {
+    const end = part.search(/<\/table\s*>/i);
+    if (end < 0) fail('URP_LAYOUT_CHANGED', 'table');
+    const table = part.slice(0, end);
+    const rows = table.split(/<tr\b[^<>]*>/i).slice(1).map(row => ({
+      header: !/<td\b/i.test(row),
+      cells: row.split(/<t[dh]\b[^<>]*>/i).slice(1).map(cell => (cell.length > LINE_MAX ? fail('URP_LAYOUT_CHANGED', 'table cell') : stripTags(cell))),
+    }));
+    const complete = !table.includes('<!--') && rows[0]?.header && !rows.slice(1).some(row => row.header)
+      && rows.length === table.match(/<tr\b/gi).length
+      && rows.reduce((count, { cells }) => count + cells.length, 0) === table.match(/<t[dh]\b/gi)?.length;
+    return { header: rows[0]?.cells ?? [], rows: rows.slice(1).map(row => row.cells), complete };
   });
 }
 
-const FCC_NAME = /(?:produced|provided|supplied)(?:,\s*directly or indirectly,)?\s+by\s+(.+?)(?:\s*,(?!\s*(?:Inc|Ltd|LLC|Corp)\b)|\s+subject to|\s+or any of its|\s+to the extent|\s+including|\s*\.?$)/;
+/** The rows of a list table: what is listed, and the days in the date column. */
+function listRows({ rows, complete }) {
+  if (!complete) fail('URP_LAYOUT_CHANGED', 'table');
+  return rows.map(cells => {
+    const dates = usDates(cells.at(-1) ?? '');
+    if (cells.length !== 2 || !dates.length) fail('URP_LAYOUT_CHANGED', (cells[0] ?? 'table row').slice(0, 80));
+    return { text: cells[0], dates };
+  });
+}
+
+// "... produced by X", with the text after X limited to the wordings the page uses,
+// so a second company there is not dropped.
+const FCC_SUPPLIED_BY = /(?:produced|provided|supplied)(?:,\s*directly or indirectly,)?\s+by\s+(?=[A-Z])/g;
+const FCC_NAME = /^(.+?)[\s,.]*(?:$|[^\w\s.,]*\s*\b(?:subject to|or any of its|to the extent|including|specifically:)\s)/;
 // Rows that cover a type of equipment and name no company.
 const FCC_CATEGORY = /^(?:Foreign-produced\b|Routers\b.*\bproduced in a foreign country\b|Uncrewed aircraft systems\b.*\bproduced in a foreign country\b)/;
+
+/** The companies a Covered List row names, or none for a type of equipment. */
+function fccNames(text) {
+  const parts = text.split(FCC_SUPPLIED_BY);
+  if (parts.length === 1 && FCC_CATEGORY.test(text)) return [];
+  const names = parts.length === 2 ? FCC_NAME.exec(parts[1])?.[1].split(/\s+and its wholly-owned subsidiary\s+/) : null;
+  if (!names || FCC_CATEGORY.test(text) || names.some(name => /\b(?:and|or)\b|[;/]|,(?!\s*(?:Inc|Ltd|LLC|Corp)\b)/i.test(name))) {
+    fail('URP_LAYOUT_CHANGED', text.slice(0, 80));
+  }
+  return names;
+}
 
 async function fetchFcc(get) {
   const html = await get(FCC_COVERED_LIST_URL);
   // Later tables on the page are conditional approvals, not listings.
-  const table = /<table[\s\S]*?<\/table>/.exec(html)?.[0];
-  if (!table || !/Date of Inclusion on Covered List/.test(stripTags(table))) fail('URP_LAYOUT_CHANGED', 'FCC table');
+  const [table, ...others] = readTables(html);
+  const isList = ({ header }) => header.at(-1) === 'Date of Inclusion on Covered List';
+  if (!table || !isList(table) || others.some(isList)) fail('URP_LAYOUT_CHANGED', 'FCC table');
   const list = new EntityList('US-FCC');
   const publishedOn = [];
-  for (const { text, dates } of tableRows(table)) {
+  for (const { text, dates } of listRows(table)) {
     publishedOn.push(...dates);
-    if (FCC_CATEGORY.test(text)) continue;
-    const name = FCC_NAME.exec(text)?.[1].trim().replace(/\.+$/, '').trim();
-    if (!name) fail('URP_LAYOUT_CHANGED', text.slice(0, 80));
-    for (const part of name.split(/\s+and its wholly-owned subsidiary\s+/)) list.add(part, { listedOn: dates[0], notice: text, url: FCC_COVERED_LIST_URL });
+    for (const name of fccNames(text)) list.add(name, { listedOn: dates[0], notice: text, url: FCC_COVERED_LIST_URL });
   }
   return { records: list.records(), publishedOn };
 }
 
+// The page prints one table for each part of the statute. A missing one would drop
+// companies, and a new one might not be a list of current entries.
+const DHS_TABLES = 3;
+
 async function fetchUflpaPage(get) {
-  const html = await get(DHS_UFLPA_URL);
-  if (!html.trimEnd().endsWith('</html>')) fail('URP_LAYOUT_CHANGED', 'DHS page');
+  const html = await get(DHS_UFLPA_URL, { budgetShare: DHS_BUDGET_SHARE });
+  const tables = readTables(html);
+  if (!html.trimEnd().endsWith('</html>') || tables.length !== DHS_TABLES
+    || tables.some(({ header }) => !/^(?:Name of Entity|Entity Name)\|Effective Date$/.test(header.join('|')))) {
+    fail('URP_LAYOUT_CHANGED', 'DHS page');
+  }
   const list = new EntityList('US-UFLPA');
   const publishedOn = [];
-  for (const { text, dates } of tableRows(html)) {
+  for (const { text, dates } of tables.flatMap(listRows)) {
     publishedOn.push(...dates);
     list.add(text, { listedOn: dates[0], notice: 'DHS UFLPA Entity List', url: DHS_UFLPA_URL });
   }
   return { records: list.records(), publishedOn };
 }
 
-/** The notice has no date per company: keep the dates already held, and leave the rest unset. */
-async function fetchUflpaNotice(get, heldRecords) {
+/**
+ * The newest notice. It has no date per company: keep the dates already held, and
+ * leave the rest unset. DHS can change its page after the notice, so a notice from
+ * before the held rows were read must give the same rows.
+ */
+async function fetchUflpaNotice(get, held) {
   const [notice] = await searchNotices(get, '"UFLPA Entity List"', 'homeland-security-department', /Uyghur Forced Labor Prevention Act Entity List/i);
   const list = new EntityList('US-UFLPA');
-  for (const name of parseUflpaNotice(await noticeHtml(get, notice))) list.add(name, { ...noticeOrigin(notice), listedOn: '' });
-  const held = new Map(heldRecords.map(({ id, effectiveAt }) => [id, effectiveAt]));
+  for (const name of await readNotice(get, notice, parseUflpaNotice)) list.add(name, { ...noticeOrigin(notice), listedOn: '' });
+  const records = list.records();
+  const heldDates = new Map((held?.records ?? []).map(({ id, effectiveAt }) => [id, effectiveAt]));
+  const sameRows = heldDates.size === records.length && records.every(({ id }) => heldDates.has(id));
+  const readBefore = heldDates.size > 0 && dayMs(notice.publication_date) + 86_400_000 > held.fetchedAt;
+  if (heldDates.size && !sameRows && !readBefore) fail(`URP_NOTICE_OUTDATED (FR Doc ${notice.document_number})`);
   return {
-    records: list.records().map(record => ({ ...record, effectiveAt: held.get(record.id) ?? '0' })),
+    records: records.map(record => ({ ...record, effectiveAt: heldDates.get(record.id) ?? '0' })),
     publishedOn: [notice.publication_date],
   };
 }
 
-async function fetchUflpa(get, heldRecords) {
+async function fetchUflpa(get, held) {
   try {
     return await fetchUflpaPage(get);
   } catch (error) {
     console.warn(`  US-UFLPA: DHS page failed (${errorText(error)}), reading the Federal Register notice`);
-    return fetchUflpaNotice(get, heldRecords);
+    return fetchUflpaNotice(get, held);
   }
 }
 
@@ -544,22 +652,24 @@ function errorText(error) {
 /**
  * Fetch the four lists without throwing. Each list has its own `error`; the
  * top-level `error` is set only when there is no time to fetch any of them.
- * `heldUflpaRecords` are the last stored UFLPA rows, for their listing dates.
+ * `heldUflpa` is the stored UFLPA snapshot, for its listing dates and its age.
  */
 export async function ingestUsRestrictedEntries({
   fetchFn = globalThis.fetch,
   now = Date.now(),
   deadlineAt = Infinity,
-  heldUflpaRecords = [],
+  heldUflpa = null,
 } = {}) {
   const budget = urpFetchBudget(deadlineAt, Date.now());
   if (!budget) return { lists: {}, error: 'URP_FETCH_DEADLINE' };
   const signal = AbortSignal.timeout(budget);
   const lists = await Promise.all(URP_SOURCES.map(async source => {
-    const get = (url, accept = 'text/html') => withSourceRequestDiagnostics({ source: 'us-restricted-parties', stage: source },
-      observe => download(fetchFn, url, { accept, signal, observe }));
+    const get = (url, { accept = 'text/html', budgetShare = 1 } = {}) => withSourceRequestDiagnostics({ source: 'us-restricted-parties', stage: source },
+      observe => download(fetchFn, url, {
+        accept, observe, signal: budgetShare < 1 ? AbortSignal.any([signal, AbortSignal.timeout(budget * budgetShare)]) : signal,
+      }));
     try {
-      const { records, publishedOn } = await URP_FETCHERS[source](get, heldUflpaRecords);
+      const { records, publishedOn } = await URP_FETCHERS[source](get, heldUflpa);
       const publishedAt = Math.max(0, ...publishedOn.map(dayMs).filter(ms => ms <= now));
       return [source, { records, publishedAt, error: null }];
     } catch (error) {

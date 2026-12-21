@@ -1089,7 +1089,7 @@ async function fetchSanctionsPressure() {
     ingestUnEntries({ timeoutMs: unTimeoutMs }),
     ingestSemaEntries(),
     ingestUsRestrictedEntries({ deadlineAt: deadlineAt - CSL_TIMEOUT_MS,
-      heldUflpaRecords: previousSnapshots['US-UFLPA']?.records }),
+      heldUflpa: previousSnapshots['US-UFLPA'] }),
   ]);
   outcomes[UN_SOURCE] = { records: un.records, publishedAt: un.publishedAtMs || 0, quarantinedCount: 0, error: un.error };
   if (un.error) console.warn(`  UN SC fetch failed: ${un.error}`);
