@@ -12,7 +12,7 @@ const HEADER_PARAMETER = /(?:^|[;,\s])([^\s;,="]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|
 // MIMEType is not available in the Edge runtime.
 function headerCharset(contentType) {
   for (const [, name, quoted, bare] of contentType.matchAll(HEADER_PARAMETER)) {
-    if (name.toLowerCase() === 'charset') return (quoted ?? bare).replace(/[\\'\s]/g, '');
+    if (name.toLowerCase() === 'charset') return (quoted?.replace(/\\(.)/g, '$1') ?? bare).replace(/^'(.*)'$/, '$1');
   }
   return undefined;
 }
@@ -41,11 +41,16 @@ export function feedEncoding(bytes, contentType) {
     label = /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]+)["']/i.exec(head)?.[1];
   }
   if (!label) return 'utf-8';
+  let encoding;
   try {
-    return new TextDecoder(label).encoding;
+    ({ encoding } = new TextDecoder(label));
   } catch {
     return 'utf-8';
   }
+  // XML opens with ASCII, so UTF-16 has a zero in its first two bytes. Without
+  // one the label is wrong.
+  if (encoding.startsWith('utf-16') && bytes[0] && bytes[1]) return 'utf-8';
+  return encoding;
 }
 
 /**

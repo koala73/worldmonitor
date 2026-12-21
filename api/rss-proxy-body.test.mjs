@@ -245,6 +245,9 @@ test('decodes direct and relayed feeds in the charset the publisher declares', a
     ['charset text inside another parameter', Buffer.from(feed('café')), 'text/xml; other="; charset=utf-16"; Charset="utf-8"', feed('café')],
     ['escaped quote before the charset', Buffer.from(utf16, 'utf16le'), 'text/xml; other="a\\"; note="; charset="utf-16"', utf16],
     ['charset text under a dotted parameter name', Buffer.from(feed('café')), 'text/xml; x.y="a;charset=utf-16"', feed('café')],
+    ['label that is only valid without its space', Buffer.from(feed('café')), 'text/xml; charset="shift _jis"', feed('café')],
+    ['UTF-8 mislabelled as UTF-16', Buffer.from(feed('café')), 'text/xml; charset=utf-16', feed('café')],
+    ['UTF-8 with a UTF-16 prolog', Buffer.from(feed('café', '<?xml version="1.0" encoding="UTF-16"?>')), 'text/xml', feed('café', '<?xml version="1.0" encoding="UTF-16"?>')],
     ['unknown label', Buffer.from(feed('café')), 'text/xml; charset=nope', feed('café')],
   ];
   for (const url of ['https://techcrunch.com/feed', 'https://rss.cnn.com/rss/edition.rss']) {
