@@ -20101,6 +20101,7 @@ export {
   __setForecastLlmCallOverrideForTests,
   __setForecastLlmTransportForTests,
   callForecastLLM,
+  enrichScenariosWithLLM,
   __setForecastLlmRunDeadlineForTests,
   __setRedisStoreForTests,
   runExtractionGate,
