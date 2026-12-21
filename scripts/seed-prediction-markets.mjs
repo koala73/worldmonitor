@@ -42,6 +42,10 @@ const TAG_DELAY_MS = 300;
 const MAX_KALSHI_COUNTRY_REQUESTS = 24;
 const MAX_KALSHI_COUNTRY_ROUNDS = 4;
 const KALSHI_COUNTRY_LOCK_TTL_MS = 300_000;
+// Time kept for the order books that follow the country reads. A throttled chunk
+// of 100 markets takes up to 40 s: three 10 s attempts and two 5 s waits. This
+// covers three chunks; production fills one (14-38 markets, December 2026).
+const KALSHI_ORDERBOOK_RESERVE_MS = 120_000;
 
 const GEOPOLITICAL_TAGS = predictionTags.geopolitical;
 const TECH_TAGS = predictionTags.tech;
@@ -139,13 +143,15 @@ async function fetchKalshiMarkets() {
   return { featured, countryCandidates, complete };
 }
 
-async function fetchKalshiCountryMarkets(targetCountryCodes) {
+async function fetchKalshiCountryMarkets(targetCountryCodes, fetchDeadlineAtMs) {
   if (targetCountryCodes.length === 0) return { countryCandidates: [], complete: true };
+  const deadlineAtMs = fetchDeadlineAtMs - KALSHI_ORDERBOOK_RESERVE_MS;
   try {
     const series = await fetchKalshiSeries({
       baseUrl: KALSHI_BASE,
       userAgent: CHROME_UA,
       timeoutMs: FETCH_TIMEOUT,
+      deadlineAtMs,
     });
     const pendingCountryCodes = new Set(targetCountryCodes);
     const triedSeriesTickers = [];
@@ -173,6 +179,7 @@ async function fetchKalshiCountryMarkets(targetCountryCodes) {
         baseUrl: KALSHI_BASE,
         userAgent: CHROME_UA,
         timeoutMs: FETCH_TIMEOUT,
+        deadlineAtMs,
         maxRequests: MAX_KALSHI_COUNTRY_REQUESTS - requestsUsed,
         onRequest: () => { requestsUsed += 1; },
       });
@@ -215,7 +222,7 @@ async function hasPublishedPolymarketMarkets() {
   }
 }
 
-async function fetchAllPredictions() {
+async function fetchAllPredictions({ fetchDeadlineAtMs }) {
   const allTags = [...new Set([...GEOPOLITICAL_TAGS, ...TECH_TAGS, ...FINANCE_TAGS])];
   const seen = new Set();
   const markets = [];
@@ -310,7 +317,7 @@ async function fetchAllPredictions() {
   );
   const uncoveredCountryCodes = polymarketCountryCodes
     .filter((countryCode) => !coveredKalshiCountryCodes.has(countryCode));
-  const kalshiCountryMarkets = await fetchKalshiCountryMarkets(uncoveredCountryCodes);
+  const kalshiCountryMarkets = await fetchKalshiCountryMarkets(uncoveredCountryCodes, fetchDeadlineAtMs);
   if (!kalshiCountryMarkets.complete) countryProjectionComplete = false;
   countryCandidates.push(...kalshiMarkets.countryCandidates);
   countryCandidates.push(...kalshiCountryMarkets.countryCandidates);

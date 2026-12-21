@@ -28,10 +28,16 @@ function kalshiRateLimitWaitMs(response) {
   return Math.min(Math.ceil(seconds * 1000), KALSHI_RATE_LIMIT_MAX_WAIT_MS);
 }
 
-// GET a Kalshi JSON body. Only a 429 is retried: it was not served, and the
-// bucket refills in seconds. Every attempt gets a fresh timeout.
-async function fetchKalshiJson(url, { fetchFn, userAgent, timeoutMs, sleep }) {
+// GET a Kalshi JSON body after an optional wait. Only a 429 is retried: it was
+// not served, and the bucket refills in seconds. Every attempt gets a fresh
+// timeout, and none starts unless its wait and full timeout end by deadlineAtMs.
+async function fetchKalshiJson(url, {
+  fetchFn, userAgent, timeoutMs, sleep, waitMs = 0, deadlineAtMs = Number.POSITIVE_INFINITY, now = Date.now,
+}) {
+  let nextWaitMs = waitMs;
   for (let attempt = 0; ; attempt += 1) {
+    if (now() + nextWaitMs + timeoutMs > deadlineAtMs) throw new Error('Kalshi time limit reached');
+    if (nextWaitMs > 0) await sleep(nextWaitMs);
     const response = await fetchFn(url, {
       headers: requestHeaders(userAgent),
       signal: AbortSignal.timeout(timeoutMs),
@@ -41,7 +47,8 @@ async function fetchKalshiJson(url, { fetchFn, userAgent, timeoutMs, sleep }) {
       throw new Error(`Kalshi HTTP ${response.status}`);
     }
     await response.body?.cancel().catch(() => {});
-    await sleep(kalshiRateLimitWaitMs(response));
+    nextWaitMs = kalshiRateLimitWaitMs(response);
+    console.warn(`  [kalshi] HTTP 429 on /${new URL(url).pathname.split('/').pop()}; retry ${attempt + 1}/${KALSHI_RATE_LIMIT_RETRIES} in ${nextWaitMs}ms`);
   }
 }
 
@@ -125,10 +132,12 @@ export async function fetchKalshiSeries({
   userAgent,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   sleep = defaultSleep,
+  deadlineAtMs,
+  now,
 } = {}) {
   const params = new URLSearchParams({ include_volume: 'true' });
   const data = await fetchKalshiJson(`${baseUrl.replace(/\/$/, '')}/series?${params}`, {
-    fetchFn, userAgent, timeoutMs, sleep,
+    fetchFn, userAgent, timeoutMs, sleep, deadlineAtMs, now,
   });
   if (!Array.isArray(data?.series)) {
     throw new Error('Kalshi invalid payload: expected series array');
@@ -146,6 +155,8 @@ export async function fetchKalshiMarketsBySeries(seriesTickers, {
   maxRequests = Number.POSITIVE_INFINITY,
   onRequest,
   sleep = defaultSleep,
+  deadlineAtMs,
+  now,
 } = {}) {
   const markets = [];
   const uniqueTickers = [...new Set((seriesTickers ?? [])
@@ -173,11 +184,11 @@ export async function fetchKalshiMarketsBySeries(seriesTickers, {
       });
       if (cursor) params.set('cursor', cursor);
 
-      if (requestCount > 0) await sleep(KALSHI_MARKETS_REQUEST_GAP_MS);
+      const waitMs = requestCount > 0 ? KALSHI_MARKETS_REQUEST_GAP_MS : 0;
       requestCount += 1;
       onRequest?.({ requestCount, seriesTicker, page: page + 1 });
       const data = await fetchKalshiJson(`${baseUrl.replace(/\/$/, '')}/markets?${params}`, {
-        fetchFn, userAgent, timeoutMs, sleep,
+        fetchFn, userAgent, timeoutMs, sleep, waitMs, deadlineAtMs, now,
       });
       if (!Array.isArray(data?.markets)) {
         throw new Error('Kalshi invalid payload: expected markets array');
