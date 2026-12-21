@@ -135,6 +135,7 @@ const MIN_HARD_RESOLUTION_PUBLISH_RATIO = 0.8;
 const PANEL_MIN_PROBABILITY = 0.1;
 const CANONICAL_PAYLOAD_SOFT_LIMIT_BYTES = 4 * 1024 * 1024;
 const ENRICHMENT_COMBINED_MAX = 5;
+const ENRICHMENT_COMBINED_MAX_TOKENS = 3000;
 const ENRICHMENT_SCENARIO_MAX = 3;
 const ENRICHMENT_MAX_PER_DOMAIN = 2;
 const ENRICHMENT_MIN_READINESS = 0.34;
@@ -15929,7 +15930,7 @@ async function callForecastLLM(systemPrompt, userPrompt, options = {}) {
                   { role: 'system', content: systemPrompt },
                   { role: 'user', content: userPrompt },
                 ],
-                max_tokens: options.maxTokens || 1500,
+                max_tokens: llmMaxTokens,
                 temperature: options.temperature ?? 0.3,
                 ...(provider.extraBody || {}),
               }),
@@ -15993,13 +15994,19 @@ async function callForecastLLM(systemPrompt, userPrompt, options = {}) {
           tokensPrompt: json.usage?.prompt_tokens ?? 0,
           tokensCompletion: json.usage?.completion_tokens ?? 0,
         };
+        const model = json.model || provider.model;
+        if (json.choices?.[0]?.finish_reason === 'length') {
+          console.warn(`  [LLM:${stage}] ${provider.name} length-limited response model=${model} completionTokens=${tokensExtra.tokensCompletion} maxTokens=${llmMaxTokens}`);
+          sawProviderFailure = true;
+          recordLlmAttempt(provider.name, model, false, attemptT0, { ...tokensExtra, reason: 'length' });
+          continue;
+        }
         const text = json.choices?.[0]?.message?.content?.trim();
         if (!text || text.length < 20) {
           sawProviderFailure = true;
-          recordLlmAttempt(provider.name, provider.model, false, attemptT0, { ...tokensExtra, reason: 'empty' });
+          recordLlmAttempt(provider.name, model, false, attemptT0, { ...tokensExtra, reason: 'empty' });
           continue;
         }
-        const model = json.model || provider.model;
         console.log(`  [LLM:${stage}] ${provider.name} success model=${model}`);
         recordLlmAttempt(provider.name, model, true, attemptT0, tokensExtra);
         return { text, model, provider: provider.name,
@@ -16427,7 +16434,7 @@ async function enrichScenariosWithLLM(predictions) {
       console.log('  [LLM:combined] cache miss');
       const t0 = Date.now();
       console.log('  [LLM:combined] invoking provider');
-      const result = await callForecastLLM(COMBINED_SYSTEM_PROMPT, buildUserPrompt(topWithPerspectives), { ...combinedLlmOptions, stage: 'combined' });
+      const result = await callForecastLLM(COMBINED_SYSTEM_PROMPT, buildUserPrompt(topWithPerspectives), { ...combinedLlmOptions, stage: 'combined', maxTokens: ENRICHMENT_COMBINED_MAX_TOKENS });
       if (result) {
         const parsed = extractStructuredLlmPayload(result.text);
         const raw = parsed.items;
