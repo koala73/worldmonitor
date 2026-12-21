@@ -553,7 +553,7 @@ describe('MLWorkerManager recovery', () => {
       workerHarness.autoLoadModels = false;
       expect(await manager.unloadModel('ner')).toBe(true);
       expect(internals.recoveryAttempts).toBe(1);
-      const replacement = workerHarness.instances.at(-1)!;
+      const replacement = workerHarness.instances[workerHarness.instances.length - 1]!;
       await vi.waitFor(() => expect(replacement.pendingModelLoads).toHaveLength(1));
       // The reload is still pending when the stable window ends.
       await new Promise(resolve => setTimeout(resolve, 400));
