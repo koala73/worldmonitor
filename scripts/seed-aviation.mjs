@@ -9,7 +9,7 @@
  *   aviation:news:feeds:v2         — RSS news prewarmer (list-aviation-news.ts cache)
  *
  * Also publishes notifications for new severe/major airport disruptions and new
- * NOTAM closures via the standard wm:events:queue LPUSH + wm:notif:scan-dedup SETNX.
+ * NOTAM closures via the standard wm:events:queue + wm:notif:scan-dedup claim-and-push.
  * Prev-alerted state is persisted to Redis so short-lived cron invocations don't
  * re-notify on every tick.
  *
@@ -25,6 +25,7 @@
  */
 
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -53,9 +54,10 @@ import { NARROW_CLOSURE_TEXT, NMS_ACTIVATION_KEY, NMS_CLOSURES_KEY, isFreshNmsCl
 import { aviationHistoryAfterPublish, withHistoryAfterPublish } from './_intel-history-collectors.mjs';
 
 const {
+  CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
   buildDedupMaterial,
-  classifySetNxResult,
   recordDedupOutcome,
+  releaseFailOpenFallback,
 } = notificationDedup;
 const { countryNameToIso2 } = countryNameMap;
 
@@ -128,7 +130,7 @@ const NOTAM_META_KEY = 'seed-meta:aviation:notam';
 export const AVIATION_PREV_ALERTED_KEY = 'notifications:dedup:aviation:prev-alerted:v1';
 // Separate from the AviationStack key: each source overwrites its prev-state
 // with only its own alerts, so a shared key would re-alert the other source.
-export const FAA_PREV_ALERTED_KEY      = 'notifications:dedup:aviation:faa:prev-alerted:v1';
+const FAA_PREV_ALERTED_KEY      = 'notifications:dedup:aviation:faa:prev-alerted:v1';
 export const NOTAM_PREV_CLOSED_KEY     = 'notam:prev-closed-state:v1';
 const PREV_STATE_TTL            = 86_400; // 24h — longer than any realistic cron cadence
 
@@ -352,9 +354,9 @@ const AVIATION_MIN_FLIGHTS_FOR_CLOSURE = 10;
 const AVIATION_MIN_DELAY_MINUTES = 15;
 const DEPARTED_STATUSES = new Set(['landed', 'active', 'arrived', 'diverted']);
 
-// ─── Inline Upstash helpers (LPUSH + SETNX + GET/SET) ────────────────────────
+// ─── Inline Upstash helpers (EVAL + LPUSH + GET/SET) ─────────────────────────
 // These aren't in _seed-utils.mjs (which focuses on SET/GET/EXPIRE). Pattern
-// mirrors ais-relay.cjs upstashLpush/upstashSetNx/upstashSet/upstashGet so the
+// mirrors ais-relay.cjs upstashEval/upstashLpush/upstashSet/upstashGet so the
 // notification queue + prev-state reads speak the same wire protocol.
 
 async function upstashCommand(cmd) {
@@ -394,12 +396,19 @@ async function upstashSet(key, value, ttlSeconds) {
   } catch { return false; }
 }
 
-async function upstashSetNx(key, value, ttlSeconds) {
-  try {
-    const serialized = typeof value === 'string' ? value : JSON.stringify(value);
-    const result = await upstashCommand(['SET', key, serialized, 'NX', 'EX', String(ttlSeconds)]);
-    return classifySetNxResult(result?.result);
-  } catch { return 'error'; }
+// Queue the event and claim its dedup key in one step, so a held key always
+// means the event was queued. The token makes the second attempt safe when the
+// first one ran but its reply was lost.
+async function upstashClaimAndPush(dedupKey, msg, ttlSeconds) {
+  const command = ['EVAL', CLAIM_AND_PUSH_NOTIFICATION_SCRIPT, '2', dedupKey, 'wm:events:queue', msg, String(ttlSeconds), randomUUID()];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { result } = await upstashCommand(command);
+      if (result === 'OK') return 'new';
+      if (result === 'DUP') return 'duplicate';
+    } catch { /* ask again, then report the error below */ }
+  }
+  return 'error';
 }
 
 async function upstashLpush(key, value) {
@@ -418,12 +427,11 @@ async function upstashDel(key) {
 }
 
 // ─── Notification publishing ─────────────────────────────────────────────────
-// Mirrors ais-relay.cjs::publishNotificationEvent: LPUSH the event onto
-// wm:events:queue, guarded by a SETNX dedup key (TTL = dedupTtl). On LPUSH
-// failure, rollback the dedup key so the next run can retry. Returns
-// { enqueued, dedupHit, rolledBack } so callers that persist "already alerted"
-// state can retry a failed push without re-alerting a dedup hit after the
-// key expires (#12806).
+// Mirrors ais-relay.cjs::publishNotificationEvent: one EVAL queues the event on
+// wm:events:queue and claims its dedup key (TTL = dedupTtl). If that EVAL fails,
+// high and critical events are pushed without a claim. Returns true once the
+// event is queued, by this call or an earlier one; callers that keep their own
+// "already alerted" state retry on false (#12806).
 
 function notifyHash(str) {
   let h = 0;
@@ -431,41 +439,38 @@ function notifyHash(str) {
   return Math.abs(h).toString(36);
 }
 
-export async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800 }) {
-  const outcome = { enqueued: false, dedupHit: false, rolledBack: false };
-  if (!notificationDedup.notificationQueueingEnabled()) return outcome;
+async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800 }) {
+  if (!notificationDedup.notificationQueueingEnabled()) return false;
   try {
     const variantSuffix = variant ? `:${variant}` : '';
     const dedupMaterial = buildDedupMaterial(eventType, payload?.title, payload?.coalesceKey);
     const dedupKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifyHash(dedupMaterial)}`;
-    const dedupResult = await upstashSetNx(dedupKey, '1', dedupTtl);
+    const normalizedSeverity = notificationDedup.normalizeNotificationSeverity(severity);
+    const msg = JSON.stringify({ eventType, payload, severity: normalizedSeverity, ...(variant ? { variant } : {}), publishedAt: Date.now() });
+    const dedupResult = await upstashClaimAndPush(dedupKey, msg, dedupTtl);
     const dedupDecision = recordDedupOutcome(dedupResult, {
       surface: 'seed-aviation',
       eventType,
-      severity,
+      severity: normalizedSeverity,
       fallbackKey: dedupKey,
       fallbackTtlSeconds: dedupTtl,
       emitTelemetry: ({ line }) => console.warn(line),
     });
     if (!dedupDecision.shouldPublish) {
-      if (!dedupDecision.isDuplicate) return outcome;
+      if (!dedupDecision.isDuplicate) return false;
       console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
-      outcome.dedupHit = true;
-      return outcome;
+      return true;
     }
-    const msg = JSON.stringify({ eventType, payload, severity: dedupDecision.severity, ...(variant ? { variant } : {}), publishedAt: Date.now() });
-    const ok = await upstashLpush('wm:events:queue', msg);
-    if (ok) {
+    if (dedupResult === 'new' || await upstashLpush('wm:events:queue', msg)) {
       console.log(`[Notify] Queued ${dedupDecision.severity} event: ${eventType} — ${String(payload.title ?? '').slice(0, 60)}`);
-      outcome.enqueued = true;
-      return outcome;
+      return true;
     }
-    console.warn(`[Notify] LPUSH failed for ${eventType} — rolling back dedup key`);
-    outcome.rolledBack = await upstashDel(dedupKey) === true;
-    return outcome;
+    console.warn(`[Notify] LPUSH failed for ${eventType}`);
+    releaseFailOpenFallback(dedupKey);
+    return false;
   } catch (e) {
     console.warn(`[Notify] publishNotificationEvent error (${eventType}):`, e?.message || e);
-    return outcome;
+    return false;
   }
 }
 
@@ -1188,12 +1193,11 @@ export async function dispatchAviationNotifications(alerts, notifySource) {
   const aviationAlertKey = a => `${a.iata}:${aviationSeverityBand(a)}`;
   const currentKeys = new Set(severeAlerts.filter(a => a.iata).map(aviationAlertKey));
   if (!notificationDedup.notificationQueueingEnabled()) return forgetClearedClosures(notifySource.prevKey, currentKeys);
-  const prev = await upstashGet(notifySource.prevKey);
-  const prevSet = new Set(Array.isArray(prev) ? prev : []);
+  const prevSet = await readAlertedState(notifySource.prevKey);
+  if (!prevSet) return;
   const newAlerts = severeAlerts.filter(a => a.iata && !prevSet.has(aviationAlertKey(a)));
-  // Still-open identities that already alerted stay marked. New ones join only
-  // after a queue write or a dedup hit — never on a failed push, and never past
-  // the per-run cap of 3 (#12806).
+  // The saved set holds only disruptions that alerted. One whose publish failed,
+  // or that is past the per-run cap of 3, stays out and is tried next run (#12806).
   const alerted = new Set([...prevSet].filter(key => currentKeys.has(key)));
 
   for (const a of newAlerts.slice(0, 3)) {
@@ -1212,7 +1216,7 @@ export async function dispatchAviationNotifications(alerts, notifySource) {
     // read as a data-quality bug in cron logs rather than silent non-matching.
     const site = airportNotifyLocation(a);
     if (site.lat === undefined) console.warn(`[Notify] aviation_closure ${a.iata}: no coordinates on the alert row — publishing unlocated (invisible to proximity rules)`);
-    const outcome = await publishNotificationEvent({
+    const queued = await publishNotificationEvent({
       eventType: 'aviation_closure',
       payload: {
         title: `${a.iata}${a.city ? ` (${a.city})` : ''}: ${notifySource.reason(a) || 'Airport disruption'}`,
@@ -1230,7 +1234,7 @@ export async function dispatchAviationNotifications(alerts, notifySource) {
       variant: undefined,
       dedupTtl: 14_400, // 4h
     });
-    if (outcome.enqueued || outcome.dedupHit) alerted.add(aviationAlertKey(a));
+    if (queued) alerted.add(aviationAlertKey(a));
   }
   // Keyed by airport+severity so a later band change is seen as a new state.
   await upstashSet(notifySource.prevKey, [...alerted], PREV_STATE_TTL);
@@ -1238,12 +1242,10 @@ export async function dispatchAviationNotifications(alerts, notifySource) {
 
 export async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {}) {
   if (!notificationDedup.notificationQueueingEnabled()) return forgetClearedClosures(NOTAM_PREV_CLOSED_KEY, new Set(closedIcaos));
-  const prev = await upstashGet(NOTAM_PREV_CLOSED_KEY);
-  const prevSet = new Set(Array.isArray(prev) ? prev : []);
+  const prevSet = await readAlertedState(NOTAM_PREV_CLOSED_KEY);
+  if (!prevSet) return;
   const currentClosed = new Set(closedIcaos);
-  // Still-closed identities that already alerted stay marked. New ones join
-  // only after a queue write or a dedup hit — never on a failed push, and never
-  // past the per-run cap of 3 (#12806).
+  // Same rule as dispatchAviationNotifications: only closures that alerted.
   const alerted = new Set([...prevSet].filter(icao => currentClosed.has(icao)));
   const newClosures = closedIcaos.filter(icao => !prevSet.has(icao));
 
@@ -1257,7 +1259,7 @@ export async function dispatchNotamNotifications(closedIcaos, reasons, sourceByI
     // Same miss-warn rationale as countryCode above.
     const site = airportNotifyLocation(airport);
     if (site.lat === undefined) console.warn(`[Notify] notam_closure ${icao}: no coordinates in the airport registry — publishing unlocated (invisible to proximity rules)`);
-    const outcome = await publishNotificationEvent({
+    const queued = await publishNotificationEvent({
       eventType: 'notam_closure',
       payload: {
         title: `NOTAM: ${icao} — ${reasons[icao] || 'Airport closure'}`,
@@ -1270,9 +1272,26 @@ export async function dispatchNotamNotifications(closedIcaos, reasons, sourceByI
       variant: undefined,
       dedupTtl: 21_600, // 6h
     });
-    if (outcome.enqueued || outcome.dedupHit) alerted.add(icao);
+    if (queued) alerted.add(icao);
   }
   await upstashSet(NOTAM_PREV_CLOSED_KEY, [...alerted], PREV_STATE_TTL);
+}
+
+// The identities already alerted, or null when Redis could not be read. The
+// caller then skips the run: treating a failed read as "nothing alerted yet"
+// would repeat every open closure whose dedup key has expired.
+async function readAlertedState(prevKey) {
+  let raw;
+  try {
+    ({ result: raw } = await upstashCommand(['GET', prevKey]));
+    if (raw === undefined) throw new Error('no result in the reply');
+  } catch (e) {
+    console.warn(`[Notify] could not read ${prevKey}, alerts wait for the next run:`, e?.message || e);
+    return null;
+  }
+  let prev = null;
+  try { prev = JSON.parse(raw); } catch { /* unreadable value: start over */ }
+  return new Set(Array.isArray(prev) ? prev : []);
 }
 
 // Notifications are off (#12779). Drop closures that ended, so one that returns

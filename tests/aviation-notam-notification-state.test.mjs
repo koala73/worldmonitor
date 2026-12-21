@@ -1,14 +1,14 @@
 // #12806 — NOTAM/aviation closure alerts must not be marked as already sent
-// when the queue write fails, or when they sit past the per-run cap of 3.
-//
-// publishNotificationEvent used to return false for both a dedup hit and a
-// failed push, so saving prev-state from that boolean either retried already-
-// queued closures after the 6h dedup key expired, or dropped failed ones.
+// when the queue write fails, or when they sit past the per-run cap of 3, and a
+// closure that did alert must not alert again once its dedup key expires.
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 
-process.env.UPSTASH_REDIS_REST_URL ??= 'https://seed-test.invalid';
-process.env.UPSTASH_REDIS_REST_TOKEN ??= 'fixture-token';
+import notificationDedup from '../scripts/shared/notification-dedup.cjs';
+
+process.env.UPSTASH_REDIS_REST_URL = 'https://seed-test.invalid';
+process.env.UPSTASH_REDIS_REST_TOKEN = 'fixture-token';
+delete process.env.RELAY_NOTIFICATIONS_ENABLED;
 
 const {
   AVIATION_NOTIFY_SOURCES,
@@ -16,204 +16,164 @@ const {
   NOTAM_PREV_CLOSED_KEY,
   dispatchAviationNotifications,
   dispatchNotamNotifications,
-  publishNotificationEvent,
 } = await import('../scripts/seed-aviation.mjs');
 
-const NOTAM_EVENT = {
-  eventType: 'notam_closure',
-  payload: {
-    title: 'NOTAM: KJFK — AD CLSD',
-    source: 'ICAO NOTAM',
-    coalesceKey: 'notam:closure:KJFK',
-  },
-  severity: 'high',
-  variant: undefined,
-  dedupTtl: 21_600,
-};
+const QUEUE = 'wm:events:queue';
 
-function readJson(values, key) {
-  const raw = values.get(key);
-  return raw == null ? null : JSON.parse(raw);
-}
-
-function installRedis({ seed = {}, failLpush = () => false } = {}) {
-  const values = new Map(Object.entries(seed));
-  const pushes = [];
-  mock.method(globalThis, 'fetch', async (_url, options = {}) => {
-    const command = JSON.parse(options.body);
-    const [verb, key, value, ...args] = command;
-    if (verb === 'GET') return Response.json({ result: values.get(key) ?? null });
+// A Redis that outlives several seeder runs. Assign a hook to break one command:
+// `fail` drops the request before it runs, `loseReply` runs it and drops the answer.
+function installRedis() {
+  const redis = { values: new Map(), queue: [], commands: [], fail: () => false, loseReply: () => false };
+  const push = (key, message) => {
+    assert.equal(key, QUEUE);
+    redis.queue.push(JSON.parse(message));
+    return redis.queue.length;
+  };
+  const run = ([verb, key, ...args]) => {
+    if (verb === 'GET') return redis.values.get(key) ?? null;
     if (verb === 'SET') {
-      if (args.includes('NX') && values.has(key)) return Response.json({ result: null });
-      values.set(key, value);
-      return Response.json({ result: 'OK' });
+      if (args.includes('NX') && redis.values.has(key)) return null;
+      redis.values.set(key, args[0]);
+      return 'OK';
     }
-    if (verb === 'LPUSH') {
-      const parsed = JSON.parse(value);
-      if (failLpush(parsed)) return Response.json({ result: 0 });
-      pushes.push(parsed);
-      return Response.json({ result: 1 });
-    }
-    if (verb === 'DEL') {
-      const had = values.delete(key);
-      return Response.json({ result: had ? 1 : 0 });
+    if (verb === 'DEL') return redis.values.delete(key) ? 1 : 0;
+    if (verb === 'LPUSH') return push(key, args[0]);
+    if (verb === 'EVAL') {
+      assert.equal(key, notificationDedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT);
+      const [, dedupKey, queueKey, message, , token] = args;
+      const held = redis.values.get(dedupKey);
+      if (held === token) return 'OK';
+      if (held) return 'DUP';
+      push(queueKey, message);
+      redis.values.set(dedupKey, token);
+      return 'OK';
     }
     throw new Error(`unexpected Redis command ${verb}`);
+  };
+  mock.method(globalThis, 'fetch', async (_url, options = {}) => {
+    const command = JSON.parse(options.body);
+    redis.commands.push(command);
+    if (redis.fail(command)) throw new Error('fixture: connection refused');
+    const result = run(command);
+    if (redis.loseReply(command)) throw new Error('fixture: reply lost');
+    return Response.json({ result });
   });
-  return { values, pushes };
+  redis.heal = () => { redis.fail = () => false; redis.loseReply = () => false; };
+  redis.expireDedupKeys = () => {
+    for (const key of [...redis.values.keys()]) if (key.startsWith('wm:notif:scan-dedup:')) redis.values.delete(key);
+  };
+  redis.queued = () => redis.queue.map(event => event.payload.coalesceKey);
+  return redis;
 }
 
-function severeAlert(iata) {
-  return {
-    iata,
-    city: iata,
-    country: 'USA',
-    reason: 'Severe delays',
-    severity: 'FLIGHT_DELAY_SEVERITY_SEVERE',
-    lat: 40.6413,
-    lon: -73.7781,
-  };
+const isWrite = verb => ['EVAL', 'LPUSH'].includes(verb);
+
+// Both dispatchers follow the same rules, so both run the same cases.
+const DISPATCHERS = {
+  notam: {
+    stateKey: NOTAM_PREV_CLOSED_KEY,
+    airports: ['KJFK', 'KLAX', 'KORD', 'KATL', 'KDFW'],
+    coalesceKey: icao => `notam:closure:${icao}`,
+    dispatch: icaos => dispatchNotamNotifications(icaos, Object.fromEntries(icaos.map(icao => [icao, 'AD CLSD']))),
+  },
+  aviation: {
+    stateKey: AVIATION_PREV_ALERTED_KEY,
+    airports: ['JFK', 'LAX', 'ORD', 'ATL', 'DFW'],
+    coalesceKey: iata => `aviation:closure:${iata}:critical`,
+    dispatch: iatas => dispatchAviationNotifications(iatas.map(iata => ({
+      iata, city: iata, country: 'USA', reason: 'Severe delays', severity: 'FLIGHT_DELAY_SEVERITY_SEVERE', lat: 40.6, lon: -73.7,
+    })), AVIATION_NOTIFY_SOURCES.intl),
+  },
+};
+
+afterEach(() => mock.restoreAll());
+
+for (const [name, { stateKey, airports, coalesceKey, dispatch }] of Object.entries(DISPATCHERS)) {
+  const [first, second] = airports;
+
+  describe(`${name} closure alerts`, () => {
+    it('retries on the next run when the queue write failed', async () => {
+      const redis = installRedis();
+      redis.fail = ([verb]) => isWrite(verb);
+      await dispatch([first]);
+      assert.deepEqual(redis.queued(), []);
+      redis.heal();
+      await dispatch([first]);
+      assert.deepEqual(redis.queued(), [coalesceKey(first)]);
+    });
+
+    it('still retries on the next run when every write failed, clean-up included', async () => {
+      const redis = installRedis();
+      redis.fail = ([verb]) => isWrite(verb) || verb === 'DEL';
+      await dispatch([first]);
+      redis.heal();
+      await dispatch([first]);
+      assert.deepEqual(redis.queued(), [coalesceKey(first)], 'no leftover dedup key may pass for a queued alert');
+    });
+
+    it('retries only the closure whose write failed', async () => {
+      const redis = installRedis();
+      redis.fail = command => isWrite(command[0]) && command.some(arg => arg.includes(coalesceKey(first)));
+      await dispatch([first, second]);
+      assert.deepEqual(redis.queued(), [coalesceKey(second)]);
+      redis.heal();
+      redis.expireDedupKeys();
+      await dispatch([first, second]);
+      assert.deepEqual(redis.queued(), [coalesceKey(second), coalesceKey(first)]);
+    });
+
+    it('queues one alert when Redis ran the write but the reply was lost', async () => {
+      const redis = installRedis();
+      let lost = 0;
+      redis.loseReply = ([verb]) => isWrite(verb) && lost++ === 0;
+      await dispatch([first]);
+      redis.heal();
+      await dispatch([first]);
+      assert.equal(lost, 2, 'the lost reply was asked for again');
+      assert.deepEqual(redis.queued(), [coalesceKey(first)]);
+    });
+
+    it('alerts closures past the first three on the next run, each once', async () => {
+      const redis = installRedis();
+      await dispatch(airports);
+      assert.deepEqual(redis.queued(), airports.slice(0, 3).map(coalesceKey));
+      await dispatch(airports);
+      assert.deepEqual(redis.queued(), airports.map(coalesceKey));
+      redis.expireDedupKeys();
+      await dispatch(airports);
+      assert.equal(redis.queue.length, airports.length);
+    });
+
+    it('does not alert twice after the saved state is not written', async () => {
+      const redis = installRedis();
+      redis.fail = ([verb, key]) => verb === 'SET' && key === stateKey;
+      await dispatch([first]);
+      redis.heal();
+      await dispatch([first]);
+      redis.expireDedupKeys();
+      await dispatch([first]);
+      assert.deepEqual(redis.queued(), [coalesceKey(first)]);
+    });
+
+    it('does not repeat alerts after a run that cannot read the saved state', async () => {
+      const redis = installRedis();
+      await dispatch(airports);
+      await dispatch(airports);
+      redis.expireDedupKeys();
+      redis.fail = ([verb, key]) => verb === 'GET' && key === stateKey;
+      await dispatch(airports);
+      redis.heal();
+      await dispatch(airports);
+      assert.deepEqual(redis.queued(), airports.map(coalesceKey));
+    });
+
+    it('alerts again when an ended closure returns', async () => {
+      const redis = installRedis();
+      await dispatch([first]);
+      await dispatch([]);
+      redis.expireDedupKeys();
+      await dispatch([first]);
+      assert.equal(redis.queue.length, 2);
+    });
+  });
 }
-
-afterEach(() => {
-  mock.restoreAll();
-});
-
-describe('publishNotificationEvent — queued vs deduped vs failed', () => {
-  it('reports a successful queue write as enqueued, not a dedup hit', async () => {
-    installRedis();
-    const outcome = await publishNotificationEvent(NOTAM_EVENT);
-    assert.equal(outcome.enqueued, true);
-    assert.equal(outcome.dedupHit, false);
-  });
-
-  it('reports an existing dedup key as already queued, not as a failed push', async () => {
-    const redis = installRedis();
-    const first = await publishNotificationEvent(NOTAM_EVENT);
-    assert.equal(first.enqueued, true);
-    const second = await publishNotificationEvent(NOTAM_EVENT);
-    assert.equal(second.enqueued, false);
-    assert.equal(second.dedupHit, true);
-    assert.equal(redis.pushes.length, 1);
-  });
-
-  it('reports an LPUSH failure as failed, not as already queued', async () => {
-    const redis = installRedis({ failLpush: () => true });
-    const outcome = await publishNotificationEvent(NOTAM_EVENT);
-    assert.equal(outcome.enqueued, false);
-    assert.equal(outcome.dedupHit, false);
-    assert.equal(redis.pushes.length, 0);
-  });
-});
-
-describe('dispatchNotamNotifications — prev-state after publish', () => {
-  const reasons = {
-    KJFK: 'AD CLSD',
-    KLAX: 'AD CLSD',
-    KORD: 'AD CLSD',
-    KATL: 'AD CLSD',
-  };
-
-  it('retries a failed queue write on the next run', async () => {
-    const redis = installRedis({ failLpush: () => true });
-    await dispatchNotamNotifications(['KJFK'], { KJFK: 'AD CLSD' });
-    assert.equal(redis.pushes.length, 0);
-    assert.equal(
-      (readJson(redis.values, NOTAM_PREV_CLOSED_KEY) ?? []).includes('KJFK'),
-      false,
-      'a failed push must not be saved as already alerted',
-    );
-
-    mock.restoreAll();
-    const retry = installRedis({ seed: Object.fromEntries(redis.values) });
-    await dispatchNotamNotifications(['KJFK'], { KJFK: 'AD CLSD' });
-    assert.equal(retry.pushes.length, 1, 'the next run must retry the failed closure');
-    assert.equal(retry.pushes[0].payload.coalesceKey, 'notam:closure:KJFK');
-    assert.ok(readJson(retry.values, NOTAM_PREV_CLOSED_KEY).includes('KJFK'));
-  });
-
-  it('keeps a deduped closure marked as alerted while leaving a failed push unalerted', async () => {
-    const planted = installRedis();
-    const queued = await publishNotificationEvent({
-      ...NOTAM_EVENT,
-      payload: { ...NOTAM_EVENT.payload, title: 'NOTAM: KLAX — AD CLSD', coalesceKey: 'notam:closure:KLAX' },
-    });
-    assert.equal(queued.enqueued, true);
-    planted.pushes.length = 0;
-    mock.restoreAll();
-
-    const redis = installRedis({
-      seed: Object.fromEntries(planted.values),
-      failLpush: (msg) => msg.payload?.coalesceKey === 'notam:closure:KJFK',
-    });
-    await dispatchNotamNotifications(['KJFK', 'KLAX'], reasons);
-    const saved = readJson(redis.values, NOTAM_PREV_CLOSED_KEY) ?? [];
-    assert.ok(saved.includes('KLAX'), 'already-queued closures stay marked so they do not re-alert after dedup expiry');
-    assert.equal(saved.includes('KJFK'), false, 'failed pushes stay out of the set so the next run retries them');
-    assert.equal(redis.pushes.length, 0);
-  });
-
-  it('does not mark closures past the per-run cap of 3 as already alerted', async () => {
-    const icaos = ['KJFK', 'KLAX', 'KORD', 'KATL'];
-    const redis = installRedis();
-    await dispatchNotamNotifications(icaos, reasons);
-    assert.equal(redis.pushes.length, 3);
-    const firstSaved = readJson(redis.values, NOTAM_PREV_CLOSED_KEY);
-    assert.deepEqual(firstSaved, ['KJFK', 'KLAX', 'KORD']);
-    assert.equal(firstSaved.includes('KATL'), false);
-
-    mock.restoreAll();
-    const retry = installRedis({ seed: Object.fromEntries(redis.values) });
-    await dispatchNotamNotifications(icaos, reasons);
-    assert.equal(retry.pushes.length, 1, 'the overflow closure must alert on the next run');
-    assert.equal(retry.pushes[0].payload.coalesceKey, 'notam:closure:KATL');
-    assert.deepEqual(readJson(retry.values, NOTAM_PREV_CLOSED_KEY).sort(), icaos.slice().sort());
-  });
-});
-
-describe('dispatchAviationNotifications — same cap + outcome save', () => {
-  it('does not mark disruptions past the per-run cap of 3 as already alerted', async () => {
-    const alerts = ['JFK', 'LAX', 'ORD', 'ATL'].map(severeAlert);
-    const redis = installRedis();
-    await dispatchAviationNotifications(alerts, AVIATION_NOTIFY_SOURCES.intl);
-    assert.equal(redis.pushes.length, 3);
-    const firstSaved = readJson(redis.values, AVIATION_PREV_ALERTED_KEY);
-    assert.equal(firstSaved.length, 3);
-    assert.equal(firstSaved.some((key) => key.startsWith('ATL:')), false);
-
-    mock.restoreAll();
-    const retry = installRedis({ seed: Object.fromEntries(redis.values) });
-    await dispatchAviationNotifications(alerts, AVIATION_NOTIFY_SOURCES.intl);
-    assert.equal(retry.pushes.length, 1, 'the overflow disruption must alert on the next run');
-    assert.match(retry.pushes[0].payload.coalesceKey, /^aviation:closure:ATL:/);
-    assert.equal(readJson(retry.values, AVIATION_PREV_ALERTED_KEY).length, 4);
-  });
-
-  it('keeps a deduped disruption marked as alerted while retrying a failed push', async () => {
-    const planted = installRedis();
-    const jfk = severeAlert('JFK');
-    const queued = await publishNotificationEvent({
-      eventType: 'aviation_closure',
-      payload: {
-        title: 'JFK: Severe delays',
-        source: 'AviationStack',
-        coalesceKey: 'aviation:closure:JFK:critical',
-      },
-      severity: 'critical',
-      variant: undefined,
-      dedupTtl: 14_400,
-    });
-    assert.equal(queued.enqueued, true);
-    planted.pushes.length = 0;
-    mock.restoreAll();
-
-    const redis = installRedis({
-      seed: Object.fromEntries(planted.values),
-      failLpush: (msg) => msg.payload?.coalesceKey === 'aviation:closure:LAX:critical',
-    });
-    await dispatchAviationNotifications([jfk, severeAlert('LAX')], AVIATION_NOTIFY_SOURCES.intl);
-    const saved = readJson(redis.values, AVIATION_PREV_ALERTED_KEY) ?? [];
-    assert.ok(saved.includes('JFK:critical'), 'already-queued disruptions stay marked as alerted');
-    assert.equal(saved.includes('LAX:critical'), false, 'failed pushes stay out of the set');
-  });
-});

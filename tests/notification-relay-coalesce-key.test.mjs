@@ -236,7 +236,7 @@ describe('shared notification-dedup helper — SETNX failure policy', () => {
     assert.ok(!line.includes('title'), 'telemetry marker must not include alert titles');
   });
 
-  it('all notification publishers consume the shared SETNX classification helper', () => {
+  it('all notification publishers consume the shared dedup helper', () => {
     assert.match(
       notificationDedupSrc,
       /module\.exports\s*=\s*\{[\s\S]*classifySetNxResult[\s\S]*recordDedupOutcome[\s\S]*\}/,
@@ -254,8 +254,8 @@ describe('shared notification-dedup helper — SETNX failure policy', () => {
     );
     assert.match(
       seedAviationSrc,
-      /classifySetNxResult[\s\S]*recordDedupOutcome/,
-      'seed-aviation.mjs must use the shared SETNX classifier and outcome recorder',
+      /CLAIM_AND_PUSH_NOTIFICATION_SCRIPT[\s\S]*recordDedupOutcome/,
+      'seed-aviation.mjs must use the shared claim-and-push script and outcome recorder',
     );
     assert.match(
       regionalAlertEmitterSrc,
