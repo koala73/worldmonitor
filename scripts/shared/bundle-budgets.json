@@ -73,7 +73,7 @@
   },
   "deferred": {
     "total": {
-      "raw": 1303330
+      "raw": 1305877
     },
     "chunks": {
       "App": {
@@ -201,7 +201,7 @@
         "files": 1
       },
       "persistent-cache": {
-        "raw": 4047,
+        "raw": 5947,
         "files": 1
       },
       "pinned-webcams": {
@@ -242,6 +242,10 @@
       },
       "widget-store": {
         "raw": 29334,
+        "files": 1
+      },
+      "with-timeout": {
+        "raw": 647,
         "files": 1
       }
     }

@@ -603,6 +603,56 @@ describe('fetchYahooAnalystData', () => {
     }
   }
 
+  // Production replies run to ~800 completion tokens at p99, so an 800-token cap
+  // cut ~1% of them off mid-JSON and served the rules template instead.
+  for (const { replyTokens, provider } of [
+    { replyTokens: 1_000, provider: 'openrouter' },
+    { replyTokens: 1_000_000, provider: 'generic' },
+  ]) {
+    it(`serves a ${replyTokens}-token model reply from ${provider}`, async () => {
+      process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
+      process.env.LLM_API_URL = 'https://generic.example/v1/chat/completions';
+      process.env.LLM_API_KEY = 'test-generic-key';
+      process.env.LLM_MODEL = 'test-generic-model';
+      const narrative = { summary: 'Model summary.', action: 'Model action.' };
+      const reply = JSON.stringify({ technical: narrative, rating: narrative, newsSentiment: 0.2 });
+
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+        if (url.hostname === 'query1.finance.yahoo.com') {
+          const payload = url.pathname.startsWith('/v8/finance/chart/') ? mockChartPayload : mockQuoteSummaryPayload;
+          return new Response(JSON.stringify(payload), { status: 200 });
+        }
+        if (url.hostname === 'news.google.com') return new Response(mockNewsXml, { status: 200 });
+        if ((init?.method || 'GET') === 'GET') return new Response('ok', { status: 200 });
+
+        const maxTokens = (JSON.parse(String(init?.body)) as { max_tokens: number }).max_tokens;
+        const truncated = url.hostname === 'openrouter.ai' && maxTokens < replyTokens;
+        return new Response(JSON.stringify({
+          choices: [{
+            message: { content: truncated ? reply.slice(0, -20) : reply },
+            finish_reason: truncated ? 'length' : 'stop',
+          }],
+          usage: { completion_tokens: truncated ? maxTokens : 1_000 },
+        }), { status: 200 });
+      }) as typeof fetch;
+
+      const warnings: string[] = [];
+      const originalWarn = console.warn;
+      console.warn = (...args: unknown[]) => { warnings.push(args.join(' ')); };
+      try {
+        const response = await analyzeStock(handlerCtx(), { symbol: 'BABA', name: 'Alibaba', includeNews: true });
+        assert.equal(response.provider, provider);
+        assert.equal(response.fallback, false);
+        assert.equal(response.summary, 'Model summary.');
+      } finally {
+        console.warn = originalWarn;
+      }
+      // A capped reply is reported as a token limit, not as bad model output.
+      assert.equal(warnings.some((line) => line.includes('Token-limited completion')), provider === 'generic');
+    });
+  }
+
   it('falls through to the next provider when headline sentiment is missing', async () => {
     process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
     process.env.LLM_API_URL = 'https://generic.example/v1/chat/completions';

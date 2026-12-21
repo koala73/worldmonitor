@@ -2,6 +2,7 @@ import { isDesktopRuntime } from './runtime';
 import { invokeTauri } from './tauri-bridge';
 import { isStorageQuotaExceeded, isQuotaError, markStorageQuotaExceeded } from '@/utils/storage-quota';
 import { safeStorageKeys, safeStorageRemove } from '@/utils/safe-storage';
+import { withTimeout } from '@/utils/with-timeout';
 
 type CacheEnvelope<T> = {
   key: string;
@@ -126,6 +127,17 @@ function validateBreakerPrefix(prefix: string): void {
 }
 
 export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<T> | null> {
+  const pending = pendingForKey(key);
+  if (pending.length > 0) {
+    try {
+      await withTimeout(Promise.all(pending), READ_WAIT_MS, 'persistent-cache-read-wait');
+    } catch {
+      // Pending operations never reject, so this is the timeout. Reading storage
+      // now could return an entry that is being deleted, so it is a miss.
+      return null;
+    }
+  }
+
   if (isDesktopRuntime()) {
     try {
       const value = await invokeTauri<CacheEnvelope<T> | null>('read_cache_entry', { key });
@@ -152,18 +164,118 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
   }
 }
 
-export async function setPersistentCache<T>(key: string, data: T, updatedAt = Date.now()): Promise<void> {
-  const payload: CacheEnvelope<T> = { key, data, updatedAt };
+// Writes and deletes for the same key run one after another (#12687). A write
+// that fails on one backend falls through to the next, so a delete has to see
+// where it landed, and a write that starts after a delete must land after it.
+// Running them in order covers every interleaving of a slow write, a delete
+// and a newer write, on every backend. Reads wait for the operations pending
+// on their key, because callers such as CircuitBreaker.clearCache() do not
+// await the delete before the next read.
+//
+// Every wait is bounded, so a backend call that never settles cannot block its
+// key until reload. A read gives up early because a fetch is waiting on it. An
+// operation holds its place for longer, because a write that lands after it was
+// given up on could bring back an entry deleted in the meantime. A delete gives
+// each backend less than half of that, so it reaches all of them in its turn.
+const READ_WAIT_MS = 500;
+const OPERATION_HOLD_MS = 10_000;
+const BACKEND_DELETE_MS = 4_000;
 
+const keyQueues = new Map<string, Promise<void>>();
+const prefixDeletes = new Set<{ prefix: string; done: Promise<void> }>();
+
+function pendingForKey(key: string): Promise<void>[] {
+  const pending = [...prefixDeletes].filter((entry) => key.startsWith(entry.prefix)).map((entry) => entry.done);
+  const previous = keyQueues.get(key);
+  if (previous) pending.push(previous);
+  return pending;
+}
+
+// Starts `op` at once when nothing is pending, so it reaches storage before
+// anything the caller does next. `done` never rejects.
+function runAfter(before: Promise<void>[], op: () => Promise<void>): { result: Promise<void>; done: Promise<void> } {
+  let release = () => {};
+  const done = new Promise<void>((resolve) => { release = resolve; });
+  const start = () => {
+    const result = op();
+    void withTimeout(result, OPERATION_HOLD_MS, 'persistent-cache-hold').then(release, release);
+    return result;
+  };
+  return { result: before.length === 0 ? start() : Promise.all(before).then(start), done };
+}
+
+function runForKey(key: string, op: () => Promise<void>): Promise<void> {
+  const { result, done } = runAfter(pendingForKey(key), op);
+  keyQueues.set(key, done);
+  void done.then(() => {
+    if (keyQueues.get(key) === done) keyQueues.delete(key);
+  });
+  return result;
+}
+
+function runForPrefix(prefix: string, op: () => Promise<void>): Promise<void> {
+  const before: Promise<void>[] = [];
+  for (const [key, done] of keyQueues) {
+    if (key.startsWith(prefix)) before.push(done);
+  }
+  for (const entry of prefixDeletes) {
+    if (entry.prefix.startsWith(prefix) || prefix.startsWith(entry.prefix)) before.push(entry.done);
+  }
+  const { result, done } = runAfter(before, op);
+  const entry = { prefix, done };
+  prefixDeletes.add(entry);
+  void done.then(() => prefixDeletes.delete(entry));
+  return result;
+}
+
+export function setPersistentCache<T>(key: string, data: T, updatedAt = Date.now()): Promise<void> {
+  const payload: CacheEnvelope<T> = { key, data, updatedAt };
+  // Copied now because a queued write starts later, when the caller may have
+  // changed `data`. Desktop keeps the JSON it sends to Tauri; browser storage
+  // gets a structured clone, the same copy IndexedDB would have made.
+  let desktopValue: string | null = null;
   if (isDesktopRuntime()) {
     try {
-      await invokeTauri<void>('write_cache_entry', { key, value: JSON.stringify(payload) });
+      desktopValue = JSON.stringify(payload);
+    } catch (error) {
+      console.warn('[persistent-cache] Desktop serialization failed; using browser storage', error);
+    }
+  }
+  const browserCopy = desktopValue === null ? cloneEnvelope(payload) : null;
+  return runForKey(key, () => writeToFirstWorkingBackend(
+    key,
+    desktopValue,
+    // A desktop write only reaches browser storage when Tauri fails, so the
+    // copy for that path is parsed from the JSON taken at call time.
+    () => browserCopy ?? (JSON.parse(desktopValue as string) as CacheEnvelope<T>),
+  ));
+}
+
+function cloneEnvelope<T>(payload: CacheEnvelope<T>): CacheEnvelope<T> {
+  try {
+    return structuredClone(payload);
+  } catch {
+    // Not cloneable: IndexedDB rejects it the same way, and the write falls
+    // through to localStorage as before.
+    return payload;
+  }
+}
+
+async function writeToFirstWorkingBackend<T>(
+  key: string,
+  desktopValue: string | null,
+  browserCopy: () => CacheEnvelope<T>,
+): Promise<void> {
+  if (desktopValue !== null) {
+    try {
+      await invokeTauri<void>('write_cache_entry', { key, value: desktopValue });
       return;
     } catch (error) {
       console.warn('[persistent-cache] Desktop write failed; falling back to browser storage', error);
     }
   }
 
+  const payload = browserCopy();
   if (isIndexedDbAvailable() && !isStorageQuotaExceeded()) {
     try {
       await setInIndexedDb(payload);
@@ -183,68 +295,74 @@ export async function setPersistentCache<T>(key: string, data: T, updatedAt = Da
   }
 }
 
-export async function deletePersistentCache(key: string): Promise<void> {
-  if (isDesktopRuntime()) {
+async function deleteFromIndexedDb(key: string): Promise<void> {
+  const db = await getCacheDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(CACHE_STORE, 'readwrite');
+    tx.oncomplete = () => resolve();
+    tx.onerror = (event) => reject(transactionError(tx, event));
+    tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
+    tx.objectStore(CACHE_STORE).delete(key);
+  });
+}
+
+// An entry can live in any backend a write fell through to, so deletes clear
+// every backend instead of stopping at the first that succeeds (#12687).
+export function deletePersistentCache(key: string): Promise<void> {
+  return runForKey(key, async () => {
+    if (isDesktopRuntime()) {
+      try {
+        await withTimeout(invokeTauri<void>('delete_cache_entry', { key }), BACKEND_DELETE_MS, 'persistent-cache-desktop-delete');
+      } catch (error) {
+        console.warn('[persistent-cache] Desktop delete failed; still clearing browser storage', error);
+      }
+    }
+
+    if (isIndexedDbAvailable()) {
+      try {
+        await withTimeout(deleteFromIndexedDb(key), BACKEND_DELETE_MS, 'persistent-cache-idb-delete');
+      } catch (error) {
+        console.warn('[persistent-cache] IndexedDB delete failed', error);
+        cacheDbPromise = null;
+      }
+    }
+
+    // Not skipped when the quota is exceeded: a removal frees space.
     try {
-      await invokeTauri<void>('delete_cache_entry', { key });
-      return;
+      localStorage.removeItem(`${CACHE_PREFIX}${key}`);
     } catch {
-      // Fall through to browser storage
+      // Ignore
     }
-  }
-
-  if (isIndexedDbAvailable()) {
-    try {
-      const db = await getCacheDb();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(CACHE_STORE, 'readwrite');
-        tx.oncomplete = () => resolve();
-        tx.onerror = (event) => reject(transactionError(tx, event));
-        tx.onabort = () => reject(tx.error ?? new DOMException('IndexedDB transaction aborted', 'AbortError'));
-        tx.objectStore(CACHE_STORE).delete(key);
-      });
-      return;
-    } catch (error) {
-      console.warn('[persistent-cache] IndexedDB delete failed; falling back to localStorage', error);
-      cacheDbPromise = null;
-    }
-  }
-
-  if (isStorageQuotaExceeded()) return;
-  try {
-    localStorage.removeItem(`${CACHE_PREFIX}${key}`);
-  } catch {
-    // Ignore
-  }
+  });
 }
 
 export async function deletePersistentCacheByPrefix(prefix: string): Promise<void> {
   validateBreakerPrefix(prefix);
 
-  if (isDesktopRuntime()) {
+  await runForPrefix(prefix, async () => {
+    if (isDesktopRuntime()) {
+      try {
+        await withTimeout(invokeTauri<void>('delete_cache_entries_by_prefix', { prefix }), BACKEND_DELETE_MS, 'persistent-cache-desktop-prefix-delete');
+      } catch (error) {
+        console.warn('[persistent-cache] Desktop prefix delete failed; still clearing browser storage', error);
+      }
+    }
+
+    if (isIndexedDbAvailable()) {
+      try {
+        await withTimeout(deleteFromIndexedDbByPrefix(prefix), BACKEND_DELETE_MS, 'persistent-cache-idb-prefix-delete');
+      } catch (error) {
+        console.warn('[persistent-cache] IndexedDB prefix delete failed', error);
+        cacheDbPromise = null;
+      }
+    }
+
     try {
-      await invokeTauri<void>('delete_cache_entries_by_prefix', { prefix });
-      return;
+      deleteFromLocalStorageByPrefix(prefix);
     } catch {
-      // Fall through to browser storage
+      // Ignore
     }
-  }
-
-  if (isIndexedDbAvailable()) {
-    try {
-      await deleteFromIndexedDbByPrefix(prefix);
-      return;
-    } catch (error) {
-      console.warn('[persistent-cache] IndexedDB prefix delete failed; falling back to localStorage', error);
-      cacheDbPromise = null;
-    }
-  }
-
-  try {
-    deleteFromLocalStorageByPrefix(prefix);
-  } catch {
-    // Ignore
-  }
+  });
 }
 
 export function cacheAgeMs(updatedAt: number): number {

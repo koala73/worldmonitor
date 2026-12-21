@@ -173,11 +173,9 @@ describe('#6626 — the airport registry can locate every closure it can publish
   });
 });
 
-// The publishers are asserted through source text, not behaviour: neither
-// dispatch function is exported, and publishNotificationEvent is a private
-// side-effect function (Upstash SETNX + LPUSH) with no injectable transport --
-// the same constraint tests/notification-relay-coalesce-key.test.mjs documents
-// for this module family.
+// Site-field threading is asserted through source text so a spread moved
+// outside payload fails here. Dispatcher prev-state behaviour lives in
+// tests/aviation-notam-notification-state.test.mjs.
 //
 // A gap-bounded regex is NOT sufficient here. The previous guard allowed
 // `[\s\S]{0,800}` between the eventType anchor and the spread, which reaches

@@ -12,6 +12,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
+import notificationDedup from '../scripts/shared/notification-dedup.cjs';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 const groundStop = arpt => `<Ground_Stop><ARPT>${arpt}</ARPT><Reason>equipment / outage</Reason><End_Time>9:45 pm EST</End_Time></Ground_Stop>`;
@@ -38,17 +40,21 @@ const command = ([verb, key, value, ...args]) => {
     return 'OK';
   }
   if (verb === 'EXPIRE') return values.has(key) ? 1 : 0;
-  if (verb === 'EVAL') { values.delete(args[0]); return 1; }
+  if (verb === 'EVAL') {
+    const [dedupKey, , message, , token] = args;
+    if (key !== process.env.TEST_CLAIM_SCRIPT) { values.delete(dedupKey); return 1; }
+    if (values.has(dedupKey)) return values.get(dedupKey) === token ? 'OK' : 'DUP';
+    if (process.env.TEST_LPUSH_FAIL === '1') return null;
+    pushes.push(JSON.parse(message));
+    values.set(dedupKey, token);
+    return 'OK';
+  }
   if (verb === 'LPUSH') {
     if (process.env.TEST_LPUSH_FAIL === '1') return 0;
     pushes.push(JSON.parse(value));
     return 1;
   }
-  if (verb === 'DEL') {
-    if (process.env.TEST_DEL_FAIL === '1') return 0;
-    values.delete(key);
-    return 1;
-  }
+  if (verb === 'DEL') { values.delete(key); return 1; }
   throw new Error('Unexpected Redis command ' + verb);
 };
 globalThis.fetch = async (input, options = {}) => {
@@ -97,6 +103,7 @@ function makeRunner() {
         WM_SEED_ENV_FILE: envFile,
         TEST_STATE_PATH: statePath,
         TEST_FAA_XML: faaXml(feed),
+        TEST_CLAIM_SCRIPT: notificationDedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
         ...extraEnv,
       },
       encoding: 'utf8',
@@ -181,13 +188,12 @@ test('a ground stop whose queue push failed is retried on the next tick', () => 
   }
 });
 
-test('a dedup key left by a failed push and a failed rollback does not mark the airport as sent', () => {
+test('a ground stop that alerted does not alert again when its dedup key expires', () => {
   const { run, cleanup } = makeRunner();
   try {
     const feed = { stops: ['JFK'] };
-    assert.deepEqual(closureTitles(run(feed, { TEST_LPUSH_FAIL: '1', TEST_DEL_FAIL: '1' })), []);
-    assert.deepEqual(closureTitles(run(feed)), [], 'the stale dedup key still blocks the push');
-    assert.equal(closureTitles(run(feed, { TEST_EXPIRE_DEDUP: '1' })).length, 1, 'publishes once the dedup key expires');
+    assert.equal(closureTitles(run(feed)).length, 1);
+    assert.deepEqual(closureTitles(run(feed, { TEST_EXPIRE_DEDUP: '1' })), []);
   } finally {
     cleanup();
   }
@@ -262,6 +268,7 @@ async function loadNotamDispatch() {
     AIRPORTS: [{ icao: 'KJFK', country: 'United States', lat: 40.64, lon: -73.78 }],
     notificationDedup: { notificationQueueingEnabled: () => state.enabled },
     upstashGet: async (key) => state.store.get(key) ?? null,
+    upstashCommand: async ([, key]) => ({ result: state.store.has(key) ? JSON.stringify(state.store.get(key)) : null }),
     // Round-trip through JSON, as Redis does.
     upstashSet: async (key, value) => { state.store.set(key, JSON.parse(JSON.stringify(value))); return true; },
     countryNameToIso2: () => 'US',

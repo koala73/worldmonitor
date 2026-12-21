@@ -324,11 +324,11 @@ test('cable warm-ping reports confirmed empty only for a snapshot generated duri
   ]) {
     const messages = [];
     const capture = message => messages.push(message);
-    const run = new Function('fetch', 'console', 'Date', 'warmPingHeaders', 'CABLE_HEALTH_RPC_URL',
+    const run = new Function('fetch', 'console', 'Date', 'warmPingHeaders', 'CABLE_HEALTH_RPC_URL', 'fetchWarmPing',
       `return (${fn})();`);
     await run(async () => Response.json(data), { log: capture, warn: capture }, class extends Date {
       static now() { return now; }
-    }, () => ({}), 'test');
+    }, () => ({}), 'test', (_label, request) => request());
     assert.equal(messages.length, 1);
     assert.match(messages[0], expected);
   }
@@ -340,10 +340,11 @@ test('navigation gaps share the NGA diagnostic tag without skipping disruption c
   const messages = [];
   let checked;
   const run = new Function('fetch', 'console', 'warmPingHeaders', 'CHOKEPOINT_RPC_URL',
-    'RELAY_NOTIFICATIONS_ENABLED', 'publishChokepointDisruptionAlerts', 'upstashGet', 'upstashSet', 'publishNotificationEvent',
+    'RELAY_NOTIFICATIONS_ENABLED', 'publishChokepointDisruptionAlerts', 'upstashGet', 'upstashSet', 'publishNotificationEvent', 'fetchWarmPing',
     `return (${fn})();`);
   await run(async () => Response.json(data), { warn: message => messages.push(message) }, () => ({}), 'test',
-    true, async payload => { checked = payload; return { stateWritten: true }; });
+    true, async payload => { checked = payload; return { stateWritten: true }; },
+    null, null, null, (_label, request) => request());
   assert.deepEqual(checked, data);
   assert.match(messages[0], /\[nga\].*1\/2/);
 });
