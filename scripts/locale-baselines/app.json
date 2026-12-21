@@ -5020,6 +5020,5 @@
   "widgets.send": "Send",
   "widgets.serverError": "Server error: {{status}}",
   "widgets.unknownError": "Unknown error",
-  "countryHistory.snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday.",
-  "countryHistory.snapshotNote": "Daily snapshot · live Instability Index above updates intraday."
+  "countryHistory.snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday."
 }

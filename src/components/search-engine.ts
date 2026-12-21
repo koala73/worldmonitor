@@ -346,7 +346,7 @@ export function querySearchIndex(options: SearchIndexQueryOptions): SearchIndexQ
     if (!resultMatchesSearchScope(options.scope, source.type)) continue;
     for (const item of source.items) {
       const titleLower = normalizeSearchText(item.title);
-      const subtitleLower = item.subtitle ? normalizeSearchText(item.subtitle) : '';
+      const subtitleLower = normalizeSearchText(item.matchSubtitle ?? item.subtitle ?? '');
       const searchTextLower = item.searchText ? normalizeSearchText(item.searchText) : '';
       const wholeMatch = (
         titleLower.includes(entityQuery)

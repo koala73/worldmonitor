@@ -160,4 +160,20 @@ describe('dedupeHeadlines sources feed a publisher-family count (#6428, #6419)',
     const [only] = dedupeHeadlines([h('Shipping lanes reopen near Hormuz strait', 'AP News')]);
     assert.deepEqual(only!.sources, ['AP News']);
   });
+
+  it('keeps a fresh copy over a stale higher-tier copy when given a freshness rule', () => {
+    const stale = h('Border ceasefire talks resume in Geneva', 'Reuters', '2026-04-07T00:00:00Z', 1);
+    const fresh = h('Border ceasefire talks resume in Geneva', 'France 24', '2026-04-12T00:00:00Z', 2);
+    const freshTierOne = h('Border ceasefire talks resume in Geneva', 'AP', '2026-04-11T12:00:00Z', 1);
+    const isFresh = (item: NewsItem) => item.pubDate.getTime() >= Date.parse('2026-04-11T00:00:00Z');
+    assert.equal(dedupeHeadlines([stale, fresh], undefined, isFresh)[0]!.item.source, 'France 24');
+    assert.equal(dedupeHeadlines([stale, fresh, freshTierOne], undefined, isFresh)[0]!.item.source, 'AP',
+      'among fresh copies the tier still decides');
+  });
+
+  it('does not let a copy with no publication date win the date tie-break', () => {
+    const dated = h('Border ceasefire talks resume in Geneva', 'Reuters', '2026-04-11T00:00:00Z', 1);
+    const undated = { ...h('Border ceasefire talks resume in Geneva', 'AP', '2026-04-12T00:00:00Z', 1), pubDateMissing: true };
+    assert.equal(dedupeHeadlines([undated, dated])[0]!.item.source, 'Reuters');
+  });
 });

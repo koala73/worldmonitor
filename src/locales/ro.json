@@ -5078,8 +5078,7 @@
     "noEvents": "Nu au fost capturate titluri selectate pentru această dată. Acest lucru nu dovedește absența evenimentelor.",
     "unlock90": "Deblocați 90 de zile cu Pro",
     "unlock365": "Deblocați 365 de zile cu un plan API",
-    "snapshotNoteWithTime": "Instantaneu zilnic ({{time}} UTC) · Indicele de Instabilitate în timp real de mai sus se actualizează pe parcursul zilei.",
-    "snapshotNote": "Instantaneu zilnic · Indicele de Instabilitate în timp real de mai sus se actualizează pe parcursul zilei."
+    "snapshotNoteWithTime": "Instantaneu zilnic ({{time}} UTC) · Indicele de Instabilitate în timp real de mai sus se actualizează pe parcursul zilei."
   },
   "layerExplanation": {
     "labels": {

@@ -4328,7 +4328,8 @@ async function recordServedHeadlines(
     const confirmed = await writeHeadlineHistory(
       items.map((item) => ({
         title: item.title,
-        source: item.source,
+        // The outlet a reader sees; the feed name only when no trusted publisher is known.
+        source: resolveItemOrigin(item).publisherName || item.source,
         link: publisherGatedLink(item),
         publishedAt: item.publishedAt,
       })),

@@ -5,6 +5,7 @@ import { decodeHtmlEntities } from '@/utils/html-entities';
 import { withoutOwnSourceSuffix } from '@/utils/headline-title';
 import { NewsServiceClient } from '@/services/generated-rpc-clients';
 import { getRpcBaseUrl } from '@/services/rpc-client';
+import { createRequestTimeoutSignal } from '@/services/timeout-signal';
 import { effectivePubDateMs } from './feed-date';
 import { BRIEF_ONLY_RSS_FETCH_POLICY, fetchFeed } from './rss';
 import { classifyByKeyword } from './threat-classifier';
@@ -26,6 +27,8 @@ import {
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const COUNTRY_HEADLINE_CANDIDATES = 30;
 const COUNTRY_HEADLINE_LIMIT = 5;
+/** The Google News headlines wait for the pool, so a stalled read must give up. */
+const COUNTRY_POOL_TIMEOUT_MS = 8_000;
 const HEADLINE_PUBLISHER_ALIASES = new Map([
   ['cnn', 'CNN World'],
   ['the new york times', 'New York Times World'],
@@ -59,7 +62,10 @@ let countryHeadlinesClient: InstanceType<typeof NewsServiceClient> | null = null
 
 function getCountryHeadlinesClient(): InstanceType<typeof NewsServiceClient> {
   countryHeadlinesClient ??= new NewsServiceClient(getRpcBaseUrl(), {
-    fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
+    fetch: (input, init) => globalThis.fetch(input, {
+      ...init,
+      signal: createRequestTimeoutSignal(input, init, COUNTRY_POOL_TIMEOUT_MS),
+    }),
   });
   return countryHeadlinesClient;
 }
@@ -72,6 +78,7 @@ async function fetchCountryPoolHeadlines(countryCode: string, signal?: AbortSign
       { countryCodes: [code] },
       signal ? { signal } : undefined,
     );
+    if (response.state === 'unavailable') console.warn(`[country-coverage] headline pool unavailable for ${code}`);
     const items = response.countries?.[code]?.items ?? [];
     return items.map((row) => {
       const title = withoutOwnSourceSuffix(decodeHtmlEntities(row.title), row.source);
@@ -85,9 +92,9 @@ async function fetchCountryPoolHeadlines(countryCode: string, signal?: AbortSign
       };
     });
   } catch (error) {
-    if (signal?.aborted || (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError')) {
-      throw error;
-    }
+    // Only the caller's own abort ends the request. Safari reports the deadline as an AbortError too.
+    if (signal?.aborted) throw error;
+    console.warn(`[country-coverage] headline pool failed for ${code}:`, error);
     return [];
   }
 }

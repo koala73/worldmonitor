@@ -167,7 +167,7 @@ describe('PanelLayoutManager lazy billing banner and analyst HUD regressions', (
       return {
         AnalystFloatingHud: class {
           getMobileStripElement() { return document.createElement('div'); }
-          getDockElement() { return document.createElement('div'); }
+          getDockElement() { return Object.assign(document.createElement('div'), { className: 'analyst-hud-dock' }); }
           getBackdropElement() { return document.createElement('div'); }
           getWindowElement() { return document.createElement('div'); }
           open(opts: { surface?: string; angle?: string }) {
@@ -208,6 +208,9 @@ describe('PanelLayoutManager lazy billing banner and analyst HUD regressions', (
     mgr.loadAnalystFloatingHud = null;
     mgr.boundOpenAnalystHandler = null;
 
+    const footer = document.createElement('footer');
+    footer.className = 'site-footer';
+    container.append(footer);
     const scrollIntoView = vi.fn();
     const gridSlot = document.createElement('div');
     gridSlot.dataset.panel = 'chat-analyst';
@@ -223,6 +226,7 @@ describe('PanelLayoutManager lazy billing banner and analyst HUD regressions', (
       expect(hudOpens).toHaveLength(1);
     });
     expect(hudOpens[0]).toEqual({ surface: 'activation', angle: 'open' });
+    expect(footer.querySelectorAll(':scope > .analyst-hud-dock'), 'the dock mounts in the footer').toHaveLength(1);
     expect(scrollIntoView).not.toHaveBeenCalled();
 
     if (mgr.boundOpenAnalystHandler) {

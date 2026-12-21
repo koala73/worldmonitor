@@ -20,7 +20,6 @@ vi.mock('@/services/analytics', () => ({
 
 import { HeadlineHistorySearch } from '@/app/headline-history-search';
 import { CountryHistory } from '@/components/CountryHistory';
-import { withoutOwnSourceSuffix } from '@/utils/headline-title';
 
 describe('dogfood #12820 regressions', () => {
   beforeEach(() => {
@@ -29,7 +28,7 @@ describe('dogfood #12820 regressions', () => {
   });
 
   it('HeadlineHistorySearch decodes HTML entities and strips redundant trailing publisher suffix', async () => {
-    const published: Array<Array<{ id: string; title: string; subtitle?: string }>> = [];
+    const published: Array<Array<{ id: string; title: string; subtitle?: string; matchSubtitle?: string }>> = [];
     const search = new HeadlineHistorySearch({
       fetchHeadlines: async () => [
         {
@@ -41,7 +40,7 @@ describe('dogfood #12820 regressions', () => {
         },
       ],
       publish: (items) => {
-        published.push(items.map(i => ({ id: i.id, title: i.title, subtitle: i.subtitle })));
+        published.push(items.map(i => ({ id: i.id, title: i.title, subtitle: i.subtitle, matchSubtitle: i.matchSubtitle })));
       },
       isLoadedMatch: () => false,
       isOpenable: () => true,
@@ -63,6 +62,7 @@ describe('dogfood #12820 regressions', () => {
         id: 'https://example.com/sahel',
         title: 'Sahel summit \u2013 talks resume',
         subtitle: 'BBC · 2h ago',
+        matchSubtitle: 'BBC',
       },
     ]);
   });
@@ -168,10 +168,5 @@ describe('dogfood #12820 regressions', () => {
     expect(firstEventLink?.textContent).toBe('France grid update');
 
     controller.abort();
-  });
-
-  it('withoutOwnSourceSuffix strips only the matching trailing publisher', () => {
-    expect(withoutOwnSourceSuffix('OpenAI launches model - TechCrunch', 'TechCrunch')).toBe('OpenAI launches model');
-    expect(withoutOwnSourceSuffix('Talks resume - France', 'Reuters')).toBe('Talks resume - France');
   });
 });

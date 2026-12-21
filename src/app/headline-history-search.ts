@@ -204,6 +204,7 @@ export class HeadlineHistorySearch {
         id: headline.link,
         title,
         subtitle: age ? `${headline.source} · ${age}` : headline.source,
+        matchSubtitle: headline.source,
         // The server matches words in any order; the modal keeps a row only
         // when its text contains the typed query. Carrying the query here
         // keeps every server match listed for exactly the query it answered.

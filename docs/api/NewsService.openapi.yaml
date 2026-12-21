@@ -3845,7 +3845,7 @@ components:
             properties:
                 source:
                     type: string
-                    description: Registered feed name.
+                    description: 'Publisher name: trusted origin publisher or registered feed name.'
                 title:
                     type: string
                 link:

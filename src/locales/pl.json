@@ -5111,8 +5111,7 @@
     "noEvents": "Dla tej daty nie zapisano wybranych nagłówków. Nie dowodzi to braku zdarzeń.",
     "unlock90": "Odblokuj 90 dni z Pro",
     "unlock365": "Odblokuj 365 dni z planem API",
-    "snapshotNoteWithTime": "Migawka dzienna ({{time}} UTC) · bieżący Indeks Niestabilności powyżej aktualizuje się w ciągu dnia.",
-    "snapshotNote": "Migawka dzienna · bieżący Indeks Niestabilności powyżej aktualizuje się w ciągu dnia."
+    "snapshotNoteWithTime": "Migawka dzienna ({{time}} UTC) · bieżący Indeks Niestabilności powyżej aktualizuje się w ciągu dnia."
   },
   "layerExplanation": {
     "labels": {

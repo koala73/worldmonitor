@@ -2361,7 +2361,6 @@ body.map-fullscreen-active .country-deep-dive { z-index: 10004; }
 .country-history-snapshot-note { color: var(--text-muted); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); margin-top: 2px; }
 .country-history-chart { width: 100%; height: auto; display: block; }
 .country-history-chart circle { cursor: pointer; }
-.country-history-chart circle:focus-visible { outline: 2px solid var(--accent); }
 .country-history-cii { stroke: var(--semantic-warning, #e6b85c); fill: var(--semantic-warning, #e6b85c); stroke-width: 2; }
 .country-history-resilience { stroke: var(--semantic-positive, #69bdb4); fill: var(--semantic-positive, #69bdb4); stroke-width: 2; }
 .country-history-dates { display: flex; gap: 5px; overflow-x: auto; padding: 6px 0; }

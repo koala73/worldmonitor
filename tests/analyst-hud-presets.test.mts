@@ -41,7 +41,7 @@ describe('WM Analyst HUD presets & source count (#11508)', () => {
   });
 
   it('keeps mobile strip in-flow, hides floating HUD on phones, and clears fullscreen video/map', () => {
-    assert.match(css, /\.analyst-hud-dock\s*\{[^}]*z-index:\s*550/);
+    assert.doesNotMatch(css, /\.analyst-hud-dock\s*\{[^}]*position:\s*fixed/, 'the dock sits in the footer, not over the panels');
     assert.match(css, /\.analyst-floating-window\s*\{[^}]*z-index:\s*560/);
     assert.match(css, /body\.live-news-fullscreen-active\s+\.analyst-hud-dock/);
     assert.match(css, /body\.live-news-fullscreen-active\s+\.analyst-mobile-strip/);

@@ -123,19 +123,11 @@ export class CountryHistory {
     ];
     detail.replaceChildren(this.element('strong', point.date), this.element('p', scores.join(' / ')));
     if (point.cii) {
-      const snapshotAt = point.cii.observedAt || point.capturedAt;
-      const snapshotUtc = Number.isFinite(snapshotAt) && snapshotAt > 0
-        ? new Date(snapshotAt).toISOString().slice(11, 16)
-        : '';
-      const note = snapshotUtc
-        ? t('countryHistory.snapshotNoteWithTime', {
-            time: snapshotUtc,
-            defaultValue: `Daily snapshot (${snapshotUtc} UTC) · live Instability Index above updates intraday.`,
-          })
-        : t('countryHistory.snapshotNote', {
-            defaultValue: 'Daily snapshot · live Instability Index above updates intraday.',
-          });
-      detail.append(this.element('p', note, 'country-history-snapshot-note'));
+      const time = new Date(point.cii.observedAt).toISOString().slice(11, 16);
+      detail.append(this.element('p', t('countryHistory.snapshotNoteWithTime', {
+        time,
+        defaultValue: `Daily snapshot (${time} UTC) · live Instability Index above updates intraday.`,
+      }), 'country-history-snapshot-note'));
     }
     if (point.ciiVersionBreak || point.resilienceVersionBreak) detail.append(this.element('p', t('countryHistory.break'), 'country-history-notice'));
     if (point.keySignals.includes('news_partial')) detail.append(this.element('p', t('countryHistory.partial')));

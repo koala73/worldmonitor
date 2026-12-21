@@ -41,7 +41,15 @@ export interface SearchResult {
 
 export interface SearchableSource {
   type: SearchResultType;
-  items: { id: string; title: string; subtitle?: string; searchText?: string; data: unknown }[];
+  items: {
+    id: string;
+    title: string;
+    subtitle?: string;
+    /** What a query matches in place of `subtitle`, when that shows text nobody searches for, such as an age. */
+    matchSubtitle?: string;
+    searchText?: string;
+    data: unknown;
+  }[];
 }
 
 export interface SearchCommandMatch {

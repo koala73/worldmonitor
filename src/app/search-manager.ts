@@ -46,6 +46,7 @@ import { trackSearchResultSelected, trackCountrySelected } from '@/services/anal
 import { getCurrentLanguage, getLocale, t } from '@/services/i18n';
 import { formatTime, saveToStorage, setTheme } from '@/utils';
 import { withoutOwnSourceSuffix } from '@/utils/headline-title';
+import { itemAttribution } from '@/components/news/source-provenance';
 import { timeRangeCutoff } from '@/utils/time-range';
 import { withTimeout } from '@/utils/with-timeout';
 import { effectivePubDateMs } from '@/services/feed-date';
@@ -207,6 +208,7 @@ export class SearchManager implements AppModule {
    * text the modal matches a query against, title and publisher.
    */
   private loadedNewsSearchText = new Map<string, string[]>();
+  /** The same text by article link: a server headline can carry another title for a loaded article. */
   private loadedNewsSearchTextByLink = new Map<string, string[]>();
   private destroyed = false;
   private flightSourceExpiresAt = 0;
@@ -1032,13 +1034,14 @@ export class SearchManager implements AppModule {
     this.ctx.searchModal.registerSource('country', this.buildCountrySearchItems(), sourceOptions);
 
     const newsItems = this.ctx.allNews.slice(0, 500).map(n => {
-      const sourceLabel = n.publisher?.trim() || n.source;
+      const sourceLabel = itemAttribution(n).publisher;
       const pubMs = effectivePubDateMs(n);
       const age = pubMs > 0 ? formatTime(new Date(pubMs)) : '';
       return {
         id: n.link,
-        title: withoutOwnSourceSuffix(n.title, sourceLabel),
+        title: withoutOwnSourceSuffix(n.title, n.publisher?.trim() || n.source),
         subtitle: age ? `${sourceLabel} · ${age}` : sourceLabel,
+        matchSubtitle: sourceLabel,
         data: n,
       };
     });
@@ -1050,7 +1053,7 @@ export class SearchManager implements AppModule {
     const loadedNewsSearchTextByLink = new Map<string, string[]>();
     for (const item of newsItems) {
       const titleKey = headlineTitleKey(item.title);
-      const searchable = normalizeSearchText(`${item.title}\n${item.subtitle ?? ''}`);
+      const searchable = normalizeSearchText(`${item.title}\n${item.matchSubtitle}`);
       // Title and publisher on separate lines: a query never spans both.
       const texts = loadedNewsSearchText.get(titleKey) ?? [];
       texts.push(searchable);

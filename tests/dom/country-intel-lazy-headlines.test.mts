@@ -515,6 +515,7 @@ describe('CountryIntelManager lazy coverage headlines', () => {
     const { newsUpdates, open } = createBriefHarness([eagerHeadline]);
     await open();
     await vi.waitFor(() => expect(coverageMocks.fetchCountryCoverage).toHaveBeenCalled());
+    expect(coverageMocks.fetchCountryCoverage.mock.calls[0]![2]).toMatchObject({ countryCode: 'US' });
     await vi.waitFor(() => expect(newsUpdates.length).toBeGreaterThanOrEqual(1));
 
     expect(newsUpdates[0]?.map((item) => item.title)).toEqual([eagerHeadline.title]);

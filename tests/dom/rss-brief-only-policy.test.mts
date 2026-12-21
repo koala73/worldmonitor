@@ -178,4 +178,16 @@ describe('brief-only RSS fetch policy', () => {
     );
     expect((await fetchFeed(feed, feedOptions)).map(item => item.title)).toEqual(unreviewed);
   });
+
+  it('decodes titles whose entities the publisher escaped twice', async () => {
+    proxyMocks.fetchWithProxy.mockResolvedValue(new Response(overlappingRss(['Summit &amp;#8211; talks resume']), {
+      status: 200,
+      headers: { 'Content-Type': 'application/rss+xml' },
+    }));
+    const items = await fetchFeed(
+      { name: 'Double-escaped fixture', url: 'https://example.com/double-escaped.xml' },
+      { policy: BRIEF_ONLY_RSS_FETCH_POLICY },
+    );
+    expect(items.map(item => item.title)).toEqual(['Summit \u2013 talks resume']);
+  });
 });
