@@ -25,6 +25,7 @@ import {
 } from '../../../_shared/redis';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
+import { RSS_BROWSER_UA, rssHostExtraHeaders } from '../../../../scripts/shared/rss-host-headers.cjs';
 import { readBoundedResponsePrefix } from '../../../../api/mcp/bounded-body';
 import {
   classifyStaleSnapshot,
@@ -56,7 +57,6 @@ import { markNoCacheResponse, setResponseHeader } from '../../../_shared/respons
 import { DigestLifecycle, type FeedRefreshOutcome, type RefreshStage } from './digest-lifecycle';
 import { getUsageScope } from '../../../_shared/usage';
 import { sha256Hex } from '../../../_shared/hash';
-import { CHROME_UA } from '../../../_shared/constants';
 import {
   isServerFeedReachableForLanguage,
   orderServerFeedEntries,
@@ -1211,9 +1211,10 @@ async function fetchRssText(
 
   try {
     const headers: Record<string, string> = {
-      'User-Agent': CHROME_UA,
+      'User-Agent': RSS_BROWSER_UA,
       'Accept': 'application/rss+xml, application/xml, text/xml, */*',
       'Accept-Language': 'en-US,en;q=0.9',
+      ...rssHostExtraHeaders(new URL(url).hostname),
     };
     if (validators?.etag) headers['If-None-Match'] = validators.etag;
     if (validators?.lastModified) headers['If-Modified-Since'] = validators.lastModified;

@@ -22,7 +22,8 @@ import {
   isPaymentChargeRevoked,
   summarizePaymentRevocations,
 } from "../payments/subscriptionHelpers";
-import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
+import { CHECKOUT_SESSION_EVENT_RETENTION_MS, reportPaymentOutcome } from "../payments/checkoutSessionLog";
+import { hasUnknownS1Acceptance, READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { alertExperimentId } from "../readouts/types";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
 import {
@@ -1077,5 +1078,74 @@ export const sendWeeklyLifecycleReadout = internalAction({
     reason: "migrated_to_readouts";
   }> => {
     return { sent: false, reason: "migrated_to_readouts" };
+  },
+});
+
+function emptyS1Arm() {
+  return {
+    assigned: 0, offersSent: 0, acceptanceUnknown: 0, mature7d: 0, trial7d: 0, s1Trial7d: 0,
+    unsubscribed7d: 0, complaints7d: 0, mature21d: 0, hostedCheckout: 0,
+    firstPaid: 0, paidTimingUnknown: 0,
+  };
+}
+
+/** Sum pages for a fixed run and cutoff. Include silent controls and failed
+ * sends in their original arms. Send time cannot anchor a no-send control. */
+export const s1BriefExperiment = internalQuery({
+  args: { startMs: v.number(), asOfMs: v.number(), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { startMs, asOfMs, cursor }) => {
+    const now = Date.now();
+    if (![startMs, asOfMs].every(Number.isSafeInteger) || startMs > asOfMs ||
+        asOfMs > now || startMs < now - CHECKOUT_SESSION_EVENT_RETENTION_MS) {
+      throw new Error("Use a valid run and cutoff within 90 days");
+    }
+    const { page, isDone, continueCursor } = await ctx.db.query("lifecycleEmails")
+      .withIndex("by_s1_run", q => q.eq("s1Experiment.startMs", startMs).lte("s1Experiment.assignedAt", asOfMs))
+      .paginate({ cursor, numItems: 25 });
+    const arms = {
+      followerSilent: emptyS1Arm(), followerSample: emptyS1Arm(),
+      standard: emptyS1Arm(), sample: emptyS1Arm(),
+    };
+    for (const row of page) {
+      if (!row.s1Experiment || row.stage !== "s1") continue;
+      const { assignedAt, arm } = row.s1Experiment;
+      const bucket = arms[arm];
+      bucket.assigned++;
+      if (row.offersTrial && row.sentAt !== undefined && row.sentAt <= asOfMs) bucket.offersSent++;
+      if (row.status !== "claimed" && hasUnknownS1Acceptance(row)) bucket.acceptanceUnknown++;
+      const week = assignedAt + 7 * DAY_MS;
+      if (week > asOfMs) continue;
+      bucket.mature7d++;
+      const trial = await ctx.db.query("digestTrials")
+        .withIndex("by_userId", q => q.eq("userId", row.userId)).first();
+      if (trial && trial.startedAt >= assignedAt && trial.startedAt < week) {
+        bucket.trial7d++;
+        if (trial.source === "s1") bucket.s1Trial7d++;
+      }
+      const enrollment = await ctx.db.query("lifecycleEnrollments")
+        .withIndex("by_userId", q => q.eq("userId", row.userId)).first();
+      if (enrollment?.verifiedEmail) {
+        const address = enrollment.verifiedEmail.trim().toLowerCase();
+        const suppression = await ctx.db.query("emailSuppressions")
+          .withIndex("by_normalized_email", q => q.eq("normalizedEmail", address)).first();
+        if (suppression) {
+          const unsub = suppression.unsubscribedAt ??
+            (suppression.reason === "unsubscribe" ? suppression.suppressedAt : undefined);
+          if (unsub !== undefined && unsub >= assignedAt && unsub < week) bucket.unsubscribed7d++;
+          if (suppression.reason === "complaint" && suppression.suppressedAt >= assignedAt &&
+              suppression.suppressedAt < week) bucket.complaints7d++;
+        }
+      }
+      const end = assignedAt + 21 * DAY_MS;
+      if (end > asOfMs) continue;
+      bucket.mature21d++;
+      const checkout = await ctx.db.query("checkoutSessionEvents")
+        .withIndex("by_user_occurredAt", q => q.eq("userId", row.userId)
+          .gte("occurredAt", assignedAt).lt("occurredAt", end)).first();
+      if (checkout) bucket.hostedCheckout++;
+      const outcome = await reportPaymentOutcome(ctx, row.userId, assignedAt, end, asOfMs);
+      if (outcome) bucket[outcome]++;
+    }
+    return { ...arms, isDone, continueCursor };
   },
 });

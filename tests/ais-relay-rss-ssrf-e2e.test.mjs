@@ -15,6 +15,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { RSS_BROWSER_UA } from '../api/_rss-fetch-headers.js';
 
 const relayScript = fileURLToPath(new URL('../scripts/ais-relay.cjs', import.meta.url));
 const preload = fileURLToPath(new URL('./_lib/ais-relay-rss-ssrf-preload.cjs', import.meta.url));
@@ -367,6 +368,20 @@ const EDGE_HEADER_CASES = [
     target: 'www.bleepingcomputer.com',
     feedPath: '/feed/',
     required: { 'user-agent': 'WorldMonitor/1.0 (+https://www.worldmonitor.app)' },
+    refuse: 'challenge',
+  },
+  {
+    target: 'newsroom.co.nz',
+    feedPath: '/feed/',
+    required: { 'user-agent': 'WorldMonitor/1.0 (+https://www.worldmonitor.app)' },
+    refuse: 'challenge',
+  },
+  // Every other host gets the validator's browser. Some edges refuse older
+  // Chrome versions, so a second string here fails feeds the validator reads.
+  {
+    target: TARGET,
+    feedPath: '/news/rss.xml',
+    required: { 'user-agent': RSS_BROWSER_UA },
     refuse: 'challenge',
   },
 ];

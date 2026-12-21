@@ -623,6 +623,7 @@ describe("generic digest & immediate-alert renderer", () => {
         "convex-table",
         {
           sendingEnabled: true,
+          acceptanceUnknown: 0,
           offersSent: 339,
           sentWithoutOffer: 0,
           eligible: 341,

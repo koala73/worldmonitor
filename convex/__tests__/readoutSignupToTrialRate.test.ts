@@ -90,6 +90,7 @@ function makeOffersOk(
   const sum = (key: "offersSent" | "sentWithoutOffer" | "eligible" | "notSent") =>
     mapped.reduce((total, d) => total + d[key], 0);
   const summary: S1TrialOffersSummary = {
+    acceptanceUnknown: 0,
     sendingEnabled: true,
     offersSent: sum("offersSent"),
     sentWithoutOffer: sum("sentWithoutOffer"),
@@ -262,6 +263,14 @@ describe("signup-to-trial-rate daily readout", () => {
     { day: "2026-12-07", newAccounts: 176 },
   ]);
   const evalOpts = { period: "2026-12-08", now: Date.parse("2026-12-08T02:00:00Z") };
+
+  test("withholds S1 yield when a stopped offer may have reached Resend", () => {
+    const ev = evaluateSignupToTrialRate(deferredClerk, makeTrialsOk([]),
+      makeOffersOk([{ day: "2026-12-07", offersSent: 5, eligible: 6 }], { acceptanceUnknown: 1 }), evalOpts);
+    expect(ev.primaryNumeric).toBeNull();
+    expect(ev.primaryValue).toContain("1 offer with unknown acceptance");
+    expect(ev.snapshot).toMatchObject({ s1YieldPct: null, s1Offers: { acceptanceUnknown: 1 } });
+  });
 
   test("S1 offers going out with zero trials is a number with its yield, not a NEEDS YOU item", () => {
     const ev = evaluateSignupToTrialRate(
@@ -507,6 +516,7 @@ describe("signup-to-trial-rate daily readout", () => {
     const now = endMs + 2 * HOUR_MS;
     const summary = await collectS1TrialOffers({ runQuery }, { startMs, endMs, now, pageSize: 3 });
     expect(summary).toEqual({
+      acceptanceUnknown: 0,
       sendingEnabled: true,
       offersSent: 4,
       sentWithoutOffer: 2,
