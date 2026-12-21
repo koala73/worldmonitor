@@ -196,8 +196,11 @@ directly with a highlighted sign-in link. Both paths preserve the same checkout 
 
 Deploy the optional Convex field and relay first. Before enabling production enrollment,
 verify both paths with test accounts, including the sign-in link, opt-out, cancellation,
-retry and entitlement delivery. Check that only the matching same-tab return within
-an hour carries the arm. Verify a test provider payment against the ledger and a refund
+retry and entitlement delivery. The matching same-tab return binds the attempt to
+the Clerk account in session storage. Only that account and product can retry with
+the arm until hosted checkout opens or one hour after the original attempt, whichever
+comes first. The account ID stays out of the experiment payload.
+Verify a test provider payment against the ledger and a refund
 against the report. Leave enrollment off if attribution cannot be reconciled.
 
 - Count Umami `checkout-auth-assigned` once per newly assigned browser. Group by

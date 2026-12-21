@@ -48,15 +48,25 @@ export function rememberAuthAttempt(productId: string, assignment?: CheckoutAuth
   } catch { /* Do not block authentication. */ }
 }
 
-export function consumeAuthAttempt(productId: string) {
+// Only the redirect can bind an attempt. A pricing click may reuse that binding
+// after a failed request, without extending the original one-hour window.
+export function authAttempt(productId: string, userId: string, mode: 'return' | 'retry') {
   try {
-    const raw = window.sessionStorage.getItem(CHECKOUT_AUTH_KEY);
-    window.sessionStorage.removeItem(CHECKOUT_AUTH_KEY);
-    if (!raw) return;
+    const store = window.sessionStorage;
+    const raw = store.getItem(CHECKOUT_AUTH_KEY);
+    if (!raw || !userId) return;
     const attempt = JSON.parse(raw);
     const age = Date.now() - attempt.started;
-    if (!Number.isFinite(age) || age < 0 || age >= 60 * 60_000) return;
     const saved = currentAuthExperiment();
-    if (saved && attempt.productId === productId && attempt.arm === saved.arm && attempt.assignedAt === saved.assignedAt) return saved;
+    if (!saved || !Number.isFinite(age) || age < 0 || age >= 60 * 60_000 ||
+        attempt.arm !== saved.arm || attempt.assignedAt !== saved.assignedAt) {
+      store.removeItem(CHECKOUT_AUTH_KEY);
+      return;
+    }
+    if (attempt.productId !== productId) return;
+    if (mode === 'return' && attempt.userId === undefined) {
+      store.setItem(CHECKOUT_AUTH_KEY, JSON.stringify({ ...attempt, userId }));
+    } else if (attempt.userId !== userId) return;
+    return saved;
   } catch { /* Ignore missing or invalid attribution. */ }
 }

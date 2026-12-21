@@ -170,6 +170,26 @@ it('opens signup directly once assigned and carries the same plan through the si
   assert.equal(f.analyticsEvents.find(e => e.event === 'checkout-handoff')?.data?.authArm, 'signup');
 });
 
+for (const retry of ['matching', 'different account', 'different plan', 'expired']) {
+  it(`bounds attribution after a rate-limited sign-in return: ${retry}`, async () => {
+    const f = await fixture({ browserUser: null, responses: [Response.json({}, { status: 429 })] });
+    mock.method(Math, 'random', () => 0.9);
+    await f.checkout.startCheckout(proProduct);
+    window.location.search = new URL(f.signUps[0]!.forceRedirectUrl!).search;
+    f.state.user = { id: BROWSER_USER, primaryEmailAddress: { emailAddress: 'test@example.com' }, createdAt: undefined };
+    await f.checkout.tryResumeCheckoutFromUrl();
+    const assigned = JSON.parse(browser.localStorage.getItem('wm-checkout-auth-v1')!);
+    assert.deepEqual(f.bodies[0]?.authExperiment, assigned);
+    if (retry === 'different account') f.state.user.id = DESKTOP_USER;
+    const later = Date.now() + (retry === 'expired' ? 3_600_000 : 600_000);
+    mock.method(Date, 'now', () => later);
+    await f.checkout.startCheckout(retry === 'different plan' ? 'another-plan' : proProduct);
+    assert.equal(f.bodies.length, 2);
+    assert.deepEqual(f.bodies[1]?.authExperiment, retry === 'matching' ? assigned : undefined);
+    if (retry === 'matching') assert.equal(browser.sessionStorage.getItem('wm-checkout-auth-v1'), null);
+  });
+}
+
 it('retains the chooser without enrollment if storage contains an expired assignment', async () => {
   const f = await fixture({ browserUser: null });
   const stale = JSON.stringify({ arm: 'signup', assignedAt: Date.now() - 15 * 86400000, vw: 'phone' });

@@ -1,6 +1,5 @@
 import { welcomeExperiment } from '../../../shared/welcome-experiment';
-import type { CheckoutAuthExperiment } from '../../../shared/checkout-auth-experiment';
-import { consumeAuthAttempt, currentAuthExperiment, enrollCheckoutAuth, rememberAuthAttempt } from './checkout-auth-experiment';
+import { authAttempt, enrollCheckoutAuth, rememberAuthAttempt } from './checkout-auth-experiment';
 import { signupIntentProps } from '../../../shared/clerk-signup-intent';
 import { withCheckoutEntry } from '../../../shared/collector-receipt';
 /**
@@ -527,7 +526,7 @@ export function isRecentlyCreated(createdAt: Date | number | null | undefined, n
 }
 
 type ProCheckoutOptions = NonNullable<Parameters<typeof startCheckout>[1]> & {
-  authExperiment?: CheckoutAuthExperiment;
+  skipAuthAttempt?: boolean;
 };
 
 /**
@@ -594,7 +593,7 @@ async function checkoutAs(c: LoadedClerk, productId: string, options: ProCheckou
   // second subscription. Every other account continues to checkout.
   if (API_STARTER_PRODUCT_IDS.has(productId) && await offerApiStarterSwitch() === 'shown') return false;
   const { bypassPendingGuard: _dropped, ...fresh } = options;
-  return doCheckout(productId, confirmed.options, confirmed.userId
+  return doCheckout(productId, { ...confirmed.options, skipAuthAttempt: !!options.desktopHandoff }, confirmed.userId
     ? { userId: confirmed.userId, restart: () => checkoutAs(c, productId, fresh) }
     : undefined);
 }
@@ -640,7 +639,7 @@ export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
   // fired checkout-start{authed:false}; this marks the resumed attempt.
   // productId is URL-derived here — bucketed for analytics (round-4 F2).
   const newAccount = isRecentlyCreated(c.user.createdAt, Date.now());
-  const authExperiment = desktopHandoff ? undefined : consumeAuthAttempt(productId);
+  const authExperiment = desktopHandoff ? undefined : authAttempt(productId, c.user.id, 'return');
   trackFunnelEvent('checkout-start', {
     productId: bucketProductIdForAnalytics(productId),
     surface: 'pro-resume',
@@ -652,7 +651,6 @@ export async function tryResumeCheckoutFromUrl(): Promise<boolean> {
       : {}),
   });
   return checkoutAs(c, productId, {
-    authExperiment,
     referralCode,
     discountCode,
     attributionSource,
@@ -755,7 +753,7 @@ async function doCheckout(
     // Transient CF/origin 502s on this POST are retried once with an
     // Idempotency-Key (server dedupes replays — api/_idempotency.ts).
     // WORLDMONITOR-Q4: without this, every transient was a lost checkout.
-    const savedAuth = options.authExperiment && currentAuthExperiment();
+    const savedAuth = account && !options.skipAuthAttempt ? authAttempt(productId, account.userId, 'retry') : undefined;
     const resp = await postCreateCheckout(createDefaultCheckoutTransportDeps(), {
       url: `${apiBase}/create-checkout`,
       fallbackUrl: checkoutFallbackUrl,
@@ -775,8 +773,7 @@ async function doCheckout(
         referralCode: options.referralCode,
         attributionSource: options.attributionSource,
         welcomeExperiment: welcomeExperiment(),
-        authExperiment: savedAuth && savedAuth.assignedAt === options.authExperiment?.assignedAt &&
-          savedAuth.arm === options.authExperiment.arm ? savedAuth : undefined,
+        authExperiment: savedAuth,
         acquisition: getFirstTouchAcquisitionForCheckout(),
         // #4438: only set when the user confirmed "start a new checkout anyway"
         // from the pending-payment dialog. Skips the backend pending guard.
@@ -973,8 +970,9 @@ async function doCheckout(
     // "Processing…" (HAR-confirmed; see #4449/#4450). Dodo documents redirect as
     // the primary flow. The overlay Initialize/onEvent machinery above is left
     // dormant pending removal.
+    if (savedAuth) rememberAuthAttempt(productId);
     trackFunnelEvent('checkout-handoff', {
-      ...(options.authExperiment && { authArm: options.authExperiment.arm }),
+      ...(savedAuth && { authArm: savedAuth.arm }),
       surface: 'pro-page', productId: bucketProductIdForAnalytics(productId), ...viewportAnalyticsFields(),
     });
     window.location.assign(hostedCheckoutUrl);
