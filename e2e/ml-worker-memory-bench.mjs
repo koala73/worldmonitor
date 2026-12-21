@@ -6,7 +6,7 @@
 //   node e2e/ml-worker-memory-bench.mjs --label baseline --out <dir> \
 //     [--models embeddings,sentiment,...] [--base http://127.0.0.1:4391] \
 //     [--headlines e2e/fixtures/ml-bench-headlines.json] [--limit 500] \
-//     [--channel chrome|bundled]
+//     [--channel chrome|bundled] [--skip-hidden-tab]
 //
 // Needs a Vite dev server for this checkout on --base. Start it WITHOUT
 // .env.local (a bootstrapped worktree links production credentials):
@@ -38,6 +38,7 @@ function arg(name, fallback) {
 const LABEL = arg('label', 'run');
 const OUT_DIR = resolve(arg('out', join(repoRoot, '.cache/ml-bench/results')));
 const BASE = arg('base', 'http://127.0.0.1:4391');
+const BASE_ORIGIN = new URL(BASE).origin;
 const MODELS = arg('models', 'embeddings,sentiment,ner,summarization-beta,summarization').split(',').filter(Boolean);
 const LIMIT = Number(arg('limit', '500'));
 const HEADLINES = JSON.parse(readFileSync(resolve(arg('headlines', join(repoRoot, 'e2e/fixtures/ml-bench-headlines.json'))), 'utf8')).slice(0, LIMIT);
@@ -131,7 +132,7 @@ async function openMeter(profileDir) {
 
 async function routeNetwork(context) {
   const modelFiles = [];
-  await context.route((url) => url.hostname !== '127.0.0.1', async (route) => {
+  await context.route((url) => url.origin !== BASE_ORIGIN, async (route) => {
     const url = route.request().url();
     const wasm = /\/@xenova\/transformers@[^/]+\/dist\/(ort-[\w-]+\.wasm)$/.exec(url);
     if (wasm) {
@@ -413,8 +414,9 @@ for (const modelId of MODELS) {
   rows.push(summarize(cold, warm));
   console.error(JSON.stringify(rows.at(-1)));
 }
-console.error(`[bench] ${LABEL} hidden tab`);
-const hiddenTab = arg('skip-hidden-tab') ? null : await runHiddenTab();
+const skipHiddenTab = process.argv.includes('--skip-hidden-tab');
+if (!skipHiddenTab) console.error(`[bench] ${LABEL} hidden tab`);
+const hiddenTab = skipHiddenTab ? null : await runHiddenTab();
 if (hiddenTab) console.error(JSON.stringify(hiddenTab));
 writeFileSync(join(OUT_DIR, `${LABEL}-summary.json`), JSON.stringify({ label: LABEL, headlines: HEADLINES.length, browser: browserVersion, rows, hiddenTab }, null, 2));
 console.table(rows.map(({ outputsSha256, ...r }) => ({ ...r, outputs: outputsSha256.slice(0, 12) })));

@@ -808,17 +808,26 @@ export class MLWorkerManager {
   }
 
   /**
+   * Models to report as loaded. During a worker swap that is the models being
+   * reloaded, minus any a caller has unloaded since the swap began.
+   */
+  private reportedModels(): string[] {
+    if (!this.recyclingModels) return Array.from(this.loadedModels);
+    return Array.from(this.recyclingModels).filter(modelId => this.desiredModels.has(modelId));
+  }
+
+  /**
    * Get list of currently loaded models
    */
   get loadedModelIds(): string[] {
-    return Array.from(this.recyclingModels ?? this.loadedModels);
+    return this.reportedModels();
   }
 
   /**
    * Check if a specific model is already loaded (no waiting)
    */
   isModelLoaded(modelId: string): boolean {
-    return (this.recyclingModels ?? this.loadedModels).has(modelId);
+    return this.reportedModels().includes(modelId);
   }
 }
 

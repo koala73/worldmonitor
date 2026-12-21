@@ -392,15 +392,43 @@ describe('MLWorkerManager recovery', () => {
       expect(await manager.loadModel('ner')).toBe(true);
       const first = workerHarness.instances[0]!;
 
+      workerHarness.autoLoadModels = false;
       await manager.unloadOptionalModels();
 
       expect(first.terminated).toBe(true);
-      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
       expect(workerHarness.instances).toHaveLength(2);
-      expect(workerHarness.instances[1]!.posted.map(({ type, modelId }) => `${type}:${modelId}`)).toEqual([
+      const replacement = workerHarness.instances[1]!;
+      await vi.waitFor(() => expect(replacement.pendingModelLoads).toHaveLength(1));
+      expect(replacement.posted.map(({ type, modelId }) => `${type}:${modelId}`)).toEqual([
         'load-model:embeddings',
       ]);
+      const internals = manager as unknown as { loadedModels: Set<string>; recyclingModels: Set<string> | null };
+      expect(internals.loadedModels.size).toBe(0);
+
+      // Only the replacement's own reply makes embeddings loaded for real.
+      replacement.respondToNextModelLoad();
+      await vi.waitFor(() => expect(internals.recyclingModels).toBeNull());
+      expect(Array.from(internals.loadedModels)).toEqual(['embeddings']);
+      expect(manager.isAvailable).toBe(true);
       expect(manager.loadedModelIds).toEqual(['embeddings']);
+    });
+
+    it('stops reporting a model unloaded while the replacement worker starts', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      for (const id of ['embeddings', 'sentiment', 'summarization-beta', 'ner']) {
+        expect(await manager.loadModel(id)).toBe(true);
+      }
+
+      // The swap starts once summarization-beta is unloaded, with ner still
+      // wanted; ner is then unloaded before the replacement has loaded it.
+      workerHarness.autoReady = false;
+      await manager.unloadOptionalModels();
+      expect(workerHarness.instances).toHaveLength(2);
+
+      expect(manager.isModelLoaded('ner')).toBe(false);
+      expect(manager.loadedModelIds).toEqual(['embeddings']);
+      expect(manager.isModelLoaded('embeddings')).toBe(true);
     });
 
     it('keeps the worker when reloading what stays would cost more than was freed', async () => {
