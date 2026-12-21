@@ -33,7 +33,7 @@ export interface HeadlineHistorySearchDeps {
    * one phrase while the server matches its words in any order, so a loaded
    * headline the browser does not match must still be listed from the server.
    */
-  isLoadedMatch(titleKey: string, query: string): boolean;
+  isLoadedMatch(titleKey: string, query: string, link?: string): boolean;
   /**
    * Whether selecting a row with this link can open it (the dashboard's
    * article-opening policy). A row that cannot be opened is not listed.
@@ -192,7 +192,7 @@ export class HeadlineHistorySearch {
       const titleKey = headlineTitleKey(title);
       // One row per title: where the loaded item is listed too it wins,
       // because selecting it scrolls to the story in its panel.
-      if (!titleKey || seen.has(titleKey) || this.deps.isLoadedMatch(titleKey, query)) continue;
+      if (!titleKey || seen.has(titleKey) || this.deps.isLoadedMatch(titleKey, query, headline.link)) continue;
       seen.add(titleKey);
       const age = headline.publishedAt > 0 ? this.deps.formatAge(new Date(headline.publishedAt)) : '';
       const data: HeadlineHistoryResultData = {

@@ -67,6 +67,42 @@ describe('dogfood #12820 regressions', () => {
     ]);
   });
 
+  it('HeadlineHistorySearch passes link to isLoadedMatch so aggregated feed copies dedupe against stripped loaded rows', async () => {
+    const published: Array<Array<{ id: string; title: string }>> = [];
+    const seenLinks: Array<string | undefined> = [];
+    const search = new HeadlineHistorySearch({
+      fetchHeadlines: async () => [
+        {
+          title: 'OpenAI launches new coding model - TechCrunch',
+          source: 'AI News',
+          link: 'https://example.com/openai-model',
+          publishedAt: Date.parse('2026-12-21T10:00:00Z'),
+          lastServedAt: Date.parse('2026-12-21T10:00:00Z'),
+        },
+      ],
+      publish: (items) => {
+        published.push(items.map(i => ({ id: i.id, title: i.title })));
+      },
+      isLoadedMatch: (_titleKey, _query, link) => {
+        seenLinks.push(link);
+        return link === 'https://example.com/openai-model';
+      },
+      isOpenable: () => true,
+      formatAge: () => '2h ago',
+      setPending: () => {},
+      setTimeout: (cb) => {
+        cb();
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      },
+      clearTimeout: () => {},
+      now: () => Date.parse('2026-12-21T12:00:00Z'),
+    });
+
+    search.onQueryChange('openai');
+    await vi.waitFor(() => expect(seenLinks).toEqual(['https://example.com/openai-model']));
+    expect(published).toEqual([]);
+  });
+
   it('CountryHistory exposes only one button per date and explains daily snapshot timing', async () => {
     const points = Array.from({ length: 7 }, (_, i) => ({
       date: `2026-12-${String(15 + i).padStart(2, '0')}`,

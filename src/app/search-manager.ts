@@ -207,6 +207,7 @@ export class SearchManager implements AppModule {
    * text the modal matches a query against, title and publisher.
    */
   private loadedNewsSearchText = new Map<string, string[]>();
+  private loadedNewsSearchTextByLink = new Map<string, string[]>();
   private destroyed = false;
   private flightSourceExpiresAt = 0;
   private flightSearchItems: FlightSearchItem[] = [];
@@ -265,9 +266,12 @@ export class SearchManager implements AppModule {
         this.ctx.searchModal?.registerSource('headline', items, { updateVisibleMetrics: false });
         if (refresh) this.ctx.searchModal?.refreshResultsInBackground();
       },
-      isLoadedMatch: (titleKey, query) => {
+      isLoadedMatch: (titleKey, query, link) => {
         const normalizedQuery = normalizeSearchText(query);
-        return this.loadedNewsSearchText.get(titleKey)?.some((text) => text.includes(normalizedQuery)) ?? false;
+        if (this.loadedNewsSearchText.get(titleKey)?.some((text) => text.includes(normalizedQuery))) {
+          return true;
+        }
+        return Boolean(link && this.loadedNewsSearchTextByLink.get(link)?.some((text) => text.includes(normalizedQuery)));
       },
       isOpenable: isOpenableExternalUrl,
       formatAge: formatTime,
@@ -1043,14 +1047,22 @@ export class SearchManager implements AppModule {
     // Only rows this source can return: a headline that is loaded but not
     // indexed here must still come back from the server history.
     const loadedNewsSearchText = new Map<string, string[]>();
+    const loadedNewsSearchTextByLink = new Map<string, string[]>();
     for (const item of newsItems) {
       const titleKey = headlineTitleKey(item.title);
-      const texts = loadedNewsSearchText.get(titleKey) ?? [];
+      const searchable = normalizeSearchText(`${item.title}\n${item.subtitle ?? ''}`);
       // Title and publisher on separate lines: a query never spans both.
-      texts.push(normalizeSearchText(`${item.title}\n${item.subtitle ?? ''}`));
+      const texts = loadedNewsSearchText.get(titleKey) ?? [];
+      texts.push(searchable);
       loadedNewsSearchText.set(titleKey, texts);
+      if (item.id) {
+        const byLink = loadedNewsSearchTextByLink.get(item.id) ?? [];
+        byLink.push(searchable);
+        loadedNewsSearchTextByLink.set(item.id, byLink);
+      }
     }
     this.loadedNewsSearchText = loadedNewsSearchText;
+    this.loadedNewsSearchTextByLink = loadedNewsSearchTextByLink;
     // A headline that just left the loaded news is listed from the history.
     this.headlineHistory.onLoadedNewsChange();
 
