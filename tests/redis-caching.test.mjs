@@ -3161,6 +3161,60 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
     });
   });
 
+  it('withholds a cached brief when the revocation set cannot be read', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ store, counters, read }) => {
+      const cached = [...store.entries()].find(([key]) => key.startsWith('ci-sebuf:'));
+      counters.revocationsUnreadable = true;
+      const later = Date.now() + 11_000;
+      t.mock.method(Date, 'now', () => later);
+      const out = await read();
+      assert.equal(out.brief, '');
+      assert.deepEqual(out.sources, []);
+      assert.equal(counters.llmCalls, 1, 'nothing is generated while the set is unreadable');
+      assert.equal(store.get(cached[0]), cached[1], 'the cached brief is kept for when the set is readable again');
+    });
+  });
+
+  // A premium caller can send a headline it loaded before the link was revoked.
+  for (const lang of ['en', 'fr']) {
+    it(`drops a revoked link a premium caller sends before it reaches the ${lang} prompt`, async (t) => {
+      const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+      const restoreEnv = withEnv(INTEL_TEST_ENV);
+      const originalFetch = globalThis.fetch;
+      const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+        { title: 'Israel announces new security framework', source: 'Reuters', link: 'https://example.com/il-ok' },
+      ])]]);
+      const counters = { llmCalls: 0 };
+      const userPrompts = [];
+      const revoked = [];
+      installIntelFetchMock({ store, setKeys: [], userPrompts, counters, revoked });
+      const caller = { title: 'Israel cabinet approves withdrawn plan', source: 'Reuters', url: 'https://example.com/il-caller' };
+      const context = `Headlines: ${caller.title} | Israel holds talks\nSource [1]: ${JSON.stringify(caller)}`;
+      const read = () => module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL&lang=${lang}&context=${encodeURIComponent(context)}`),
+        { countryCode: 'IL', framework: '' },
+      );
+      try {
+        assert.deepEqual((await read()).sources.map((source) => source.url), [caller.url]);
+        revoked.push(caller.url);
+        const later = Date.now() + 11_000;
+        t.mock.method(Date, 'now', () => later);
+        const out = await read();
+        assert.ok(!out.sources.some((source) => source.url === caller.url), 'the revoked link is not cited');
+        assert.equal(counters.llmCalls, 2, 'the brief is built again without it');
+        assert.ok(!userPrompts.at(-1).includes('withdrawn plan'), 'its headline is not in the prompt');
+        if (lang === 'fr') assert.ok(userPrompts.at(-1).includes('Israel holds talks'), 'other headlines stay');
+        counters.revocationsUnreadable = true;
+        t.mock.method(Date, 'now', () => later + 11_000);
+        assert.equal((await read()).brief, '', 'an unchecked caller source is not served');
+      } finally {
+        globalThis.fetch = originalFetch;
+        restoreEnv();
+        await cleanup?.();
+      }
+    });
+  }
+
   it('checks a digest source the caller also sent under a headline the cache key ignores', async (t) => {
     const link = 'https://example.com/il-revoked';
     const context = 'Signals: protests rising';

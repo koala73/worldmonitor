@@ -348,35 +348,58 @@ function normalizePublishedAt(value: unknown): string | undefined {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
 }
 
+type SourcePayload = { title?: unknown; source?: unknown; url?: unknown; publishedAt?: unknown };
+
+function parseSourcePayload(rawPayload: string): SourcePayload | null {
+  if (rawPayload.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawPayload) as SourcePayload | null;
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch { /* try the legacy form */ }
+  }
+  const legacy = rawPayload.match(LEGACY_SOURCE_PAYLOAD_RE);
+  return legacy ? { title: legacy[1], source: legacy[2], url: legacy[3], publishedAt: legacy[4] } : null;
+}
+
+// Removes withdrawn sources from caller context: their Source lines, and their
+// titles from the headline lines withoutSourceBylines also reads.
+function withoutWithdrawnSources(
+  context: string,
+  withdrawn: CountryIntelBriefSource[],
+  sources: CountryIntelBriefSource[],
+): string {
+  const urls = new Set(withdrawn.map((source) => source.url));
+  const titles = new Set(withdrawn.flatMap((source) => [source.title, storyTitle(source)]));
+  const knownTitles = new Set(sources.map((source) => source.title));
+  let inHeadlineBlock = false;
+  return context.split('\n').flatMap((line) => {
+    const sourceLine = line.match(/^Source \[\d{1,2}\]:\s*(.+)$/);
+    if (sourceLine) {
+      return urls.has(normalizeSourceUrl(parseSourcePayload(sourceLine[1]!.trim())?.url)) ? [] : [line];
+    }
+    if (line === 'Headlines:') {
+      inHeadlineBlock = true;
+      return [line];
+    }
+    if (inHeadlineBlock && (line === '' || (CONTEXT_LABEL_LINE_RE.test(line) && !knownTitles.has(line)))) {
+      inHeadlineBlock = false;
+    }
+    if (line.startsWith('Headlines: ')) {
+      const kept = line.slice('Headlines: '.length).split(' | ').filter((title) => !titles.has(title));
+      return kept.length > 0 ? [`Headlines: ${kept.join(' | ')}`] : [];
+    }
+    if (line.startsWith('- ')) return titles.has(line.slice(2)) ? [] : [line];
+    return inHeadlineBlock && titles.has(line) ? [] : [line];
+  }).join('\n');
+}
+
 export function parseCountryBriefSources(contextSnapshot: string): CountryIntelBriefSource[] {
   const out: CountryIntelBriefSource[] = [];
   const seen = new Set<string>();
   const sourceLine = /^Source \[(\d{1,2})\]:\s*(.+)$/gm;
   let match: RegExpExecArray | null;
   while ((match = sourceLine.exec(contextSnapshot)) && out.length < 6) {
-    const rawPayload = match[2]?.trim() ?? '';
-    let candidate: { title?: unknown; source?: unknown; url?: unknown; publishedAt?: unknown } | null = null;
-
-    if (rawPayload.startsWith('{')) {
-      try {
-        candidate = JSON.parse(rawPayload) as { title?: unknown; source?: unknown; url?: unknown; publishedAt?: unknown };
-      } catch {
-        candidate = null;
-      }
-    }
-
-    if (!candidate) {
-      const legacy = rawPayload.match(LEGACY_SOURCE_PAYLOAD_RE);
-      if (legacy) {
-        candidate = {
-          title: legacy[1],
-          source: legacy[2],
-          url: legacy[3],
-          publishedAt: legacy[4],
-        };
-      }
-    }
-
+    const candidate = parseSourcePayload(match[2]?.trim() ?? '');
     if (!candidate) continue;
     const title = cleanSourceText(candidate.title, 160);
     const source = cleanSourceText(candidate.source, 80);
@@ -444,6 +467,18 @@ export async function getCountryIntelBrief(
     contextSnapshot = '';
     sources = [];
   }
+  // A caller can send a headline it loaded before the link was revoked (#7084).
+  // Drop it before the cache key and the prompt are built.
+  if (sources.length > 0) {
+    const revoked = await readRevokedUrlSet();
+    if (!revoked.readable) return unserved();
+    const revokedCitations = citedForms(revoked.urls);
+    const withdrawn = sources.filter((source) => revokedCitations.has(source.url));
+    if (withdrawn.length > 0) {
+      contextSnapshot = withoutWithdrawnSources(contextSnapshot, withdrawn, sources);
+      sources = sources.filter((source) => !revokedCitations.has(source.url));
+    }
+  }
   empty.sources = sources;
 
   const frameworkRaw = isPremium && typeof req.framework === 'string' ? req.framework.slice(0, 2000) : '';
@@ -482,7 +517,7 @@ export async function getCountryIntelBrief(
   const imageryFlags = lang === 'en' ? await readCountryImageryFlags(req.countryCode.toUpperCase()) : [];
   const energyImportYear = importDependency.available ? String(importDependency.year) : '';
 
-  // The caller sources a brief can cite; any other source it cites is ours.
+  // The caller sources a brief can cite.
   const callerSources = lang === 'en'
     ? sources.filter((source) => isBriefRelevantTitle(source.title))
     : sources;
@@ -735,14 +770,12 @@ Rules:
       : cachedFetchJson(cacheKey, INTEL_CACHE_TTL, fetchBrief);
     result = await loadBrief();
     // A cached brief outlives a revocation: rebuild one that cites a withdrawn
-    // article from our digest, and serve none when the set cannot be read (#7084).
-    const callerUrls = new Set(callerSources.map((source) => source.url));
-    const digestUrls = (brief: GetCountryIntelBriefResponse | null) =>
-      (brief?.sources ?? []).map((source) => source.url).filter((url) => !callerUrls.has(url));
-    if (digestUrls(result).length > 0) {
+    // article, and serve none when the set cannot be read (#7084).
+    const citedUrls = () => (Array.isArray(result?.sources) ? result.sources : []).map((source) => source?.url);
+    if (citedUrls().length > 0) {
       const citesRevoked = (urls: ReadonlySet<string>) => {
         const revokedCitations = citedForms(urls);
-        return digestUrls(result).some((url) => revokedCitations.has(url));
+        return citedUrls().some((url) => typeof url === 'string' && revokedCitations.has(url));
       };
       const revoked = await readRevokedUrlSet();
       if (!revoked.readable) return unserved();
