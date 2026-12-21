@@ -3379,7 +3379,13 @@ async function deliverToRules(event, outcome) {
       bump('repeat');
       if (rewrite.crossEditionRepeatAlerted?.has(rule.userId)) {
         recordDedupedUser(dedupedUsers, rule.userId, rewrite.crossEditionRepeatAlerted.get(rule.userId));
-      } else if (!rewrite.matchedAnchor && !rewrite.decision?.compound) {
+      } else if (rewrite.matchedAnchor) {
+        // Carry primary-skipped users with their original timestamps into the
+        // folded headline's exact-title recipientsKey (never spawning a new
+        // anchor or delivery receipt) so Stage 2a exact checks on other editions
+        // still find them after 30m dedup expires.
+        recordDedupedUser(dedupedUsers, rule.userId, rewrite.primaryRepeatAlerted?.get(rule.userId));
+      } else if (!rewrite.decision?.compound) {
         recordDedupedUser(splitPrimarySkipped, rule.userId, rewrite.primaryRepeatAlerted?.get(rule.userId) ?? Date.now());
       }
       continue;
@@ -3430,7 +3436,7 @@ async function deliverToRules(event, outcome) {
         bump('holdFailed');
         continue;
       }
-      if (rewrite.applies) await markDedupDelivered(heldDedupKey);
+      if (rewrite.applies && dedupResult === 'claimed') await markDedupDelivered(heldDedupKey);
       reachedUsers.add(rule.userId);
       bump('held');
       continue;
@@ -3575,7 +3581,7 @@ async function deliverToRules(event, outcome) {
       }
     }
     if (deliveredChannels.length > 0) {
-      if (rewrite.applies) await markDedupDelivered(claim.key);
+      if (rewrite.applies && dedupResult === 'claimed') await markDedupDelivered(claim.key);
       reachedUsers.add(rule.userId);
       bump('sent');
       await noteSentAlertForEvent(rule.userId, event, deliveredChannels);

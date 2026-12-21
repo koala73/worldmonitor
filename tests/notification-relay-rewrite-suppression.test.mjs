@@ -2067,33 +2067,33 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     } finally { h.restore(); }
   });
 
-  it('keeps exact-title Stage 2a lookup working for folded headlines after 30m dedup expires even when judge fails', async () => {
+  it('keeps exact-title Stage 2a lookup working for folded headlines (both newly reached and primary-skipped users) after 30m dedup expires even when judge fails', async () => {
     const A = 'Two more tankers explode in Strait of Hormuz';
     const B = 'Two vessels struck by projectiles in Strait of Hormuz, UKMTO says - Reuters';
     const rule = (userId, variant) => ({ userId, digestMode: 'realtime', eventTypes: [], sensitivity: 'all', countries: [], tickers: [], channels: ['telegram'], variant });
     const h = installHarness({
       dedup: true,
-      rules: [rule('user-1', 'full')],
+      rules: [rule('user-1', 'full'), rule('user-1', 'finance')],
       verdict: '{"same": 1}',
       vector: () => { const v = new Array(512).fill(0); v[0] = 1; return v; },
     });
     try {
       await relay.processEvent(alert(A, 'full'));
-      // Headline B arrives on full for user-multi (new subscriber) and folds into canonical A.
-      h.state.rules = [rule('user-1', 'full'), rule('user-multi', 'full'), rule('user-multi', 'finance'), rule('user-fin', 'finance')];
+      // Headline B arrives on full: skips primary user-1 (via A) and delivers to new user-multi, folding into canonical A.
+      h.state.rules = [rule('user-1', 'full'), rule('user-1', 'finance'), rule('user-multi', 'full'), rule('user-multi', 'finance'), rule('user-fin', 'finance')];
       h.calls.sends.length = 0;
       await relay.processEvent(alert(B, 'full'));
       assert.deepEqual(h.sentTo(), ['chat-user-multi']);
 
       // 30m dedup expires and judge goes down -> exact title B arrives on finance.
-      // Stage 2a must still skip user-multi via full:B's recipientsKey with zero LLM calls!
+      // Stage 2a must skip BOTH user-multi (newly reached by B) AND user-1 (primary-skipped on B via A) with zero LLM calls!
       h.dedupKeys.clear();
       h.state.judgeStatus = 500;
       h.state.anthropicStatus = 500;
       h.calls.sends.length = 0;
       h.calls.judge.length = 0;
       await relay.processEvent(alert(B, 'finance'));
-      assert.deepEqual(h.sentTo(), ['chat-user-fin'], 'folded headline B must still be found by Stage 2a on finance');
+      assert.deepEqual(h.sentTo(), ['chat-user-fin'], 'folded headline B must skip both newly reached and primary-skipped users via Stage 2a on finance');
       assert.equal(h.calls.judge.length, 0, 'Stage 2a exact match needs no LLM judge call');
     } finally { h.restore(); }
   });

@@ -1038,7 +1038,7 @@ export async function recordAlertAnchor(event, userIds, {
   const commands = [
     ...(!matched ? [
       ['ZREMRANGEBYSCORE', anchorsKey(event.variant), '-inf', cutoff],
-      ['ZADD', anchorsKey(event.variant), 'NX', maxReceiptTs, JSON.stringify({ id, title: String(event.payload.title).slice(0, 2000) })],
+      ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id, title: String(event.payload.title).slice(0, 2000) })],
       ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
     ] : refreshCanonical ? [
       ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id: matched, title: matchedAnchorTitle.slice(0, 2000) })],
