@@ -442,6 +442,62 @@ describe('MLWorkerManager recovery', () => {
       expect(manager.loadedModelIds).toEqual(['embeddings']);
     });
 
+    it('keeps answering availability checks while the replacement worker starts', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      expect(workerHarness.instances).toHaveLength(2);
+
+      // The replacement has not even reported ready. Callers that branch on
+      // these (rss ingest, clustering path, country brief) must not see a gap.
+      expect(manager.isAvailable).toBe(true);
+      expect(manager.snapshotAvailableForClustering()).toBe(true);
+      expect(manager.isModelLoaded('embeddings')).toBe(true);
+      expect(manager.isModelLoaded('ner')).toBe(false);
+      expect(manager.loadedModelIds).toEqual(['embeddings']);
+
+      const embedding = manager.embedTexts(['asked during the swap']);
+      workerHarness.instances[1]!.emitReady();
+      await expect(embedding).resolves.toEqual([[0.25, 0.75]]);
+      expect(manager.isAvailable).toBe(true);
+      expect(manager.loadedModelIds).toEqual(['embeddings']);
+    });
+
+    it('stops reporting available if the replacement worker dies', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      expect(manager.isAvailable).toBe(true);
+
+      manager.terminate();
+      expect(manager.isAvailable).toBe(false);
+      expect(manager.isModelLoaded('embeddings')).toBe(false);
+    });
+
+    it('still forgives an earlier crash after replacing the worker', async () => {
+      const manager = createManager({ recoveryStableMs: 50 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      workerHarness.instances[0]!.emitError('runtime crash');
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
+      const internals = manager as unknown as { recoveryAttempts: number };
+      expect(internals.recoveryAttempts).toBe(1);
+
+      expect(await manager.loadModel('ner')).toBe(true);
+      expect(await manager.unloadModel('ner')).toBe(true);
+      expect(workerHarness.instances).toHaveLength(3);
+
+      await vi.waitFor(() => expect(internals.recoveryAttempts).toBe(0));
+    });
+
     it('serves a request made while the replacement worker starts', async () => {
       const manager = createManager();
       expect(await manager.init()).toBe(true);

@@ -2,7 +2,7 @@
 
 Question: can the in-browser models (`src/config/ml-config.ts`) use 10x less memory with no change to any output?
 
-Answer: no for a model that stays loaded, yes for a model that was unloaded. Unloading used to return nothing; it now returns everything.
+Answer: no for a model that stays loaded. For a model that was unloaded, memory used to stay where it was and now drops 5x to 21x per model. A hidden tab goes from 413 MB to 128 MB, 3.2x.
 
 ## Method
 
@@ -24,7 +24,7 @@ Answer: no for a model that stays loaded, yes for a model that was unloaded. Unl
 | summarization-beta | 90.7 MB | 358 MB | 442 MB | 269 MB | 459 MB | 294 MB | 225.2 MB |
 | summarization | 262.5 MB | 849 MB | 925 MB | 585 MB | 827 MB | 608 MB | 598.4 MB |
 
-Load peaks move by up to 100 MB between runs of the same code, because they depend on when the browser collects the fetched file. The loaded, after-unload and heap columns repeat within a few MB.
+Load peaks are not repeatable: sentiment's cold load peak was 431 MB in one run and 265 MB in another on the same code, because the peak depends on when the browser collects the fetched file. The loaded, after-unload and heap columns repeat within a few MB for the three single-file models. The two summary models create an encoder and a decoder session at the same time, and summarization-beta's heap lands on either 225.2 MB or 191.9 MB depending on which allocates first (seen in four runs of unchanged inference code: 225.2, 191.9, 225.2, 191.9), with the loaded figure moving with it (269, 232, 271, 233 MB).
 
 A loaded model costs 2.2x to 5.1x its weight file. The WASM heap alone is 2.3x to 3.4x: while a session is created the heap holds the file, the parsed model and the final tensors at once, and a WASM heap never shrinks.
 
@@ -42,17 +42,23 @@ Hidden tab (embeddings, sentiment and ner in use, then `unloadOptionalModels()`)
 | summarization-beta | 294 MB | 57 MB |
 | summarization | 608 MB | 55 MB |
 
-Hidden tab: 413 MB before, 126 MB after. Using all three models again after the unload took 6990 ms before and 6994 ms after, with identical outputs.
+Hidden tab: 413 MB before, 126 to 128 MB after (three runs). Using all three models again after the unload took 6990 ms before and 6994 to 7136 ms after, with identical outputs.
+
+Cost: the first embeddings request after the unload waits for the new worker and a reload of embeddings from the browser cache, 236 and 246 ms in two runs. `isAvailable` and `isModelLoaded('embeddings')` stay true through the swap, so callers that branch on them without awaiting take the same path as before.
+
+What remains after an unload (14 to 57 MB) is the new worker and memory Chrome had not yet returned when the reading was taken.
 
 Outputs: all five output files are byte-identical between the baseline run and the run with the fix (500 embeddings, 500 sentiment results, 500 entity lists, 100 + 100 summaries). The embeddings file was also identical across three baseline runs.
 
-Median warm batch time, before and after: embeddings 121 and 110 ms, sentiment 428 and 399 ms, ner 910 and 839 ms, summarization-beta 366 and 239 ms, summarization 674 and 629 ms. The fix does not touch inference; the differences are run-to-run noise.
+Median warm batch time, before and after: embeddings 121 and 110 ms, sentiment 428 and 399 ms, ner 910 and 839 ms, summarization-beta 366 and 239 ms, summarization 674 and 629 ms. The fix does not touch inference. Two more runs of summarization-beta with the fix gave 270 and 239 ms, so its 366 ms baseline reading is the outlier; the machine was not otherwise idle during the baseline run.
 
 ## Why a loaded model cannot reach 10x
 
 - A tenth of every warm load peak is smaller than that model's weight file: 14 MB against 21.9 MB for embeddings, 37 against 64.5 for sentiment, 48 against 103.9 for ner, 44 against 90.7 for summarization-beta, 93 against 262.5 for summarization.
 - The weights are already 8-bit (`quantized: true` is the library default in `@xenova/transformers` 2.17.2).
-- The library creates a session with `InferenceSession.create(buffer)` and passes no session options, and the runtime it bundles (onnxruntime-web 1.14.0) copies the whole buffer into the heap before parsing it. Neither step can be changed from application code.
+- From reading the code, not from a measurement: the library creates a session with `InferenceSession.create(buffer)` and passes no session options, and the runtime it bundles (onnxruntime-web 1.14.0) copies the whole buffer into the heap before parsing it.
+
+The first two points prove 10x is out of reach. They do not prove the loaded figures above are the lowest possible on this runtime; see Not tested.
 
 ## Newer runtime, tested and rejected
 
@@ -69,6 +75,7 @@ All 500 embeddings differ (lowest cosine against the current output 0.9913). The
 
 ## Not tested
 
+- Session options on the current runtime (memory arena off, memory pattern off, lower graph optimization). The library does not pass them through, so trying them means patching how it creates sessions. They could lower the loaded figure; graph optimization changes could also change outputs.
 - Loading weights as external data, which would keep them out of the heap's load-time copies. It needs the newer runtime, which already changes outputs, and model files hosted in a different layout.
 - Lower-precision weight files and WebGPU. Both mean different arithmetic on the newer runtime.
 - Firefox and Safari. The benchmark drives Chrome only; off macOS it falls back to RSS.

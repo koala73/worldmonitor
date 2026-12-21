@@ -98,6 +98,12 @@ export class MLWorkerManager {
    * grows, so those bytes stay charged to the tab until the worker ends.
    */
   private reclaimableBytes = 0;
+  /**
+   * Models a replacement worker is reloading after {@link reclaimUnloadedMemory}.
+   * They were loaded a moment ago and requests for them wait for the new
+   * worker, so availability checks keep answering as they did before.
+   */
+  private recyclingModels: Set<string> | null = null;
   private modelProgressCallbacks: Map<string, (progress: number) => void> = new Map();
   /**
    * Detached readiness continuations, keyed by caller label for debuggability.
@@ -422,8 +428,16 @@ export class MLWorkerManager {
     for (const modelId of this.desiredModels) keptBytes += modelBytes(modelId);
     if (keptBytes > this.reclaimableBytes) return;
 
+    const reloading = new Set(
+      Array.from(this.desiredModels).filter(modelId => this.loadedModels.has(modelId)),
+    );
     this.cleanup(false, new Error('ML Worker recycled'));
-    void this.ensureReady();
+    // cleanup() dropped the timer that forgives past crashes; keep that clock running.
+    if (this.recoveryAttempts > 0) this.scheduleRecoveryBudgetReset();
+    this.recyclingModels = reloading;
+    void this.ensureReady().finally(() => {
+      if (this.recyclingModels === reloading) this.recyclingModels = null;
+    });
   }
 
   private acceptModelLoaded(modelId: string): boolean {
@@ -549,6 +563,7 @@ export class MLWorkerManager {
     }
     this.isReady = false;
     this.reclaimableBytes = 0;
+    this.recyclingModels = null;
     this.loadedModels.clear();
     this.pendingModelUnloads.clear();
     this.modelProgressCallbacks.clear();
@@ -767,8 +782,7 @@ export class MLWorkerManager {
   get isAvailable(): boolean {
     return this.enabled
       && !this.recoveryBlocked
-      && this.isReady
-      && this.hasRestoredDesiredModels()
+      && (this.recyclingModels !== null || (this.isReady && this.hasRestoredDesiredModels()))
       && (this.capabilities?.isSupported ?? false);
   }
 
@@ -783,14 +797,14 @@ export class MLWorkerManager {
    * Get list of currently loaded models
    */
   get loadedModelIds(): string[] {
-    return Array.from(this.loadedModels);
+    return Array.from(this.recyclingModels ?? this.loadedModels);
   }
 
   /**
    * Check if a specific model is already loaded (no waiting)
    */
   isModelLoaded(modelId: string): boolean {
-    return this.loadedModels.has(modelId);
+    return (this.recyclingModels ?? this.loadedModels).has(modelId);
   }
 }
 

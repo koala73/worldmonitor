@@ -371,9 +371,15 @@ async function runHiddenTab() {
     }, texts);
     const before = await use(texts);
     const inUse = await settle();
-    await page.evaluate(async () => {
+    // Callers branch on these two without awaiting, so a gap here would send
+    // them down their no-ML path. Read in the same task the unload resolves in.
+    const gates = await page.evaluate(async () => {
       const { mlWorker } = await import('/src/services/ml-worker.ts');
       await mlWorker.unloadOptionalModels();
+      const available = mlWorker.isAvailable && mlWorker.isModelLoaded('embeddings');
+      const t = performance.now();
+      await mlWorker.embedTexts(['first request after the unload']);
+      return { available, firstEmbedMs: Math.round(performance.now() - t) };
     });
     const hidden = await settle();
     const t1 = Date.now();
@@ -384,6 +390,8 @@ async function runHiddenTab() {
       metric: meter.metric,
       inUseMB: mb(inUse - workerIdle),
       hiddenMB: mb(hidden - workerIdle),
+      availableRightAfterUnload: gates.available,
+      firstEmbedAfterUnloadMs: gates.firstEmbedMs,
       resumeMs,
       sameOutputsAfterResume: JSON.stringify(before) === JSON.stringify(after),
       outputsSha256: sha256(JSON.stringify(before)),
