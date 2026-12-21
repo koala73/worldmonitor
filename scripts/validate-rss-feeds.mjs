@@ -430,7 +430,7 @@ export async function publishFeedHealth(results) {
     console.log('feed-health publish skipped (no UPSTASH_REDIS_REST_URL/TOKEN in env)');
     return { published: false, reason: 'no-creds' };
   }
-  const { buildFeedHealthPayload } = await import('./_feed-health.mjs');
+  const { buildFeedHealthPayload, sustainedAlarmCount } = await import('./_feed-health.mjs');
   const redis = (command) => upstashCommand(creds, command);
 
   // Streak continuity (#4927 external review): distinguish "key absent"
@@ -455,8 +455,10 @@ export async function publishFeedHealth(results) {
     recordCount: payload.summary.ok,
     sourceVersion: 'feed-health-v1',
     // #6624: seed-health treats meta.status === 'error' as unhealthy.
-    // A single CBC blip stays ok; N consecutive DEAD/EMPTY runs escalate.
-    status: payload.sustainedFailures.length ? 'error' : 'ok',
+    // A single CBC blip stays ok; N consecutive CBC DEAD/EMPTY runs escalate.
+    // #12826: listed third-party natives stay in sustainedFailureCount without
+    // flipping the seed to error.
+    status: sustainedAlarmCount(payload) ? 'error' : 'ok',
     sustainedFailureCount: payload.sustainedFailures.length,
   }), 'EX', String(7 * 86400)]);
   // Durable activation marker — NO TTL by design (#4927 re-review P1):

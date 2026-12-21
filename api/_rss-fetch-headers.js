@@ -13,9 +13,10 @@
  * Some hosts also need a same-origin Referer. Add that as a per-host
  * override in `rssFetchHeadersForHost`, not as a global header.
  *
- * Alerting: `scripts/_feed-health.mjs` `sustainedFailures` (same consecutive
- * DEAD/EMPTY streak as silent-zeros). Two CBC failures escalate
- * `seed-meta:news:feed-health` to status=error; a single blip does not.
+ * Alerting: `scripts/_feed-health.mjs` lists native DEAD/EMPTY streaks in
+ * `sustainedFailures` (same consecutive window as silent-zeros). Two CBC
+ * failures escalate `seed-meta:news:feed-health` to status=error; a single
+ * blip, and ordinary third-party native outages, do not.
  * Do not invent a separate MCP freshness key.
  */
 

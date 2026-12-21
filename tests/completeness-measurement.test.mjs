@@ -14,6 +14,7 @@ import {
   isGoogleNewsWrapper,
   SILENT_ZERO_THRESHOLD,
   SUSTAINED_FAILURE_THRESHOLD,
+  sustainedAlarmCount,
 } from '../scripts/_feed-health.mjs';
 import { computeRecall } from '../scripts/_recall-benchmark-core.mjs';
 import { selectTopStories } from '../scripts/_clustering.mjs';
@@ -106,6 +107,89 @@ describe('feed-health payload (#4920a)', () => {
     }
     assert.equal(prev.feeds[url].consecutiveEmpty, 4);
     assert.deepEqual(prev.silentZeros, [], 'silent-zero is a wrapper-specific signal');
+  });
+
+  it('names native feeds dead across consecutive runs as sustained failures (#12826)', () => {
+    const url = 'https://feeds.bbci.co.uk/news/world/rss.xml';
+    const run1 = buildFeedHealthPayload(
+      [{ name: 'BBC World', url, status: 'DEAD', detail: 'Timeout (15s)' }],
+      null,
+      1,
+    );
+    assert.deepEqual(run1.sustainedFailures, [], 'one dead run is a blip');
+    assert.equal(run1.feeds[url].sustainedFailure, undefined);
+
+    const run2 = buildFeedHealthPayload(
+      [{ name: 'BBC World', url, status: 'DEAD', detail: 'Timeout (15s)' }],
+      run1,
+      2,
+    );
+    assert.equal(run2.feeds[url].consecutiveEmpty, SUSTAINED_FAILURE_THRESHOLD);
+    assert.equal(run2.feeds[url].sustainedFailure, true);
+    assert.equal(run2.sustainedFailures.length, 1, 'native feed dead across runs must be named');
+    assert.equal(run2.sustainedFailures[0].name, 'BBC World');
+    assert.equal(run2.sustainedFailures[0].url, url);
+    assert.equal(run2.sustainedFailures[0].status, 'DEAD');
+    assert.deepEqual(run2.silentZeros, [], 'native RSS is not a silent-zero wrapper');
+    assert.equal(sustainedAlarmCount(run2), 0, 'third-party native listing is not a seed-meta alarm');
+  });
+
+  it('lists native EMPTY streaks and keeps Google News wrappers in silentZeros (#12826)', () => {
+    const bbc = 'https://feeds.bbci.co.uk/news/world/rss.xml';
+    const reuters = 'https://www.reutersagency.com/feed/?taxonomy=best-topics&post_type=best';
+    const cbc = 'https://www.cbc.ca/webfeed/rss/rss-world';
+    const results = [
+      { name: 'BBC World', url: bbc, status: 'EMPTY' },
+      { name: 'Reuters', url: reuters, status: 'DEAD', detail: 'HTTP 403' },
+      { name: 'CBC News', url: cbc, status: 'DEAD', detail: 'HTTP 403' },
+      { name: 'Reuters GN', url: GN, status: 'EMPTY' },
+      { name: 'Live', url: 'https://www.aljazeera.com/xml/rss/all.xml', status: 'OK' },
+    ];
+    const run1 = buildFeedHealthPayload(results, null, 1);
+    assert.deepEqual(run1.sustainedFailures, []);
+    assert.deepEqual(run1.silentZeros, []);
+    assert.equal(sustainedAlarmCount(run1), 0);
+
+    const run2 = buildFeedHealthPayload(results, run1, 2);
+    assert.equal(run2.sustainedFailures.length, 3, 'every native dead/empty streak is named');
+    assert.deepEqual(run2.sustainedFailures.map((f) => f.name), ['BBC World', 'CBC News', 'Reuters']);
+    assert.equal(run2.feeds[bbc].sustainedFailure, true);
+    assert.equal(run2.feeds[reuters].sustainedFailure, true);
+    assert.equal(run2.feeds[cbc].sustainedFailure, true);
+    assert.equal(run2.silentZeros.length, 1);
+    assert.equal(run2.silentZeros[0].url, GN);
+    assert.equal(run2.feeds[GN].sustainedFailure, undefined, 'wrappers stay off the native list');
+    assert.equal(sustainedAlarmCount(run2), 1, 'only CBC escalates seed-meta');
+
+    const recovered = buildFeedHealthPayload(
+      results.map((r) => (r.url === bbc ? { ...r, status: 'OK' } : r)),
+      run2,
+      3,
+    );
+    assert.equal(recovered.feeds[bbc].sustainedFailure, undefined);
+    assert.equal(recovered.feeds[bbc].consecutiveEmpty, 0);
+    assert.equal(recovered.sustainedFailures.length, 2);
+    assert.ok(!recovered.sustainedFailures.some((f) => f.url === bbc));
+  });
+
+  it('sorts listed native failures by streak then name (#12826)', () => {
+    const shortUrl = 'https://feeds.bbci.co.uk/news/world/rss.xml';
+    const longUrl = 'https://www.aljazeera.com/xml/rss/all.xml';
+    const prev = {
+      feeds: {
+        [shortUrl]: { consecutiveEmpty: 1 },
+        [longUrl]: { consecutiveEmpty: 29 },
+      },
+    };
+    const payload = buildFeedHealthPayload([
+      { name: 'BBC World', url: shortUrl, status: 'DEAD' },
+      { name: 'Al Jazeera', url: longUrl, status: 'EMPTY' },
+    ], prev, 1);
+    assert.equal(payload.sustainedFailures[0].url, longUrl);
+    assert.equal(payload.sustainedFailures[0].consecutiveEmpty, 30);
+    assert.equal(payload.sustainedFailures[1].url, shortUrl);
+    assert.equal(payload.sustainedFailures[1].consecutiveEmpty, 2);
+    assert.equal(sustainedAlarmCount(payload), 0);
   });
 
   it('isGoogleNewsWrapper matches search wrappers only', () => {
@@ -522,6 +606,66 @@ describe('feed-health streak continuity (#4927 external review)', () => {
       assert.equal(sustained.out.payload.sustainedFailures.length, 1);
       assert.equal(sustained.meta.status, 'error', 'N consecutive CBC failures mark seed-meta unhealthy');
       assert.equal(sustained.meta.sustainedFailureCount, 1);
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    }
+  });
+
+  it('lists dead third-party natives without marking seed-meta unhealthy (#12826)', async () => {
+    process.env.UPSTASH_REDIS_REST_URL = 'https://stub.upstash.example';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'stub-token';
+    const bbc = 'https://feeds.bbci.co.uk/news/world/rss.xml';
+    const cbc = 'https://www.cbc.ca/webfeed/rss/rss-world';
+    const realFetch = globalThis.fetch;
+
+    const publishAndReadMeta = async (results, previousPayload) => {
+      const sets = [];
+      globalThis.fetch = async (_u, init) => {
+        const cmd = JSON.parse(init.body);
+        if (cmd[0] === 'GET') {
+          return new Response(JSON.stringify({
+            result: previousPayload ? JSON.stringify(previousPayload) : null,
+          }), { status: 200 });
+        }
+        if (cmd[0] === 'SET') sets.push(cmd);
+        return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
+      };
+      const out = await publishFeedHealth(results);
+      const metaCmd = sets.find((c) => c[1] === 'seed-meta:news:feed-health');
+      assert.ok(metaCmd, 'must SET seed-meta:news:feed-health');
+      return { out, meta: JSON.parse(metaCmd[2]) };
+    };
+
+    try {
+      const natives = [
+        { name: 'BBC World', url: bbc, status: 'DEAD', detail: 'Timeout (15s)' },
+        { name: 'Reuters', url: 'https://www.reutersagency.com/feed/?taxonomy=best-topics&post_type=best', status: 'EMPTY' },
+      ];
+      const blip = await publishAndReadMeta(natives, null);
+      assert.equal(blip.out.payload.sustainedFailures.length, 0);
+      assert.equal(blip.meta.status, 'ok');
+      assert.equal(blip.meta.sustainedFailureCount, 0);
+
+      const listed = await publishAndReadMeta(natives, blip.out.payload);
+      assert.equal(listed.out.payload.sustainedFailures.length, 2, 'both natives are named');
+      assert.equal(listed.meta.status, 'ok', 'ordinary third-party outages must not mark the seed unhealthy');
+      assert.equal(listed.meta.sustainedFailureCount, 2, 'listing count is still published');
+
+      const withCbc = await publishAndReadMeta(
+        [...natives, { name: 'CBC News', url: cbc, status: 'DEAD', detail: 'HTTP 403' }],
+        {
+          ...listed.out.payload,
+          feeds: {
+            ...listed.out.payload.feeds,
+            [cbc]: { consecutiveEmpty: 1 },
+          },
+        },
+      );
+      assert.equal(withCbc.out.payload.sustainedFailures.length, 3);
+      assert.equal(withCbc.meta.status, 'error', 'CBC still escalates seed-meta');
+      assert.equal(withCbc.meta.sustainedFailureCount, 3);
     } finally {
       globalThis.fetch = realFetch;
       delete process.env.UPSTASH_REDIS_REST_URL;
