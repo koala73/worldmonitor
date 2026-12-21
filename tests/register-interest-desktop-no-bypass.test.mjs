@@ -63,7 +63,7 @@ function legacyDesktopHeaders(req, secret) {
   };
 }
 
-function stubNetwork({ turnstileSuccess, redis = null, convexStatus = 'registered' }) {
+function stubNetwork({ turnstileSuccess, redis = null, convexStatus = 'registered', emailSuppressed = false, resend }) {
   const calls = { turnstile: [], convex: [], resend: [] };
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input.url;
@@ -78,7 +78,7 @@ function stubNetwork({ turnstileSuccess, redis = null, convexStatus = 'registere
     }
     if (url === RESEND_URL) {
       calls.resend.push(JSON.parse(init.body));
-      return new Response('{}', { status: 200 });
+      return resend ? resend(init) : new Response('{}', { status: 200 });
     }
     if (url === CONVEX_BRIDGE_URL) {
       calls.convex.push({ headers: init.headers, body: JSON.parse(init.body) });
@@ -87,7 +87,7 @@ function stubNetwork({ turnstileSuccess, redis = null, convexStatus = 'registere
         referralCode: 'ref123',
         referralCount: 9,
         position: 7,
-        emailSuppressed: false,
+        emailSuppressed,
       });
     }
     throw new Error(`unexpected fetch ${url}`);
@@ -220,6 +220,42 @@ describe('LeadsService.registerInterest has no desktop bypass', () => {
 
     const touched = [...redis.redis.keys(), ...redis.sortedSets.keys()];
     assert.deepEqual(touched.filter((key) => key.includes('#desktop')), [], 'no desktop-scoped rate-limit key may remain');
+  });
+
+  it('retries a 429 with the leads User-Agent without logging the recipient', async (t) => {
+    const redis = installRedis({}, { keepVercelEnv: true });
+    process.env.RESEND_API_KEY = 'fake-resend-key';
+    const log = t.mock.method(console, 'log', () => {});
+    const agents = [];
+    const calls = stubNetwork({
+      turnstileSuccess: true, redis,
+      resend(init) {
+        agents.push(new Headers(init.headers).get('User-Agent'));
+        return agents.length === 1
+          ? new Response(null, { status: 429, headers: { 'Retry-After': '0' } })
+          : Response.json({ id: 'msg_123' });
+      },
+    });
+    const req = signupReq('web', { turnstileToken: 'valid-token' });
+    const result = await registerInterest(makeCtx(), req);
+    assert.equal(result.status, 'registered');
+    assert.equal(calls.convex.length, 1);
+    assert.equal(calls.resend.length, 2);
+    assert.deepEqual(calls.resend[0], calls.resend[1]);
+    assert.deepEqual(agents, ['worldmonitor-leads/1.0', 'worldmonitor-leads/1.0']);
+    assert.ok(log.mock.calls.every(({ arguments: args }) => !args.join(' ').includes(req.email)));
+  });
+
+  it('skips suppressed confirmations without logging the recipient', async (t) => {
+    const redis = installRedis({}, { keepVercelEnv: true });
+    process.env.RESEND_API_KEY = 'fake-resend-key';
+    const log = t.mock.method(console, 'log', () => {});
+    const calls = stubNetwork({ turnstileSuccess: true, redis, emailSuppressed: true });
+    const req = signupReq('web', { turnstileToken: 'valid-token' });
+    await registerInterest(makeCtx(), req);
+    assert.equal(calls.convex.length, 1);
+    assert.equal(calls.resend.length, 0);
+    assert.ok(log.mock.calls.every(({ arguments: args }) => !args.join(' ').includes(req.email)));
   });
 
   it('hides existing-address membership and referral metadata on retries', async () => {

@@ -272,16 +272,73 @@ describe('LeadsService.submitContact', () => {
       assert.equal(res.emailSent, false);
     });
 
-    it('returns emailSent: false when Resend API returns error', async () => {
-      globalThis.fetch = async (url) => {
-        if (typeof url === 'string' && url.includes('turnstile')) return new Response(JSON.stringify({ success: true }));
-        if (typeof url === 'string' && url.includes('fake-convex')) return new Response(JSON.stringify({ status: 'sent' }));
-        if (typeof url === 'string' && url.includes('resend')) return new Response('Rate limited', { status: 429 });
-        return new Response('{}');
+    function stubNotification(t, respond, timerLagMs = 0) {
+      const calls = { writes: 0, emails: [], waits: [] };
+      t.mock.timers.enable({ apis: ['Date'] });
+      t.mock.method(globalThis, 'setTimeout', (resolve, ms) => {
+        calls.waits.push(ms);
+        t.mock.timers.tick(ms + timerLagMs);
+        resolve();
+      });
+      globalThis.fetch = async (url, init) => {
+        if (url.includes('turnstile')) return Response.json({ success: true });
+        if (url.includes('fake-convex')) {
+          calls.writes++;
+          return Response.json({ status: 'sent' });
+        }
+        if (url === 'https://api.resend.com/emails') {
+          calls.emails.push(init);
+          return respond(calls.emails.length);
+        }
+        throw new Error('unexpected fetch ' + url);
       };
-      const res = await submitContact(makeCtx(), validReq());
-      assert.equal(res.status, 'sent');
-      assert.equal(res.emailSent, false);
+      return calls;
+    }
+
+    it('retries only the notification after a 429 and honors Retry-After', async (t) => {
+      const calls = stubNotification(t, (attempt) => attempt === 1
+        ? new Response(null, { status: 429, headers: { 'Retry-After': '2' } })
+        : Response.json({ id: 'msg_123' }));
+      assert.deepEqual(await submitContact(makeCtx(), validReq()), { status: 'sent', emailSent: true });
+      assert.equal(calls.writes, 1);
+      assert.deepEqual(calls.waits, [2000]);
+      assert.equal(calls.emails.length, 2);
+      assert.equal(calls.emails[0].body, calls.emails[1].body);
+      assert.equal(calls.emails[0].signal, calls.emails[1].signal);
+    });
+
+    it('caps Retry-After and stops when another wait would exhaust the send budget', async (t) => {
+      const calls = stubNotification(t, () => new Response(null, { status: 429, headers: { 'Retry-After': '60' } }));
+      assert.deepEqual(await submitContact(makeCtx(), validReq()), { status: 'sent', emailSent: false });
+      assert.equal(calls.writes, 1);
+      assert.deepEqual(calls.waits, [5000]);
+      assert.equal(calls.emails.length, 2);
+    });
+
+    it('does not resend when the retry timer fires after the deadline', async (t) => {
+      const calls = stubNotification(t, () => {
+        t.mock.timers.tick(8_500);
+        return new Response(null, { status: 429, headers: { 'Retry-After': '1' } });
+      }, 600);
+      assert.deepEqual(await submitContact(makeCtx(), validReq()), { status: 'sent', emailSent: false });
+      assert.deepEqual(calls.waits, [1000]);
+      assert.equal(calls.emails.length, 1);
+    });
+
+    it('stops after three retries on persistent 429s without Retry-After', async (t) => {
+      const calls = stubNotification(t, () => new Response('Rate limited', { status: 429 }));
+      assert.deepEqual(await submitContact(makeCtx(), validReq()), { status: 'sent', emailSent: false });
+      assert.equal(calls.writes, 1);
+      assert.equal(calls.emails.length, 4);
+      assert.equal(calls.waits.length, 3);
+      assert.ok(calls.waits.every((ms) => ms > 0));
+    });
+
+    it('does not retry a non-429 response', async (t) => {
+      const calls = stubNotification(t, () => new Response(null, { status: 503 }));
+      assert.deepEqual(await submitContact(makeCtx(), validReq()), { status: 'sent', emailSent: false });
+      assert.equal(calls.emails.length, 1);
+      assert.deepEqual(calls.waits, []);
     });
 
     it('returns emailSent: true on successful notification', async () => {
@@ -296,16 +353,11 @@ describe('LeadsService.submitContact', () => {
       assert.equal(res.emailSent, true);
     });
 
-    it('still succeeds (stores in Convex) even when email fails', async () => {
-      globalThis.fetch = async (url) => {
-        if (typeof url === 'string' && url.includes('turnstile')) return new Response(JSON.stringify({ success: true }));
-        if (typeof url === 'string' && url.includes('fake-convex')) return new Response(JSON.stringify({ status: 'sent' }));
-        if (typeof url === 'string' && url.includes('resend')) throw new Error('Network failure');
-        return new Response('{}');
-      };
-      const res = await submitContact(makeCtx(), validReq());
-      assert.equal(res.status, 'sent');
-      assert.equal(res.emailSent, false);
+    it('does not retry a network failure after storing the lead', async (t) => {
+      const calls = stubNotification(t, () => { throw new Error('Network failure'); });
+      assert.deepEqual(await submitContact(makeCtx(), validReq()), { status: 'sent', emailSent: false });
+      assert.equal(calls.writes, 1);
+      assert.equal(calls.emails.length, 1);
     });
   });
 
