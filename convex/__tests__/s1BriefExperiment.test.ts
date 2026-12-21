@@ -223,6 +223,23 @@ describe("S1 brief experiment", () => {
     expect((await read(t, Date.now())).followerSample.assigned).toBe(0);
   });
 
+  test("stopping with a stored offer preserves uncertainty without retrying delivery", async () => {
+    const t = setup();
+    const userId = await idFor("interrupted", true);
+    await seed(t, userId, true);
+    await scan(t);
+    await t.mutation(internal.lifecycle.send.storeLifecyclePayload, {
+      userId, stage: "s1", payload: {
+        to: userId + "@worldmonitor-qa.io", subject: "sample", text: "sample",
+        html: "action=start-digest-trial", unsubscribeUrl: null,
+      },
+    });
+    vi.stubEnv(flag, "");
+    await finish(t);
+    expect(fetch).not.toHaveBeenCalled();
+    expect((await read(t, Date.now())).followerSample).toMatchObject({ offersSent: 0, acceptanceUnknown: 1 });
+  });
+
   test.each(["rollback", "suppressed", "trial"] as const)(
     "rechecks %s after assignment before sending", async reason => {
       const t = setup();

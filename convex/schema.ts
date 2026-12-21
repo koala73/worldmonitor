@@ -1861,7 +1861,7 @@ export default defineSchema({
     reconciledAt: v.number(),
   })
     .index("by_dodoPaymentId", ["dodoPaymentId"])
-    .index("by_user_pending", ["userId", "pendingOccurredAt"])
+    .index("by_user_result_pending", ["userId", "action", "observedStatus", "pendingOccurredAt"])
     .index("by_reconciledAt", ["reconciledAt"]),
 
   // One reusable admission counter per account, independent of provider alarms.

@@ -22,7 +22,7 @@ import {
   isPaymentChargeRevoked,
   summarizePaymentRevocations,
 } from "../payments/subscriptionHelpers";
-import { CHECKOUT_SESSION_EVENT_RETENTION_MS, firstPaymentOutcome, PaymentHistoryLimitError } from "../payments/checkoutSessionLog";
+import { CHECKOUT_SESSION_EVENT_RETENTION_MS, reportPaymentOutcome } from "../payments/checkoutSessionLog";
 import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { alertExperimentId } from "../readouts/types";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
@@ -1083,7 +1083,7 @@ export const sendWeeklyLifecycleReadout = internalAction({
 
 function emptyS1Arm() {
   return {
-    assigned: 0, offersSent: 0, mature7d: 0, trial7d: 0, s1Trial7d: 0,
+    assigned: 0, offersSent: 0, acceptanceUnknown: 0, mature7d: 0, trial7d: 0, s1Trial7d: 0,
     unsubscribed7d: 0, complaints7d: 0, mature21d: 0, hostedCheckout: 0,
     firstPaid: 0, paidTimingUnknown: 0,
   };
@@ -1112,6 +1112,10 @@ export const s1BriefExperiment = internalQuery({
       const bucket = arms[arm];
       bucket.assigned++;
       if (row.offersTrial && row.sentAt !== undefined && row.sentAt <= asOfMs) bucket.offersSent++;
+      // offersTrial is set when storing the payload and survives terminal cleanup.
+      // A provider POST may have succeeded before the ledger recorded acceptance.
+      if (row.offersTrial && row.sentAt === undefined &&
+          (row.status === "skipped" || row.status === "abandoned")) bucket.acceptanceUnknown++;
       const week = assignedAt + 7 * DAY_MS;
       if (week > asOfMs) continue;
       bucket.mature7d++;
@@ -1142,13 +1146,8 @@ export const s1BriefExperiment = internalQuery({
         .withIndex("by_user_occurredAt", q => q.eq("userId", row.userId)
           .gte("occurredAt", assignedAt).lt("occurredAt", end)).first();
       if (checkout) bucket.hostedCheckout++;
-      try {
-        const outcome = await firstPaymentOutcome(ctx, row.userId, assignedAt, end, asOfMs);
-        if (outcome) bucket[outcome]++;
-      } catch (error) {
-        if (!(error instanceof PaymentHistoryLimitError)) throw error;
-        bucket.paidTimingUnknown++;
-      }
+      const outcome = await reportPaymentOutcome(ctx, row.userId, assignedAt, end, asOfMs);
+      if (outcome) bucket[outcome]++;
     }
     return { ...arms, isDone, continueCursor };
   },

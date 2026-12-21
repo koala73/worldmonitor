@@ -230,7 +230,7 @@ export const welcomeExperimentFunnel = internalQuery({
       const bucket = arms[arm];
       bucket.hostedCheckout++;
 
-      const outcome = await firstPaymentOutcome(ctx, userId, assignedAt, end, asOfMs);
+      const outcome = await reportPaymentOutcome(ctx, userId, assignedAt, end, asOfMs);
       if (outcome) bucket[outcome]++;
     }
     return { ...arms, isDone, continueCursor };
@@ -238,6 +238,18 @@ export const welcomeExperimentFunnel = internalQuery({
 });
 
 export class PaymentHistoryLimitError extends Error {}
+
+/** Keep bounded payment lookups local to one account in both paginated reports. */
+export async function reportPaymentOutcome(
+  ctx: QueryCtx, userId: string, assignedAt: number, end: number, asOfMs: number,
+) {
+  try {
+    return await firstPaymentOutcome(ctx, userId, assignedAt, end, asOfMs);
+  } catch (error) {
+    if (!(error instanceof PaymentHistoryLimitError)) throw error;
+    return "paidTimingUnknown" as const;
+  }
+}
 
 /** Account-level first charge in [assignedAt, end), shared by funnel reports. */
 export async function firstPaymentOutcome(
@@ -262,12 +274,13 @@ export async function firstPaymentOutcome(
   // known first success. Inspect only those markers and their own charges.
   const boundary = firstPaidAt < end ? assignedAt : end;
   const markers = ctx.db.query("paymentReconciliationAttempts")
-    .withIndex("by_user_pending", q => q.eq("userId", userId).lt("pendingOccurredAt", boundary));
+    .withIndex("by_user_result_pending", q => q.eq("userId", userId)
+      .eq("action", "terminal_reconciled").eq("observedStatus", "succeeded")
+      .lt("pendingOccurredAt", boundary));
   let checked = 0;
   for await (const marker of markers) {
+    if (marker.reconciledAt > asOfMs || marker.reconciledAt < firstPaidAt) continue;
     if (++checked > HISTORY_LIMIT) throw new PaymentHistoryLimitError("Reconciliation history exceeds report limit");
-    if (marker.action !== "terminal_reconciled" || marker.observedStatus !== "succeeded" ||
-        marker.reconciledAt > asOfMs || marker.reconciledAt < firstPaidAt) continue;
     const history = ctx.db.query("paymentEvents")
       .withIndex("by_dodoPaymentId", q => q.eq("dodoPaymentId", marker.dodoPaymentId));
     let successes = 0;
