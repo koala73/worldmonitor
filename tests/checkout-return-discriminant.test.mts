@@ -99,7 +99,7 @@ describe('resolveCheckoutReturnRouting', () => {
   });
 
   it('routes a non-desktop URL success to account checkout', () => {
-    assert.deepEqual(resolveCheckoutReturnRouting({ kind: 'success' }, false), { kind: 'account' });
+    assert.deepEqual(resolveCheckoutReturnRouting({ kind: 'success', trigger: 'provider-status' }, false), { kind: 'account' });
   });
 
   it('accepts an overlay flag only when the URL had no checkout outcome', () => {
@@ -124,12 +124,12 @@ describe('handleCheckoutReturn', () => {
 
   it('returns { kind: "success" } for status=active', () => {
     setUrl(`${BASE_URL}?subscription_id=sub_X&status=active`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'provider-status' });
   });
 
   it('returns { kind: "success" } for status=succeeded', () => {
     setUrl(`${BASE_URL}?subscription_id=sub_X&status=succeeded`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'provider-status' });
   });
 
   it('returns { kind: "failed" } for status=failed with raw status preserved', () => {
@@ -145,6 +145,26 @@ describe('handleCheckoutReturn', () => {
   it('returns { kind: "failed" } for status=cancelled', () => {
     setUrl(`${BASE_URL}?subscription_id=sub_X&status=cancelled`);
     assert.deepEqual(handleCheckoutReturn(), { kind: 'failed', rawStatus: 'cancelled' });
+  });
+
+  for (const status of ['pending', 'processing', 'requires_customer_action']) {
+    it(`returns { kind: "pending" } for status=${status}, which is neither paid nor declined`, () => {
+      setUrl(`${BASE_URL}?subscription_id=sub_X&status=${status}`);
+      assert.deepEqual(handleCheckoutReturn(), { kind: 'pending' });
+      assert.equal(_loc.href, BASE_URL, 'checkout params are removed');
+    });
+  }
+
+  it('does not promote a pending payment to success through a marker or overlay flag', () => {
+    setUrl(`${BASE_URL}?payment_id=pay_X&status=pending&wm_checkout=success`);
+    const result = handleCheckoutReturn();
+    assert.deepEqual(result, { kind: 'pending' });
+    assert.deepEqual(resolveCheckoutReturnRouting(result, true), { kind: 'none' });
+  });
+
+  it('ignores a pending status without a Dodo ID', () => {
+    setUrl(`${BASE_URL}?status=pending`);
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'none' });
   });
 
   it('treats unknown status as failed (prefer surfacing over silent success)', () => {
@@ -179,7 +199,7 @@ describe('handleCheckoutReturn', () => {
 describe('handleCheckoutReturn — /pro overlay-success marker (?wm_checkout=)', () => {
   it('returns { kind: "success" } for ?wm_checkout=success alone (no Dodo params)', () => {
     setUrl(`${BASE_URL}?wm_checkout=success`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'success-marker' });
   });
 
   it('cleans the wm_checkout param from URL after handling', () => {
@@ -201,12 +221,12 @@ describe('handleCheckoutReturn — /pro overlay-success marker (?wm_checkout=)',
     // via a manually-constructed URL), the Dodo status carries the
     // richer information and should be honored.
     setUrl(`${BASE_URL}?subscription_id=sub_X&status=active&wm_checkout=success`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'provider-status' });
   });
 
   it('Dodo success status wins over the dashboard return marker used by 3DS redirects', () => {
     setUrl(`${BASE_URL}?wm_checkout=return&subscription_id=sub_X&status=active`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'provider-status' });
     assert.equal(_loc.href, BASE_URL);
   });
 
@@ -222,7 +242,7 @@ describe('handleCheckoutReturn — /pro overlay-success marker (?wm_checkout=)',
       JSON.stringify({ productId: 'prod_monthly', startedAt: Date.now() }),
     );
     setUrl(`${BASE_URL}?wm_checkout=return`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'success' });
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'saved-attempt' });
     assert.equal(_loc.href, BASE_URL);
   });
 

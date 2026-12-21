@@ -122,6 +122,9 @@ export type LifecycleSkipReason =
   | "black_friday_recent"
   | "daily_cap"
   | "already_activated"
+  | "s1_silent_control"
+  | "s1_experiment_stopped"
+  | "trial_ineligible"
   | "no_trial"
   | "not_due"
   | "window_closed"
@@ -135,12 +138,14 @@ export type LifecycleVerdict =
       stage: LifecycleStage;
       email: string;
       trialEligible?: boolean;
+      s1Experiment?: Doc<"lifecycleEmails">["s1Experiment"];
       trialEndsAt?: number;
       s4Country?: S4CountrySummary;
     }
   | {
       ok: false;
       reason: LifecycleSkipReason;
+      s1Experiment?: Doc<"lifecycleEmails">["s1Experiment"];
       retryWithinWindow: boolean;
     };
 
@@ -337,6 +342,14 @@ export async function selectS4CountrySummary(
   };
 }
 
+// Independent of the parent lifecycle holdout. Only new signups in the
+// configured 28-day window can enter, on the first eligible scan.
+export async function assignS1Sample(userId: string): Promise<boolean> {
+  const bytes = new TextEncoder().encode(`s1-brief-v1:${userId}`);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return digest[0]! < 128;
+}
+
 function reject(reason: LifecycleSkipReason, retryWithinWindow = false): LifecycleVerdict {
   return { ok: false, reason, retryWithinWindow };
 }
@@ -452,8 +465,14 @@ export async function evaluateLifecycleEligibility(
           .withIndex("by_user", (q) => q.eq("userId", userId))
           .first(),
       ]);
-      if (trial || follow) return reject("already_activated", false);
-      if (mode === "scan") return { ok: true, userId, stage, email };
+      if (trial) return reject("already_activated");
+      const startMs = Number(process.env.LIFECYCLE_S1_BRIEF_START_MS);
+      let assignment = ledgerRow?.s1Experiment;
+      if (assignment && assignment.startMs !== startMs) return reject("s1_experiment_stopped");
+      const enroll = !assignment && mode === "scan" && Number.isSafeInteger(startMs) && startMs > 0 &&
+        user.firstSeenAt >= startMs && user.firstSeenAt < startMs + 28 * DAY_MS;
+      if (follow && !enroll && assignment?.arm !== "followerSample") return reject("already_activated");
+      if (mode === "scan" && !enroll && !assignment) return { ok: true, userId, stage, email };
       const trialEligibility = await isDigestTrialEligible(
         ctx,
         userId,
@@ -469,11 +488,25 @@ export async function evaluateLifecycleEligibility(
           businessGrantsByUserId: paidSnapshot.businessGrantsByUserId,
         },
       );
+      if (enroll && trialEligibility.eligible) {
+        const sample = await assignS1Sample(userId);
+        assignment = {
+          startMs, assignedAt: now,
+          arm: follow ? (sample ? "followerSample" : "followerSilent") : (sample ? "sample" : "standard"),
+        };
+      }
+      if (assignment?.arm === "followerSilent") {
+        return { ok: false, reason: "s1_silent_control", retryWithinWindow: false, s1Experiment: assignment };
+      }
+      if (follow && !assignment) return reject("already_activated");
+      // Never substitute an unrelated alerts nudge for an experimental offer.
+      if (assignment && !trialEligibility.eligible) return reject("trial_ineligible");
       return {
         ok: true,
         userId,
         stage,
         email,
+        ...(assignment ? { s1Experiment: assignment } : {}),
         trialEligible: trialEligibility.eligible,
       };
     }
@@ -752,6 +785,7 @@ function buildCopyInputForVerdict(
     case "s1":
       return {
         stage: "s1",
+        sampleBrief: verdict.s1Experiment?.arm === "sample" || verdict.s1Experiment?.arm === "followerSample",
         ...(verdict.trialEligible === false ? { trialEligible: false } : {}),
         unsubscribeUrl,
       };

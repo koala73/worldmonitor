@@ -1,3 +1,4 @@
+import { onlyNavigationWarningsMissing } from './chokepoint-coverage';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { premiumFetch } from '@/services/premium-fetch';
 import type { CargoType } from '@/config/bypass-corridors';
@@ -97,12 +98,11 @@ const emptyShipping: GetShippingRatesResponse = { indices: [], fetchedAt: '', up
 const emptyChokepoints: GetChokepointStatusResponse = { chokepoints: [], fetchedAt: '', upstreamUnavailable: false };
 const emptyMinerals: GetCriticalMineralsResponse = { minerals: [], fetchedAt: '', upstreamUnavailable: false };
 const isCacheableChokepointStatus = (value: GetChokepointStatusResponse): boolean =>
-  value.chokepoints.length > 0 && !value.upstreamUnavailable;
+  value.chokepoints.length > 0 && (!value.upstreamUnavailable || onlyNavigationWarningsMissing(value.chokepoints));
 
 // A hydrated response is returned immediately for first paint, then refreshed
 // once in the background. The breaker coalesces the normal cached case; this
-// service-owned promise also coalesces degraded hydration, which is deliberately
-// not admitted to the breaker cache.
+// service-owned promise also coalesces hydration that the breaker cannot cache.
 const chokepointHydrationRefreshes = new WeakMap<
   GetChokepointStatusResponse,
   Promise<GetChokepointStatusResponse>

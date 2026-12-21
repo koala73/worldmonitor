@@ -42,7 +42,7 @@ export const TRAVEL_RISK_FEEDS: readonly TravelRiskFeed[] = [
   { id: 'advisories', key: 'intelligence:advisories:v1', metaKey: 'seed-meta:intelligence:advisories', maxStaleMin: 120, name: 'Government travel advisories (US State Dept, UK FCDO, Australia DFAT Smartraveller, CDC travel notices, US embassy alerts)' },
   { id: 'ucdp', key: 'conflict:ucdp-events:v1', metaKey: 'seed-meta:conflict:ucdp-events', maxStaleMin: 420, honorContentAge: true, name: 'UCDP Georeferenced Event Dataset, candidate events' },
   { id: 'unrest', key: 'unrest:events:v1', metaKey: 'seed-meta:unrest:events', maxStaleMin: 120, name: 'World Monitor unrest feed (unverified media signals)' },
-  { id: 'earthquakes', key: 'seismology:earthquakes:v1', metaKey: 'seed-meta:seismology:earthquakes', maxStaleMin: 30, name: 'USGS earthquakes of magnitude 4.5 and above over the past 7 days, plus Natural Resources Canada' },
+  { id: 'earthquakes', key: 'seismology:earthquakes:v1', metaKey: 'seed-meta:seismology:earthquakes', maxStaleMin: 30, name: 'Earthquakes of magnitude 4.5 and above over the past 7 days from USGS, Natural Resources Canada and EMSC' },
   { id: 'natural', key: 'natural:events:v1', metaKey: 'seed-meta:natural:events', maxStaleMin: 120, name: 'Natural events (GDACS, NASA EONET, NOAA NHC)' },
   { id: 'weather', key: 'weather:alerts:v1', metaKey: 'seed-meta:weather:alerts', maxStaleMin: 45, name: 'Weather alerts (US NWS, Environment Canada, WMO SWIC)' },
   { id: 'outbreaks', key: 'health:disease-outbreaks:v1', metaKey: 'seed-meta:health:disease-outbreaks', maxStaleMin: 2880, name: 'Disease outbreak reports (WHO, CDC, ECDC, CIDRAP and others)' },
@@ -647,6 +647,11 @@ const NATURAL_TOPIC = 'Natural events and tropical cyclones';
 
 const WEATHER_SOURCE_NAMES: Record<string, string> = { nws: 'US NWS', eccc: 'Environment Canada', swic: 'WMO SWIC' };
 
+function failedProviderNote(source: SourceSnapshot, names: Record<string, string>): string | null {
+  const failed = (source.failedProviders ?? []).map((provider) => names[provider]).filter(Boolean);
+  return failed.length > 0 ? `${failed.join(' and ')} did not refresh at the last update` : null;
+}
+
 function weatherBlock(source: SourceSnapshot, trip: TripCountry, cap: number, nowMs: number): Block {
   const topic = 'Weather alerts';
   const name = 'weather alert feed';
@@ -683,6 +688,8 @@ function weatherBlock(source: SourceSnapshot, trip: TripCountry, cap: number, no
   });
 }
 
+const EARTHQUAKE_SOURCE_NAMES: Record<string, string> = { usgs: 'USGS', nrcan: 'Natural Resources Canada', emsc: 'EMSC' };
+
 function earthquakeBlock(source: SourceSnapshot, trip: TripCountry, cap: number): Block {
   const topic = 'Earthquakes';
   const name = 'earthquake feed';
@@ -708,9 +715,11 @@ function earthquakeBlock(source: SourceSnapshot, trip: TripCountry, cap: number)
     }];
   });
   const updated = updatedPhrase(source);
+  const failure = failedProviderNote(source, EARTHQUAKE_SOURCE_NAMES);
+  const note = failure ? ` Note: ${failure}, so events may be missing or carried from an earlier refresh.` : '';
   return listBlock(topic, matched, cap, {
-    reported: `${plural(matched.length, 'earthquake', 'earthquakes')} of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS and Natural Resources Canada, ${updated}).`,
-    none: `No earthquake of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS and Natural Resources Canada, ${updated}).`,
+    reported: `${plural(matched.length, 'earthquake', 'earthquakes')} of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS, Natural Resources Canada and EMSC, ${updated}).${note}`,
+    none: `No earthquake of magnitude 4.5 or more inside ${trip.countryName}'s bounding box in the past 7 days (USGS, Natural Resources Canada and EMSC, ${updated}).${note}`,
   });
 }
 
@@ -830,7 +839,7 @@ export function seasonalBlock(trip: TripCountry, input: TripInput, calendar: Sea
 function hazardBlocks(sources: TravelRiskSources, trip: TripCountry, input: TripInput, cap: number, nowMs: number): Block[] {
   return [
     withOrigin(isolated('Weather alerts', 'weather alert feed', () => weatherBlock(sources.feeds.weather, trip, cap, nowMs)), 'US NWS, Environment Canada, WMO SWIC', sources.feeds.weather),
-    withOrigin(isolated('Earthquakes', 'earthquake feed', () => earthquakeBlock(sources.feeds.earthquakes, trip, cap)), 'USGS and NRCan', sources.feeds.earthquakes),
+    withOrigin(isolated('Earthquakes', 'earthquake feed', () => earthquakeBlock(sources.feeds.earthquakes, trip, cap)), 'USGS, NRCan and EMSC', sources.feeds.earthquakes),
     withOrigin(isolated(NATURAL_TOPIC, 'natural event feed', () => naturalEventBlock(sources.feeds.natural, trip, cap)), 'GDACS, NASA EONET, NOAA NHC', sources.feeds.natural),
     seasonalBlock(trip, input),
   ];
@@ -1070,14 +1079,17 @@ function payloadProblem(id: string, source: SourceSnapshot): string | null {
   return field && !list(source.value, field) ? 'the snapshot did not have the expected shape' : null;
 }
 
-function sourceRow(name: string, source: SourceSnapshot, problem: string | null = null): SourceRow {
+const FEED_PROVIDER_NAMES: Record<string, Record<string, string>> = { earthquakes: EARTHQUAKE_SOURCE_NAMES, weather: WEATHER_SOURCE_NAMES };
+
+function sourceRow(name: string, source: SourceSnapshot, problem: string | null = null, note: string | null = null): SourceRow {
   if (source.status !== 'ok') return { source: name, updatedAt: source.updatedAt, status: 'unavailable', note: source.reason };
   if (problem) return { source: name, updatedAt: source.updatedAt, status: 'unavailable', note: problem };
-  return { source: name, updatedAt: source.updatedAt, status: source.stale ? 'out_of_date' : 'current', note: null };
+  return { source: name, updatedAt: source.updatedAt, status: source.stale ? 'out_of_date' : 'current', note };
 }
 
 function sourceRows(sources: TravelRiskSources, trip: TripInput): SourceRow[] {
-  const rows = TRAVEL_RISK_FEEDS.map((feed) => sourceRow(feed.name, sources.feeds[feed.id], payloadProblem(feed.id, sources.feeds[feed.id])));
+  const rows = TRAVEL_RISK_FEEDS.map((feed) => sourceRow(feed.name, sources.feeds[feed.id], payloadProblem(feed.id, sources.feeds[feed.id]),
+    failedProviderNote(sources.feeds[feed.id], FEED_PROVIDER_NAMES[feed.id] ?? {})));
   rows.push(sourceRow(HOTSPOT_SOURCE_NAME, sources.hotspots,
     sources.hotspots.status === 'ok' && !list(record(sources.hotspots.value)?.data, 'hotspots') ? 'the hotspot model returned no hotspot list' : null));
   const scored = trip.countries.filter((country) => CII_SCORED_CODES.has(country.countryCode));

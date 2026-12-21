@@ -83,7 +83,7 @@ test('GDACS tropical cyclones publish as fresh when response headers take 80 sec
   mockTransportClock(t);
   const cyclone = {
     type: 'Feature', geometry: { type: 'Point', coordinates: [10, -20] },
-    properties: { eventtype: 'TC', eventid: 8, alertlevel: 'Orange', name: 'Cyclone', fromdate: new Date(NOW).toISOString() },
+    properties: { eventtype: 'TC', eventid: 8, alertlevel: 'Orange', name: 'Cyclone', fromdate: new Date(NOW).toISOString(), iscurrent: 'true' },
   };
   const transport = fixture((source, _attempt, { signal }) => {
     if (source !== 'gdacs:TC') return;
@@ -458,6 +458,20 @@ test('GDACS HTTP 404 retries once inside the remaining 110 s budget while EONET 
   const late = await run(exhausted);
   assert.equal(exhausted.calls.get('gdacs:FL'), 1);
   assert.deepEqual(naturalEventsAfterPublish(late).freshnessMetaPatch.failedSources, ['gdacs:FL']);
+});
+
+// On the Railway ticks where GDACS MAP answered 404, SEARCH answered 400 with a
+// short JSON body (10 VO failures, 2026-12-07..14, #12547). The query is fixed
+// and valid, so a SEARCH 400 is the same backend failure and gets one retry.
+// A MAP 400 is the documented "Eventtype is required" contract error and stays final.
+test('GDACS SEARCH HTTP 400 retries once; a GDACS MAP 400 does not', async () => {
+  const transport = fixture((source, attempt) => {
+    if ((source === 'gdacs:VO' || source === 'gdacs:FL') && attempt === 1) return new Response('{"message":"error"}', { status: 400 });
+  });
+  const result = await run(transport);
+  assert.equal(transport.calls.get('gdacs:VO'), 2);
+  assert.equal(transport.calls.get('gdacs:FL'), 1);
+  assert.deepEqual(naturalEventsAfterPublish(result).freshnessMetaPatch.failedSources, ['gdacs:FL']);
 });
 
 test('permanent HTTP errors, invalid JSON and malformed source data are not retried', async () => {

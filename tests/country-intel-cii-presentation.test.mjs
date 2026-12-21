@@ -94,6 +94,9 @@ async function fixture(run, { initial = score(), realController = false } = {}) 
   CountryIntelManager.isCountryHeadline = () => false;
   CountryIntelManager.getCountrySearchTerms = () => [];
   CountryIntelManager.firstMentionPosition = () => Infinity;
+  CountryIntelManager.isCountryMentioned = () => false;
+  CountryIntelManager.getCountryHeadlineNames = country => [country];
+  CountryIntelManager.getCountryHeadlineContextTerms = () => [];
   state.makePanel = () => {
     const panel = harness.createPanel();
     for (const name of ['updateSignalDetails', 'updateMilitaryActivity', 'updateSignals', 'updateChinaCountrySummary', 'updateNews', 'updateInfrastructure', 'updateBrief', 'updateCountryFacts', 'updateEnergyProfile', 'updateMaritimeActivity', 'updateMarkets', 'updateHousingCycle', 'setSectionFailure', 'setSectionCoverage']) panel[name] = () => {};
@@ -272,6 +275,18 @@ test('R14: olderRefresh pending same-country opening preserves current callbacks
     old.stock(stock); fixtureState.check(68); assert.ok(fixtureState.rows().some(indicator => indicator.label === 'Stock Index'));
     fixtureState.scores.CN = score(75); pending.resolve({}); await opening; fixtureState.check(75);
     old.imf(imf); fixtureState.check(75); assert.ok(!fixtureState.rows().some(indicator => indicator.label === 'Real GDP Growth'));
+  });
+});
+test('a refresh that rebuilds signal rows keeps the stock row', async () => {
+  await fixture(async fixtureState => {
+    await fixtureState.open(); fixtureState.hydrations[0].stock(stock);
+    fixtureState.manager.buildFallbackSignalLines = (_score, _signals, _name, context) => (context.stockIndex ? [context.stockIndex] : []);
+    fixtureState.ctx.countryBriefPage.isSignalRowsBrief = () => true;
+    await fixtureState.refresh(score(68));
+    assert.equal(fixtureState.briefPayloads.at(-1).brief, 'Fixture index: 100.25 (-1.25% week)');
+    fixtureState.hydrations[0].stock({ ...stock, available: false });
+    await fixtureState.refresh(score(68));
+    assert.equal(fixtureState.briefPayloads.at(-1).brief, '');
   });
 });
 test('R15: failed latest refresh retains applied pair and cannot revive an older completion', async () => {

@@ -14,6 +14,14 @@ export interface BillingModeTier {
   annualProductId?: string;
 }
 
+export function resumedBillingMode(tiers: BillingModeTier[], productId?: string): 'monthly' | 'annual' | undefined {
+  if (!productId) return;
+  for (const tier of tiers) {
+    if (productId === tier.annualProductId) return 'annual';
+    if (productId === tier.monthlyProductId) return 'monthly';
+  }
+}
+
 export interface ResolvedCheckoutProduct {
   productId: string;
   /**

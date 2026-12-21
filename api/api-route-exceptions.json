@@ -24,6 +24,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/dashboard-shell.ts",
+      "category": "non-json",
+      "reason": "Serves the built dashboard HTML page with the current World Brief added to it, so the brief is part of the first paint. middleware.ts rewrites www /dashboard here. The response is an HTML document.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/open-data-chokepoints.js",
       "category": "non-json",
       "reason": "Serves the CC BY 4.0 chokepoint status open dataset at /data/v1/chokepoints/ as byte-exact dated JSON and CSV files from the Redis archive the daily open-data workflow publishes. The file contract is a published static-file layout, not an RPC envelope.",
@@ -1049,6 +1056,13 @@
       "path": "api/user/passkey-offer.ts",
       "category": "internal-helper",
       "reason": "Passkey-offer controller reservation endpoint. Clerk-authenticated; claims one of three account slots with Redis HSETNX so concurrent or stale browsers cannot lower or bypass the lifetime prompt cap. Clerk unsafe metadata remains a migration source and browser-readable terminal mirror. The unversioned response is private UI coordination state, not a product data API.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/news/v1/list-feed-digest.ts",
+      "category": "internal-helper",
+      "reason": "Vercel placement only. Re-exports the news sebuf gateway for the existing digest RPC. Remove with the exact route if the Virginia experiment ends.",
       "owner": "@koala73",
       "removal_issue": null
     },

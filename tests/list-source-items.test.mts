@@ -8,7 +8,7 @@ import { newsHandler } from '../server/worldmonitor/news/v1/handler';
 import { REVOKED_URLS_KEY, __resetRevocationMemoForTest } from '../server/_shared/digest-revocations';
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
 import { drainResponseHeaders } from '../server/_shared/response-headers';
-import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
+import { __resetFeedBatchL1ForTests, rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
 import { INTEL_SOURCES, VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { createNewsServiceRoutes, type ListSourceItemsResponse } from '../src/generated/server/worldmonitor/news/v1/service_server';
 import { validateGeneratedRequest } from '../server/request-validator';
@@ -18,7 +18,7 @@ beforeEach(__resetRevocationMemoForTest);
 
 const route = createNewsServiceRoutes(newsHandler, { validateRequest: validateGeneratedRequest })
   .find(entry => entry.path.endsWith('/list-source-items'))!;
-const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE'] as const;
+const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE', 'WM_TEST_ENABLE_L1_CACHE'] as const;
 const oldEnv = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
 const originalFetch = globalThis.fetch;
 let cache: Map<string, unknown>;
@@ -88,6 +88,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  __resetFeedBatchL1ForTests();
   globalThis.fetch = originalFetch;
   for (const key of envKeys) {
     if (oldEnv[key] === undefined) delete process.env[key];
@@ -97,6 +98,25 @@ afterEach(() => {
 });
 
 describe('ListSourceItems', () => {
+  it('keeps a warm source usable without caching a failed batch for the other source', async () => {
+    process.env.WM_TEST_ENABLE_L1_CACHE = '1';
+    feedRow('full', EUROPE_A!, 1);
+    feedRow('full', EUROPE_B!, 1);
+    await request({ category: 'europe', sources: [EUROPE_A!.name] });
+    const query = { category: 'europe', sources: [EUROPE_A!.name, EUROPE_B!.name].sort(), public: '1' };
+    const healthy = globalThis.fetch;
+    for (const failure of [new Response(null, { status: 503 }), Response.json([{ error: 'failed' }]), Response.json([])]) {
+      globalThis.fetch = async () => failure;
+      const partial = await request(query);
+      assert.equal(partial.payload.items.length, 1);
+      assert.equal(drainResponseHeaders(partial.req)?.['X-No-Cache'], '1');
+    }
+    globalThis.fetch = healthy;
+    const recovered = await request(query);
+    assert.equal(recovered.payload.items.length, 2);
+    assert.equal(drainResponseHeaders(recovered.req)?.['X-No-Cache'], undefined);
+  });
+
   it('returns the newest three cached items of each found source', async () => {
     feedRow('full', EUROPE_A!, 5);
     feedRow('full', EUROPE_B!, 1);

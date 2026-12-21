@@ -28,6 +28,7 @@ import { isTrustedReturnUrlOrigin } from "./returnUrlOrigin";
 import {
   CHECKOUT_RATE_LIMITED,
   CHECKOUT_RATE_LIMIT_MAX_ATTEMPTS,
+  CHECKOUT_RATE_LIMIT_RETRY_BUDGET_MS,
   isCheckoutTimedOutOutcome,
   isCheckoutRateLimitedOutcome,
   checkoutRetryDeadline,
@@ -39,6 +40,7 @@ import {
   recordTerminalCheckoutRateLimit,
   recordTerminalCheckoutTimeout,
 } from "./checkoutRateLimitAlarm";
+import { authExperiment, type AuthExperiment, welcomeExperiment, type WelcomeExperiment } from "../lib/welcomeExperiment";
 import { recordCreatedCheckoutSession } from "./checkoutSessionLog";
 
 // MCP paid-funnel campaign marker (#6716). Imported, never re-declared: a
@@ -219,6 +221,8 @@ interface CheckoutArgs {
   mcpClientSource?: string;
   /** First-touch acquisition source from the browser; re-validated here. */
   acquisition?: unknown;
+  welcomeExperiment?: WelcomeExperiment;
+  authExperiment?: AuthExperiment;
 }
 
 interface UserInfo {
@@ -373,6 +377,7 @@ async function _createCheckoutSession(
   ctx: ActionCtx,
   args: CheckoutArgs,
   user: UserInfo,
+  attributionDeadline: number,
 ): Promise<
   | (Omit<Awaited<ReturnType<typeof createDodoCheckoutSession>>, "session_id"> & { anonymous_claim_token?: string })
   | CheckoutRateLimitedOutcome
@@ -479,6 +484,10 @@ async function _createCheckoutSession(
     metadata.wm_plan_key = planKey;
   }
   const isPass = Boolean(planKey && PRODUCT_CATALOG[planKey]?.pass);
+  const returnParams = new URL(returnUrl).searchParams;
+  // A desktop retry must retain the originating account confirmation.
+  const webCancellation = !isPass && !args.checkoutChannel
+    && returnParams.get("wm_checkout") === "return" && returnParams.get("wm_src") !== "desktop";
   if (args.referralCode) {
     // `affonso_referral` is the Dodo ↔ Affonso vendor-contracted metadata
     // key — Dodo forwards values on this exact key to Affonso's referral-
@@ -538,6 +547,9 @@ async function _createCheckoutSession(
         createDodoCheckoutSession({
           product_cart: [{ product_id: args.productId, quantity: 1 }],
           return_url: returnUrl,
+          ...(webCancellation
+            ? { cancel_url: `https://www.worldmonitor.app/pro?wm_checkout_cancel=${encodeURIComponent(args.productId)}` }
+            : {}),
           // Prefill the signed-in email and name so buyers don't retype them.
           // #2809 dropped this because Dodo made prefilled fields read-only;
           // the allow_customer_editing_* flags below keep both editable, so a
@@ -553,6 +565,8 @@ async function _createCheckoutSession(
           // full street address.
           minimal_address: true,
           feature_flags: {
+            // Dodo's hosted wallet-first flow. Keep channel and pass policies intact.
+            ...(planKey === "pro_monthly" || planKey === "pro_annual" ? { single_page: true } : {}),
             allow_discount_code: true,
             allow_customer_editing_email: true,
             allow_customer_editing_name: true,
@@ -612,6 +626,11 @@ async function _createCheckoutSession(
       return result;
     }
     const { session_id: sessionId, ...session } = result;
+    const eligible = !anonymousClaimToken && !args.checkoutChannel;
+    const inBudget = Date.now() < attributionDeadline;
+    if (eligible && (args.welcomeExperiment || args.authExperiment) && !inBudget) {
+      console.warn("[checkout-session-log] attribution skipped: checkout budget elapsed");
+    }
     await recordCreatedCheckoutSession(ctx, {
       userId: user.userId,
       productId: args.productId,
@@ -619,6 +638,8 @@ async function _createCheckoutSession(
       ...(args.checkoutChannel ? { checkoutChannel: args.checkoutChannel } : {}),
       ...(attributionSource ? { attributionSource } : {}),
       anonymous: anonymousClaimToken !== null,
+      welcomeExperiment: eligible && inBudget ? args.welcomeExperiment : undefined,
+      authExperiment: eligible && inBudget ? args.authExperiment : undefined,
     });
     return anonymousClaimToken
       ? { ...session, anonymous_claim_token: anonymousClaimToken }
@@ -662,11 +683,16 @@ export const internalCreateCheckout = internalAction({
     checkoutChannel: v.optional(v.literal("mcp")),
     mcpClientSource: v.optional(v.string()),
     acquisition: v.optional(acquisitionValidator),
+    welcomeExperiment: v.optional(welcomeExperiment),
+    authExperiment: v.optional(authExperiment),
     // "Start a new checkout anyway" — skips ONLY the pending-payment guard
     // (#4438). The subscription guard still applies.
     bypassPendingGuard: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    // Count admission time against optional analytics, without shortening
+    // the provider retry budget or spending the edge relay's return margin.
+    const attributionDeadline = Date.now() + CHECKOUT_RATE_LIMIT_RETRY_BUDGET_MS;
     if (!args.userId) {
       throw new ConvexError("userId is required");
     }
@@ -718,12 +744,15 @@ export const internalCreateCheckout = internalAction({
         checkoutChannel: args.checkoutChannel,
         mcpClientSource: args.mcpClientSource,
         acquisition: args.acquisition,
+        welcomeExperiment: args.welcomeExperiment,
+        authExperiment: args.authExperiment,
       },
       {
         userId: args.userId,
         email: args.email,
         name: args.name,
       },
+      attributionDeadline,
     );
   },
 });

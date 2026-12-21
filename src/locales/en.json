@@ -1162,6 +1162,7 @@
       "noShipping": "Shipping rate data not available",
       "noMinerals": "Mineral data loading...",
       "upstreamUnavailable": "Supply chain data temporarily unavailable — showing cached data",
+      "navigationWarningsUnavailable": "Navigation warnings unavailable. AIS and transit data for {{total}}/{{total}}, 0 fully covered. Lower scores may reflect missing warnings.",
       "partialTransitCoverage": "{{names}} transit data unavailable",
       "oilPipelinesUnavailable": "Oil pipeline data unavailable",
       "gasPipelinesUnavailable": "Gas pipeline data unavailable",
@@ -1949,7 +1950,8 @@
       "tonePositive": "Positive",
       "overall": "Overall: {{tone}}",
       "signalTypesEvents": "{{types}} signal types • {{events}} events",
-      "newsSignals": "{{news}} news • {{signals}} signals",
+      "newsSignals_one": "{{news}} news • {{count}} signal",
+      "newsSignals_other": "{{news}} news • {{count}} signals",
       "compiledFrom": "Compiled from {{stories}} stories across {{sources}} sources",
       "provenanceTitle": "Coverage provenance: how many ingested stories and distinct sources this brief was selected from",
       "briefFreshness": "Generated {{minutes}}m ago · newest source {{hours}}h old"
@@ -2287,8 +2289,10 @@
       "none": "No recent intelligence findings",
       "monitoring": "MONITORING",
       "scanning": "Scanning for correlations and anomalies...",
-      "reviewRecommended": "{{count}} intelligence findings - review recommended",
-      "count": "{{count}} intelligence finding",
+      "reviewRecommended_one": "{{count}} intelligence finding - review recommended",
+      "reviewRecommended_other": "{{count}} intelligence findings - review recommended",
+      "count_one": "{{count}} intelligence finding",
+      "count_other": "{{count}} intelligence findings",
       "detected": "{{count}} DETECTED",
       "critical": "{{count}} CRITICAL",
       "highPriority": "{{count}} HIGH PRIORITY",
@@ -3007,6 +3011,9 @@
       "retry": "Try again",
       "retrying": "Retrying…",
       "dismiss": "Dismiss"
+    },
+    "checkoutPendingBanner": {
+      "message": "We couldn't confirm your payment. If you approved it, your plan starts automatically. If not, try again."
     },
     "aboutYou": {
       "title": "Help us build World Monitor for you",
@@ -3846,6 +3853,10 @@
       "subtitle": "Undersea Fiber Optic Cable",
       "type": "SUBMARINE CABLE",
       "advisory": "FAULT ADVISORY",
+      "history": "LAST KNOWN NGA ACTIVITY",
+      "routeHistory": "ROUTE HISTORY · CABLE UNCONFIRMED",
+      "routeNotice": "ROUTE NOTICE · CABLE UNCONFIRMED",
+      "countryContext": "COUNTRY DISRUPTION · CAUSE UNCONFIRMED",
       "repairDeployment": "REPAIR DEPLOYMENT",
       "repairStatus": {
         "onStation": "On Station",
@@ -3937,6 +3948,7 @@
     "monitoring": "Monitoring",
     "viewUSGS": "View on USGS",
     "viewNRCan": "View on Earthquakes Canada",
+    "viewEMSC": "View on EMSC",
     "expired": "Expired",
     "timeAgo": {
       "s": "{{count}}s ago",
@@ -4466,7 +4478,6 @@
         "conflictSince": "Conflict since",
         "peaceAgreements": "Peace agreements",
         "recordedFatalities": "Recorded fatalities",
-        "totalFatalities": "Total fatalities",
         "operationalSince": "Operational since",
         "treaties": "Treaties",
         "iaeaStatus": "IAEA status",

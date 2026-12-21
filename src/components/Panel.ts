@@ -186,6 +186,8 @@ export class Panel {
   private colSpanReconcileRaf: number | null = null;
   private readonly contentDebounceMs = 150;
   private pendingContentHtml: string | null = null;
+  /** Set once `setSafeContentFirstPaint` has put real content on screen. */
+  private firstPaintCommitted = false;
   /**
    * The exact string last written by `setContentImmediate`, or `null` when the
    * content was replaced by any other path (loading/error/locked states, clear,
@@ -1726,8 +1728,8 @@ export class Panel {
 
   private reattachProPreview(focused: HTMLElement | null = null): void {
     if (!this.proPreviewEl || this._locked) return;
-    if (this.proPreviewEl.parentElement !== this.content || this.content.lastElementChild !== this.proPreviewEl) {
-      this.content.appendChild(this.proPreviewEl);
+    if (this.proPreviewEl.parentElement !== this.content || this.content.firstElementChild !== this.proPreviewEl) {
+      this.content.prepend(this.proPreviewEl);
     }
     if (focused && focused.isConnected && document.activeElement !== focused) {
       focused.focus({ preventScroll: true });
@@ -1827,6 +1829,69 @@ export class Panel {
    */
   public setSafeContentImmediate(html: SafeHtml, afterUpdate?: () => void): void {
     this.setContentHtml(safeHtmlToString(html), afterUpdate, true);
+  }
+
+  /**
+   * First-paint twin of `setSafeContent`, for a panel's real content only. It
+   * commits at once until one write has landed, so the 150 ms coalescing timer
+   * does not delay the largest contentful paint. Later writes coalesce as usual.
+   */
+  protected setSafeContentFirstPaint(html: SafeHtml, afterUpdate?: () => void): void {
+    this.setContentHtml(safeHtmlToString(html), () => {
+      this.firstPaintCommitted = true;
+      afterUpdate?.();
+    }, !this.firstPaintCommitted);
+  }
+
+  /**
+   * Update panel content after an already-painted lead element (e.g. an early
+   * LCP World Brief) without removing and re-inserting that lead DOM node.
+   * When `leadTail` is supplied, replaces only siblings inside the lead element
+   * after `afterSelector` (e.g. details/freshness footer) while keeping the
+   * summary text node intact. When `tailHtml` is null, existing siblings after
+   * the lead element are left untouched.
+   */
+  protected setSafeContentPreservingLead(
+    leadSelector: string,
+    tailHtml: SafeHtml | null,
+    afterUpdate?: () => void,
+    leadTail?: { afterSelector: string; html: SafeHtml },
+  ): boolean {
+    this.clearErrorState();
+    if (this._locked) return true;
+    const lead = this.content.firstElementChild;
+    if (!lead || !lead.matches(leadSelector)) return false;
+    let anchor: Element | null = null;
+    if (leadTail) {
+      anchor = lead.querySelector(leadTail.afterSelector);
+      if (!anchor || anchor.parentElement !== lead) return false;
+    }
+    this.cancelPendingContentWrite();
+    const previewFocus = this.captureProPreviewFocus();
+    if (anchor && leadTail) {
+      while (anchor.nextSibling) {
+        lead.removeChild(anchor.nextSibling);
+      }
+      const leadTemp = this.content.ownerDocument.createElement('div');
+      setTrustedHtml(leadTemp, trustedHtml(safeHtmlToString(leadTail.html), 'Panel.setSafeContentPreservingLead'));
+      while (leadTemp.firstChild) {
+        lead.appendChild(leadTemp.firstChild);
+      }
+    }
+    if (tailHtml !== null) {
+      while (lead.nextSibling) {
+        this.content.removeChild(lead.nextSibling);
+      }
+      const temp = this.content.ownerDocument.createElement('div');
+      setTrustedHtml(temp, trustedHtml(safeHtmlToString(tailHtml), 'Panel.setSafeContentPreservingLead'));
+      while (temp.firstChild) {
+        this.content.appendChild(temp.firstChild);
+      }
+    }
+    this.reattachProPreview(previewFocus);
+    this.invalidateCommittedHtml();
+    afterUpdate?.();
+    return true;
   }
 
   private setContentHtml(html: string, afterUpdate?: () => void, immediate = false): void {

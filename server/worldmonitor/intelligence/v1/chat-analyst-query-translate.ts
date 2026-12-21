@@ -34,7 +34,7 @@ const MAX_PRIOR_TRANSLATIONS = 3;
 // User text must never fall back to `openrouter-free-backup` (NVIDIA logs
 // prompts sent to the free backup model; #8570). Restricted routing policies
 // still control their own allowed provider list.
-const USER_TEXT_TRANSLATE_PROVIDER_ORDER = ['ollama', 'openrouter', 'openrouter-free', 'generic'];
+const USER_TEXT_TRANSLATE_PROVIDER_ORDER = ['ollama', 'openrouter', 'generic'];
 
 export interface TranslateQueryCallOptions {
   signal?: AbortSignal;

@@ -1095,8 +1095,10 @@
       "none": "Inga nya underrättelserön",
       "monitoring": "ÖVERVAKNING",
       "scanning": "Söker efter korrelationer och anomalier...",
-      "reviewRecommended": "{{count}} intelligensfynd - granskning rekommenderas",
-      "count": "{{count}} intelligensfynd",
+      "reviewRecommended_one": "{{count}} intelligensfynd - granskning rekommenderas",
+      "reviewRecommended_other": "{{count}} intelligensfynd - granskning rekommenderas",
+      "count_one": "{{count}} intelligensfynd",
+      "count_other": "{{count}} intelligensfynd",
       "detected": "{{count}} UPPTÄCKT",
       "critical": "{{count}} KRITISKT",
       "highPriority": "{{count}} HÖG PRIORITET",
@@ -1489,7 +1491,8 @@
       "tonePositive": "Positiv",
       "overall": "Totalt: {{tone}}",
       "signalTypesEvents": "{{types}} signaltyper • {{events}} händelser",
-      "newsSignals": "{{news}} nyheter • {{signals}} signaler",
+      "newsSignals_one": "{{news}} nyheter • {{count}} signal",
+      "newsSignals_other": "{{news}} nyheter • {{count}} signaler",
       "provenanceTitle": "Täckningshärkomst: hur många inmatade historier och unika källor denna kortfattade sammanfattning valdes från",
       "compiledFrom": "Kompilerat från {{stories}} berättelser från {{sources}} källor",
       "briefFreshness": "Genererad {{minutes}}m sedan · senaste källa {{hours}}h gammal",
@@ -1770,6 +1773,7 @@
       "withheldNote": "W sekretessbelagt",
       "productionCaption": "Ländernas andelar av den faktiska produktionen. Kartans fyndighetslager visar var resurserna finns; tabellen visar vem som bryter eller förädlar dem.",
       "productionProLocked": "Uppgradera till PRO för gruv- och raffinaderiländsandelar med koncentration (producentkoncentrationsindex) per steg.",
+      "navigationWarningsUnavailable": "Navigationsvarningar är inte tillgängliga. AIS- och passagedata för {{total}}/{{total}}, full täckning för 0. Saknade varningar kan sänka poängen.",
       "partialTransitCoverage": "Transitdata otillgänglig: {{names}}",
       "oilPipelinesUnavailable": "Data om oljeledningar är inte tillgängliga",
       "gasPipelinesUnavailable": "Data om gasledningar är inte tillgängliga",
@@ -2361,6 +2365,9 @@
       "retry": "Försök igen",
       "retrying": "Försöker igen…",
       "dismiss": "Stäng"
+    },
+    "checkoutPendingBanner": {
+      "message": "Vi kunde inte bekräfta din betalning. Om du godkände den startar din plan automatiskt. Om inte, försök igen."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3296,7 +3303,11 @@
       "health": {
         "evidence": "HÄLSOBEVIS"
       },
-      "description": "Undervattens telekommunikationskabel för internationell internettrafik. Dessa fiberoptiska kablar utgör ryggraden i global internetanslutning och överför över 95 % av interkontinental data."
+      "description": "Undervattens telekommunikationskabel för internationell internettrafik. Dessa fiberoptiska kablar utgör ryggraden i global internetanslutning och överför över 95 % av interkontinental data.",
+      "history": "Senast rapporterade aktivitet enligt NGA",
+      "routeHistory": "Rutthistorik · Kabel ej bekräftad",
+      "routeNotice": "Ruttmeddelande · Kabel ej bekräftad",
+      "countryContext": "Störning i landet · Orsak ej bekräftad"
     },
     "repairShip": {
       "note": "Reparationsfartygets spårning indikerar aktiv utplacering mot felplatsen.",
@@ -3374,6 +3385,7 @@
     "monitoring": "Övervakning",
     "viewUSGS": "Visa på USGS",
     "viewNRCan": "Visa på Earthquakes Canada",
+    "viewEMSC": "Visa på EMSC",
     "expired": "Utgången",
     "timeAgo": {
       "s": "{{count}}s sedan",
@@ -3891,7 +3903,6 @@
         "conflictSince": "Konflikt sedan",
         "peaceAgreements": "Fredsavtal",
         "recordedFatalities": "Registrerade dödsfall",
-        "totalFatalities": "Totalt antal dödsfall",
         "operationalSince": "I drift sedan",
         "treaties": "Fördrag",
         "iaeaStatus": "IAEA-status",

@@ -43,6 +43,8 @@ const ORBITAL_SITE_ID_PATTERN = /^[a-z][a-z0-9-]{0,31}:[^\u0000-\u0020\u007f-\u0
  * scripts/seed-intelligence-findings.mjs. Mirrored in scripts/notification-relay.cjs.
  */
 export const INTELLIGENCE_FINDING_EVENT_TYPE = 'intelligence_finding';
+/** Opt-in Pro/API alert for unified public safety incident updates and withdrawals (#12540). */
+export const INCIDENT_UPDATE_EVENT_TYPE = 'incident_update';
 /** Opt-in reservoir level alert; mirrored by scripts/lib/reservoir-level-alerts.cjs for the relay. */
 export const RESERVOIR_ALERT_EVENT_TYPE = 'reservoir_level_alert';
 /** The watchlist holds 50 reservoirs (scripts/data/strategic-reservoirs.json). */

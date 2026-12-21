@@ -6,7 +6,8 @@
  *   1. Dodo full-page redirect: `?subscription_id=...&status=active`
  *      (historical path; Dodo-owned URL shape)
  *   2. Dodo full-page redirect with failure: `?status=failed|declined|
- *      cancelled` (same URL shape, different status)
+ *      cancelled` (same URL shape, different status). `pending`,
+ *      `processing` and `requires_*` are unsettled, not failed.
  *   3. Overlay-success bridge: `?wm_checkout=success` — historically set
  *      by /pro when its embedded Dodo overlay resolved, because the
  *      overlay's manualRedirect meant Dodo itself wrote no URL params.
@@ -44,9 +45,21 @@ import {
 } from './checkout-return-url';
 import { applyProBannerEntitlementHint } from './pro-banner-policy';
 
+/**
+ * Which signal made a browser return count as a success. Reported with the
+ * entitlement timeout, because the URL is cleaned before anything can fail.
+ *   - 'provider-status' → Dodo IDs plus a success status
+ *   - 'success-marker'  → bare `?wm_checkout=success`
+ *   - 'saved-attempt'   → `?wm_checkout=return` with an attempt saved in this tab
+ *   - 'overlay-flag'    → legacy session flag, no URL signal
+ */
+export type CheckoutReturnTrigger = 'provider-status' | 'success-marker' | 'saved-attempt' | 'overlay-flag';
+
 export type CheckoutReturnResult =
   | { kind: 'none' }
-  | { kind: 'success'; source?: CheckoutReturnSource }
+  | { kind: 'success'; source: CheckoutReturnSource; trigger?: undefined }
+  | { kind: 'success'; source?: undefined; trigger: CheckoutReturnTrigger }
+  | { kind: 'pending' }
   | { kind: 'failed'; rawStatus: string };
 
 /**
@@ -54,7 +67,7 @@ export type CheckoutReturnResult =
  * set of the real cases, so impossible combinations (e.g. a desktop success
  * that is also an overlay return) are unrepresentable rather than sitting as a
  * 16-combination boolean product. Consumers derive their booleans from `kind`:
- *   - 'none'    → not a checkout return (or a failed return that must not seed)
+ *   - 'none'    → not a checkout return (or a failed or pending return that must not seed)
  *   - 'overlay' → /pro overlay-success bridge (no URL outcome, stale flag only)
  *   - 'desktop' → desktop-source success; acknowledge but stay account-agnostic
  *   - 'account' → browser account-checkout success; seed activation + reload
@@ -67,7 +80,7 @@ export type CheckoutReturnRouting =
 
 /**
  * Resolve page-level checkout signals after URL parsing and overlay-flag
- * consumption. A URL result wins over a stale overlay flag: a failed Dodo
+ * consumption. A URL result wins over a stale overlay flag: a failed or pending Dodo
  * result resolves to 'none' and is never promoted to an overlay return.
  */
 export function resolveCheckoutReturnRouting(
@@ -86,6 +99,11 @@ export function resolveCheckoutReturnRouting(
 const SUCCESS_STATUSES = new Set(['active', 'succeeded']);
 const FAILED_STATUSES = new Set(['failed', 'declined', 'cancelled', 'canceled']);
 
+/** Dodo can still settle these either way, so they are neither paid nor declined. */
+function isUnsettledStatus(status: string): boolean {
+  return status === 'pending' || status === 'processing' || status.startsWith('requires_');
+}
+
 /**
  * Marker param/values share `checkout-return-url.ts` as the single
  * source of truth (`CHECKOUT_RETURN_PARAM` / `CHECKOUT_RETURN_MARKER`).
@@ -98,6 +116,7 @@ const WM_MARKER_SUCCESS = 'success';
  * Inspect current URL for Dodo return params. If found, cleans them
  * and returns the outcome discriminant. Callers:
  *  - `kind: 'success'` → show success banner, trigger entitlement unlock
+ *  - `kind: 'pending'` → show neutral banner with retry CTA
  *  - `kind: 'failed'`  → show failure banner with retry CTA
  *  - `kind: 'none'`    → no-op, this is a normal page load
  */
@@ -163,13 +182,14 @@ export function handleCheckoutReturn(): CheckoutReturnResult {
       if (!isDesktopReturn) markJustPaidProBannerHint();
       return isDesktopReturn
         ? { kind: 'success', source: DESKTOP_CHECKOUT_SOURCE }
-        : { kind: 'success' };
+        : { kind: 'success', trigger: 'provider-status' };
     }
     if (FAILED_STATUSES.has(status)) return { kind: 'failed', rawStatus: status };
+    if (isUnsettledStatus(status)) return { kind: 'pending' };
   }
   if (hasWmSuccess) {
     markJustPaidProBannerHint();
-    return { kind: 'success' };
+    return { kind: 'success', trigger: 'success-marker' };
   }
   if (!hasDodoParams && hasWmReturn && !status) {
     if (isDesktopReturn) {
@@ -177,7 +197,7 @@ export function handleCheckoutReturn(): CheckoutReturnResult {
     }
     if (loadCheckoutAttempt()) {
       markJustPaidProBannerHint();
-      return { kind: 'success' };
+      return { kind: 'success', trigger: 'saved-attempt' };
     }
   }
   if (hasDodoParams && status) return { kind: 'failed', rawStatus: status };

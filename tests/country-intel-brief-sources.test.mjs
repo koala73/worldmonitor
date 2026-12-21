@@ -346,17 +346,17 @@ describe('country assessment relationship grounding', () => {
 describe('sanctions aggregate claim publication', () => {
   const headline = 'Belize PM vows stronger support for Taiwan after China sanctions';
   const sources = [{ title: headline, source: 'Focus Taiwan', url: '', publishedAt: '' }];
-  const atom = 'China is linked to 1,396 US OFAC and Canada SEMA sanctions designations, as of Oct 16, 2026.';
-  const evidence = [{ id: 'E3', kind: 'sanctions', label: 'US OFAC and Canada SEMA designations', value: '1,396', factText: atom, asOf: '2026-10-16' }];
+  const atom = 'China is linked to 1,396 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists in the count published Oct 16, 2026.';
+  const evidence = [{ id: 'E3', kind: 'sanctions', label: 'US OFAC, Canada SEMA, EU, UK and UN designations', value: '1,396', factText: atom, asOf: '2026-10-16' }];
   const claim = (text, sources = [], evidence = []) => ({ text, sources, evidence });
   const render = (overrides, inputs = evidence) => renderEvidenceGroundedCountryBrief(JSON.stringify({
     situation: [claim(headline, [1])], implications: [], risks: [], outlook: [], watch: [], ...overrides,
   }), sources, inputs, 'China');
 
   for (const text of [
-    "China's sanctions against Belize, linked to 1,396 US OFAC and Canada SEMA sanctions designations, may deepen its diplomatic isolation over Taiwan.",
-    'Belize imposed sanctions on China, linked to 1,396 US OFAC and Canada SEMA sanctions designations.',
-    'Belize supports Taiwan while China is linked to 1,396 US OFAC and Canada SEMA sanctions designations.',
+    "China's sanctions against Belize, linked to 1,396 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists, may deepen its diplomatic isolation over Taiwan.",
+    'Belize imposed sanctions on China, linked to 1,396 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists.',
+    'Belize supports Taiwan while China is linked to 1,396 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists.',
   ]) {
     it(`withholds a mixed aggregate implication: ${text}`, () => {
       const result = render({ implications: [claim(text, [1], ['E3'])] });
@@ -533,7 +533,11 @@ describe('evidence-grounded country brief rendering', () => {
     for (const cited of [[1], ['1'], ['[1]']]) {
       assert.match(render(payload({ situation: [claim('Finland completes a 200-kilometer fence', cited)] })).text, /fence \[1\]/);
     }
-    for (const cited of [['1,2'], ['1.5'], ['1foo']]) {
+    // Nemotron returns the whole list as one string (#12696).
+    assert.match(render(payload({ situation: [claim('Finland completes a 200-kilometer fence', '[1]')] })).text, /fence \[1\]/);
+    assert.match(render(payload({ watch: [claim('Finland completes a 200-kilometer fence', '[1, 2]')] })).text, /fence \[1\]\[2\]/);
+    assert.equal(render(payload({ watch: [claim('Finland completes a 200-kilometer fence', '[5]')] })).withheld, 1);
+    for (const cited of [['1,2'], ['1.5'], ['1foo'], '1', '[1foo]', '[1.5]', '[1', '[1][2]', '[1,]', '[1, 1, 1, 1, 1, 1, 1]']) {
       assert.equal(render(payload({ situation: [claim('Finland completes a 200-kilometer fence', cited)] })), null);
     }
   });

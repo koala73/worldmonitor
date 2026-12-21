@@ -23,7 +23,13 @@ const COMPONENTS_DIR = 'src/components';
 // The "+ Add panels (N more)" footer bar label adds 54 (#11543). Extending the
 // Black Friday badge to "Black Friday Extended" adds 9. The Ukraine Sirens
 // panel title, tooltip, and desktop-lock feature bullets add 520 (#12363).
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520;
+// Startup tab-bar Focus button labels and map control labels add 622, the
+// Sanctions layer label 48, and the locked add-tab label 71 (#12730).
+// Desktop measure title, hotspot/conflict legend, and World Brief heading
+// add 239 (#12751). AI Insights labels, and the export, findings, framework,
+// and phone category labels, add 1390 (#12765).
+// Alert titles, which are stored when an alert is created, add 862 (#12766).
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239 + 1390 + 862;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -88,6 +94,184 @@ function extractLiteralTranslationKeys(source) {
   return [...source.matchAll(/\bt\(\s*['`]([^'`$]+)['`]/g)]
     .map((match) => match[1])
     .filter((key) => key && !key.endsWith('.'));
+}
+
+function extractMethodBody(source, signatureRegex, label) {
+  const match = signatureRegex.exec(source);
+  assert.ok(match, `expected to find ${label}`);
+  const from = match.index + match[0].length;
+  // A signature at column 0 is a module-level function, closed at column 0.
+  if (/^\S/.test(match[0])) {
+    const end = source.indexOf('\n}\n', from);
+    assert.notEqual(end, -1, `expected closing brace for ${label}`);
+    return source.slice(match.index, end + 2);
+  }
+  const braceEnd = source.indexOf('\n  }\n', from);
+  const arrowEnd = source.indexOf('\n  };\n', from);
+  const end = [braceEnd, arrowEnd].filter((index) => index !== -1).sort((a, b) => a - b)[0] ?? -1;
+  assert.notEqual(end, -1, `expected closing brace for ${label}`);
+  const closingLen = source.startsWith('\n  };\n', end) ? 5 : 4;
+  return source.slice(match.index, end + closingLen);
+}
+
+// Extracts literal translation keys passed to t(...), including ternary
+// expressions with nested calls such as
+// t(this.callbacks.hasNewTabPanels() ? 'dashboardTabs.addTabTitleSaved' : 'dashboardTabs.addTabTitle')
+// and t(focusedTab ? 'focus.tabButtonTitleActive' : 'focus.tabButtonTitle').
+function extractAllCallTranslationKeys(source) {
+  const keys = new Set();
+  for (const callMatch of source.matchAll(/\bt\(/g)) {
+    let depth = 1;
+    let i = callMatch.index + callMatch[0].length;
+    let firstArgEnd = -1;
+    let quote = null;
+    while (i < source.length && depth > 0) {
+      const ch = source[i];
+      if (quote) {
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if (ch === quote) quote = null;
+      } else if (ch === '\'' || ch === '"' || ch === '`') {
+        quote = ch;
+      } else if (ch === '(') {
+        depth += 1;
+      } else if (ch === ')') {
+        depth -= 1;
+      } else if (ch === ',' && depth === 1 && firstArgEnd === -1) {
+        firstArgEnd = i;
+      }
+      i += 1;
+    }
+    const argEnd = firstArgEnd === -1 ? i - 1 : firstArgEnd;
+    const firstArg = source.slice(callMatch.index + callMatch[0].length, argEnd);
+    for (const strMatch of firstArg.matchAll(/['"`]([a-zA-Z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]+)['"`]/g)) {
+      const key = strMatch[1];
+      if (!key.endsWith('.')) keys.add(key);
+    }
+  }
+  return [...keys].sort();
+}
+
+// MapDistanceControl builds keys as t(`components.deckgl.measure.${key}`) plus
+// label('title')-style suffixes. The dotted-key scanner cannot see those.
+function extractPrefixedLabelKeys(source) {
+  const keys = new Set();
+  for (const prefixMatch of source.matchAll(/t\(`([a-zA-Z][a-zA-Z0-9_.]+)\.\$\{[^}]+\}`\)/g)) {
+    const prefix = prefixMatch[1];
+    for (const suffixMatch of source.matchAll(/label\([^)]*['"]([a-zA-Z][a-zA-Z0-9_]*)['"]/g)) {
+      keys.add(`${prefix}.${suffixMatch[1]}`);
+    }
+  }
+  return [...keys];
+}
+
+function extractStartupTranslationKeys(source) {
+  return [...new Set([
+    ...extractAllCallTranslationKeys(source),
+    ...extractPrefixedLabelKeys(source),
+  ])].sort();
+}
+
+// `deferred` names the keys a method references but does not show on the first
+// screen of www. Every other key it references must ship in the shell, so a new
+// label fails here until it is added to the shell or listed as deferred.
+const STARTUP_CONTROL_METHODS = [
+  { file: 'src/components/PanelTabBar.ts', signature: /  constructor\s*\(/, name: 'PanelTabBar.constructor' },
+  { file: 'src/components/PanelTabBar.ts', signature: /  private render\(\):\s*void\s*\{/, name: 'PanelTabBar.render' },
+  { file: 'src/components/PanelTabBar.ts', signature: /  private renderTab\(/, name: 'PanelTabBar.renderTab' },
+  // Called by render(); names the tab limit on a restored full workspace.
+  { file: 'src/components/PanelTabBar.ts', signature: /  private applyAddLock\(/, name: 'PanelTabBar.applyAddLock' },
+  { file: 'src/components/Map.ts', signature: /  private createControls\(\)/, name: 'Map.createControls' },
+  { file: 'src/components/Map.ts', signature: /  private createTimeSlider\(\)/, name: 'Map.createTimeSlider' },
+  { file: 'src/components/Map.ts', signature: /  private createLayerToggles\(\)/, name: 'Map.createLayerToggles' },
+  // Called by createLayerToggles() for every row.
+  { file: 'src/components/Map.ts', signature: /  private getLayerControlLabel\(/, name: 'Map.getLayerControlLabel' },
+  { file: 'src/components/DeckGLMap.ts', signature: /  private createControls\(\)/, name: 'DeckGLMap.createControls' },
+  { file: 'src/components/DeckGLMap.ts', signature: /  private createTimeSlider\(\)/, name: 'DeckGLMap.createTimeSlider' },
+  { file: 'src/components/DeckGLMap.ts', signature: /  private createLayerToggles\(\)/, name: 'DeckGLMap.createLayerToggles' },
+  // Desktop first-paint legend labels for default hotspots/conflicts (#12751).
+  {
+    file: 'src/components/DeckGLMap.ts',
+    signature: / {2}private createLegend\(\):\s*void\s*\{/,
+    name: 'DeckGLMap.createLegend',
+    deferred: [
+      'components.deckgl.layers.cyberIncidents',
+      'components.deckgl.layers.no2Activity',
+      'components.deckgl.legend.breakthrough',
+      'components.deckgl.legend.diseaseAlert',
+      'components.deckgl.legend.diseaseWarning',
+      'components.deckgl.legend.diseaseWatch',
+      'components.deckgl.legend.happyCountry',
+      'components.deckgl.legend.instabilityScale',
+      'components.deckgl.legend.pipeline',
+      'components.deckgl.legend.resilienceHigh',
+      'components.deckgl.legend.resilienceLow',
+      'components.deckgl.legend.resilienceModerate',
+      'components.deckgl.legend.resilienceVeryHigh',
+      'components.deckgl.legend.resilienceVeryLow',
+      'components.deckgl.tooltip.positiveEvent',
+    ],
+  },
+  { file: 'src/components/GlobeMap.ts', signature: /  private createControls\(\)/, name: 'GlobeMap.createControls' },
+  { file: 'src/components/GlobeMap.ts', signature: /  private createTimeSlider\(\)/, name: 'GlobeMap.createTimeSlider' },
+  { file: 'src/components/GlobeMap.ts', signature: /  private createLayerToggles\(\)/, name: 'GlobeMap.createLayerToggles' },
+  // The measure button and its unit picker are built with the desktop map; the
+  // panel with the remaining labels stays hidden until the button is clicked (#12751).
+  {
+    file: 'src/components/map-distance-control.ts',
+    signature: / {2}private readonly updateLabels = \(\): void => \{/,
+    name: 'MapDistanceControl.updateLabels',
+    deferred: [
+      'components.deckgl.measure.exit',
+      'components.deckgl.measure.exitShort',
+      'components.deckgl.measure.geodesic',
+      'components.deckgl.measure.note',
+      'components.deckgl.measure.pointA',
+    ],
+  },
+  // World Brief heading paints with the page on www (#12744, #12751).
+  {
+    file: 'src/components/InsightsPanel.ts',
+    signature: / {2}private renderWorldBriefLead\(/,
+    name: 'InsightsPanel.renderWorldBriefLead',
+    deferred: [
+      'components.insights.briefCommodity',
+      'components.insights.briefEnergy',
+      'components.insights.briefTech',
+    ],
+  },
+  // The rest of AI Insights draws with the brief. The healer cannot repair a
+  // label that takes a value or sits beside an icon, so those would stay wrong
+  // after the full dictionary loads (#12765).
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderBriefExtras\(/, name: 'InsightsPanel.renderBriefExtras' },
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderFocalPoints\(/, name: 'InsightsPanel.renderFocalPoints' },
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderConvergenceZones\(/, name: 'InsightsPanel.renderConvergenceZones' },
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderServerStories\(/, name: 'InsightsPanel.renderServerStories' },
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderServerStats\(/, name: 'InsightsPanel.renderServerStats' },
+  { file: 'src/components/InsightsPanel.ts', signature: / {2}private renderServerInsights\(/, name: 'InsightsPanel.renderServerInsights' },
+  {
+    file: 'src/components/InsightsPanel.ts',
+    signature: / {2}private renderProvenance\(/,
+    name: 'InsightsPanel.renderProvenance',
+    // A whole-attribute tooltip, which the healer repairs.
+    deferred: ['components.insights.provenanceTitle'],
+  },
+  // Header and panel buttons that are on the first screen (#12765).
+  { file: 'src/components/ExportGateControl.ts', signature: / {2}private render\(\):\s*void\s*\{/, name: 'ExportGateControl.render' },
+  // Its text is inserted into the export button's label, so it must ship too.
+  { file: 'src/components/ExportGateControl.ts', signature: /^export function exportGateCopy\(/m, name: 'exportGateCopy' },
+  { file: 'src/components/IntelligenceGapBadge.ts', signature: / {2}public async update\(/, name: 'IntelligenceFindingsBadge.update' },
+  { file: 'src/components/FrameworkSelector.ts', signature: / {2}private updateBtnTitle\(/, name: 'FrameworkSelector.updateBtnTitle' },
+  { file: 'src/components/MobilePanelNav.ts', signature: / {2}constructor\(/, name: 'MobilePanelNav.constructor' },
+];
+
+// A key drawn with a numeric count exists only as its plural forms.
+function dictionaryPaths(full, key) {
+  if (lookup(full, key) !== undefined) return [key];
+  const plurals = [`${key}_one`, `${key}_other`];
+  return plurals.every((path) => lookup(full, path) !== undefined) ? plurals : [key];
 }
 
 function isShellKey(key) {
@@ -209,7 +393,7 @@ describe('English i18n shell split', () => {
     );
     assert.match(
       appSource,
-      /replaceRawI18nKeyPlaceholders\(this\.state\.container,\s*t\)/,
+      /healRawI18nKeysAfterLoad\(this\.state\.container,\s*t\)/,
       'App should heal already-rendered raw i18n keys after full English loads',
     );
   });
@@ -225,6 +409,8 @@ describe('English i18n shell split', () => {
     );
 
     const requiredPaths = [
+      // Stored in alert and signal objects when they are created, so the healer cannot reach them.
+      'alerts',
       'components.etfFlows.netNeutral',
       'shell',
       'header',
@@ -271,6 +457,31 @@ describe('English i18n shell split', () => {
       // Commodity sparkline span labels interpolate a start time, so the
       // healer cannot repair them after first paint (#10424).
       'components.deckgl.tooltip.sinceDate',
+      // Startup tab-bar Focus button and map controls (#12730).
+      'focus.tabButton',
+      'focus.tabButtonTitle',
+      'focus.tabButtonTitleActive',
+      'components.deckgl.layersTitle',
+      'components.deckgl.layerGuide',
+      'components.deckgl.layerSearch',
+      'components.deckgl.zoomIn',
+      'components.deckgl.zoomOut',
+      'components.deckgl.resetView',
+      'components.deckgl.timeRange',
+      'components.deckgl.timeAll',
+      'components.deckgl.explainLayer',
+      'components.deckgl.webcamEmojiMode',
+      'components.deckgl.webcamIconMode',
+      'components.deckgl.webcamMarker',
+      'components.deckgl.webcamModeToggle',
+      // Desktop measure button, hotspot/conflict legend, World Brief heading (#12751).
+      'components.deckgl.measure.title',
+      'components.deckgl.measure.units',
+      'components.deckgl.legend.highAlert',
+      'components.deckgl.legend.elevated',
+      'components.deckgl.legend.monitoring',
+      'components.deckgl.legend.conflict',
+      'components.insights.briefWorld',
       ...eagerChromeKeys(),
     ];
 
@@ -279,6 +490,45 @@ describe('English i18n shell split', () => {
       assert.deepEqual(lookup(shell, path), lookup(full, path), `${path} should match ${EN_LOCALE}`);
     }
 
+  });
+
+  it('includes every startup translation key drawn by PanelTabBar and map controls in en.shell.json', () => {
+    const full = readJson(EN_LOCALE);
+    const shell = readJson(EN_SHELL_LOCALE);
+    const discovered = new Set();
+
+    for (const { file, signature, name, deferred = [] } of STARTUP_CONTROL_METHODS) {
+      const source = readFileSync(file, 'utf8');
+      const body = extractMethodBody(source, signature, name);
+      const keys = extractStartupTranslationKeys(body);
+      assert.ok(keys.length > 0, `expected ${name} to reference at least one translation key`);
+      for (const key of keys) discovered.add(key);
+      for (const key of deferred) {
+        assert.ok(keys.includes(key), `${name} no longer references ${key}; remove it from its deferred list`);
+      }
+      for (const key of keys.filter((candidate) => !deferred.includes(candidate))) {
+        for (const path of dictionaryPaths(full, key)) {
+          assert.notEqual(lookup(full, path), undefined, `${path} (from ${name}) should exist in ${EN_LOCALE}`);
+          assert.deepEqual(
+            lookup(shell, path),
+            lookup(full, path),
+            `${path} (from ${name}) must ship in ${EN_SHELL_LOCALE} so startup controls never render raw keys`,
+          );
+        }
+      }
+    }
+
+    assert.ok(discovered.has('focus.tabButton'), 'expected PanelTabBar startup scan to cover focus.tabButton');
+    assert.ok(discovered.has('focus.tabButtonTitle'), 'expected PanelTabBar startup scan to cover focus.tabButtonTitle');
+    assert.ok(discovered.has('focus.tabButtonTitleActive'), 'expected PanelTabBar startup scan to cover focus.tabButtonTitleActive');
+    assert.ok(discovered.has('components.deckgl.layersTitle'), 'expected map control startup scan to cover components.deckgl.layersTitle');
+    assert.ok(discovered.has('components.deckgl.measure.title'), 'expected measure control startup scan to cover components.deckgl.measure.title');
+    assert.ok(discovered.has('components.deckgl.measure.units'), 'expected measure control startup scan to cover components.deckgl.measure.units');
+    assert.ok(discovered.has('components.deckgl.legend.highAlert'), 'expected legend startup scan to cover components.deckgl.legend.highAlert');
+    assert.ok(discovered.has('components.deckgl.legend.elevated'), 'expected legend startup scan to cover components.deckgl.legend.elevated');
+    assert.ok(discovered.has('components.deckgl.legend.monitoring'), 'expected legend startup scan to cover components.deckgl.legend.monitoring');
+    assert.ok(discovered.has('components.deckgl.legend.conflict'), 'expected legend startup scan to cover components.deckgl.legend.conflict');
+    assert.ok(discovered.has('components.insights.briefWorld'), 'expected World Brief heading scan to cover components.insights.briefWorld');
   });
 
   it('keeps every English shell leaf byte-for-byte aligned with en.json', () => {

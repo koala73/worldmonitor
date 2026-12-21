@@ -1,4 +1,4 @@
-import { LANGUAGES, getCurrentLanguageTag, changeLanguage, t } from '@/services/i18n';
+import { LANGUAGES, getCurrentLanguageTag, changeLanguage, getLocale, t } from '@/services/i18n';
 import { getAiFlowSettings, setAiFlowSetting, getStreamQuality, setStreamQuality, STREAM_QUALITY_OPTIONS } from '@/services/ai-flow-settings';
 import { getMapProvider, setMapProvider, MAP_PROVIDER_OPTIONS, MAP_THEME_OPTIONS, getMapTheme, setMapTheme, type MapProvider } from '@/config/basemap';
 import {
@@ -109,7 +109,7 @@ function updateSyncStatusUI(container: HTMLElement): void {
 
   dot.style.background = (SYNC_STATE_COLORS[state] ?? SYNC_STATE_COLORS.error) as string;
   label.textContent = SYNC_STATE_LABELS[state] ?? 'Unknown';
-  time.textContent = `Last synced: ${lastSync ? new Date(lastSync).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : 'Never'}`;
+  time.textContent = `Last synced: ${lastSync ? new Date(lastSync).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' }) : 'Never'}`;
 }
 
 function updateAiStatus(container: HTMLElement): void {
@@ -499,7 +499,7 @@ const syncSection: PreferenceSectionSpec = {
       const syncState = getSyncState();
       const lastSync = getLastSyncAt();
       const lastSyncStr = lastSync
-        ? new Date(lastSync).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
+        ? new Date(lastSync).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' })
         : 'Never';
       html += sectionHeading('Cloud Sync');
       html += `<div class="wm-sync-status-row">

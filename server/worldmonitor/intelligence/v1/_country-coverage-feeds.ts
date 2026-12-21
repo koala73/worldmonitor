@@ -17,12 +17,13 @@ import type { ServerFeed } from '../../news/v1/_feeds';
 import { classifyByKeyword, type ThreatClassification } from '../../../../shared/threat-keyword-classifier';
 import { clusterCountryTimelineIncidents } from '../../../../shared/country-timeline-events';
 import type { CountryTimelineIncident } from '../../../../shared/country-timeline-events';
-import { firstMentionPosition, isCountryHeadline } from '../../../../shared/country-headline-match';
+import { getCountryHeadlineContextTerms, getCountryHeadlineNames, isCountryHeadline, isCountryMentioned } from '../../../../shared/country-headline-match';
 import {
   COUNTRY_COVERAGE_EVENT_QUERY,
   COUNTRY_COVERAGE_TIMELINE_LANES,
   buildCountryEventQueryTerms as buildEventQueryTerms,
   countryCoverageTimelineSeverity as timelineSeverity,
+  countryHeadlineQuery,
   googleNewsSearchFeedUrl as googleNewsFeedUrl,
   splitGoogleNewsTitle,
 } from '../../../../shared/country-coverage-rules';
@@ -36,10 +37,10 @@ export { buildEventQueryTerms, splitGoogleNewsTitle };
  */
 const CLASSIFIER_VARIANT = 'full';
 
-export function countryHeadlineFeed(country: string): ServerFeed {
+export function countryHeadlineFeed(country: string, code = ''): ServerFeed {
   return {
     name: `Country coverage: ${country}`,
-    url: googleNewsFeedUrl(`"${country}" when:7d`),
+    url: googleNewsFeedUrl(countryHeadlineQuery(getCountryHeadlineNames(country, code), getCountryHeadlineContextTerms(code))),
   };
 }
 
@@ -104,7 +105,7 @@ export async function fetchCountryCoverageFeeds(
   fetchFeed: typeof fetchAndParseRss = fetchAndParseRss,
 ): Promise<CoverageFetch> {
   const [headlineResult, eventResult] = await Promise.all([
-    fetchFeed(countryHeadlineFeed(country), CLASSIFIER_VARIANT, signal),
+    fetchFeed(countryHeadlineFeed(country, code), CLASSIFIER_VARIANT, signal),
     fetchFeed(countryEventFeed(country, searchTerms), CLASSIFIER_VARIANT, signal),
   ]);
 
@@ -144,7 +145,7 @@ export async function fetchCountryCoverageFeeds(
   // (its representative never mentions the country). Same snapshot, different
   // timeline.
   const incidents = clusterCountryTimelineIncidents(parsed)
-    .filter(incident => firstMentionPosition(incident.label, searchTerms) !== Infinity);
+    .filter(incident => isCountryMentioned(incident.label, country, code));
 
   return { headlines, incidents, headlineResult, eventResult };
 }

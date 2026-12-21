@@ -1460,6 +1460,15 @@ describe('freeze per-country developments selection', () => {
     assert.equal(rows.length, 2);
   });
 
+  it('does not let a snippet supply the country signal a headline lacks', () => {
+    const rows = selectCountryHeadlines([
+      countryItem('Jordan Signs Book Deal With Major Publisher', { snippet: 'US officials met on Friday.' }),
+      countryItem('Jordan Signs Film Deal With Major Studio', { snippet: 'Israel officials met on Friday.' }),
+      countryItem('Flooding in Jordan', { snippet: 'Water Levels Remain High' }),
+    ], 'JO');
+    assert.deepEqual(rows.map((row) => row.title), ['Flooding in Jordan']);
+  });
+
   it('matches ISO codes only as uppercase tokens, never as prose', () => {
     // "Rally in Europe" carries a lowercase "in" — matching it to India (IN)
     // is the post-#4898 collision the server matcher was fixed for.
@@ -1649,6 +1658,13 @@ describe('freeze per-country developments capture', () => {
     const requested = [];
     stubFetch({ digestItems: countryDigestItems(), onRequest: (href, options) => requested.push({ href, options }) });
     const { snapshot } = await runFreeze({ serviceKey: 'test-key' });
+    const digests = requested.filter(({ href }) => href.includes('/list-feed-digest?'));
+    assert.equal(digests.length, COUNTRY_DIGEST_VARIANTS.length);
+    for (const { href, options } of digests) {
+      assert.equal(new URL(href).searchParams.get('public'), '1');
+      assert.equal(options.headers['X-WorldMonitor-Key'], undefined);
+      assert.equal(options.headers.Cookie, undefined);
+    }
     assert.equal(snapshot.coverage.serviceKeyPresent, true);
     const sudan = snapshot.countries.SD.developments;
     assert.equal(sudan.headlines.length, 2);

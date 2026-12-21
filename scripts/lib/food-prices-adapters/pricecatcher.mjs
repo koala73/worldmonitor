@@ -120,6 +120,9 @@ function addPriceQuote(acc, itemCode, rawDate, premiseCode, rawPrice) {
   if (++acc.quotes > acc.limit) throw new Error('PriceCatcher selected quotes exceed limit');
 }
 
+// The publisher switches between `10 kg` and `10kg`, so spacing is not a unit change.
+const unitKey = unit => String(unit ?? '').replace(/\s+/g, '');
+
 /** Compute staple medians for dates with at least ten distinct premises per item. */
 export function summarizePrices(acc, lookup) {
   const checked = new Set();
@@ -128,7 +131,7 @@ export function summarizePrices(acc, lookup) {
     const [name, expected, unit] = ITEMS[code];
     if (!checked.has(code)) {
       const item = lookup.get(code);
-      if (!item || item.unit !== unit || item.item !== expected) throw new Error('PriceCatcher staple lookup unit or product changed');
+      if (!item || unitKey(item.unit) !== unitKey(unit) || item.item !== expected) throw new Error('PriceCatcher staple lookup unit or product changed');
       checked.add(code);
     }
     if (shops.size < 10) return [];

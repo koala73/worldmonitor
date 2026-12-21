@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { sparklineSpanHtml } from './_sparkline-span';
 import type { MarketData, CryptoData, TokenData } from '@/types';
 import { formatCommodityPrice, formatPrice, formatQuotePrice, formatChange, getChangeClass, getHeatmapClass } from '@/utils';
@@ -641,8 +641,8 @@ export class CommoditiesPanel extends Panel {
       const metalKey = premium.metal === 'gold' ? 'gold' : 'silver';
       const metal = t(`components.commodities.metals.${metalKey}`);
       const unit = premium.physical.unit === 'kilogram' ? 'kg' : 'g';
-      const physicalPrice = premium.physical.price.toLocaleString(undefined, { maximumFractionDigits: 2 });
-      const paperPrice = premium.paper.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const physicalPrice = premium.physical.price.toLocaleString(getLocale(), { maximumFractionDigits: 2 });
+      const paperPrice = premium.paper.price.toLocaleString(getLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const premiumUsd = `${premium.premiumUsdPerOz >= 0 ? '+' : '-'}$${Math.abs(premium.premiumUsdPerOz).toFixed(2)}`;
       const premiumPct = `${premium.premiumPct >= 0 ? '+' : ''}${premium.premiumPct.toFixed(2)}%`;
       const divergence = this._physicalDivergence?.readings.find((reading) => reading.metal === premium.metal);
@@ -739,7 +739,7 @@ export class CommoditiesPanel extends Panel {
       if (!fx?.price || !Number.isFinite(fx.price)) return null;
       const xauPrice = cfg.multiply ? goldUsd * fx.price : goldUsd / fx.price;
       if (!Number.isFinite(xauPrice) || xauPrice <= 0) return null;
-      const formatted = Math.round(xauPrice).toLocaleString();
+      const formatted = Math.round(xauPrice).toLocaleString(getLocale());
       return `<div class="commodity-item">
         <div class="commodity-name">${escapeHtml(cfg.flag)} XAU/${escapeHtml(cfg.label)}</div>
         <div class="commodity-price" style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">${escapeHtml(formatted)}</div>
@@ -851,7 +851,7 @@ export class CryptoPanel extends Panel {
         </div>
         <div class="market-data">
           ${miniSparkline(coin.sparkline, coin.change)}
-          <span class="market-price">${escapeHtml(Number.isFinite(coin.price) && Math.abs(coin.price) >= 1 ? `$${coin.price.toLocaleString()}` : formatPrice(coin.price))}</span>
+          <span class="market-price">${escapeHtml(Number.isFinite(coin.price) && Math.abs(coin.price) >= 1 ? `$${coin.price.toLocaleString(getLocale())}` : formatPrice(coin.price))}</span>
           <span class="market-change ${getChangeClass(coin.change)}">${formatChange(coin.change)}</span>
         </div>
       </div>
@@ -910,7 +910,7 @@ export class TokenListPanel extends Panel {
           <span class="market-symbol">${escapeHtml(tok.symbol)}</span>
         </div>
         <div class="market-data">
-          <span class="market-price">${escapeHtml(Number.isFinite(tok.price) && Math.abs(tok.price) >= 1 ? `$${tok.price.toLocaleString(undefined, { maximumFractionDigits: tok.price < 1 ? 6 : 2 })}` : formatPrice(tok.price))}</span>
+          <span class="market-price">${escapeHtml(Number.isFinite(tok.price) && Math.abs(tok.price) >= 1 ? `$${tok.price.toLocaleString(getLocale(), { maximumFractionDigits: tok.price < 1 ? 6 : 2 })}` : formatPrice(tok.price))}</span>
           <span class="market-change ${getChangeClass(tok.change24h)}">${formatChange(tok.change24h)}</span>
           <span class="market-change market-change--7d ${getChangeClass(tok.change7d)}">${formatChange(tok.change7d)}W</span>
         </div>

@@ -5,6 +5,7 @@ import { MONITORED_AIRPORTS } from '@/config/airports';
 import { isImeEnter, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { createFocusTrap, type FocusTrap } from '@/utils/focus-trap';
 import { declareOverlay } from '@/utils/open-modal';
+import { getLocale } from '@/services/i18n';
 
 
 // ---- Intent types ----
@@ -153,10 +154,10 @@ async function executeIntent(intent: Intent): Promise<CommandResult> {
         if (!flights.length) return { html: `<div class="cmd-empty">No results for ${escapeHtml(intent.flightNumber)}.</div>` };
         const f = flights[0]!;
         const depStr = f.estimatedDeparture
-            ? `Dep ${f.estimatedDeparture.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}`
+            ? `Dep ${f.estimatedDeparture.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', hour12: false })}`
             : '';
         const arrStr = f.estimatedArrival
-            ? ` · Arr ${f.estimatedArrival.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}`
+            ? ` · Arr ${f.estimatedArrival.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', hour12: false })}`
             : '';
         const carrierLabel = f.carrier.name || f.carrier.iata;
         const gateLine = (f.gate || f.terminal)
@@ -181,7 +182,7 @@ async function executeIntent(intent: Intent): Promise<CommandResult> {
             return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         };
         const date = intent.date ?? addLocalDays(1); // default: tomorrow in user's local timezone
-        const dateLabel = new Date(date + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' });
+        const dateLabel = new Date(date + 'T12:00:00').toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
         const dateChips = ([1, 3, 7, 14, 30] as const).map(days => {
             const d = addLocalDays(days);
             const lbl = days === 1 ? 'Tomorrow' : `+${days}d`;
@@ -216,7 +217,7 @@ async function executeIntent(intent: Intent): Promise<CommandResult> {
             <span style="color:${stopColor};font-size:calc(11px * var(--wm-panel-effective-scale, 1));margin-left:6px">${stopLabel}</span>
           </div>
           <div style="color:#9ca3af;font-size:calc(11px * var(--wm-panel-effective-scale, 1));margin:0 10px">${safeDepTime}${safeArrTime ? `–${safeArrTime}` : ''} · ${escapeHtml(fmtDur(f.durationMinutes))}</div>
-          <div style="color:var(--green,#44ff88);font-weight:var(--fw-strong)">$${Math.round(f.price).toLocaleString()}</div>
+          <div style="color:var(--green,#44ff88);font-weight:var(--fw-strong)">$${Math.round(f.price).toLocaleString(getLocale())}</div>
         </a>`;
             }).join('');
             return {

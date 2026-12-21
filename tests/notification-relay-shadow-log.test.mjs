@@ -367,7 +367,7 @@ describe('reworded alert check (#10916)', () => {
     const seen = [];
     const embed = async titles => { seen.push(...titles); return titles.map((_, i) => (i === 0 ? [1, 0] : i === 6 ? cosine(0.69) : cosine(0.9 - 0.04 * (i - 1)))); };
     const judge = async (_system, user) => `{"same": ${user.split('\n').findIndex(line => line.includes(bahrain))}}`;
-    const repeat = { ...event, payload: { title: 'Bahrain says Iran struck industrial site as tankers hit in Hormuz', importanceScore: 83 } };
+    const repeat = { ...event, payload: { title: 'Bahrain says Iran struck industrial site amid Hormuz tanker crisis', importanceScore: 86 } };
     const decision = await findRewriteAnchor(repeat, { now: at, pipeline, embed, judge });
     assert.equal(decision.anchor?.id, 'full:bahrain');
     assert.equal(decision.anchor.score.toFixed(2), '0.69');

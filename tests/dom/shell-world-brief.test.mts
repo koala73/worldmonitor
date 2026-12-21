@@ -20,9 +20,8 @@ vi.mock('@/config/variant', () => ({
 import {
   paintShellWorldBrief,
   paintShellWorldBriefFromResponse,
-  shellBriefText,
-  SHELL_BRIEF_MAX_CHARS,
 } from '@/bootstrap/shell-world-brief';
+import { shellBriefText, SHELL_BRIEF_MAX_CHARS } from '../../shared/shell-brief';
 
 const INDEX_HTML = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
 

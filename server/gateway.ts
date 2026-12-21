@@ -1,3 +1,4 @@
+import { bindIncidentAccess } from './_shared/incident-access';
 import { bindAdmittedCallerIpKey, consumeSubRequestAdmission } from './_shared/sub-request-admission';
 import { bindCountryHistoryAccess, countryHistoryDays } from './_shared/country-history-access';
 import { hasCurrentEntitlementCoverage } from './_shared/entitlement-coverage';
@@ -108,6 +109,7 @@ import {
   DESKTOP_KEY_CLIENT_ERROR,
   DESKTOP_KEY_LIMIT_ERROR,
   admitsDesktopKeyClientRequest,
+  needsDesktopKeyShape,
   resolveUserKeyEntitlement,
   resolveUserKeyScope,
 } from './_shared/desktop-key-principal';
@@ -458,6 +460,9 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/news/v1/list-country-headlines': 'fast',
   '/api/news/v1/list-media-perspective': 'fast',
   '/api/news/v1/list-news-pool': 'fast',
+  '/api/incidents/v1/list-incidents': 'no-store',
+  '/api/incidents/v1/list-incident-changes': 'no-store',
+  '/api/incidents/v1/get-incident-coverage': 'fast',
   // Account-private: one user's delivered alerts must never enter a shared cache.
   '/api/news/v1/list-sent-alerts': 'no-store',
   // #9796: cached feed rows for a panel's enabled sources below the category cap.
@@ -792,8 +797,36 @@ type PostToGetCompatParse =
  * 404/405. Body-read failures return 400. The 1 MB byte cap and
  * 200-values-per-key cap from #3550 still bound expansion cost.
  */
+const UTF8_ENCODER = new TextEncoder();
+const UTF8_DECODER = new TextDecoder();
+const CACHE_TIER_OVERRIDE_ENV_KEY_CACHE = new Map<string, string>();
+
+function getCacheTierOverrideEnvKey(pathname: string): string {
+  let envKey = CACHE_TIER_OVERRIDE_ENV_KEY_CACHE.get(pathname);
+  if (envKey === undefined) {
+    const slashIdx = pathname.lastIndexOf('/');
+    const rpcName = slashIdx === -1 ? pathname : pathname.slice(slashIdx + 1);
+    envKey = `CACHE_TIER_OVERRIDE_${rpcName.replace(/-/g, '_').toUpperCase()}`;
+    if (CACHE_TIER_OVERRIDE_ENV_KEY_CACHE.size < 512) {
+      CACHE_TIER_OVERRIDE_ENV_KEY_CACHE.set(pathname, envKey);
+    }
+  }
+  return envKey;
+}
+
+function setHeadersFromRecord(target: Headers, source: Record<string, string>): void {
+  for (const key in source) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) {
+      target.set(key, source[key]!);
+    }
+  }
+}
+
 function parsePostToGetCompatBody(bodyText: string): PostToGetCompatParse {
-  if (new TextEncoder().encode(bodyText).byteLength >= POST_TO_GET_MAX_BODY_BYTES) {
+  if (
+    bodyText.length * 3 >= POST_TO_GET_MAX_BODY_BYTES &&
+    UTF8_ENCODER.encode(bodyText).byteLength >= POST_TO_GET_MAX_BODY_BYTES
+  ) {
     return { status: 'too_large' };
   }
   if (bodyText.trim().length === 0) {
@@ -846,6 +879,43 @@ function applyPostToGetCompatFields(searchParams: URLSearchParams, fields: PostT
       searchParams.append(field.name, value);
     }
   }
+}
+
+// The REST API spells the country query parameter `countryCode` on some routes
+// and `country_code` on others (#12657). Each generated route reads only its
+// own spelling, so a caller using the other one got a 400 on camelCase routes
+// and a silent empty 200 on snake_case routes. When only one spelling is
+// present, copy it to the other; a route reads whichever one it declares. When
+// both are present the request is left alone, so the documented one wins.
+const COUNTRY_CODE_QUERY_ALIASES = ['countryCode', 'country_code'] as const;
+
+// Applied only to the request handed to the route handler, after rate limits,
+// sub-request admission and idempotency have read the caller's own URL: a
+// prepaid batch admission is bound to the exact query the caller sent.
+export function withCountryCodeQueryAlias(request: Request): Request {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return request;
+  const qIdx = request.url.indexOf('?');
+  if (qIdx === -1) return request;
+  if (
+    request.url.indexOf('countryCode', qIdx) === -1 &&
+    request.url.indexOf('country_code', qIdx) === -1 &&
+    request.url.indexOf('%', qIdx) === -1
+  ) {
+    return request;
+  }
+  const url = new URL(request.url);
+  if (!mirrorCountryCodeQueryAlias(url)) return request;
+  return new Request(url.toString(), { method: request.method, headers: request.headers, signal: request.signal });
+}
+
+export function mirrorCountryCodeQueryAlias(url: URL): boolean {
+  const [camel, snake] = COUNTRY_CODE_QUERY_ALIASES;
+  const hasCamel = url.searchParams.has(camel);
+  const hasSnake = url.searchParams.has(snake);
+  if (hasCamel === hasSnake) return false;
+  const [from, to] = hasCamel ? [camel, snake] : [snake, camel];
+  url.searchParams.set(to, url.searchParams.get(from) ?? '');
+  return true;
 }
 
 function postToGetCompatErrorBody(parsed: Exclude<PostToGetCompatParse, { status: 'ok' }>): Record<string, unknown> {
@@ -1147,10 +1217,47 @@ export function hasCredentialBearingHeader(request: Request): boolean {
   return CREDENTIAL_BEARING_HEADERS.some((header) => Boolean(request.headers.get(header)));
 }
 
-// Only handlers with bounded Redis cache reads, no upstream fetches or side effects.
+// Only bounded reads. Military viewports write to Redis and PizzINT must
+// evaluate its source freshness deadline after admission.
 const GLOBAL_RATE_LIMIT_OVERLAP_PATHS = new Set([
   '/api/news/v1/list-source-items',
+  '/api/conflict/v1/list-acled-events',
+  '/api/conflict/v1/list-ucdp-events',
+  '/api/unrest/v1/list-unrest-events',
 ]);
+
+// Bounded per-isolate memo of accounts currently denied by the per-account burst
+// or daily limiter, mirroring isGlobalRateLimitDenialKnown so denied accounts do
+// not run speculative handler reads until their rate-limit window resets.
+const API_KEY_DENIAL_MEMO_MAX = 512;
+const apiKeyRateLimitDenialUntil = new Map<string, number>();
+
+function isApiKeyRateLimitDenialKnown(identity: string, now = Date.now()): boolean {
+  const until = apiKeyRateLimitDenialUntil.get(identity);
+  if (until === undefined) return false;
+  if (until <= now) {
+    apiKeyRateLimitDenialUntil.delete(identity);
+    return false;
+  }
+  return true;
+}
+
+function recordApiKeyRateLimitDenial(identity: string, resetMs: number, now = Date.now()): void {
+  if (!Number.isFinite(resetMs) || resetMs <= now) return;
+  const existing = apiKeyRateLimitDenialUntil.get(identity);
+  const nextUntil = existing !== undefined ? Math.max(existing, resetMs) : resetMs;
+  apiKeyRateLimitDenialUntil.delete(identity);
+  apiKeyRateLimitDenialUntil.set(identity, nextUntil);
+  if (apiKeyRateLimitDenialUntil.size > API_KEY_DENIAL_MEMO_MAX) {
+    for (const [k, v] of apiKeyRateLimitDenialUntil) {
+      if (v <= now) apiKeyRateLimitDenialUntil.delete(k);
+    }
+    for (const k of apiKeyRateLimitDenialUntil.keys()) {
+      if (apiKeyRateLimitDenialUntil.size <= API_KEY_DENIAL_MEMO_MAX) break;
+      apiKeyRateLimitDenialUntil.delete(k);
+    }
+  }
+}
 
 function stripTrailingSlashes(value: string): string {
   let end = value.length;
@@ -1200,7 +1307,8 @@ export function createDomainGateway(
   const router = createRouter(routes);
 
   async function dispatch(originalRequest: Request, ctx?: GatewayCtx): Promise<Response> {
-    const originalPathname = new URL(originalRequest.url).pathname;
+    const originalUrl = new URL(originalRequest.url);
+    const originalPathname = originalUrl.pathname;
 
     // Vercel resolves versioned API paths such as
     // `/api/forecast/v1/get-forecast-scorecard.md` to the more-specific
@@ -1772,6 +1880,9 @@ export function createDomainGateway(
     // The validated wm_ principal with its kind (plan 2026-10-25-001). Set
     // together with isUserApiKey; the #4611 gate below reads the kind.
     let userKeyPrincipal: UserKeyPrincipal | null = null;
+    // Live-Redis prefetched entitlement row (populated ONLY from a live shared
+    // Redis pipeline read on this exact request, never from isolate memory).
+    let prefetchedUserKeyEntitlement: CachedEntitlements | undefined;
     const wmKey = getHeaderApiKey(request);
     const dockerSelfHostSessionAuthorized =
       isDockerSelfHostCountryBrief &&
@@ -1781,20 +1892,47 @@ export function createDomainGateway(
     if (isAccountPrivateRpc && keyCheck.required && !keyCheck.valid && wmKey.startsWith('wm_')) {
       keyCheck = { ...keyCheck, error: ACCOUNT_PRIVATE_SESSION_ERROR };
     } else if (keyCheck.required && !keyCheck.valid && wmKey.startsWith('wm_')) {
-      // Unknown wm_ credentials require a Convex-backed hash lookup before we
-      // know the account principal. Bound that unattributed work by IP first:
-      // otherwise an attacker can rotate syntactically-valid keys and evade the
-      // per-hash negative cache while every request reaches Convex. The 600/min
-      // ceiling matches the repo-wide global IP budget and deliberately fails
-      // closed when Redis is unavailable because this guard protects the auth
-      // backend itself.
-      const validationGuardResponse = await checkFailClosedScopedIpRateLimit(
+      // Only destructure validateUserApiKeyPrincipal: several gateway unit tests
+      // mock this module with a partial surface (vitest's proxy throws on any
+      // unmocked export access). Attach prefetchLiveWithEntitlement onto the
+      // function itself so partial mocks never see an unknown export name.
+      const { validateUserApiKeyPrincipal } = await import('./_shared/user-api-key');
+      const prefetchLiveWithEntitlement = (
+        validateUserApiKeyPrincipal as {
+          prefetchLiveWithEntitlement?: (
+            key: string,
+            entitlementKeyForUser: ((userId: string) => string) | null,
+          ) => Promise<{ principal: UserKeyPrincipal; rawEntitlement?: unknown } | null>;
+        }
+      ).prefetchLiveWithEntitlement;
+      const entHelpers = getEntitlements as typeof getEntitlements & {
+        acceptCachedRow?: (cached: unknown) => CachedEntitlements | null;
+        redisKeyForUser?: (userId: string) => string;
+      };
+      const canPrefetchLive =
+        typeof prefetchLiveWithEntitlement === 'function' &&
+        typeof entHelpers.acceptCachedRow === 'function' &&
+        typeof entHelpers.redisKeyForUser === 'function';
+
+      // Always enforce the fail-closed pre-auth IP rate limit before trusting
+      // any credential or touching Convex. For previously-seen key hashes only
+      // (unknown/rotating keys skip speculation with 0 Redis calls), overlap a
+      // live shared-Redis pipeline reading BOTH user-api-key:<hash> and
+      // entitlements:<env>:<hintUserId> in the same RTT so revocations and
+      // permission removals take effect immediately across all isolates.
+      const validationGuardPromise = checkFailClosedScopedIpRateLimit(
         request,
         'user-api-key:pre-auth-validation',
         600,
         '60 s',
         corsHeaders,
       );
+      const livePrefetchPromise = canPrefetchLive
+        ? prefetchLiveWithEntitlement(wmKey, entHelpers.redisKeyForUser!).catch(() => null)
+        : Promise.resolve(null);
+
+      // The prefetch already handles rejection. A denial needs no data from it.
+      const validationGuardResponse = await validationGuardPromise;
       if (validationGuardResponse) {
         const reason = getRateLimitTelemetryReason(
           validationGuardResponse,
@@ -1804,18 +1942,13 @@ export function createDomainGateway(
         return validationGuardResponse;
       }
 
-      // Only destructure validateUserApiKeyPrincipal: several gateway unit tests
-      // mock this module with a partial surface. Requiring
-      // isUserApiKeyUnavailableError at import time breaks those mocks (vitest
-      // throws "No export is defined"). Classify unavailability by the stable
-      // `code` field instead.
-      //
-      // The desktop-aware variant (KTD3): it returns `api` AND `desktop` keys
-      // with their kind, and the #4611 gate below decides what the kind may
-      // reach. The generic validator would answer 401 for every desktop key.
-      const { validateUserApiKeyPrincipal } = await import('./_shared/user-api-key');
       try {
-        const userKeyResult = await validateUserApiKeyPrincipal(wmKey);
+        const livePrefetch = await livePrefetchPromise;
+        const userKeyResult = livePrefetch?.principal ?? await validateUserApiKeyPrincipal(wmKey);
+        if (livePrefetch?.principal && livePrefetch.rawEntitlement !== undefined && entHelpers.acceptCachedRow) {
+          const accepted = entHelpers.acceptCachedRow(livePrefetch.rawEntitlement);
+          if (accepted) prefetchedUserKeyEntitlement = accepted;
+        }
         if (userKeyResult) {
           isUserApiKey = true;
           userKeyPrincipal = userKeyResult;
@@ -2026,9 +2159,14 @@ export function createDomainGateway(
     let userKeyEntitlement: CachedEntitlements | null | undefined;
     let isDesktopPrincipal = false;
     if (isUserApiKey && sessionUserId && userKeyPrincipal) {
-      // One cached read; a pre-deploy entry that cannot answer the desktop
-      // decision is refetched through Convex (desktop-key-principal.ts).
-      userKeyEntitlement = await resolveUserKeyEntitlement(sessionUserId, userKeyPrincipal);
+      // Reuse the live-Redis entitlement row already fetched in the key+entitlement
+      // pipeline on this exact request when it satisfies the desktop-key shape check;
+      // otherwise run resolveUserKeyEntitlement (which fetches from Redis/Convex).
+      userKeyEntitlement =
+        prefetchedUserKeyEntitlement !== undefined &&
+        !needsDesktopKeyShape(userKeyPrincipal, prefetchedUserKeyEntitlement)
+          ? prefetchedUserKeyEntitlement
+          : await resolveUserKeyEntitlement(sessionUserId, userKeyPrincipal);
       recordUsageEntitlement(userKeyEntitlement);
       const keyScope = resolveUserKeyScope(userKeyPrincipal, userKeyEntitlement);
       const billingDenial = denyForBillingVerification(
@@ -2456,6 +2594,8 @@ export function createDomainGateway(
     pendingDailyMeterReleases.set(originalRequest, releaseDailyMeter);
 
     let pendingGlobalRateLimit: Promise<Response | null> | null = null;
+    let pendingApiKeyRateLimit: Promise<{ response: Response | null; governed: boolean }> | null = null;
+    let apiKeyFallbackRateLimitOptions: RateLimitOptions | null = null;
 
     // Internal-MCP verified requests skip the remaining gateway layer: the MCP edge
     // already enforced 50/day + 60/min per userId in api/mcp.ts. A second
@@ -2597,102 +2737,144 @@ export function createDomainGateway(
           // #4635 — informative 429 upgrade link; omitted for enterprise/top tier.
           const upgradeUrl =
             planKey && planKey !== 'enterprise' ? 'https://worldmonitor.app/' : undefined;
-          // 1. Per-minute burst (hard limit).
-          const burst = await checkBurst(perMinute, identity);
-          if (burst.ok === false) {
-            if (enforce) {
-              const retryAfterSec = Math.max(1, Math.ceil((burst.reset - Date.now()) / 1000));
-              emitRequest(429, 'rl_min_429', null);
-              return new Response(JSON.stringify({
-                error: 'Too many requests',
-                plan: planKey || undefined,
-                limit: burst.limit,
-                limit_type: 'per_minute',
-                reset: new Date(burst.reset).toISOString(),
-                upgrade_url: upgradeUrl,
-              }), {
-                status: 429,
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Cache-Control': 'no-store',
-                  ...rateLimitHeaders({ limit: burst.limit, remaining: 0, resetMs: burst.reset, retryAfterSec, windowSec: 60 }),
-                  ...corsHeaders,
-                },
-              });
-            }
-            pendingShadowReason = 'rl_min_shadow';
-          } else if (allowance >= 0) {
-            // 2. Daily meter — hard-rejects at the sold allowance (#4635).
-            //    Skipped for unlimited (-1); reserveDailyMeter fail-opens on <=0.
-            const meter = await reserveDailyMeter({
-              userId: identity,
-              allowance,
-              pipeline: (cmds) => runRedisPipeline(cmds),
-              // Pooled meters also count the member, for the per-member
-              // breakdown of the account's day.
-              ...(account && sessionUserId ? { memberUserId: sessionUserId } : {}),
-            });
-            if (meter.metered) rollbackDailyMeter = meter.rollback;
-            // Tier-3 ceilings are circuit breakers; page well before one trips.
-            // A contract account has its own breaker (the safety limit below)
-            // and expected overage, so the self-serve Enterprise page is not
-            // for it.
-            if (meter.metered && planKey === 'enterprise' && !account) {
-              reportHighUsageIfCrossed({
-                meter: 'rest',
-                credential: isEnterpriseAuth ? 'operator-key' : 'enterprise-plan',
-                principal: identity,
-                newCount: meter.count,
-                ceiling: allowance,
-                ctx,
-              });
-            }
-            if (meter.overLimit && account) {
-              // The breaker, not the allowance (account-rate-limit.ts).
-              await meter.rollback();
-              emitRequest(429, 'rl_ceiling_429', null);
-              return accountSafetyLimitResponse(account, meter, corsHeaders, planKey);
-            }
-            if (meter.metered && account) {
-              usage.overage = meter.count > account.dailyAllowance;
-              accountResponseHeaders = accountServedHeaders(account, meter);
-            }
-            if (meter.overLimit) {
+          const runApiKeyLimit = async (): Promise<{ response: Response | null; governed: boolean }> => {
+            // 1. Per-minute burst (hard limit).
+            const burst = await checkBurst(perMinute, identity);
+            if (burst.ok === false) {
               if (enforce) {
-                await meter.rollback();
-                emitRequest(429, 'rl_ceiling_429', null);
-                return new Response(JSON.stringify({
-                  error: 'Daily request limit reached',
-                  plan: planKey || undefined,
-                  limit: allowance,
-                  limit_type: 'daily',
-                  reset: new Date(Date.now() + meter.retryAfterSec * 1000).toISOString(),
-                  upgrade_url: upgradeUrl,
-                }), {
-                  status: 429,
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'Cache-Control': 'no-store',
-                    ...rateLimitHeaders({
-                      limit: allowance,
-                      remaining: 0,
-                      resetMs: Date.now() + meter.retryAfterSec * 1000,
-                      retryAfterSec: meter.retryAfterSec,
-                      // Daily ceiling window (24 h) for the advertised policy.
-                      windowSec: 86_400,
-                    }),
-                    ...corsHeaders,
-                  },
+                recordApiKeyRateLimitDenial(identity, burst.reset);
+                const retryAfterSec = Math.max(1, Math.ceil((burst.reset - Date.now()) / 1000));
+                emitRequest(429, 'rl_min_429', null);
+                return {
+                  governed: true,
+                  response: new Response(JSON.stringify({
+                    error: 'Too many requests',
+                    plan: planKey || undefined,
+                    limit: burst.limit,
+                    limit_type: 'per_minute',
+                    reset: new Date(burst.reset).toISOString(),
+                    upgrade_url: upgradeUrl,
+                  }), {
+                    status: 429,
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'Cache-Control': 'no-store',
+                      ...rateLimitHeaders({ limit: burst.limit, remaining: 0, resetMs: burst.reset, retryAfterSec, windowSec: 60 }),
+                      ...corsHeaders,
+                    },
+                  }),
+                };
+              }
+              pendingShadowReason = 'rl_min_shadow';
+            } else if (allowance >= 0) {
+              // 2. Daily meter — hard-rejects at the sold allowance (#4635).
+              //    Skipped for unlimited (-1); reserveDailyMeter fail-opens on <=0.
+              const meter = await reserveDailyMeter({
+                userId: identity,
+                allowance,
+                pipeline: (cmds) => runRedisPipeline(cmds),
+                // Pooled meters also count the member, for the per-member
+                // breakdown of the account's day.
+                ...(account && sessionUserId ? { memberUserId: sessionUserId } : {}),
+              });
+              if (meter.metered) rollbackDailyMeter = meter.rollback;
+              // Tier-3 ceilings are circuit breakers; page well before one trips.
+              // A contract account has its own breaker (the safety limit below)
+              // and expected overage, so the self-serve Enterprise page is not
+              // for it.
+              if (meter.metered && planKey === 'enterprise' && !account) {
+                reportHighUsageIfCrossed({
+                  meter: 'rest',
+                  credential: isEnterpriseAuth ? 'operator-key' : 'enterprise-plan',
+                  principal: identity,
+                  newCount: meter.count,
+                  ceiling: allowance,
+                  ctx,
                 });
               }
-              pendingShadowReason = 'rl_ceiling_shadow';
+              if (meter.overLimit && account) {
+                // The breaker, not the allowance (account-rate-limit.ts).
+                recordApiKeyRateLimitDenial(identity, Date.now() + meter.retryAfterSec * 1000);
+                await meter.rollback();
+                emitRequest(429, 'rl_ceiling_429', null);
+                return { governed: true, response: accountSafetyLimitResponse(account, meter, corsHeaders, planKey) };
+              }
+              if (meter.metered && account) {
+                usage.overage = meter.count > account.dailyAllowance;
+                accountResponseHeaders = accountServedHeaders(account, meter);
+              }
+              if (meter.overLimit) {
+                if (enforce) {
+                  recordApiKeyRateLimitDenial(identity, Date.now() + meter.retryAfterSec * 1000);
+                  await meter.rollback();
+                  emitRequest(429, 'rl_ceiling_429', null);
+                  return {
+                    governed: true,
+                    response: new Response(JSON.stringify({
+                      error: 'Daily request limit reached',
+                      plan: planKey || undefined,
+                      limit: allowance,
+                      limit_type: 'daily',
+                      reset: new Date(Date.now() + meter.retryAfterSec * 1000).toISOString(),
+                      upgrade_url: upgradeUrl,
+                    }), {
+                      status: 429,
+                      headers: {
+                        'Content-Type': 'application/json',
+                        'Cache-Control': 'no-store',
+                        ...rateLimitHeaders({
+                          limit: allowance,
+                          remaining: 0,
+                          resetMs: Date.now() + meter.retryAfterSec * 1000,
+                          retryAfterSec: meter.retryAfterSec,
+                          // Daily ceiling window (24 h) for the advertised policy.
+                          windowSec: 86_400,
+                        }),
+                        ...corsHeaders,
+                      },
+                    }),
+                  };
+                }
+                pendingShadowReason = 'rl_ceiling_shadow';
+              }
             }
+            // Confirmed burst admission + enforce ⇒ the per-account layer governs
+            // this request and skips the global fallback. If unavailable or in shadow, keep that
+            // fallback active: validated user keys use their trusted principal,
+            // while enterprise keys retain IP attribution.
+            return { governed: enforce && burst.ok === true, response: null };
+          };
+
+          const fallbackRateLimitOptions: RateLimitOptions = rateLimitPrincipalUserId
+            ? {
+                principalUserId: rateLimitPrincipalUserId,
+                principalScope: isUserApiKey ? 'api_key' : 'session',
+              }
+            : {};
+
+          const canOverlapApiKeyLimit = enforce
+            && !isServerSubRequest
+            && !hasEndpointRatePolicy(pathname)
+            && GLOBAL_RATE_LIMIT_OVERLAP_PATHS.has(pathname)
+            && request.method === 'GET'
+            && !isApiKeyRateLimitDenialKnown(identity)
+            && !isGlobalRateLimitDenialKnown(request, fallbackRateLimitOptions)
+            && !isPublicNoAuthRpc
+            && !pendingPostToGetCompatError
+            && !requiresDirectLlmQuota
+            && !hasIdempotencyKey
+            && !isCountryHistoryRpc;
+
+          if (canOverlapApiKeyLimit) {
+            pendingApiKeyRateLimit = runApiKeyLimit();
+            void pendingApiKeyRateLimit.catch(() => {});
+            apiKeyFallbackRateLimitOptions = fallbackRateLimitOptions;
+            governedByApiKeyLayer = true;
+          } else {
+            const apiKeyLimitOutcome = await runApiKeyLimit();
+            if (apiKeyLimitOutcome.response) return apiKeyLimitOutcome.response;
+            if (apiKeyLimitOutcome.governed) governedByApiKeyLayer = true;
           }
-          // Confirmed burst admission + enforce ⇒ the per-account layer governs
-          // this request and skips the global fallback. If unavailable or in shadow, keep that
-          // fallback active: validated user keys use their trusted principal,
-          // while enterprise keys retain IP attribution.
-          if (enforce && burst.ok === true) governedByApiKeyLayer = true;
         }
       }
 
@@ -2886,15 +3068,28 @@ export function createDomainGateway(
     // it, since raw credential headers are unvalidated at that point. Absent
     // a resolved principal the marker stays unset and handlers fall back to
     // the caller's IP, matching this gateway's own attribution.
+    const aliasedRequest = withCountryCodeQueryAlias(request);
     const requestForHandler = rateLimitPrincipalUserId
       ? withTrustedRateLimitPrincipal(
-          request,
+          aliasedRequest,
           rateLimitPrincipalUserId,
           isUserApiKey ? 'api_key' : 'session',
         )
-      : request;
+      : aliasedRequest;
     if (subRequestAdmission.status === 'admitted' && subRequestAdmission.callerIpKey) {
       bindAdmittedCallerIpKey(requestForHandler, subRequestAdmission.callerIpKey);
+    }
+    if (pathname.startsWith('/api/incidents/v1/')) {
+      const principal = rateLimitPrincipalUserId ?? sessionUserId;
+      const tier = isEnterpriseAuth ? 3 : usage.tier ?? (principal && isTierGated ? 1 : 0);
+      if (principal || isEnterpriseAuth) {
+        const principalScope = isEnterpriseAuth ? `enterprise:${hashKeySync(enterpriseCredential)}` : `user:${principal}`;
+        bindIncidentAccess(requestForHandler, {
+          tier,
+          commercialRedistributionAllowed: isEnterpriseAuth || tier >= 2,
+          principalScope,
+        });
+      }
     }
     if (isCountryHistoryRpc) {
       const userId = sessionUserId ?? usage.sessionUserId;
@@ -2917,6 +3112,23 @@ export function createDomainGateway(
         },
         () => handlerCall(requestForHandler),
       );
+      if (pendingApiKeyRateLimit) {
+        // A denied request discards even a rejected handler result.
+        void handlerResult.catch(() => {});
+        const apiKeyLimitOutcome = await pendingApiKeyRateLimit;
+        if (apiKeyLimitOutcome.response) {
+          return apiKeyLimitOutcome.response;
+        }
+        if (!apiKeyLimitOutcome.governed && apiKeyFallbackRateLimitOptions) {
+          const fallbackResponse = await checkRateLimit(request, corsHeaders, apiKeyFallbackRateLimitOptions);
+          if (fallbackResponse) {
+            await releaseDailyMeter();
+            const reason = getRateLimitTelemetryReason(fallbackResponse, 'rate_limit_429_global');
+            emitRequest(fallbackResponse.status, reason, null);
+            return fallbackResponse;
+          }
+        }
+      }
       if (pendingGlobalRateLimit) {
         // A denied request discards even a rejected handler result.
         void handlerResult.catch(() => {});
@@ -2949,20 +3161,14 @@ export function createDomainGateway(
     // header, retryable marker and status override set by an authenticated
     // caller's handler.
     const mergedHeaders = new Headers(response.headers);
-    for (const [key, value] of Object.entries(corsHeaders)) {
-      mergedHeaders.set(key, value);
-    }
+    setHeadersFromRecord(mergedHeaders, corsHeaders);
     const extraHeaders = drainResponseHeaders(requestForHandler);
     if (extraHeaders) {
-      for (const [key, value] of Object.entries(extraHeaders)) {
-        mergedHeaders.set(key, value);
-      }
+      setHeadersFromRecord(mergedHeaders, extraHeaders);
     }
     appendDeprecationPolicyLink(mergedHeaders);
     if (accountResponseHeaders) {
-      for (const [key, value] of Object.entries(accountResponseHeaders)) {
-        mergedHeaders.set(key, value);
-      }
+      setHeadersFromRecord(mergedHeaders, accountResponseHeaders);
     }
     const retryableResponse = drainRetryableResponse(requestForHandler);
 
@@ -3004,11 +3210,10 @@ export function createDomainGateway(
     if (response.status === 200 && (request.method === 'GET' || request.method === 'HEAD') && response.body) {
       const bodyBytes = await response.arrayBuffer();
 
-      const bodyStr = new TextDecoder().decode(bodyBytes);
+      const bodyStr = UTF8_DECODER.decode(bodyBytes);
       const noStoreReason = getRpcNoStoreReasonFromJson(bodyStr, { pathname });
 
-      const rpcName = pathname.split('/').pop() ?? '';
-      const envOverride = process.env[`CACHE_TIER_OVERRIDE_${rpcName.replace(/-/g, '_').toUpperCase()}`] as CacheTier | undefined;
+      const envOverride = process.env[getCacheTierOverrideEnvKey(pathname)] as CacheTier | undefined;
       const mapTier = RPC_CACHE_TIER[pathname];
       // The route's own declared tier (an env override wins over the map for
       // normal tiers). A route declared no-store is a hard freshness/privacy
@@ -3064,8 +3269,11 @@ export function createDomainGateway(
         // re-invoking the function, so a disallowed origin could read a cached ACAO: * response.
       }
       mergedHeaders.delete('X-No-Cache');
-      const responseSearchParams = new URL(request.url).searchParams;
-      if (!responseSearchParams.has('_debug')) {
+      const hasResponseQuery = request.url.indexOf('?') !== -1;
+      const responseSearchParams = hasResponseQuery
+        ? (request.url === originalRequest.url ? originalUrl.searchParams : new URL(request.url).searchParams)
+        : null;
+      if (!responseSearchParams?.has('_debug')) {
         mergedHeaders.delete('X-Cache-Tier');
       }
 
@@ -3077,7 +3285,7 @@ export function createDomainGateway(
       // via their requestBody and their responses are not cached/ETagged here.
       // See server/_shared/response-projection.ts + /docs/mcp-jmespath.
       let responseView = new Uint8Array(bodyBytes);
-      const jmespathExpr = responseSearchParams.get('jmespath');
+      const jmespathExpr = responseSearchParams?.get('jmespath') ?? null;
       if (jmespathExpr && (mergedHeaders.get('Content-Type') ?? '').includes('application/json')) {
         let projection = projectJsonResponse(bodyStr, jmespathExpr);
         if (projection.ok) {
@@ -3123,7 +3331,7 @@ export function createDomainGateway(
             },
           });
         }
-        responseView = new TextEncoder().encode(projection.body);
+        responseView = UTF8_ENCODER.encode(projection.body);
         // The projected body has a different length than the handler's — drop any
         // stale Content-Length so the runtime recomputes it (a leftover value
         // would truncate the response).

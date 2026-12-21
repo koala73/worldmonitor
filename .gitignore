@@ -173,3 +173,7 @@ src-tauri/notices/*
 
 # Uphill run reports (.agents/uphill/ holds the config)
 .uphill/
+
+# Local API performance harness build outputs and transient k6 summaries
+perf/.dist/
+perf/results/

@@ -4,7 +4,7 @@ import { fetchCachedTheaterPosture, type CachedTheaterPosture } from '@/services
 import { POSTURE_TARGET_NATION_CODES, type TheaterPostureSummary } from '@/services/military-surge';
 import { getCachedCountryScoreValue } from '@/services/cached-risk-scores';
 import { isDesktopRuntime } from '@/services/runtime';
-import { t } from '../services/i18n';
+import { getLocale, t } from '../services/i18n';
 import type { NewsItem, DeductContextDetail } from '@/types';
 import { buildNewsContext } from '@/utils/news-context';
 import { bindActivationKeys } from '@/utils/activation';
@@ -334,7 +334,7 @@ export class StrategicPosturePanel extends Panel {
       if (instability) chips.push(instability);
 
       return `
-        <div class="posture-theater posture-compact" role="button" tabindex="0" data-theater="${escapeHtml(p.theaterId)}" data-lat="${p.centerLat}" data-lon="${p.centerLon}" title="${t('components.strategicPosture.clickToView', { name: escapeHtml(displayName) })}">
+        <div class="posture-theater posture-compact" role="button" tabindex="0" data-theater="${escapeHtml(p.theaterId)}" data-lat="${p.centerLat}" data-lon="${p.centerLon}" title="${escapeHtml(t('components.strategicPosture.clickToView', { name: displayName }))}">
           <span class="posture-name">${escapeHtml(p.shortName)}</span>
           <div class="posture-chips">${chips.join('')}</div>
           ${this.getPostureBadge(p.postureLevel)}
@@ -403,8 +403,8 @@ export class StrategicPosturePanel extends Panel {
     });
 
     const updatedTime = this.lastTimestamp
-      ? new Date(this.lastTimestamp).toLocaleTimeString()
-      : new Date().toLocaleTimeString();
+      ? new Date(this.lastTimestamp).toLocaleTimeString(getLocale())
+      : new Date().toLocaleTimeString(getLocale());
 
     const staleWarning = this.isStale
       ? `<div class="posture-stale-warning">⚠️ ${t('components.strategicPosture.staleWarning')}</div>`

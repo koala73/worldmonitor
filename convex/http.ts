@@ -21,6 +21,8 @@ import { ALERT_CAPABILITY_VIOLATION_CODES, ALERT_UPGRADE_URL } from "../shared/a
 import { isRuleEnabledIntent, type RuleSaveResult } from "../shared/alert-rule-shape";
 import { isPreferenceVariant } from "../shared/cloud-preferences-contract";
 import { normalizeAgentClientSource } from "../shared/agent-client-source";
+import { parseWelcomeExperiment } from "../shared/welcome-experiment-contract";
+import { parseCheckoutAuthExperiment } from "../shared/checkout-auth-experiment";
 import { normalizeAcquisitionSource } from "../shared/acquisition-source";
 import { briefL10nDeliverableLanguages } from "../shared/ui-languages";
 import { PLAN_CHANGE_REFUSAL_KINDS } from "../shared/plan-change-refusals";
@@ -2707,6 +2709,8 @@ http.route({
       checkoutChannel?: unknown;
       mcpClientSource?: unknown;
       acquisition?: unknown;
+      welcomeExperiment?: unknown;
+      authExperiment?: unknown;
       bypassPendingGuard?: boolean;
     }>(request);
     if (!body) {
@@ -2738,6 +2742,8 @@ http.route({
           ...(body.checkoutChannel === "mcp" ? { checkoutChannel: "mcp" as const } : {}),
           mcpClientSource: normalizeAgentClientSource(body.mcpClientSource),
           acquisition: normalizeAcquisitionSource(body.acquisition) ?? undefined,
+          welcomeExperiment: parseWelcomeExperiment(body.welcomeExperiment),
+          authExperiment: parseCheckoutAuthExperiment(body.authExperiment),
           bypassPendingGuard: body.bypassPendingGuard,
         },
       );

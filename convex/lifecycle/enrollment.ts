@@ -5,6 +5,7 @@ import { assertAccountWritable, isAccountDeleting } from "../accountDeletion/gua
 import {
   DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS,
   getLifecycleLaunchCutoffMs,
+  isDigestTrialEligible,
 } from "../digestTrials";
 import {
   isIdentityEmailVerifiedWithFallback,
@@ -16,6 +17,8 @@ export const LIFECYCLE_HARD_FLOOR_MS = DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS;
 export const LIFECYCLE_HOLDOUT_PERCENT = 20;
 export const D0_SESSION_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const S0_SCHEDULE_DELAY_MS = 60_000;
+/** A free account follows at most 3 countries; this is only a safety bound. */
+const FOLLOWED_COUNTRY_READ_LIMIT = 50;
 
 export type LifecycleCohort = "treatment" | "holdout";
 export type LifecycleD0Action =
@@ -25,10 +28,18 @@ export type LifecycleD0Action =
   | "dismissed";
 
 export type D0LifecycleState = {
-  eligible: boolean;
+  /**
+   * Show the Day-0 follow screen. Deliberately not named `eligible`: bundles
+   * from before this field open a trial offer on `eligible`, which
+   * `startDigestTrial` refuses on Day 0.
+   */
+  followPromptEligible: boolean;
   cohort: LifecycleCohort | null;
   d0ShownAt: number | null;
   d0Action: LifecycleD0Action | null;
+  /** Existing follows, read only when the screen will show. */
+  followedCountries: string[];
+  followedBeats: string[];
   emailVerified: boolean;
 };
 
@@ -121,10 +132,12 @@ export const getD0LifecycleState = query({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity?.subject) {
       return {
-        eligible: false,
+        followPromptEligible: false,
         cohort: null,
         d0ShownAt: null,
         d0Action: null,
+        followedCountries: [],
+        followedBeats: [],
         emailVerified: false,
       };
     }
@@ -134,10 +147,12 @@ export const getD0LifecycleState = query({
     const now = Date.now();
     if (!isLifecycleSendingEnabled(now)) {
       return {
-        eligible: false,
+        followPromptEligible: false,
         cohort: null,
         d0ShownAt: null,
         d0Action: null,
+        followedCountries: [],
+        followedBeats: [],
         emailVerified,
       };
     }
@@ -151,26 +166,67 @@ export const getD0LifecycleState = query({
     ]);
     if (deleting || !enrollment) {
       return {
-        eligible: false,
+        followPromptEligible: false,
         cohort: null,
         d0ShownAt: null,
         d0Action: null,
+        followedCountries: [],
+        followedBeats: [],
         emailVerified,
       };
     }
 
     const base: D0LifecycleState = {
-      eligible: false,
+      followPromptEligible: false,
       cohort: enrollment.cohort,
       d0ShownAt: enrollment.d0ShownAt ?? null,
       d0Action: enrollment.d0Action ?? null,
+      followedCountries: [],
+      followedBeats: [],
       emailVerified: isIdentityEmailVerifiedWithFallback(identity, enrollment),
     };
 
-    // Cardless 7-day digest trials are deferred off Day-0 dashboard surfaces
-    // to unactivated Day-2+ (`S1+`) email cohorts so immediate Day-0 buyers
-    // hit paid Pro checkout without diversion.
-    return base;
+    if (enrollment.cohort !== "treatment" || enrollment.d0ShownAt !== undefined) {
+      return base;
+    }
+
+    const userRow = await ctx.db
+      .query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+    if (
+      !userRow ||
+      userRow.firstSeenAt < getEffectiveLifecycleCutoffMs() ||
+      now - userRow.firstSeenAt > D0_SESSION_WINDOW_MS
+    ) {
+      return base;
+    }
+
+    // The screen offers no trial (that is deferred to Day 2+, see
+    // `isDay0TrialDeferred`). This check only keeps out accounts that have or
+    // had Pro, so the screen reaches the same accounts as before the deferral.
+    const normalizedEmail = (identity.email ?? userRow.email ?? "").trim().toLowerCase();
+    const freeAccount = await isDigestTrialEligible(ctx, userId, normalizedEmail, now, { userRow });
+    if (!freeAccount.eligible) {
+      return base;
+    }
+
+    const [countryRows, beatRow] = await Promise.all([
+      ctx.db
+        .query("followedCountries")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .take(FOLLOWED_COUNTRY_READ_LIMIT),
+      ctx.db
+        .query("followedBeats")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first(),
+    ]);
+    return {
+      ...base,
+      followPromptEligible: true,
+      followedCountries: countryRows.map((row) => row.country),
+      followedBeats: beatRow?.beats ?? [],
+    };
   },
 });
 

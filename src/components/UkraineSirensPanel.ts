@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { joinSafeHtml, safeHtml, type SafeHtml } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import type { UkraineAlert, UkraineAlertsResponse } from '@/services/ukraine-alerts';
 
 export class UkraineSirensPanel extends Panel {
@@ -117,7 +117,7 @@ export class UkraineSirensPanel extends Panel {
   private renderFooter(): SafeHtml {
     if (!this.feedTimestampMs && !this.source) return safeHtml``;
     const updated = this.feedTimestampMs > 0
-      ? new Date(this.feedTimestampMs).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      ? new Date(this.feedTimestampMs).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       : '';
     const parts = [this.source ? `Ubilling (${this.source})` : 'Ubilling', updated ? `Feed ${updated}` : ''].filter(Boolean);
     return safeHtml`<div class="ukraine-sirens-footer">${parts.join(' · ')}</div>`;

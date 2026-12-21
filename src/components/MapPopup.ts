@@ -1,4 +1,4 @@
-import type { ConflictZone, Hotspot, HotspotActivity, NewsItem, NewsLocationMarker, MilitaryBase, StrategicWaterway, APTGroup, NuclearFacility, EconomicCenter, GammaIrradiator, Pipeline, UnderseaCable, CableAdvisory, RepairShip, InternetOutage, AIDataCenter, AisDisruptionEvent, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, Port, Spaceport, CriticalMineralProject, CyberThreat } from '@/types';
+import type { ConflictFigure, ConflictZone, Hotspot, HotspotActivity, NewsItem, NewsLocationMarker, MilitaryBase, StrategicWaterway, APTGroup, NuclearFacility, EconomicCenter, GammaIrradiator, Pipeline, UnderseaCable, CableAdvisory, RepairShip, InternetOutage, AIDataCenter, AisDisruptionEvent, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, Port, Spaceport, CriticalMineralProject, CyberThreat } from '@/types';
 import type { TradeRouteSegment } from '@/config/trade-routes';
 import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import type { Earthquake } from '@/services/earthquakes';
@@ -11,6 +11,7 @@ import { UNDERSEA_CABLES, getCableSegments } from '@/config/geo-map';
 import type { StartupHub, Accelerator, TechHQ, CloudRegion } from '@/config/tech-geo';
 import type { AIResearchLab, AIResearchLabSite } from '@/types';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
+import { conflictFigureSourceLink } from '@/components/conflict-figure';
 import { parseLocalDate } from '@/utils/calendar-date';
 import { assessCorroboration, corroborationLabelHtml, evidenceFromItem } from '@/utils/corroboration-flag';
 import { isMobileDevice, getCSSColor } from '@/utils';
@@ -25,6 +26,7 @@ import { HS2RingChart } from '@/utils/hs2-ring-chart';
 import type { GetChokepointStatusResponse, TransitDayCount } from '@/services/supply-chain';
 import { fetchChokepointHistory } from '@/services/supply-chain';
 import { t, getCurrentLanguageTag, getLocale } from '@/services/i18n';
+import { effectivePubDateMs } from '@/services/feed-date';
 import { chipCountPrefix, datacenterAttributionKey, formatCompactChips, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, isEpochFrontierDatacenter, EPOCH_GPU_CLUSTERS_URL, EPOCH_FRONTIER_DATA_CENTERS_URL, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
 import type { ReservoirLevel } from '@/services/climate';
 import type { CyberIncident } from '../../shared/cyber-incidents';
@@ -50,7 +52,8 @@ import { getWingbitsLiveFlight } from '@/services/wingbits';
 import { isFeatureAvailable } from '@/services/runtime-config';
 import { getNaturalEventIcon } from '@/services/eonet';
 import { getHotspotEscalation, getEscalationChange24h } from '@/services/hotspot-escalation';
-import { getCableHealthRecord } from '@/services/cable-health';
+import type { CableObservation } from '@/services/cable-evidence';
+import { getCableHealthRecord, getLastCableIncident } from '@/services/cable-health';
 import { nameToCountryCode } from '@/services/country-geometry';
 import { sparkline } from '@/utils/sparkline';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
@@ -334,6 +337,7 @@ export class MapPopup {
   private static historyCache = new Map<string, TransitDayCount[]>();
   private static historyInflight = new Set<string>();
   private isMobileSheet = false;
+  private openConflict: ConflictZone | null = null;
   private sheetTouchStartY: number | null = null;
   private sheetCurrentOffset = 0;
   private readonly mobileDismissThreshold = 96;
@@ -427,6 +431,7 @@ export class MapPopup {
   public show(data: PopupData): void {
     this.hide('replacement');
 
+    this.openConflict = data.type === 'conflict' ? data.data as ConflictZone : null;
     this.isMobileSheet = isMobileDevice();
     this.popup = document.createElement('div');
     this.popup.className = this.isMobileSheet ? 'map-popup map-popup-sheet' : 'map-popup';
@@ -437,6 +442,7 @@ export class MapPopup {
       ? `<button class="map-popup-sheet-handle" aria-label="${t('common.close')}"></button>${content}`
       : content, "legacy direct innerHTML migration"));
     this.hydrateReservoirSections(this.popup);
+    if (data.type === 'cable') void this.loadCableEvidence(this.popup, data.data as UnderseaCable);
 
     // Get container's viewport position for absolute positioning
     const containerRect = this.container.getBoundingClientRect();
@@ -955,6 +961,8 @@ export class MapPopup {
   };
 
   public hide(origin: OverlayCloseOrigin = 'control'): void {
+    for (const timer of this.cableExpiryTimers) window.clearTimeout(timer);
+    this.cableExpiryTimers = [];
     this.reservoirScan?.abort();
     this.reservoirScan = null;
     this.transitChart?.destroy();
@@ -993,7 +1001,7 @@ export class MapPopup {
     switch (data.type) {
 
       case 'conflict':
-        return this.renderConflictPopup(data.data as ConflictZone);
+        return this.renderConflictPopup(data.data as ConflictZone, data.relatedNews);
       case 'hotspot':
         return this.renderHotspotPopup(data.data as Hotspot, data.relatedNews);
       case 'earthquake':
@@ -1167,9 +1175,14 @@ export class MapPopup {
   }
 
 
-  private renderConflictPopup(conflict: ConflictZone): string {
+  private renderConflictPopup(conflict: ConflictZone, relatedNews?: NewsItem[]): string {
     const severityClass = conflict.intensity === 'high' ? 'high' : conflict.intensity === 'medium' ? 'medium' : 'low';
-    const intensityLabel = escapeHtml(conflict.intensity ? severityLabel(conflict.intensity) : t('popups.unknown').toUpperCase());
+    const intensityLabel = escapeHtml(conflict.intensity ? severityLabel(conflict.intensity) : t('popups.unknown').toLocaleUpperCase(getCurrentLanguageTag()));
+    const figureStat = (label: string, figure: ConflictFigure | undefined) => figure ? `<div class="popup-stat">
+            <span class="stat-label">${label}</span>
+            <span class="stat-value">${escapeHtml(figure.value)}</span>
+            ${conflictFigureSourceLink(figure)}
+          </div>` : '';
 
     return `
       <div class="popup-header conflict">
@@ -1183,14 +1196,8 @@ export class MapPopup {
             <span class="stat-label">${t('popups.startDate')}</span>
             <span class="stat-value">${escapeHtml(conflict.startDate || t('popups.unknown'))}</span>
           </div>
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.casualties')}</span>
-            <span class="stat-value">${escapeHtml(conflict.casualties || t('popups.unknown'))}</span>
-          </div>
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.displaced')}</span>
-            <span class="stat-value">${escapeHtml(conflict.displaced || t('popups.unknown'))}</span>
-          </div>
+          ${figureStat(t('popups.casualties'), conflict.casualties)}
+          ${figureStat(t('popups.displaced'), conflict.displaced)}
           <div class="popup-stat">
             <span class="stat-label">${t('popups.location')}</span>
             <span class="stat-value">${escapeHtml(conflict.location || `${conflict.center[1]}°N, ${conflict.center[0]}°E`)}</span>
@@ -1209,18 +1216,7 @@ export class MapPopup {
             </details>
           </div>
         ` : ''}
-        ${conflict.keyDevelopments && conflict.keyDevelopments.length > 0 ? `
-          <div class="popup-section">
-            <details open>
-              <summary>${t('popups.keyDevelopments')}</summary>
-              <div class="popup-section-content">
-                <ul class="popup-list">
-                  ${conflict.keyDevelopments.map(d => `<li>${escapeHtml(d)}</li>`).join('')}
-                </ul>
-              </div>
-            </details>
-          </div>
-        ` : ''}
+        <div data-conflict-headlines>${this.renderConflictHeadlines(relatedNews)}</div>
         <div class="popup-section">
           <details class="conflict-history-details">
             <summary>📜 ${t('popups.mapPopup.historicalProfile')}</summary>
@@ -1231,6 +1227,46 @@ export class MapPopup {
         </div>
       </div>
     `;
+  }
+
+  private renderConflictHeadlines(relatedNews: NewsItem[] = []): string {
+    if (relatedNews.length === 0) return '';
+    return `
+      <div class="popup-section">
+        <details open>
+          <summary>${t('popups.relatedHeadlines')}</summary>
+          <div class="popup-section-content">
+            <div class="popup-news">
+              ${relatedNews.slice(0, 5).map(n => {
+                const publishedAt = effectivePubDateMs(n);
+                const age = publishedAt ? this.getTimeAgo(new Date(publishedAt)) : '';
+                return `
+                <div class="popup-news-item">
+                  <span class="news-source">${escapeHtml(n.source)}${age ? ` · ${escapeHtml(age)}` : ''}</span>
+                  <a href="${sanitizeUrl(n.link)}" target="_blank" rel="noopener noreferrer" class="news-title">${escapeHtml(n.title)}</a>
+                  ${corroborationLabelHtml(assessCorroboration(evidenceFromItem(n)))}
+                </div>
+              `;
+              }).join('')}
+            </div>
+          </div>
+        </details>
+      </div>
+    `;
+  }
+
+  /**
+   * A conflict card opened before the feed loads has no headlines. Fill them in
+   * when news arrives. Headlines already on screen stay put, so a link does not
+   * move as the reader clicks it.
+   */
+  public fillConflictHeadlines(matchNews: (conflict: ConflictZone) => NewsItem[]): void {
+    const section = this.popup?.querySelector<HTMLElement>('[data-conflict-headlines]');
+    if (!section || section.childElementCount > 0 || !this.openConflict) return;
+    const html = this.renderConflictHeadlines(matchNews(this.openConflict));
+    if (!html) return;
+    setTrustedHtml(section, trustedHtml(html, 'conflict headlines; every feed value is escaped in renderConflictHeadlines'));
+    this.clampPopupToViewport();
   }
 
   private getLocalizedHotspotSubtext(subtext: string): string {
@@ -1516,8 +1552,6 @@ export class MapPopup {
             : '',
           recordedFatalities > 0
             ? `<div class="popup-stat"><span class="stat-label">${t('popups.mapPopup.history.recordedFatalities')}</span><span class="stat-value">~${recordedFatalities.toLocaleString(getLocale())}</span></div>`
-            : conflict.totalFatalities
-            ? `<div class="popup-stat"><span class="stat-label">${t('popups.mapPopup.history.totalFatalities')}</span><span class="stat-value">${escapeHtml(conflict.totalFatalities)}</span></div>`
             : '',
         ].filter(Boolean).join('');
 
@@ -1668,9 +1702,9 @@ export class MapPopup {
     const severityText = earthquake.magnitude >= 6 ? t('popups.earthquake.levels.major') : earthquake.magnitude >= 5 ? t('popups.earthquake.levels.moderate') : t('popups.earthquake.levels.minor');
 
     const timeAgo = this.getTimeAgo(new Date(earthquake.occurredAt));
-    const isNrcan = earthquake.source === 'nrcan';
-    const sourceName = isNrcan ? 'Earthquakes Canada' : 'USGS';
-    const sourceLinkLabel = isNrcan ? t('popups.viewNRCan') : t('popups.viewUSGS');
+    const [sourceName, sourceLinkLabel] = earthquake.source === 'nrcan' ? ['Earthquakes Canada', t('popups.viewNRCan')]
+      : earthquake.source === 'emsc' ? ['EMSC', t('popups.viewEMSC')]
+        : ['USGS', t('popups.viewUSGS')];
 
     return `
       <div class="popup-header earthquake">
@@ -2090,7 +2124,7 @@ export class MapPopup {
     return `
       <div class="popup-header protest ${headerClass} cluster">
         <span class="popup-title">📢 ${escapeHtml(countryLabel(data.country))}</span>
-        <span class="popup-badge">${totalCount} ${t('popups.protest.records').toUpperCase()}</span>
+        <span class="popup-badge">${totalCount} ${t('popups.protest.records').toLocaleUpperCase(getCurrentLanguageTag())}</span>
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body cluster-popup">
@@ -2681,6 +2715,62 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   }
 
 
+  private cableExpiryTimers: number[] = [];
+
+  private async loadCableEvidence(popup: HTMLElement, cable: UnderseaCable): Promise<void> {
+    const section = popup.querySelector<HTMLElement>('.cable-evidence');
+    if (!section) return;
+    const last = getLastCableIncident(cable.id);
+    const utc = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    const add = (item: Omit<CableObservation, 'source'> & { source: string }) => {
+      if (this.popup !== popup) return;
+      const { source, summary, observedAt, expiresAt, historyUntil, url } = item;
+      const row = document.createElement('div');
+      const heading = document.createElement('span');
+      heading.className = 'section-label';
+      const provider = document.createElement(url ? 'a' : 'strong');
+      if (provider instanceof HTMLAnchorElement && url) {
+        provider.href = url;
+        provider.target = '_blank';
+        provider.rel = 'noopener noreferrer';
+      }
+      provider.textContent = source;
+      const text = document.createElement('p');
+      text.className = 'popup-description';
+      text.append(provider, ' · ', summary);
+      const dates = document.createElement('small');
+      const refresh = () => {
+        const now = Date.now();
+        const expired = now >= expiresAt;
+        const deadline = expired ? historyUntil : expiresAt;
+        if (!deadline || now >= deadline) {
+          row.remove();
+          section.hidden = !section.childElementCount;
+          return;
+        }
+        heading.textContent = source === 'NGA' ? t('popups.cable.history')
+          : source !== 'AARNet' ? t('popups.cable.countryContext')
+          : expired ? t('popups.cable.routeHistory') : t('popups.cable.routeNotice');
+        dates.textContent = utc(observedAt) + ' · ' + t(expired ? 'popups.expired' : 'popups.expires') + ' ' + utc(expiresAt);
+        // A 90-day history window exceeds the browser's signed 32-bit timer limit.
+        this.cableExpiryTimers.push(window.setTimeout(refresh, Math.min(deadline - now, 2_147_483_647)));
+      };
+      row.append(heading, text, dates);
+      section.hidden = false;
+      if (source === 'AARNet') section.prepend(row);
+      else section.append(row);
+      refresh();
+      if (!this.isMobileSheet && popup.isConnected) this.clampPopupToViewport();
+    };
+    if (last) add({ ...last, observedAt: Date.parse(last.ts) });
+    try {
+      const { fetchCableEvidence } = await import('@/services/cable-evidence');
+      if (this.popup === popup) await fetchCableEvidence(cable, add);
+    } catch {
+      // Independent sources cannot change the cable status.
+    }
+  }
+
   private renderCablePopup(cable: UnderseaCable): string {
     const advisory = this.getLatestCableAdvisory(cable.id);
     const repairShip = this.getPriorityRepairShip(cable.id);
@@ -2771,6 +2861,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
             </ul>
           </div>
         ` : ''}
+        <div class="popup-section cable-evidence" hidden></div>
         <p class="popup-description">${t('popups.cable.description')}</p>
       </div>
     `;
@@ -2883,7 +2974,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
 
     return `
       <div class="popup-header outage ${severityClass}">
-        <span class="popup-title">📡 ${escapeHtml(countryLabel(outage.country).toLocaleUpperCase())}</span>
+        <span class="popup-title">📡 ${escapeHtml(countryLabel(outage.country).toLocaleUpperCase(getCurrentLanguageTag()))}</span>
         <span class="popup-badge ${severityColors[outage.severity] || 'low'}">${severityLabels[outage.severity] || t('popups.outage.levels.disruption')}</span>
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
@@ -3304,10 +3395,11 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   private getMarketStatus(hours: { open: string; close: string; timezone: string }): 'open' | 'closed' | 'unknown' {
     try {
       const now = new Date();
-      const formatter = new Intl.DateTimeFormat(undefined, {
+      // Parsed below, so the digits must be Latin whatever the dashboard language is.
+      const formatter = new Intl.DateTimeFormat('en-US', {
         hour: '2-digit',
         minute: '2-digit',
-        hour12: false,
+        hourCycle: 'h23',
         timeZone: hours.timezone,
       });
       const currentTime = formatter.format(now);
@@ -3837,7 +3929,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         </div>
         ${event.stormName || event.windKt || event.agencyObservations?.length ? this.renderTcDetails(event) : ''}
         ${event.description && !event.windKt ? `<p class="popup-description">${escapeHtml(event.description)}</p>` : ''}
-        ${event.sourceUrl ? `<a href="${sanitizeUrl(event.sourceUrl)}" target="_blank" class="popup-link">${t('popups.naturalEvent.viewOnSource', { source: escapeHtml(event.sourceName || t('popups.source')) })} →</a>` : ''}
+        ${event.sourceUrl ? `<a href="${sanitizeUrl(event.sourceUrl)}" target="_blank" class="popup-link">${escapeHtml(t('popups.naturalEvent.viewOnSource', { source: event.sourceName || t('popups.source') }))} →</a>` : ''}
         <div class="popup-attribution">${t('popups.naturalEvent.attribution')}</div>
       </div>
     `;
@@ -4021,7 +4113,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
-        <div class="popup-subtitle">${t('popups.mineral.projectSubtitle', { mineral: escapeHtml(mine.mineral.toUpperCase()) })}</div>
+        <div class="popup-subtitle">${escapeHtml(t('popups.mineral.projectSubtitle', { mineral: mine.mineral.toUpperCase() }))}</div>
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.operator')}</span>

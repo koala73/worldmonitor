@@ -304,6 +304,7 @@
 *Could not find public function for 'lifecycle/readout:getWeeklyReadoutState'*
 *Could not find public function for 'lifecycle/readout:readLifecycleReadoutPage'*
 *Could not find public function for 'lifecycle/readout:readUserPaymentEventsPage'*
+*Could not find public function for 'lifecycle/readout:s1BriefExperiment'*
 *Could not find public function for 'lifecycle/readout:sendWeeklyLifecycleReadout'*
 *Could not find public function for 'lifecycle/scan:claimAndScheduleS0'*
 *Could not find public function for 'lifecycle/scan:scanLifecycleEmails'*
@@ -419,8 +420,10 @@
 *Could not find public function for 'payments/checkoutRecoveryEmails:runCheckoutRecoveryScan'*
 *Could not find public function for 'payments/checkoutRecoveryEmails:sendCheckoutRecoveryEmail'*
 *Could not find public function for 'payments/checkoutRecoveryEmails:storeCheckoutRecoveryPayload'*
+*Could not find public function for 'payments/checkoutSessionLog:checkoutAuthFunnel'*
 *Could not find public function for 'payments/checkoutSessionLog:countCheckoutSessions'*
 *Could not find public function for 'payments/checkoutSessionLog:recordCheckoutSessionCreated'*
+*Could not find public function for 'payments/checkoutSessionLog:welcomeExperimentFunnel'*
 *Could not find public function for 'payments/passEmails:canSendPassEmail'*
 *Could not find public function for 'payments/passEmails:passReminderState'*
 *Could not find public function for 'payments/passEmails:recordPassReminderSent'*
@@ -485,6 +488,7 @@
 *Could not find public function for 'readouts/ledger:markSendDelivered'*
 *Could not find public function for 'readouts/ledger:markSpecsFinalDelivered'*
 *Could not find public function for 'readouts/ledger:pruneOldReadoutBlobs'*
+*Could not find public function for 'readouts/ledger:readS1TrialOffersPage'*
 *Could not find public function for 'readouts/ledger:recordEvaluation'*
 *Could not find public function for 'readouts/ledger:replaceDeliveredDigestAfterForce'*
 *Could not find public function for 'readouts/ledger:scheduleReadoutRetry'*
@@ -505,6 +509,7 @@
 *Could not find public function for 'users:backfillFromClerkBatch'*
 *Could not find public function for 'users:getBriefLanguageForUser'*
 *Could not find public function for 'users:recordTermsAcceptance'*
+*Could not find public function for 'users:signupIntentFunnel'*
 *Could not find public function for 'users:syncFromClerkWebhook'*
 *Uncaught ConvexError: *"kind":"NO_UPGRADEABLE_PRO"*
 *Uncaught ConvexError: *"kind":"ALREADY_PRO_BUSINESS"*

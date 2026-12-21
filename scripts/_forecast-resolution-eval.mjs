@@ -299,6 +299,17 @@ export function resolveHardSpec(entry, feedData, samples, nowMs) {
   if (spec.window === 'at-deadline' || spec.window === 'at-endDate') {
     const sample = selectFirstSampleAtOrAfter(samples, pointReadFloorMs(parsed, spec, deadline));
     const feedValue = extractMetricValue(parsed, feedData);
+    if (!sample && parsed.fn === 'riskScore' && !Number.isFinite(feedValue)) {
+      const row = findMatchingRecord(feedData, parsed.field, parsed.value);
+      if (row?.navigationalWarningsAvailable === false && Number.isFinite(row.disruptionScore)) {
+        const lowerBound = row.disruptionScore;
+        if ((spec.operator === '>' || spec.operator === '>=')
+          && compare(lowerBound, spec.operator, Number(spec.threshold))) {
+          return compareResult(lowerBound, spec, entry, parsed, nowMs, { readTs: nowMs, lowerBound: true });
+        }
+        return { status: 'pending', evidence: { reason: 'navigation_warnings_unavailable', deadline, lowerBound } };
+      }
+    }
     if (feedData == null && !sample) {
       if (nowMs >= deadline + valueSettlementMaxLagMs(parsed.feedKey || spec.sourceFeed)) {
         return voidResult(FEED_UNAVAILABLE_VOID_REASON, entry, spec, parsed, nowMs);
@@ -474,6 +485,8 @@ function parseAsOfMs(value) {
 function valueFromRecord(fn, record) {
   switch (fn) {
     case 'riskScore':
+      // A lower bound cannot settle an exact score or establish a decline.
+      if (record.navigationalWarningsAvailable === false) return NaN;
       // supply_chain:chokepoints:v4 publishes disruptionScore; the generator
       // renames it to riskScore before the detector reads it, the resolver does not.
       return firstFinite(record.riskScore, record.risk_score, record.disruptionScore, record.score, record.risk);

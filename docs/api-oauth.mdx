@@ -77,6 +77,7 @@ Starts the OAuth flow. On worldmonitor.app hosts it stores the request and redir
 - `code_challenge_method=S256`
 - `state` — opaque
 - `scope` (optional)
+- `prompt` (optional) — `create` ([OpenID Connect prompt=create](https://openid.net/specs/openid-connect-prompt-create-1_0.html)) opens the account-creation form instead of sign-in for a signed-out user, then continues the same flow. The consent screen is always shown. Other values are ignored. The AS metadata lists `prompt_values_supported: ["consent", "create"]`.
 
 **Authorization response**: redirects to `redirect_uri` with `code`, `state` (when one was sent), and `iss`. `iss` is the `issuer` from the AS metadata of the host where the flow started ([RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207)); the metadata advertises `authorization_response_iss_parameter_supported: true`.
 

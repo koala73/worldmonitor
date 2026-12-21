@@ -1,5 +1,5 @@
 import type { CrossBorderPoint } from '@/services/displacement';
-import { getLocale, t } from '@/services/i18n';
+import { getCurrentLanguageTag, getLocale, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
 import { popupStat } from './displacement-marker';
 import { renderPopupSourceLinks } from './map-popup-source-links';
@@ -51,7 +51,7 @@ export function renderCrossBorderDetails(point: CrossBorderPoint): string {
   const period = point.last30Days !== undefined ? '30d' : point.period;
   const change = point.changePct !== undefined ? ` · ${point.changePct > 0 ? '+' : ''}${point.changePct.toFixed(0)}%` : '';
   const stockChange = point.change !== null
-    ? `<br>${point.change > 0 ? '+' : ''}${point.change.toLocaleString(getLocale())}${point.changeSince ? ` ${t('components.deckgl.tooltip.sinceDate', { date: escapeHtml(point.changeSince) })}` : ''}`
+    ? `<br>${point.change > 0 ? '+' : ''}${point.change.toLocaleString(getLocale())}${point.changeSince ? ` ${escapeHtml(t('components.deckgl.tooltip.sinceDate', { date: point.changeSince }))}` : ''}`
     : '';
   return `<strong>${escapeHtml(point.label)}</strong><br>${point.individuals.toLocaleString(getLocale())} · ${escapeHtml(point.kind)} · ${escapeHtml(point.measure ?? '')}`
     + `${period ? `<br>${escapeHtml(period)}${change}` : ''}`
@@ -84,8 +84,8 @@ export function renderCrossBorderPopup(point: CrossBorderPoint): string {
   ];
   return `
     <div class="popup-header displacement">
-      <span class="popup-title">${escapeHtml(t('components.displacement.crossBorder').toLocaleUpperCase())}</span>
-      ${point.accelerating ? `<span class="popup-badge high">${escapeHtml(t('components.displacement.accelerating').toLocaleUpperCase())}</span>` : ''}
+      <span class="popup-title">${escapeHtml(t('components.displacement.crossBorder').toLocaleUpperCase(getCurrentLanguageTag()))}</span>
+      ${point.accelerating ? `<span class="popup-badge high">${escapeHtml(t('components.displacement.accelerating').toLocaleUpperCase(getCurrentLanguageTag()))}</span>` : ''}
       <button class="popup-close" aria-label="${escapeHtml(t('common.close'))}">×</button>
     </div>
     <div class="popup-body">

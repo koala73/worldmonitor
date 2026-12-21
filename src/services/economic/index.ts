@@ -22,6 +22,7 @@ import { degradedSources, toEurSpotRows, toFxStressRows, toRubQuoteRows, toUsdSp
 import { toApiUrl } from '@/services/runtime';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { EconomicServiceClient } from '@/services/generated-rpc-clients';
+import { getLocale } from '@/utils/ui-locale';
 
 // ---- Client + Circuit Breakers ----
 
@@ -198,7 +199,7 @@ function getFractionDigits(value: number): number {
 
 function formatValueWithUnit(value: number, unit: string): string {
   const digits = getFractionDigits(value);
-  const formatted = value.toLocaleString('en-US', {
+  const formatted = value.toLocaleString(getLocale(), {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });

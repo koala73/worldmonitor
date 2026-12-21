@@ -481,6 +481,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/circuit-breaker-persistence.spec.ts',
   'e2e/imd-hydration.spec.ts',
   'e2e/mcp-webcam.spec.ts',
+  'e2e/news-panel-activity.spec.ts',
   'e2e/dev-server-hermetic.spec.ts',
   'e2e/pinned-webcams.spec.ts',
   'e2e/pro-activation.spec.ts',
@@ -1716,7 +1717,7 @@ describe('CI workflow coverage', () => {
 
   it('gives the consumer-prices tests a real Postgres for the chained-index proof', () => {
     const job = YAML.parse(testWorkflow).jobs['consumer-prices'];
-    assert.match(job.services?.postgres?.image ?? '', /^postgres:17-alpine@sha256:[0-9a-f]{64}$/);
+    assert.match(job.services?.postgres?.image ?? '', /^mirror\.gcr\.io\/library\/postgres:17-alpine@sha256:[0-9a-f]{64}$/);
     const test = job.steps.find((step: { run?: string }) => step.run === 'npm test --prefix consumer-prices-core');
     assert.match(test.env?.CONSUMER_PRICES_TEST_DATABASE_URL ?? '', /^postgres:\/\/.+@localhost:5432\/consumer_prices_test$/);
   });

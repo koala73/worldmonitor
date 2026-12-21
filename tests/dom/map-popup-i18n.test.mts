@@ -139,6 +139,21 @@ describe('MapPopup in German', () => {
     expect(text).toContain('G0064');
     expect(document.querySelector('[data-tactic="Initial Access"]')).not.toBeNull();
   });
+  it('names the agency that reported the earthquake and links to it', () => {
+    for (const [source, name, link, sourceUrl] of [
+      ['usgs', 'USGS', de.popups.viewUSGS, 'https://earthquake.usgs.gov/earthquakes/eventpage/us1'],
+      ['nrcan', 'Earthquakes Canada', de.popups.viewNRCan, 'https://www.earthquakescanada.nrcan.gc.ca/x'],
+      ['emsc', 'EMSC', de.popups.viewEMSC, 'https://www.seismicportal.eu/eventdetails.html?unid=20261115_0000100'],
+    ]) {
+      popup.show({ type: 'earthquake', data: { ...quake, source, sourceUrl } as never, x: 10, y: 10 });
+      const stats = [...document.querySelectorAll('.popup-stat .stat-value')].map(el => el.textContent);
+      expect(stats[stats.length - 1]).toBe(name);
+      const anchor = document.querySelector<HTMLAnchorElement>('a.popup-link')!;
+      expect(anchor.textContent).toContain(link);
+      expect(anchor.href).toBe(sourceUrl);
+    }
+  });
+
   it('localizes the earthquake direction and keeps the original in the title', () => {
     popup.show({ type: 'earthquake', data: quake as never, x: 10, y: 10 });
     const loc = document.querySelector('.popup-location');

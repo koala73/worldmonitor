@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import type { RadiationObservation, RadiationWatchResult } from '@/services/radiation';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { bindActivationKeys } from '@/utils/activation';
@@ -159,7 +159,7 @@ export class RadiationWatchPanel extends Panel {
     `;
 
     const footer = this.fetchedAt
-      ? t('components.radiationWatch.footer.updated', { time: this.fetchedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })
+      ? t('components.radiationWatch.footer.updated', { time: this.fetchedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' }) })
       : '';
 
     this.setSafeContent(unsafeRawHtml(`

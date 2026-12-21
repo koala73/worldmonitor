@@ -3,6 +3,10 @@
 // template does not obscure the corpus orchestration and other page families.
 
 import { createHash } from 'node:crypto';
+import {
+  INDEXABLE_ROBOTS_CONTENT,
+  SOURCES_PAGINATION_ROBOTS_CONTENT,
+} from '../shared/seo-robots.mjs';
 import { sourcesBookmarkScript, sourcesSearchScript } from './crawlable-sources-search.mjs';
 
 import {
@@ -110,6 +114,7 @@ const SOURCE_DOMAIN_MATCHERS = [
 // Keep ambiguous structured providers explicit so a new unmatched provider
 // fails the build instead of silently becoming "geopolitics".
 const SOURCE_DOMAIN_OVERRIDES = new Map([
+  ['Publications Office of the European Union (Official Journal)', 'geopolitics'],
   ['IODA (Georgia Tech)', 'infrastructure'],
   ['interactives.cnas.org', 'technology'],
   ['epoch.ai', 'technology'],
@@ -194,6 +199,7 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['NASA GIBS', 'environment'],
   ['EUMETSAT EUMETView', 'environment'],
   ['Earthquakes Canada (NRCan)', 'environment'],
+  ['EMSC-CSEM SeismicPortal', 'environment'],
   ['en.sge.com.cn', 'finance'],
   ['Environment and Climate Change Canada (ECCC)', 'environment'],
   ['SEC EDGAR Full-Text Search', 'finance'],
@@ -905,6 +911,7 @@ export function buildSourcePages(sourceCatalog) {
         path: `/sources/${domain.id}/${number === 1 ? '' : `page/${number}/`}`,
         name: `${domain.name}${number === 1 ? '' : ` — page ${number}`}`,
         domainId: domain.id,
+        pageNumber: number,
         providers: providers.slice(offset, offset + 60),
       });
     }
@@ -1304,6 +1311,12 @@ ${providerCards}
       { name: 'Sources', path: '/sources/' },
       ...(sourcePage ? [{ name: sourcePage.name, path }] : []),
     ]),
+    // Pagination beyond each domain index is crawlable for humans but
+    // intentionally noindex + omitted from the root sitemap, like the
+    // changelog pagination. Page 1 stays indexable.
+    robots: (sourcePage?.pageNumber ?? 1) === 1
+      ? INDEXABLE_ROBOTS_CONTENT
+      : SOURCES_PAGINATION_ROBOTS_CONTENT,
     body,
     bodyClass: 'sources-page',
     headerNav: sourceNav,

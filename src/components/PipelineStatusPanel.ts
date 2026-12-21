@@ -1,5 +1,5 @@
 import { CountrySectionError } from '@/services/country-brief-error';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { pipelineEndpointImageryTargets, pipelineStationImageryTargets } from '@/services/orbital/energy-imagery';
 import { Panel } from './Panel';
 import { syncDrawerImageryRows, type DrawerImageryMount } from './map-popup-imagery';
@@ -614,7 +614,7 @@ export class PipelineStatusPanel extends Panel {
           <div class="pp-kv-key">Commodity</div>  <div>${escapeHtml(p.commodityType)}</div>
           <div class="pp-kv-key">Route</div>      <div>${escapeHtml(iso2ToCountryName(p.fromCountry))} → ${escapeHtml(iso2ToCountryName(p.toCountry))}${transit}</div>
           <div class="pp-kv-key">Capacity</div>   <div>${escapeHtml(capacityLabel(p))}</div>
-          <div class="pp-kv-key">Length</div>     <div>${p.lengthKm > 0 ? `${p.lengthKm.toLocaleString()} km` : '—'}</div>
+          <div class="pp-kv-key">Length</div>     <div>${p.lengthKm > 0 ? `${p.lengthKm.toLocaleString(getLocale())} km` : '—'}</div>
           <div class="pp-kv-key">In service</div> <div>${p.inService > 0 ? escapeHtml(String(p.inService)) : '—'}</div>
         </div>
         ${imagerySlot}

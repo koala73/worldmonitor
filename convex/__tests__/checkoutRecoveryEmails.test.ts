@@ -1148,7 +1148,77 @@ describe("the scan cursor", () => {
 });
 
 describe("D2: the follow-up", () => {
-  test("goes out once at 24 hours and leads with the annual plan, then the episode stops", async () => {
+  test.each([
+    [null, "no_payment"],
+    ["failed", "failed"],
+    ["requires_customer_action", "authentication"],
+    ["processing", "payment_processing"],
+  ] as const)("monthly treatment with %s payment status", async (status, outcome) => {
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    const userId = "user_recover_2";
+    await seedUser(t, { userId });
+    await seedSession(t, { userId, occurredAt: T0 - HOUR_MS });
+    await runScan(t);
+    if (status) await seedPayment(t, status, { userId });
+    vi.setSystemTime(T0 + CHECKOUT_RECOVERY_D2_DELAY_MS + MINUTE_MS);
+    const preview = await t.query(internal.payments.checkoutRecoveryEmails.previewCheckoutRecovery, { lookbackHours: 72 });
+    await runScan(t);
+    await runScan(t);
+    const sends = resendSends(fetchMock);
+    if (status === "processing") {
+      expect(preview.rows[0]?.d2).toBe("payment_processing");
+      expect(sends).toHaveLength(1);
+      return;
+    }
+    expect(sends).toHaveLength(2);
+    const followUp = sends[1]!;
+    expect(new URL(buttonHref(followUp.html)).searchParams.get("checkoutProduct")).toBe(PRO_MONTHLY);
+    expect(followUp.subject).toContain("Pro Monthly");
+    expect(followUp.text).toContain("$39.99 a month");
+    expect(followUp.text?.includes("bank verification")).toBe(outcome === "authentication");
+    expect(preview.rows[0]).toMatchObject({ d2Payment: outcome, d2Offer: "pro_monthly" });
+    expect((await ledgerRows(t)).find(row => row.step === "d2")?.productId).toBe(PRO_MONTHLY);
+  });
+
+  test("D2 reports the selected plan's cancellation even if another plan failed later", async () => {
+    mockResend();
+    const t = convexTest(schema, modules);
+    await seedUser(t);
+    await seedSession(t, { occurredAt: T0 - HOUR_MS });
+    await runScan(t);
+    await seedPayment(t, "cancelled", { occurredAt: T0 });
+    vi.setSystemTime(T0 + CHECKOUT_RECOVERY_D2_DELAY_MS + MINUTE_MS);
+    await seedPayment(t, "failed", { planKey: "pro_annual", dodoPaymentId: "pay_annual" });
+    const preview = await t.query(internal.payments.checkoutRecoveryEmails.previewCheckoutRecovery, { lookbackHours: 72 });
+    expect(preview.rows[0]).toMatchObject({ d2: "would_send", d2Payment: "cancelled" });
+  });
+
+  test("a monthly treatment account retries a frozen annual email as annual", async () => {
+    const fetchMock = mockResend();
+    const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+    const t = convexTest(schema, modules);
+    const userId = "user_recover_2";
+    const episodeAt = T0 - HOUR_MS;
+    await seedUser(t, { userId });
+    await seedSession(t, { userId, occurredAt: episodeAt });
+    await runScan(t);
+    vi.setSystemTime(T0 + CHECKOUT_RECOVERY_D2_DELAY_MS + HOUR_MS);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("checkoutRecoveryEmails", {
+        userId, step: "d2", episodeAt, productId: PRO_ANNUAL, status: "claimed",
+        claimedAt: Date.now() - CHECKOUT_RECOVERY_CLAIM_LEASE_MS - MINUTE_MS,
+        payload: { to: EMAIL, subject: "Pro Annual", html: "<p>Annual</p>", text: "Annual", unsubscribeUrl: null },
+      });
+    });
+    await runScan(t);
+    expect(resendSends(fetchMock)[1]).toMatchObject({
+      subject: "Pro Annual", idempotencyKey: `checkout-recovery/${userId}/d2/${episodeAt}`,
+    });
+    expect(logs).toHaveBeenCalledWith(expect.stringContaining('"planKey":"pro_annual"'));
+  });
+
+  test("annual control goes out once at 24 hours, then the episode stops", async () => {
     const fetchMock = mockResend();
     const t = convexTest(schema, modules);
     const episodeAt = await sendD1ThenReachD2(t);

@@ -91,14 +91,14 @@ test('llm-chain: fallback emits one event per attempt with the caller stage', as
   assert.equal(fail.reason, 'http_500');
   assert.equal(fail.fallback_index, 0);
   assert.equal(fail.stage, 'brief-digest-cron');
-  assert.equal(ok.provider, 'openrouter-free');
+  assert.equal(ok.provider, 'openrouter-free-backup');
   assert.equal(ok.ok, true);
   assert.equal(ok.fallback_index, 1);
   assert.equal(ok.tokens_total, 30);
   assert.ok(fail.prompt_chars > 0);
 });
 
-test('llm-chain: reaches both fixed OpenRouter free models with routing intact', async () => {
+test('llm-chain: reaches the fixed OpenRouter free model with routing intact', async () => {
   baseEnv();
   const attempted = [];
   global.fetch = async (url, init = {}) => {
@@ -118,7 +118,6 @@ test('llm-chain: reaches both fixed OpenRouter free models with routing intact',
   assert.equal(text, 'backup free answer');
   assert.deepEqual(attempted.map(body => body.model), [
     'google/gemini-3.5-flash-lite',
-    'google/gemma-4-26b-a4b-it:free',
     'nvidia/nemotron-3.5-super-vl:free',
   ]);
   for (const body of attempted.slice(1)) {
@@ -218,7 +217,7 @@ test('llm-chain: rejects length-limited prose and falls through to the next prov
   assert.equal(captured[0].provider, 'openrouter');
   assert.equal(captured[0].ok, false);
   assert.equal(captured[0].reason, 'length');
-  assert.equal(captured[1].provider, 'openrouter-free');
+  assert.equal(captured[1].provider, 'openrouter-free-backup');
   assert.equal(captured[1].ok, true);
 });
 
@@ -247,7 +246,7 @@ test('llm-chain: records empty length-limited responses as length before falling
   assert.equal(captured[0].provider, 'openrouter');
   assert.equal(captured[0].ok, false);
   assert.equal(captured[0].reason, 'length');
-  assert.equal(captured[1].provider, 'openrouter-free');
+  assert.equal(captured[1].provider, 'openrouter-free-backup');
   assert.equal(captured[1].ok, true);
 });
 
@@ -318,8 +317,8 @@ test('narrative: validate_reject and success attempts both reach the ingest', as
     }
     throw new Error(`unexpected global fetch: ${raw}`);
   };
-  // Provider transport is injected: the paid and primary free OpenRouter models
-  // fail validation, then the backup free model answers with the accepted payload.
+  // Provider transport is injected: the paid OpenRouter model
+  // fails validation, then the free model answers with the accepted payload.
   __setNarrativeTransportForTests({
     fetch: async (_url, init) => {
       if (JSON.parse(String(init.body)).model !== 'nvidia/nemotron-3.5-super-vl:free') {
@@ -335,19 +334,15 @@ test('narrative: validate_reject and success attempts both reach the ingest', as
   );
   assert.ok(res);
   assert.equal(res.provider, 'openrouter-free-backup');
-  assert.equal(captured.length, 3);
+  assert.equal(captured.length, 2);
   assert.equal(captured[0].stage, 'regional-narrative');
   assert.equal(captured[0].provider, 'openrouter');
   assert.equal(captured[0].ok, false);
   assert.equal(captured[0].reason, 'validate_reject');
   assert.equal(captured[0].fallback_index, 0);
-  assert.equal(captured[1].provider, 'openrouter-free');
-  assert.equal(captured[1].ok, false);
-  assert.equal(captured[1].reason, 'validate_reject');
+  assert.equal(captured[1].provider, 'openrouter-free-backup');
+  assert.equal(captured[1].ok, true);
   assert.equal(captured[1].fallback_index, 1);
-  assert.equal(captured[2].provider, 'openrouter-free-backup');
-  assert.equal(captured[2].ok, true);
-  assert.equal(captured[2].fallback_index, 2);
 });
 
 test('llm-chain: no further provider is tried once deadlineAt has passed', async () => {

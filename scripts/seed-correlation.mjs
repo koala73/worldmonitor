@@ -702,7 +702,7 @@ export function collectDisasterSignals(earthquakes, outages, protests) {
     const severity = Math.min(100, Math.max(10, (q.magnitude - 1.5) * 17));
     signals.push({
       type: 'earthquake',
-      source: 'usgs',
+      source: q.source || 'usgs',
       severity,
       lat: qLat,
       lon: qLon,

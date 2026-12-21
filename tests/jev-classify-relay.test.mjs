@@ -10,6 +10,7 @@ const require = createRequire(import.meta.url);
 const {
   createShadowObserver,
   fetchJevLabel,
+  jevRoute,
   SHADOW_LOG_KEY,
   SHADOW_LOG_MAX,
 } = require('../scripts/lib/jev-classify-relay.cjs');
@@ -17,7 +18,7 @@ const {
 const KEYED = { TYPESAFE_API_KEY: 'k' };
 const answer = (l, pAlert = l === 'high' || l === 'critical' ? 0.9 : 0.05) => ({ l, levelConf: 0.8, pAlert });
 
-function harness({ env = KEYED, labels = {}, now = () => 1_000 } = {}) {
+function harness({ env = KEYED, labels = {}, failures = {}, now = () => 1_000 } = {}) {
   const asked = [];
   const recorded = [];
   const warnings = [];
@@ -25,9 +26,10 @@ function harness({ env = KEYED, labels = {}, now = () => 1_000 } = {}) {
     env,
     now,
     warn: (m) => warnings.push(m),
-    fetchJevLabel: async (title) => {
+    fetchJevLabel: async (title, _maxTextChars, opts) => {
       asked.push(title);
       const v = labels[title];
+      if (v == null) opts?.onFailure?.(failures[title] ?? failures['*'] ?? 'network');
       if (v instanceof Error) throw v;
       return v ?? null;
     },
@@ -57,8 +59,8 @@ describe('Jev shadow observer', () => {
     ]);
     assert.deepEqual(tally, { asked: 3, answered: 3, agreed: 1, alertFlips: 1 });
     assert.deepEqual(h.recorded, [
-      { at: 1_000, variant: 'full', title: 'Flip', llm: 'medium', jev: 'high', pAlert: 0.93, alertFlip: true },
-      { at: 1_000, variant: 'full', title: 'Drift', llm: 'info', jev: 'low', pAlert: 0.05, alertFlip: false },
+      { at: 1_000, variant: 'full', title: 'Flip', llm: 'medium', jev: 'high', pAlert: 0.93, alertFlip: true, model: 'jev-1.13.0' },
+      { at: 1_000, variant: 'full', title: 'Drift', llm: 'info', jev: 'low', pAlert: 0.05, alertFlip: false, model: 'jev-1.13.0' },
     ]);
   });
 
@@ -97,6 +99,66 @@ describe('Jev shadow observer', () => {
     clock = 10 * 60 * 1000 + 1;
     await h.observe('full', chunk);
     assert.equal(h.asked.length, 10, 'resumes after the cooldown');
+  });
+
+  // #12625: the TypeSafe account ran out of credit and every call returned 402.
+  // The relay retried every 10 minutes for at least 11 days and never said why.
+  it('names the failure when it pauses, and pauses for hours when the key or billing is refused', async () => {
+    let clock = 0;
+    const h = harness({ now: () => clock, failures: { '*': 'http_402' } });
+    const chunk = Array.from({ length: 5 }, (_, i) => ({ title: `T${i}`, level: 'low' }));
+    await h.observe('full', chunk);
+    assert.match(h.warnings[0], /http_402/);
+    assert.match(h.warnings[0], /key or billing/);
+    clock = 10 * 60 * 1000 + 1;
+    await h.observe('full', chunk);
+    assert.equal(h.asked.length, 5, 'a refused key is not retried after 10 minutes');
+    clock = 6 * 60 * 60 * 1000 + 1;
+    await h.observe('full', chunk);
+    assert.equal(h.asked.length, 10, 'and is tried again after 6 hours');
+  });
+
+  it('takes the long pause when any call in the streak was refused, even if most timed out', async () => {
+    let clock = 0;
+    const failures = { T0: 'network', T1: 'network', T2: 'network', T3: 'http_402', T4: 'http_402' };
+    const h = harness({ now: () => clock, failures });
+    await h.observe('full', Array.from({ length: 5 }, (_, i) => ({ title: `T${i}`, level: 'low' })));
+    assert.match(h.warnings[0], /key or billing/);
+    assert.match(h.warnings[0], /360min/);
+  });
+
+  it('remembers a refusal across chunks of the same unanswered streak', async () => {
+    const h = harness({ failures: { A0: 'http_402', A1: 'http_402', A2: 'http_402', A3: 'http_402', B0: 'network' } });
+    await h.observe('full', ['A0', 'A1', 'A2', 'A3'].map((title) => ({ title, level: 'low' })));
+    assert.deepEqual(h.warnings, [], 'four unanswered titles do not open the breaker yet');
+    await h.observe('full', [{ title: 'B0', level: 'low' }]);
+    assert.match(h.warnings[0], /http_402 x4, network x1/);
+    assert.match(h.warnings[0], /360min/);
+  });
+
+  it('forgets earlier failures once Jev answers again', async () => {
+    const h = harness({ labels: { OK: answer('low') }, failures: { A0: 'http_402', '*': 'network' } });
+    await h.observe('full', [{ title: 'A0', level: 'low' }, { title: 'OK', level: 'low' }]);
+    await h.observe('full', Array.from({ length: 5 }, (_, i) => ({ title: `N${i}`, level: 'low' })));
+    assert.match(h.warnings[0], /network x5/);
+    assert.match(h.warnings[0], /10min/);
+  });
+
+  it('names a timeout or network failure too, and keeps the 10 minute pause for it', async () => {
+    let clock = 0;
+    const h = harness({ now: () => clock, failures: { '*': 'network' } });
+    const chunk = Array.from({ length: 5 }, (_, i) => ({ title: `T${i}`, level: 'low' }));
+    await h.observe('full', chunk);
+    assert.match(h.warnings[0], /network x5/);
+    assert.match(h.warnings[0], /10min/);
+  });
+
+  it('runs through OpenRouter when JEV_SHADOW_ROUTE=openrouter, with no TypeSafe key', async () => {
+    const env = { JEV_SHADOW_ROUTE: 'openrouter', OPENROUTER_API_KEY: 'or' };
+    const h = harness({ env, labels: { Flip: answer('high', 0.93) } });
+    const tally = await h.observe('full', [{ title: 'Flip', level: 'medium' }]);
+    assert.equal(tally.answered, 1);
+    assert.equal(h.recorded[0].model, 'typesafe/jev-1.14', 'rows say which Jev answered: the two routes serve different versions');
   });
 
   it('pauses during a brownout too: one answer in a chunk must not reset the count', async () => {
@@ -209,6 +271,73 @@ describe('fetchJevLabel', () => {
   });
 });
 
+describe('jevRoute', () => {
+  it('is off without a key for the chosen route', () => {
+    assert.equal(jevRoute({}), null);
+    assert.equal(jevRoute({ OPENROUTER_API_KEY: 'or' }), null, 'an OpenRouter key alone must not turn the shadow on');
+    assert.equal(jevRoute({ JEV_SHADOW_ROUTE: 'openrouter' }), null);
+    assert.equal(jevRoute({ JEV_SHADOW_ROUTE: 'openrouter', TYPESAFE_API_KEY: 'k' }), null, 'no silent fall back to the other account');
+  });
+
+  it('defaults to TypeSafe direct, as before', () => {
+    assert.deepEqual(jevRoute({ TYPESAFE_API_KEY: ' k ' }), { name: 'typesafe', apiKey: 'k', model: 'jev-1.13.0' });
+  });
+
+  it('prefers a key of its own, so the shadow need not share the labeller\'s balance and limits', () => {
+    const route = jevRoute({ JEV_SHADOW_ROUTE: 'openrouter', JEV_SHADOW_OPENROUTER_API_KEY: 'own', OPENROUTER_API_KEY: 'shared' });
+    assert.equal(route.apiKey, 'own');
+    assert.equal(jevRoute({ JEV_SHADOW_ROUTE: 'openrouter', JEV_SHADOW_OPENROUTER_API_KEY: 'own' }).apiKey, 'own');
+  });
+
+  it('docker compose hands the relay the shadow key, and not the general OpenRouter key', () => {
+    const compose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8');
+    const relay = compose.slice(compose.indexOf('\n  ais-relay:'), compose.indexOf('\n  seeders:'));
+    assert.match(relay, /JEV_SHADOW_ROUTE:/);
+    assert.match(relay, /JEV_SHADOW_OPENROUTER_API_KEY: "\$\{JEV_SHADOW_OPENROUTER_API_KEY:-\}"/);
+    assert.doesNotMatch(relay, /\$\{OPENROUTER_API_KEY/);
+  });
+
+  it('uses OpenRouter Decisions when asked', () => {
+    assert.deepEqual(jevRoute({ JEV_SHADOW_ROUTE: 'openrouter', OPENROUTER_API_KEY: 'or', TYPESAFE_API_KEY: 'k' }), {
+      name: 'openrouter', apiKey: 'or', model: 'typesafe/jev-1.14', endpoint: 'https://openrouter.ai/api/v1/decisions',
+    });
+  });
+});
+
+describe('fetchJevLabel failure reasons and OpenRouter', () => {
+  const respond = (status, body) => ({
+    ok: status >= 200 && status < 300, status,
+    json: async () => body, headers: { get: () => null }, body: { cancel: async () => {} },
+  });
+  const reasonOf = async (fetchFn) => {
+    const reasons = [];
+    assert.equal(await fetchJevLabel('t', 200, { apiKey: 'k', fetchFn, retryDelayMs: 1, onFailure: (r) => reasons.push(r) }), null);
+    return reasons;
+  };
+
+  it('reports why a call gave no label', async () => {
+    assert.deepEqual(await reasonOf(async () => respond(402, {})), ['http_402']);
+    assert.deepEqual(await reasonOf(async () => { throw new Error('x'); }), ['network']);
+    assert.deepEqual(await reasonOf(async () => respond(200, { answers: {} })), ['invalid']);
+    assert.deepEqual(await reasonOf(async () => respond(429, {})), ['http_429'], 'once, after the retry is spent');
+  });
+
+  it('sends the route model to the route endpoint, and reads the same answer shape', async () => {
+    // Captured from OpenRouter on 2026-12-17 (typesafe/jev-1.14, level question).
+    const body = { model: 'typesafe/jev-1.14-20261014', answers: { l0: { type: 'choice', choice: 'critical', probabilities: { critical: 1, high: 0, medium: 0, low: 0, info: 0 }, confidence: 1 } }, usage: { input_tokens: 613, output_tokens: 53, cost: 0.000025746 }, provider: 'TypeSafe' };
+    let seen;
+    const label = await fetchJevLabel('Iran closes Strait of Hormuz', 200, {
+      ...jevRoute({ JEV_SHADOW_ROUTE: 'openrouter', OPENROUTER_API_KEY: 'or' }),
+      fetchFn: async (url, init) => { seen = { url, init }; return respond(200, body); },
+    });
+    assert.equal(seen.url, 'https://openrouter.ai/api/v1/decisions');
+    assert.equal(seen.init.headers.Authorization, 'Bearer or');
+    assert.equal(JSON.parse(seen.init.body).model, 'typesafe/jev-1.14');
+    assert.equal(label.l, 'critical');
+    assert.equal(label.pAlert, 1);
+  });
+});
+
 describe('relay wiring: shadow mode decides nothing', () => {
   const relay = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
   const main = (name) => relay.slice(relay.indexOf(`async function ${name}(`));
@@ -225,6 +354,10 @@ describe('relay wiring: shadow mode decides nothing', () => {
   it('the cached row and the alert rule carry no Jev field and no gate', () => {
     assert.match(relay, /upstashSet\(classifyKeyFor\(chunk\[idx\]\), \{ level, category, timestamp: Date\.now\(\), \.\.\.\(corroboratedBy \? \{ corroboratedBy \} : \{\}\) \}, CLASSIFY_CACHE_TTL\)/);
     assert.doesNotMatch(relay, /pAlert|jevGateAllowsAlert|shouldPublishClassifiedAlert/);
+  });
+
+  it('asks through the configured route and passes the failure reason back', () => {
+    assert.match(relay, /fetchJevLabel: \(title, maxTextChars, opts\) => jevShadow\.fetchJevLabel\(title, maxTextChars, \{ \.\.\.opts, \.\.\.jevShadow\.jevRoute\(\) \}\)/);
   });
 
   it('caps the shadow log so it cannot grow without bound', () => {

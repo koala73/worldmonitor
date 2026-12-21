@@ -19,109 +19,70 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     vi.restoreAllMocks();
   });
 
-  it('defaults D0 to Beats (Global) on cold signup, follows selected beat on 1-click trial start, and switches to Countries', async () => {
-    const startTrial = vi.fn().mockResolvedValue({
-      ok: true,
-      startedAt: 1_796_860_800_000,
-      endsAt: 1_797_465_600_000,
-      pausedRealtimeAlerts: false,
-    });
+  it('defaults D0 to Beats on a new signup with nothing preselected, follows a beat from its chip, and switches to Countries', async () => {
     const followCountry = vi.fn().mockResolvedValue({ ok: true });
     const followBeat = vi.fn().mockResolvedValue({ ok: true, beats: ['shipping'], count: 1 });
     const markAction = vi.fn().mockResolvedValue(true);
-
     const handle = mountSignupLifecycleOverlay({
       mode: 'd0',
-      emailVerified: true,
-      deps: { startTrial, followCountry, followBeat, markAction },
+      deps: { followCountry, followBeat, markAction },
     });
+    const followBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-follow]')!;
+    expect(followBtn.hidden).toBe(true);
+    expect(handle.element.querySelector('[aria-pressed="true"]')).toBeNull();
+    // Opening focus is on the text, so Enter does not dismiss the screen.
+    expect(document.activeElement).toBe(handle.element.querySelector('.wm-lifecycle-subtitle'));
 
-    const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.textContent).toBe('Start 7-day Pro Daily Brief (Global)');
-    expect(handle.element.querySelector('[data-lifecycle-beat][aria-pressed="true"]')).toBeNull();
-
-    // Click Shipping & Chokepoints chip
     const shippingChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="shipping"]')!;
     shippingChip.click();
-    await vi.waitFor(() => {
-      expect(followBeat).toHaveBeenCalledWith('shipping');
-      expect(startBtn.getAttribute('data-lifecycle-selected-beat')).toBe('shipping');
-      expect(startBtn.textContent).toContain('Start 7-day Pro Daily Brief for Shipping');
-    });
-
-    expect(markAction).toHaveBeenCalledWith('beat_followed');
-    expect(markAction).not.toHaveBeenCalledWith('country_followed');
-
-    // Click primary CTA -> starts D0 trial without calling followCountry
-    startBtn.click();
-    await vi.waitFor(() => {
-      expect(startTrial).toHaveBeenCalledWith('d0');
-    });
+    await vi.waitFor(() => expect(shippingChip.textContent).toBe('✓ Shipping & Chokepoints'));
+    expect(followBeat).toHaveBeenCalledExactlyOnceWith('shipping');
+    expect(followBtn.hidden).toBe(true);
+    expect(markAction).toHaveBeenCalledExactlyOnceWith('beat_followed');
     expect(followCountry).not.toHaveBeenCalled();
 
-    // Switch to Countries tab -> shows country chips
-    const countriesTab = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-focus-tab="countries"]')!;
-    countriesTab.click();
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-focus-tab="countries"]')!.click();
     expect(handle.element.querySelector<HTMLElement>('[data-lifecycle-pane="countries"]')?.hidden).toBe(false);
     expect(handle.element.querySelector<HTMLElement>('[data-lifecycle-pane="beats"]')?.hidden).toBe(true);
     handle.close();
   });
 
-  it.each(['beats', 'countries'])('starts a global trial from the %s tab without following anything', async (tab) => {
-    const startTrial = vi.fn().mockResolvedValue({
-      ok: true, startedAt: 1_796_860_800_000, endsAt: 1_797_465_600_000, pausedRealtimeAlerts: false,
-    });
+  it('offers to follow the recent beat in one click', async () => {
     const followCountry = vi.fn();
-    const followBeat = vi.fn();
+    const followBeat = vi.fn().mockImplementation(async (id: string) => ({ ok: true, beats: [id], count: 1 }));
+    const markAction = vi.fn().mockResolvedValue(true);
     const handle = mountSignupLifecycleOverlay({
       mode: 'd0',
-      emailVerified: true,
-      deps: { startTrial, followCountry, followBeat },
+      recentBeatId: 'shipping',
+      deps: { followCountry, followBeat, markAction },
     });
-    handle.element.querySelector<HTMLButtonElement>(`[data-lifecycle-focus-tab="${tab}"]`)!.click();
-    const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.textContent).toBe('Start 7-day Pro Daily Brief (Global)');
-    startBtn.click();
-    await vi.waitFor(() => expect(startTrial).toHaveBeenCalledWith('d0'));
-    expect(followBeat).not.toHaveBeenCalled();
+    const followBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-follow]')!;
+    expect(followBtn.textContent).toBe('Follow Shipping');
+    expect(followBtn.getAttribute('data-umami-event')).toBe('lifecycle-d0-follow-beat');
+    expect(handle.element.querySelector('[data-lifecycle-beat="shipping"]')?.getAttribute('aria-pressed')).toBe('true');
+    followBtn.click();
+    await vi.waitFor(() => expect(markAction).toHaveBeenCalledExactlyOnceWith('beat_followed'));
+    expect(followBeat).toHaveBeenCalledExactlyOnceWith('shipping');
     expect(followCountry).not.toHaveBeenCalled();
     handle.close();
   });
 
-  it('pre-selects and follows the recent beat before starting the trial', async () => {
-    const order: string[] = [];
-    const startTrial = vi.fn().mockImplementation(async () => {
-      order.push('startTrial');
-      return { ok: true, startedAt: 1_796_860_800_000, endsAt: 1_797_465_600_000, pausedRealtimeAlerts: false };
-    });
-    const followCountry = vi.fn().mockResolvedValue({ ok: true });
-    const followBeat = vi.fn().mockImplementation(async (id: string) => {
-      order.push(`followBeat:${id}`);
-      return { ok: true, beats: [id], count: 1 };
-    });
-
+  it('does not offer a beat the account already follows', () => {
     const handle = mountSignupLifecycleOverlay({
       mode: 'd0',
-      emailVerified: true,
       recentBeatId: 'shipping',
-      deps: { startTrial, followCountry, followBeat },
+      followedBeatIds: ['shipping'],
+      deps: { followCountry: vi.fn(), followBeat: vi.fn() },
     });
-
-    const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.textContent).toBe('Start 7-day Pro Daily Brief for Shipping');
-    expect(handle.element.querySelector('[data-lifecycle-beat="shipping"]')?.getAttribute('aria-pressed')).toBe('true');
-    startBtn.click();
-    await vi.waitFor(() => expect(startTrial).toHaveBeenCalledWith('d0'));
-    expect(order).toEqual(['followBeat:shipping', 'startTrial']);
-    expect(followCountry).not.toHaveBeenCalled();
+    expect(handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-follow]')!.hidden).toBe(true);
+    expect(handle.element.querySelector('[data-lifecycle-beat="shipping"]')!.textContent).toBe('✓ Shipping & Chokepoints');
     handle.close();
   });
 
   it('wires the Beats/Countries tabs to their panels and moves between them with arrow keys', () => {
     const handle = mountSignupLifecycleOverlay({
       mode: 'd0',
-      emailVerified: true,
-      deps: { startTrial: vi.fn(), followCountry: vi.fn(), followBeat: vi.fn() },
+      deps: { followCountry: vi.fn(), followBeat: vi.fn() },
     });
     const tab = (name: string) => handle.element.querySelector<HTMLButtonElement>(`[data-lifecycle-focus-tab="${name}"]`)!;
     const pane = (name: string) => handle.element.querySelector<HTMLElement>(`[data-lifecycle-pane="${name}"]`)!;
@@ -149,35 +110,29 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     handle.close();
   });
 
-  it('defaults D0 to Countries when arriving from a Country Brief (recentCountryCode set) and surfaces FREE_CAP on 2nd beat', async () => {
-    const startTrial = vi.fn().mockResolvedValue({
-      ok: true,
-      startedAt: 1_796_860_800_000,
-      endsAt: 1_797_465_600_000,
-      pausedRealtimeAlerts: false,
-    });
-    const followCountry = vi.fn().mockResolvedValue({ ok: true });
+  it('defaults D0 to Countries when arriving from a Country Brief, and reports the free beat cap', async () => {
     const followBeat = vi.fn().mockResolvedValue({ ok: false, reason: 'FREE_CAP', currentCount: 1, limit: 1 });
-
     const handle = mountSignupLifecycleOverlay({
       mode: 'd0',
-      emailVerified: true,
       recentCountryCode: 'IR',
-      deps: { startTrial, followCountry, followBeat },
+      deps: { followCountry: vi.fn(), followBeat },
     });
-
-    const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.textContent).toContain('Iran');
+    const followBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-follow]')!;
+    expect(followBtn.textContent).toBe('Follow Iran');
     expect(handle.element.querySelector<HTMLElement>('[data-lifecycle-pane="countries"]')?.hidden).toBe(false);
 
-    // Switch to Beats tab and click a beat that returns FREE_CAP — leave the Beats tab without a selection
+    // A beat refused by the cap is not left selected, so the button offers no retry that cannot work.
     handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-focus-tab="beats"]')!.click();
-    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="cyber"]')!.click();
-    await vi.waitFor(() => {
-      expect(handle.element.textContent).toContain('Free accounts can follow 1 global beat');
-      expect(startBtn.hasAttribute('data-lifecycle-selected-beat')).toBe(false);
-      expect(startBtn.textContent).toBe('Start 7-day Pro Daily Brief (Global)');
-    });
+    expect(followBtn.hidden).toBe(true);
+    const cyber = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="cyber"]')!;
+    cyber.click();
+    await vi.waitFor(() => expect(handle.element.textContent).toContain('Free accounts can follow 1 beat'));
+    expect(cyber.getAttribute('aria-pressed')).toBe('false');
+    expect(followBtn.hidden).toBe(true);
+
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-focus-tab="countries"]')!.click();
+    expect(followBtn.hidden).toBe(false);
+    expect(followBtn.textContent).toBe('Follow Iran');
     handle.close();
   });
 

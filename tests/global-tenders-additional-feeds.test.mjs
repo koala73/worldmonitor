@@ -85,6 +85,63 @@ test('South Africa reads OCDS and excludes expired and cancelled notices', async
   assert.match(result.records[0].officialUrl, /^https:\/\/www.etenders.gov.za\//);
 });
 
+test('South Africa widens the OCDS window and pages until 100 open notices fill the feed', async () => {
+  const requests = [];
+  const notice = (prefix, index, deadline = END) => release({
+    ocid: `${prefix}-${index}`, id: `${prefix}-${index}`, date: '2026-10-28T12:00:00Z',
+    tender: { ...release().tender, id: `${prefix}-${index}`, tenderPeriod: { endDate: deadline } },
+  });
+  const firstPage = [
+    ...Array.from({ length: 60 }, (_, index) => notice('open-a', index)),
+    ...Array.from({ length: 40 }, (_, index) => notice('expired-a', index, '2026-10-01T00:00:00Z')),
+  ];
+  const secondPage = Array.from({ length: 40 }, (_, index) => notice('open-b', index));
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    const request = new URL(url);
+    requests.push(request);
+    return { releases: Number(request.searchParams.get('PageNumber')) === 1 ? firstPage : secondPage };
+  } });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].searchParams.get('PageNumber'), '1');
+  assert.equal(requests[0].searchParams.get('PageSize'), '100');
+  assert.equal(requests[0].searchParams.get('dateFrom'), '2026-07-31');
+  assert.equal(requests[0].searchParams.get('dateTo'), '2026-10-29');
+  assert.equal(requests[1].searchParams.get('PageNumber'), '2');
+  assert.equal(result.records.length, 100);
+  assert.equal(result.records.filter((record) => record.sourceNoticeId.startsWith('expired-a')).length, 0);
+  assert.equal(result.records.filter((record) => record.sourceNoticeId.startsWith('open-b')).length, 40);
+});
+
+test('South Africa stops paging when the latest page has no next link', async () => {
+  let requests = 0;
+  const releases = Array.from({ length: 100 }, (_, index) => release({
+    ocid: `expired-${index}`, id: `expired-${index}`,
+    tender: { ...release().tender, id: `expired-${index}`, tenderPeriod: { endDate: '2026-10-01T00:00:00Z' } },
+  }));
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async () => {
+    requests += 1;
+    return { releases, links: {} };
+  } });
+  assert.equal(requests, 1);
+  assert.equal(result.records.length, 0);
+  assert.equal(result.status.state, 'ok');
+});
+
+test('South Africa stops after five pages when full pages hold no open notices', async () => {
+  let requests = 0;
+  const page = (pageNumber) => Array.from({ length: 100 }, (_, index) => release({
+    ocid: `expired-${pageNumber}-${index}`, id: `expired-${pageNumber}-${index}`,
+    tender: { ...release().tender, id: `expired-${pageNumber}-${index}`, tenderPeriod: { endDate: '2026-10-01T00:00:00Z' } },
+  }));
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    requests += 1;
+    return { releases: page(new URL(url).searchParams.get('PageNumber')) };
+  } });
+  assert.equal(requests, 5);
+  assert.equal(result.records.length, 0);
+  assert.equal(result.status.state, 'ok');
+});
+
 test('a later OCDS cancellation suppresses an earlier active process in either response order', async () => {
   const active = release();
   const cancelled = { ocid: active.ocid, date: '2026-10-29T11:00:00Z', tender: { status: 'cancelled' } };
@@ -349,4 +406,34 @@ test('added sources retain last-good records only within their own 3-day success
   assert.equal(expired.tenders.length, 0);
   assert.equal(expired.sourceStatuses[0].state, 'error');
   assert.equal(expired.sourceStatuses[0].lastSuccessfulAt, new Date(NOW).toISOString());
+});
+
+test('South Africa skips a page that keeps answering HTTP 500 and reads the next one', async () => {
+  const pages = [];
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    const page = new URL(url).searchParams.get('PageNumber');
+    pages.push(page);
+    if (page === '1') throw Object.assign(new Error('HTTP 500'), { status: 500 });
+    return { releases: [release()] };
+  } });
+  assert.deepEqual(pages, ['1', '2']);
+  assert.equal(result.records.length, 1);
+});
+
+test('South Africa keeps notices already read past an HTTP 500 page but rejects on any other page failure', async () => {
+  const readWithSecondPageFailing = (error) => fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    if (new URL(url).searchParams.get('PageNumber') !== '1') throw error;
+    return { releases: Array.from({ length: 100 }, (_, i) => release({ ocid: `n-${i}`,
+      tender: { ...release().tender, id: `n-${i}`, ...(i ? { tenderPeriod: { endDate: '2026-10-01T00:00:00Z' } } : {}) } })) };
+  } });
+  const skipped = await readWithSecondPageFailing(Object.assign(new Error('HTTP 500'), { status: 500 }));
+  assert.equal(skipped.records.length, 1);
+  // A rejection lets the merge retain last-good records instead of replacing them with a partial read.
+  await assert.rejects(readWithSecondPageFailing(new Error('fetch failed')), /fetch failed/);
+});
+
+test('South Africa fails when no page yields an open notice and a page failed', async () => {
+  await assert.rejects(fetchSouthAfrica({ now: NOW, fetchJsonFn: async () => {
+    throw Object.assign(new Error('HTTP 500'), { status: 500 });
+  } }), /HTTP 500/);
 });

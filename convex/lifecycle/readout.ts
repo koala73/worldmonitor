@@ -22,12 +22,14 @@ import {
   isPaymentChargeRevoked,
   summarizePaymentRevocations,
 } from "../payments/subscriptionHelpers";
-import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
+import { CHECKOUT_SESSION_EVENT_RETENTION_MS, reportPaymentOutcome } from "../payments/checkoutSessionLog";
+import { hasUnknownS1Acceptance, READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { alertExperimentId } from "../readouts/types";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
 import {
   getEffectiveLifecycleCutoffMs,
   isLifecycleSendingEnabled,
+  LIFECYCLE_HARD_FLOOR_MS,
   type LifecycleCohort,
 } from "./enrollment";
 
@@ -54,23 +56,57 @@ export const WIND_DOWN_FINAL_READOUT_GRACE_MS = 37 * DAY_MS;
 
 export const ADMIN_EMAIL = "elie@worldmonitor.app";
 
-/**
- * Production deploy of #12390 (Vercel, 2026-12-12 09:43:41 UTC). Before it the
- * Day-0 screen opened ~46 s after signup; after it, ~3 s. Treatment Day-0 reach
- * and trial starts are reported on each side of this time.
- */
-export const LIFECYCLE_D0_TIMING_FIX_MS = Date.parse("2026-12-12T09:43:41Z");
-const D0_FAST_SHOWN_MS = 15_000;
-const D0_NEVER_SHOWN_AGE_MS = DAY_MS;
-
-export interface D0ReachMetrics {
-  enrolled: number;
-  shown: number;
-  shownWithin15s: number;
-  olderThan1Day: number;
-  notShownOlderThan1Day: number;
-  trialStarted: number;
+export interface LifecycleSignupWindow {
+  /** What the treatment arm got when it signed up in this window. */
+  label: string;
+  /** When production began serving it (ms). The window ends where the next one starts. */
+  startsAt: number;
+  /** PR that made the change. */
+  pr: number;
 }
+
+/**
+ * Versions of the #11549 treatment, oldest first. Every readout metric that
+ * compares treatment with holdout is also reported per window, because the
+ * pooled numbers mix different treatments.
+ *
+ * When a PR changes what the treatment arm gets, add ONE line at the end:
+ *   { label: "...", startsAt: Date.parse("<production deploy time>"), pr: <number> },
+ * Use the time production started serving the change, not the merge time: the
+ * "Convex deploy (prod)" step for a server change, the Vercel Production
+ * deployment for a browser-only change, the later of the two when the change
+ * needs both. No other code needs editing; the tests pin the list and the last
+ * window's "Signed up since" note, so update those with it.
+ */
+export const LIFECYCLE_SIGNUP_WINDOWS: readonly LifecycleSignupWindow[] = [
+  { label: "Day-0 screen about 46 s after signup, with trial", startsAt: LIFECYCLE_HARD_FLOOR_MS, pr: 11606 },
+  { label: "Day-0 screen seconds after signup, with trial", startsAt: Date.parse("2026-12-12T09:43:41Z"), pr: 12390 },
+  { label: "no Day-0 screen, trial offered in the S1 email at 48 h", startsAt: Date.parse("2026-12-14T07:24:21Z"), pr: 12506 },
+  // #12623 needs both sides: Convex was live at 08:21:11Z, the dashboard bundle at 08:27:45Z.
+  // Treatment accounts up to 24 h old at that time can also see the screen.
+  { label: "Day-0 follow screen without trial, trial offered in the S1 email at 48 h", startsAt: Date.parse("2026-12-17T08:27:45Z"), pr: 12623 },
+];
+
+/** Index of the window an account signed up in; a start time belongs to its own window. */
+export function lifecycleSignupWindowIndex(signedUpAt: number): number {
+  return Math.max(0, LIFECYCLE_SIGNUP_WINDOWS.filter((w) => signedUpAt >= w.startsAt).length - 1);
+}
+
+const SIGNUP_WINDOW_METRICS = [
+  "enrolled",
+  "d0Shown",
+  "followedCountry",
+  "trialStarted",
+  "paid",
+  "paidWithoutTrial",
+  "paidWithTrial",
+  "matureDay2",
+  "returnedDay2",
+  "matureDay8",
+  "returnedDay8",
+] as const;
+type SignupWindowMetric = (typeof SIGNUP_WINDOW_METRICS)[number];
+export type SignupWindowMetrics = Record<SignupWindowMetric, number>;
 
 export interface CohortMetrics {
   enrolled: number;
@@ -106,7 +142,8 @@ export interface CohortMetrics {
   holdoutLeakSent: number;
   /** `sentAt` (or `_creationTime` fallback) of the newest leaked holdout email (0 when none). */
   holdoutLeakLatestAt: number;
-  d0Reach: { beforeTimingFix: D0ReachMetrics; afterTimingFix: D0ReachMetrics };
+  /** Same counts split by sign-up time, one entry per `LIFECYCLE_SIGNUP_WINDOWS`. */
+  signupWindows: SignupWindowMetrics[];
 }
 
 export interface StageMetrics {
@@ -158,6 +195,7 @@ export interface ReadoutPaymentEventRow {
 
 interface OverflowPaidUser {
   userId: string;
+  windowIndex: number;
   hasActiveSubscription: boolean;
   hasComplimentaryGrant: boolean;
   trial: {
@@ -215,28 +253,18 @@ export function emptyCohortMetrics(): CohortMetrics {
     uniqueUsersClicked: 0,
     holdoutLeakSent: 0,
     holdoutLeakLatestAt: 0,
-    d0Reach: { beforeTimingFix: emptyD0Reach(), afterTimingFix: emptyD0Reach() },
+    signupWindows: LIFECYCLE_SIGNUP_WINDOWS.map(emptySignupWindow),
   };
 }
 
-function emptyD0Reach(): D0ReachMetrics {
-  return {
-    enrolled: 0,
-    shown: 0,
-    shownWithin15s: 0,
-    olderThan1Day: 0,
-    notShownOlderThan1Day: 0,
-    trialStarted: 0,
-  };
+function emptySignupWindow(): SignupWindowMetrics {
+  return Object.fromEntries(SIGNUP_WINDOW_METRICS.map((key) => [key, 0])) as SignupWindowMetrics;
 }
 
-function mergeD0Reach(target: D0ReachMetrics, delta: D0ReachMetrics): void {
-  target.enrolled += delta.enrolled;
-  target.shown += delta.shown;
-  target.shownWithin15s += delta.shownWithin15s;
-  target.olderThan1Day += delta.olderThan1Day;
-  target.notShownOlderThan1Day += delta.notShownOlderThan1Day;
-  target.trialStarted += delta.trialStarted;
+/** Adds one account to the cohort total and to its sign-up window. */
+function countAccount(target: CohortMetrics, windowIndex: number, key: SignupWindowMetric): void {
+  target[key] += 1;
+  target.signupWindows[windowIndex]![key] += 1;
 }
 
 export function emptyStages(): Record<LifecycleStage, StageMetrics> {
@@ -282,8 +310,9 @@ function mergeCohortMetrics(target: CohortMetrics, delta: CohortMetrics): void {
   target.uniqueUsersClicked += delta.uniqueUsersClicked;
   target.holdoutLeakSent += delta.holdoutLeakSent;
   target.holdoutLeakLatestAt = Math.max(target.holdoutLeakLatestAt, delta.holdoutLeakLatestAt);
-  mergeD0Reach(target.d0Reach.beforeTimingFix, delta.d0Reach.beforeTimingFix);
-  mergeD0Reach(target.d0Reach.afterTimingFix, delta.d0Reach.afterTimingFix);
+  target.signupWindows.forEach((window, idx) => {
+    for (const key of SIGNUP_WINDOW_METRICS) window[key] += delta.signupWindows[idx]![key];
+  });
 }
 
 function mergeStageMetrics(
@@ -502,6 +531,7 @@ export const readLifecycleReadoutPage = internalQuery({
     const skipReasons: Record<string, number> = {};
     const pendingPaidUsers: Array<{
       userId: string;
+      windowIndex: number;
       hasActiveSubscription: boolean;
       hasComplimentaryGrant: boolean;
       trial: {
@@ -513,9 +543,7 @@ export const readLifecycleReadoutPage = internalQuery({
     }> = [];
 
     for (const enrollment of page.page) {
-      metrics.enrolled += 1;
       if (enrollment.emailVerifiedAt !== undefined) metrics.verified += 1;
-      if (enrollment.d0ShownAt !== undefined) metrics.d0Shown += 1;
       if (enrollment.d0Action === "trial_started") metrics.d0TrialStarted += 1;
       else if (enrollment.d0Action === "country_followed") metrics.d0CountryFollowed += 1;
       else if (enrollment.d0Action === "beat_followed") metrics.d0BeatFollowed += 1;
@@ -560,27 +588,17 @@ export const readLifecycleReadoutPage = internalQuery({
             .first(),
         ]);
 
-      if (followed) metrics.followedCountry += 1;
-
-      const reach =
-        enrollment.enrolledAt < LIFECYCLE_D0_TIMING_FIX_MS
-          ? metrics.d0Reach.beforeTimingFix
-          : metrics.d0Reach.afterTimingFix;
-      reach.enrolled += 1;
-      if (enrollment.d0ShownAt !== undefined) {
-        reach.shown += 1;
-        if (enrollment.d0ShownAt - enrollment.enrolledAt <= D0_FAST_SHOWN_MS) reach.shownWithin15s += 1;
-      }
-      if (args.now - enrollment.enrolledAt >= D0_NEVER_SHOWN_AGE_MS) {
-        reach.olderThan1Day += 1;
-        if (enrollment.d0ShownAt === undefined) reach.notShownOlderThan1Day += 1;
-      }
+      // Enrollment can lag sign-up (late Clerk event or scan), so group by sign-up time.
+      const windowIndex = lifecycleSignupWindowIndex(user?.firstSeenAt ?? enrollment.enrolledAt);
+      const count = (key: SignupWindowMetric) => countAccount(metrics, windowIndex, key);
+      count("enrolled");
+      if (enrollment.d0ShownAt !== undefined) count("d0Shown");
+      if (followed) count("followedCountry");
 
       const trialIsExpired = trial !== null && trial.endsAt <= args.now;
       if (trial) {
-        metrics.trialStarted += 1;
+        count("trialStarted");
         if (trialIsExpired) metrics.trialExpired += 1;
-        reach.trialStarted += 1;
         if (trial.source === "d0") metrics.trialSourceD0 += 1;
         else if (trial.source === "s0") metrics.trialSourceS0 += 1;
         else if (trial.source === "s1") metrics.trialSourceS1 += 1;
@@ -599,9 +617,10 @@ export const readLifecycleReadoutPage = internalQuery({
       const activeSubscriptions = subscriptions.filter((sub) => hasAccessAt(sub, args.now));
       const hasActiveSubscription = activeSubscriptions.length > 0;
       if (hasPaidEntitlement || hasActiveSubscription) {
-        metrics.paid += 1;
+        count("paid");
         pendingPaidUsers.push({
           userId: enrollment.userId,
+          windowIndex,
           hasActiveSubscription,
           hasComplimentaryGrant,
           trial: trial
@@ -618,15 +637,15 @@ export const readLifecycleReadoutPage = internalQuery({
       const ageMs = args.now - enrollment.enrolledAt;
       const lastSeenAt = user?.lastSeenAt ?? 0;
       if (ageMs >= DAY2_MATURE_MS) {
-        metrics.matureDay2 += 1;
+        count("matureDay2");
         if (lastSeenAt >= enrollment.enrolledAt + DAY2_RETURN_OFFSET_MS) {
-          metrics.returnedDay2 += 1;
+          count("returnedDay2");
         }
       }
       if (ageMs >= DAY8_MATURE_MS) {
-        metrics.matureDay8 += 1;
+        count("matureDay8");
         if (lastSeenAt >= enrollment.enrolledAt + DAY8_RETURN_OFFSET_MS) {
-          metrics.returnedDay8 += 1;
+          count("returnedDay8");
         }
       }
 
@@ -690,15 +709,16 @@ export const readLifecycleReadoutPage = internalQuery({
           const earliestPaidAt = resolveEarliestPaidAt(candidate.subscriptions, events);
           if (earliestPaidAt !== null) {
             if (!candidate.trial) {
-              metrics.paidWithoutTrial += 1;
+              countAccount(metrics, candidate.windowIndex, "paidWithoutTrial");
             } else {
-              metrics.paidWithTrial += 1;
+              countAccount(metrics, candidate.windowIndex, "paidWithTrial");
               applyTrialPaidTimingBucket(metrics, candidate.trial, earliestPaidAt);
             }
           }
         } else {
           overflowPaidUsers.push({
             userId: candidate.userId,
+            windowIndex: candidate.windowIndex,
             hasActiveSubscription: candidate.hasActiveSubscription,
             hasComplimentaryGrant: candidate.hasComplimentaryGrant,
             trial: candidate.trial,
@@ -917,9 +937,9 @@ async function collectLifecycleReadout(
         const earliestPaidAt = resolveEarliestPaidAt(candidate.subscriptions, events);
         if (earliestPaidAt !== null) {
           if (!candidate.trial) {
-            target.paidWithoutTrial += 1;
+            countAccount(target, candidate.windowIndex, "paidWithoutTrial");
           } else {
-            target.paidWithTrial += 1;
+            countAccount(target, candidate.windowIndex, "paidWithTrial");
             applyTrialPaidTimingBucket(target, candidate.trial, earliestPaidAt);
           }
         }
@@ -933,9 +953,9 @@ async function collectLifecycleReadout(
     const hasNonCompPaidAccess =
       candidate.hasActiveSubscription || !candidate.hasComplimentaryGrant;
     if (!candidate.trial) {
-      if (hasNonCompPaidAccess) target.paidWithoutTrial += 1;
+      if (hasNonCompPaidAccess) countAccount(target, candidate.windowIndex, "paidWithoutTrial");
     } else {
-      if (hasNonCompPaidAccess) target.paidWithTrial += 1;
+      if (hasNonCompPaidAccess) countAccount(target, candidate.windowIndex, "paidWithTrial");
       target.paidTimingUnclassified += 1;
     }
     return true;
@@ -1058,5 +1078,74 @@ export const sendWeeklyLifecycleReadout = internalAction({
     reason: "migrated_to_readouts";
   }> => {
     return { sent: false, reason: "migrated_to_readouts" };
+  },
+});
+
+function emptyS1Arm() {
+  return {
+    assigned: 0, offersSent: 0, acceptanceUnknown: 0, mature7d: 0, trial7d: 0, s1Trial7d: 0,
+    unsubscribed7d: 0, complaints7d: 0, mature21d: 0, hostedCheckout: 0,
+    firstPaid: 0, paidTimingUnknown: 0,
+  };
+}
+
+/** Sum pages for a fixed run and cutoff. Include silent controls and failed
+ * sends in their original arms. Send time cannot anchor a no-send control. */
+export const s1BriefExperiment = internalQuery({
+  args: { startMs: v.number(), asOfMs: v.number(), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { startMs, asOfMs, cursor }) => {
+    const now = Date.now();
+    if (![startMs, asOfMs].every(Number.isSafeInteger) || startMs > asOfMs ||
+        asOfMs > now || startMs < now - CHECKOUT_SESSION_EVENT_RETENTION_MS) {
+      throw new Error("Use a valid run and cutoff within 90 days");
+    }
+    const { page, isDone, continueCursor } = await ctx.db.query("lifecycleEmails")
+      .withIndex("by_s1_run", q => q.eq("s1Experiment.startMs", startMs).lte("s1Experiment.assignedAt", asOfMs))
+      .paginate({ cursor, numItems: 25 });
+    const arms = {
+      followerSilent: emptyS1Arm(), followerSample: emptyS1Arm(),
+      standard: emptyS1Arm(), sample: emptyS1Arm(),
+    };
+    for (const row of page) {
+      if (!row.s1Experiment || row.stage !== "s1") continue;
+      const { assignedAt, arm } = row.s1Experiment;
+      const bucket = arms[arm];
+      bucket.assigned++;
+      if (row.offersTrial && row.sentAt !== undefined && row.sentAt <= asOfMs) bucket.offersSent++;
+      if (row.status !== "claimed" && hasUnknownS1Acceptance(row)) bucket.acceptanceUnknown++;
+      const week = assignedAt + 7 * DAY_MS;
+      if (week > asOfMs) continue;
+      bucket.mature7d++;
+      const trial = await ctx.db.query("digestTrials")
+        .withIndex("by_userId", q => q.eq("userId", row.userId)).first();
+      if (trial && trial.startedAt >= assignedAt && trial.startedAt < week) {
+        bucket.trial7d++;
+        if (trial.source === "s1") bucket.s1Trial7d++;
+      }
+      const enrollment = await ctx.db.query("lifecycleEnrollments")
+        .withIndex("by_userId", q => q.eq("userId", row.userId)).first();
+      if (enrollment?.verifiedEmail) {
+        const address = enrollment.verifiedEmail.trim().toLowerCase();
+        const suppression = await ctx.db.query("emailSuppressions")
+          .withIndex("by_normalized_email", q => q.eq("normalizedEmail", address)).first();
+        if (suppression) {
+          const unsub = suppression.unsubscribedAt ??
+            (suppression.reason === "unsubscribe" ? suppression.suppressedAt : undefined);
+          if (unsub !== undefined && unsub >= assignedAt && unsub < week) bucket.unsubscribed7d++;
+          if (suppression.reason === "complaint" && suppression.suppressedAt >= assignedAt &&
+              suppression.suppressedAt < week) bucket.complaints7d++;
+        }
+      }
+      const end = assignedAt + 21 * DAY_MS;
+      if (end > asOfMs) continue;
+      bucket.mature21d++;
+      const checkout = await ctx.db.query("checkoutSessionEvents")
+        .withIndex("by_user_occurredAt", q => q.eq("userId", row.userId)
+          .gte("occurredAt", assignedAt).lt("occurredAt", end)).first();
+      if (checkout) bucket.hostedCheckout++;
+      const outcome = await reportPaymentOutcome(ctx, row.userId, assignedAt, end, asOfMs);
+      if (outcome) bucket[outcome]++;
+    }
+    return { ...arms, isDone, continueCursor };
   },
 });

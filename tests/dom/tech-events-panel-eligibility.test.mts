@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const hydrated = vi.hoisted(() => ({ value: undefined as unknown }));
+const env = vi.hoisted(() => ({ locale: 'en-US', desktop: false }));
 vi.mock('@/components/Panel', () => ({ Panel: class {
   element = document.createElement('div');
   content = document.body.appendChild(document.createElement('div'));
@@ -10,7 +11,12 @@ vi.mock('@/components/Panel', () => ({ Panel: class {
   setContentNodes(...nodes: Node[]) { this.content.replaceChildren(...nodes); }
 } }));
 vi.mock('@/services/i18n', () => ({
+  getLocale: () => env.locale,
   t: (key: string, params?: { count?: string }) => (params?.count ? `${key}:${params.count}` : key),
+}));
+vi.mock('@/services/runtime', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/runtime')>(),
+  isDesktopRuntime: () => env.desktop,
 }));
 vi.mock('@/services/bootstrap', () => ({ getHydratedData: () => hydrated.value }));
 import { TechEventsPanel } from '@/components/TechEventsPanel';
@@ -37,7 +43,10 @@ beforeEach(() => {
   document.body.replaceChildren();
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  Object.assign(env, { locale: 'en-US', desktop: false });
+});
 
 const listedTitles = () =>
   [...document.querySelectorAll('.tech-events-list .event-title')].map(el => el.textContent);
@@ -98,4 +107,24 @@ it('uses local calendar days for event badges across the fall DST transition', (
     if (originalTz === undefined) delete process.env.TZ;
     else process.env.TZ = originalTz;
   }
+});
+
+it('takes the badge month and day from one calendar', () => {
+  env.locale = 'fa-IR';
+  new TechEventsPanel('events');
+  const first = document.querySelector('.tech-events-list .tech-event')!;
+  // 24 November 2026 is 3 Azar in the Persian calendar.
+  expect(first.querySelector('.event-month')?.textContent).toBe('آذر');
+  expect(first.querySelector('.event-day')?.textContent).toBe('۳');
+});
+
+it('gives the analyst English dates in any dashboard language', () => {
+  Object.assign(env, { locale: 'fa-IR', desktop: true });
+  new TechEventsPanel('events');
+  const contexts: string[] = [];
+  const listen = (e: Event): void => { contexts.push((e as CustomEvent<{ geoContext: string }>).detail.geoContext); };
+  document.addEventListener('wm:deduct-context', listen);
+  document.querySelector<HTMLButtonElement>('.event-deduce-link')!.click();
+  document.removeEventListener('wm:deduct-context', listen);
+  expect(contexts).toEqual([expect.stringContaining('taking place from Nov 24 - Nov 26.')]);
 });

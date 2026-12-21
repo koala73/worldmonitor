@@ -984,6 +984,7 @@
       "withheldNote": "W bị giữ kín",
       "productionCaption": "Tỷ trọng sản lượng thực tế của các quốc gia. Lớp mỏ trên bản đồ cho thấy tài nguyên nằm ở đâu; bảng này cho thấy ai khai thác hoặc tinh chế chúng.",
       "productionProLocked": "Nâng cấp lên PRO để xem tỷ lệ mỏ và nhà máy lọc theo quốc gia với tập trung (chỉ số tập trung nhà sản xuất) theo giai đoạn.",
+      "navigationWarningsUnavailable": "Không có dữ liệu cảnh báo hàng hải. Có dữ liệu AIS và lưu thông cho {{total}}/{{total}} điểm, 0 điểm có đủ dữ liệu. Điểm có thể giảm do thiếu cảnh báo.",
       "partialTransitCoverage": "Dữ liệu quá cảnh không khả dụng: {{names}}",
       "oilPipelinesUnavailable": "Dữ liệu đường ống dầu không có sẵn",
       "gasPipelinesUnavailable": "Dữ liệu đường ống khí không có sẵn",
@@ -1686,7 +1687,7 @@
       "tonePositive": "Tích cực",
       "overall": "Tổng thể: {{tone}}",
       "signalTypesEvents": "{{types}} loại tín hiệu • {{events}} sự kiện",
-      "newsSignals": "{{news}} tin tức • {{signals}} tín hiệu",
+      "newsSignals_other": "{{news}} tin tức • {{count}} tín hiệu",
       "provenanceTitle": "Nguồn gốc bài viết: số lượng bài viết được nhập và các nguồn riêng biệt mà bài viết này được chọn từ đó",
       "compiledFrom": "Được biên soạn từ {{stories}} câu chuyện trên {{sources}} nguồn",
       "briefFreshness": "Được tạo {{minutes}}m trước · nguồn mới nhất {{hours}}h tuổi",
@@ -1991,8 +1992,8 @@
       "none": "Không có phát hiện tình báo gần đây",
       "monitoring": "GIÁM SÁT",
       "scanning": "Đang quét tương quan và bất thường...",
-      "reviewRecommended": "{{count}} phát hiện tình báo - nên xem xét",
-      "count": "{{count}} phát hiện tình báo",
+      "reviewRecommended_other": "{{count}} phát hiện tình báo - nên xem xét",
+      "count_other": "{{count}} phát hiện tình báo",
       "detected": "{{count}} PHÁT HIỆN",
       "critical": "{{count}} NGHIÊM TRỌNG",
       "highPriority": "{{count}} ƯU TIÊN CAO",
@@ -2761,6 +2762,9 @@
       "retry": "Thử lại",
       "retrying": "Đang thử lại…",
       "dismiss": "Bỏ qua"
+    },
+    "checkoutPendingBanner": {
+      "message": "Chúng tôi không thể xác nhận thanh toán của bạn. Nếu bạn đã chấp thuận, gói của bạn sẽ tự động bắt đầu. Nếu chưa, hãy thử lại."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3695,7 +3699,11 @@
       "health": {
         "evidence": "BẰNG CHỨNG TÌNH TRẠNG"
       },
-      "description": "Cáp viễn thông ngầm mang lưu lượng internet quốc tế. Các cáp quang này tạo thành xương sống kết nối internet toàn cầu, truyền tải hơn 95% dữ liệu liên lục địa."
+      "description": "Cáp viễn thông ngầm mang lưu lượng internet quốc tế. Các cáp quang này tạo thành xương sống kết nối internet toàn cầu, truyền tải hơn 95% dữ liệu liên lục địa.",
+      "history": "Hoạt động gần nhất do NGA báo cáo",
+      "routeHistory": "Lịch sử tuyến · Chưa xác nhận cáp",
+      "routeNotice": "Thông báo tuyến · Chưa xác nhận cáp",
+      "countryContext": "Gián đoạn trong nước · Chưa xác nhận nguyên nhân"
     },
     "repairShip": {
       "note": "Theo dõi tàu sửa chữa cho thấy triển khai tích cực hướng về vị trí sự cố.",
@@ -3773,6 +3781,7 @@
     "monitoring": "Giám sát",
     "viewUSGS": "Xem trên USGS",
     "viewNRCan": "Xem trên Earthquakes Canada",
+    "viewEMSC": "Xem trên EMSC",
     "expired": "Đã hết hạn",
     "timeAgo": {
       "s": "{{count}}s trước",
@@ -4281,7 +4290,6 @@
         "conflictSince": "Xung đột từ",
         "peaceAgreements": "Hiệp định hòa bình",
         "recordedFatalities": "Số người chết được ghi nhận",
-        "totalFatalities": "Tổng số người chết",
         "operationalSince": "Vận hành từ",
         "treaties": "Hiệp ước",
         "iaeaStatus": "Trạng thái IAEA",

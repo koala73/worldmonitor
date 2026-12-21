@@ -34,6 +34,7 @@ services:
     environment:
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
       UPSTASH_REDIS_REST_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
+      INCIDENTS_CURSOR_SECRET: "${INCIDENTS_CURSOR_SECRET:-}"
       WM_SESSION_SECRET: "${WM_SESSION_SECRET:?WM_SESSION_SECRET required — generate with: openssl rand -hex 32}"
       LOCAL_API_PORT: "46123"
       LOCAL_API_MODE: "docker"
@@ -103,10 +104,17 @@ services:
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
       UPSTASH_REDIS_REST_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       UPSTASH_ALLOW_INSECURE_HTTP: "true"
+      # Compose ships no notification-relay worker; disable event queueing by
+      # default so wm:events:queue does not grow unboundedly in Redis (#12779).
+      # Set RELAY_NOTIFICATIONS_ENABLED=true in .env if you attach a worker.
+      RELAY_NOTIFICATIONS_ENABLED: "${RELAY_NOTIFICATIONS_ENABLED:-false}"
       UCDP_ACCESS_TOKEN: "${UCDP_ACCESS_TOKEN:-}"
       # Optional: Jev shadows the classify seed and records disagreements; it decides nothing.
       TYPESAFE_API_KEY: "${TYPESAFE_API_KEY:-}"
       TYPESAFE_BASE_URL: "${TYPESAFE_BASE_URL:-}"
+      JEV_SHADOW_ROUTE: "${JEV_SHADOW_ROUTE:-}"
+      # Only the shadow's own key: the relay does not get the general OPENROUTER_API_KEY.
+      JEV_SHADOW_OPENROUTER_API_KEY: "${JEV_SHADOW_OPENROUTER_API_KEY:-}"
       # Classify reads list-feed-digest from this install, not production (#7437).
       # Do not depends_on worldmonitor here — the app already depends_on ais-relay.
       # Transient connection retries cover the compose boot race instead.
@@ -134,6 +142,8 @@ services:
       REDIS_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       SEED_INTERVAL_SECONDS: "${SEED_INTERVAL_SECONDS:-1800}"
       SEED_TIMEOUT: "${SEED_TIMEOUT:-1800}"
+      # Same switch as ais-relay: no worker drains wm:events:queue (#12779).
+      RELAY_NOTIFICATIONS_ENABLED: "${RELAY_NOTIFICATIONS_ENABLED:-false}"
       # The keys run-seeders.sh reads (optional — a seeder without its key skips)
       NASA_FIRMS_API_KEY: "${NASA_FIRMS_API_KEY:-${FIRMS_API_KEY:-}}"
       FIRMS_API_KEY: "${FIRMS_API_KEY:-}"

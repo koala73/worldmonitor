@@ -416,7 +416,7 @@ export const PANEL_USAGE_BRIDGE = `
     notice.hidden = false;
     var resets = new Date(usage.resetsAt);
     var resetText = Number.isFinite(resets.getTime())
-      ? " · resets " + resets.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+      ? " · resets " + resets.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
       : "";
     var finalWindow = typeof usage.windowsRemaining === "number" && usage.windowsRemaining === 0 && typeof usage.remaining === "number" && usage.remaining > 0
       ? " (final session window today)"

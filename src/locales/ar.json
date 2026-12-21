@@ -1671,7 +1671,12 @@
       "tonePositive": "إيجابي",
       "overall": "إجمالي: {{tone}}",
       "signalTypesEvents": "{{types}} أنواع إشارات • {{events}} أحداث",
-      "newsSignals": "{{news}} أخبار • {{signals}} إشارات",
+      "newsSignals_zero": "{{news}} أخبار • {{count}} إشارة",
+      "newsSignals_one": "{{news}} أخبار • {{count}} إشارة",
+      "newsSignals_two": "{{news}} أخبار • {{count}} إشارتان",
+      "newsSignals_few": "{{news}} أخبار • {{count}} إشارات",
+      "newsSignals_many": "{{news}} أخبار • {{count}} إشارة",
+      "newsSignals_other": "{{news}} أخبار • {{count}} إشارات",
       "sources_zero": "{{count}} مصادر",
       "sources_two": "{{count}} مصدران",
       "sources_few": "{{count}} مصادر",
@@ -1906,8 +1911,18 @@
       "none": "لا توجد نتائج استخباراتية حديثة",
       "monitoring": "مراقبة",
       "scanning": "جارٍ البحث عن الارتباطات والشذوذات...",
-      "reviewRecommended": "{{count}} نتيجة استخباراتية - يُوصى بالمراجعة",
-      "count": "{{count}} نتيجة استخباراتية",
+      "reviewRecommended_zero": "{{count}} نتيجة استخباراتية - يُوصى بالمراجعة",
+      "reviewRecommended_one": "{{count}} نتيجة استخباراتية - يُوصى بالمراجعة",
+      "reviewRecommended_two": "{{count}} نتيجتان استخباراتيتان - يُوصى بالمراجعة",
+      "reviewRecommended_few": "{{count}} نتائج استخباراتية - يُوصى بالمراجعة",
+      "reviewRecommended_many": "{{count}} نتيجة استخباراتية - يُوصى بالمراجعة",
+      "reviewRecommended_other": "{{count}} نتيجة استخباراتية - يُوصى بالمراجعة",
+      "count_zero": "{{count}} نتيجة استخباراتية",
+      "count_one": "{{count}} نتيجة استخباراتية",
+      "count_two": "{{count}} نتيجتان استخباراتيتان",
+      "count_few": "{{count}} نتائج استخباراتية",
+      "count_many": "{{count}} نتيجة استخباراتية",
+      "count_other": "{{count}} نتائج استخباراتية",
       "detected": "{{count}} مكتشفة",
       "critical": "{{count}} حرجة",
       "highPriority": "{{count}} عالية الأولوية",
@@ -2241,6 +2256,7 @@
       "withheldNote": "W محجوب",
       "productionCaption": "حصص الدول من الإنتاج الفعلي. تُظهر طبقة الرواسب على الخريطة مواقع الموارد؛ ويُظهر هذا الجدول من يستخرجها أو يكرّرها.",
       "productionProLocked": "ترقّ إلى PRO للحصول على حصص الدول في المناجم والمصافي مع التركيز (مؤشر تركز الموردين) حسب المرحلة.",
+      "navigationWarningsUnavailable": "تحذيرات الملاحة غير متاحة. تتوفر بيانات AIS والعبور لـ {{total}}/{{total}}، والتغطية الكاملة لـ 0. قد تنخفض الدرجات بسبب غياب التحذيرات.",
       "partialTransitCoverage": "بيانات النقل غير متاحة لـ {{names}}",
       "oilPipelinesUnavailable": "بيانات خطوط أنابيب النفط غير متاحة",
       "gasPipelinesUnavailable": "بيانات خطوط أنابيب الغاز غير متاحة",
@@ -2856,6 +2872,9 @@
       "retry": "حاول مجدداً",
       "retrying": "جاري المحاولة…",
       "dismiss": "رفض"
+    },
+    "checkoutPendingBanner": {
+      "message": "لم نتمكن من تأكيد دفعتك. إذا وافقت عليها، فستبدأ خطتك تلقائيًا. وإن لم توافق، فحاول مرة أخرى."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3832,7 +3851,11 @@
       "health": {
         "evidence": "أدلة الحالة الصحية"
       },
-      "description": "كابل اتصالات بحري ينقل حركة الإنترنت الدولية. تشكل هذه الكابلات الضوئية العمود الفقري للاتصال العالمي بالإنترنت، ناقلةً أكثر من 95% من البيانات العابرة للقارات."
+      "description": "كابل اتصالات بحري ينقل حركة الإنترنت الدولية. تشكل هذه الكابلات الضوئية العمود الفقري للاتصال العالمي بالإنترنت، ناقلةً أكثر من 95% من البيانات العابرة للقارات.",
+      "history": "آخر نشاط أبلغت عنه NGA",
+      "routeHistory": "سجل المسار · الكابل غير مؤكد",
+      "routeNotice": "إشعار المسار · الكابل غير مؤكد",
+      "countryContext": "اضطراب في الدولة · السبب غير مؤكد"
     },
     "repairShip": {
       "note": "تتبع سفينة الإصلاح يشير إلى نشر فعّال نحو موقع العطل.",
@@ -3910,6 +3933,7 @@
     "monitoring": "مراقبة",
     "viewUSGS": "عرض على USGS",
     "viewNRCan": "عرض على Earthquakes Canada",
+    "viewEMSC": "عرض على EMSC",
     "expired": "منتهي الصلاحية",
     "timeAgo": {
       "s": "{{count}}ث مضت",
@@ -4426,7 +4450,6 @@
         "conflictSince": "النزاع منذ",
         "peaceAgreements": "اتفاقيات السلام",
         "recordedFatalities": "الوفيات المسجلة",
-        "totalFatalities": "إجمالي الوفيات",
         "operationalSince": "قيد التشغيل منذ",
         "treaties": "المعاهدات",
         "iaeaStatus": "الوضع لدى الوكالة الدولية للطاقة الذرية",

@@ -3,7 +3,7 @@
 import { unzipSync, strFromU8 } from 'fflate';
 import { readXlsxWorkbook, xlsxSheetRows } from './_xlsx-utils.mjs';
 import { assertZipExpansionWithin, callBounded } from './_zip-expansion.mjs';
-import { loadEnvFile, CHROME_UA, runSeed, readSeedSnapshot, writeExtraKey, getSharedFxRates, SHARED_FX_FALLBACKS, resolveProxyForConnect, httpsProxyFetchRaw } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, EIA_USER_AGENT, runSeed, readSeedSnapshot, writeExtraKey, getSharedFxRates, SHARED_FX_FALLBACKS, resolveProxyForConnect, httpsProxyFetchRaw } from './_seed-utils.mjs';
 import { WDS_VECTORS_URL, fetchApprovedWdsJson, parseVectorSeries } from './lib/statcan-wds.mjs';
 import { calendarIsoDate } from './_calendar-date.mjs';
 
@@ -278,7 +278,7 @@ export async function fetchUS_EIA({ baseDelayMs } = {}) {
     // so a single unretried blip rejects the whole publish — retry transient errors.
     const resp = await withFuelRetry('US', async () => {
       const r = await globalThis.fetch(url, {
-        headers: { 'User-Agent': CHROME_UA },
+        headers: { 'User-Agent': EIA_USER_AGENT },
         signal: AbortSignal.timeout(20000),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -843,6 +843,12 @@ const REGIONAL_FUEL_SOURCES = [
     id: 'eppo', code: 'TH', name: 'Thailand', currency: 'THB', flag: '🇹🇭', source: 'eppo.go.th', maxAgeDays: 21,
     gasoline: { area: 'Gasohol 95 E10; Bangkok', unit: 'THB/l', grade: 'Gasohol 95 E10' },
     diesel: { area: 'Diesel; Bangkok', unit: 'THB/l', grade: 'Diesel' },
+  },
+  {
+    // National cash averages from the weekly service-station survey (#12569).
+    id: 'anre', code: 'JP', name: 'Japan', currency: 'JPY', flag: '🇯🇵', source: 'enecho.meti.go.jp', maxAgeDays: 21,
+    gasoline: { area: 'Regular; national', unit: 'JPY/l', grade: 'Regular' },
+    diesel: { area: 'Diesel; national', unit: 'JPY/l', grade: 'Diesel' },
   },
 ];
 export const REGIONAL_FUEL_CURRENCIES = [...new Set(REGIONAL_FUEL_SOURCES.map(s => s.currency))];

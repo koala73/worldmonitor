@@ -1,6 +1,6 @@
 name: OpenRouter Free Models Live
 
-# Fails when either OpenRouter free-chain model (scripts/lib/llm-model-policy.cjs)
+# Fails when the OpenRouter free fallback model (scripts/lib/llm-model-policy.cjs)
 # stops being usable for free: delisted from /models, within 14 days of its
 # expiration_date, without a zero-price endpoint production can route to, or
 # (when the key secret is set) refusing a real completion.
@@ -8,8 +8,7 @@ name: OpenRouter Free Models Live
 # Why this workflow exists: OpenRouter has twice stopped serving the backup
 # model for free without notice. `openai/gpt-oss-20b:free` was found dead on
 # 2026-08-28 and `minimax/minimax-m3:free` on 2026-09-24 (#8570). Each time
-# every call returned HTTP 404, so the chain walked primary 429 -> backup 404
-# -> nothing for seed-insights, seed-forecasts, ais-relay, lib/llm-chain, the
+# every call returned HTTP 404, so nothing was left after the paid model for seed-insights, seed-forecasts, ais-relay, lib/llm-chain, the
 # regional-snapshot brief and server/_shared/llm.ts. Mock-based tests cannot
 # see a delisting, so nothing noticed for an unknown span.
 #

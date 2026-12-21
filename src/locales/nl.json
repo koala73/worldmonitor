@@ -1095,8 +1095,10 @@
       "none": "Geen recente inlichtingenbevindingen",
       "monitoring": "TOEZICHT",
       "scanning": "Scannen op correlaties en afwijkingen...",
-      "reviewRecommended": "{{count}} inlichtingenbevindingen - beoordeling aanbevolen",
-      "count": "{{count}} inlichtingenonderzoek",
+      "reviewRecommended_one": "{{count}} inlichtingenbevinding - beoordeling aanbevolen",
+      "reviewRecommended_other": "{{count}} inlichtingenbevindingen - beoordeling aanbevolen",
+      "count_one": "{{count}} inlichtingenbevinding",
+      "count_other": "{{count}} inlichtingenbevindingen",
       "detected": "{{count}} GEDETECTEERD",
       "critical": "{{count}} KRITIEK",
       "highPriority": "{{count}} HOGE PRIORITEIT",
@@ -1489,7 +1491,8 @@
       "tonePositive": "Positief",
       "overall": "Algemeen: {{tone}}",
       "signalTypesEvents": "{{types}} signaaltypen • {{events}} gebeurtenissen",
-      "newsSignals": "{{news}} nieuws • {{signals}} signalen",
+      "newsSignals_one": "{{news}} nieuws • {{count}} signaal",
+      "newsSignals_other": "{{news}} nieuws • {{count}} signalen",
       "provenanceTitle": "Dekking herkomst: hoeveel opgenomen verhalen en verschillende bronnen deze samenvatting is geselecteerd uit",
       "compiledFrom": "Samengesteld uit {{stories}} verhalen uit {{sources}} bronnen",
       "briefFreshness": "Gegenereerd {{minutes}}m geleden · nieuwste bron {{hours}}h oud",
@@ -1770,6 +1773,7 @@
       "withheldNote": "W achtergehouden",
       "productionCaption": "Landaandelen in de werkelijke productie. De kaartlaag met afzettingen toont waar grondstoffen liggen; deze tabel toont wie ze delft of raffineert.",
       "productionProLocked": "Upgrade naar PRO voor aandelen mijn- en raffinaderijen per land met concentratie (producentenconcentratie-index) per fase.",
+      "navigationWarningsUnavailable": "Navigatiewaarschuwingen niet beschikbaar. AIS- en doorvaartgegevens voor {{total}}/{{total}}, volledige dekking voor 0. Ontbrekende waarschuwingen kunnen de scores verlagen.",
       "partialTransitCoverage": "{{names}} transitgegevens niet beschikbaar",
       "oilPipelinesUnavailable": "Oliepijplijngegevens niet beschikbaar",
       "gasPipelinesUnavailable": "Gaspijplijngegevens niet beschikbaar",
@@ -2361,6 +2365,9 @@
       "retry": "Opnieuw proberen",
       "retrying": "Opnieuw proberen…",
       "dismiss": "Verwijderen"
+    },
+    "checkoutPendingBanner": {
+      "message": "We konden je betaling niet bevestigen. Als je die hebt goedgekeurd, start je abonnement automatisch. Zo niet, probeer het opnieuw."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3296,7 +3303,11 @@
       "health": {
         "evidence": "GEZONDHEIDSBEWIJS"
       },
-      "description": "Onderzeese telecommunicatiekabel voor internationaal internetverkeer. Deze glasvezelkabels vormen de ruggengraat van de wereldwijde internetconnectiviteit en verzenden meer dan 95% van de intercontinentale gegevens."
+      "description": "Onderzeese telecommunicatiekabel voor internationaal internetverkeer. Deze glasvezelkabels vormen de ruggengraat van de wereldwijde internetconnectiviteit en verzenden meer dan 95% van de intercontinentale gegevens.",
+      "history": "Laatste door de NGA gemelde activiteit",
+      "routeHistory": "Routegeschiedenis · Kabel niet bevestigd",
+      "routeNotice": "Routemelding · Kabel niet bevestigd",
+      "countryContext": "Storing in het land · Oorzaak niet bevestigd"
     },
     "repairShip": {
       "note": "Tracking van reparatieschip wijst op actieve inzet richting storingslocatie.",
@@ -3374,6 +3385,7 @@
     "monitoring": "Toezicht",
     "viewUSGS": "Bekijk op USGS",
     "viewNRCan": "Bekijk op Earthquakes Canada",
+    "viewEMSC": "Bekijk op EMSC",
     "expired": "Verlopen",
     "timeAgo": {
       "s": "{{count}}s geleden",
@@ -3891,7 +3903,6 @@
         "conflictSince": "Conflict sinds",
         "peaceAgreements": "Vredesakkoorden",
         "recordedFatalities": "Geregistreerde doden",
-        "totalFatalities": "Totaal aantal doden",
         "operationalSince": "In bedrijf sinds",
         "treaties": "Verdragen",
         "iaeaStatus": "IAEA-status",

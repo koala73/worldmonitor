@@ -129,6 +129,17 @@ describe('RFC 9207 — authorization server metadata', () => {
   });
 });
 
+describe('OpenID Connect prompt=create — authorization server metadata', () => {
+  it('lists only the prompt values /oauth/authorize honours, on every host', async () => {
+    const { default: asHandler } = await import('../api/oauth-authorization-server.ts');
+    for (const host of ['worldmonitor.app', 'www.worldmonitor.app', 'api.worldmonitor.app']) {
+      const res = await asHandler(new Request(`https://${host}/.well-known/oauth-authorization-server`, { headers: { host } }));
+      const json = await res.json();
+      assert.deepEqual(json.prompt_values_supported, ['consent', 'create'], host);
+    }
+  });
+});
+
 describe('RFC 9207 — issuer captured when the flow starts', () => {
   it('derives the same origin as the AS metadata issuer, including spoofed-Host fallback', () => {
     const hosts = [

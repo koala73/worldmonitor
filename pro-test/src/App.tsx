@@ -18,6 +18,7 @@ import {
   trackProAuthUnavailable,
   tryResumeCheckoutFromUrl,
 } from './services/checkout';
+import { signupIntentProps } from '../../shared/clerk-signup-intent';
 import { scheduleClerkLoad, setAuthReturnUrls, SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError, subscribeClerkLoaded } from './services/clerk';
 import { startClerkUserStateSync, type ClerkUserState } from './services/clerk-user-state';
 import { ensureProUserRecord } from './services/ensure-user';
@@ -173,7 +174,7 @@ function openSignIn(): void {
     clerkLoaded = true;
     // Nav sign-in: no checkout to resume, so drop any earlier checkout's URLs.
     setAuthReturnUrls(null);
-    c.openSignIn();
+    c.openSignIn(signupIntentProps('other'));
   }).catch((err) => {
     if (err instanceof SiteDataBlockedError) {
       trackProAuthUnavailable('pro-nav', 'site_data_blocked', 'open-sign-in');

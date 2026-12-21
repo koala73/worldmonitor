@@ -32,6 +32,7 @@ async function ensureCablesData(): Promise<void> {
 const maritimeClient = new MaritimeServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
 
 interface CableActivity {
+  dataAvailable: boolean;
   advisories: CableAdvisory[];
   repairShips: RepairShip[];
 }
@@ -251,7 +252,7 @@ function processWarnings(warnings: NgaWarning[], nowMs: number = Date.now()): Ca
     }
   }
 
-  return { advisories, repairShips };
+  return { advisories, repairShips, dataAvailable: true };
 }
 
 function protoToNgaWarning(w: NavigationalWarning): NgaWarning {
@@ -298,6 +299,7 @@ export async function fetchCableActivity(): Promise<CableActivity> {
       ensureCablesData(),
       maritimeClient.listNavigationalWarnings({ area: '', pageSize: 0, cursor: '' }),
     ]);
+    if (!response.dataAvailable) return { advisories: [], repairShips: [], dataAvailable: false };
     const warnings: NgaWarning[] = response.warnings.map(protoToNgaWarning);
 
     const activity = processWarnings(warnings);
@@ -305,6 +307,6 @@ export async function fetchCableActivity(): Promise<CableActivity> {
     return activity;
   } catch (error) {
     console.error('[CableActivity] Failed to fetch NGA warnings:', error);
-    return { advisories: [], repairShips: [] };
+    return { advisories: [], repairShips: [], dataAvailable: false };
   }
 }

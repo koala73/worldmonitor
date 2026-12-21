@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { joinSafeHtml, safeHtml, type SafeHtml } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { fetchOrefHistory } from '@/services/oref-alerts';
 import type { OrefAlertsResponse, OrefAlert, OrefHistoryEntry } from '@/services/oref-alerts';
 
@@ -84,8 +84,8 @@ export class OrefSirensPanel extends Panel {
     try {
       const d = new Date(dateStr);
       if (!Number.isFinite(d.getTime())) return '';
-      return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-        + ' ' + d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      return d.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })
+        + ' ' + d.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
     } catch {
       return '';
     }

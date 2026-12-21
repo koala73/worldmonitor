@@ -19,6 +19,7 @@ import sharp from 'sharp';
 
 import { MAX_REFERENCE_MONTH_AGE_DAYS } from './active-wars.mjs';
 import { UMAMI_SCRIPT_TAG, writeResearchSection } from './build-research-reports.mjs';
+import { FIRST_TOUCH_SCRIPT_TAG, FIRST_TOUCH_SCRIPT_URL, buildFirstTouchScript } from './first-touch-script.mjs';
 import { CRISIS_MAP_HEIGHT, CRISIS_MAP_WIDTH, crisisMapDashboardPath, crisisMapLegend, crisisMapSvg } from './crisis-map.mjs';
 import {
   COUNTRY_CENTROIDS_PATH,
@@ -2749,6 +2750,7 @@ ${mainHtml}${searchLinks ? `\n${searchLinks}` : ''}
     <footer>${renderedByline}${renderedFooter}</footer>
     ${scriptSrcs.map((src) => `<script type="module" nonce="wm-static-bootstrap" src="${escapeHtml(src)}"></script>`).join('\n    ')}
     ${inlineScript ? `<script nonce="wm-static-bootstrap">${inlineScript}</script>` : ''}
+    ${FIRST_TOUCH_SCRIPT_TAG}
     ${UMAMI_SCRIPT_TAG}
   </body>
 </html>
@@ -6556,11 +6558,18 @@ function buildManifest({ data, baseUrl, changelogPageCount }) {
         index: '/compare/',
         routes: COMPARISON_PAGES.map((page) => page.path),
       },
-      sources: {
-        count: buildSourcePages(data.sourceCatalog).length + 1,
-        index: '/sources/',
-        routes: buildSourcePages(data.sourceCatalog).map((page) => page.path),
-      },
+      sources: (() => {
+        const sourcePages = buildSourcePages(data.sourceCatalog);
+        // count remains total generated pages (index + domain page 1 + pagination).
+        // routes is the sitemap inventory only — page/2+ stay noindex and
+        // are omitted from the root sitemap, matching changelog (#7380).
+        return {
+          count: sourcePages.length + 1,
+          index: '/sources/',
+          routes: sourcePages.filter((page) => page.pageNumber === 1).map((page) => page.path),
+          paginationRoutes: sourcePages.filter((page) => page.pageNumber > 1).map((page) => page.path),
+        };
+      })(),
       glossary: {
         count: glossaryRoutes.length,
         index: '/blog/glossary/',
@@ -6952,6 +6961,7 @@ function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths
     'tools/live-tools.js',
     readText(rootDir, LIVE_TOOLS_SCRIPT_PATH),
   );
+  writeGeneratedFile(outDir, FIRST_TOUCH_SCRIPT_URL.slice(1), buildFirstTouchScript());
   writeGeneratedFile(
     outDir,
     'tools/index.html',

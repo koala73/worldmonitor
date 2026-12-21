@@ -19,7 +19,7 @@ import {
 import { aviationWatchlist } from '@/services/aviation/watchlist';
 import { formatFlightBoardTime } from '@/services/aviation/board-time';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { Panel } from './Panel';
 import { isImeEnter, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import type { ResolvedScope } from '@/services/tab-focus';
@@ -50,7 +50,7 @@ const STATUS_BADGE: Record<string, string> = {
 function fmt(n: number | null | undefined): string { return n == null ? '—' : String(Math.round(n)); }
 function fmtTime(dt: Date | null | undefined): string {
     if (!dt) return '—';
-    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    return dt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 function fmtMin(m: number): string {
     if (!m) return '—';
@@ -586,7 +586,7 @@ export class AirlineIntelPanel extends Panel {
         const items = view.rows.map(({ item: n, ...row }) => `
       <div class="news-item" style="padding:8px 0;border-bottom:1px solid var(--border)">
         <a href="${sanitizeUrl(n.url)}" target="_blank" rel="noopener" class="news-link">${escapeHtml(n.title)}</a>
-        <div class="news-meta" style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${escapeHtml(n.sourceName)} · ${n.publishedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${scopeTagHtml(row)}</div>
+        <div class="news-meta" style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:2px">${escapeHtml(n.sourceName)} · ${n.publishedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })}${scopeTagHtml(row)}</div>
       </div>`).join('');
         setTrustedHtml(this.content, trustedHtml(`<div class="news-list" style="padding:0 4px">${items}</div>`, "legacy direct innerHTML migration"));
     }
@@ -639,7 +639,7 @@ export class AirlineIntelPanel extends Panel {
                     return `
             <div class="gf-card">
               <div class="gf-summary">
-                <span class="gf-price">${Math.round(it.price).toLocaleString()}</span>
+                <span class="gf-price">${Math.round(it.price).toLocaleString(getLocale())}</span>
                 <span class="gf-total-dur">${fmtMin(it.durationMinutes)}</span>
                 <span class="gf-stops">${escapeHtml(stops)}</span>
               </div>
@@ -690,7 +690,7 @@ export class AirlineIntelPanel extends Panel {
             <div class="dp-row">
               <span class="dp-date">${escapeHtml(d.date)}</span>
               ${d.returnDate ? `<span class="dp-return">${escapeHtml(d.returnDate)}</span>` : ''}
-              <span class="dp-price ${cls}">${Math.round(d.price).toLocaleString()}</span>
+              <span class="dp-price ${cls}">${Math.round(d.price).toLocaleString(getLocale())}</span>
             </div>`;
                 }).join('');
                 body = `<div class="dp-list">${rows}</div>`;

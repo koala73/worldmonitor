@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
+import notificationDedup from '../scripts/shared/notification-dedup.cjs';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 const NOTAM_KEY = 'aviation:notam:closures:v2';
 const NOTAM_META_KEY = 'seed-meta:aviation:notam';
@@ -18,6 +20,7 @@ const NOTAM_META_KEY = 'seed-meta:aviation:notam';
 const preload = `
 const notamKey = ${JSON.stringify(NOTAM_KEY)};
 const metaKey = ${JSON.stringify(NOTAM_META_KEY)};
+const claimScript = ${JSON.stringify(notificationDedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT)};
 const fetchedAt = Date.now() - Number(process.env.TEST_META_AGE_MIN ?? 30) * 60_000;
 const lastGood = { closedIcaos: ['OEDF'], restrictedIcaos: [], reasons: { OEDF: 'AD CLSD' } };
 const values = new Map([
@@ -40,6 +43,7 @@ if (process.env.TEST_NMS_MODE) {
     },
   }));
 }
+if (process.env.TEST_PREV_CLOSED) values.set('notam:prev-closed-state:v1', process.env.TEST_PREV_CLOSED);
 if (process.env.TEST_NMS_ACTIVATED) values.set('seed-activated:aviation:notam-nms:v1', '1');
 const writes = [];
 const expires = [];
@@ -58,7 +62,14 @@ const command = ([verb, key, value, ...args]) => {
     expires.push([key, value]);
     return values.has(key) ? 1 : 0;
   }
-  if (verb === 'EVAL') { values.delete(args[0]); return 1; }
+  if (verb === 'EVAL') {
+    const [firstKey, , message, , token] = args;
+    if (key !== claimScript) { values.delete(firstKey); return 1; }
+    if (values.has(firstKey)) return values.get(firstKey) === token ? 'OK' : 'DUP';
+    pushes.push(JSON.parse(message));
+    values.set(firstKey, token);
+    return 'OK';
+  }
   if (verb === 'LPUSH') { pushes.push(JSON.parse(value)); return 1; }
   if (verb === 'DEL') { values.delete(key); return 1; }
   throw new Error('Unexpected Redis command ' + verb);
@@ -101,6 +112,7 @@ process.on('exit', () => {
     icaoCalls, writes, expires, pushes, initialFetchedAt: fetchedAt,
     notam: JSON.parse(values.get(notamKey) ?? 'null'),
     meta: JSON.parse(values.get(metaKey) ?? 'null'),
+    alerted: JSON.parse(values.get('notam:prev-closed-state:v1') ?? 'null'),
   }));
 });
 `;
@@ -216,6 +228,15 @@ test('ICAO outage with fresh NMS closures publishes the NMS observation', () => 
   assert.ok(state.meta.fetchedAt > state.initialFetchedAt, 'NMS is a current observation');
   const notice = state.pushes.find((p) => p.eventType === 'notam_closure');
   assert.equal(notice?.payload.source, 'FAA NMS NOTAM');
+});
+
+// EGKK is covered by NMS, which no longer lists it as closed; OEDF is not.
+test('an ICAO outage ends only the saved closures that NMS can vouch for', () => {
+  const TEST_PREV_CLOSED = JSON.stringify(['EGKK', 'OEDF']);
+  const outage = runAviation({ TEST_ICAO_MODE: 'retired', TEST_NMS_MODE: 'fresh', TEST_PREV_CLOSED });
+  assert.deepEqual(outage.state.alerted.sort(), ['OEDF', 'OEJN', 'ended:EGKK']);
+  const answered = runAviation({ TEST_ICAO_MODE: 'okEmpty', TEST_NMS_MODE: 'fresh', TEST_PREV_CLOSED });
+  assert.deepEqual(answered.state.alerted.sort(), ['OEJN', 'ended:EGKK', 'ended:OEDF']);
 });
 
 // Khartoum and London Gatwick were listed only in src/config/airports.ts, which

@@ -1095,6 +1095,7 @@
       "withheldNote": "W nem közölt",
       "productionCaption": "Az egyes országok részesedése a tényleges termelésből. A térkép lelőhelyrétege a nyersanyag helyét mutatja; ez a táblázat azt, hogy ki bányássza vagy finomítja.",
       "productionProLocked": "Frissítsen PRO-ra az erőmű- és finomítóország-részesedésekhez koncentrációval (szállítói koncentrációs index) szakaszonként.",
+      "navigationWarningsUnavailable": "A navigációs figyelmeztetések nem érhetők el. AIS- és áthaladási adatok: {{total}}/{{total}}, teljes lefedettség: 0. A hiányzó figyelmeztetések csökkenthetik a pontszámokat.",
       "partialTransitCoverage": "{{names}} tranzitadatai nem érhetők el",
       "oilPipelinesUnavailable": "Olajvezeték-adatok nem érhetők el",
       "gasPipelinesUnavailable": "Gázvezeték-adatok nem érhetők el",
@@ -1846,7 +1847,8 @@
       "tonePositive": "Pozitív",
       "overall": "Összes: {{tone}}",
       "signalTypesEvents": "{{types}} szignáltípus • {{events}} esemény",
-      "newsSignals": "{{news}} hír • {{signals}} szignál",
+      "newsSignals_one": "{{news}} hír • {{count}} szignál",
+      "newsSignals_other": "{{news}} hír • {{count}} szignál",
       "provenanceTitle": "Lefedettség eredete: hány feldolgozott történetből és különálló forrásból választotta ki ezt az összefoglalót",
       "compiledFrom": "{{stories}} történetből és {{sources}} forrásból összeállítva",
       "briefFreshness": "Generálva {{minutes}}m idővel ezelőtt · legfrissebb forrás {{hours}}ó régi",
@@ -2152,8 +2154,10 @@
       "none": "Nincsenek közelmúltbeli intelligencia-eredmények",
       "monitoring": "FIGYELÉS",
       "scanning": "Korrelációk és anomáliák keresése folyamatban...",
-      "reviewRecommended": "{{count}} híreszerzési megállapítás - felülvizsgálat javasolt",
-      "count": "{{count}} híreszerzési megállapítás",
+      "reviewRecommended_one": "{{count}} híreszerzési megállapítás - felülvizsgálat javasolt",
+      "reviewRecommended_other": "{{count}} híreszerzési megállapítás - felülvizsgálat javasolt",
+      "count_one": "{{count}} híreszerzési megállapítás",
+      "count_other": "{{count}} híreszerzési megállapítás",
       "detected": "{{count}} ÉSZLELT",
       "critical": "{{count}} KRITIKUS",
       "highPriority": "{{count}} MAGAS PRIORITÁS",
@@ -2849,6 +2853,9 @@
       "retry": "Próbáld újra",
       "retrying": "Újrapróbálás…",
       "dismiss": "Eltüntetés"
+    },
+    "checkoutPendingBanner": {
+      "message": "Nem tudtuk megerősíteni a fizetést. Ha jóváhagyta, az előfizetés automatikusan elindul. Ha nem, próbálja újra."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3793,7 +3800,11 @@
       "health": {
         "evidence": "EGÉSZSÉGÜGYI BIZONYÍTÉK"
       },
-      "description": "Tengeralatti telekommunikációs kábel a nemzetközi internet forgalom szállítására. Ezek a száloptikai kábelek a globális internetkapcsolat gerincét képezik, az interkontinentális adatok 95%-át továbbítják."
+      "description": "Tengeralatti telekommunikációs kábel a nemzetközi internet forgalom szállítására. Ezek a száloptikai kábelek a globális internetkapcsolat gerincét képezik, az interkontinentális adatok 95%-át továbbítják.",
+      "history": "Az NGA által legutóbb jelentett tevékenység",
+      "routeHistory": "Útvonal előzményei · A kábel nem igazolt",
+      "routeNotice": "Útvonalértesítés · A kábel nem igazolt",
+      "countryContext": "Országon belüli zavar · Az ok nem igazolt"
     },
     "repairShip": {
       "note": "A javítóhajó követésből aktív bevetés látható a hibahely felé.",
@@ -3871,6 +3882,7 @@
     "monitoring": "Monitorozás",
     "viewUSGS": "Megtekintés az USGS-en",
     "viewNRCan": "Megtekintés az Earthquakes Canada-n",
+    "viewEMSC": "Megtekintés az EMSC-en",
     "expired": "Lejárt",
     "timeAgo": {
       "s": "{{count}}s ezzel ezelőtt",
@@ -4379,7 +4391,6 @@
         "conflictSince": "Konfliktus kezdete",
         "peaceAgreements": "Békemegállapodások",
         "recordedFatalities": "Rögzített halálos áldozatok",
-        "totalFatalities": "Összes halálos áldozat",
         "operationalSince": "Üzemel ekkortól",
         "treaties": "Szerződések",
         "iaeaStatus": "NAÜ-státusz",

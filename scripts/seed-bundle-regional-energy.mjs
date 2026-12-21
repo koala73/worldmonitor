@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { runBundle } from './_bundle-runner.mjs';
 import { claimBundleTurn, acknowledgeBundleTurn } from './_bundle-turn.mjs';
-import { orderRegionalEnergySections } from './_regional-energy-order.mjs';
+import { orderRegionalEnergySections, regionalEnergyBackoff } from './_regional-energy-order.mjs';
 
 // Regional grid and fuel feeds (#9842, #9893, #10051). They run in their own service so the
 // daily energy-sources bundle keeps its cadence, and so a failing government
@@ -40,6 +40,7 @@ const SECTIONS = [
   { label: 'Regional-Energy-mepso', script: 'seed-regional-energy-mepso.mjs', seedMetaKey: 'energy:regional-mepso', canonicalKey: 'energy:regional:mepso:v1', completionMetaKey: 'seed-completion:energy:regional-mepso', expectedSourceVersion: 'regional-energy-mepso-v1', intervalMs: 21600000, timeoutMs: 120_000 },
   { label: 'Regional-Energy-osinergmin', script: 'seed-regional-energy-osinergmin.mjs', seedMetaKey: 'energy:regional-osinergmin', canonicalKey: 'energy:regional:osinergmin:v1', completionMetaKey: 'seed-completion:energy:regional-osinergmin', expectedSourceVersion: 'regional-energy-osinergmin-v1', intervalMs: 43200000, timeoutMs: 120_000 },
   { label: 'Regional-Energy-eppo', script: 'seed-regional-energy-eppo.mjs', seedMetaKey: 'energy:regional-eppo', canonicalKey: 'energy:regional:eppo:v1', completionMetaKey: 'seed-completion:energy:regional-eppo', expectedSourceVersion: 'regional-energy-eppo-v1', intervalMs: 43200000, timeoutMs: 120_000 },
+  { label: 'Regional-Energy-anre', script: 'seed-regional-energy-anre.mjs', seedMetaKey: 'energy:regional-anre', canonicalKey: 'energy:regional:anre:v1', completionMetaKey: 'seed-completion:energy:regional-anre', expectedSourceVersion: 'regional-energy-anre-v1', intervalMs: 86400000, timeoutMs: 120_000 },
 ];
 
 // A null claim means another run holds the lease, credentials are absent, or
@@ -55,6 +56,7 @@ console.log(`[Bundle:regional-energy] turn ${claim.turn} — order: ${sections.m
 await runBundle('regional-energy', sections, {
   maxBundleMs: 570_000,
   prefetchFreshness: true,
+  failureBackoff: regionalEnergyBackoff,
   // Advance after every completed tick, including a non-zero one, so a failing
   // lead group cannot hold the first slot. A killed run repeats its turn after
   // the lease expires.

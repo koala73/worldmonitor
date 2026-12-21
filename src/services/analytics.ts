@@ -1,4 +1,9 @@
+import { newCheckoutEntryId, withCheckoutEntry } from '../../shared/collector-receipt';
+import { CONVERSION_PENDING_LIMIT, isHostedEvent, readPendingConversions, writePendingConversions, type PendingConversion } from '../../shared/pending-conversions';
+import { acknowledgeProFunnel, replayProFunnel } from '../../shared/pro-funnel-replay';
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
+import { WELCOME_EXPERIMENT_KEY } from '../../shared/welcome-experiment-key';
+import { CHECKOUT_AUTH_KEY } from '../../shared/checkout-auth-experiment';
 import { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import { CLOUD_PREFS_APPLIED_EVENT, CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
@@ -53,7 +58,6 @@ import {
 import {
   getContentAttributionAnalyticsFields,
   getContentAttributionForAnalytics,
-  type ContentLandingPageFamily,
 } from '../../shared/content-attribution';
 import {
   canonicalizeLandingPageFamily,
@@ -84,32 +88,28 @@ export type {
 const UMAMI_SCRIPT_SRC = 'https://abacus.worldmonitor.app/script.js';
 const UMAMI_COLLECTOR_ENDPOINT = new URL('/api/send', UMAMI_SCRIPT_SRC).href;
 const UMAMI_WEBSITE_ID = 'e8800335-c853-46a8-8497-c993ed2f58bc';
-// data-domains is temporarily reduced to the worldmonitor.app hosts + happy
-// while upstream Umami issue #4183 (https://github.com/umami-software/umami/issues/4183)
-// is open — v3.1.0 has a race in prisma.sessionData.updateMany() that returns HTTP 500
-// from /api/send for 4-8% of requests across all listed hosts. Self-hosted Umami has no
-// fix tag yet (master since 2026-04-17 has 22 commits but none touch sessionData). The
-// tracker self-disables when the current hostname isn't in data-domains — the same
-// mechanism that keeps energy.worldmonitor.app silent. Restore tech, finance, and
-// commodity once #4183 ships in a tagged release.
+// data-domains allowlist for the self-hosted Umami tracker.
 //
 // www.worldmonitor.app MUST be listed alongside the apex (#4931): the apex 301s
 // to www in production, and the tracker's data-domains check is an EXACT
 // hostname match (`!domains.includes(hostname)` → disabled) — with only the
 // apex listed, every event from the canonical host was silently dropped.
-// finance re-added 2026-09-04 (option 2, mission-funnel measurement): the
-// finance-only nq-day-trader mission was invisible to the funnel with the
-// tracker self-disabled there. Upstream #4183 still drops 4-8% of /api/send
-// on affected hosts — accepted noise; durable checkout markers already
-// tolerate collector failures. tech/commodity stay out until #4183 ships.
-const UMAMI_DOMAINS = 'worldmonitor.app,www.worldmonitor.app,happy.worldmonitor.app,finance.worldmonitor.app';
+//
+// tech, finance, and commodity were temporarily removed in #3841 while upstream
+// Umami issue #4183 (https://github.com/umami-software/umami/issues/4183) was
+// open. Upstream closed #4183 (7c030e4c5d) and WorldMonitor's managed Umami
+// image (Dockerfile.umami, #6034/#6051/#6057) ships the fix with the scheduled
+// write canary green, so all six hosted dashboard variants are enabled. Preview
+// and self-hosted origins stay excluded because the tracker self-disables when
+// location.hostname isn't listed.
+const UMAMI_DOMAINS = 'worldmonitor.app,www.worldmonitor.app,tech.worldmonitor.app,finance.worldmonitor.app,commodity.worldmonitor.app,happy.worldmonitor.app,energy.worldmonitor.app';
 const UMAMI_QUEUE_LIMIT = 50;
 
 /**
  * Whether the tracker is enabled on this host. It disables itself on any host
- * outside UMAMI_DOMAINS, so an event sent from tech, commodity, energy or a
- * self-hosted origin is dropped. Callers that move a signal from Sentry to
- * analytics use this to keep Sentry on the hosts analytics cannot see.
+ * outside UMAMI_DOMAINS, so an event sent from a preview or self-hosted origin
+ * is dropped. Callers that move a signal from Sentry to analytics use this to
+ * keep Sentry on the hosts analytics cannot see.
  */
 export function isAnalyticsHost(hostname: string = typeof location === 'undefined' ? '' : location.hostname): boolean {
   return UMAMI_DOMAINS.split(',').includes(hostname);
@@ -162,6 +162,8 @@ export function setAnalyticsOptOut(optOut: boolean): boolean {
  */
 function applyStoredAnalyticsChoice(): void {
   if (isAnalyticsOptedOut()) {
+    safeStorageRemove(WELCOME_EXPERIMENT_KEY);
+    safeStorageRemove(CHECKOUT_AUTH_KEY);
     safeStorageSet(UMAMI_DISABLED_KEY, '1');
     pendingUmamiCalls.length = 0;
     return;
@@ -239,13 +241,15 @@ const UMAMI_TRACK_RETRY_LIMIT = 2;
 const CRITICAL_TRACK_EVENTS = new Set<UmamiEvent>([
   'dashboard-first-interaction',
   'checkout-start',
+  'checkout-handoff',
+  'checkout-hosted-return',
   'checkout-success',
   'checkout-failed',
   'mission-returned-after-purchase',
 ]);
 
 type QueuedUmamiCall =
-  | { kind: 'track'; event: UmamiEvent; data?: Record<string, unknown>; retryAttempt?: number }
+  | { kind: 'track'; event: UmamiEvent; entryId?: string; data?: Record<string, unknown>; retryAttempt?: number }
   | {
       kind: 'identify';
       data: Record<string, unknown>;
@@ -365,6 +369,8 @@ const EVENTS = {
   // checkout-chooser-shown → checkout-auth-choice → checkout-auth-shown →
   // checkout-success is the end-to-end funnel; the /pro page fires its own
   // events via the raw tracker (separate build, same event names).
+  'checkout-handoff': true,
+  'checkout-hosted-return': true,
   'checkout-start': true,
   'checkout-chooser-shown': true,
   'checkout-auth-choice': true,
@@ -434,6 +440,8 @@ const EVENTS = {
   'mission-picker-dismissed': true,
   'mission-selected': true,
   'panel-viewed': true,
+  'pro-preview-invitation': true,
+  'pro-preview-signin': true,
   'pro-preview-viewed': true,
   'pro-preview-cta': true,
   'pro-preview-dismissed': true,
@@ -537,12 +545,18 @@ function handleCollectorOutcome(outcome: CollectorOutcome): void {
   if (outcome.eventName === 'checkout-success') clearPendingCheckoutSuccessMarker();
   if (outcome.eventName === 'dashboard-first-interaction') settleDashboardFirstInteraction();
   if (outcome.eventName === 'mission-returned-after-purchase') settleMissionReturnDelivery();
-  if (outcome.eventName === 'checkout-start' && isReplayedCheckoutStart(outcome.requestBody)) {
-    noteProFunnelReplayDelivered();
+  if (outcome.eventName === 'checkout-start' || outcome.eventName === 'checkout-handoff'
+    || outcome.eventName === 'checkout-hosted-return') {
+    const data = collectorEventData(outcome.requestBody);
+    if (data?.replayed === true && (data.surface === 'pro-page' || data.surface === 'pro-resume')) {
+      acknowledgeProFunnel(outcome.eventName, data);
+    } else if (data) {
+      forgetPendingConversion(outcome.eventName, data);
+    }
+    return;
   }
   if (
-    outcome.eventName === 'checkout-start'
-    || outcome.eventName === 'checkout-failed'
+    outcome.eventName === 'checkout-failed'
     || outcome.eventName === 'pro-banner-click'
     || outcome.eventName === 'country-history-upsell-click'
   ) {
@@ -557,14 +571,13 @@ configureCollectorTransport({
   onOutcome: handleCollectorOutcome,
 });
 
-function isReplayedCheckoutStart(requestBody: string | undefined): boolean {
-  if (typeof requestBody !== 'string') return false;
+function collectorEventData(requestBody: string | undefined): Record<string, unknown> | undefined {
+  if (!requestBody) return;
   try {
-    const body = JSON.parse(requestBody) as { payload?: { data?: { replayed?: unknown } } };
-    return body?.payload?.data?.replayed === true;
+    const data = JSON.parse(requestBody)?.payload?.data;
+    if (data && typeof data === 'object') return data;
   } catch {
-    // A malformed tracker body cannot be a confirmed replay.
-    return false;
+    // A malformed tracker body cannot confirm delivery.
   }
 }
 
@@ -717,24 +730,12 @@ function scheduleTrackRetry(call: Extract<QueuedUmamiCall, { kind: 'track' }>, e
   }, delay);
 }
 
-/**
- * Fallback for when no delivery signal exists for a critical event — the gate
- * could not be installed (non-writable `window.fetch`), or a test double /
- * alternate tracker issued no observable beacon. Without this the durable
- * marker would never clear and the conversion would replay on every reload for
- * the life of the tab.
- *
- * This deliberately preserves the pre-gate contract rather than claiming a
- * richer one: #4934 round-6's rule that only a REPLAYED checkout-start clears
- * the /pro handoff still holds here.
- */
+// Preserve legacy one-shot markers. Checkout starts, handoffs and hosted
+// returns stay pending when the tracker defers its fetch or no gate is available.
 function clearUnobservableCriticalMarker(call: Extract<QueuedUmamiCall, { kind: 'track' }>): void {
   if (call.event === 'dashboard-first-interaction') settleDashboardFirstInteraction();
   if (call.event === 'checkout-success') clearPendingCheckoutSuccessMarker();
   if (call.event === 'mission-returned-after-purchase') settleMissionReturnDelivery();
-  if (call.event === 'checkout-start' && call.data?.replayed === true) {
-    noteProFunnelReplayDelivered();
-  }
 }
 
 function sendUmamiCall(call: QueuedUmamiCall): boolean {
@@ -745,7 +746,7 @@ function sendUmamiCall(call: QueuedUmamiCall): boolean {
   if (typeof window === 'undefined') return false;
   const umami = window.umami;
   if (!umami) return false;
-  installCollectorFetchGate();
+  const gated = installCollectorFetchGate();
   if (call.kind === 'identify') {
     return sendIdentityCall(call, umami);
   }
@@ -762,7 +763,7 @@ function sendUmamiCall(call: QueuedUmamiCall): boolean {
     }
 
     const { observed, result } = invokeWithDelivery(
-      () => umami.track(call.event, call.data),
+      () => umami.track(call.event, gated ? withCheckoutEntry(call.data, call.entryId) : call.data),
       'event',
     );
     if (observed) {
@@ -850,17 +851,15 @@ function loadUmamiScript(): void {
 }
 
 /** Type-safe Umami wrapper. Safe to call even if the script hasn't loaded. */
-export function track(event: UmamiEvent, data?: Record<string, unknown>): void {
+export function track(event: UmamiEvent, data?: Record<string, unknown>, entryId?: string): void {
   if (event === 'checkout-start' || event === 'checkout-success' || event === 'variant-switch') {
     const viewport = data?.replayed === true && isViewportBand(data.vw)
       ? { vw: data.vw }
       : viewportAnalyticsFields();
     data = { ...data, ...viewport };
   }
-  const enrichedData = withFunnelLandingPageFamily(event, data);
-  if (!sendUmamiCall({ kind: 'track', event, data: enrichedData })) {
-    queueUmamiCall({ kind: 'track', event, data: enrichedData });
-  }
+  const call: QueuedUmamiCall = { kind: 'track', event, entryId, data: withFunnelLandingPageFamily(event, data) };
+  if (!sendUmamiCall(call)) queueUmamiCall(call);
 }
 
 /**
@@ -919,7 +918,7 @@ let accountRestoreSettledUserId: string | null = null;
 
 /** True while a newly signed-in account's opt-out may still be arriving. */
 export function isAnalyticsHeldForAccountRestore(): boolean {
-  return accountRestoreHold;
+  return (accountRestoreGateEnabled && !accountRestoreGateOpen) || accountRestoreHold;
 }
 
 function onAccountRestoreCap(): void {
@@ -1543,7 +1542,6 @@ export function resetAnalyticsForTesting(): void {
   accountRestoreHold = false;
   accountRestoreSettledUserId = null;
   latestIdentityRevision = 0;
-  proFunnelReplaysAwaitingDelivery = 0;
   sentAnalystDiscoveryKeys.clear();
   layoutCustomizationsSent.clear();
   historyDemandSent.clear();
@@ -1598,58 +1596,25 @@ export function bucketProductIdForAnalytics(productId: string): string {
  * same exposure on a navigation. Entries are dropped once the collector
  * confirms the write, and replayed on the next boot otherwise.
  */
-const CONVERSION_PENDING_KEY = 'wm-conversion-pending';
-const CONVERSION_PENDING_LIMIT = 5;
-
-type PendingConversion = {
-  event: 'checkout-start' | 'checkout-failed' | 'pro-banner-click' | 'country-history-upsell-click';
-  data: Record<string, unknown>;
-};
-
-function readPendingConversions(): PendingConversion[] {
-  let raw: string | null = null;
-  try {
-    raw = window.sessionStorage.getItem(CONVERSION_PENDING_KEY);
-  } catch {
-    return [];
-  }
-  if (!raw) return [];
-  try {
-    const items: unknown = JSON.parse(raw);
-    if (!Array.isArray(items)) return [];
-    return items.filter((item): item is PendingConversion => {
-      if (!item || typeof item !== 'object') return false;
-      const { event, data } = item as { event?: unknown; data?: unknown };
-      return (event === 'checkout-start' || event === 'checkout-failed' || event === 'pro-banner-click'
-        || event === 'country-history-upsell-click')
-        && Boolean(data) && typeof data === 'object';
-    }).slice(0, CONVERSION_PENDING_LIMIT);
-  } catch {
-    return [];
-  }
-}
-
-function writePendingConversions(items: PendingConversion[]): void {
-  try {
-    if (items.length === 0) window.sessionStorage.removeItem(CONVERSION_PENDING_KEY);
-    else window.sessionStorage.setItem(CONVERSION_PENDING_KEY, JSON.stringify(items));
-  } catch {
-    // Storage denied — fall back to fire-and-hope, matching every other event.
-  }
-}
-
-function rememberPendingConversion(event: PendingConversion['event'], data: Record<string, unknown>): void {
+function rememberPendingConversion(event: PendingConversion['event'], data: Record<string, unknown>): string | undefined {
+  if (isAnalyticsOptedOut()) return;
   const landingPageFamily = withFunnelLandingPageFamily(event, data)?.landingPageFamily;
   const stored = landingPageFamily ? { ...data, landingPageFamily } : data;
   const items = readPendingConversions();
-  items.push({ event, data: stored });
-  writePendingConversions(items.slice(-CONVERSION_PENDING_LIMIT));
+  const id = event === 'checkout-start' || isHostedEvent(event) ? newCheckoutEntryId() : undefined;
+  items.push({ id, event, data: stored });
+  // Reserve the original five slots for conversion and attribution events.
+  const sameGroup = (item: PendingConversion) => isHostedEvent(item.event) === isHostedEvent(event);
+  if (items.filter(sameGroup).length > CONVERSION_PENDING_LIMIT) items.splice(items.findIndex(sameGroup), 1);
+  writePendingConversions(items);
+  return id;
 }
 
 /** Drop one stored entry for this event once the collector confirms it. */
-function forgetPendingConversion(event: PendingConversion['event']): void {
+function forgetPendingConversion(event: PendingConversion['event'], delivered?: Record<string, unknown>): void {
   const items = readPendingConversions();
-  const index = items.findIndex((item) => item.event === event);
+  const index = items.findIndex((item) => item.event === event && item.id === delivered?._wmEntry && (!delivered ||
+    Object.entries(sanitizePendingConversionData(event, item.data)).every(([key, value]) => delivered[key] === value)));
   if (index < 0) return;
   items.splice(index, 1);
   writePendingConversions(items);
@@ -1672,6 +1637,19 @@ function sanitizePendingConversionData(
   event: PendingConversion['event'],
   data: Record<string, unknown>,
 ): Record<string, unknown> {
+  if (event === 'checkout-handoff') {
+    return {
+      surface: 'dashboard', productId: bucketProductIdForAnalytics(String(data.productId ?? '')),
+      ...(isViewportBand(data.vw) ? { vw: data.vw } : {}),
+    };
+  }
+  if (event === 'checkout-hosted-return') {
+    const outcome = data.outcome;
+    return {
+      outcome: outcome === 'success' || outcome === 'pending' || outcome === 'failed' ? outcome : 'none',
+      providerReferrer: data.providerReferrer === true,
+    };
+  }
   if (event === 'pro-banner-click') {
     return { state: data.state === 'lapsed' || data.state === 'promo' ? data.state : 'upgrade' };
   }
@@ -1735,7 +1713,7 @@ export function peekPendingMissionAttribution(): {
 
 export function replayPendingConversionEvents(): void {
   for (const item of readPendingConversions()) {
-    track(item.event, { ...sanitizePendingConversionData(item.event, item.data), replayed: true });
+    track(item.event, { ...sanitizePendingConversionData(item.event, item.data), replayed: true }, item.id);
   }
 }
 
@@ -1773,8 +1751,8 @@ export function trackCheckoutStart(
   if (context.origin.kind === 'mission-preview') {
     data.panelKey = context.origin.panelKey;
   }
-  rememberPendingConversion('checkout-start', data);
-  track('checkout-start', data);
+  const entryId = rememberPendingConversion('checkout-start', data);
+  track('checkout-start', data, entryId);
   return context;
 }
 
@@ -1842,134 +1820,8 @@ export function replayPendingCheckoutSuccess(): void {
   track('checkout-success', { source, ...(vw ? { vw } : {}), replayed: true });
 }
 
-/**
- * Replay /pro checkout-start events that died with the redirect (#4934
- * round-5): the /pro page mirrors undelivered checkout-start events into
- * sessionStorage (see pro-test/src/services/checkout.ts) because the fast
- * signed-in/resume path top-level-redirects to Dodo before its flush poll
- * runs. The buyer returns to the dashboard in the same tab, so this boot
- * hook replays them here. Every field is re-validated against closed
- * vocabularies — sessionStorage is tab-local but still client-writable,
- * and replayed junk must not become analytics cardinality.
- *
- * Delivery contract (round-6): the marker is NOT cleared here. Replays
- * enter the deferred queue, and the entitlement watcher can reload the
- * page before it flushes — clearing at read time would drop the event
- * permanently in exactly the race round-2 fixed for checkout-success.
- * Instead the key is REWRITTEN with only the sanitized survivors (so
- * junk can't loop forever) and removed in sendUmamiCall once a replayed
- * event actually reaches the tracker.
- */
-const PRO_FUNNEL_PENDING_KEY = 'wm-pro-funnel-pending';
-
-function clearPendingProFunnelMarker(): void {
-  proFunnelReplaysAwaitingDelivery = 0;
-  try {
-    window.sessionStorage.removeItem(PRO_FUNNEL_PENDING_KEY);
-  } catch {
-    // Storage unavailable — worst case is a duplicate replayed:true event
-    // on the next boot, the side we deliberately err on.
-  }
-}
-
-/**
- * How many replayed checkout-start events from the current batch have not yet
- * been confirmed by the collector.
- *
- * Before the write gate existed, all replays flushed in one synchronous loop,
- * so clearing the marker on the first delivery was safe. Writes are now
- * serialized: only replay #1 is in flight when it lands, and #2..n are still
- * queued. Clearing on the first receipt would drop the remainder on a reload,
- * so the marker shrinks to the undelivered tail instead and clears only when
- * the batch is fully acknowledged.
- */
-let proFunnelReplaysAwaitingDelivery = 0;
-
-function noteProFunnelReplayDelivered(): void {
-  if (proFunnelReplaysAwaitingDelivery <= 0) {
-    clearPendingProFunnelMarker();
-    return;
-  }
-  proFunnelReplaysAwaitingDelivery -= 1;
-  if (proFunnelReplaysAwaitingDelivery === 0) {
-    clearPendingProFunnelMarker();
-    return;
-  }
-  try {
-    const raw = window.sessionStorage.getItem(PRO_FUNNEL_PENDING_KEY);
-    if (!raw) return;
-    const items: unknown = JSON.parse(raw);
-    if (!Array.isArray(items)) return;
-    window.sessionStorage.setItem(
-      PRO_FUNNEL_PENDING_KEY,
-      JSON.stringify(items.slice(items.length - proFunnelReplaysAwaitingDelivery)),
-    );
-  } catch {
-    // Rewrite failed — the full batch stays durable, so the worst case is a
-    // duplicate replay next boot rather than a dropped one.
-  }
-}
-
 export function replayPendingProFunnelEvents(): void {
-  let raw: string | null = null;
-  try {
-    raw = window.sessionStorage.getItem(PRO_FUNNEL_PENDING_KEY);
-  } catch {
-    return;
-  }
-  if (!raw) return;
-
-  const sanitized: Array<{
-    productId: string;
-    surface: 'pro-page' | 'pro-resume';
-    authed: boolean;
-    newAccount?: boolean;
-    vw?: ViewportBand;
-    landingPageFamily?: ContentLandingPageFamily;
-  }> = [];
-  try {
-    const items: unknown = JSON.parse(raw);
-    if (Array.isArray(items)) {
-      for (const item of items.slice(0, 10)) {
-        if (!item || typeof item !== 'object') continue;
-        const { event, data } = item as { event?: unknown; data?: unknown };
-        if (event !== 'checkout-start' || !data || typeof data !== 'object') continue;
-        const d = data as Record<string, unknown>;
-        const landingFamily = canonicalizeLandingPageFamily(d.landingPageFamily);
-        sanitized.push({
-          productId: bucketProductIdForAnalytics(String(d.productId ?? '')),
-          surface: d.surface === 'pro-resume' ? 'pro-resume' : 'pro-page',
-          authed: Boolean(d.authed),
-          ...(typeof d.newAccount === 'boolean' ? { newAccount: d.newAccount } : {}),
-          ...(isViewportBand(d.vw) ? { vw: d.vw } : {}),
-          ...(landingFamily !== 'unknown' ? { landingPageFamily: landingFamily } : {}),
-        });
-      }
-    }
-  } catch {
-    // Malformed JSON — nothing replayable.
-  }
-
-  if (sanitized.length === 0) {
-    clearPendingProFunnelMarker();
-    return;
-  }
-
-  // Persist the sanitized survivors so a pre-delivery reload retries
-  // exactly these (bounded, closed-vocabulary), then queue the replays.
-  try {
-    window.sessionStorage.setItem(
-      PRO_FUNNEL_PENDING_KEY,
-      JSON.stringify(sanitized.map((data) => ({ event: 'checkout-start', data }))),
-    );
-  } catch {
-    // Rewrite failed — the original payload stays; sanitization re-runs
-    // on the next boot. Still safe to queue this boot's replays.
-  }
-  proFunnelReplaysAwaitingDelivery = sanitized.length;
-  for (const data of sanitized) {
-    track('checkout-start', { ...data, replayed: true });
-  }
+  replayProFunnel(bucketProductIdForAnalytics, track);
 }
 
 /**
@@ -1991,6 +1843,18 @@ export function trackProBannerClick(state: 'upgrade' | 'lapsed' | 'promo'): void
   const data = { state };
   rememberPendingConversion('pro-banner-click', data);
   track('pro-banner-click', data);
+}
+
+export function trackCheckoutHandoff(productId: string): void {
+  const data = { surface: 'dashboard', productId: bucketProductIdForAnalytics(productId), ...viewportAnalyticsFields() };
+  const entryId = rememberPendingConversion('checkout-handoff', data);
+  track('checkout-handoff', data, entryId);
+}
+
+export function trackHostedCheckoutReturn(outcome: 'success' | 'failed' | 'pending' | 'none', providerReferrer: boolean): void {
+  const data = { outcome, providerReferrer };
+  const entryId = rememberPendingConversion('checkout-hosted-return', data);
+  track('checkout-hosted-return', data, entryId);
 }
 
 export function trackCheckoutFailed(rawStatus: string): void {
@@ -2265,13 +2129,18 @@ export function trackMissionSelected(missionId: string, source: 'user' | 'agent'
   });
 }
 
+export type PreviewArm = 'historical' | 'illustrative';
+
 function trackProPreviewEvent(
-  event: 'pro-preview-viewed' | 'pro-preview-cta' | 'pro-preview-dismissed' | 'mission-returned-after-purchase',
+  event: 'pro-preview-invitation' | 'pro-preview-signin' | 'pro-preview-viewed' | 'pro-preview-cta' | 'pro-preview-dismissed' | 'mission-returned-after-purchase',
   missionId: string,
   panelKey: string,
+  arm?: PreviewArm,
 ): void {
   track(event, {
     ...missionFunnelFields(),
+    ...(arm && { previewArm: arm }),
+    ...((event === 'pro-preview-invitation' || event === 'pro-preview-dismissed') && { previewLayout: 'collapsible' }),
     missionId: bucketMissionIdForAnalytics(missionId),
     panelKey: bucketPanelKeyForAnalytics(panelKey),
   });
@@ -2288,7 +2157,7 @@ function trackProPreviewEvent(
  * share one contract.
  */
 const PRO_PREVIEW_VIEWED_SESSION_KEY = 'wm-pro-preview-viewed-v1';
-const PRO_PREVIEW_DISMISSED_SESSION_KEY = 'wm-pro-preview-dismissed-v1';
+const PRO_PREVIEW_DISMISSED_SESSION_KEY = 'wm-pro-preview-dismissed-v2';
 let proPreviewViewedMemory = new Set<string>();
 let proPreviewDismissedMemory = new Set<string>();
 
@@ -2349,16 +2218,29 @@ function rememberProPreviewViewed(id: string): void {
   }
 }
 
-export function trackProPreviewViewed(missionId: string, panelKey: string): void {
-  if (isAgentPanelViewSuppressed(panelKey)) return;
-  const id = `${bucketMissionIdForAnalytics(missionId)}:${bucketPanelKeyForAnalytics(panelKey)}`;
-  if (hasTrackedProPreviewViewed(id)) return;
-  rememberProPreviewViewed(id);
-  trackProPreviewEvent('pro-preview-viewed', missionId, panelKey);
+export function trackProPreviewInvitation(missionId: string, panelKey: string, arm?: PreviewArm): void {
+  trackPreviewExposure('pro-preview-invitation', missionId, panelKey, arm);
 }
 
-export function trackProPreviewCta(missionId: string, panelKey: string): void {
-  trackProPreviewEvent('pro-preview-cta', missionId, panelKey);
+export function trackProPreviewSignIn(missionId: string, panelKey: string): void {
+  trackProPreviewEvent('pro-preview-signin', missionId, panelKey);
+}
+
+export function trackProPreviewViewed(missionId: string, panelKey: string, arm?: PreviewArm): void {
+  trackPreviewExposure('pro-preview-viewed', missionId, panelKey, arm);
+}
+
+function trackPreviewExposure(event: 'pro-preview-viewed' | 'pro-preview-invitation', missionId: string, panelKey: string, arm?: PreviewArm): void {
+  if (isAgentPanelViewSuppressed(panelKey)) return;
+  const preview = `${bucketMissionIdForAnalytics(missionId)}:${bucketPanelKeyForAnalytics(panelKey)}`;
+  const id = `${event === 'pro-preview-invitation' ? 'invite:' : ''}${preview}${arm ? ':' + arm : ''}`;
+  if (hasTrackedProPreviewViewed(id)) return;
+  rememberProPreviewViewed(id);
+  trackProPreviewEvent(event, missionId, panelKey, arm);
+}
+
+export function trackProPreviewCta(missionId: string, panelKey: string, arm?: PreviewArm): void {
+  trackProPreviewEvent('pro-preview-cta', missionId, panelKey, arm);
 }
 
 export function trackProPreviewDismissed(missionId: string, panelKey: string): void {

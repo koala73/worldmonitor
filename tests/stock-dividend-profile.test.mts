@@ -351,9 +351,9 @@ describe('fetchDividendProfile', () => {
     const now = Math.floor(Date.now() / 1000);
     const quarterSec = Math.floor((365.25 / 4) * 24 * 3600);
     const divs: Record<string, { amount: number; date: number }> = {};
-    // Historical quarterly payments, 2..5 years ago (all ≥ 1 year ago).
+    // Keep the newest historical payment one day before the inclusive trailing-year cutoff.
     for (let q = 0; q < 12; q++) {
-      const ts = now - (365.25 * 24 * 3600) - q * quarterSec;
+      const ts = now - (365.25 + 1) * 24 * 3600 - q * quarterSec;
       divs[String(ts)] = { amount: 0.50, date: Math.floor(ts) };
     }
     // One payment inside the trailing year at roughly T-60d.

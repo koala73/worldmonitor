@@ -1808,7 +1808,7 @@ async function querySeismicAdapter(
     return {
       modality: 'seismic',
       state: 'unavailable',
-      summary: 'USGS / NRCan seismology cache is unavailable.',
+      summary: 'USGS / NRCan / EMSC seismology cache is unavailable.',
       sourceKey: SEISMIC_SEED_KEY,
       evidenceIds: [],
       reasonCode: 'seismic_cache_unavailable',

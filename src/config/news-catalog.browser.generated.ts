@@ -159,11 +159,11 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Vancouver Sun",
-          "url": "https://vancouversun.com/feed/"
+          "url": "https://news.google.com/rss/search?q=site%3Avancouversun.com%20when%3A1d&hl=en-CA&gl=CA&ceid=CA:en"
         },
         {
           "name": "Calgary Herald",
-          "url": "https://calgaryherald.com/feed/"
+          "url": "https://news.google.com/rss/search?q=site%3Acalgaryherald.com%20when%3A1d&hl=en-CA&gl=CA&ceid=CA:en"
         },
         {
           "name": "Winnipeg Free Press",
@@ -171,11 +171,11 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Ottawa Citizen",
-          "url": "https://ottawacitizen.com/feed/"
+          "url": "https://news.google.com/rss/search?q=site%3Aottawacitizen.com%20when%3A1d&hl=en-CA&gl=CA&ceid=CA:en"
         },
         {
           "name": "Edmonton Journal",
-          "url": "https://edmontonjournal.com/feed/"
+          "url": "https://news.google.com/rss/search?q=site%3Aedmontonjournal.com%20when%3A1d&hl=en-CA&gl=CA&ceid=CA:en"
         },
         {
           "name": "Maclean's",
@@ -1726,6 +1726,64 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
           "url": "https://information.tv5monde.com/rss.xml",
           "lang": "fr",
           "fetchInAllLanguages": true
+        },
+        {
+          "name": "CERT-FR",
+          "url": "https://www.cert.cyber.gouv.fr/feed/",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "EU Civil Protection",
+          "url": "https://civil-protection-humanitarian-aid.ec.europa.eu/node/2/rss_en"
+        },
+        {
+          "name": "ICI (France Bleu)",
+          "url": "https://www.ici.fr/rss/a-la-une.xml",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Ouest-France",
+          "url": "https://www.ouest-france.fr/rss/une",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Sud Ouest",
+          "url": "https://www.sudouest.fr/essentiel/rss.xml",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "La Dépêche du Midi",
+          "url": "https://www.ladepeche.fr/rss.xml",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Le Progrès",
+          "url": "https://www.leprogres.fr/rss",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Dernières Nouvelles d'Alsace",
+          "url": "https://www.dna.fr/rss",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "Nice-Matin",
+          "url": "https://www.nicematin.com/rss",
+          "lang": "fr",
+          "digestLang": "fr"
+        },
+        {
+          "name": "BFMTV Police-Justice",
+          "url": "https://www.bfmtv.com/rss/police-justice/",
+          "lang": "fr",
+          "digestLang": "fr"
         }
       ],
       "middleeast": [
@@ -2110,7 +2168,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "RTD Djibouti",
-          "url": "https://rtd.dj/feed/",
+          "url": "https://news.google.com/rss/search?q=site%3Artd.dj%20(pr%C3%A9sident%20OR%20ministre%20OR%20nationale%20OR%20coop%C3%A9ration%20OR%20gouvernement%20OR%20r%C3%A9gion)%20-intitle%3AArchives%20-intitle%3AActualit%C3%A9s%20-intitle%3AProgrammes%20-intitle%3A%22en%20direct%22%20-intitle%3Aconfidentialit%C3%A9%20-intitle%3A%22Mentions%20l%C3%A9gales%22%20when%3A7d&hl=fr&gl=FR&ceid=FR:fr",
           "lang": "fr",
           "fetchInAllLanguages": true
         },
@@ -2294,7 +2352,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "ArXiv AI",
-          "url": "https://export.arxiv.org/rss/cs.AI"
+          "url": "https://rss.arxiv.org/rss/cs.AI"
         }
       ],
       "finance": [
@@ -2308,7 +2366,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Yahoo Finance",
-          "url": "https://finance.yahoo.com/news/rssindex"
+          "url": "https://news.google.com/rss/search?q=site%3Afinance.yahoo.com%2Fmarkets%2Farticle%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
         },
         {
           "name": "Financial Times",
@@ -3525,7 +3583,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "The Citizen Tanzania",
-          "url": "https://www.thecitizen.co.tz/rss.xml",
+          "url": "https://www.thecitizen.co.tz/tanzania/rss.xml",
           "lang": "en",
           "fetchInAllLanguages": true
         },
@@ -3543,7 +3601,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "The Monitor Uganda",
-          "url": "https://www.monitor.co.ug/rss.xml",
+          "url": "https://www.monitor.co.ug/uganda/rss.xml",
           "lang": "en",
           "fetchInAllLanguages": true
         },
@@ -3732,7 +3790,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Primicias",
-          "url": "https://www.primicias.ec/feed/",
+          "url": "https://www.primicias.ec/rss/home.xml",
           "lang": "es",
           "digestLang": "es"
         },
@@ -5087,7 +5145,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Japan Wire by Kyodo News",
-          "url": "https://english.kyodonews.net/list/feed/rss4kyodonews-fzone",
+          "url": "https://news.google.com/rss/search?q=site%3Aenglish.kyodonews.net%20(Kyodo%20OR%20TOKYO)%20-%22press%20release%22%20-PRNewswire%20-%22Media%20OutReach%22%20-%22JCN%20Newswire%22%20-%22Business%20Wire%22%20when%3A7d&hl=en-US&gl=US&ceid=US:en",
           "lang": "en",
           "fetchInAllLanguages": true
         },
@@ -5667,11 +5725,11 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "ArXiv AI",
-          "url": "https://export.arxiv.org/rss/cs.AI"
+          "url": "https://rss.arxiv.org/rss/cs.AI"
         },
         {
           "name": "ArXiv ML",
-          "url": "https://export.arxiv.org/rss/cs.LG"
+          "url": "https://rss.arxiv.org/rss/cs.LG"
         },
         {
           "name": "AI Weekly",
@@ -6127,7 +6185,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Yahoo Finance",
-          "url": "https://finance.yahoo.com/rss/topstories"
+          "url": "https://news.google.com/rss/search?q=site%3Afinance.yahoo.com%2Fmarkets%2Farticle%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
         },
         {
           "name": "Seeking Alpha Tech",
@@ -6305,7 +6363,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Yahoo Finance",
-          "url": "https://finance.yahoo.com/rss/topstories"
+          "url": "https://news.google.com/rss/search?q=site%3Afinance.yahoo.com%2Fmarkets%2Farticle%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
         },
         {
           "name": "Seeking Alpha",
@@ -6999,7 +7057,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
       "markets": [
         {
           "name": "Yahoo Finance Commodities",
-          "url": "https://finance.yahoo.com/rss/topstories"
+          "url": "https://news.google.com/rss/search?q=site%3Afinance.yahoo.com%20(intitle%3A%22oil%20prices%22%20OR%20intitle%3Acrude%20OR%20intitle%3A%22gold%20price%22%20OR%20intitle%3A%22gold%20prices%22%20OR%20intitle%3Acopper%20OR%20intitle%3Acommodities%20OR%20intitle%3AOPEC)%20-intitle%3Aquote%20-intitle%3Achart%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
         },
         {
           "name": "CNBC Markets",
@@ -7025,7 +7083,7 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         },
         {
           "name": "Yahoo Finance",
-          "url": "https://finance.yahoo.com/news/rssindex"
+          "url": "https://news.google.com/rss/search?q=site%3Afinance.yahoo.com%2Fmarkets%2Farticle%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
         },
         {
           "name": "Financial Times",

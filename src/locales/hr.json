@@ -1102,6 +1102,7 @@
       "withheldNote": "W neobjavljeno",
       "productionCaption": "Udio svake zemlje u stvarnoj proizvodnji. Sloj nalazišta na karti pokazuje gdje je resurs; ova tablica pokazuje tko ga vadi ili rafinira.",
       "productionProLocked": "Nadogradite se na PRO za udio rudnika i rafinerija po zemlji s koncentracijom (indeks koncentracije proizvođača) po fazi.",
+      "navigationWarningsUnavailable": "Navigacijska upozorenja nisu dostupna. Podaci o AIS-u i prolasku za {{total}}/{{total}}, potpuna pokrivenost za 0. Ocjene mogu pasti zbog nedostatka upozorenja.",
       "partialTransitCoverage": "Podaci o tranzitu nedostupni: {{names}}",
       "oilPipelinesUnavailable": "Podaci o naftovodima nisu dostupni",
       "gasPipelinesUnavailable": "Podaci o plinovodima nisu dostupni",
@@ -1861,7 +1862,9 @@
       "tonePositive": "Pozitivno",
       "overall": "Ukupno: {{tone}}",
       "signalTypesEvents": "{{types}} tipova signala • {{events}} događaja",
-      "newsSignals": "{{news}} vijesti • {{signals}} signala",
+      "newsSignals_one": "{{news}} vijesti • {{count}} signal",
+      "newsSignals_few": "{{news}} vijesti • {{count}} signala",
+      "newsSignals_other": "{{news}} vijesti • {{count}} signala",
       "sources_few": "{{count}} izvora",
       "provenanceTitle": "Pokrivanje izvora: koliko je unesenih članaka i različitih izvora odabrano za ovaj sažetak",
       "compiledFrom": "Sastavljeno od {{stories}} priča iz {{sources}} izvora",
@@ -2169,8 +2172,12 @@
       "none": "Nema nedavnih rezultata obavještajnih podataka",
       "monitoring": "PRAĆENJE",
       "scanning": "Skeniranje korelacija i anomalija...",
-      "reviewRecommended": "{{count}} obavještajnih nalaza - pregled preporučen",
-      "count": "{{count}} obavještajni nalaz",
+      "reviewRecommended_one": "{{count}} obavještajni nalaz - pregled preporučen",
+      "reviewRecommended_few": "{{count}} obavještajna nalaza - pregled preporučen",
+      "reviewRecommended_other": "{{count}} obavještajnih nalaza - pregled preporučen",
+      "count_one": "{{count}} obavještajni nalaz",
+      "count_few": "{{count}} obavještajna nalaza",
+      "count_other": "{{count}} obavještajnih nalaza",
       "detected": "{{count}} DETEKTIRANO",
       "critical": "{{count}} KRITIČNO",
       "highPriority": "{{count}} VISOKOG PRIORITETA",
@@ -2871,6 +2878,9 @@
       "retry": "Pokušaj ponovno",
       "retrying": "Ponovno pokušavam…",
       "dismiss": "Odbaci"
+    },
+    "checkoutPendingBanner": {
+      "message": "Nismo mogli potvrditi vaše plaćanje. Ako ste ga odobrili, plan se pokreće automatski. Ako niste, pokušajte ponovno."
     },
     "proActivation": {
       "badge": "PRO",
@@ -3828,7 +3838,11 @@
       "health": {
         "evidence": "DOKAZI O ZDRAVLJU"
       },
-      "description": "Podmorski telekomunikacijski kabel koji prenosi međunarodni internetski promet. Ti optički kabeli čine okosicu globalne internetske povezanosti, prenoseći preko 95% međukontinentalnih podataka."
+      "description": "Podmorski telekomunikacijski kabel koji prenosi međunarodni internetski promet. Ti optički kabeli čine okosicu globalne internetske povezanosti, prenoseći preko 95% međukontinentalnih podataka.",
+      "history": "Posljednja poznata aktivnost prema NGA-u",
+      "routeHistory": "Povijest rute · Kabel nije potvrđen",
+      "routeNotice": "Obavijest o ruti · Kabel nije potvrđen",
+      "countryContext": "Prekid u zemlji · Uzrok nije potvrđen"
     },
     "repairShip": {
       "note": "Praćenje broda za popravku pokazuje aktivno raspoređivanje prema mjestu kvara.",
@@ -3906,6 +3920,7 @@
     "monitoring": "Praćenje",
     "viewUSGS": "Pogledaj na USGS",
     "viewNRCan": "Pogledaj na Earthquakes Canada",
+    "viewEMSC": "Pogledaj na EMSC",
     "expired": "Isteklo",
     "timeAgo": {
       "s": "prije {{count}}s",
@@ -4414,7 +4429,6 @@
         "conflictSince": "Sukob od",
         "peaceAgreements": "Mirovni sporazumi",
         "recordedFatalities": "Zabilježene žrtve",
-        "totalFatalities": "Ukupno žrtava",
         "operationalSince": "U pogonu od",
         "treaties": "Ugovori",
         "iaeaStatus": "Status IAEA",

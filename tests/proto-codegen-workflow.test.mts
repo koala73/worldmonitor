@@ -152,11 +152,12 @@ esac
       { mode: 0o755 },
     );
 
+    const { GH_API_RETRY_MAX_ATTEMPTS: _ignoredMaxAttempts, ...baseEnv } = process.env;
     const result = spawnSync('bash', ['-euo', 'pipefail', '-c', classifier.run ?? ''], {
       cwd: root,
       encoding: 'utf8',
       env: {
-        ...process.env,
+        ...baseEnv,
         ...workflow.env,
         EVENT_ACTION: options.action ?? 'opened',
         EVENT_ACTOR: options.actor ?? 'contributor',
@@ -602,25 +603,25 @@ describe('proto codegen workflow trust boundaries (#3340)', () => {
     assert.equal(result.output, '');
   });
 
-  it('retries transient GitHub API 503 responses before classifying (#11567)', () => {
-    const recoveredMeta = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], { failAttempts: 2 });
+  it('retries transient GitHub API 503 responses before classifying (#11567, #12823)', () => {
+    const recoveredMeta = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], { failAttempts: 4 });
     assert.equal(recoveredMeta.status, 0, recoveredMeta.stderr);
     assert.match(recoveredMeta.output, /^codegen=true$/m);
     assert.match(recoveredMeta.output, /^breaking=true$/m);
 
-    const exhaustedMeta = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], { failAttempts: 3 });
+    const exhaustedMeta = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], { failAttempts: 5 });
     assert.equal(exhaustedMeta.status, 1, exhaustedMeta.stderr);
     assert.equal(exhaustedMeta.output, '');
 
     const recoveredFiles = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], {
-      failFilesAttempts: 2,
+      failFilesAttempts: 4,
     });
     assert.equal(recoveredFiles.status, 0, recoveredFiles.stderr);
     assert.match(recoveredFiles.output, /^codegen=true$/m);
     assert.match(recoveredFiles.output, /^breaking=true$/m);
 
     const exhaustedFiles = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], {
-      failFilesAttempts: 3,
+      failFilesAttempts: 5,
     });
     assert.equal(exhaustedFiles.status, 1, exhaustedFiles.stderr);
     assert.equal(exhaustedFiles.output, '');

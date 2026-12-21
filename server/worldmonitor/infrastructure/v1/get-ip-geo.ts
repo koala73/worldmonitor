@@ -34,7 +34,7 @@ export const getIpGeo: InfrastructureServiceHandler['getIpGeo'] = async (
 
   let city = headers['x-vercel-ip-city'] || '';
   if (city.length > 128) city = city.slice(0, 128);
-  if (city) {
+  if (city && city.includes('%')) {
     try {
       city = decodeURIComponent(city);
     } catch {

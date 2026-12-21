@@ -62,6 +62,13 @@ export function __resetKeyPrefixCacheForTests(): void {
 
 export type CacheReadResult = { status: 'hit'; value: unknown } | { status: 'miss' } | { status: 'error'; error: unknown };
 
+/** Optional per-GET markers. No keys, response content or exception text. */
+export interface RedisReadTiming {
+  headersAt?: number;
+  bodyAt?: number;
+  failure?: 'timeout' | 'error';
+}
+
 /**
  * Cache read that keeps "miss" and "error" distinguishable. `getCachedJson`
  * collapses both to `null`, which is right for callers that degrade the same
@@ -77,6 +84,7 @@ async function readCachedJsonInternal(
   key: string,
   raw = false,
   unwrapSeedEnvelope = true,
+  timing?: RedisReadTiming,
 ): Promise<CacheReadResult> {
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
     try {
@@ -97,8 +105,10 @@ async function readCachedJsonInternal(
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
     });
+    if (timing) timing.headersAt = performance.now();
     if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
     const data = (await resp.json()) as { result?: string; error?: string };
+    if (timing) timing.bodyAt = performance.now();
     if (data.error) throw new Error(`Redis command error: ${data.error}`);
     if (!data.result) return { status: 'miss' };
     // Envelope-aware by default — RPC consumers get the bare payload regardless
@@ -110,17 +120,22 @@ async function readCachedJsonInternal(
       value: unwrapSeedEnvelope ? unwrapEnvelope(parsed).data : parsed,
     };
   } catch (error) {
+    if (timing) timing.failure = isRedisReadTimeout(error) ? 'timeout' : 'error';
     return { status: 'error', error };
   }
 }
 
-export async function readCachedJson(key: string, raw = false): Promise<CacheReadResult> {
-  return readCachedJsonInternal(key, raw, true);
+export async function readCachedJson(key: string, raw = false, timing?: RedisReadTiming): Promise<CacheReadResult> {
+  return readCachedJsonInternal(key, raw, true, timing);
 }
 
 /** Status-aware read that preserves the runSeed contract envelope. */
 export async function readCachedEnvelopeJson(key: string, raw = false): Promise<CacheReadResult> {
   return readCachedJsonInternal(key, raw, false);
+}
+
+function isRedisReadTimeout(err: unknown): boolean {
+  return err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
 }
 
 export function logCacheReadError(key: string, err: unknown): void {
@@ -133,8 +148,7 @@ export function logCacheReadError(key: string, err: unknown): void {
   // runtimes incl. Vercel Edge); manual controller.abort() throws
   // 'AbortError'. Checking only 'AbortError' meant the [REDIS-TIMEOUT] log
   // never fired — every timeout fell through to the generic console.warn.
-  const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-  if (isTimeout) {
+  if (isRedisReadTimeout(err)) {
     console.error(`[REDIS-TIMEOUT] getCachedJson key=${key} timeoutMs=${REDIS_OP_TIMEOUT_MS}`);
   } else {
     console.warn('[redis] getCachedJson failed:', errMsg(err));
@@ -235,8 +249,8 @@ export async function getCachedRawString(key: string): Promise<string | null> {
   }
 }
 
-export async function getCachedJson(key: string, raw = false): Promise<unknown | null> {
-  const read = await readCachedJson(key, raw);
+export async function getCachedJson(key: string, raw = false, timing?: RedisReadTiming): Promise<unknown | null> {
+  const read = await readCachedJson(key, raw, timing);
   if (read.status === 'hit') return read.value;
   if (read.status === 'error') logCacheReadError(key, read.error);
   return null;
@@ -590,8 +604,9 @@ function readLocalPositiveFallback(key: string): unknown | undefined {
 /**
  * Batch GET using Upstash pipeline API — single HTTP round-trip for N keys.
  * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
+ * Callers caching partial results can distinguish read errors from real misses.
  */
-export async function getCachedJsonBatch(keys: string[], raw = false): Promise<Map<string, unknown>> {
+export async function getCachedJsonBatch(keys: string[], raw = false, onReadError?: () => void): Promise<Map<string, unknown>> {
   const result = new Map<string, unknown>();
   if (keys.length === 0) return result;
 
@@ -603,6 +618,9 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
         if (value != null) result.set(key, value);
       }
     } catch (error) {
+      // sentry-coverage-ok: the desktop cache is optional. Keep the local warning
+      // and signal the partial read so callers can prevent shared caching.
+      onReadError?.();
       console.warn('[redis] getCachedJsonBatch failed:', errMsg(error));
     }
     return result;
@@ -610,7 +628,10 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
 
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return result;
+  if (!url || !token) {
+    onReadError?.();
+    return result;
+  }
 
   try {
     const pipeline = keys.map((k) => ['GET', raw ? k : prefixKey(k)]);
@@ -625,28 +646,32 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
       signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
     });
     if (!resp.ok) {
+      onReadError?.();
       console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status}`);
       return result;
     }
 
-    const data = (await resp.json()) as Array<{ result?: string }>;
+    const data = (await resp.json()) as Array<{ result?: string | null; error?: string }>;
+    let failed = false;
     for (let i = 0; i < keys.length; i++) {
-      const rawResult = data[i]?.result;
-      if (rawResult) {
-        try {
-          const parsed = JSON.parse(rawResult);
-          if (parsed === NEG_SENTINEL) continue;
-          // Envelope-aware: unwrap contract-mode canonical keys; legacy values
-          // pass through.
-          result.set(keys[i]!, unwrapEnvelope(parsed).data);
-        } catch {
-          /* skip malformed */
-        }
+      const entry = data[i];
+      if (entry?.error || entry?.result === undefined) {
+        failed = true;
+        continue;
+      }
+      if (entry.result === null) continue;
+      try {
+        const parsed = JSON.parse(entry.result);
+        if (parsed === NEG_SENTINEL) continue;
+        result.set(keys[i]!, unwrapEnvelope(parsed).data);
+      } catch {
+        failed = true;
       }
     }
+    if (failed) onReadError?.();
   } catch (err) {
-    // sentry-coverage-ok: a failed batch read returns no keys and every caller
-    // treats that as a cache miss, as it did before #11715.
+    // sentry-coverage-ok: callers receive available rows and an optional failure signal.
+    onReadError?.();
     const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
     if (isTimeout) {
       console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${keys.length} timeoutMs=${REDIS_PIPELINE_TIMEOUT_MS}`);
@@ -699,6 +724,31 @@ function resolvePipelineTimeoutMs(timeoutMs?: number): number {
 }
 
 /**
+ * What a failed multi-command request was doing, for its warning line. Callers
+ * see only `[]`. No keys, arguments, values or reply text: an EVAL is named by its script
+ * length. `elapsed_ms` well above `timeout_ms` means the worker was too busy to
+ * run the timer; close to it means the reply had not arrived.
+ */
+function pipelineFailureDetail(
+  err: unknown,
+  commands: RedisPipelineCommand[],
+  startedAt: number,
+  timeoutMs: number,
+  phase: 'headers' | 'body',
+): string {
+  const ops = new Map<string, number>();
+  for (const [name, script] of commands) {
+    const op = String(name).toUpperCase();
+    const label = op === 'EVAL' ? `EVAL[${String(script).length}]` : op;
+    ops.set(label, (ops.get(label) ?? 0) + 1);
+  }
+  const summary = [...ops].map(([op, count]) => `${op}x${count}`).join(',');
+  // A JSON SyntaxError message quotes the reply.
+  const reason = err instanceof SyntaxError ? 'invalid JSON response' : errMsg(err);
+  return `${reason} phase=${phase} elapsed_ms=${Math.round(performance.now() - startedAt)} timeout_ms=${timeoutMs} ops=${summary}`;
+}
+
+/**
  * Execute allowlisted Redis commands through Upstash's pipeline endpoint.
  *
  * `timeoutMs` can tighten, but never extend, the shared pipeline timeout. It
@@ -718,25 +768,39 @@ export async function runRedisPipeline(
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return [];
 
+  const requestTimeoutMs = resolvePipelineTimeoutMs(timeoutMs);
+  const startedAt = performance.now();
+  let phase: 'headers' | 'body' = 'headers';
   try {
     const response = await fetch(`${url}/pipeline`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
+        'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: AbortSignal.timeout(resolvePipelineTimeoutMs(timeoutMs)),
+      signal: AbortSignal.timeout(requestTimeoutMs),
     });
+    phase = 'body';
     if (!response.ok) {
       console.warn(`[redis] runRedisPipeline HTTP ${response.status}`);
       return [];
     }
     return (await response.json()) as RedisCommandResult[];
   } catch (err) {
-    console.warn('[redis] runRedisPipeline failed:', errMsg(err));
+    // sentry-coverage-ok: callers treat an empty result as a failed pipeline and
+    // report it where it matters. Hundreds of these a day would flood Sentry.
+    console.warn('[redis] runRedisPipeline failed:', pipelineFailureDetail(err, commands, startedAt, requestTimeoutMs, phase));
     return [];
   }
+}
+
+// Caller-owned, fresh for each request. Never retain commands or payloads.
+export interface RedisTransactionTiming {
+  headers_ms?: number;
+  elapsed_ms?: number;
+  outcome?: 'decoded' | 'invalid' | 'http_error' | 'timeout' | 'error';
 }
 
 /**
@@ -747,6 +811,7 @@ export async function runRedisTransaction(
   commands: RedisPipelineCommand[],
   raw = false,
   timeoutMs?: number,
+  timing?: RedisTransactionTiming,
 ): Promise<RedisCommandResult[]> {
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') return [];
   if (commands.length === 0) return [];
@@ -755,6 +820,9 @@ export async function runRedisTransaction(
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return [];
 
+  const requestTimeoutMs = resolvePipelineTimeoutMs(timeoutMs);
+  const startedAt = performance.now();
+  let phase: 'headers' | 'body' = 'headers';
   try {
     const response = await fetch(`${url}/multi-exec`, {
       method: 'POST',
@@ -764,23 +832,30 @@ export async function runRedisTransaction(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: AbortSignal.timeout(resolvePipelineTimeoutMs(timeoutMs)),
+      signal: AbortSignal.timeout(requestTimeoutMs),
     });
+    if (timing) timing.headers_ms = Math.round(performance.now() - startedAt);
+    phase = 'body';
     if (!response.ok) {
+      if (timing) timing.outcome = 'http_error';
       console.warn(`[redis] runRedisTransaction HTTP ${response.status}`);
       return [];
     }
-    const data = (await response.json().catch(() => null)) as RedisCommandResult[] | null;
+    const data = (await response.json()) as RedisCommandResult[] | null;
+    if (timing) timing.outcome = Array.isArray(data) ? 'decoded' : 'invalid';
     if (!Array.isArray(data)) {
       console.warn('[redis] runRedisTransaction returned an invalid response');
       return [];
     }
     return data;
   } catch (err) {
+    if (timing) timing.outcome = err instanceof Error && err.name === 'TimeoutError' ? 'timeout' : 'error';
     // sentry-coverage-ok: callers treat an empty result as an unconfirmed
     // transaction and preserve the previous cache generation.
-    console.warn('[redis] runRedisTransaction failed:', errMsg(err));
+    console.warn('[redis] runRedisTransaction failed:', pipelineFailureDetail(err, commands, startedAt, requestTimeoutMs, phase));
     return [];
+  } finally {
+    if (timing) timing.elapsed_ms = Math.round(performance.now() - startedAt);
   }
 }
 
@@ -869,6 +944,8 @@ export function __resetFetcherTimeoutForTests(): void {
  * fires. A loader that ignores the argument behaves as before.
  */
 export type CachedJsonFetcher<T extends object> = (signal: AbortSignal) => Promise<T | null>;
+/** A fixed TTL, or one read from the fetched value when its validity ends sooner. */
+export type CachedJsonTtl<T extends object> = number | ((result: T) => number);
 
 /**
  * Race the fetcher promise against a setTimeout so the inflight slot is
@@ -945,7 +1022,7 @@ export interface CachedFetchOpts {
  */
 export async function cachedFetchJson<T extends object>(
   key: string,
-  ttlSeconds: number,
+  ttlSeconds: CachedJsonTtl<T>,
   fetcher: CachedJsonFetcher<T>,
   negativeTtlSeconds = CACHED_FETCH_NEGATIVE_TTL_SECONDS,
   opts?: CachedFetchOpts,
@@ -1028,7 +1105,7 @@ type CachedFetchWithMetaOpts<T extends object = object> = CachedFetchOpts & {
 
 export async function cachedFetchJsonWithMeta<T extends object>(
   key: string,
-  ttlSeconds: number,
+  ttlSeconds: CachedJsonTtl<T>,
   fetcher: CachedJsonFetcher<T>,
   negativeTtlSeconds = CACHED_FETCH_NEGATIVE_TTL_SECONDS,
   opts?: CachedFetchWithMetaOpts<T>,
@@ -1046,7 +1123,7 @@ export async function cachedFetchJsonWithMeta<T extends object>(
 // existing per-caller message convention.
 async function cachedFetchJsonCore<T extends object>(
   key: string,
-  ttlSeconds: number,
+  ttlSeconds: CachedJsonTtl<T>,
   fetcher: CachedJsonFetcher<T>,
   negativeTtlSeconds: number,
   opts: CachedFetchWithMetaOpts<T> | undefined,
@@ -1130,14 +1207,15 @@ async function cachedFetchJsonCore<T extends object>(
           }
         } else {
           upstreamStatus = 200;
+          const resultTtlSeconds = typeof ttlSeconds === 'function' ? ttlSeconds(result) : ttlSeconds;
           const wrote = opts?.cachePositiveResult === false
             ? true
-            : await setCachedJson(key, result, ttlSeconds);
+            : await setCachedJson(key, result, resultTtlSeconds);
           // See cachedFetchJson(): this short in-process bridge is only for
           // remote Redis outages, not local sidecar cache writes.
           if (opts?.cachePositiveResult !== false
             && (hadCacheReadError || (!wrote && hasRemoteRedisConfig()))) {
-            armLocalPositiveFallback(key, result, ttlSeconds);
+            armLocalPositiveFallback(key, result, resultTtlSeconds);
           }
           if (opts?.cachePositiveResult === false) await opts.onPositiveResult?.(result);
         }

@@ -72,10 +72,13 @@ const cacheKey = (title) =>
 
 async function shadowReport() {
   const rows = (await redis(['LRANGE', 'classify:jev-shadow:v1', 0, LIMIT - 1]) ?? []).map(parseMaybe).filter(Boolean);
-  if (rows.length === 0) { console.log('shadow log is empty (is TYPESAFE_API_KEY set on the ais-relay Railway service?)'); return; }
+  if (rows.length === 0) { console.log('shadow log is empty (does the ais-relay Railway service have TYPESAFE_API_KEY, or JEV_SHADOW_ROUTE=openrouter with OPENROUTER_API_KEY? Its logs name the failure when the shadow pauses)'); return; }
   const flips = rows.filter((r) => r.alertFlip);
   const span = `${new Date(rows.at(-1).at).toISOString()} .. ${new Date(rows[0].at).toISOString()}`;
   console.log(`${rows.length} disagreements, ${flips.length} alert flips, ${span}`);
+  // Rows before #12625 carry no model: they are jev-1.13.0 on TypeSafe direct.
+  const models = Map.groupBy(rows, (r) => r.model ?? 'jev-1.13.0');
+  console.log(`  by model: ${[...models].map(([model, list]) => `${model} ${list.length}`).join(', ')}`);
   console.log(`  Jev alerts, LLM does not: ${flips.filter((r) => r.jev === 'critical' || r.jev === 'high').length}`);
   console.log(`  LLM alerts, Jev does not: ${flips.filter((r) => r.llm === 'critical' || r.llm === 'high').length}`);
   for (const r of [...flips, ...rows.filter((x) => !x.alertFlip)]) {

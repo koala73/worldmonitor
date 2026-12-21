@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { decodeFeedEntry } from './shared/rss-feed-codec.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -23,7 +24,7 @@ import {
 
 const require = createRequire(import.meta.url);
 const { callLLM } = require('./lib/llm-chain.cjs');
-const { OPENROUTER_FREE_BACKUP_MODEL, OPENROUTER_FREE_PRIMARY_MODEL } = require('./lib/llm-model-policy.cjs');
+const { OPENROUTER_FREE_BACKUP_MODEL } = require('./lib/llm-model-policy.cjs');
 
 const NEWS_CATALOG = JSON.parse(readFileSync(new URL('./shared/news-catalog.json', import.meta.url), 'utf8'));
 const OUTLET_PROFILES = JSON.parse(readFileSync(new URL('./shared/outlet-profile.json', import.meta.url), 'utf8'));
@@ -52,11 +53,10 @@ const REVOKED_URLS_KEY = 'news:digest:revoked-urls:v1';
 const FEED_KEY_PREFIX = 'rss:feed:v11';
 const FEED_COUNTRY_KEY_PREFIX = 'rss:feed-country:v1';
 
-// Paid model first: the headline classification model of classify-event.ts, then the free chain.
-export const FRAMING_PROVIDERS = ['openrouter', 'openrouter-free', 'openrouter-free-backup'];
+// Paid model first: the headline classification model of classify-event.ts, then the free fallback.
+export const FRAMING_PROVIDERS = ['openrouter', 'openrouter-free-backup'];
 export const FRAMING_MODELS = {
   openrouter: 'deepseek/deepseek-v4.1-flash',
-  'openrouter-free': OPENROUTER_FREE_PRIMARY_MODEL,
   'openrouter-free-backup': OPENROUTER_FREE_BACKUP_MODEL,
 };
 
@@ -122,7 +122,7 @@ export async function readFeedRows(url, token, command = redisCommand, feeds = m
     const batch = keys.slice(index, index + FEED_READ_BATCH);
     const { result } = await withRetry(() => command(url, token, ['MGET', ...batch]), SEED_REDIS_RETRY_ATTEMPTS - 1);
     if (!Array.isArray(result) || result.length !== batch.length) throw new Error('feed cache read failed');
-    batch.forEach((key, position) => values.set(key, parse(result[position])));
+    batch.forEach((key, position) => values.set(key, decodeFeedEntry(parse(result[position]))));
   }
   return feeds.flatMap(feed => {
     const key = feed.keys.find(candidate => healthyFeedCacheEntry(values.get(candidate)));

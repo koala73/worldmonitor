@@ -8,9 +8,8 @@
  *
  * 2. The soft-wall Follow confirmation toast. A visitor who follows a country
  *    or beat from a soft wall signs up, and the resumed follow (ending in the
- *    toast and its trial button) and D0 both wait on that same snapshot. In a
- *    production drive D0 mounted 70 ms after the toast, at the same z-index:
- *    two trial offers stacked. In later drives D0 was ready before the toast
+ *    toast) and D0 both wait on that same snapshot. In a production drive D0
+ *    mounted 70 ms after the toast, at the same z-index, and covered it. In later drives D0 was ready before the toast
  *    existed. The toast goes first; D0 holds while the follow is still
  *    resolving (at most 30 s) or its toast is on screen, then opens once the
  *    toast is gone. While it holds, D0 publishes no decision, so About-you and
@@ -23,6 +22,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const USER_ID = 'user-d0-toast';
+// undefined: a Convex deployment from before the field existed.
+let d0Eligible: boolean | undefined = true;
+const markShown = vi.fn(async (_userId: string) => true);
+const markAction = vi.fn(async (_userId: string, _action: string) => true);
 
 vi.mock('@/services/auth-state', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/auth-state')>()),
@@ -41,14 +44,16 @@ vi.mock('@/services/entitlements', async (importOriginal) => ({
 vi.mock('@/services/signup-lifecycle', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/signup-lifecycle')>()),
   loadD0LifecycleState: async () => ({
-    eligible: true,
+    followPromptEligible: d0Eligible,
     cohort: 'treatment' as const,
     d0ShownAt: null,
     d0Action: null,
+    followedCountries: [],
+    followedBeats: [],
     emailVerified: true,
   }),
-  markD0Shown: async () => true,
-  markD0Action: async () => true,
+  markD0Shown: (userId: string) => markShown(userId),
+  markD0Action: (userId: string, action: string) => markAction(userId, action),
 }));
 
 type ActivationWait = (timeoutMs: number) => Promise<'will-open' | 'not-due' | 'unknown'>;
@@ -93,6 +98,9 @@ beforeEach(() => {
   sessionStorage.clear();
   _resetD0PromptDecisionForTests();
   activationWait.mockReset().mockResolvedValue('not-due');
+  d0Eligible = true;
+  markShown.mockClear();
+  markAction.mockClear();
   const container = document.createElement('div');
   document.body.appendChild(container);
   manager = new EventHandlerManager(
@@ -120,6 +128,48 @@ afterEach(() => {
   sessionStorage.clear();
   _resetD0PromptDecisionForTests();
   vi.useRealTimers();
+});
+
+describe('Day-0 follow screen', () => {
+  it('opens with follow actions and no trial, and records that it was shown and dismissed', async () => {
+    await manager.maybeOpenD0LifecycleOverlay();
+    await vi.waitFor(() => expect(d0Open()).toBe(true));
+    const overlay = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    expect(overlay.querySelector('[data-lifecycle-country]')).not.toBeNull();
+    expect(overlay.querySelector('[data-lifecycle-beat]')).not.toBeNull();
+    expect(overlay.querySelector('[data-lifecycle-start-trial]')).toBeNull();
+    expect(overlay.textContent).not.toMatch(/trial|7[- ]day/i);
+    expect(markShown).toHaveBeenCalledExactlyOnceWith(USER_ID);
+
+    overlay.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!.click();
+    expect(d0Open()).toBe(false);
+    expect(markAction).toHaveBeenCalledExactlyOnceWith(USER_ID, 'dismissed');
+  });
+
+  it('stays closed and unrecorded for an account the server does not offer it to', async () => {
+    d0Eligible = false;
+    await manager.maybeOpenD0LifecycleOverlay();
+    expect(d0Open()).toBe(false);
+    expect(markShown).not.toHaveBeenCalled();
+    expect(await waitForD0PromptDecision(50)).toBe('not-due');
+  });
+
+  it('asks again later when Convex does not send the field yet', async () => {
+    d0Eligible = undefined;
+    await manager.maybeOpenD0LifecycleOverlay();
+    expect(d0Open()).toBe(false);
+    d0Eligible = true;
+    await manager.maybeOpenD0LifecycleOverlay();
+    await vi.waitFor(() => expect(d0Open()).toBe(true));
+  });
+
+  it('does not ask again after the server refused', async () => {
+    d0Eligible = false;
+    await manager.maybeOpenD0LifecycleOverlay();
+    d0Eligible = true;
+    await manager.maybeOpenD0LifecycleOverlay();
+    expect(d0Open()).toBe(false);
+  });
 });
 
 describe('Day-0 overlay and a late activation decision', () => {

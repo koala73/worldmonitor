@@ -1333,11 +1333,11 @@ describe('feed catalog drift', () => {
     'La Presse': 'https://www.lapresse.ca/actualites/rss',
     'Le Devoir': 'https://www.ledevoir.com/rss/manchettes.xml',
     'TVA Nouvelles': 'https://www.tvanouvelles.ca/rss.xml',
-    'Vancouver Sun': 'https://vancouversun.com/feed/',
-    'Calgary Herald': 'https://calgaryherald.com/feed/',
+    'Vancouver Sun': 'https://vancouversun.com/news-sitemap.xml',
+    'Calgary Herald': 'https://calgaryherald.com/news-sitemap.xml',
     'Winnipeg Free Press': 'https://www.winnipegfreepress.com/feed',
-    'Edmonton Journal': 'https://edmontonjournal.com/feed/',
-    'Ottawa Citizen': 'https://ottawacitizen.com/feed/',
+    'Edmonton Journal': 'https://edmontonjournal.com/news-sitemap.xml',
+    'Ottawa Citizen': 'https://ottawacitizen.com/news-sitemap.xml',
     'The Province': 'https://theprovince.com/feed/',
     'Yle News': 'https://yle.fi/rss/news',
     'NRK': 'https://www.nrk.no/nyheter/siste.rss',
@@ -1434,6 +1434,10 @@ describe('feed catalog drift', () => {
       ['CTV News', 'https://www.ctvnews.ca/arc/outboundfeeds/sitemap-news/latest/'],
       ['CP24', 'https://www.cp24.com/arc/outboundfeeds/sitemap-news/latest/'],
       ['Montreal Gazette', 'https://montrealgazette.com/news-sitemap.xml'],
+      ['Ottawa Citizen', 'https://ottawacitizen.com/news-sitemap.xml'],
+      ['Edmonton Journal', 'https://edmontonjournal.com/news-sitemap.xml'],
+      ['Calgary Herald', 'https://calgaryherald.com/news-sitemap.xml'],
+      ['Vancouver Sun', 'https://vancouversun.com/news-sitemap.xml'],
     ]);
     for (const name of CANADA_CATALOG) {
       assert.ok(serverUs.has(name), `server us catalog must include ${name}`);

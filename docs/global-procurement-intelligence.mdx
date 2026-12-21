@@ -23,7 +23,7 @@ The adapters read official public procurement sources:
 | World Bank Procurement Notices | Multilateral / global | World Bank-financed opportunity notices across borrower countries. |
 | Colombia SECOP II (`colombia-secop`) | Colombia | Up to 100 distinct published processes with a future response deadline. Uses the processes dataset, not awarded contracts. |
 | Kenya PPIP (`kenya-ppip`) | Kenya | One active-tenders page, up to 100 records. No in-run retries, including HTTP 429. Staff, contact, team and bidder objects are not copied. |
-| South Africa eTenders (`south-africa-etenders`) | South Africa | Up to 20 OCDS releases from the previous day through today. |
+| South Africa eTenders (`south-africa-etenders`) | South Africa | Up to 100 open OCDS notices from the last 90 days in upstream page order, reading up to five pages of 100 releases. |
 | Chile Mercado Público (`chile-mercado-publico`) | Chile | A bounded sample of 20 current-month OCDS entries, with official tender-detail reads. |
 | Brazil PNCP (`brazil-pncp`) | Brazil | Up to 10 active proposals with a closing date within 30 days, across procurement modalities. |
 | Ukraine Prozorro (`ukraine-prozorro`) | Ukraine | Details for up to 20 recently modified tenders. Only `active.tendering` is accepted; qualification and award stages are excluded. |

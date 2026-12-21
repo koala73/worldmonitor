@@ -414,6 +414,19 @@ function overrideStringExample(key, context = {}) {
       && (where.includes('listcommodityquotes') || where.includes('list-commodity-quotes'))) {
     return 'BZ=F';
   }
+  // IncidentsService enforces closed allowlists for time_field, severity,
+  // confidence, lifecycle statuses, categories, and change types; the generic
+  // heuristics emit values ("2026-01-15T12:00:00Z", "watch", "example", "all")
+  // that handlers reject with HTTP 400.
+  if (where.includes('/api/incidents/v1/') || where.includes('listincidents')
+      || where.includes('listincidentchanges') || where.includes('getincidentcoverage')) {
+    if (key === 'timefield') return 'occurred_at';
+    if (key === 'minseverity' || key === 'severity') return 'medium';
+    if (key === 'minconfidence' || key === 'confidence') return 'corroborated';
+    if (key === 'statuses' || key === 'lifecycle') return 'new';
+    if (key === 'categories' || key === 'incidentclass') return 'transport_disruption';
+    if (key === 'changetypes' || key === 'changetype') return 'upsert';
+  }
   return undefined;
 }
 
@@ -1545,6 +1558,14 @@ function exampleForSchema(schema, spec, context = {}, depth = 0, seen = new Set(
   if (depth > MAX_OBJECT_DEPTH && (type === 'object' || type === 'array')) return type === 'array' ? [] : {};
 
   if (type === 'array') {
+    const where = `${context.operationId ?? ''} ${context.path ?? ''}`.toLowerCase();
+    const key = normalizeKey(name);
+    if (where.includes('/api/incidents/v1/') || where.includes('listincidents')
+        || where.includes('listincidentchanges') || where.includes('getincidentcoverage')) {
+      if (key === 'statuses') return ['new', 'developing'];
+      if (key === 'categories') return ['transport_disruption'];
+      if (key === 'changetypes') return ['upsert'];
+    }
     return [exampleForSchema(schema.items ?? {}, spec, { ...context, name }, depth + 1, seen)];
   }
   if (type === 'object') {

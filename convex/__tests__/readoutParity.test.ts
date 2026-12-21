@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
+  type CohortMetrics,
   type LifecycleExperimentReadout,
+  type SignupWindowMetrics,
   computeReturnLift,
   emptyCohortMetrics,
   emptyStages,
@@ -77,59 +79,108 @@ function makeCleanPreclassifierDay(day: string, overrides: Partial<Preclassifier
 }
 
 describe("golden parity across all five ported readouts + extensibility", () => {
-  test("#12384 lifecycle-experiment shows treatment Day-0 reach before and after the #12390 deploy", () => {
-    const treatment = emptyCohortMetrics();
-    treatment.enrolled = 1022;
-    treatment.d0Reach = {
-      beforeTimingFix: {
-        enrolled: 975,
-        shown: 723,
-        shownWithin15s: 14,
-        olderThan1Day: 975,
-        notShownOlderThan1Day: 252,
-        trialStarted: 40,
-      },
-      afterTimingFix: {
-        enrolled: 47,
-        shown: 33,
-        shownWithin15s: 7,
-        olderThan1Day: 0,
-        notShownOlderThan1Day: 0,
-        trialStarted: 3,
-      },
+  test("lifecycle-experiment compares treatment with holdout inside each sign-up window and flags the pooled headline", () => {
+    const cohort = (windows: Array<Partial<SignupWindowMetrics>>): CohortMetrics => {
+      const metrics = emptyCohortMetrics();
+      windows.forEach((w, idx) => {
+        Object.assign(metrics.signupWindows[idx]!, w);
+        for (const key of Object.keys(w) as Array<keyof SignupWindowMetrics>) metrics[key] += w[key]!;
+      });
+      return metrics;
     };
+    const treatment = cohort([
+      {
+        enrolled: 1000,
+        d0Shown: 740,
+        followedCountry: 140,
+        trialStarted: 80,
+        paid: 30,
+        paidWithoutTrial: 26,
+        paidWithTrial: 4,
+        matureDay2: 1000,
+        returnedDay2: 400,
+        matureDay8: 500,
+        returnedDay8: 200,
+      },
+      { enrolled: 260, d0Shown: 230, trialStarted: 40, matureDay2: 260, returnedDay2: 78 },
+      { enrolled: 420, matureDay2: 60, returnedDay2: 20 },
+    ]);
+    const holdout = cohort([
+      {
+        enrolled: 250,
+        followedCountry: 10,
+        paid: 8,
+        paidWithoutTrial: 8,
+        matureDay2: 250,
+        returnedDay2: 75,
+        matureDay8: 125,
+        returnedDay8: 40,
+      },
+      { enrolled: 65, matureDay2: 65, returnedDay2: 20 },
+      { enrolled: 105, matureDay2: 19, returnedDay2: 9 }, // one account short of a return read
+    ]);
+    const now = Date.parse("2026-12-17T02:00:00Z");
+    const lift = (mature: "matureDay2" | "matureDay8", returned: "returnedDay2" | "returnedDay8") =>
+      computeReturnLift(
+        { returned: treatment[returned], mature: treatment[mature] },
+        { returned: holdout[returned], mature: holdout[mature] },
+      );
     const readout: LifecycleExperimentReadout = {
-      generatedAt: Date.parse("2026-12-13T02:00:00Z"),
+      generatedAt: now,
       cutoffMs: 0,
       enabled: true,
       truncated: false,
       treatmentTruncated: false,
       holdoutTruncated: false,
       treatment,
-      holdout: emptyCohortMetrics(),
+      holdout,
       stages: emptyStages(),
       topSkipReasons: [],
-      day8ReturnComparison: computeReturnLift({ returned: 0, mature: 0 }, { returned: 0, mature: 0 }),
-      day2ReturnComparison: computeReturnLift({ returned: 0, mature: 0 }, { returned: 0, mature: 0 }),
+      day8ReturnComparison: lift("matureDay8", "returnedDay8"),
+      day2ReturnComparison: lift("matureDay2", "returnedDay2"),
     };
-    const ev = evaluateLifecycleReadout(okAdapterResult("convex-table", readout), {
-      period: "2026-12-13",
-      now: Date.parse("2026-12-13T02:00:00Z"),
-    });
-    const table = ev.detailSlots.find(
-      (s) =>
-        s.kind === "table" &&
-        s.title === "Day-0 reach, treatment: before vs after the #12390 deploy (2026-12-12 09:43 UTC)",
+    const ev = evaluateLifecycleReadout(okAdapterResult("convex-table", readout), { period: "2026-12-17", now });
+
+    const tables = ev.detailSlots.flatMap((s) =>
+      s.kind === "table" && s.title.startsWith("Sign-up window") ? [s] : [],
     );
-    expect(table?.kind === "table" ? table.headers : null).toEqual(["Treatment", "Before", "After"]);
-    expect(table?.kind === "table" ? table.rows : null).toEqual([
-      ["Enrolled", "975", "47"],
-      ["D0 shown", "723 (74.2%)", "33 (70.2%)"],
-      ["D0 within 15 s of signup", "14 (1.4%)", "7 (14.9%)"],
-      ["D0 never shown (accounts >= 24 h old)", "252/975 (25.8%)", "0/0 (n/a)"],
-      ["Started trial", "40 (4.1%)", "3 (6.4%)"],
+    expect(tables.map((s) => s.title)).toEqual([
+      "Sign-up window 1 (#11606): Day-0 screen about 46 s after signup, with trial",
+      "Sign-up window 2 (#12390): Day-0 screen seconds after signup, with trial",
+      "Sign-up window 3 (#12506): no Day-0 screen, trial offered in the S1 email at 48 h",
     ]);
-    expect(table?.kind === "table" ? table.note : "").toContain("old bundle");
+    expect(tables[0]!.headers).toEqual(["Signed up in this window", "Treatment", "Holdout"]);
+    expect(tables[0]!.rows).toEqual([
+      ["Enrolled", "1,000", "250"],
+      ["D0 shown", "740 (74.0%)", "0 (0.0%)"],
+      ["Followed country", "140 (14.0%)", "10 (4.0%)"],
+      ["Started trial", "80 (8.0%)", "0 (0.0%)"],
+      ["Active paid", "30 (3.0%)", "8 (3.2%)"],
+      ["  ↳ Paid direct (no trial)", "26/920 (2.8%)", "8/250 (3.2%)"],
+      ["  ↳ Started trial → paid", "4/80 (5.0%)", "0/0 (n/a)"],
+      ["Day 2+ return", "400/1,000 (40.0%)", "75/250 (30.0%)"],
+      ["Day 8+ return", "200/500 (40.0%)", "40/125 (32.0%)"],
+    ]);
+    expect(tables.map((s) => s.note)).toEqual([
+      "Signed up 2026-12-04 21:45 to 2026-12-12 09:43 UTC. Day 2+ return: +10.0 pp, p=0.004. Day 8+ return: +8.0 pp, p=0.100.",
+      "Signed up 2026-12-12 09:43 to 2026-12-14 07:24 UTC. Day 2+ return: -0.8 pp, p=0.904. Day 8+ return: too early (n=0 vs 0, need 20 per arm).",
+      "Signed up 2026-12-14 07:24 to 2026-12-17 08:27 UTC. Day 2+ return: too early (n=60 vs 19, need 20 per arm). Day 8+ return: too early (n=0 vs 0, need 20 per arm).",
+    ]);
+
+    // The headline still reads the pooled cohorts, and says so.
+    const headline = ev.detailSlots.find((s) => s.kind === "facts" && s.title === "Return lift comparison");
+    expect(headline?.kind === "facts" ? headline.note : "").toContain("pools 3 different treatments");
+    expect(ev.primaryValue).toBe("+8.0 pp (p=0.100)");
+    expect(ev.needsAction).toBe(false);
+    // The before/after table read #12506 switching the screen off as #12390 failing.
+    expect(JSON.stringify(ev.detailSlots)).not.toContain("never shown");
+
+    // With every account in one window there is nothing pooled to warn about.
+    const single = evaluateLifecycleReadout(
+      okAdapterResult("convex-table", { ...readout, treatment: cohort([{ enrolled: 10 }]), holdout: cohort([]) }),
+      { period: "2026-12-17", now },
+    );
+    expect(JSON.stringify(single.detailSlots)).not.toContain("different treatments");
   });
 
   test("lifecycle-experiment cohort funnel splits Started trial -> Active paid vs Paid direct (no trial) and S1 sources", () => {

@@ -1,3 +1,4 @@
+import { signupIntentProps } from '../../../shared/clerk-signup-intent';
 import type { Clerk } from '@clerk/clerk-js';
 import { protectClerkDomFromTranslators } from './clerk-dom-safety';
 import { EULA_PATH, PRIVACY_PATH } from '../../../shared/legal';
@@ -16,16 +17,13 @@ import {
   CLERK_SCRIPT_LOAD_TIMEOUT_MS,
   injectScript,
   joinOrStartClerkLoad,
+  requireClerkSiteData,
 } from '../../../shared/clerk-umd-loader';
 
 export type LoadedClerk = InstanceType<typeof Clerk>;
 export type ClerkUserResource = NonNullable<LoadedClerk['user']>;
 
-export const SITE_DATA_BLOCKED_MESSAGE = 'Your browser is blocking cookies and site data for worldmonitor.app. Allow them for this site, then try again.';
-
-export class SiteDataBlockedError extends Error {
-  override name = 'SiteDataBlockedError';
-}
+export { SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError } from '../../../shared/clerk-umd-loader';
 
 const MONO_FONT = "'SF Mono', Monaco, 'Cascadia Code', 'Fira Code', monospace";
 
@@ -128,6 +126,7 @@ export function createSignInEscape(instance: LoadedClerk, switchDeps?: SignInSwi
     const emailAddress = instance.client?.signUp?.emailAddress ?? null;
     const returnUrls = authReturnUrls;
     escapeSwitch.run(() => instance.openSignIn({
+      ...signupIntentProps(returnUrls ? 'plan' : 'other'),
       ...(returnUrls ? {
         forceRedirectUrl: returnUrls.afterSignInUrl,
         signUpForceRedirectUrl: returnUrls.afterSignUpUrl,
@@ -172,6 +171,7 @@ export function createSignUpEscape(instance: LoadedClerk, switchDeps?: SignUpSwi
     const emailAddress = instance.client?.signIn?.identifier ?? null;
     const returnUrls = authReturnUrls;
     escapeSwitch.run(() => instance.openSignUp({
+      ...signupIntentProps(returnUrls ? 'plan' : 'other'),
       ...(returnUrls ? {
         forceRedirectUrl: returnUrls.afterSignUpUrl,
         signInForceRedirectUrl: returnUrls.afterSignInUrl,
@@ -260,12 +260,7 @@ function publishClerkLoaded(instance: LoadedClerk): void {
 }
 
 async function loadClerk(timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS): Promise<LoadedClerk> {
-  try {
-    // Throws SecurityError when the browser blocks site data; Clerk cannot hold a session then.
-    void window.localStorage;
-  } catch (cause) {
-    throw new SiteDataBlockedError('localStorage is not readable', { cause });
-  }
+  requireClerkSiteData();
   const key = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
   if (!key) throw new Error('VITE_CLERK_PUBLISHABLE_KEY not set');
   await loadClerkUmd(key, timeoutMs);

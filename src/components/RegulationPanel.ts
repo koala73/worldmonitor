@@ -11,7 +11,7 @@ import {
   daysFromToday,
 } from '@/config';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { getCSSColor } from '@/utils';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 
@@ -95,7 +95,7 @@ export class RegulationPanel extends Panel {
 
   private renderTimelineItem(action: RegulatoryAction): string {
     const date = new Date(action.date);
-    const formattedDate = date.toLocaleDateString('en-US', {
+    const formattedDate = date.toLocaleDateString(getLocale(), {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -167,7 +167,7 @@ export class RegulationPanel extends Panel {
     const daysUntil = daysFromToday(deadline.date);
     const passed = daysUntil < 0;
 
-    const formattedDate = date.toLocaleDateString('en-US', {
+    const formattedDate = date.toLocaleDateString(getLocale(), {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
@@ -241,7 +241,7 @@ export class RegulationPanel extends Panel {
 
   private renderRegulationCard(regulation: AIRegulation): string {
     const effectiveDate = regulation.effectiveDate
-      ? new Date(regulation.effectiveDate).toLocaleDateString('en-US', { year: 'numeric', month: 'short', timeZone: 'UTC' })
+      ? new Date(regulation.effectiveDate).toLocaleDateString(getLocale(), { year: 'numeric', month: 'short', timeZone: 'UTC' })
       : 'TBD';
     const regulationLink = regulation.link ? sanitizeUrl(regulation.link) : '';
 
@@ -330,7 +330,7 @@ export class RegulationPanel extends Panel {
             <span class="stat-label">${t('components.regulation.proposed')}</span>
           </div>
           <div class="stat">
-            <span class="stat-value">${new Date(profile.lastUpdated).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}</span>
+            <span class="stat-value">${new Date(profile.lastUpdated).toLocaleDateString(getLocale(), { month: 'short', year: 'numeric', timeZone: 'UTC' })}</span>
             <span class="stat-label">${t('components.regulation.updated')}</span>
           </div>
         </div>

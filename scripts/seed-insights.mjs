@@ -58,7 +58,6 @@ export {
 import { buildLlmCallEvent, emitLlmEvents, flushPendingLlmEvents } from './lib/llm-telemetry.cjs';
 import {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } from './_llm-model-timeouts.mjs';
 // Import from the scripts mirror (`scripts/shared/`) — NOT the repo-root
@@ -448,8 +447,8 @@ async function readExistingInsights() {
 }
 
 // Provider config — mirrors server/_shared/llm.ts getProviderCredentials()
-// Order: Ollama → paid OpenRouter → two fixed free OpenRouter models.
-// Each free model stays a separate application-validated attempt.
+// Order: Ollama → paid OpenRouter → one fixed free OpenRouter model.
+// Each entry is a separate application-validated attempt.
 const LLM_PROVIDERS = [
   {
     name: 'ollama',
@@ -473,16 +472,6 @@ const LLM_PROVIDERS = [
     headers: (key) => ({ 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://worldmonitor.app', 'X-Title': 'World Monitor', 'User-Agent': CHROME_UA }),
     extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
     timeout: 20_000,
-  },
-  {
-    name: 'openrouter-free',
-    envKey: 'OPENROUTER_API_KEY',
-    apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    model: OPENROUTER_FREE_PRIMARY_MODEL,
-    headers: (key) => ({ 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://worldmonitor.app', 'X-Title': 'World Monitor', 'User-Agent': CHROME_UA }),
-    extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
-    timeout: 20_000,
-    maxRetries: 0,
   },
   {
     name: 'openrouter-free-backup',
@@ -578,7 +567,7 @@ async function callLLM(headline, options = {}) {
   // Measured on seed-insights 2026-08-20 before this change: of 9 gate
   // rejections, the fallback rescued 2 and the other 7 reached the
   // single-headline brief anyway, while 5 of 14 shipped briefs came from
-  // google/gemma-4-26b-a4b-it:free rather than deepseek-v4-flash. So the
+  // a free fallback model rather than deepseek-v4-flash. So the
   // demotion mostly did not save the run, and when it did it shipped the weaker
   // writer.
   //

@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { escapeHtml } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { getCSSColor } from '@/utils';
 import {
   calculateStrategicRiskOverview,
@@ -474,11 +474,11 @@ export class StrategicRiskPanel extends Panel {
     if (minutes < 1) return t('components.strategicRisk.time.justNow');
     if (minutes < 60) return t('components.strategicRisk.time.minutesAgo', { count: String(minutes) });
     if (hours < 24) return t('components.strategicRisk.time.hoursAgo', { count: String(hours) });
-    return date.toLocaleDateString();
+    return date.toLocaleDateString(getLocale());
   }
 
   private formatOverviewTimestamp(): string {
-    return this.overview?.timestamp ? this.overview.timestamp.toLocaleTimeString() : '&mdash;';
+    return this.overview?.timestamp ? this.overview.timestamp.toLocaleTimeString(getLocale()) : '&mdash;';
   }
 
   private render(): void {

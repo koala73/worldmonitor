@@ -18,6 +18,7 @@ vi.mock('@/components/Panel', () => ({
 }));
 
 vi.mock('@/services/i18n', () => ({
+  getLocale: () => 'en-US',
   t: (key: string, params?: Record<string, string>) => {
     if (!params) return key;
     return `${key}:${JSON.stringify(params)}`;

@@ -9,7 +9,7 @@
  *   aviation:news:feeds:v2         — RSS news prewarmer (list-aviation-news.ts cache)
  *
  * Also publishes notifications for new severe/major airport disruptions and new
- * NOTAM closures via the standard wm:events:queue LPUSH + wm:notif:scan-dedup SETNX.
+ * NOTAM closures via the standard wm:events:queue + wm:notif:scan-dedup claim-and-push.
  * Prev-alerted state is persisted to Redis so short-lived cron invocations don't
  * re-notify on every tick.
  *
@@ -25,6 +25,7 @@
  */
 
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -53,9 +54,10 @@ import { NARROW_CLOSURE_TEXT, NMS_ACTIVATION_KEY, NMS_CLOSURES_KEY, isFreshNmsCl
 import { aviationHistoryAfterPublish, withHistoryAfterPublish } from './_intel-history-collectors.mjs';
 
 const {
+  CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
   buildDedupMaterial,
-  classifySetNxResult,
   recordDedupOutcome,
+  releaseFailOpenFallback,
 } = notificationDedup;
 const { countryNameToIso2 } = countryNameMap;
 
@@ -125,11 +127,11 @@ const FAA_META_KEY   = 'seed-meta:aviation:faa';
 const NOTAM_META_KEY = 'seed-meta:aviation:notam';
 
 // Notification dedup state (persisted so cron runs don't spam on every tick)
-const AVIATION_PREV_ALERTED_KEY = 'notifications:dedup:aviation:prev-alerted:v1';
+export const AVIATION_PREV_ALERTED_KEY = 'notifications:dedup:aviation:prev-alerted:v1';
 // Separate from the AviationStack key: each source overwrites its prev-state
 // with only its own alerts, so a shared key would re-alert the other source.
 const FAA_PREV_ALERTED_KEY      = 'notifications:dedup:aviation:faa:prev-alerted:v1';
-const NOTAM_PREV_CLOSED_KEY     = 'notam:prev-closed-state:v1';
+export const NOTAM_PREV_CLOSED_KEY     = 'notam:prev-closed-state:v1';
 const PREV_STATE_TTL            = 86_400; // 24h — longer than any realistic cron cadence
 
 // ─── Unified airport registry ────────────────────────────────────────────────
@@ -352,9 +354,9 @@ const AVIATION_MIN_FLIGHTS_FOR_CLOSURE = 10;
 const AVIATION_MIN_DELAY_MINUTES = 15;
 const DEPARTED_STATUSES = new Set(['landed', 'active', 'arrived', 'diverted']);
 
-// ─── Inline Upstash helpers (LPUSH + SETNX + GET/SET) ────────────────────────
+// ─── Inline Upstash helpers (EVAL + LPUSH + GET/SET) ─────────────────────────
 // These aren't in _seed-utils.mjs (which focuses on SET/GET/EXPIRE). Pattern
-// mirrors ais-relay.cjs upstashLpush/upstashSetNx/upstashSet/upstashGet so the
+// mirrors ais-relay.cjs upstashEval/upstashLpush/upstashSet/upstashGet so the
 // notification queue + prev-state reads speak the same wire protocol.
 
 async function upstashCommand(cmd) {
@@ -365,7 +367,7 @@ async function upstashCommand(cmd) {
     body: JSON.stringify(cmd),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!resp.ok) throw new Error(`Upstash ${cmd[0]} failed: HTTP ${resp.status}`);
+  if (!resp.ok) throw Object.assign(new Error(`Upstash ${cmd[0]} failed: HTTP ${resp.status}`), { status: resp.status });
   return resp.json();
 }
 
@@ -394,12 +396,34 @@ async function upstashSet(key, value, ttlSeconds) {
   } catch { return false; }
 }
 
-async function upstashSetNx(key, value, ttlSeconds) {
+// Queue the event and claim its dedup key in one step, so a held key always
+// means the event was queued. The token makes the second attempt safe when the
+// first one ran but its reply was lost. 'error' means Redis refused the script
+// both times and nobody holds the key; 'unknown' means it may have run.
+async function upstashClaimAndPush(dedupKey, msg, ttlSeconds) {
+  const token = randomUUID();
+  const command = ['EVAL', CLAIM_AND_PUSH_NOTIFICATION_SCRIPT, '2', dedupKey, 'wm:events:queue', msg, String(ttlSeconds), token];
+  let refusals = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { result } = await upstashCommand(command);
+      if (result === 'OK') return 'new';
+      if (result === 'DUP') return 'duplicate';
+    } catch (e) {
+      // docker/redis-rest-proxy.mjs answers 500 to a script it does not allow.
+      // A gateway error (502 and up) says nothing about whether Redis ran it.
+      if (e?.status && e.status < 502) refusals++;
+    }
+  }
+  if (refusals < 2) return 'unknown';
+  // The proxy also answers 500 when Redis ran the script and the reply was lost.
+  // The key tells the two apart.
   try {
-    const serialized = typeof value === 'string' ? value : JSON.stringify(value);
-    const result = await upstashCommand(['SET', key, serialized, 'NX', 'EX', String(ttlSeconds)]);
-    return classifySetNxResult(result?.result);
-  } catch { return 'error'; }
+    const { result: held } = await upstashCommand(['GET', dedupKey]);
+    if (held === null) return 'error';
+    if (held === undefined) return 'unknown';
+    return held === token ? 'new' : 'duplicate';
+  } catch { return 'unknown'; }
 }
 
 async function upstashLpush(key, value) {
@@ -418,11 +442,13 @@ async function upstashDel(key) {
 }
 
 // ─── Notification publishing ─────────────────────────────────────────────────
-// Mirrors ais-relay.cjs::publishNotificationEvent: LPUSH the event onto
-// wm:events:queue, guarded by a SETNX dedup key (TTL = dedupTtl). On LPUSH
-// failure, rollback the dedup key so the next run can retry. Returns true only
-// when this call queued the event. A dedup hit returns false: a failed rollback
-// can leave the key with no event behind it, so the caller retries after expiry.
+// Mirrors ais-relay.cjs::publishNotificationEvent: one EVAL queues the event on
+// wm:events:queue and claims its dedup key (TTL = dedupTtl). If Redis refuses
+// that EVAL, high and critical events are pushed first and claimed after. If it does not
+// answer, nothing more is pushed: the next run asks again, and the key tells it
+// whether the event was queued. Returns 'queued' when this call queued the event,
+// 'duplicate' when an earlier one did, and false when it is not known to be
+// queued; callers retry on false (#12806).
 
 function notifyHash(str) {
   let h = 0;
@@ -431,15 +457,22 @@ function notifyHash(str) {
 }
 
 async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800 }) {
+  if (!notificationDedup.notificationQueueingEnabled()) return false;
   try {
     const variantSuffix = variant ? `:${variant}` : '';
     const dedupMaterial = buildDedupMaterial(eventType, payload?.title, payload?.coalesceKey);
     const dedupKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifyHash(dedupMaterial)}`;
-    const dedupResult = await upstashSetNx(dedupKey, '1', dedupTtl);
+    const normalizedSeverity = notificationDedup.normalizeNotificationSeverity(severity);
+    const msg = JSON.stringify({ eventType, payload, severity: normalizedSeverity, ...(variant ? { variant } : {}), publishedAt: Date.now() });
+    const dedupResult = await upstashClaimAndPush(dedupKey, msg, dedupTtl);
+    if (dedupResult === 'unknown') {
+      console.warn(`[Notify] No answer from Redis for ${eventType}, retrying next run: ${String(payload.title ?? '').slice(0, 60)}`);
+      return false;
+    }
     const dedupDecision = recordDedupOutcome(dedupResult, {
       surface: 'seed-aviation',
       eventType,
-      severity,
+      severity: normalizedSeverity,
       fallbackKey: dedupKey,
       fallbackTtlSeconds: dedupTtl,
       emitTelemetry: ({ line }) => console.warn(line),
@@ -447,16 +480,16 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
     if (!dedupDecision.shouldPublish) {
       if (!dedupDecision.isDuplicate) return false;
       console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
-      return false;
+      return 'duplicate';
     }
-    const msg = JSON.stringify({ eventType, payload, severity: dedupDecision.severity, ...(variant ? { variant } : {}), publishedAt: Date.now() });
-    const ok = await upstashLpush('wm:events:queue', msg);
-    if (ok) {
+    const pushedDirectly = dedupResult !== 'new' && await upstashLpush('wm:events:queue', msg);
+    if (pushedDirectly) await upstashSet(dedupKey, '1', dedupTtl);
+    if (dedupResult === 'new' || pushedDirectly) {
       console.log(`[Notify] Queued ${dedupDecision.severity} event: ${eventType} — ${String(payload.title ?? '').slice(0, 60)}`);
-      return true;
+      return 'queued';
     }
-    console.warn(`[Notify] LPUSH failed for ${eventType} — rolling back dedup key`);
-    await upstashDel(dedupKey);
+    console.warn(`[Notify] LPUSH failed for ${eventType}`);
+    releaseFailOpenFallback(dedupKey);
     return false;
   } catch (e) {
     console.warn(`[Notify] publishNotificationEvent error (${eventType}):`, e?.message || e);
@@ -1163,7 +1196,7 @@ const severeBand = a => (a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' ? 'critic
 // notification-relay delivers only critical events to realtime rules, and a
 // ground stop halts every departure, so it is critical whatever its delay band.
 const faaBand = a => (a.delayType === 'FLIGHT_DELAY_TYPE_GROUND_STOP' ? 'critical' : severeBand(a));
-const AVIATION_NOTIFY_SOURCES = {
+export const AVIATION_NOTIFY_SOURCES = {
   intl: { prevKey: AVIATION_PREV_ALERTED_KEY, source: 'AviationStack', reason: a => a.reason, band: severeBand },
   faa: { prevKey: FAA_PREV_ALERTED_KEY, source: 'FAA', reason: faaNotifyReason, band: faaBand },
 };
@@ -1171,7 +1204,7 @@ const AVIATION_NOTIFY_SOURCES = {
 // Both sources persist their prev-state to Redis so short-lived cron runs don't
 // spam on every tick.
 
-async function dispatchAviationNotifications(alerts, notifySource) {
+export async function dispatchAviationNotifications(alerts, notifySource, coverage = []) {
   const severeAlerts = alerts.filter(a =>
     a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' || a.severity === 'FLIGHT_DELAY_SEVERITY_MAJOR',
   );
@@ -1181,13 +1214,15 @@ async function dispatchAviationNotifications(alerts, notifySource) {
   // ever reached — so the escalation would never publish (PR #4985 review P1).
   const aviationSeverityBand = notifySource.band;
   const aviationAlertKey = a => `${a.iata}:${aviationSeverityBand(a)}`;
-  const currentKeys = new Set(severeAlerts.filter(a => a.iata).map(aviationAlertKey));
-  const prev = await upstashGet(notifySource.prevKey);
-  const prevSet = new Set(Array.isArray(prev) ? prev : []);
-  const newAlerts = severeAlerts.filter(a => a.iata && !prevSet.has(aviationAlertKey(a)));
+  const byKey = new Map();
+  for (const a of severeAlerts) if (a.iata && !byKey.has(aviationAlertKey(a))) byKey.set(aviationAlertKey(a), a);
+  // A sweep can publish with some hubs unanswered. Those hubs have no alert row,
+  // which does not mean their disruption ended.
+  const unanswered = new Set(coverage.filter(hub => hub.status === 'failed' || hub.status === 'omitted').map(hub => hub.iata));
+  const isUnobserved = key => unanswered.has(key.split(':')[0]);
 
-  // Persist current set for next tick's diff (24h TTL guards restarts).
-  for (const a of newAlerts.slice(0, 3)) {
+  await alertNewDisruptions(notifySource.prevKey, [...byKey.keys()], isUnobserved, (key) => {
+    const a = byKey.get(key);
     const severity = aviationSeverityBand(a);
     // Alert rows carry the registry's country NAME ('Brazil', 'China');
     // normalize so country-scoped rules can filter (#5359 — GRU/HKG/KUL/CAN
@@ -1203,7 +1238,7 @@ async function dispatchAviationNotifications(alerts, notifySource) {
     // read as a data-quality bug in cron logs rather than silent non-matching.
     const site = airportNotifyLocation(a);
     if (site.lat === undefined) console.warn(`[Notify] aviation_closure ${a.iata}: no coordinates on the alert row — publishing unlocated (invisible to proximity rules)`);
-    const queued = await publishNotificationEvent({
+    return publishNotificationEvent({
       eventType: 'aviation_closure',
       payload: {
         title: `${a.iata}${a.city ? ` (${a.city})` : ''}: ${notifySource.reason(a) || 'Airport disruption'}`,
@@ -1221,21 +1256,11 @@ async function dispatchAviationNotifications(alerts, notifySource) {
       variant: undefined,
       dedupTtl: 14_400, // 4h
     });
-    if (!queued) currentKeys.delete(aviationAlertKey(a));
-  }
-  // Keyed by airport+severity so a later band change is seen as a new state.
-  // A failed publish stays out of the set so the next tick retries it.
-  await upstashSet(notifySource.prevKey, [...currentKeys], PREV_STATE_TTL);
+  });
 }
 
-async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {}) {
-  const prev = await upstashGet(NOTAM_PREV_CLOSED_KEY);
-  const prevSet = new Set(Array.isArray(prev) ? prev : []);
-  const newClosures = closedIcaos.filter(icao => !prevSet.has(icao));
-
-  await upstashSet(NOTAM_PREV_CLOSED_KEY, closedIcaos, PREV_STATE_TTL);
-
-  for (const icao of newClosures.slice(0, 3)) {
+export async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {}, isUnobserved = () => false) {
+  await alertNewDisruptions(NOTAM_PREV_CLOSED_KEY, closedIcaos, isUnobserved, (icao) => {
     // NOTAM rows are keyed by ICAO; resolve country through the airport
     // registry so country-scoped rules can filter (#5359). Same miss-warn
     // rationale as dispatchAviationNotifications above.
@@ -1245,7 +1270,7 @@ async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {
     // Same miss-warn rationale as countryCode above.
     const site = airportNotifyLocation(airport);
     if (site.lat === undefined) console.warn(`[Notify] notam_closure ${icao}: no coordinates in the airport registry — publishing unlocated (invisible to proximity rules)`);
-    await publishNotificationEvent({
+    return publishNotificationEvent({
       eventType: 'notam_closure',
       payload: {
         title: `NOTAM: ${icao} — ${reasons[icao] || 'Airport closure'}`,
@@ -1258,7 +1283,74 @@ async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {
       variant: undefined,
       dedupTtl: 21_600, // 6h
     });
+  });
+}
+
+const MAX_ALERTS_PER_RUN = 3;
+// Saved beside the alerted identities for one that ended. If it returns while its
+// dedup key is still held, that key belongs to the earlier occurrence, so the
+// return is not recorded as alerted and alerts once the key expires.
+const ENDED_PREFIX = 'ended:';
+
+// Alert the identities in `current` that have not alerted yet, and save which
+// have. One whose publish failed, or that is past the per-run cap, is not saved
+// and is tried on the next run (#12806).
+async function alertNewDisruptions(prevKey, current, isUnobserved, publish) {
+  const active = new Set(current);
+  if (!notificationDedup.notificationQueueingEnabled()) return forgetEndedDisruptions(prevKey, active, isUnobserved);
+  const saved = await readAlertedState(prevKey);
+  if (!saved) return;
+  const next = carryAlertedState(saved, active, isUnobserved);
+  let attempts = 0;
+  for (const key of active) {
+    if (next.has(key)) continue;
+    if (attempts >= MAX_ALERTS_PER_RUN) break;
+    const outcome = await publish(key);
+    // A held key sends nothing, so it does not use up the cap.
+    if (outcome !== 'duplicate') attempts++;
+    else if (next.has(ENDED_PREFIX + key)) continue;
+    if (!outcome) continue;
+    next.add(key);
+    next.delete(ENDED_PREFIX + key);
   }
+  // Without this write, a closure that returned stays marked as ended and alerts a
+  // second time once its dedup key expires, so try twice.
+  const state = [...next];
+  if (!await upstashSet(prevKey, state, PREV_STATE_TTL)) await upstashSet(prevKey, state, PREV_STATE_TTL);
+}
+
+// Keep what is still active and what this run could not observe; mark the rest
+// as ended.
+function carryAlertedState(saved, active, isUnobserved) {
+  return new Set([...saved].map(key => (
+    key.startsWith(ENDED_PREFIX) || active.has(key) || isUnobserved(key) ? key : ENDED_PREFIX + key
+  )));
+}
+
+// The identities already alerted, or null when Redis could not be read. The
+// caller then skips the run: treating a failed read as "nothing alerted yet"
+// would repeat every open closure whose dedup key has expired.
+async function readAlertedState(prevKey) {
+  let raw;
+  try {
+    ({ result: raw } = await upstashCommand(['GET', prevKey]));
+    if (raw === undefined) throw new Error('no result in the reply');
+  } catch (e) {
+    console.warn(`[Notify] could not read ${prevKey}, alerts wait for the next run:`, e?.message || e);
+    return null;
+  }
+  let prev = null;
+  try { prev = JSON.parse(raw); } catch { /* unreadable value: start over */ }
+  return new Set(Array.isArray(prev) ? prev : []);
+}
+
+// Notifications are off (#12779). Mark disruptions that ended, so one that returns
+// after re-enabling alerts again; keep the active ones, so they do not repeat.
+// Nothing is added: a closure nobody was alerted to is still owed an alert.
+async function forgetEndedDisruptions(prevKey, active, isUnobserved) {
+  const saved = await readAlertedState(prevKey);
+  if (!saved?.size) return;
+  await upstashSet(prevKey, [...carryAlertedState(saved, active, isUnobserved)], PREV_STATE_TTL);
 }
 
 // ─── Page-load bootstrap aggregate ───────────────────────────────────────────
@@ -1720,7 +1812,11 @@ async function runNotamSideCar() {
       await preserveLastGoodNotam(`write error: ${err?.message || err}`);
       return;
     }
-    try { await dispatchNotamNotifications(notam.closedIcaos, notam.reasons, notam.sourceByIcao); }
+    // With ICAO down, FAA NMS speaks only for the airports it covers. A closure
+    // saved for any other airport was not observed in this run.
+    const nmsCovered = new Set(notam.coveredIcaos);
+    const isUnobserved = icao => Boolean(icaoError) && !nmsCovered.has(icao);
+    try { await dispatchNotamNotifications(notam.closedIcaos, notam.reasons, notam.sourceByIcao, isUnobserved); }
     catch (e) { console.warn(`[NOTAM] notify error: ${e?.message || e}`); }
   });
 }
@@ -1931,12 +2027,12 @@ export function publishTransform(data) {
   };
 }
 
-async function afterPublishIntl(data) {
+export async function afterPublishIntl(data) {
   // CONTRACT: runSeed forwards the RAW fetchIntl() result here, NOT the
   // publishTransform()'d shape. fetchIntl returns seedIntlDelays' output
   // ({ alerts, coverage, healthy, skipped, ... }). Keep the bootstrap's intl
   // envelope in lockstep with INTL_KEY so provider omissions stay observable.
-  try { await dispatchAviationNotifications(data.alerts, AVIATION_NOTIFY_SOURCES.intl); }
+  try { await dispatchAviationNotifications(data.alerts, AVIATION_NOTIFY_SOURCES.intl, data.coverage); }
   catch (e) { console.warn(`[Intl] notify error: ${e?.message || e}`); }
   // Refresh the page-load bootstrap with this-tick intl. The pre-runSeed call
   // in main() already wrote a bootstrap using last-good intl; this overwrite

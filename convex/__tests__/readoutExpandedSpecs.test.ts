@@ -1715,6 +1715,10 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         {
           sessions: 24,
           accounts: 20,
+          proMonthly: { accounts: 11, attempted: 6, paid: 5 },
+          proAnnual: { accounts: 2, attempted: 2, paid: 2 },
+          apiStarterMonthly: { accounts: 7, attempted: 1, paid: 0 },
+          attemptedSessions: 10, attemptedAccounts: 9, succeededSessions: 7, succeededAccounts: 7,
           signedInSessions: 22,
           signedInAccounts: 18,
           truncated: false,
@@ -1727,7 +1731,8 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     // 1. Healthy 24h window: 0 unavailable errors, active sessions -> PASS
     const healthy = evaluateCheckoutAvailability(
       makeUmamiResult(
-        { "checkout-start": 40, "checkout-unavailable": 0 },
+        { "checkout-start": 40, "checkout-unavailable": 0, "checkout-handoff": 20,
+          "checkout-hosted-return": 8, "checkout-cancel-return": 3 },
         {
           "checkout-start": { surface: { "pro-page": 25, dashboard: 15 } },
         },
@@ -1738,6 +1743,10 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(healthy.verdict).toBe("PASS");
     expect(healthy.needsAction).toBe(false);
     expect(healthy.primaryNumeric).toBe(0);
+    expect(healthy.snapshot).toMatchObject({
+      proAnnual: { accounts: 2, attempted: 2, paid: 2 },
+      handoffs: 20, hostedReturns: 8, cancelReturns: 3, attemptedAccounts: 9, succeededAccounts: 7,
+    });
     expect(healthy.immediateAlerts).toHaveLength(0);
     expect(healthy.guardrails.every((g) => !g.triggered)).toBe(true);
 

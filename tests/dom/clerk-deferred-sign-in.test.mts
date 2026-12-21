@@ -6,6 +6,8 @@
  * a sign-in flow once Clerk reveals that session.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import desktopPage from '../../desktop-sign-in.html?raw';
+import upgradePage from '../../mcp-upgrade.html?raw';
 
 type FakeClerk = {
   user: { id: string } | null;
@@ -45,7 +47,108 @@ afterEach(() => {
   vi.resetModules();
 });
 
+describe('desktop browser sign-in after blocked storage', () => {
+  it.each(['existing', 'new'])('restores confirmation on retry (%s session)', async (session) => {
+    const fake = installFakeClerk(session === 'existing' ? { id: 'fixture' } : null);
+    const launch = '#port=51234&state=' + 's'.repeat(43) + '&challenge=' + 'c'.repeat(43);
+    history.replaceState(null, '', launch);
+    const page = new DOMParser().parseFromString(desktopPage, 'text/html');
+    document.body.replaceChildren(...page.body.children);
+    const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Denied', 'SecurityError');
+    });
+    try {
+      await import('@/desktop-sign-in-main');
+      await vi.waitFor(() => expect(document.getElementById('signedOut')!.hidden).toBe(false));
+      expect(fake.load).not.toHaveBeenCalled();
+    } finally {
+      storage.mockRestore();
+      sessionStorage.removeItem('wm-desktop-sign-in-launch');
+    }
+    document.getElementById('signInButton')!.click();
+    await vi.waitFor(() => expect(fake.load).toHaveBeenCalledTimes(1));
+    expect(fake.addListener).toHaveBeenCalledTimes(1);
+    if (session === 'new') {
+      expect(fake.openSignIn).toHaveBeenCalledTimes(1);
+      fake.user = { id: 'fixture' };
+      fake.addListener.mock.calls[0]![0]();
+    } else {
+      expect(fake.openSignIn).not.toHaveBeenCalled();
+    }
+    expect(document.getElementById('confirm')!.hidden).toBe(false);
+    expect(document.getElementById('signedOut')!.hidden).toBe(true);
+  });
+});
+
+describe('MCP upgrade after blocked storage', () => {
+  it('checks the signed-in account once after an in-page retry', async () => {
+    const fake = installFakeClerk(null);
+    const page = new DOMParser().parseFromString(upgradePage, 'text/html');
+    document.body.replaceChildren(...page.body.children);
+    const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Denied', 'SecurityError');
+    });
+    try {
+      await import('@/mcp-upgrade-main');
+      await vi.waitFor(() => expect(document.getElementById('errorView')!.hidden).toBe(false));
+    } finally {
+      storage.mockRestore();
+    }
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ status: 'ineligible_no_mcp_connection' }),
+    );
+    try {
+      document.getElementById('retryBtn')!.click();
+      await vi.waitFor(() => expect(document.getElementById('signInView')!.hidden).toBe(false));
+      document.getElementById('signInBtn')!.click();
+      await vi.waitFor(() => expect(fake.openSignIn).toHaveBeenCalledTimes(1));
+      expect(request).not.toHaveBeenCalled();
+      expect(fake.addListener).toHaveBeenCalledTimes(1);
+      fake.user = { id: 'fixture' };
+      Object.assign(fake, { session: { getToken: async () => 'fixture' } });
+      fake.addListener.mock.calls[0]![0]();
+      await vi.waitFor(() => expect(document.getElementById('ineligibleView')!.hidden).toBe(false));
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0]![0]).toContain('/api/internal/mcp-upgrade-context');
+    } finally {
+      request.mockRestore();
+    }
+  });
+});
+
 describe('Sign In clicked before Clerk loads', () => {
+  it('keeps the signup reason specific to the launcher and resets it for the header', async () => {
+    const fake = installFakeClerk(null);
+    const clerk = await import('@/services/clerk');
+    const { openSoftWallClerkAuth } = await import('@/components/soft-wall-auth');
+    await openSoftWallClerkAuth(true, 'workspace-save');
+    expect(fake.openSignUp).toHaveBeenLastCalledWith(expect.objectContaining({
+      unsafeMetadata: { wmSignupIntent: 'workspace-save' },
+    }));
+    await openSoftWallClerkAuth(true);
+    expect(fake.openSignUp).toHaveBeenLastCalledWith(expect.objectContaining({
+      unsafeMetadata: { wmSignupIntent: 'follow' },
+    }));
+    await clerk.openSignIn('trial');
+    await clerk.openSignIn('plan');
+    await clerk.openSignIn();
+    expect(fake.openSignIn.mock.calls.map(([props]) => props.unsafeMetadata.wmSignupIntent))
+      .toEqual(['trial', 'plan', 'other']);
+  });
+
+  it('still opens signup without attribution when analytics is off', async () => {
+    const fake = installFakeClerk(null);
+    const clerk = await import('@/services/clerk');
+    localStorage.setItem('wm-analytics-opt-out', '1');
+    try {
+      await clerk.openSignUp('follow');
+      expect(fake.openSignUp).toHaveBeenCalledTimes(1);
+      expect(fake.openSignUp.mock.calls[0]![0]).not.toHaveProperty('unsafeMetadata');
+    } finally {
+      localStorage.removeItem('wm-analytics-opt-out');
+    }
+  });
+
   it('loads Clerk, opens the sign-in modal once, and settles', async () => {
     const fake = installFakeClerk(null);
     const clerk = await import('@/services/clerk');
@@ -66,6 +169,49 @@ describe('Sign In clicked before Clerk loads', () => {
 
     expect(fake.load).toHaveBeenCalledTimes(1);
     expect(fake.openSignIn).not.toHaveBeenCalled();
+  });
+
+  it.each(['openSignIn', 'openSignUp'] as const)('explains blocked storage and retries %s after access returns', async (action) => {
+    const fake = installFakeClerk(null);
+    const clerk = await import('@/services/clerk');
+    const failure = vi.fn();
+    window.addEventListener('wm:auth-unavailable', failure);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Denied', 'SecurityError');
+    });
+    try {
+      await clerk[action]();
+      expect(fake.load).not.toHaveBeenCalled();
+      expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        detail: { reason: 'site_data_blocked', action: action === 'openSignIn' ? 'open-sign-in' : 'open-sign-up' },
+      }));
+      expect(document.querySelector('.toast-notification')?.textContent).toContain('Allow them for this site');
+    } finally {
+      storage.mockRestore();
+      log.mockRestore();
+      window.removeEventListener('wm:auth-unavailable', failure);
+    }
+    await clerk[action]();
+    expect(fake[action]).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an SDK SecurityError actionable when storage is readable', async () => {
+    const fake = installFakeClerk(null);
+    fake.load.mockRejectedValue(new DOMException('SDK error', 'SecurityError'));
+    const clerk = await import('@/services/clerk');
+    const failure = vi.fn();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    window.addEventListener('wm:auth-unavailable', failure);
+    try {
+      await clerk.openSignIn();
+      expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        detail: { reason: 'clerk_load_failed', action: 'open-sign-in' },
+      }));
+    } finally {
+      log.mockRestore();
+      window.removeEventListener('wm:auth-unavailable', failure);
+    }
   });
 
   it('resolves rather than rejects when Clerk fails to load, and says so', async () => {

@@ -13,10 +13,9 @@
  *  - two curated families are never merged: the curated map already decided
  *    they are different publishers, and a shared wire copy does not change who
  *    published it;
- *  - an item without a real lead never merges: two outlets can write the same
- *    short headline independently, so a headline alone is not evidence of a
- *    shared copy;
- *  - a family that carried more than one copy shared with others merges with
+ *  - by default an item without a real lead never merges. A caller may supply
+ *    a short-copy key, still subject to the curated and hub guards;
+ *  - a family sharing copies with different groups of publishers merges with
  *    nobody: a hub reprinting two independent reports must not join them.
  *
  * A copy under a Reuters, AP or AFP headline is a different case: the wire is
@@ -114,9 +113,10 @@ export function copyContainment(a, b) {
  * @template {{ source?: unknown; title?: unknown; snippet?: unknown; description?: unknown }} T
  * @param {readonly T[]} items
  * @param {(item: T) => string} [familyFor] defaults to publisherFamilyForItem
+ * @param {(item: T) => string | undefined} [shortCopyKey] optional identity for items too short to shingle
  * @returns {SyndicationResult<T>}
  */
-export function detectSyndication(items, familyFor = publisherFamilyForItem) {
+export function detectSyndication(items, familyFor = publisherFamilyForItem, shortCopyKey) {
   const list = Array.isArray(items) ? items : [];
   const familyByItem = new Map();
   for (const item of list) familyByItem.set(item, familyFor(item) || '');
@@ -152,12 +152,21 @@ export function detectSyndication(items, familyFor = publisherFamilyForItem) {
     curatedOf.set(root, curatedA ?? curatedB ?? null);
   };
 
+  const familiesByCopy = new Map();
+  const addCopy = (copy, family) => {
+    if (!familiesByCopy.has(copy)) familiesByCopy.set(copy, new Set());
+    familiesByCopy.get(copy).add(family);
+  };
   const comparable = [];
   for (const item of list) {
     const family = familyByItem.get(item);
     if (!family) continue;
     const shingles = copyShingles(item);
     if (shingles) comparable.push({ family, shingles });
+    else if (shortCopyKey) {
+      const key = shortCopyKey(item);
+      if (key) addCopy(key, family); // String keys stay distinct from numeric shingle groups.
+    }
   }
   // Group ITEMS into copies first. Merging families pair by pair would let one
   // family that carried two different copies (a hub reprinting two outlets)
@@ -175,18 +184,23 @@ export function detectSyndication(items, familyFor = publisherFamilyForItem) {
       }
     }
   }
-  const familiesByCopy = new Map();
-  comparable.forEach(({ family }, i) => {
-    const copy = findCopy(i);
-    if (!familiesByCopy.has(copy)) familiesByCopy.set(copy, new Set());
-    familiesByCopy.get(copy).add(family);
-  });
+  comparable.forEach(({ family }, i) => addCopy(findCopy(i), family));
+  // A brief and a full article shared by the same families are one
+  // relationship. Only different groups can establish a reprint hub.
+  const shortGroups = new Set();
   const sharedCopies = new Map();
-  for (const families of familiesByCopy.values()) {
+  for (const [copy, families] of familiesByCopy) {
     if (families.size < 2) continue;
+    // Short keys are inserted before the numeric shingle groups. Preserve
+    // the original long-copy rules unless a brief shares this exact group.
+    if (typeof copy === 'string' || shortGroups.size) {
+      const group = JSON.stringify([...families].sort());
+      if (shortGroups.has(group)) continue;
+      if (typeof copy === 'string') shortGroups.add(group);
+    }
     for (const family of families) sharedCopies.set(family, (sharedCopies.get(family) ?? 0) + 1);
   }
-  // A family that shares more than one copy is ambiguous: it stays on its own,
+  // A family in multiple sharing groups is ambiguous: it stays on its own,
   // and it does not link the families of either copy to each other.
   for (const families of familiesByCopy.values()) {
     const [first, ...rest] = [...families].filter((family) => sharedCopies.get(family) === 1);

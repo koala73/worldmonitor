@@ -14,7 +14,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
 } from '../scripts/_llm-model-timeouts.mjs';
 import { extractDelimitedBlock } from '../scripts/lib/js-source-structure.mjs';
 import { ACCUMULATOR_RETENTION_MS } from '../scripts/_forecast-evidence-archive.mjs';
@@ -867,22 +866,20 @@ describe('news digest methodology parity', () => {
       .map((m) => m[1]);
     const sharedModels = {
       OPENROUTER_FREE_BACKUP_MODEL,
-      OPENROUTER_FREE_PRIMARY_MODEL,
-    };
+        };
     const providerModels = [...weeklyBriefSrc.matchAll(/model:\s*(?:'([^']+)'|([A-Z_]+))/g)]
       .map((m) => m[1] || sharedModels[m[2]]);
     const weeklyTemperature = extractNumericConst(weeklyBriefSrc, 'BRIEF_TEMPERATURE');
 
-    assert.deepEqual(providerNames, ['openrouter', 'openrouter-free', 'openrouter-free-backup']);
+    assert.deepEqual(providerNames, ['openrouter', 'openrouter-free-backup']);
     assert.deepEqual(providerModels, [
       'deepseek/deepseek-v4-flash',
-      'google/gemma-4-26b-a4b-it:free',
       'nvidia/nemotron-3.5-super-vl:free',
     ]);
     assert.equal(weeklyTemperature, 0.3);
 
     assertDocMatches(
-      /Regional weekly briefs[\s\S]*tr(?:y|ies) OpenRouter first[\s\S]*`deepseek\/deepseek-v4-flash`[\s\S]*`google\/gemma-4-26b-a4b-it:free`[\s\S]*`nvidia\/nemotron-3\.5-super-vl:free`[\s\S]*temperature\s+`0\.3`/, // pragma: allowlist secret
+      /Regional weekly briefs[\s\S]*tr(?:y|ies) OpenRouter first[\s\S]*`deepseek\/deepseek-v4-flash`[\s\S]*`nvidia\/nemotron-3\.5-super-vl:free`[\s\S]*temperature\s+`0\.3`/, // pragma: allowlist secret
       'regional weekly brief provider order, models, and temperature',
     );
     assertDocMatches(

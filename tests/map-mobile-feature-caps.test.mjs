@@ -59,7 +59,7 @@ describe('mobile SVG map feature caps and label reflow skip (#4463 / U7)', () =>
     // raw field instead would spend the layer's share on events the cutoff
     // discards and render none of the ones that survive it (#7112).
     const overlays = sliceBetween(
-      'private renderOverlays(projection: d3.GeoProjection): void {',
+      'private renderOverlays(projection: GeoProjection): void {',
       'private renderConflictEventMarkers(',
     );
     const slicesIdx = overlays.indexOf('const slices = this.overlayFeedSlices();');

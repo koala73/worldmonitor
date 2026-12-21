@@ -230,7 +230,7 @@ function mountPlugin(): void {
     usageNotice.hidden = !admission;
     if (!admission) return;
     const { remaining, limit, resetsAt } = admission.usage;
-    usageNotice.textContent = `${remaining === null ? 'Unlimited allowance' : `${remaining} of ${limit} requests remaining`}, at the last dashboard request. Resets ${new Date(resetsAt).toLocaleString()}. Opening this dashboard uses 1 request; its news panels and map loads are included. Refresh uses 1 new request.${headlineAnalysis ? ' AI summaries and translations are separate requests.' : ''}`;
+    usageNotice.textContent = `${remaining === null ? 'Unlimited allowance' : `${remaining} of ${limit} requests remaining`}, at the last dashboard request. Resets ${new Date(resetsAt).toLocaleString('en-US')}. Opening this dashboard uses 1 request; its news panels and map loads are included. Refresh uses 1 new request.${headlineAnalysis ? ' AI summaries and translations are separate requests.' : ''}`;
   }
 
   function refreshDashboard(): Promise<void> {
@@ -288,7 +288,7 @@ function mountPlugin(): void {
       const terms = view.country ? countryMentionTerms(view.country) : null;
       const items = allItems.filter(item =>
         (!view.source || item.source === view.source) &&
-        (!terms || mentionsCountry(`${item.title} ${item.locationName ?? ''}`, terms)) &&
+        (!terms || mentionsCountry(`${item.title}\n\n${item.locationName ?? ''}`, terms)) &&
         (cutoff == null || (!item.pubDateMissing && item.pubDate.getTime() >= cutoff)));
       panel.getElement().hidden = Boolean(view.category && view.category !== category);
       panel.setRefreshDegraded(digest.coverage?.servedStale === true);

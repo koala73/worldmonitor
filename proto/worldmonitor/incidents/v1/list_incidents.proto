@@ -1,0 +1,112 @@
+syntax = "proto3";
+
+package worldmonitor.incidents.v1;
+
+import "buf/validate/validate.proto";
+import "sebuf/http/annotations.proto";
+import "worldmonitor/incidents/v1/incident.proto";
+
+// ListIncidentsRequest queries deduplicated public safety incidents with
+// intersecting geographic, time, category, severity, confidence, and status filters.
+message ListIncidentsRequest {
+  // Restrict to EU-27 member states. Intersects with `countries` when both are set.
+  bool eu_only = 1 [(sebuf.http.query) = {name: "eu_only"}];
+
+  // ISO 3166-1 alpha-2 country codes (up to 50). Intersects with `eu_only`.
+  repeated string countries = 2 [
+    (sebuf.http.query) = {name: "countries"},
+    (buf.validate.field).repeated.max_items = 50
+  ];
+
+  // Bounding box as "minLon,minLat,maxLon,maxLat" in WGS84 decimal degrees.
+  string bbox = 3 [
+    (sebuf.http.query) = {name: "bbox"},
+    (buf.validate.field).string.max_len = 128
+  ];
+
+  // Center latitude in decimal degrees [-90, 90] for radius search.
+  optional double lat = 4 [(sebuf.http.query) = {name: "lat"}];
+
+  // Center longitude in decimal degrees [-180, 180] for radius search.
+  optional double lon = 5 [(sebuf.http.query) = {name: "lon"}];
+
+  // Search radius in kilometers (0 < radius_km <= 5000). Requires lat and lon.
+  optional double radius_km = 6 [(sebuf.http.query) = {name: "radius_km"}];
+
+  // Include region and multi_area approximate locations in spatial queries.
+  bool include_approximate = 7 [(sebuf.http.query) = {name: "include_approximate"}];
+
+  // Include unknown-location incidents on non-spatial queries (always excluded on bbox/radius).
+  bool include_unknown_location = 8 [(sebuf.http.query) = {name: "include_unknown_location"}];
+
+  // Inclusive lower time bound, Unix epoch ms.
+  int64 from = 9 [
+    (buf.validate.field).int64.gte = 0,
+    (sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER,
+    (sebuf.http.query) = {name: "from"}
+  ];
+
+  // Inclusive upper time bound, Unix epoch ms.
+  int64 to = 10 [
+    (buf.validate.field).int64.gte = 0,
+    (sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER,
+    (sebuf.http.query) = {name: "to"}
+  ];
+
+  // Time field to filter and sort by: "occurred_at" (default) or "updated_at".
+  string time_field = 11 [
+    (sebuf.http.query) = {name: "time_field"},
+    (buf.validate.field).string.max_len = 32
+  ];
+
+  // Incident classes to include (empty means all classes).
+  repeated string categories = 12 [
+    (sebuf.http.query) = {name: "categories"},
+    (buf.validate.field).repeated.max_items = 16
+  ];
+
+  // Minimum severity threshold: low, medium, high, or critical.
+  string min_severity = 13 [
+    (sebuf.http.query) = {name: "min_severity"},
+    (buf.validate.field).string.max_len = 16
+  ];
+
+  // Lifecycle statuses to include (default: new, developing).
+  repeated string statuses = 14 [
+    (sebuf.http.query) = {name: "statuses"},
+    (buf.validate.field).repeated.max_items = 8
+  ];
+
+  // Minimum confidence threshold: low_unverified, single_source, corroborated, or confirmed.
+  string min_confidence = 15 [
+    (sebuf.http.query) = {name: "min_confidence"},
+    (buf.validate.field).string.max_len = 32
+  ];
+
+  // Page size (default 50, max 200).
+  int32 page_size = 16 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 200,
+    (sebuf.http.query) = {name: "page_size"}
+  ];
+
+  // Opaque continuation cursor bound to filters, access scope, and snapshot watermark.
+  optional string cursor = 17 [
+    (buf.validate.field).string.max_len = 4096,
+    (sebuf.http.query) = {name: "cursor"}
+  ];
+}
+
+// ListIncidentsResponse returns one page of deduplicated incidents with a
+// snapshot-to-change sync checkpoint and compact coverage metadata.
+message ListIncidentsResponse {
+  repeated Incident incidents = 1;
+  string next_cursor = 2;
+  string sync_checkpoint = 3;
+  int64 snapshot_at = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int32 total_matched = 5;
+  bool has_more = 6;
+  IncidentRetentionMeta retention = 7;
+  IncidentCoverageSummary coverage = 8;
+  bool upstream_unavailable = 9;
+}

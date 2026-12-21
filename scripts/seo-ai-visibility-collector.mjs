@@ -518,12 +518,23 @@ export function normalizeSearchExport(
     const explicitMetrics = normalizeSearchMetrics(rawWindow, { includeIndexedPages: true });
     const aggregate = aggregateSearchRows(normalizedQueryRows, false);
     const metrics = mergeMetrics(explicitMetrics, aggregate, rawWindow);
+    const rawDeclaredPages = sourceValue(rawWindow, 'declaredPages');
+    const declaredPages = rawDeclaredPages === undefined
+      ? undefined
+      : finiteNumber(rawDeclaredPages, `windows.${window.label}.declaredPages`);
+    if (declaredPages !== undefined && declaredPages !== null) {
+      invariant(
+        Number.isInteger(declaredPages),
+        `windows.${window.label}.declaredPages must be an integer or null`,
+      );
+    }
     queryRows.push(...normalizedQueryRows);
     pageFamilyRows.push(...normalizedPageRows);
     normalizedWindows.push({
       label: window.label,
       startDate: window.startDate,
       endDate: window.endDate,
+      ...(declaredPages === undefined ? {} : { declaredPages }),
       metrics,
     });
   }

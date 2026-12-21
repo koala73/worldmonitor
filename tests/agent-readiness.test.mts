@@ -183,11 +183,13 @@ describe('agent homepage routing', () => {
       ['https://www.worldmonitor.app/', 'Claude-SearchBot/1.0'],
       ['https://www.worldmonitor.app/', 'Bingbot/2.0'],
       ['https://www.worldmonitor.app/', 'NotClaudeBot/1.0'],
-      ['https://www.worldmonitor.app/dashboard', 'ClaudeBot/1.0'],
       ['https://tech.worldmonitor.app/', 'ClaudeBot/1.0'],
     ]) {
       assert.equal(await middleware(new Request(url, { headers: { 'User-Agent': ua } })), undefined);
     }
+    // An agent on the dashboard gets the dashboard page, never the homepage Markdown.
+    const dashboard = await middleware(new Request('https://www.worldmonitor.app/dashboard', { headers: { 'User-Agent': 'ClaudeBot/1.0' } }));
+    assert.equal(dashboard?.headers.get('x-middleware-rewrite'), 'https://www.worldmonitor.app/api/dashboard-shell');
   });
 
   it('keeps legacy map links on the dashboard redirect', async () => {

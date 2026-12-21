@@ -172,6 +172,7 @@ describe("checkout stamps a signed login email (#6335)", () => {
     expect(payload.customer).toEqual({ email: "short.form@example.com", name: "Ada Lovelace" });
     expect(payload.minimal_address).toBe(true);
     expect(payload.feature_flags).toEqual({
+      single_page: true,
       allow_discount_code: true,
       allow_customer_editing_email: true,
       allow_customer_editing_name: true,

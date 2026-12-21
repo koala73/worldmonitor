@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { guardProBuiltOutput, shouldSkipProBuiltOutput } from './_lib/pro-built-output.mjs';
 import { describe, it } from 'node:test';
+import { glossaryHead } from '../blog-site/src/lib/glossary-head.ts';
 import { VARIANT_META } from '../src/config/variant-meta.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,7 +32,6 @@ describe('reported landing-page SEO metadata', () => {
     const blogIndex = source('blog-site/src/pages/index.astro');
     const authorPage = source('blog-site/src/pages/authors/elie-habib.astro');
     const glossaryIndex = source('blog-site/src/pages/glossary/index.astro');
-    const glossaryTerm = source('blog-site/src/pages/glossary/[slug].astro');
 
     const blogTitle = blogIndex.match(/metaTitle="([^"]+)"/)?.[1];
     const blogDescription = blogIndex.match(/<Base\s+[\s\S]*?description="([^"]+)"/)?.[1];
@@ -42,9 +42,9 @@ describe('reported landing-page SEO metadata', () => {
     assertDescription('blog index', blogDescription);
     assertDescription('Elie Habib author archive', authorDescription);
     assertDescription('glossary index', glossaryDescription);
-    assert.match(
-      glossaryTerm,
-      /const metaTitle = term\.abbr[\s\S]*?\$\{term\.abbr\} Definition \| World Monitor/,
+    assert.equal(
+      glossaryHead({ term: 'Country Instability Index', abbr: 'CII', short: 'Short.' }).title,
+      'CII Definition | World Monitor',
       'abbreviated glossary terms must use compact definition titles',
     );
   });
