@@ -1626,6 +1626,7 @@ export class EventHandlerManager implements AppModule {
           markAction: (action) => lifecycle.markD0Action(userId, action),
           canShowProOffer: () => stillCurrent() && canShowD0ProOffer(userId, state.cohort),
           onProOfferShown: () => trackGateHit('lifecycle-d0-follow-pro'),
+          onProOfferVisible: () => trackGateHit('lifecycle-d0-follow-pro-visible'),
           openNotificationsSettings: () => this.ctx.unifiedSettings?.open('notifications'),
         },
       });

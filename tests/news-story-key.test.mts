@@ -25,7 +25,7 @@ const {
 const { NEWS_GLOBAL_IMPORTANCE_SCORE } = require('../scripts/lib/notification-delivery-tiers.cjs');
 
 // A sighting a realtime rule delivers, and two it does not.
-const DELIVERABLE = { severity: 'critical', importanceScore: 83 };
+const DELIVERABLE = { severity: 'critical', importanceScore: 86 };
 const LOW_SCORE_CRITICAL = { severity: 'critical', importanceScore: 73 };
 const HIGH = { severity: 'high', importanceScore: 69 };
 
@@ -63,7 +63,8 @@ test('a sighting no realtime rule delivers does not share a key with one that is
   assert.notEqual(newsStoryKey(CNN, HIGH), newsStoryKey(CNN, DELIVERABLE));
   assert.notEqual(newsStoryKey(CNN, LOW_SCORE_CRITICAL), newsStoryKey(CNN, DELIVERABLE));
   assert.equal(newsStoryKey(CNN, LOW_SCORE_CRITICAL), newsStoryKey(CNN, HIGH));
-  assert.equal(newsStoryKey(CNN, { severity: 'critical', importanceScore: 82 }), newsStoryKey(CNN, DELIVERABLE));
+  assert.equal(newsStoryKey(CNN, { severity: 'critical', importanceScore: 85 }), newsStoryKey(CNN, DELIVERABLE));
+  assert.notEqual(newsStoryKey(CNN, { severity: 'critical', importanceScore: 84 }), newsStoryKey(CNN, DELIVERABLE));
 });
 
 test('a critical sighting without a score counts as delivered, as the relay treats it', () => {
@@ -85,7 +86,7 @@ test('a clause ending in a domain does not take another headline\'s publisher co
 
 test('a headline too short for a story key claims its exact title, per audience', () => {
   assert.equal(newsAlertClaimKey(CNN, DELIVERABLE), newsStoryKey(CNN, DELIVERABLE));
-  assert.equal(newsAlertClaimKey('Israel strikes Lebanon', DELIVERABLE), 'news-title:realtime:israel strikes lebanon');
+  assert.equal(newsAlertClaimKey('Israel strikes Lebanon', DELIVERABLE), 'news-title:realtime85:israel strikes lebanon');
   assert.notEqual(newsAlertClaimKey('Israel strikes Lebanon', DELIVERABLE), newsAlertClaimKey('Israel strikes Lebanon!', DELIVERABLE));
   assert.equal(newsAlertClaimKey('Israel strikes Lebanon', { severity: 'high' }), 'news-title:standard:israel strikes lebanon');
   assert.equal(newsAlertClaimKey('', DELIVERABLE), '');
@@ -618,10 +619,10 @@ test('the coverage ledger write stops waiting at its deadline when Redis stalls'
 test('a rejected copy cannot claim the key a local copy needs (#10977)', () => {
   // Country-scoped rules take local news from 78. An earlier copy at 77 reaches
   // nobody, so it must not claim the key of a copy at 78, and a later copy at
-  // 82 or more still gets its own key for global delivery.
+  // 85 or more still gets its own key for global delivery.
   const local = newsStoryKey(CNN, { severity: 'critical', importanceScore: 78, primaryCountryCode: 'US' });
   assert.notEqual(newsStoryKey(CNN, { severity: 'critical', importanceScore: 77, primaryCountryCode: 'US' }), local);
-  assert.equal(newsStoryKey(CNN, { severity: 'critical', importanceScore: 81, primaryCountryCode: 'US' }), local);
+  assert.equal(newsStoryKey(CNN, { severity: 'critical', importanceScore: 84, primaryCountryCode: 'US' }), local);
   assert.notEqual(local, newsStoryKey(CNN, DELIVERABLE));
 });
 

@@ -302,7 +302,7 @@ const LITERAL_SIZE = {
   'src/components/CountryTimeline.ts': 5, // country page
   'src/components/DeckGLMap.ts': 5,
   'src/components/EnterpriseSeatsSection.ts': 12,
-  'src/components/GlobeMap.ts': 72,
+  'src/components/GlobeMap.ts': 71,
   'src/components/LlmStatusIndicator.ts': 1,
   'src/components/Map.ts': 9,
   'src/components/MapPopup.ts': 38,

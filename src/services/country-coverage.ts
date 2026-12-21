@@ -12,6 +12,7 @@ import {
   COUNTRY_COVERAGE_TIMELINE_LANES,
   buildCountryEventQueryTerms,
   countryCoverageTimelineSeverity,
+  countryHeadlineQuery,
   googleNewsSearchFeedUrl,
   splitGoogleNewsTitle,
 } from '../../shared/country-coverage-rules';
@@ -51,7 +52,15 @@ function throwIfAborted(signal?: AbortSignal): void {
 export async function fetchCountryCoverage(
   country: string,
   searchTerms: string[] = [],
-  options: { signal?: AbortSignal } = {},
+  options: {
+    signal?: AbortSignal;
+    /** Names to search headlines for, when the display name is not one news uses. */
+    headlineNames?: readonly string[];
+    /** Country-disambiguating terms when the country name is also a common person's name. */
+    headlineContextTerms?: readonly string[];
+    /** Applied before the headline limit, so unrelated stories cannot fill it. */
+    isCountryHeadline?: (title: string) => boolean;
+  } = {},
 ): Promise<CountryCoverage> {
   throwIfAborted(options.signal);
   const eventTerms = buildCountryEventQueryTerms(country, searchTerms);
@@ -63,7 +72,7 @@ export async function fetchCountryCoverage(
   const [headlineItems, eventItems] = await Promise.all([
     fetchFeed({
       name: `Country coverage: ${country}`,
-      url: rssProxyUrl(googleNewsSearchFeedUrl(`"${country}" when:7d`)),
+      url: rssProxyUrl(googleNewsSearchFeedUrl(countryHeadlineQuery(options.headlineNames ?? [country], options.headlineContextTerms))),
     }, { ...feedOptions, maxItems: COUNTRY_HEADLINE_CANDIDATES }),
     fetchFeed({
       name: `Country events: ${country}`,
@@ -75,6 +84,7 @@ export async function fetchCountryCoverage(
   const headlines = headlineItems
     .filter(item => effectivePubDateMs(item) >= cutoff)
     .map(normalizeGoogleNewsItem)
+    .filter(item => options.isCountryHeadline?.(item.title) ?? true)
     // Keyword search also returns reference pages and promotional material.
     .flatMap(item => {
       if (hasReviewedSourceType(item.source)) return [item];

@@ -264,6 +264,8 @@ const r2 = (n) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : n);
 const pt = (lon, lat) => [r2(lon), r2(lat)];
 const compact = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0)));
 
+const figureText = (f) => f && `${f.value} (${f.source}, ${f.asOf})`;
+
 export function buildStaticLayers() {
   const cables = UNDERSEA_CABLES.map((c) => compact({
     id: c.id,
@@ -312,8 +314,8 @@ export function buildStaticLayers() {
       lat: r2(z.center[1]),
       intensity: z.intensity,
       parties: z.parties,
-      casualties: z.casualties,
-      displaced: z.displaced,
+      casualties: figureText(z.casualties),
+      displaced: figureText(z.displaced),
       startDate: z.startDate,
       description: z.description,
     })),

@@ -31,7 +31,7 @@ const TITLE = 'Three tankers struck by projectiles near the Strait of Hormuz, sh
 // An unlisted feed scores as tier 4, so the copy alone sits under the realtime bar.
 const SOURCE = 'Cached Wording Test Feed';
 const OTHER_WORDING = 'Shipping firm says three of its tankers were hit by projectiles near Hormuz';
-const OTHER_FAMILIES = ['label:wording test wire', 'label:wording test daily', 'label:wording test radio'];
+const OTHER_FAMILIES = ['label:wording test wire', 'label:wording test daily', 'label:wording test radio', 'label:wording test chronicle'];
 
 async function listen(server) {
   server.listen(0, '127.0.0.1');
@@ -87,6 +87,13 @@ async function startUpstash(t) {
     }
     if (name === 'EVAL') {
       if (command[3] === API_FANOUT_LIST) apiFanout.push(JSON.parse(command[4]));
+      if (command[2] === '2' && command[4] === EVENT_QUEUE) {
+        const dedupKey = command[3];
+        if (strings.has(dedupKey)) return 'DUP';
+        queued.push(JSON.parse(command[5]));
+        strings.set(dedupKey, '1');
+        return 'OK';
+      }
       return 1;
     }
     if (name === 'ZADD') {

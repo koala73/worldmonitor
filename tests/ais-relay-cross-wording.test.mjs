@@ -59,9 +59,9 @@ describe('relay cross-wording corroboration (#10977)', () => {
       { title: 'critical under the bar', level: 'critical' },
       { title: 'high copy', level: 'high' },
       { title: 'medium copy', level: 'medium' },
-      { title: 'critical over the bar', level: 'critical', meta: { corroborationCount: 4 } },
+      { title: 'critical over the bar', level: 'critical', meta: { corroborationCount: 5 } },
       { title: 'critical with coverage', level: 'critical' },
-    ], new Map([['critical with coverage', ['a', 'b', 'c', 'd']]]));
+    ], new Map([['critical with coverage', ['a', 'b', 'c', 'd', 'e']]]));
     assert.deepEqual(titlesOf(h.recorded), ['critical under the bar', 'high copy', 'critical over the bar', 'critical with coverage']);
     assert.deepEqual(h.recorded.map((s) => s.level), ['critical', 'high', 'critical', 'critical']);
     assert.deepEqual(titlesOf(h.checked), ['critical under the bar']);

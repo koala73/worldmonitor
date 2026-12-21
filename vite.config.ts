@@ -1603,6 +1603,12 @@ export default defineConfig(({ mode, command }) => {
             if (id.endsWith('/src/services/persistent-cache.ts')) {
               return 'persistent-cache';
             }
+            // persistent-cache and bootstrap both use this helper. Left unassigned,
+            // Rollup puts it in the bootstrap chunk, so persistent-cache imports
+            // bootstrap (Clerk, entitlements, Convex) and the two form a cycle.
+            if (id.endsWith('/src/utils/with-timeout.ts')) {
+              return 'with-timeout';
+            }
             if (id.endsWith('/src/services/rss.ts')) {
               return 'rss';
             }

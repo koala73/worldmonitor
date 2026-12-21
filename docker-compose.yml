@@ -104,6 +104,10 @@ services:
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
       UPSTASH_REDIS_REST_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       UPSTASH_ALLOW_INSECURE_HTTP: "true"
+      # Compose ships no notification-relay worker; disable event queueing by
+      # default so wm:events:queue does not grow unboundedly in Redis (#12779).
+      # Set RELAY_NOTIFICATIONS_ENABLED=true in .env if you attach a worker.
+      RELAY_NOTIFICATIONS_ENABLED: "${RELAY_NOTIFICATIONS_ENABLED:-false}"
       UCDP_ACCESS_TOKEN: "${UCDP_ACCESS_TOKEN:-}"
       # Optional: Jev shadows the classify seed and records disagreements; it decides nothing.
       TYPESAFE_API_KEY: "${TYPESAFE_API_KEY:-}"
@@ -138,6 +142,8 @@ services:
       REDIS_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       SEED_INTERVAL_SECONDS: "${SEED_INTERVAL_SECONDS:-1800}"
       SEED_TIMEOUT: "${SEED_TIMEOUT:-1800}"
+      # Same switch as ais-relay: no worker drains wm:events:queue (#12779).
+      RELAY_NOTIFICATIONS_ENABLED: "${RELAY_NOTIFICATIONS_ENABLED:-false}"
       # The keys run-seeders.sh reads (optional — a seeder without its key skips)
       NASA_FIRMS_API_KEY: "${NASA_FIRMS_API_KEY:-${FIRMS_API_KEY:-}}"
       FIRMS_API_KEY: "${FIRMS_API_KEY:-}"

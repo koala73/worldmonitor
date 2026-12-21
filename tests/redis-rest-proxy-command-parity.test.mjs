@@ -716,3 +716,19 @@ describe('Idempotency-Key lock release passes the proxy EVAL allowlist (#12705)'
     assert.equal(accepts(buildGate(), ['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', 'idem:v1:x', 'marker']), true);
   });
 });
+
+it('pins the atomic notification claim-and-push script by exact bytes (#12785)', async () => {
+  const { default: dedup } = await import('../scripts/shared/notification-dedup.cjs');
+  const gate = buildGate();
+  assert.equal(gate.ALLOWED_EVAL_SCRIPTS.has(dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT), true);
+  assert.equal(
+    accepts(gate, ['EVAL', dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT, '2', 'wm:notif:scan-dedup:test', 'wm:events:queue', '{}', '1800', 'token']),
+    true,
+  );
+  assert.equal(
+    accepts(gate, ['EVAL', `${dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT} `, '2', 'wm:notif:scan-dedup:test', 'wm:events:queue', '{}', '1800', 'token']),
+    false,
+  );
+  const relaySrc = readFileSync(resolve(repoRoot, 'scripts/ais-relay.cjs'), 'utf8');
+  assert.match(relaySrc, /upstashEval\(\s*CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,\s*\[dedupKey, 'wm:events:queue'\],/);
+});

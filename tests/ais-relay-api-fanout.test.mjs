@@ -25,10 +25,10 @@ function blockAfter(marker, length = 1200) {
 describe('ais-relay API fan-out tee', () => {
   it('requires the shared id module and tees only the fan-out event types after a confirmed queue push', () => {
     assert.match(relaySrc, /require\('\.\/lib\/occurrence-events\.cjs'\)/);
-    const publish = blockAfter('async function publishNotificationEvent(', 5000);
+    const publish = blockAfter('async function publishNotificationEvent(', 6000);
     assert.match(publish, /const fanout = API_FANOUT_EVENT_TYPES\.has\(eventType\)/);
     // Id first, so the queue message and the tee copy are the same bytes.
-    assert.ok(publish.indexOf('occurrenceEventIdFor(eventType, payload, publishedAt)') < publish.indexOf("upstashLpush('wm:events:queue', msg)"));
+    assert.ok(publish.indexOf('occurrenceEventIdFor(eventType, payload, publishedAt)') < publish.indexOf('CLAIM_AND_PUSH_NOTIFICATION_SCRIPT'));
     // Tee after the LPUSH succeeded, inside the `ok` branch, before the log line.
     const okBranch = publish.slice(publish.indexOf('if (ok) {'));
     assert.ok(okBranch.indexOf('teeApiFanout(eventType, msg)') < okBranch.indexOf('[Notify] Queued'));
@@ -43,9 +43,9 @@ describe('ais-relay API fan-out tee', () => {
     assert.ok(id > 0 && resolve > id, 'the event id comes from the link as the caller passed it');
     // Both the repeat tee and the queue push send the resolved message; a dedup
     // hit that tees nothing asks Google nothing.
-    assert.match(publish, /teeApiFanout\(eventType, await message\(\)\)/);
-    const queue = publish.slice(publish.indexOf('if (!dedupDecision.shouldPublish) {'));
-    assert.ok(queue.indexOf('const msg = await message();') < queue.indexOf("upstashLpush('wm:events:queue', msg)"));
+    assert.match(publish, /teeApiFanout\(eventType, msg \?\? await message\(\)\)/);
+    assert.ok(publish.indexOf('upstashKeyExists(dedupKey)') < publish.indexOf('msg = await message();'));
+    assert.ok(publish.indexOf('msg = await message();') < publish.indexOf('CLAIM_AND_PUSH_NOTIFICATION_SCRIPT'));
     assert.match(blockAfter("eventType: 'rss_alert',", 2200), /resolveLink: alertArticleLink,/);
   });
 

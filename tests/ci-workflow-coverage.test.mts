@@ -481,6 +481,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/circuit-breaker-persistence.spec.ts',
   'e2e/imd-hydration.spec.ts',
   'e2e/mcp-webcam.spec.ts',
+  'e2e/news-panel-activity.spec.ts',
   'e2e/dev-server-hermetic.spec.ts',
   'e2e/pinned-webcams.spec.ts',
   'e2e/pro-activation.spec.ts',

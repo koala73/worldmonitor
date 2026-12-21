@@ -10,8 +10,7 @@
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
-        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-10"
+        "on": "2026-12-20"
       },
       "wordings": [
         {
@@ -27,7 +26,7 @@
           "corroborationFrom": "inferred: the score log no longer holds this row and the relay latency log gives only score=83; a tier-2 critical copy scores 83 with a corroboration of 1",
           "observedScore": 83,
           "scoreNow": 83,
-          "reaches": "realtime",
+          "reaches": "none",
           "context": "The same live blog's earlier headline, queued at 03:38 (relay alert latency log: score=83 severity=critical variant=full). It is the alert the 07:00 headline is checked against as a possible reworded repeat; it is not about ADNOC and does not count toward the outcome."
         },
         {
@@ -42,7 +41,7 @@
           "corroboration": 1,
           "observedScore": 81,
           "scoreNow": 83,
-          "reaches": "realtime"
+          "reaches": "none"
         },
         {
           "source": "Shipping & Freight",
@@ -115,63 +114,47 @@
       ],
       "matches": [
         {
-          "candidate": "Middle East War: Iran attacks Bahrain, ADNOC vessel hit in Hormuz, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
-          "earlier": "Middle East War: Iran attacks Bahrain, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
-          "similarity": 0.942265778756834
-        },
-        {
           "candidate": "ADNOC Says One of Its Vessels Attacked in Strait of Hormuz - - WANA News Agency",
           "earlier": "Middle East War: Iran attacks Bahrain, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
-          "similarity": 0.5186146952100663
+          "similarity": 0.5185218125328154
         },
         {
           "candidate": "ADNOC Says One of Its Vessels Attacked in Strait of Hormuz - - WANA News Agency",
           "earlier": "Middle East War: Iran attacks Bahrain, ADNOC vessel hit in Hormuz, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
-          "similarity": 0.6365537547709855,
+          "similarity": 0.6365405131383589,
           "same": false
         },
         {
           "candidate": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
           "earlier": "Middle East War: Iran attacks Bahrain, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
-          "similarity": 0.5496391325090396
+          "similarity": 0.5494280686422652
         },
         {
           "candidate": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
           "earlier": "Middle East War: Iran attacks Bahrain, ADNOC vessel hit in Hormuz, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
-          "similarity": 0.664898511140437,
+          "similarity": 0.6647855013082014,
           "same": false
         },
         {
           "candidate": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
           "earlier": "ADNOC Says One of Its Vessels Attacked in Strait of Hormuz - - WANA News Agency",
-          "similarity": 0.8023362888061083,
+          "similarity": 0.8023138643167894,
           "same": true
         },
         {
           "candidate": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
           "earlier": "UAE's ADNOC L&S says one crew member missing after attack on its vessel in Hormuz - Reuters",
-          "similarity": 0.7083640366569639,
+          "similarity": 0.7082802797327811,
           "same": true
         },
         {
           "candidate": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
           "earlier": "UAE's ADNOC L&S says one crew member missing after attack on its vessel in Hormuz - Rock Hill Herald",
-          "similarity": 0.7072339038382854,
+          "similarity": 0.707186784981821,
           "same": true
         }
       ],
-      "rewrites": [
-        {
-          "candidate": "Middle East War: Iran attacks Bahrain, ADNOC vessel hit in Hormuz, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
-          "earlier": [
-            "Middle East War: Iran attacks Bahrain, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm"
-          ],
-          "votes": [
-            0,
-            0
-          ]
-        }
-      ]
+      "knownMiss": "With NEWS_GLOBAL_IMPORTANCE_SCORE = 85, the lone uncorroborated Tier-2 Gulf News live-blog copy (83) stays below the global realtime bar, and OilPrice.com (tier 4, 3 families) scores 79."
     },
     {
       "id": "hormuz-lpg-tanker-strike",
@@ -182,8 +165,7 @@
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
-        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-10"
+        "on": "2026-12-20"
       },
       "wordings": [
         {
@@ -243,8 +225,13 @@
           "seenAt": "2026-11-17T18:37:32.699Z",
           "corroboration": 1,
           "observedScore": 73,
-          "scoreNow": 83,
-          "reaches": "realtime"
+          "scoreNow": 89,
+          "reaches": "realtime",
+          "corroboratedBy": [
+            "guardian",
+            "label:times of india",
+            "reuters"
+          ]
         },
         {
           "source": "Reuters — Panama",
@@ -276,8 +263,12 @@
           "seenAt": "2026-11-18T04:35:14.205Z",
           "corroboration": 1,
           "observedScore": 72,
-          "scoreNow": 83,
-          "reaches": "realtime"
+          "scoreNow": 86,
+          "reaches": "realtime",
+          "corroboratedBy": [
+            "guardian",
+            "nbc-news"
+          ]
         },
         {
           "source": "The Independent",
@@ -307,39 +298,56 @@
           "corroboration": 1,
           "observedScore": 73,
           "scoreNow": 83,
-          "reaches": "realtime",
-          "repeatOf": "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian"
+          "reaches": "none"
         }
       ],
       "matches": [
         {
           "candidate": "Second Strike on LPG Tanker in Strait of Hormuz Leaves One Missing, Two Injured - gCaptain",
           "earlier": "Missile attack targets LPG tanker with 24 Indians in Strait of Hormuz; all crew safe",
-          "similarity": 0.78072594453865,
+          "similarity": 0.7806608834419999,
           "same": false
         },
         {
           "candidate": "Second Strike on LPG Tanker in Strait of Hormuz Leaves One Missing, Two Injured - gCaptain",
           "earlier": "Crew abandon gas tanker off Hormuz after being hit by projectile, sources say - Reuters",
-          "similarity": 0.737583131457484,
+          "similarity": 0.7375910570090873,
           "same": false
         },
         {
-          "candidate": "Dramatic moment oil tanker erupts into huge inferno in Strait of Hormuz - The Independent",
+          "candidate": "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian",
+          "earlier": "Missile attack targets LPG tanker with 24 Indians in Strait of Hormuz; all crew safe",
+          "similarity": 0.6195480601686049,
+          "same": true
+        },
+        {
+          "candidate": "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian",
+          "earlier": "Crew abandon gas tanker off Hormuz after being hit by projectile, sources say - Reuters",
+          "similarity": 0.674946788912685,
+          "same": true
+        },
+        {
+          "candidate": "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian",
+          "earlier": "Second Strike on LPG Tanker in Strait of Hormuz Leaves One Missing, Two Injured - gCaptain",
+          "similarity": 0.6951453629382642,
+          "same": false
+        },
+        {
+          "candidate": "Gas tanker in Strait of Hormuz set ablaze - NBC News",
           "earlier": "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian",
-          "similarity": 0.7821194848194228
-        }
-      ],
-      "rewrites": [
+          "similarity": 0.7714864354265147,
+          "same": true
+        },
+        {
+          "candidate": "Gas tanker in Strait of Hormuz set ablaze - NBC News",
+          "earlier": "Crew abandons gas tanker off Oman after being hit by projectile, sources say - Reuters",
+          "similarity": 0.5471557009281051
+        },
         {
           "candidate": "Dramatic moment oil tanker erupts into huge inferno in Strait of Hormuz - The Independent",
-          "earlier": [
-            "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian"
-          ],
-          "votes": [
-            1,
-            1
-          ]
+          "earlier": "Gas tanker in Strait of Hormuz set ablaze - NBC News",
+          "similarity": 0.7851870153080966,
+          "same": false
         }
       ]
     },
@@ -353,7 +361,7 @@
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-10"
+        "on": "2026-12-20"
       },
       "wordings": [
         {
@@ -368,7 +376,7 @@
           "corroboration": 1,
           "observedScore": 83,
           "scoreNow": 83,
-          "reaches": "realtime"
+          "reaches": "local"
         },
         {
           "source": "Kyiv Independent",
@@ -386,8 +394,7 @@
           "corroboratedBy": [
             "bbc",
             "kyiv-independent"
-          ],
-          "repeatOf": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
+          ]
         },
         {
           "source": "The Hindu",
@@ -417,8 +424,8 @@
           "scoreNow": 76,
           "reaches": "none",
           "corroboratedBy": [
-            "ndtv",
-            "label:hindu"
+            "label:hindu",
+            "ndtv"
           ]
         }
       ],
@@ -426,35 +433,35 @@
         {
           "candidate": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
           "earlier": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine",
-          "similarity": 0.7511142902010762,
+          "similarity": 0.751219833209827,
           "same": true
         },
         {
           "candidate": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
           "earlier": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine",
-          "similarity": 0.650737862362447,
+          "similarity": 0.6506856420998677,
           "same": false
         },
         {
           "candidate": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
           "earlier": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
-          "similarity": 0.5793481890950627
+          "similarity": 0.579278242222412
         },
         {
           "candidate": "Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea",
           "earlier": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine",
-          "similarity": 0.6584686202435784,
+          "similarity": 0.6584870624770134,
           "same": false
         },
         {
           "candidate": "Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea",
           "earlier": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
-          "similarity": 0.5963530287170872
+          "similarity": 0.5963133102726601
         },
         {
           "candidate": "Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea",
           "earlier": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
-          "similarity": 0.8364369611999856,
+          "similarity": 0.8363489325072875,
           "same": true
         }
       ],
@@ -505,7 +512,7 @@
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-10"
+        "on": "2026-12-20"
       },
       "wordings": [
         {
@@ -518,7 +525,7 @@
           "corroboration": 1,
           "observedScore": 73,
           "scoreNow": 83,
-          "reaches": "realtime",
+          "reaches": "local",
           "loggedInputsScoreNow": 83,
           "loggedInputsScoreNowBecause": "CNA was tier 4 in the relay on 2026-11-14 because the relay tier map left out the Telegram table, where CNA is tier 2; the relay now loads that table"
         },
@@ -531,9 +538,12 @@
           "seenAt": "2026-11-14T05:13:34.625Z",
           "corroboration": 1,
           "observedScore": 83,
-          "scoreNow": 83,
+          "scoreNow": 86,
           "reaches": "realtime",
-          "repeatOf": "Iran says two oil tankers hit by mines in Strait of Hormuz"
+          "corroboratedBy": [
+            "label:cna",
+            "label:national"
+          ]
         },
         {
           "source": "Shipping & Freight",
@@ -547,7 +557,7 @@
           "corroboration": 1,
           "observedScore": 73,
           "scoreNow": 83,
-          "reaches": "realtime"
+          "reaches": "local"
         },
         {
           "source": "Strategic Chokepoints",
@@ -560,15 +570,50 @@
           "seenAt": "2026-11-14T13:04:30.884Z",
           "corroboration": 1,
           "observedScore": 72,
-          "scoreNow": 82,
-          "reaches": "realtime"
+          "scoreNow": 85,
+          "reaches": "realtime",
+          "corroboratedBy": [
+            "label:jerusalem post",
+            "the-independent"
+          ]
         }
       ],
       "matches": [
         {
           "candidate": "Middle East latest: IRGC says two oil tankers caught fire after hitting sea mines in Hormuz",
           "earlier": "Iran says two oil tankers hit by mines in Strait of Hormuz",
-          "similarity": 0.8170750220468702
+          "similarity": 0.8170104387960923,
+          "same": true
+        },
+        {
+          "candidate": "Iran says oil tanker on fire after naval mine strike in eastern Strait of Hormuz - The Jerusalem Post",
+          "earlier": "Iran says two oil tankers hit by mines in Strait of Hormuz",
+          "similarity": 0.8380207955774529,
+          "same": false
+        },
+        {
+          "candidate": "Iran says oil tanker on fire after naval mine strike in eastern Strait of Hormuz - The Jerusalem Post",
+          "earlier": "Middle East latest: IRGC says two oil tankers caught fire after hitting sea mines in Hormuz",
+          "similarity": 0.7838423614710948,
+          "same": false
+        },
+        {
+          "candidate": "Oil tanker on fire after hitting mine in Strait of Hormuz - The Independent",
+          "earlier": "Iran says two oil tankers hit by mines in Strait of Hormuz",
+          "similarity": 0.7562854954138476,
+          "same": false
+        },
+        {
+          "candidate": "Oil tanker on fire after hitting mine in Strait of Hormuz - The Independent",
+          "earlier": "Middle East latest: IRGC says two oil tankers caught fire after hitting sea mines in Hormuz",
+          "similarity": 0.800042761144847,
+          "same": false
+        },
+        {
+          "candidate": "Oil tanker on fire after hitting mine in Strait of Hormuz - The Independent",
+          "earlier": "Iran says oil tanker on fire after naval mine strike in eastern Strait of Hormuz - The Jerusalem Post",
+          "similarity": 0.792939482719559,
+          "same": true
         }
       ],
       "rewrites": [
@@ -640,33 +685,20 @@
           "seenAt": "2026-11-29T11:07:54.699Z",
           "observedScore": 83,
           "scoreNow": 83,
-          "reaches": "realtime",
-          "repeatOf": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News"
-        }
-      ],
-      "rewrites": [
-        {
-          "candidate": "Russian strikes on Ukraine kill three as Moscow claims to capture village",
-          "earlier": [
-            "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News"
-          ],
-          "votes": [
-            1,
-            1
-          ]
+          "reaches": "none"
         }
       ],
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
-        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-10"
+        "on": "2026-12-20"
       },
       "matches": [
         {
           "candidate": "Russian strikes on Ukraine kill three as Moscow claims to capture village",
           "earlier": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News",
-          "similarity": 0.60021762337225
+          "similarity": 0.6003043414256095,
+          "same": false
         }
       ]
     },
@@ -700,7 +732,7 @@
           "seenAt": "2026-12-05T00:43:31.235Z",
           "observedScore": 83,
           "scoreNow": 83,
-          "reaches": "realtime"
+          "reaches": "none"
         },
         {
           "source": "Gulf News",
@@ -712,72 +744,33 @@
           "seenAt": "2026-12-05T02:58:14.276Z",
           "observedScore": 83,
           "scoreNow": 83,
-          "reaches": "realtime",
-          "repeatOf": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night"
-        }
-      ],
-      "rewrites": [
-        {
-          "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
-          "earlier": [
-            "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
-            "Pilot rescued after US fighter jet downed in Strait of Hormuz"
-          ],
-          "votes": [
-            [
-              1,
-              2
-            ],
-            [
-              1,
-              2
-            ]
-          ]
+          "reaches": "none"
         }
       ],
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
-        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-10"
+        "on": "2026-12-20"
       },
       "matches": [
         {
           "candidate": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
           "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
-          "similarity": 0.34865029381994606
-        },
-        {
-          "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
-          "earlier": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
-          "similarity": 0.7185716645267749
+          "similarity": 0.348997601042177
         },
         {
           "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
           "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
-          "similarity": 0.5846900092777063
+          "similarity": 0.5847356299942112
         },
         {
-          "candidate": "middle east war: riyadh targeted for third straight night",
+          "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
           "earlier": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
-          "similarity": 0.8230267597414671
-        },
-        {
-          "candidate": "middle east war: riyadh targeted for third straight night",
-          "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
-          "similarity": 0.35348163166970614
-        },
-        {
-          "candidate": "us fighter jet crashes near iran",
-          "earlier": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
-          "similarity": 0.3404044517167927
-        },
-        {
-          "candidate": "us fighter jet crashes near iran",
-          "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
-          "similarity": 0.6934571514125254
+          "similarity": 0.7186614726137242,
+          "same": false
         }
-      ]
+      ],
+      "knownMiss": "With NEWS_GLOBAL_IMPORTANCE_SCORE = 85, the lone uncorroborated Tier-2 Al Jazeera live-blog copy (83) and Gulf News compound roundup (83) both stay below the global realtime bar until a second independent publisher confirms the Riyadh strike."
     },
     {
       "id": "colombia-pasto-el-tarra-roundup",
@@ -841,14 +834,13 @@
           "loggedInputsScoreNow": 73,
           "loggedInputsScoreNowBecause": "shadow:score-log:v5 logged importanceScore 85 from corroborationCount=1 plus cross-wording corroboration; on the logged count of 1 alone, Latin America scores 73.",
           "scoreNow": 82,
-          "reaches": "realtime",
+          "reaches": "none",
           "corroboratedBy": [
             "aljazeera",
             "label:cbs news",
             "label:dw.com",
             "ndtv"
-          ],
-          "repeatOf": "Colombia President Says He Was Targeted In Drone Attack That Killed 1"
+          ]
         },
         {
           "source": "Antigua.news",
@@ -867,16 +859,6 @@
       ],
       "rewrites": [
         {
-          "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
-          "earlier": [
-            "Colombia President Says He Was Targeted In Drone Attack That Killed 1"
-          ],
-          "votes": [
-            1,
-            1
-          ]
-        },
-        {
           "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
           "earlier": [
             "Colombia President Says He Was Targeted In Drone Attack That Killed 1"
@@ -891,49 +873,49 @@
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-10"
+        "on": "2026-12-20"
       },
       "matches": [
         {
           "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
           "earlier": "Colombia President Says He Was Targeted In Drone Attack That Killed 1",
-          "similarity": 0.82366315512086,
+          "similarity": 0.823612727490206,
           "same": true
         },
         {
           "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
           "earlier": "One killed in drone attack that Colombian president says targeted him",
-          "similarity": 0.8143175390985121,
+          "similarity": 0.8142514865769691,
           "same": true
         },
         {
           "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
           "earlier": "Colombian president says his chopper was targeted by drone strike",
-          "similarity": 0.828416656712385,
+          "similarity": 0.8284229982207453,
           "same": true
         },
         {
           "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
           "earlier": "Colombia President Says He Was Targeted In Drone Attack That Killed 1",
-          "similarity": 0.7972204826561033,
+          "similarity": 0.7972447778545888,
           "same": false
         },
         {
           "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
           "earlier": "One killed in drone attack that Colombian president says targeted him",
-          "similarity": 0.8299048832204097,
+          "similarity": 0.8298976053740049,
           "same": false
         },
         {
           "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
           "earlier": "Colombian president says his chopper was targeted by drone strike",
-          "similarity": 0.8127185079184301,
+          "similarity": 0.812749694598491,
           "same": false
         },
         {
           "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
           "earlier": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
-          "similarity": 0.8000973703841074,
+          "similarity": 0.8000114915786953,
           "same": false
         }
       ]
@@ -968,38 +950,19 @@
           "seenAt": "2026-12-12T02:58:29.506Z",
           "observedScore": 83,
           "scoreNow": 83,
-          "reaches": "realtime",
-          "repeatOf": "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters"
-        }
-      ],
-      "rewrites": [
-        {
-          "candidate": "Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10",
-          "earlier": [
-            "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters"
-          ],
-          "votes": [
-            1,
-            1
-          ]
+          "reaches": "none"
         }
       ],
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
         "judgeModel": "anthropic/claude-sonnet-5.5",
-        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-12"
+        "on": "2026-12-20"
       },
       "matches": [
         {
           "candidate": "Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10",
           "earlier": "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters",
-          "similarity": 0.4570607943126646
-        },
-        {
-          "candidate": "gaza strikes kill 10",
-          "earlier": "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters",
-          "similarity": 0.6700375414008012
+          "similarity": 0.4569762173205485
         }
       ]
     },

@@ -77,6 +77,7 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     __setConvexClientForTests(null);
     __setClerkInstanceForTests(null);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -182,8 +183,8 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
   });
 
   it.each([
-    ['country', 'UA', 'Ukraine', 'unlimited countries'],
-    ['beat', 'shipping', 'Shipping & Chokepoints', 'beats'],
+    ['country', 'UA', 'Ukraine', 'last 24 hours'],
+    ['beat', 'shipping', 'shipping routes', 'this week'],
   ])('offers Pro only once after a successful %s follow, with a free exit', async (kind, id, name, benefit) => {
     const deps = makeD0Deps({ canShowProOffer: () => true, onProOfferShown: vi.fn() });
     const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
@@ -191,10 +192,12 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(el.querySelector('a')).toBeNull();
     el.querySelector<HTMLButtonElement>(`[data-lifecycle-${kind}="${id}"]`)!.click();
     await flush();
-    expect(el.textContent).toContain(`Keep following ${name} for free`);
-    expect(el.textContent).toContain(benefit);
+    const example = el.querySelector('.wm-lifecycle-example')!;
+    expect(example.textContent).toContain('Ask WM Analyst with Pro');
+    expect(example.textContent).toContain(name);
+    expect(example.textContent).toContain(benefit);
     const link = el.querySelector('a')!;
-    expect(link.href).toBe('https://www.worldmonitor.app/pro#pricing');
+    expect(link.href).toBe('https://www.worldmonitor.app/pro?wm_reactivate_plan=pro_monthly#pricing');
     const monthly = productFacts.plans.find((p) => p.planKey === 'pro_monthly')!;
     expect(link.textContent).toContain(`$${monthly.price?.toFixed(2)}/month`);
     expect(link.dataset.umamiEvent).toBe('lifecycle-d0-follow-pro-click');
@@ -202,10 +205,46 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     await flush();
     expect(deps.onProOfferShown).toHaveBeenCalledTimes(1);
     expect(el.querySelectorAll('a')).toHaveLength(1);
+    expect(example.textContent).toContain(name);
+    expect(el.querySelector('[data-lifecycle-dismiss]')!.textContent).toBe('Continue for free');
     expect(el.querySelector('[data-lifecycle-start-trial]')).toBeNull();
     el.querySelector<HTMLButtonElement>('[data-lifecycle-dismiss]')!.click();
     expect(handle.isConnected).toBe(false);
     expect(deps.markAction).toHaveBeenCalledWith(`${kind}_followed`);
+  });
+
+  it.each(['visible', 'expired', 'closed'])('counts only eligible viewport reach (%s)', async (mode) => {
+    let intersect!: (entries: { intersectionRatio: number }[]) => void;
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: typeof intersect) { intersect = callback; }
+      observe = observe;
+      disconnect = disconnect;
+    });
+    let eligible = true;
+    const visible = vi.fn();
+    const deps = makeD0Deps({ canShowProOffer: () => eligible, onProOfferVisible: visible });
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', deps });
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!.click();
+    await flush();
+    expect(observe).toHaveBeenCalledWith(handle.element.querySelector('a'));
+    intersect([{ intersectionRatio: 0.49 }]);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    intersect([{ intersectionRatio: 1 }]);
+    expect(visible).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(observe).toHaveBeenCalledTimes(2);
+    disconnect.mockClear();
+    if (mode === 'closed') handle.close();
+    if (mode === 'expired') eligible = false;
+    intersect([{ intersectionRatio: 0.5 }]);
+    intersect([{ intersectionRatio: 1 }]);
+    expect(visible).toHaveBeenCalledTimes(mode === 'visible' ? 1 : 0);
+    expect(disconnect).toHaveBeenCalled();
+    handle.close();
   });
 
   it.each(['canShowProOffer', 'onProOfferShown'] as const)('finishes a saved follow when %s throws', async (callback) => {

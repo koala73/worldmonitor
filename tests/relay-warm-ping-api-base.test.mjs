@@ -69,7 +69,10 @@ describe('relay warm-ping startup retry', () => {
       [urlConst]: url,
       warmPingHeaders: () => ({}),
       RELAY_API_KEY: 'test',
-      console: { log() {}, warn() {} },
+      RELAY_NOTIFICATIONS_ENABLED: true,
+      // The seeders catch their own errors, so a name missing from this scope
+      // would otherwise pass unnoticed.
+      console: { log() {}, warn: (...args) => assert.doesNotMatch(args.join(' '), /is not defined/) },
       publishChokepointDisruptionAlerts: async () => ({ stateWritten: true }),
       upstashGet: null,
       upstashSet: null,
