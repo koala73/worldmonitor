@@ -163,6 +163,17 @@ describe('brief-only RSS fetch policy', () => {
     releaseFrance();
   });
 
+  it('hands stored headlines over with a live check of the Headline Memory setting', async () => {
+    proxyMocks.fetchWithProxy.mockImplementation(async () => new Response(overlappingRss(OVERLAPPING_TITLES)));
+    await fetchFeed({ name: 'Memory feed', url: 'https://example.com/memory.xml' });
+
+    expect(memoryMocks.vectorStoreIngest).toHaveBeenCalledOnce();
+    const [, stillAllowed] = memoryMocks.vectorStoreIngest.mock.calls[0] as unknown as [unknown, () => boolean];
+    expect(stillAllowed()).toBe(true);
+    memoryMocks.isHeadlineMemoryEnabled.mockReturnValue(false);
+    expect(stillAllowed()).toBe(false);
+  });
+
   it('looks beyond five raw headlines, then returns at most five reviewed items', async () => {
     const unreviewed = Array.from({ length: 5 }, (_, index) => `Italy reference page ${index} - Britannica`);
     const reviewed = Array.from({ length: 6 }, (_, index) => `Italy trade report ${index} - Reuters`);

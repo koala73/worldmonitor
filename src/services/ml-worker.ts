@@ -194,7 +194,8 @@ export class MLWorkerManager {
         // are registered now belong to the next one.
         if (lifecycleGeneration !== this.lifecycleGeneration) return false;
         if (!initialized) {
-          this.settleReadyWaiters(false);
+          // A swap retries on its own and answers the waiters when it ends.
+          if (!this.recyclingModels) this.settleReadyWaiters(false);
           return false;
         }
       } finally {
@@ -497,7 +498,10 @@ export class MLWorkerManager {
         if (!retry) break;
         ready = await retry;
       }
-      if (this.recyclingModels === reloading) this.recyclingModels = null;
+      if (this.recyclingModels === reloading) {
+        this.recyclingModels = null;
+        this.settleReadyWaiters(ready);
+      }
       if (this.swapPromise === swap) this.swapPromise = null;
     })();
     this.swapPromise = swap;
@@ -795,15 +799,21 @@ export class MLWorkerManager {
     );
   }
 
+  /**
+   * Store headlines for {@link vectorStoreSearch}. A batch can wait here for a
+   * worker, so `stillAllowed` is asked again just before it is sent: a setting
+   * changed in another tab does not reach this manager.
+   */
   async vectorStoreIngest(
-    items: Array<{ text: string; pubDate: number; source: string; url: string; tags?: string[] }>
+    items: Array<{ text: string; pubDate: number; source: string; url: string; tags?: string[] }>,
+    stillAllowed: () => boolean = () => true,
   ): Promise<number> {
     this.desiredModels.add('embeddings');
     const releases = this.embeddingsReleases;
     if (!await this.ensureReady()) return 0;
     // Headline Memory was turned off while this batch waited for a worker.
     // Nothing has been sent yet, so nothing may be stored.
-    if (releases !== this.embeddingsReleases) return 0;
+    if (releases !== this.embeddingsReleases || !stillAllowed()) return 0;
     return this.request<number>('vector-store-ingest', { items });
   }
 

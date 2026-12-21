@@ -869,6 +869,59 @@ describe('MLWorkerManager recovery', () => {
       expect(manager.canStoreHeadlines).toBe(false);
     });
 
+    it('does not store a held batch when the setting was turned off in another tab', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      // No unload reaches this manager: only the tab that changed the setting
+      // hears about it. The shared stored value is all this tab can check.
+      let enabled = true;
+      const ingest = manager.vectorStoreIngest(
+        [{ text: 'a', pubDate: 1, source: 's', url: 'u' }],
+        () => enabled,
+      );
+      enabled = false;
+      workerHarness.instances[1]!.emitReady();
+
+      await expect(ingest).resolves.toBe(0);
+      const sent = workerHarness.instances.flatMap(worker => worker.posted.map(({ type }) => type));
+      expect(sent).not.toContain('vector-store-ingest');
+    });
+
+    it('keeps a whenReady() waiter through a failed replacement', async () => {
+      const manager = createManager({ readyTimeoutMs: 20, recoveryBaseDelayMs: 50 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      const waiter = manager.whenReady('during-swap');
+      await vi.waitFor(() => expect(workerHarness.instances[1]!.terminated).toBe(true));
+      workerHarness.autoReady = true;
+
+      await expect(waiter).resolves.toBe(true);
+      expect(manager.isModelLoaded('embeddings')).toBe(true);
+    });
+
+    it('answers a whenReady() waiter false once the swap has used every retry', async () => {
+      const manager = createManager({ readyTimeoutMs: 10 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      await expect(manager.whenReady('during-swap')).resolves.toBe(false);
+      // The first replacement plus three retries, and no waiter left behind.
+      expect(workerHarness.instances).toHaveLength(5);
+      expect((manager as unknown as { readyWaiters: Map<string, unknown> }).readyWaiters.size).toBe(0);
+    });
+
     it('answers an init made while the swap is retrying once a retry succeeds', async () => {
       const manager = createManager({ readyTimeoutMs: 200 });
       expect(await manager.init()).toBe(true);
