@@ -2,6 +2,7 @@ import { isDesktopRuntime } from './runtime';
 import { invokeTauri } from './tauri-bridge';
 import { isStorageQuotaExceeded, isQuotaError, markStorageQuotaExceeded } from '@/utils/storage-quota';
 import { safeStorageKeys, safeStorageRemove } from '@/utils/safe-storage';
+import { withTimeout } from '@/utils/with-timeout';
 
 type CacheEnvelope<T> = {
   key: string;
@@ -127,9 +128,15 @@ function validateBreakerPrefix(prefix: string): void {
 
 export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<T> | null> {
   const pending = pendingForKey(key);
-  // Reading storage before the pending operations finish could return an entry
-  // that is being deleted, so a wait that runs out is a miss.
-  if (pending.length > 0 && !(await settlesWithin(Promise.all(pending), READ_WAIT_MS))) return null;
+  if (pending.length > 0) {
+    try {
+      await withTimeout(Promise.all(pending), READ_WAIT_MS, 'persistent-cache-read-wait');
+    } catch {
+      // Pending operations never reject, so this is the timeout. Reading storage
+      // now could return an entry that is being deleted, so it is a miss.
+      return null;
+    }
+  }
 
   if (isDesktopRuntime()) {
     try {
@@ -177,25 +184,6 @@ const BACKEND_DELETE_MS = 4_000;
 const keyQueues = new Map<string, Promise<void>>();
 const prefixDeletes = new Set<{ prefix: string; done: Promise<void> }>();
 
-/** Resolves true once `promise` settles either way, or false after `ms`. */
-function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), ms);
-    const finish = () => {
-      clearTimeout(timer);
-      resolve(true);
-    };
-    promise.then(finish, finish);
-  });
-}
-
-async function attemptDelete(deletion: Promise<void>): Promise<void> {
-  if (!(await settlesWithin(deletion, BACKEND_DELETE_MS))) {
-    throw new Error(`No answer within ${BACKEND_DELETE_MS} ms`);
-  }
-  return deletion;
-}
-
 function pendingForKey(key: string): Promise<void>[] {
   const pending = [...prefixDeletes].filter((entry) => key.startsWith(entry.prefix)).map((entry) => entry.done);
   const previous = keyQueues.get(key);
@@ -210,7 +198,7 @@ function runAfter(before: Promise<void>[], op: () => Promise<void>): { result: P
   const done = new Promise<void>((resolve) => { release = resolve; });
   const start = () => {
     const result = op();
-    void settlesWithin(result, OPERATION_HOLD_MS).then(release);
+    void withTimeout(result, OPERATION_HOLD_MS, 'persistent-cache-hold').then(release, release);
     return result;
   };
   return { result: before.length === 0 ? start() : Promise.all(before).then(start), done };
@@ -324,15 +312,15 @@ export function deletePersistentCache(key: string): Promise<void> {
   return runForKey(key, async () => {
     if (isDesktopRuntime()) {
       try {
-        await attemptDelete(invokeTauri<void>('delete_cache_entry', { key }));
-      } catch {
-        // Still clear browser storage below
+        await withTimeout(invokeTauri<void>('delete_cache_entry', { key }), BACKEND_DELETE_MS, 'persistent-cache-desktop-delete');
+      } catch (error) {
+        console.warn('[persistent-cache] Desktop delete failed; still clearing browser storage', error);
       }
     }
 
     if (isIndexedDbAvailable()) {
       try {
-        await attemptDelete(deleteFromIndexedDb(key));
+        await withTimeout(deleteFromIndexedDb(key), BACKEND_DELETE_MS, 'persistent-cache-idb-delete');
       } catch (error) {
         console.warn('[persistent-cache] IndexedDB delete failed', error);
         cacheDbPromise = null;
@@ -354,15 +342,15 @@ export async function deletePersistentCacheByPrefix(prefix: string): Promise<voi
   await runForPrefix(prefix, async () => {
     if (isDesktopRuntime()) {
       try {
-        await attemptDelete(invokeTauri<void>('delete_cache_entries_by_prefix', { prefix }));
-      } catch {
-        // Still clear browser storage below
+        await withTimeout(invokeTauri<void>('delete_cache_entries_by_prefix', { prefix }), BACKEND_DELETE_MS, 'persistent-cache-desktop-prefix-delete');
+      } catch (error) {
+        console.warn('[persistent-cache] Desktop prefix delete failed; still clearing browser storage', error);
       }
     }
 
     if (isIndexedDbAvailable()) {
       try {
-        await attemptDelete(deleteFromIndexedDbByPrefix(prefix));
+        await withTimeout(deleteFromIndexedDbByPrefix(prefix), BACKEND_DELETE_MS, 'persistent-cache-idb-prefix-delete');
       } catch (error) {
         console.warn('[persistent-cache] IndexedDB prefix delete failed', error);
         cacheDbPromise = null;

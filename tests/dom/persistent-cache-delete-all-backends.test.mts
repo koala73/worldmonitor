@@ -16,7 +16,19 @@ const tauri = vi.hoisted(() => ({
   // once (only the reply is late); `lands: 'late'` stores it on release, after
   // anything that ran in between.
   holdNextWrite: null as null | { fail: boolean; lands?: 'early' | 'late'; release: () => void },
+  // What the next deletes do: remove the entry, fail, or never answer.
+  deleteMode: 'ok' as 'ok' | 'reject' | 'hang',
+  // Holds the next delete until `release()`, and removes the entry only then.
+  holdNextDelete: null as null | { release: () => void },
 }));
+
+async function beforeTauriDelete(): Promise<void> {
+  const hold = tauri.holdNextDelete;
+  tauri.holdNextDelete = null;
+  if (hold) await new Promise<void>((resolve) => { hold.release = resolve; });
+  if (tauri.deleteMode === 'reject') throw new Error('delete refused');
+  if (tauri.deleteMode === 'hang') await new Promise<void>(() => {});
+}
 
 vi.mock('@/services/runtime', () => ({ isDesktopRuntime: () => desktop.enabled }));
 vi.mock('@/services/tauri-bridge', () => ({
@@ -39,9 +51,11 @@ vi.mock('@/services/tauri-bridge', () => ({
         return raw ? JSON.parse(raw) : null;
       }
       case 'delete_cache_entry':
+        await beforeTauriDelete();
         tauri.entries.delete(key);
         return;
       case 'delete_cache_entries_by_prefix':
+        await beforeTauriDelete();
         for (const k of [...tauri.entries.keys()]) {
           if (k.startsWith(payload.prefix as string)) tauri.entries.delete(k);
         }
@@ -129,6 +143,8 @@ beforeEach(() => {
   tauri.entries.clear();
   tauri.failWrites = false;
   tauri.holdNextWrite = null;
+  tauri.deleteMode = 'ok';
+  tauri.holdNextDelete = null;
   localStorage.clear();
   idbRows = installFakeIndexedDb();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -265,17 +281,127 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
     expect((idbRows.get('news:big') as { data?: unknown } | undefined)?.data).toEqual({ version: 2 });
   });
 
-  it('operations on other keys do not wait for a slow write', async () => {
+  // Checked while the first operation is still held: awaiting the second one
+  // would also pass if it only ran once the 10 s hold expired.
+  type Cache = Awaited<ReturnType<typeof freshCache>>;
+  it.each<[string, string, (cache: Cache) => void, (cache: Cache) => Promise<void>]>([
+    ['a write, while another key is being written', 'news:slow', () => {},
+      (cache) => cache.setPersistentCache('news:other', 1)],
+    ['a write, while a prefix delete that does not cover it is pending', 'breaker:news:a',
+      (cache) => { void cache.deletePersistentCacheByPrefix('breaker:news:'); },
+      (cache) => cache.setPersistentCache('breaker:other:a', 1)],
+    ['a prefix delete, while a key it does not cover is being written', 'breaker:other:a', () => {},
+      (cache) => cache.deletePersistentCacheByPrefix('breaker:news:')],
+  ])('operations on other keys do not wait: %s', async (_name, slowKey, alsoPending, unrelated) => {
     const cache = await freshCache();
-    const hold = { fail: false, lands: 'late' as const, release: () => {} };
-    tauri.holdNextWrite = hold;
-    const slow = cache.setPersistentCache('news:slow', 1);
+    vi.useFakeTimers();
+    try {
+      tauri.holdNextWrite = { fail: false, lands: 'late', release: () => {} };
+      void cache.setPersistentCache(slowKey, 'slow');
+      alsoPending(cache);
+      let settled = false;
+      void unrelated(cache).then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(settled).toBe(true);
+      expect(tauri.entries.has(slowKey)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['key', 'Tauri', false],
+    ['key', 'IndexedDB after Tauri fails', true],
+    ['prefix', 'Tauri', false],
+    ['prefix', 'IndexedDB after Tauri fails', true],
+  ] as const)('a write made during a slow %s delete is kept in %s', async (kind, _backend, failWrite) => {
+    const cache = await freshCache();
+    const hold = { release: () => {} };
+    tauri.holdNextDelete = hold;
+    const del = kind === 'key'
+      ? cache.deletePersistentCache('breaker:news:a')
+      : cache.deletePersistentCacheByPrefix('breaker:news:');
+    tauri.failWrites = failWrite;
+    const write = cache.setPersistentCache('breaker:news:a', { version: 2 });
+    // Long enough for a write that does not wait to reach storage first.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    hold.release();
+    await Promise.all([del, write]);
+
+    const stored = failWrite
+      ? idbRows.get('breaker:news:a')
+      : JSON.parse(tauri.entries.get('breaker:news:a') ?? 'null');
+    expect(stored).toMatchObject({ data: { version: 2 } });
+  });
+
+  it('a write waits for a running delete after the operation before that delete has finished', async () => {
+    const cache = await freshCache();
+    const holdWrite = { fail: false, lands: 'early' as const, release: () => {} };
+    const holdDelete = { release: () => {} };
+    tauri.holdNextWrite = holdWrite;
+    tauri.holdNextDelete = holdDelete;
+    const first = cache.setPersistentCache('news:a', { version: 1 });
+    const del = cache.deletePersistentCache('news:a');
+    holdWrite.release();
+    await first;
     await tick();
 
-    await cache.setPersistentCache('news:other', 2);
-    expect(tauri.entries.has('news:other')).toBe(true);
-    hold.release();
-    await slow;
+    const second = cache.setPersistentCache('news:a', { version: 2 });
+    await tick();
+    holdDelete.release();
+    await Promise.all([del, second]);
+    expect(JSON.parse(tauri.entries.get('news:a') ?? 'null')?.data).toEqual({ version: 2 });
+  });
+
+  it.each([
+    ['key', 'reject'], ['key', 'hang'], ['prefix', 'reject'], ['prefix', 'hang'],
+  ] as const)('a %s delete still clears browser storage and warns when Tauri does not delete (%s)', async (kind, mode) => {
+    const cache = await freshCache();
+    tauri.failWrites = true;
+    await cache.setPersistentCache('breaker:news:a', 1);
+    localStorage.setItem('worldmonitor-persistent-cache:breaker:news:a', '{}');
+    expect(idbRows.has('breaker:news:a')).toBe(true);
+    vi.mocked(console.warn).mockClear();
+
+    vi.useFakeTimers();
+    try {
+      tauri.deleteMode = mode;
+      let settled = false;
+      const del = kind === 'key'
+        ? cache.deletePersistentCache('breaker:news:a')
+        : cache.deletePersistentCacheByPrefix('breaker:news:');
+      void del.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(idbRows.has('breaker:news:a')).toBe(false);
+    expect(localStorage.getItem('worldmonitor-persistent-cache:breaker:news:a')).toBeNull();
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/Desktop (prefix )?delete failed/),
+      expect.any(Error),
+    );
+  });
+
+  it('a newer write waits until a delete has given up on every stuck backend', async () => {
+    const cache = await freshCache();
+    vi.useFakeTimers();
+    try {
+      tauri.deleteMode = 'hang';
+      (window as unknown as { indexedDB: unknown }).indexedDB = { open: () => ({}) };
+      void cache.deletePersistentCache('news:a');
+      void cache.setPersistentCache('news:a', { version: 2 });
+      // 4 s for Tauri, then 4 s for IndexedDB.
+      await vi.advanceTimersByTimeAsync(7_900);
+      expect(tauri.entries.has('news:a')).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(tauri.entries.has('news:a')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // Callers such as CircuitBreaker.clearCache() do not await the delete before
@@ -317,11 +443,18 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
     await freshCache();
     const { createCircuitBreaker } = await import('@/utils/circuit-breaker');
     const breaker = createCircuitBreaker<string>({ name: 'clear-then-execute', persistCache: true });
+    // Stored at once, but the reply is late, so the delete stays queued and a
+    // read that did not wait for it would find 'old'.
+    const hold = { fail: false, lands: 'early' as const, release: () => {} };
+    tauri.holdNextWrite = hold;
     await breaker.execute(async () => 'old', 'default');
     await vi.waitFor(() => expect(tauri.entries.has('breaker:clear-then-execute')).toBe(true));
 
     breaker.clearCache();
-    expect(await breaker.execute(async () => 'new', 'default')).toBe('new');
+    const result = breaker.execute(async () => 'new', 'default');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    hold.release();
+    expect(await result).toBe('new');
   });
 
   it('an operation that never settles does not block its key for good', async () => {
@@ -391,7 +524,14 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
     desktop.enabled = isDesktop;
     tauri.failWrites = true;
     if (backend === 'local') {
-      (window as unknown as { indexedDB: unknown }).indexedDB = undefined;
+      // Fails after the caller has changed `data`, as a real open would.
+      (window as unknown as { indexedDB: unknown }).indexedDB = {
+        open: () => {
+          const req: { error: null; onerror?: () => void } = { error: null };
+          setTimeout(() => req.onerror?.(), 0);
+          return req;
+        },
+      };
     }
     const cache = await freshCache();
     const data = { version: 2 };
