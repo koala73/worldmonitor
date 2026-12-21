@@ -386,6 +386,30 @@ const EDGE_HEADER_CASES = [
   },
 ];
 
+test('relay /rss: keeps the feed charset on a miss and a cache hit', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rss-charset-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctl = path.join(dir, 'mode');
+  fs.writeFileSync(ctl, 'reroute');
+  let requests = 0;
+  const upstream = http.createServer((req, res) => {
+    requests++;
+    res.writeHead(200, { 'Content-Type': 'application/rss+xml; Charset="utf-16"', Connection: 'close' });
+    res.end(Buffer.from('<?xml version="1.0"?><rss><channel/></rss>', 'utf16le'));
+  });
+  const upstreamPort = await listen(upstream);
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const { port } = await startRelay(t, upstreamPort, ctl, { RSS_TEST_TARGET: TARGET });
+  const pathname = `/rss?url=${encodeURIComponent(`http://${TARGET}/charset.xml`)}`;
+  for (const cache of ['MISS', 'HIT']) {
+    const res = await get(port, pathname);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['x-cache'], cache);
+    assert.equal(res.headers['content-type'], 'application/xml; charset=utf-16');
+  }
+  assert.equal(requests, 1);
+});
+
 for (const { target, feedPath, required, refuse } of EDGE_HEADER_CASES) {
   test(`relay /rss: ${target} gets the headers its edge requires`, async (t) => {
     const ctl = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rss-ssrf-')), 'mode');

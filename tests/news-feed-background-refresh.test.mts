@@ -169,6 +169,21 @@ describe('feed cache background refresh', () => {
     assert.equal(result.items[0]?.title, 'Story');
   });
 
+  it('reads a BOM-less UTF-16 feed when only the relay can reach it', async () => {
+    install(() => new Response(null, { status: 403 }));
+    process.env.WS_RELAY_URL = 'https://relay.example';
+    const origin = globalThis.fetch;
+    const title = 'Tin tức Việt Nam';
+    globalThis.fetch = (input, init) => String(input).startsWith('https://relay.example/')
+      ? Promise.resolve(new Response(Buffer.from(rss([title]), 'utf16le'), {
+        headers: { 'content-type': 'application/xml; charset=utf-16' },
+      }))
+      : origin(input, init);
+
+    const result = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    assert.equal(result.items[0]?.title, title);
+  });
+
   it('cancels unread direct and relay error bodies without waiting for cleanup', async () => {
     const cancelled: string[] = [];
     const unavailable = (leg: string) => new Response(new ReadableStream<Uint8Array>({

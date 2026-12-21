@@ -15278,8 +15278,12 @@ async function handleRelayRequest(req, res) {
             responseHandled = true;
             const data = Buffer.concat(chunks);
             const isSuccess = response.statusCode >= 200 && response.statusCode < 300;
+            // The bytes are still in the publisher's encoding. Keep the relay's
+            // XML media type and pass through only the charset label.
+            const charset = /;\s*charset\s*=\s*["']?([\w.:-]+)["']?\s*(?:;|$)/i.exec(response.headers['content-type'] || '')?.[1];
+            const contentType = charset ? `application/xml; charset=${charset}` : 'application/xml';
             const cacheEntry = {
-              data, contentType: 'application/xml', statusCode: response.statusCode, timestamp: Date.now(),
+              data, contentType, statusCode: response.statusCode, timestamp: Date.now(),
             };
             if (isSuccess) {
               cacheEntry.etag = response.headers.etag || null;
@@ -15290,7 +15294,7 @@ async function handleRelayRequest(req, res) {
               setBoundedCacheEntry(rssNegativeCache, feedUrl, cacheEntry, RSS_NEGATIVE_CACHE_MAX_ENTRIES);
             }
             const responseHeaders = {
-              'Content-Type': 'application/xml',
+              'Content-Type': contentType,
               'Cache-Control': isSuccess ? 'public, max-age=300' : 'no-cache',
               'CDN-Cache-Control': isSuccess ? 'public, max-age=600, stale-while-revalidate=300' : 'no-store',
               'X-Cache': 'MISS',

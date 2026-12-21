@@ -1280,7 +1280,7 @@ async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: Re
     }
     mark?.('relay_body');
     const { bytes, truncated } = await readBoundedResponsePrefix(resp, RSS_MAX_BODY_BYTES, controller.signal);
-    const relayText = new TextDecoder().decode(bytes);
+    const relayText = decodeFeedBody(bytes, resp.headers.get('content-type'));
     // Relay can also return CF-challenge HTML if the relay's IP is
     // challenged — apply the same sniff to keep the cache clean.
     if (!looksLikeRssXml(relayText)) {
