@@ -749,6 +749,30 @@ describe('MLWorkerManager recovery', () => {
       expect(replacement.posted.map(({ type }) => type)).not.toContain('vector-store-search');
     });
 
+    it('withholds stored headlines found after Headline Memory was turned off', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      const worker = workerHarness.instances[0]!;
+
+      // The search is already running when the user turns the feature off. A
+      // country brief would send what it returns to the server.
+      const search = manager.vectorStoreSearch(['q']);
+      const sent = () => worker.posted.find(({ type }) => type === 'vector-store-search');
+      await vi.waitFor(() => expect(sent()).toBeDefined());
+      workerHarness.deferUnloads = true;
+      void manager.unloadModel('embeddings');
+      worker.onmessage?.({
+        data: {
+          type: 'vector-store-search-result',
+          id: sent()!.id,
+          results: [{ text: 'a', pubDate: 1, source: 's', score: 0.9 }],
+        },
+      } as MessageEvent);
+
+      await expect(search).resolves.toEqual([]);
+    });
+
     it('counts an unload whose reply arrives after the request timed out', async () => {
       const manager = createManager();
       expect(await manager.init()).toBe(true);
@@ -805,7 +829,7 @@ describe('MLWorkerManager recovery', () => {
       }
     });
 
-    it('keeps routing and stores a batch that arrives after the first replacement failed', async () => {
+    it('sends other work to its fallback and stores a batch after the first replacement failed', async () => {
       const manager = createManager({ readyTimeoutMs: 20, recoveryBaseDelayMs: 200 });
       expect(await manager.init()).toBe(true);
       expect(await manager.loadModel('embeddings')).toBe(true);
@@ -815,14 +839,34 @@ describe('MLWorkerManager recovery', () => {
       expect(await manager.unloadModel('ner')).toBe(true);
       const replacement = workerHarness.instances[1]!;
       await vi.waitFor(() => expect(replacement.terminated).toBe(true));
-      // The manager is between the failed replacement and its retry. Feeds
-      // that arrive now must still be routed here and kept for the retry.
-      expect(manager.isAvailable).toBe(true);
-      expect(manager.isModelLoaded('embeddings')).toBe(true);
+      // The manager is between the failed replacement and its retry. Clustering,
+      // briefs and summaries have a fallback and must not wait for the retries;
+      // a feed batch has none, so it is still taken and kept for the retry.
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(false));
+      expect(manager.isModelLoaded('embeddings')).toBe(false);
+      expect(manager.canStoreHeadlines).toBe(true);
       const ingest = manager.vectorStoreIngest([{ text: 'a', pubDate: 1, source: 's', url: 'u' }]);
       workerHarness.autoReady = true;
 
       await expect(ingest).resolves.toBe(1);
+      expect(manager.isAvailable).toBe(true);
+    });
+
+    it('refuses headlines after Headline Memory is turned off between retries', async () => {
+      const manager = createManager({ readyTimeoutMs: 20, recoveryBaseDelayMs: 200 });
+      expect(manager.canStoreHeadlines).toBe(false);
+      expect(await manager.init()).toBe(true);
+      expect(manager.canStoreHeadlines).toBe(false);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(manager.canStoreHeadlines).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      await vi.waitFor(() => expect(workerHarness.instances[1]!.terminated).toBe(true));
+      expect(manager.canStoreHeadlines).toBe(true);
+      await manager.unloadModel('embeddings');
+      expect(manager.canStoreHeadlines).toBe(false);
     });
 
     it('answers an init made while the swap is retrying once a retry succeeds', async () => {

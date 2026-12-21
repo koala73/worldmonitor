@@ -38,8 +38,8 @@ Rules the swap follows:
 
 - It waits until no request is in flight, including a request the host timed out and the worker has not yet answered.
 - It waits until earlier worker crashes are forgiven, so a replacement that fails to start has the full retry budget.
-- If the replacement fails, the manager retries on its own. Until a worker is ready, the retries run out or the manager is terminated, `isAvailable` and `isModelLoaded()` keep answering for the models being reloaded, and a request that arrives is held for the retry.
-- A headline ingest or search that was waiting is dropped if Headline Memory is turned off in the meantime.
+- If the replacement fails, the manager retries on its own. While the first replacement starts, `isAvailable` and `isModelLoaded()` keep answering for the models being reloaded. Once it has failed they report the worker as unavailable, so clustering, briefs and summaries use their fallback instead of waiting. RSS headlines have no fallback, so `canStoreHeadlines` stays true and a batch is held for the retry.
+- A headline ingest or search that was waiting is dropped if Headline Memory is turned off in the meantime. A search that was already running returns nothing.
 
 | Model | After unload, before | After unload, after |
 |---|---|---|

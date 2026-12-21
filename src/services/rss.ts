@@ -386,8 +386,7 @@ export async function fetchFeed(feed: Feed, options: FetchFeedOptions = {}): Pro
     if (
       policy.ingestVectorMemory
       && isHeadlineMemoryEnabled()
-      && mlWorker.isAvailable
-      && mlWorker.isModelLoaded('embeddings')
+      && mlWorker.canStoreHeadlines
       && parsed.length > 0
     ) {
       mlWorker.vectorStoreIngest(parsed.map(item => ({

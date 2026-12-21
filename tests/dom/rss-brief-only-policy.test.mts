@@ -39,8 +39,7 @@ vi.mock('@/services/ml-worker', async (importOriginal) => {
     ...actual,
     mlWorker: {
       ...actual.mlWorker,
-      get isAvailable() { return true; },
-      isModelLoaded: () => true,
+      get canStoreHeadlines() { return true; },
       vectorStoreIngest: memoryMocks.vectorStoreIngest,
     },
   };

@@ -487,7 +487,7 @@ export class MLWorkerManager {
     const lifecycleGeneration = this.lifecycleGeneration;
     // The swap gave up a working worker, so getting one back is this manager's
     // job, through every retry; no caller may ask again. Until that is settled
-    // the routing answers and the wait in ensureReady() stay in place.
+    // recyclingModels and the wait in ensureReady() stay in place.
     let swap: Promise<void> | null = null;
     swap = (async () => {
       let ready = await this.ensureReadyNow().catch(() => false);
@@ -816,7 +816,9 @@ export class MLWorkerManager {
     if (!await this.ensureReady() || !this.loadedModels.has('embeddings')) return [];
     // Headline Memory was turned off while this search waited for a worker.
     if (releases !== this.embeddingsReleases) return [];
-    return this.request<VectorSearchResult[]>('vector-store-search', { queries, topK, minScore });
+    const results = await this.request<VectorSearchResult[]>('vector-store-search', { queries, topK, minScore });
+    // Or while it was running: callers send these headlines to the server.
+    return releases === this.embeddingsReleases ? results : [];
   }
 
   async vectorStoreCount(): Promise<number> {
@@ -867,11 +869,26 @@ export class MLWorkerManager {
     if (this.isFullyReady) return true;
     // During a planned worker swap this stays true as a routing hint: requests
     // made now wait for the replacement. It is not proof of readiness; use
-    // whenReady() for that.
+    // whenReady() for that. Once a replacement has failed the wait can last
+    // through every retry, so callers are sent to their fallback instead.
     return this.recyclingModels !== null
+      && !this.recoveryScheduled
       && this.enabled
       && !this.recoveryBlocked
       && (this.capabilities?.isSupported ?? false);
+  }
+
+  /**
+   * Whether a batch of headlines can be handed to {@link vectorStoreIngest}.
+   * A batch has no fallback and is not offered again, so unlike
+   * {@link isAvailable} this stays true while a failed swap is retried.
+   */
+  get canStoreHeadlines(): boolean {
+    if (this.isAvailable) return this.isModelLoaded('embeddings');
+    return this.enabled
+      && this.recoveryScheduled
+      && this.desiredModels.has('embeddings')
+      && (this.recyclingModels?.has('embeddings') ?? false);
   }
 
   private get isFullyReady(): boolean {
@@ -891,10 +908,11 @@ export class MLWorkerManager {
 
   /**
    * Models to report as loaded. During a worker swap that is the models being
-   * reloaded, minus any a caller has unloaded since the swap began.
+   * reloaded, minus any a caller has unloaded since the swap began. As in
+   * {@link isAvailable}, that ends when a replacement fails.
    */
   private reportedModels(): string[] {
-    if (!this.recyclingModels) return Array.from(this.loadedModels);
+    if (!this.recyclingModels || this.recoveryScheduled) return Array.from(this.loadedModels);
     return Array.from(this.recyclingModels).filter(modelId => this.desiredModels.has(modelId));
   }
 
