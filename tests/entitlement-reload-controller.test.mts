@@ -295,6 +295,11 @@ describe('entitlement reload controller', () => {
     );
     assert.match(
       panelLayout,
+      /const attempt = loadCheckoutAttempt\(\);[\s\S]*?markProActivationPending\([\s\S]*?clearCheckoutAttempt\('success'\)[\s\S]*?returnTrigger:\s*returnResult\.kind === 'success' \? returnResult\.trigger : 'overlay-flag',\s*hadCheckoutAttempt:\s*attempt !== null,/,
+      'the success banner must learn which return signal opened it, read before the attempt is cleared',
+    );
+    assert.match(
+      panelLayout,
       /const entitlementActive =\s*state === null \? null : isEntitlementActive\(state, Date\.now\(\)\)[\s\S]*?this\.ctx\.isDesktopApp[\s\S]*?entitlementActive === true[\s\S]*?loadCheckoutAttempt\(\)[\s\S]*?clearCheckoutAttempt\('success'\)/,
       'the desktop app must retire its own attempt/referral state when entitlement activates',
     );

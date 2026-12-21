@@ -316,7 +316,7 @@ async function loadCheckoutModule(): Promise<{
     options?: { discountCode?: string; referralCode?: string; bypassPendingGuard?: boolean },
     behavior?: { fallbackToPricingPage?: boolean },
   ) => Promise<boolean>;
-  showCheckoutSuccess: (options?: { waitForEntitlement?: boolean }) => void;
+  showCheckoutSuccess: typeof import('../src/services/checkout').showCheckoutSuccess;
 }> {
   const result = await build({
     absWorkingDir: process.cwd(),
@@ -521,7 +521,11 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     });
 
     try {
-      checkout.showCheckoutSuccess({ waitForEntitlement: true });
+      checkout.showCheckoutSuccess({
+        waitForEntitlement: true,
+        returnTrigger: 'provider-status',
+        hadCheckoutAttempt: false,
+      });
       const settleTimer = timers.find((t) => t.ms === 2_000 && !t.cleared);
       assert.ok(settleTimer, '2s sign-in-required settle timer must be scheduled');
       settleTimer.fn();
@@ -534,6 +538,8 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
 
       const report = globalThis.__pendingDialogHarness.sentryMessages.at(-1);
       assert.equal((report?.options.tags as Record<string, string>)?.timeout_reason, 'signed_out_after_checkout');
+      assert.equal((report?.options.tags as Record<string, string>)?.return_trigger, 'provider-status');
+      assert.equal((report?.options.tags as Record<string, string>)?.had_checkout_attempt, 'false');
       assert.deepEqual(report?.options.fingerprint, ['dodo-checkout', 'entitlement-timeout', 'signed_out_after_checkout']);
     } finally {
       win.setTimeout = prevSetTimeout;
