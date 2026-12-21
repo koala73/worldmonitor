@@ -70,7 +70,7 @@ async function readStreamBounded(
   const cancel = () => {
     if (cancelled) return;
     cancelled = true;
-    const cleanup = reader.cancel().catch(() => {});
+    const cleanup = reader.cancel(signal?.reason).catch(() => {});
     // A timed read must not wait on the upstream cancellation hook.
     if (!signal) return cleanup;
   };

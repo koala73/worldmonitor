@@ -501,6 +501,35 @@ describe('feed cache background refresh', () => {
 });
 
 describe('deadline-aborted fetches', () => {
+  it('cancels a stalled reader once without aborting the transport underneath it', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    install(() => new Response(null, { status: 503 }));
+    const origin = globalThis.fetch;
+    const stopped: string[] = [];
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== FEED.url) return origin(input, init);
+      return new Response(new ReadableStream<Uint8Array>({
+        start(body) {
+          body.enqueue(new TextEncoder().encode(rss(['Partial story'])));
+          // A fetch abort errors a pending read before a later reader.cancel can close it.
+          init?.signal?.addEventListener('abort', () => {
+            stopped.push('transport');
+            body.error(new Error('Stream was cancelled.'));
+          });
+        },
+        cancel(reason) { stopped.push(reason?.name ?? 'no reason'); },
+      }));
+    };
+    const entry = await parsed(['Healthy story'], { fetchedAt: Date.now() - 600_000 });
+    seed(entry);
+    const refresh = refreshFeedCache(FEED, VARIANT, entry);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    t.mock.timers.tick(8_000);
+    assert.equal(await refresh, 'failed');
+    assert.deepEqual(stopped, ['AbortError']);
+    assert.equal(cachedEntry().items[0]?.title, 'Healthy story');
+  });
+
   it('does not cache an empty row when the global deadline aborted the fetch', async () => {
     const deadline = new AbortController();
     install(() => {

@@ -1177,7 +1177,11 @@ export function decodeFeedBody(bytes: Uint8Array, contentType: string | null): s
 // A transport can leave fetch pending after abort. Stop waiting for headers
 // on the same signal as the body reader, and discard any late response.
 async function fetchRssHeaders(url: string, headers: HeadersInit, signal: AbortSignal): Promise<Response> {
-  const request = fetch(url, { headers, signal });
+  // Once headers arrive the bounded reader owns cancellation. Passing the
+  // deadline directly to fetch also errors its pending read on timeout.
+  const transport = new AbortController();
+  if (signal.aborted) transport.abort(signal.reason);
+  const request = fetch(url, { headers, signal: transport.signal });
   let onAbort: () => void;
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => reject(signal.reason);
@@ -1188,6 +1192,7 @@ async function fetchRssHeaders(url: string, headers: HeadersInit, signal: AbortS
     return await Promise.race([aborted, request]);
   } catch (error) {
     if (signal.aborted) {
+      transport.abort(signal.reason);
       void request.then(resp => resp.body?.cancel()).catch(() => {});
     }
     throw error;
