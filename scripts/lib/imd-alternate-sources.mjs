@@ -11,7 +11,7 @@
 
 import { CHROME_UA } from '../_seed-utils.mjs';
 import {
-  IMD_HIGH_SEAS_URL, IMD_MAX_BYTES, IMD_PAGE_DELAY_MS, IMD_PRODUCTS, IMD_TIMEOUT_MS,
+  IMD_HIGH_SEAS_URL, IMD_MAX_BYTES, IMD_MAX_CONTENT_AGE_MIN, IMD_PAGE_DELAY_MS, IMD_PRODUCTS, IMD_TIMEOUT_MS,
   KERALA_COASTAL_AREAS, decodeEntities, extractImdPdfText, fail, isFutureDated, isNilText,
   pageFailureReason, parseImdPrintedBulletinText, readBoundedBytes,
 } from './imd-cyclone-marine.mjs';
@@ -292,6 +292,8 @@ function newestSavedIssue(previous, pageKey, now) {
 function rejection(bulletin, previous, pageKey, now) {
   if (bulletin.validUntil <= now) return 'BULLETIN_EXPIRED';
   if (isFutureDated({ ...bulletin, issuedAt: bulletin.latestIssuedAt ?? bulletin.issuedAt }, now)) return 'BULLETIN_FUTURE_DATED';
+  // Records past this age are dropped, so accepting the page would report it `ok` with nothing on it.
+  if (bulletin.issuedAt < now - IMD_MAX_CONTENT_AGE_MIN * 60_000) return 'BULLETIN_TOO_OLD';
   if (bulletin.issuedAt < newestSavedIssue(previous, pageKey, now)) return 'BULLETIN_OLDER_THAN_SAVED';
   return null;
 }

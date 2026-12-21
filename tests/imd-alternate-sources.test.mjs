@@ -233,6 +233,18 @@ test('Tamil Nadu: each coast\'s own issue time is checked, and small differences
   assert.equal(future.page.fallbackFailure, 'BULLETIN_FUTURE_DATED');
 });
 
+test('an alternate past the 36-hour issue-age limit fails instead of reporting ok with no records', async (t) => {
+  // This high-seas bulletin was issued at 08:00 on the 21st and forecasts to 00:00 on the 23rd.
+  const at = async (now) => (await run(t, { now: Date.parse(now) })).snapshot;
+  const current = await at('2026-12-22T19:59:00Z');
+  assert.equal(current.products.highSeasBulletin.status, 'ok');
+  assert.equal(current.seaBulletins.length, 4);
+  const old = await at('2026-12-22T20:01:00Z');
+  assert.equal(old.seaBulletins.length, 0);
+  assert.equal(old.products.highSeasBulletin.pages['high-seas-bay-of-bengal'].reason, 'BULLETIN_TOO_OLD');
+  assert.equal(old.coverageState, 'unavailable');
+});
+
 test('a blocked alternate host leaves the outage as it was', async (t) => {
   const { snapshot } = await run(t, { respond: () => new Response('blocked', { status: 403 }) });
   assert.equal(snapshot.coverageState, 'unavailable');
