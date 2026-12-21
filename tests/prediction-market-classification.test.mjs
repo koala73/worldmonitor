@@ -110,7 +110,7 @@ describe('Kalshi public landing and market identity', () => {
 describe('upstream moves through the real seed and pool builders', () => {
   it('keeps the selected Polymarket contract moves and leaves public country-index fields unchanged', async () => {
     const seed = readFileSync(new URL('../scripts/seed-prediction-markets.mjs', import.meta.url), 'utf8');
-    const body = seed.slice(seed.indexOf('async function fetchAllPredictions()'), seed.indexOf('export function declareRecords'));
+    const body = seed.slice(seed.indexOf('async function fetchAllPredictions('), seed.indexOf('export function declareRecords'));
     const pricedRecords = [];
     const deps = {
       ...predictionScoring, ...countryIndex, buildBootstrapPools,
@@ -142,7 +142,7 @@ describe('upstream moves through the real seed and pool builders', () => {
       }],
     };
     const subject = new Function(...Object.keys(deps), `${body}\nreturn fetchAllPredictions;`)(...Object.values(deps));
-    const result = await subject();
+    const result = await subject({ fetchDeadlineAtMs: Infinity });
     assert.equal(result.geopolitical.some(row => row.title.includes('SpaceX or OpenAI')), false, 'non-Yes binary markets must be excluded');
     assert.equal(result.geopolitical.find(row => row.title === 'Will Taiwan hold talks?')?.yesPrice, 75);
     assert.equal(result.countryMarkets.CN.some(row => row.title === 'China or Taiwan higher growth?'), false);

@@ -327,15 +327,14 @@ test('the independent raw-manifest oracle catches an active-predicate mutation',
   }
 });
 
-test('credits the restricted-party dataset on the host that serves its release assets', () => {
-  const manifest = loadManifest(rootDir);
-  const active = activeSourceAttributionEntries(manifest);
-  const provider = active.find((entry) => entry.host === 'release-assets.githubusercontent.com');
-  assert.equal(provider?.provider, 'US Restricted Parties feed (Tensorust LLC)');
-  assert.match(provider.license, /CC BY 4\.0/);
-  assert.match(provider.attribution, /Tensorust LLC/);
-  assert.deepEqual(provider.references, [{ path: 'scripts/_us-restricted-sanctions.mjs' }]);
-  assert.equal(active.some((entry) => entry.host === 'github.com'), false);
+test('credits each agency that publishes a US restricted-party list', () => {
+  const active = activeSourceAttributionEntries(loadManifest(rootDir));
+  for (const host of ['www.federalregister.gov', 'www.govinfo.gov', 'www.ecfr.gov', 'www.fcc.gov', 'www.dhs.gov']) {
+    const entry = active.find((candidate) => candidate.host === host);
+    assert.equal(entry?.status, 'reviewed', host);
+    assert.ok(entry.references.some(({ path }) => path === 'scripts/_us-restricted-sanctions.mjs'), host);
+  }
+  assert.equal(active.some((entry) => entry.host === 'release-assets.githubusercontent.com'), false);
 });
 
 test('the issue audit providers are represented by named attribution rows', () => {

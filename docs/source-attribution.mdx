@@ -12,7 +12,7 @@ The inventory is **generated, not hand-written**: `scripts/source-attribution.mj
 ## Observed Source Inventory
 
 {/* BEGIN GENERATED SOURCE ATTRIBUTION */}
-This generated inventory covers **1435 active source hosts** representing **1397 active providers** (**429 structured/API**, **990 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
+This generated inventory covers **1439 active source hosts** representing **1401 active providers** (**433 structured/API**, **990 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
 
 | Provider | Observed surface |
 | --- | --- |
@@ -347,6 +347,7 @@ This generated inventory covers **1435 active source hosts** representing **1397
 | earthquake.usgs.gov (earthquake.usgs.gov) | structured — api/mcp/skill-extension/generated.ts, scripts/lib/zero-day-sensor-discovery.mjs, scripts/seed-earthquakes.mjs |
 | Earthquakes Canada (NRCan) (www.earthquakescanada.nrcan.gc.ca) | structured — scripts/seismology/nrcan-atom.mjs |
 | ec.europa.eu (ec.europa.eu) | structured — scripts/_eurostat-utils.mjs, scripts/seed-economic-calendar.mjs, scripts/seed-eurostat-country-data.mjs, scripts/seed-resilience-static.mjs, +1 more |
+| eCFR (US National Archives) (www.ecfr.gov) | structured — scripts/_us-restricted-sanctions.mjs |
 | ecfr.eu (ecfr.eu) | feed — scripts/shared/news-catalog.json |
 | economist.com.na (economist.com.na) | feed — scripts/shared/news-catalog.json |
 | economynext.com (economynext.com) | feed — scripts/shared/news-catalog.json |
@@ -420,6 +421,7 @@ This generated inventory covers **1435 active source hosts** representing **1397
 | fc.yahoo.com (fc.yahoo.com) | structured — scripts/_yahoo-sector-valuations.cjs |
 | fccc.gov.fj (fccc.gov.fj) | structured — scripts/shared/regional-energy-feeds.json |
 | fdw.fews.net (fdw.fews.net) | structured — scripts/lib/food-prices-adapters/fews.mjs |
+| Federal Register (US National Archives) (www.federalregister.gov) | structured — scripts/_us-restricted-sanctions.mjs |
 | feed.infoq.com (feed.infoq.com) | feed — scripts/shared/news-catalog.json |
 | feed.koreatimes.co.kr (feed.koreatimes.co.kr) | feed — scripts/shared/news-catalog.json |
 | feeds.abcnews.com (feeds.abcnews.com) | feed — scripts/shared/news-catalog.json |
@@ -474,7 +476,7 @@ This generated inventory covers **1435 active source hosts** representing **1397
 | ghoapi.azureedge.net (ghoapi.azureedge.net) | structured — scripts/seed-resilience-static.mjs |
 | giornalesm.com (giornalesm.com) | feed — scripts/shared/news-catalog.json |
 | github.blog (github.blog) | Excluded / candidate — No current fetch observed |
-| github.com (github.com) | structured — api/download.js, api/health.js, scripts/_us-restricted-sanctions.mjs, scripts/build-accuracy-page.mjs, +10 more |
+| github.com (github.com) | structured — api/download.js, api/health.js, scripts/build-accuracy-page.mjs, scripts/build-crawlable-corpus.mjs, +9 more |
 | Global Affairs Canada (SEMA consolidated sanctions) (www.international.gc.ca) | structured — scripts/_sema-sanctions.mjs |
 | Global Energy Monitor (globalenergymonitor.org) | structured — scripts/import-gem-pipelines.mjs, src/components/PipelineStatusPanel.ts, src/components/StorageFacilityMapPanel.ts |
 | globalinitiative.net (globalinitiative.net) | feed — scripts/shared/news-catalog.json |
@@ -485,6 +487,7 @@ This generated inventory covers **1435 active source hosts** representing **1397
 | goldsilverworlds.com (goldsilverworlds.com) | feed — scripts/shared/news-catalog.json |
 | goobjoog.com (goobjoog.com) | feed — scripts/shared/news-catalog.json |
 | Google account sign-in (accounts.google.com) | structured — src/components/LiveNewsPanel.ts |
+| GovInfo (US Government Publishing Office) (www.govinfo.gov) | structured — scripts/_us-restricted-sanctions.mjs |
 | gpsjam.org (gpsjam.org) | structured — scripts/fetch-gpsjam.mjs |
 | gr.euronews.com (gr.euronews.com) | feed — scripts/shared/news-catalog.json |
 | grapevine.is (grapevine.is) | feed — scripts/shared/news-catalog.json |
@@ -1137,7 +1140,9 @@ This generated inventory covers **1435 active source hosts** representing **1397
 | United Nations Population Division (population.un.org) | structured — scripts/_demographics-capability-source.mjs |
 | unstats.un.org (unstats.un.org) | structured — scripts/build-un-m49-regions.mjs |
 | urlhaus-api.abuse.ch (urlhaus-api.abuse.ch) | structured — scripts/ais-relay.cjs, scripts/seed-cyber-threats.mjs |
-| US Restricted Parties feed (Tensorust LLC) (release-assets.githubusercontent.com) | structured — scripts/_us-restricted-sanctions.mjs |
+| US Department of Homeland Security (www.dhs.gov) | structured — scripts/_us-restricted-sanctions.mjs |
+| US Federal Communications Commission (www.fcc.gov) | structured — scripts/_us-restricted-sanctions.mjs |
+| US Restricted Parties feed (Tensorust LLC) (release-assets.githubusercontent.com) | Excluded / candidate — No current fetch observed |
 | us-east-1.aws.edge.axiom.co (us-east-1.aws.edge.axiom.co) | structured — scripts/deploy-error-canary.mjs, scripts/llm-error-monitor.mjs, scripts/triage-agent-feedback.mjs |
 | USDA FAS PSD (api.fas.usda.gov) | structured — scripts/seed-food-stocks.mjs |
 | USDA FAS PSD (apps.fas.usda.gov) | Excluded / candidate — No current fetch observed |

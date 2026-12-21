@@ -301,6 +301,91 @@ describe('prediction-market upstream coverage', () => {
     assert.deepEqual(waits, [5000, 5000]);
   });
 
+  // Every series is refused twice, so each one costs three attempts and two waits.
+  function createThrottledKalshi({ resetSeconds, latencyMs }) {
+    let clock = 0;
+    let attempts = 0;
+    return {
+      attempts: () => attempts,
+      elapsed: () => clock,
+      options: {
+        ...kalshiOptions,
+        now: () => clock,
+        sleep: async (ms) => { clock += ms; },
+        fetchFn: async () => {
+          clock += latencyMs;
+          attempts += 1;
+          return attempts % 3 === 0
+            ? Response.json({ markets: [], cursor: '' })
+            : rateLimited({ 'X-RateLimit-Reset': String(resetSeconds) });
+        },
+      },
+    };
+  }
+
+  it('ends a throttled country pass before its deadline', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const tickers = Array.from({ length: 24 }, (_, index) => `KX${index}`);
+    for (const [resetSeconds, latencyMs] of [[3, 350], [5, 350], [5, 2000], [3, 4000], [0, 9999]]) {
+      const kalshi = createThrottledKalshi({ resetSeconds, latencyMs });
+      await assert.rejects(
+        fetchKalshiMarketsBySeries(tickers, { ...kalshi.options, timeoutMs: 10_000, deadlineAtMs: 150_000 }),
+        /Kalshi time limit reached/,
+      );
+      assert.ok(kalshi.elapsed() <= 150_000, `ran to ${kalshi.elapsed()}ms`);
+      assert.ok(kalshi.elapsed() > 120_000, `gave up early at ${kalshi.elapsed()}ms`);
+    }
+  });
+
+  it('sends no Kalshi request that could outlast the deadline', async () => {
+    let calls = 0;
+    const options = {
+      ...kalshiOptions,
+      fetchFn: async () => { calls += 1; return Response.json({ series: [], markets: [], cursor: '' }); },
+      now: () => 1_001,
+      timeoutMs: 10_000,
+      deadlineAtMs: 11_000,
+    };
+    await assert.rejects(fetchKalshiSeries(options), /Kalshi time limit reached/);
+    await assert.rejects(fetchKalshiMarketsBySeries(['KXIRAN'], options), /Kalshi time limit reached/);
+    assert.equal(calls, 0);
+  });
+
+  it('gives up at once when the 429 wait does not leave time for another request', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    let calls = 0;
+    await assert.rejects(
+      fetchKalshiMarketsBySeries(['KXIRAN'], {
+        ...kalshiOptions,
+        fetchFn: async () => { calls += 1; return rateLimited({ 'X-RateLimit-Reset': '3' }); },
+        sleep: async () => { throw new Error('must not wait'); },
+        now: () => 0,
+        timeoutMs: 10_000,
+        deadlineAtMs: 12_000,
+      }),
+      /Kalshi time limit reached/,
+    );
+    assert.equal(calls, 1);
+  });
+
+  it('logs every retried 429 with its attempt number and wait', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const responses = [
+      rateLimited({ 'X-RateLimit-Reset': '2.5' }),
+      rateLimited(),
+      Response.json({ markets: [], cursor: '' }),
+    ];
+    await fetchKalshiMarketsBySeries(['KXIRAN'], {
+      ...kalshiOptions,
+      fetchFn: async () => responses.shift(),
+      sleep: async () => {},
+    });
+    assert.deepEqual(warn.mock.calls.map((call) => call.arguments[0]), [
+      '  [kalshi] HTTP 429 on /markets; retry 1/2 in 2500ms',
+      '  [kalshi] HTTP 429 on /markets; retry 2/2 in 3000ms',
+    ]);
+  });
+
   it('tells the order-book retry how long the Kalshi bucket needs', async () => {
     const errors = [];
     await fetchKalshiOrderbookDepths(['KXIRAN-1'], {
