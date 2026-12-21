@@ -115,6 +115,16 @@ vi.mock('@/workers/ml.worker?worker', () => ({
         } as MessageEvent));
         return;
       }
+      if (message.type === 'vector-store-ingest') {
+        queueMicrotask(() => this.onmessage?.({
+          data: {
+            type: 'vector-store-ingest-result',
+            id: message.id,
+            stored: (message.items as unknown[]).length,
+          },
+        } as MessageEvent));
+        return;
+      }
       if (message.type === 'status') {
         queueMicrotask(() => this.onmessage?.({
           data: { type: 'status-result', id: message.id, loadedModels: [] },
@@ -661,6 +671,41 @@ describe('MLWorkerManager recovery', () => {
       await expect(unloading).resolves.toBe(true);
       await expect(manager.embedTexts(['right after'])).resolves.toEqual([[0.25, 0.75]]);
       expect(workerHarness.instances).toHaveLength(2);
+    });
+
+    it('does not store headlines when Headline Memory is turned off during the swap', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      expect(workerHarness.instances).toHaveLength(2);
+      // RSS passed its checks and handed over a batch; the replacement is not
+      // ready, so nothing has been sent yet. Then the user turns the feature off.
+      const ingest = manager.vectorStoreIngest([{ text: 'a', pubDate: 1, source: 's', url: 'u' }]);
+      await manager.unloadModel('embeddings');
+      workerHarness.instances[1]!.emitReady();
+
+      await expect(ingest).resolves.toBe(0);
+      const sent = workerHarness.instances.flatMap(worker => worker.posted.map(({ type }) => type));
+      expect(sent).not.toContain('vector-store-ingest');
+    });
+
+    it('stores headlines handed over during a swap whose first replacement fails', async () => {
+      const manager = createManager({ readyTimeoutMs: 20 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      // The replacement never reports ready; the one after it does.
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      workerHarness.autoReady = true;
+      const ingest = manager.vectorStoreIngest([{ text: 'a', pubDate: 1, source: 's', url: 'u' }]);
+
+      await expect(ingest).resolves.toBe(1);
     });
   });
 });

@@ -119,6 +119,10 @@ export class MLWorkerManager {
    * still initializing; it is resolved in-place when readiness settles rather
    * than forcing a news reload or re-grouping already-committed results (#7779).
    */
+  /** Settles once a worker swap has succeeded or handed over to recovery. */
+  private swapPromise: Promise<void> | null = null;
+  /** Times the embeddings model was released; lets a waiting ingest notice. */
+  private embeddingsReleases = 0;
   private readyWaiters = new Map<string, {
     resolve: (ready: boolean) => void;
     lifecycleGeneration: number;
@@ -153,6 +157,12 @@ export class MLWorkerManager {
 
   private async ensureReady(): Promise<boolean> {
     if (!this.enabled || this.recoveryBlocked) return false;
+    // A caller that arrives during a swap waits for it, so that a failed
+    // replacement sends the caller on to the retry below instead of failing.
+    if (this.swapPromise) {
+      await this.swapPromise;
+      if (!this.enabled || this.recoveryBlocked) return false;
+    }
     if (this.recoveryPromise) {
       if (!await this.recoveryPromise) return false;
     }
@@ -460,12 +470,14 @@ export class MLWorkerManager {
     this.cleanup(false, new Error('ML Worker recycled'));
     this.recyclingModels = reloading;
     const lifecycleGeneration = this.lifecycleGeneration;
-    void this.ensureReady().then((ready) => {
+    const swap = this.ensureReady().then((ready) => {
       if (this.recyclingModels === reloading) this.recyclingModels = null;
       // The swap gave up a working worker, so a replacement that fails without
       // crashing is this manager's to retry; no caller may ask again.
       if (!ready && lifecycleGeneration === this.lifecycleGeneration) this.scheduleRecovery();
+      if (this.swapPromise === swap) this.swapPromise = null;
     });
+    this.swapPromise = swap;
   }
 
   private acceptModelLoaded(modelId: string): boolean {
@@ -594,6 +606,7 @@ export class MLWorkerManager {
     this.unloadedModels.clear();
     this.abandonedRequests = 0;
     this.recyclingModels = null;
+    this.swapPromise = null;
     this.loadedModels.clear();
     this.pendingModelUnloads.clear();
     this.modelProgressCallbacks.clear();
@@ -670,6 +683,7 @@ export class MLWorkerManager {
    */
   async unloadModel(modelId: string): Promise<boolean> {
     const wasDesired = this.desiredModels.delete(modelId);
+    if (modelId === 'embeddings') this.embeddingsReleases += 1;
     if (!this.isReady || !this.loadedModels.has(modelId)) return wasDesired;
     try {
       return await this.requestModelUnload(modelId);
@@ -755,7 +769,11 @@ export class MLWorkerManager {
     items: Array<{ text: string; pubDate: number; source: string; url: string; tags?: string[] }>
   ): Promise<number> {
     this.desiredModels.add('embeddings');
+    const releases = this.embeddingsReleases;
     if (!await this.ensureReady()) return 0;
+    // Headline Memory was turned off while this batch waited for a worker.
+    // Nothing has been sent yet, so nothing may be stored.
+    if (releases !== this.embeddingsReleases) return 0;
     return this.request<number>('vector-store-ingest', { items });
   }
 
