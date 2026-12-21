@@ -140,7 +140,11 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
 
   if (isDesktopRuntime()) {
     try {
-      const value = await invokeTauri<CacheEnvelope<T> | null>('read_cache_entry', { key });
+      const value = await withTimeout(
+        invokeTauri<CacheEnvelope<T> | null>('read_cache_entry', { key }),
+        BACKEND_READ_MS,
+        'persistent-cache-desktop-read',
+      );
       return value ?? null;
     } catch (error) {
       console.warn('[persistent-cache] Desktop read failed; falling back to browser storage', error);
@@ -149,7 +153,7 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
 
   if (isIndexedDbAvailable()) {
     try {
-      return await getFromIndexedDb<T>(key);
+      return await withTimeout(getFromIndexedDb<T>(key), BACKEND_READ_MS, 'persistent-cache-idb-read');
     } catch (error) {
       console.warn('[persistent-cache] IndexedDB read failed; falling back to localStorage', error);
       cacheDbPromise = null;
@@ -180,6 +184,10 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
 const READ_WAIT_MS = 500;
 const OPERATION_HOLD_MS = 10_000;
 const BACKEND_DELETE_MS = 4_000;
+// A read that never settles would block the caller's network request (#12852).
+// Kept well above a slow but healthy read, which took up to 2.4 s on a
+// dashboard load with a 6x slower CPU: giving up on one loses a cached entry.
+const BACKEND_READ_MS = 5_000;
 
 const keyQueues = new Map<string, Promise<void>>();
 const prefixDeletes = new Set<{ prefix: string; done: Promise<void> }>();
