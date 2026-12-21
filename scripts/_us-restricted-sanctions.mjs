@@ -302,6 +302,9 @@ function urpRecord(row, source) {
 
 // ---------------------------------------------------------------- Federal Register notices
 
+// Text that can only go on from the line before it. "iFLYTEK" starts a name.
+const CONTINUES = /^(?:[a-z](?![A-Z])|1260H\()/;
+
 /**
  * Notice text as one string per printed line, wrapped lines joined. GPO ends a
  * wrapped line with a space or a hyphen; a page break drops that space, so text
@@ -317,8 +320,9 @@ function noticeLines(html) {
     const text = current.replace('<bullet>', '').trim();
     if (text) {
       const last = lines.at(-1);
-      if (afterPage && last && (parenDepth(last.text) > 0 || (last.bullet && !last.text.endsWith('.')) || /^(?:[a-z]|1260H\()/.test(text))) {
+      if (afterPage && last && (parenDepth(last.text) > 0 || (last.bullet && !last.text.endsWith('.')) || CONTINUES.test(text))) {
         last.text += ` ${text}`;
+        last.joined = text;
       } else lines.push({ text, bullet: current.includes('<bullet>'), indented: current.startsWith('    '), afterPage });
       // Checked after the join above, which can extend a line at every page break.
       if (lines.at(-1).text.length > LINE_MAX) fail('URP_NOTICE_UNREADABLE', 'line too long');
@@ -381,7 +385,9 @@ export function parse1260hNotice(html) {
       continue;
     }
     if (line.bullet) {
-      if (!reasonsAllowed || !SENTENCE_VERB.test(text)) fail('URP_NOTICE_UNRECOGNIZED', text.slice(0, 80));
+      // A company printed after the page break must not vanish into the reason above it.
+      const swallowed = line.joined && (!balanced(text) || !(SENTENCE_VERB.test(line.joined) || CONTINUES.test(line.joined)));
+      if (swallowed || !reasonsAllowed || !SENTENCE_VERB.test(text)) fail('URP_NOTICE_UNRECOGNIZED', text.slice(0, 80));
       previousName = '';
       continue;
     }

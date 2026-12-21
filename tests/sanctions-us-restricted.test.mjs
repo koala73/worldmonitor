@@ -127,6 +127,11 @@ describe('Section 1260H notices', () => {
     assert.deepEqual([row?.effectiveAt, row?._notice, row?._aliases], [String(Date.UTC(2026, 11, 18)), 'FR Doc 2026-26000', ['Example Drone']]);
   });
 
+  it('starts a new row for a name like "iFLYTEK" after a page break', () => {
+    const html = notice('Designation', 'The following entities qualify for designation:\n\nExample Drone Co., Ltd.\n\n[[Page 100]]\n\niFLYTEK Co., Ltd. (iFLYTEK)');
+    assert.deepEqual(parse1260hNotice(html).add, ['Example Drone Co., Ltd.', 'iFLYTEK Co., Ltd. (iFLYTEK)']);
+  });
+
   it('applies a same-day removal before the new designation, whatever the document numbers', async () => {
     const designation = notice('Designation', 'The following entity qualifies for designation:\n\nAerosun Corporation (Aerosun)');
     const { lists } = await ingest({
@@ -148,6 +153,8 @@ describe('Section 1260H notices', () => {
     ['a second list that opens without a colon', 'The Secretary has decided to delist the following entity:\n\nAerosun Corporation (Aerosun)\n\n    The list of entities is in the docket.\n    The following entity is also delisted.\n\nAvicopter PLC'],
     ['a company name printed as a bullet', 'The following entities qualify for designation:\n\nExample Drone Co., Ltd.\n\n    <bullet> Example Rocket Co., Ltd. (Example Rocket)', designationTitle],
     ['a name cut by a page break', 'The following entities qualify for designation:\n\nExample Aerospace Science and Technology\n\n[[Page 100]]\n\nInternational Trading Co., Ltd.', designationTitle],
+    ['a company after a reason that a page break left without a full stop', 'The following entities qualify for designation:\n\nExample Drone Co., Ltd.\n\n    <bullet> Example Drone is owned by the PLA\n\n[[Page 100]]\n\nExample Rocket Co., Ltd. (Example Rocket)', designationTitle],
+    ['a company after a reason with an open parenthesis', 'The following entities qualify for designation:\n\nExample Drone Co., Ltd.\n\n    <bullet> Example Drone is owned by the PLA (Section 1260H.\n\n[[Page 100]]\n\nExample Rocket Co., Ltd. (Example Rocket)', designationTitle],
     ['a name with crossed parentheses', 'The following entity qualifies for designation:\n\nExample Drone) Co., Ltd. (Example Drone', designationTitle],
     ['a full list under another title', `The following entities qualify for designation:\n\n${Array.from({ length: 40 }, (_, i) => `Example Drone ${i} Co., Ltd.`).join('\n')}`, designationTitle],
   ];
