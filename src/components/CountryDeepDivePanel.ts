@@ -76,7 +76,7 @@ import { CHINA_DECISION_SIGNAL_GROUP_IDS } from '../../shared/china-decision-sig
 import { formatChinaSignalText } from './china-signal-labels';
 import { fetchMultiSectorCostShock, HS2_SHORT_LABELS } from '@/services/supply-chain';
 import type { MapContainer } from './MapContainer';
-import { dedupeHeadlines } from './CountryDeepDivePanel-news-utils';
+import { dedupeHeadlines, LINK_SHARING_FEEDS } from './CountryDeepDivePanel-news-utils';
 import { assessCorroboration, corroborationFlag, evidenceFromCluster, publisherRoster } from '@/utils/corroboration-flag';
 import { describePublisherRoster, renderPublisherRosterElement } from './news/publisher-roster';
 import { decodeHtmlEntities } from '@/utils/html-entities';
@@ -689,7 +689,8 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     this.newsBody.replaceChildren();
     this.currentHeadlines = [];
 
-    const newestTs = headlines.reduce((max, item) => Math.max(max, effectivePubDateMs(item)), 0);
+    const eligible = headlines.filter((item) => !LINK_SHARING_FEEDS.has(item.source));
+    const newestTs = eligible.reduce((max, item) => Math.max(max, effectivePubDateMs(item)), 0);
     const freshCutoff = newestTs > 0 ? newestTs - 24 * 60 * 60 * 1000 : 0;
     const isFresh = (item: NewsItem) => freshCutoff > 0 && effectivePubDateMs(item) >= freshCutoff;
     const compare = (a: NewsItem, b: NewsItem) => {
@@ -701,7 +702,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       return effectivePubDateMs(b) - effectivePubDateMs(a);
     };
 
-    const sorted = [...headlines].sort(compare);
+    const sorted = eligible.sort(compare);
 
     const deduped = dedupeHeadlines(sorted, (it) => it.tier ?? getSourceTier(itemAttribution(it).provenanceName), isFresh)
       .sort((a, b) => compare(a.item, b.item));

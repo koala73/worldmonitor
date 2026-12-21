@@ -2,6 +2,12 @@ import type { NewsItem } from '../types';
 import { effectivePubDateMs } from '../services/feed-date';
 import { decodeHtmlEntities } from '../utils/html-entities';
 
+/**
+ * Feeds whose items link to whatever article a user submitted, so the feed name
+ * vouches for no publisher. Matches the server's link-aggregator feed hosts.
+ */
+export const LINK_SHARING_FEEDS: ReadonlySet<string> = new Set(['Hacker News', 'Lobsters', 'Show HN', 'YC Launches']);
+
 export function normalizeHeadlineKey(title: string): string {
   return decodeHtmlEntities(title)
     .toLowerCase()

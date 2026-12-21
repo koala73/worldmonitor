@@ -5403,6 +5403,7 @@ export const __testing__ = {
   warmDepthFeeds,
   parseRssXml,
   isTrustedOriginAggregator,
+  isLinkAggregatorFeed,
   decodeXmlEntities,
   extractDescription,
   extractRawTagBody,

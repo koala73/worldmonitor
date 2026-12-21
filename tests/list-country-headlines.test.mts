@@ -10,6 +10,8 @@ import { createNewsServiceRoutes, type ListCountryHeadlinesResponse } from '../s
 import { validateGeneratedRequest } from '../server/request-validator';
 import { selectCountryHeadlines } from '../scripts/freeze-crawlable-live-pulse.mjs';
 import { briefGroundingGap } from '../scripts/crawlable-developments.mjs';
+import { VARIANT_FEEDS, INTEL_SOURCES } from '../server/worldmonitor/news/v1/_feeds';
+import { LINK_SHARING_FEEDS } from '../src/components/CountryDeepDivePanel-news-utils';
 
 // Each test sets its own revocations; drop the previous test's memoized read.
 beforeEach(__resetRevocationMemoForTest);
@@ -83,6 +85,12 @@ afterEach(() => {
 });
 
 describe('country headlines from existing curated RSS caches', () => {
+  it('names every configured link-sharing feed for Top News to leave out', () => {
+    const feeds = [...Object.values(VARIANT_FEEDS).flatMap(categories => Object.values(categories ?? {}).flat()), ...INTEL_SOURCES];
+    const names = new Set(feeds.filter(feed => digest.isLinkAggregatorFeed(feed)).map(feed => feed.name));
+    assert.deepEqual([...LINK_SHARING_FEEDS].sort(), [...names].sort());
+  });
+
   it('recovers country reporting after entry five while keeping the digest selection and counters', async () => {
     const source = feed('Guardian Africa');
     const date = new Date(Date.now() - 3600_000).toUTCString();

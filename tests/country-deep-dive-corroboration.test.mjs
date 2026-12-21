@@ -165,6 +165,14 @@ describe('CountryDeepDivePanel corroboration (#6428, #6419)', () => {
     assert.equal(row.title, 'Rates held at 4.5%');
   });
 
+  it('leaves link-sharing feeds out of Top News', async () => {
+    const rows = await renderRows([
+      headline('Show and tell from a developer forum', 'Hacker News', '2026-09-20T12:00:00.000Z'),
+      headline('Ministers agree new border protocol', 'AIP', '2026-09-20T11:00:00.000Z'),
+    ]);
+    assert.deepEqual(rows.map((row) => row.title), ['Ministers agree new border protocol']);
+  });
+
   it('lists fresh stories by severity before an older critical one, and shows the fresh copy of a story', async () => {
     const now = Date.parse('2026-09-20T12:00:00.000Z');
     const at = (hours) => new Date(now - hours * 60 * 60 * 1000);
