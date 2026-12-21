@@ -247,6 +247,57 @@ describe('ingestEuOfficialJournal', () => {
     }
   });
 
+  it('drops an earlier name once the official file carries it, even when the Official Journal is down', async () => {
+    const { supplement } = await run({}, server({ '32026R9001': { title: UKRAINE, body: ukraineAct } }));
+    const heldRecords = [held(1, 'Held PERSON'), held(2, 'Missing PERSON')];
+    const reachable = server({ '32026R9001': { title: UKRAINE, body: ukraineAct } });
+    for (const stub of [reachable, server({}, { index: () => new Response('down', { status: 503 }) })]) {
+      const result = await run({ previous: supplement, heldRecords }, stub);
+      assert.deepEqual(names(result), []);
+      assert.deepEqual(result.supplement.lists, {});
+      assert.deepEqual(result.supplement.acts, ['32026R9001'], 'the law stays read');
+    }
+  });
+
+  it('restores a dropped name when the official file goes back to an older edition', async () => {
+    const acts = { '32026R9001': { title: UKRAINE, body: ukraineAct } };
+    const { supplement } = await run({}, server(acts));
+    const newer = await run({ previous: supplement, publishedAt: publishedAt + DAY,
+      heldRecords: [held(1, 'Held PERSON'), held(2, 'Missing PERSON')] }, server(acts));
+    assert.deepEqual(names(newer), []);
+
+    // The laws cannot be read on the first run with the older file, so the next one tries again.
+    const noIndex = await run({ previous: newer.supplement }, server({}, { index: () => new Response('down', { status: 503 }) }));
+    const noLaw = await run({ previous: noIndex.supplement }, server({ '32026R9001': { title: UKRAINE, body: () => new Response('down', { status: 503 }) } }));
+    assert.equal(noLaw.error, 'EU_OJ_ACTS_UNREAD');
+    const restored = await run({ previous: noLaw.supplement }, server(acts));
+    assert.deepEqual(names(restored), ['Missing PERSON']);
+
+    const settled = server(acts);
+    assert.deepEqual((await run({ previous: restored.supplement }, settled)).supplement, restored.supplement);
+    assert.equal(settled.requests.length, 1, 'the same edition does not read the laws again');
+  });
+
+  it('restores a name dropped during an index outage when the file goes back an edition', async () => {
+    const acts = { '32026R9001': { title: UKRAINE, body: ukraineAct } };
+    const down = () => server({}, { index: () => new Response('down', { status: 503 }) });
+    const { supplement } = await run({}, server(acts));
+    const newer = await run({ previous: supplement, publishedAt: publishedAt + DAY,
+      heldRecords: [held(1, 'Held PERSON'), held(2, 'Missing PERSON')] }, down());
+    assert.deepEqual(names(newer), []);
+    const older = await run({ previous: newer.supplement }, down());
+    assert.deepEqual(names(await run({ previous: older.supplement }, server(acts))), ['Missing PERSON']);
+  });
+
+  it('reads a law again without repeating the names it still adds', async () => {
+    const acts = { '32026R9001': { title: UKRAINE, body: ukraineAct } };
+    const { supplement } = await run({ publishedAt: publishedAt + DAY }, server(acts));
+    const older = await run({ previous: supplement }, server(acts));
+    assert.deepEqual(names(older), ['Missing PERSON']);
+    const failed = await run({ previous: supplement }, server({ '32026R9001': { title: UKRAINE, body: () => new Response('down', { status: 503 }) } }));
+    assert.deepEqual(names(failed), ['Missing PERSON'], 'a failed second reading keeps the names from the first');
+  });
+
   it('skips a law it cannot read, keeps the rest, and tries it again', async () => {
     const broken = { title: CYBER, body: act(p('Annex I shall read as follows:') + table(HEADER, person('1.', 'Unclear PERSON'))) };
     const result = await run({}, server({ '32026R9001': { title: UKRAINE, body: ukraineAct }, '32026R9002': broken,
