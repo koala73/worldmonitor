@@ -154,7 +154,7 @@ import {
   DIGEST_ACCUMULATOR_TTL,
 } from '../../../_shared/cache-keys';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
-import { writeHeadlineHistory } from './_headline-history';
+import { MAX_SOURCE_CHARS, writeHeadlineHistory } from './_headline-history';
 import diplomacyKeywordsData from '../../../../scripts/shared/diplomacy-keywords.json';
 import { normalizeFeedDateZone } from '../../../../shared/feed-date-zone.js';
 import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
@@ -4326,13 +4326,17 @@ async function recordServedHeadlines(
   }
   try {
     const confirmed = await writeHeadlineHistory(
-      items.map((item) => ({
-        title: item.title,
-        // The outlet a reader sees; the feed name only when no trusted publisher is known.
-        source: resolveItemOrigin(item).publisherName || item.source,
-        link: publisherGatedLink(item),
-        publishedAt: item.publishedAt,
-      })),
+      items.map((item) => {
+        const { publisherName } = resolveItemOrigin(item);
+        return {
+          title: item.title,
+          // The outlet a reader sees. The feed name stands in when no trusted publisher is
+          // known, or its name is longer than history stores, which would drop the headline.
+          source: publisherName && publisherName.length <= MAX_SOURCE_CHARS ? publisherName : item.source,
+          link: publisherGatedLink(item),
+          publishedAt: item.publishedAt,
+        };
+      }),
       variant,
       lang,
       Date.now(),
