@@ -618,6 +618,8 @@ export async function getCachedJsonBatch(keys: string[], raw = false, onReadErro
         if (value != null) result.set(key, value);
       }
     } catch (error) {
+      // sentry-coverage-ok: the desktop cache is optional. Keep the local warning
+      // and signal the partial read so callers can prevent shared caching.
       onReadError?.();
       console.warn('[redis] getCachedJsonBatch failed:', errMsg(error));
     }
