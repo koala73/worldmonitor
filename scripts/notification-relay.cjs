@@ -2621,45 +2621,206 @@ async function releaseRealtimeClaim(dedupDecision, claim) {
 // skipped for that user. lib/news-alert-coverage.mjs finds the earlier alert
 // (embeddings, then a language model on the closest few). Without the
 // OpenRouter key, or on any failure, nobody is skipped.
-const NO_REWRITE = { applies: false, decision: null, alreadyAlerted: new Set(), lib: null };
+const NO_REWRITE = {
+  applies: false,
+  decision: null,
+  matchedAnchor: null,
+  alreadyAlerted: new Set(),
+  primaryRepeatAlerted: new Set(),
+  crossEditionRepeatAlerted: new Set(),
+  repeatAlerted: new Set(),
+  pacedAlerted: new Set(),
+  primaryRepeatAnchor: null,
+  primaryPacedAnchor: null,
+  crossEditionRepeatAnchor: null,
+  crossEditionPacedAnchor: null,
+  lib: null,
+};
 
-function matchedAnchorId(decision) {
-  return decision?.anchor && decision.anchorIds?.length === 1 ? decision.anchor.id : null;
+// Supported site editions that publish news alerts; keeps wildcard-variant
+// subscribers covered in Stage 2 even when no explicit rule names another edition.
+const KNOWN_NEWS_VARIANTS = ['full', 'tech', 'finance', 'happy', 'commodity', 'energy'];
+const CROSS_EDITION_MIN_BUDGET_MS = 1_000;
+
+function anchorSummary(anchor) {
+  return anchor ? { id: anchor.id, title: String(anchor.title).slice(0, 160) } : null;
 }
 
-async function checkAlertRewrite(event, matching) {
+function alertedUsersForDecision(lib, decision, targetUsers) {
+  if (!decision?.anchor || !targetUsers.length) return Promise.resolve(new Set());
+  if (decision.cooldown) return lib.usersOverClusterCooldown(decision.anchorIds ?? [], targetUsers);
+  return lib.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, targetUsers, {
+    mode: decision.compound ? 'all' : 'any',
+  });
+}
+
+function otherEditionUsersMap(enabledRules, userIds, currentVariant) {
+  const byVariant = new Map();
+  if (!Array.isArray(enabledRules) || !currentVariant || !userIds.length) return byVariant;
+  const remaining = new Set(userIds);
+  const wildcardUsers = new Set();
+  const allOtherVariants = new Set(KNOWN_NEWS_VARIANTS.filter(v => v !== currentVariant));
+  for (const rule of enabledRules) {
+    if (rule.digestMode && rule.digestMode !== 'realtime') continue;
+    if (rule.variant && rule.variant !== currentVariant) allOtherVariants.add(rule.variant);
+    if (!remaining.has(rule.userId)) continue;
+    if (!rule.variant) {
+      wildcardUsers.add(rule.userId);
+    } else if (rule.variant !== currentVariant) {
+      if (!byVariant.has(rule.variant)) byVariant.set(rule.variant, new Set());
+      byVariant.get(rule.variant).add(rule.userId);
+    }
+  }
+  if (wildcardUsers.size > 0) {
+    for (const variant of allOtherVariants) {
+      if (!byVariant.has(variant)) byVariant.set(variant, new Set());
+      for (const uid of wildcardUsers) byVariant.get(variant).add(uid);
+    }
+  }
+  return byVariant;
+}
+
+async function checkCrossEditionAlerts(
+  lib, event, otherEditions, repeatAlerted, pacedAlerted,
+  { stage1Error = null, remainingMs = lib.REWRITE_CHECK_DEADLINE_MS } = {},
+) {
+  const variants = [...otherEditions.keys()].sort();
+  const crossEditionRepeatAlerted = new Set();
+  let crossEditionRepeatAnchor = null;
+  let crossEditionPacedAnchor = null;
+
+  if (stage1Error !== 'anchor read failed') {
+    const exactChecks = variants
+      .map(otherVariant => ({
+        exactId: lib.anchorIdFor(otherVariant, event.payload.title),
+        subset: [...otherEditions.get(otherVariant)].filter(uid => !repeatAlerted.has(uid)),
+      }))
+      .filter(c => c.exactId && c.subset.length > 0);
+    const exactResults = await Promise.all(
+      exactChecks.map(c => lib.usersAlertedFor(c.exactId, c.subset, { mode: 'any' })),
+    );
+    for (let i = 0; i < exactChecks.length; i++) {
+      const exactHits = exactResults[i];
+      if (!exactHits.size) continue;
+      for (const uid of exactHits) {
+        repeatAlerted.add(uid);
+        crossEditionRepeatAlerted.add(uid);
+      }
+      crossEditionRepeatAnchor ??= { id: exactChecks[i].exactId, title: formatEventTitle(event).slice(0, 160) };
+    }
+  }
+
+  // Skip Stage 2b semantic checks when Stage 1 errored/timed out or the shared
+  // event deadline budget has less than 1s left so failing upstreams cannot stall
+  // the single-event relay queue.
+  if (stage1Error != null || remainingMs < CROSS_EDITION_MIN_BUDGET_MS) {
+    return { crossEditionRepeatAlerted, crossEditionRepeatAnchor, crossEditionPacedAnchor };
+  }
+
+  const activeVariants = variants.filter(v =>
+    [...otherEditions.get(v)].some(uid => !repeatAlerted.has(uid) && !pacedAlerted.has(uid)));
+  if (!activeVariants.length) {
+    return { crossEditionRepeatAlerted, crossEditionRepeatAnchor, crossEditionPacedAnchor };
+  }
+
+  const otherDecisions = await Promise.all(
+    activeVariants.map(otherVariant => lib.findRewriteAnchor({ ...event, variant: otherVariant }, { deadlineMs: remainingMs })),
+  );
+  // Evaluate true rewrite matches before cluster cooldown so an alphabetically
+  // earlier edition's cooldown cannot shadow another edition's repeat match.
+  const order = activeVariants.map((_, i) => i)
+    .sort((a, b) => Number(Boolean(otherDecisions[a].cooldown)) - Number(Boolean(otherDecisions[b].cooldown)));
+  for (const i of order) {
+    const otherDecision = otherDecisions[i];
+    if (!otherDecision.anchor) continue;
+    const subset = [...otherEditions.get(activeVariants[i])].filter(uid => !repeatAlerted.has(uid) && !pacedAlerted.has(uid));
+    if (!subset.length) continue;
+    const hits = await alertedUsersForDecision(lib, otherDecision, subset);
+    if (!hits.size) continue;
+    if (otherDecision.cooldown) {
+      for (const uid of hits) pacedAlerted.add(uid);
+      crossEditionPacedAnchor ??= anchorSummary(otherDecision.anchor);
+    } else {
+      for (const uid of hits) {
+        repeatAlerted.add(uid);
+        crossEditionRepeatAlerted.add(uid);
+      }
+      crossEditionRepeatAnchor ??= anchorSummary(otherDecision.anchor);
+    }
+  }
+
+  return { crossEditionRepeatAlerted, crossEditionRepeatAnchor, crossEditionPacedAnchor };
+}
+
+async function checkAlertRewrite(event, matching, enabledRules = []) {
   if (!process.env.OPENROUTER_API_KEY) return NO_REWRITE;
   try {
     const lib = await import('./lib/news-alert-coverage.mjs');
     if (!lib.rewriteCheckApplies(event)) return NO_REWRITE;
-    const decision = await lib.findRewriteAnchor(event);
     const userIds = [...new Set(matching.map(r => r.userId))];
-    const alreadyAlerted = !decision.anchor ? new Set()
-      : decision.cooldown ? await lib.usersOverClusterCooldown(decision.anchorIds ?? [], userIds)
-      : await lib.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, userIds);
-    // Only a match both replies agree on joins the two stories' receipts and
-    // publisher history; a split names two alerts that may be separate.
-    const coverageMerged = matchedAnchorId(decision) ? await lib.mergeStoryCoverage(event, matchedAnchorId(decision)) : false;
-    return { applies: true, decision, alreadyAlerted, coverageMerged, lib };
+    const checkStartedAt = Date.now();
+    const decision = await lib.findRewriteAnchor(event);
+    const matchedAnchor = lib.matchedAnchorId(decision, event.variant);
+    const mergePromise = matchedAnchor ? lib.mergeStoryCoverage(event, matchedAnchor) : Promise.resolve(false);
+    const primaryAlerted = await alertedUsersForDecision(lib, decision, userIds);
+    const primaryRepeatAlerted = decision.cooldown ? new Set() : new Set(primaryAlerted);
+    const repeatAlerted = new Set(primaryRepeatAlerted);
+    const pacedAlerted = decision.cooldown ? new Set(primaryAlerted) : new Set();
+    const primaryRepeatAnchor = !decision.cooldown && primaryAlerted.size > 0 ? anchorSummary(decision.anchor) : null;
+    const primaryPacedAnchor = decision.cooldown && primaryAlerted.size > 0 ? anchorSummary(decision.anchor) : null;
+
+    const unskippedUsers = userIds.filter(uid => !repeatAlerted.has(uid) && !pacedAlerted.has(uid));
+    const otherEditions = otherEditionUsersMap(enabledRules, unskippedUsers, event.variant);
+    const remainingMs = lib.REWRITE_CHECK_DEADLINE_MS - (Date.now() - checkStartedAt);
+    const { crossEditionRepeatAlerted, crossEditionRepeatAnchor, crossEditionPacedAnchor } = otherEditions.size > 0
+      ? await checkCrossEditionAlerts(lib, event, otherEditions, repeatAlerted, pacedAlerted, {
+        stage1Error: decision.error,
+        remainingMs,
+      })
+      : { crossEditionRepeatAlerted: new Set(), crossEditionRepeatAnchor: null, crossEditionPacedAnchor: null };
+
+    const coverageMerged = await mergePromise;
+    const alreadyAlerted = new Set([...repeatAlerted, ...pacedAlerted]);
+    return {
+      applies: true,
+      decision,
+      matchedAnchor,
+      alreadyAlerted,
+      primaryRepeatAlerted,
+      crossEditionRepeatAlerted,
+      repeatAlerted,
+      pacedAlerted,
+      primaryRepeatAnchor,
+      primaryPacedAnchor,
+      crossEditionRepeatAnchor,
+      crossEditionPacedAnchor,
+      coverageMerged,
+      lib,
+    };
   } catch (err) {
     console.warn('[news-alert-rewrite] unavailable:', err?.name);
     return NO_REWRITE;
   }
 }
 
-// The alert becomes an anchor for the users it reached (delivered or held),
-// so a suppressed rewrite, which reached nobody new, never becomes one.
-// A suppressed rewrite matched to a single anchor is still stored as an alias
-// of that anchor so later near-identical rewrites match against it too.
-async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers) {
+async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers, dedupedUsers = new Set()) {
   if (!rewrite.applies) return;
-  const matched = matchedAnchorId(rewrite.decision);
-  const anchored = reachedUsers.size > 0 && await rewrite.lib.recordAlertAnchor(event, [...reachedUsers], {
-    matchedAnchorId: matched,
-  });
-  const aliasRecorded = !anchored && matched && skippedUsers > 0
-    ? await rewrite.lib.recordSuppressedAlias(event, matched)
-    : false;
+  const matched = rewrite.matchedAnchor ?? null;
+  const shouldRecord = reachedUsers.size > 0 || dedupedUsers.size > 0;
+  const shouldAlias = Boolean(matched && (skippedUsers > 0 || shouldRecord));
+  const [recorded, aliasRecorded] = await Promise.all([
+    shouldRecord
+      ? rewrite.lib.recordAlertAnchor(event, [...reachedUsers], {
+        matchedAnchorId: matched,
+        matchedAnchorTitle: rewrite.decision?.anchor?.title ?? null,
+        dedupedUserIds: [...dedupedUsers],
+      })
+      : Promise.resolve(false),
+    shouldAlias
+      ? rewrite.lib.recordSuppressedAlias(event, matched)
+      : Promise.resolve(false),
+  ]);
+  const anchored = Boolean(!matched && recorded);
   const { decision } = rewrite;
   console.info('[news-alert-rewrite]', JSON.stringify({
     at: Date.now(),
@@ -3100,9 +3261,11 @@ async function deliverToRules(event, outcome) {
   // historical publisher counts, then re-read if a matched rewrite merged two
   // wordings' publisher histories.
   await refreshAlertCoverage([event]);
-  const rewrite = await checkAlertRewrite(event, matching);
+  const rewrite = await checkAlertRewrite(event, matching, enabledRules);
   if (rewrite.coverageMerged) await refreshAlertCoverage([event]);
   const reachedUsers = new Set();
+  const dedupedUsers = new Set();
+  const splitPrimarySkipped = new Set();
 
   // Batch tier check: resolve all unique userIds in parallel instead of
   // one-by-one. getUserTier() has a 15-min Redis cache, so this is cheap
@@ -3146,11 +3309,17 @@ async function deliverToRules(event, outcome) {
       continue;
     }
 
-    // #10916: this user already had an alert for the same development under
-    // another outlet's wording, or hit the 4-hour cluster pacing cap. Keep the
-    // two buckets separate so rewrite-suppression audits stay accurate.
-    if (rewrite.alreadyAlerted.has(rule.userId)) {
-      bump(rewrite.decision?.cooldown ? 'paced' : 'repeat');
+    if (rewrite.repeatAlerted?.has(rule.userId)) {
+      bump('repeat');
+      if (rewrite.crossEditionRepeatAlerted?.has(rule.userId)) {
+        dedupedUsers.add(rule.userId);
+      } else if (!rewrite.matchedAnchor && !rewrite.decision?.compound) {
+        splitPrimarySkipped.add(rule.userId);
+      }
+      continue;
+    }
+    if (rewrite.pacedAlerted?.has(rule.userId)) {
+      bump('paced');
       continue;
     }
 
@@ -3178,7 +3347,10 @@ async function deliverToRules(event, outcome) {
         emitTelemetry: ({ line }) => console.warn(line),
       });
       if (!dedupDecision.shouldPublish) {
-        if (dedupDecision.isDuplicate) console.log(`[relay] Dedup hit (held) for ${rule.userId}`);
+        if (dedupDecision.isDuplicate) {
+          console.log(`[relay] Dedup hit (held) for ${rule.userId}`);
+          dedupedUsers.add(rule.userId);
+        }
         bump('dedup');
         continue;
       }
@@ -3208,7 +3380,10 @@ async function deliverToRules(event, outcome) {
       emitTelemetry: ({ line }) => console.warn(line),
     });
     if (!dedupDecision.shouldPublish) {
-      if (dedupDecision.isDuplicate) console.log(`[relay] Dedup hit for ${rule.userId}`);
+      if (dedupDecision.isDuplicate) {
+        console.log(`[relay] Dedup hit for ${rule.userId}`);
+        dedupedUsers.add(rule.userId);
+      }
       bump('dedup');
       continue;
     }
@@ -3335,9 +3510,18 @@ async function deliverToRules(event, outcome) {
       bump('sendFailed');
     }
   }
-  await finishAlertRewrite(event, rewrite, reachedUsers, (outcome.repeat ?? 0) + (outcome.paced ?? 0));
-  if (outcome.repeat) outcome.repeatOf = { id: rewrite.decision.anchor.id, title: String(rewrite.decision.anchor.title).slice(0, 160) };
-  if (outcome.paced) outcome.pacedOf = { id: rewrite.decision.anchor.id, title: String(rewrite.decision.anchor.title).slice(0, 160) };
+  if (reachedUsers.size > 0) {
+    for (const uid of splitPrimarySkipped) dedupedUsers.add(uid);
+  }
+  await finishAlertRewrite(event, rewrite, reachedUsers, (outcome.repeat ?? 0) + (outcome.paced ?? 0), dedupedUsers);
+  if (outcome.repeat) {
+    const repeatAnchor = rewrite.primaryRepeatAnchor ?? rewrite.crossEditionRepeatAnchor;
+    if (repeatAnchor) outcome.repeatOf = repeatAnchor;
+  }
+  if (outcome.paced) {
+    const pacedAnchor = rewrite.primaryPacedAnchor ?? rewrite.crossEditionPacedAnchor;
+    if (pacedAnchor) outcome.pacedOf = pacedAnchor;
+  }
 
   if (outcome.freeSeverity) console.log(`[relay] Free-ladder severity clamp: dropped ${outcome.freeSeverity} rule(s) for non-critical event (severity=${eventSeverity})`);
   if (outcome.freeEventType) console.log(`[relay] Free-ladder event-type clamp: dropped ${outcome.freeEventType} rule(s) for Pro-only event type (${String(event.eventType ?? 'unknown').replace(/[\r\n]/g, ' ').slice(0, 80)})`);
