@@ -152,11 +152,12 @@ esac
       { mode: 0o755 },
     );
 
+    const { GH_API_RETRY_MAX_ATTEMPTS: _ignoredMaxAttempts, ...baseEnv } = process.env;
     const result = spawnSync('bash', ['-euo', 'pipefail', '-c', classifier.run ?? ''], {
       cwd: root,
       encoding: 'utf8',
       env: {
-        ...process.env,
+        ...baseEnv,
         ...workflow.env,
         EVENT_ACTION: options.action ?? 'opened',
         EVENT_ACTOR: options.actor ?? 'contributor',
