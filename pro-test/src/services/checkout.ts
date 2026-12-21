@@ -203,7 +203,11 @@ function trackFunnelEvent(event: string, data?: Record<string, unknown>, entryId
     }
     if (pendingFunnelEvents.length >= FUNNEL_QUEUE_LIMIT) pendingFunnelEvents.shift();
     entryId ??= persistFunnelEventForReplay(event, enrichedData);
-    pendingFunnelEvents.push({ event, data: enrichedData, entryId });
+    // Clerk can become signed in before the tracker loads. Keep the aggregate
+    // event but never defer an experiment arm across that boundary.
+    const queuedData = enrichedData && { ...enrichedData };
+    if (queuedData) delete queuedData.authArm;
+    pendingFunnelEvents.push({ event, data: queuedData, entryId });
     if (funnelFlushTimer === null) {
       let attempts = 0;
       funnelFlushTimer = window.setInterval(() => {

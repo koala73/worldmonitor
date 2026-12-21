@@ -24,7 +24,7 @@ export async function enrollCheckoutAuth(canMeasure: boolean) {
     const existing = currentAuthExperiment();
     if (existing) return { assignment: existing, fresh: false };
     const { vw } = viewportAnalyticsFields();
-    if (!canMeasure || document.hidden || !vw || !storage()) return;
+    if (!canMeasure || document.hidden || !vw || !storage() || !window.navigator.locks?.request) return;
     // Serialize simultaneous first selections without waiting on a suspended tab.
     return await window.navigator.locks.request(CHECKOUT_AUTH_KEY, { signal: createTimeoutSignal(500) }, lock => {
       const store = storage();

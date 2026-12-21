@@ -39,8 +39,9 @@ export const recordCheckoutSessionCreated = internalMutation({
     authExperiment: v.optional(authExperiment),
     anonymous: v.boolean(),
     occurredAt: v.number(),
+    deferred: v.optional(v.boolean()),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, { deferred, ...args }) => {
     // A deletion that began after admission must not get a row back.
     if (await isAccountDeleting(ctx, args.userId)) return;
     if (args.sessionId) {
@@ -71,7 +72,22 @@ export const recordCheckoutSessionCreated = internalMutation({
         attributed = false;
       }
     }
-    await ctx.db.insert("checkoutSessionEvents", attributed ? args : session);
+    // Only a queued retry can run after the buyer receives the checkout URL.
+    // Check recent inserts in the same transaction so a concurrent webhook
+    // either sees this session or is visible here after a transaction retry.
+    let paymentObserved: "attempt" | "succeeded" | undefined;
+    if (deferred && args.sessionId && args.sessionId.length <= 200) {
+      const payments = await ctx.db.query("paymentEvents")
+        .withIndex("by_userId", q => q.eq("userId", args.userId).gte("_creationTime", args.occurredAt))
+        .take(HISTORY_LIMIT);
+      for (const row of payments) {
+        if (row.type !== "charge" || row.status.startsWith("dispute_") ||
+            row.rawPayload?.checkout_session_id !== args.sessionId) continue;
+        paymentObserved = row.status === "succeeded" ? "succeeded" : "attempt";
+        if (paymentObserved === "succeeded") break;
+      }
+    }
+    await ctx.db.insert("checkoutSessionEvents", { ...(attributed ? args : session), paymentObserved });
     const expired = await ctx.db
       .query("checkoutSessionEvents")
       .withIndex("by_occurredAt", (q) =>
@@ -106,7 +122,7 @@ export async function recordCreatedCheckoutSession(
       // A commit conflict can exhaust Convex retries after the handler ran.
       // Queue one independent write with no preference dependency or tag.
       const { welcomeExperiment: _tag, authExperiment: _auth, ...session } = args;
-      await ctx.scheduler.runAfter(0, record, { ...session, occurredAt });
+      await ctx.scheduler.runAfter(0, record, { ...session, occurredAt, deferred: true });
       console.warn("[checkout-session-log] attribution skipped: operational retry queued");
     }
   } catch (err) {
@@ -218,7 +234,9 @@ async function addFirstChargeNet(
     .withIndex("by_userId_occurredAt", q => q.eq("userId", userId).gte("occurredAt", start).lt("occurredAt", end))
     .filter(q => q.and(q.eq(q.field("type"), "charge"), q.eq(q.field("status"), "succeeded"), q.gt(q.field("amount"), 0)))
     .first();
-  if (!charge || !/^[A-Z]{3}$/.test(charge.currency)) {
+  // Ingestion defaults a missing currency to USD. Only the original provider
+  // payload can confirm the currency used for a monetary comparison.
+  if (!charge || !/^[A-Z]{3}$/.test(charge.currency) || charge.rawPayload?.currency !== charge.currency) {
     bucket.netUnknown++;
     return;
   }
@@ -226,15 +244,18 @@ async function addFirstChargeNet(
     .withIndex("by_dodoPaymentId", q => q.eq("dodoPaymentId", charge.dodoPaymentId))
     .take(HISTORY_LIMIT + 1);
   const relevant = rows.filter(row => row.userId === userId && row.occurredAt <= asOf);
-  if (rows.length > HISTORY_LIMIT || relevant.some(row => row.currency !== charge.currency)) {
+  if (rows.length > HISTORY_LIMIT) {
     bucket.netUnknown++;
     return;
   }
-  const reversals = summarizePaymentRevocations(relevant);
+  const uncertainRefund = (row: typeof charge) => row.type === "refund" && row.status === "succeeded" &&
+    row.rawPayload?.is_partial !== false && (row.amount === 0 || row.currency !== charge.currency ||
+      row.rawPayload?.currency !== charge.currency);
+  const reversals = summarizePaymentRevocations(relevant.filter(row => !uncertainRefund(row)));
   const revoked = isPaymentChargeRevoked(reversals, charge.dodoPaymentId, charge.amount);
   // Webhook ingestion stores unusable amounts as zero. A known full reversal
   // still establishes zero net even if a partial refund lacks an amount.
-  if (!revoked && relevant.some(row => row.type === "refund" && row.status === "succeeded" && row.amount === 0)) {
+  if (!revoked && relevant.some(uncertainRefund)) {
     bucket.netUnknown++;
     return;
   }

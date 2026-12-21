@@ -210,8 +210,8 @@ against the report. Leave enrollment off if attribution cannot be reconciled.
   viewport `vw`. The initial signed-out `checkout-start` precedes enrollment
   and has no arm. Separate chooser clicks from form opens, dismissals and open
   failures. Use signed-in resumes and handoffs only as aggregate checks.
-  They omit the arm because standalone Pro
-  cannot confirm the saved account preference before sending. The direct path
+  Delayed events also omit the arm because the account can change before delivery.
+  Standalone Pro cannot confirm the saved account preference before sending. The direct path
   generates no chooser click. Do not use only people who finished authentication as the denominator.
 - Run internal `payments/checkoutSessionLog:checkoutAuthFunnel` with the same UTC
   assignment interval [`sinceMs`, `untilMs`), fixed `asOfMs`, optional `vw`, `days` of 7
@@ -224,7 +224,8 @@ against the report. Leave enrollment off if attribution cannot be reconciled.
   checkout fixes its arm. Count first paid accounts per assigned browser. Compare
   `netFirstChargeMinor` per assignment separately by currency, after refunds and lost
   disputes through the cutoff. Exclude renewals and later charges. Report
-  `paidTimingUnknown` and `netUnknown` separately. A succeeded refund without a usable
+  `paidTimingUnknown` and `netUnknown` separately. Require provider currency evidence
+  for charges and partial refund amounts. A succeeded refund without a usable
   amount leaves net unknown unless a full reversal is established. Reconcile against provider records
   before interpreting net receipts as revenue.
 - Treat checkout labels as self-reported. Authentication identifies the account.

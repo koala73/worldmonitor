@@ -229,6 +229,34 @@ for (const cancel of [false, true]) {
   });
 }
 
+it('keeps sign-in available without assigning an arm when Web Locks are unavailable', async () => {
+  const f = await fixture({ browserUser: null });
+  Reflect.deleteProperty(window.navigator, 'locks');
+  const attempt = f.checkout.startCheckout(proProduct);
+  await waitFor(() => !!button(/sign in/i), 'chooser without Web Locks');
+  button(/sign in/i)!.click();
+  await attempt;
+  assert.equal(f.signIns.length, 1);
+  assert.equal(browser.localStorage.getItem('wm-checkout-auth-v1'), null);
+  assert.ok(f.analyticsEvents.every(e => !e.data?.authArm));
+});
+
+it('does not flush a saved arm after sign-in when the tracker loads late', async () => {
+  const f = await fixture({ browserUser: null });
+  browser.localStorage.setItem('wm-checkout-auth-v1', JSON.stringify({ arm: 'signup', assignedAt: Date.now(), vw: 'phone' }));
+  const tracker = Object.getOwnPropertyDescriptor(window, 'umami')!;
+  Reflect.deleteProperty(window, 'umami');
+  let flush = () => {};
+  Object.assign(window, { setInterval: (fn: () => void) => { flush = fn; return 1; }, clearInterval: () => {} });
+  await f.checkout.startCheckout(proProduct);
+  assert.equal(f.signUps.length, 1);
+  f.state.user = { id: BROWSER_USER, primaryEmailAddress: { emailAddress: 'test@example.com' }, createdAt: undefined };
+  Object.defineProperty(window, 'umami', tracker);
+  flush();
+  assert.ok(f.analyticsEvents.some(e => e.event === 'checkout-auth-shown'));
+  assert.ok(f.analyticsEvents.every(e => !e.data?.authArm));
+});
+
 it('retains the chooser without enrollment if storage contains an expired assignment', async () => {
   const f = await fixture({ browserUser: null });
   const stale = JSON.stringify({ arm: 'signup', assignedAt: Date.now() - 15 * 86400000, vw: 'phone' });

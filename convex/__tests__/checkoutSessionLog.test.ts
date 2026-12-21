@@ -221,12 +221,12 @@ describe("welcome experiment", () => {
       await ctx.db.insert("checkoutSessionEvents", { ...session, authExperiment });
       await ctx.db.insert("checkoutSessionEvents", { ...session, authExperiment: { ...authExperiment, arm: "chooser" } });
       const payment = { userId: USER_ID, type: "charge", status: "succeeded", occurredAt: start + 1,
-        currency: "USD", amount: 4000, dodoPaymentId: "first", rawPayload: {} } as const;
+        currency: "USD", amount: 4000, dodoPaymentId: "first", rawPayload: { currency: "USD" } } as const;
       await ctx.db.insert("paymentEvents", payment);
       await ctx.db.insert("paymentEvents", { ...payment, dodoPaymentId: "repeat", occurredAt: start + 2 });
       for (const offset of [3, 4]) {
         await ctx.db.insert("paymentEvents", { ...payment, type: "refund", amount: 500,
-          rawPayload: { refund_id: "refund" }, occurredAt: start + offset });
+          rawPayload: { refund_id: "refund", currency: "USD" }, occurredAt: start + offset });
       }
     });
     const query = internal.payments.checkoutSessionLog.checkoutAuthFunnel;
@@ -237,14 +237,33 @@ describe("welcome experiment", () => {
     expect((await t.query(report, range)).value.firstPaid).toBe(1);
   });
 
+  test.each(["charge", "refund", "dispute"] as const)("does not infer USD from missing %s currency", async (missing) => {
+    const t = setup();
+    await t.run(async ctx => {
+      await ctx.db.insert("checkoutSessionEvents", { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start, authExperiment });
+      const currency = missing === "dispute" ? "EUR" : "USD";
+      const payment = { userId: USER_ID, dodoPaymentId: "first", currency, amount: 4000, occurredAt: start + 1 };
+      await ctx.db.insert("paymentEvents", { ...payment, type: "charge", status: "succeeded",
+        rawPayload: missing === "charge" ? {} : { currency } });
+      if (missing !== "charge") {
+        await ctx.db.insert("paymentEvents", { ...payment, currency: "USD", rawPayload: {}, occurredAt: start + 2,
+          ...(missing === "dispute" ? { type: "charge", status: "dispute_lost" } as const
+            : { type: "refund", status: "succeeded", amount: 500 } as const) });
+      }
+    });
+    const { signup } = await t.query(internal.payments.checkoutSessionLog.checkoutAuthFunnel, { ...range, days: 7 });
+    expect(signup.netUnknown).toBe(missing === "dispute" ? 0 : 1);
+    expect(signup.netFirstChargeMinor).toEqual(missing === "dispute" ? { EUR: 0 } : {});
+  });
+
   test.each([true, undefined, false])("reports a zero-amount refund with is_partial=%s", async (partial) => {
     const t = setup();
     await t.run(async ctx => {
       await ctx.db.insert("checkoutSessionEvents", { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, occurredAt: start, authExperiment });
       const payment = { userId: USER_ID, status: "succeeded", currency: "USD", dodoPaymentId: "first" } as const;
-      await ctx.db.insert("paymentEvents", { ...payment, type: "charge", amount: 4000, occurredAt: start + 1, rawPayload: {} });
+      await ctx.db.insert("paymentEvents", { ...payment, type: "charge", amount: 4000, occurredAt: start + 1, rawPayload: { currency: "USD" } });
       await ctx.db.insert("paymentEvents", { ...payment, type: "refund", amount: 0, occurredAt: start + 2,
-        rawPayload: partial === undefined ? {} : { is_partial: partial } });
+        rawPayload: partial === undefined ? { currency: "USD" } : { currency: "USD", is_partial: partial } });
     });
     const { signup } = await t.query(internal.payments.checkoutSessionLog.checkoutAuthFunnel, { ...range, days: 7 });
     expect(signup.firstPaid).toBe(1);
@@ -384,7 +403,7 @@ describe("welcome experiment", () => {
     expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: preference read failed");
   });
 
-  test("a rejected tagged transaction queues only the operational session", async () => {
+  test.each(["none", "attempt", "succeeded"] as const)("a queued operational retry recovers matching payment evidence: %s", async (evidence) => {
     const t = setup();
     const session = { userId: USER_ID, productId: PRODUCT_ID, anonymous: false, sessionId: "commit-conflict" };
     const runMutation = vi.fn().mockRejectedValue(new Error("transaction conflict"));
@@ -394,13 +413,24 @@ describe("welcome experiment", () => {
       const occurredAt = Date.now();
       await t.run(ctx => recordCreatedCheckoutSession(
         { runMutation, scheduler: ctx.scheduler } as unknown as ActionCtx,
-        { ...session, welcomeExperiment: assignment },
+        { ...session, authExperiment },
       ));
       expect(runMutation).toHaveBeenCalledTimes(1);
+      await t.run(async ctx => {
+        const payment = { userId: USER_ID, type: "charge", status: "succeeded", amount: 4000, currency: "USD",
+          dodoPaymentId: "first", occurredAt, rawPayload: { checkout_session_id: session.sessionId } } as const;
+        await ctx.db.insert("paymentEvents", { ...payment, userId: "other" });
+        await ctx.db.insert("paymentEvents", { ...payment, rawPayload: { checkout_session_id: "other" } });
+        await ctx.db.insert("paymentEvents", { ...payment, status: "dispute_lost" });
+        if (evidence === "succeeded") await ctx.db.insert("paymentEvents", payment);
+        if (evidence !== "none") await ctx.db.insert("paymentEvents", { ...payment, status: "failed" });
+      });
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       const logged = await rows(t);
       expect(logged).toHaveLength(1);
       expect(logged[0]).toMatchObject({ ...session, occurredAt });
+      expect(logged[0].paymentObserved).toBe(evidence === "none" ? undefined : evidence);
+      expect(logged[0].authExperiment).toBeUndefined();
       expect(logged[0].welcomeExperiment).toBeUndefined();
       expect(warn).toHaveBeenCalledWith("[checkout-session-log] attribution skipped: operational retry queued");
     } finally {
