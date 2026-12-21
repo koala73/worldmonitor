@@ -252,8 +252,11 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
     assert.equal(unrestCalls, 1);
   });
 
-  it('caches PizzINT GDELT responses in freshness-bounded L1 and preserves X-No-Cache on L1 hits', async () => {
+  it('caches PizzINT GDELT responses in freshness-bounded L1 and preserves X-No-Cache on L1 hits', async (t) => {
     const now = Date.now();
+    let clock = now;
+    t.mock.method(Date, 'now', () => clock);
+    const cutoff = now - 45 * 60_000;
     let getCalls = 0;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       getCalls += 1;
@@ -265,11 +268,13 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
       }
       if (url.includes('gdelt:bulk:dyad-scores:v1')) {
         return Response.json({
-          result: JSON.stringify({ updatedAt: now, tensionPairs: [{ id: 'usa_russia', countries: ['US', 'RU'], label: 'US–Russia', score: 65, trend: 'TREND_DIRECTION_STABLE', changePercent: 1.2, region: 'global' }] }),
+          result: JSON.stringify({ updatedAt: cutoff + 200, tensionPairs: [{ id: 'usa_russia', countries: ['US', 'RU'], label: 'US–Russia', score: 65, trend: 'TREND_DIRECTION_STABLE', changePercent: 1.2, region: 'global' }] }),
         });
       }
       if (url.includes('intelligence:tension-evidence:v1')) {
-        return Response.json({ result: JSON.stringify({ updatedAt: now, live: {} }) });
+        return Response.json({ result: JSON.stringify({ updatedAt: cutoff + 100, live: {
+          usa_russia: [{ notable: true, channel: 'strikes', value: 1, countries: ['US'], airports: [], observedAt: now }],
+        } }) });
       }
       return Response.json({ result: null });
     }) as typeof fetch;
@@ -283,9 +288,19 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
     // Second request hits L1 (0 extra Redis calls) AND still sets X-No-Cache
     const req2 = new Request('https://www.worldmonitor.app/api/intelligence/v1/get-pizzint-status?include_gdelt=true');
     const res2 = await getPizzintStatus({ request: req2, pathParams: {}, headers: {} }, { includeGdelt: true });
-    assert.equal(res2.tensionPairs.length, 1);
+    assert.equal(res2.tensionPairs[0]?.evidence.length, 1);
     assert.equal(drainResponseHeaders(req2)?.['X-No-Cache'], '1');
     assert.equal(getCalls, 3);
+
+    // Cross both deadlines independently while the 15-second L1 TTL is still live.
+    for (const elapsed of [101, 201]) {
+      clock = now + elapsed;
+      const request = new Request(req1.url);
+      const res = await getPizzintStatus({ request, pathParams: {}, headers: {} }, { includeGdelt: true });
+      assert.equal(res.tensionPairs.length, elapsed === 101 ? 1 : 0);
+      assert.deepEqual(res.tensionPairs.flatMap(pair => pair.evidence), []);
+      assert.equal(drainResponseHeaders(request)?.['X-No-Cache'], '1');
+    }
   });
 
   it('pipelines GET+GEOSEARCH in listMilitaryBases, caps large viewports out of L1, retries on stale active version, and isolates versioned metadata', async () => {
@@ -307,15 +322,13 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
         pipeCalls += 1;
         const cmds = JSON.parse(String(init?.body)) as string[][];
         if (cmds[0]?.[0] === 'GET' && cmds[1]?.[0] === 'GEOSEARCH') {
+          assert.equal(new Headers(init?.headers).get('User-Agent'), 'worldmonitor-server/1.0 (redis)');
           const geoKey = cmds[1][1] ?? '';
           if (returnOversized) {
             return Response.json([{ result: null }, { result: oversizedBases }]);
           }
           if (geoKey.endsWith(':v1') && v1Deleted) {
             return Response.json([{ result: null }, { result: [] }]);
-          }
-          if (geoKey.endsWith(':v2')) {
-            return Response.json([{ result: null }, { result: ['b2'] }]);
           }
           return Response.json([{ result: null }, { result: ['b1'] }]);
         }
@@ -332,7 +345,7 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
             ]);
           }
           if (metaKey.endsWith(':v2')) {
-            return Response.json([{ result: [JSON.stringify({ id: 'b2', name: 'Base 2 (v2)', lat: 48, lon: 31, kind: 'base', countryIso2: 'UA', type: 'us-nato', tier: 1 })] }]);
+            return Response.json([{ result: [JSON.stringify({ id: 'b1', name: 'Base 1 (v2)', lat: 48, lon: 31, kind: 'base', countryIso2: 'UA', type: 'us-nato', tier: 1 })] }]);
           }
           return Response.json([{ result: [JSON.stringify({ id: 'b1', name: 'Base 1 (v1)', lat: 48, lon: 31, kind: 'base', countryIso2: 'UA', type: 'us-nato', tier: 1 })] }]);
         }
@@ -361,7 +374,8 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
     const reqNewView = { swLat: 40, swLon: 20, neLat: 44, neLon: 25, zoom: 6, type: '', kind: '', country: '' };
     const rV2 = await listMilitaryBases(mkCtx(), reqNewView);
     assert.equal(rV2.bases.length, 1);
-    assert.equal(rV2.bases[0]?.id, 'b2');
+    assert.equal(rV2.bases[0]?.id, 'b1');
+    assert.equal(rV2.bases[0]?.name, 'Base 1 (v2)');
     assert.equal(activeCalls, 2);
 
     // Oversized zoom>=8 response (>500 entries) is served accurately but NOT retained in bboxResultL1
@@ -376,6 +390,67 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
     assert.equal(w2.bases.length, 600);
     // Second wide call did NOT hit bboxResultL1 (ran Redis pipeline again, proving large snapshots aren't pinned in heap)
     assert.ok(pipeCalls > pipeAfterFirstWide);
+  });
+
+  it('never caches failed viewport reads, including a failed half of a date-line search', async () => {
+    const cached = { bases: [{ id: 'A' }], clusters: [], totalInView: 1, truncated: false };
+    let writes = 0;
+    let reply: unknown = null;
+    globalThis.fetch = async (input, init) => {
+      if (decodeURIComponent(String(input)).includes('military:bases:active')) {
+        return Response.json({ result: '"v1"' });
+      }
+      if (JSON.parse(String(init?.body))[0] === 'SET') writes++;
+      return reply === null ? new Response(null, { status: 503 }) : Response.json(reply);
+    };
+    const req = { swLat: 10, swLon: 175, neLat: 20, neLon: -175, zoom: 6, type: '', kind: '', country: '' };
+    const ctx = () => ({ request: new Request('https://example.test/bases'), headers: {}, pathParams: {} });
+    for (const failure of [null, [{ result: null }, { result: [] }, { error: 'failed' }],
+      [{ result: null }, { result: [] }], [{ result: null }, { result: [] }, { result: [42] }]]) {
+      reply = failure;
+      const c = ctx();
+      await listMilitaryBases(c, req);
+      assert.equal(drainResponseHeaders(c.request)?.['X-No-Cache'], '1');
+      assert.equal(writes, 0);
+    }
+    reply = [{ result: JSON.stringify(cached) }, { result: [] }, { result: [] }];
+    assert.deepEqual(await listMilitaryBases(ctx(), req), cached);
+  });
+
+  it('retries missing base metadata without publishing a partial viewport', async () => {
+    const row = (id: string) => JSON.stringify({ id, lat: 48, lon: 31, tier: 1 });
+    let ids = ['A'];
+    let metadata: unknown = [row('A')];
+    const writes: number[] = [];
+    globalThis.fetch = async (input, init) => {
+      if (decodeURIComponent(String(input)).includes('military:bases:active')) {
+        return Response.json({ result: '"v1"' });
+      }
+      const commands = JSON.parse(String(init?.body));
+      if (commands[0] === 'SET') {
+        writes.push(JSON.parse(commands[2]).totalInView);
+        return Response.json({ result: 'OK' });
+      }
+      if (commands[0][0] === 'HMGET') {
+        return metadata === null ? new Response(null, { status: 503 }) : Response.json([{ result: metadata }]);
+      }
+      return Response.json([{ result: null }, { result: ids }]);
+    };
+    const ctx = () => ({ request: new Request('https://example.test/bases'), headers: {}, pathParams: {} });
+    const req = { swLat: 45, swLon: 28, neLat: 52, neLon: 35, zoom: 6, type: '', kind: '', country: '' };
+    assert.equal((await listMilitaryBases(ctx(), req)).totalInView, 1);
+    ids = ['A', 'B'];
+    req.neLat++;
+    for (const failure of [null, [null], ['bad json'], ['{}']]) {
+      metadata = failure;
+      const c = ctx();
+      await listMilitaryBases(c, req);
+      assert.equal(drainResponseHeaders(c.request)?.['X-No-Cache'], '1');
+      assert.deepEqual(writes, [1]);
+    }
+    metadata = [row('B')];
+    assert.deepEqual((await listMilitaryBases(ctx(), req)).bases.map(b => b.id), ids);
+    assert.deepEqual(writes, [1, 2]);
   });
 
   it('caches feed-only RSS batches in L1 and bypasses L1 for paired feed+country reads', async () => {

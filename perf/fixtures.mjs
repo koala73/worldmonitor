@@ -395,7 +395,7 @@ export function buildFixtures() {
     kv.set(`entitlements:test:${uid}`, JSON.stringify(ent));
   }
 
-  // Build diverse query paths per endpoint (30+ distinct paths per endpoint so caches can't cheat by repetition!)
+  // PizzINT has two boolean variants. Other routes vary by country, viewport or source set.
   const endpointPaths = {
     'list-acled-events': [
       '/api/conflict/v1/list-acled-events',

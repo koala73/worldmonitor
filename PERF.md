@@ -1,10 +1,6 @@
 # WorldMonitor API Performance Report (`PERF.md`)
 
-**Date:** 2026-12-21  
-**Target:** WorldMonitor Edge RPC API (`server/gateway.ts`, `api/*/v1/[rpc].ts`, `server/worldmonitor/*`)  
-**Hot endpoints:** Auto-discovered from 24h production Axiom telemetry (`wm_api_usage`, 2.4M Edge requests/day)  
-**Pre-approved scope:** Redis / isolate / CDN caching with bounded staleness on public reads; zero response-contract changes  
-**Contract lock:** 76 cases across all 6 hot endpoints × diverse query paths × Browser session (`wms_`) × User A (`wm_`) × User B (`wm_`) × Unauthenticated × Invalid key × Bad input / JMESPath / 405 (`perf/contract-lock.snapshot.json`, recorded once, never re-recorded — 76/76 passing sequentially and concurrently under load)
+On 2026-12-21 we tested six WorldMonitor Edge RPC routes selected from a 24-hour Axiom sample of 2.4 million requests. The change uses bounded caches and parallel reads. The API contract snapshot covers 76 cases, including browser sessions, two paid accounts, unauthenticated requests and invalid input. All cases passed both sequentially and concurrently before the load test.
 
 ---
 
@@ -23,51 +19,41 @@
 
 ### Local Production-Build Benchmark Harness (`perf/`)
 
-- **Production build:** `esbuild` minified ESM bundles (`perf/build-api.mjs`) of the 5 hot domain Edge functions (`api/{conflict,unrest,military,intelligence,news}/v1/[rpc].ts`) — matching Vercel's per-domain bundle isolation.
-- **Load generator:** `k6 v2.4.0` using **`constant-arrival-rate`** at **50 req/s for 15s** (750 requests/run) cycling across **30+ distinct paths per endpoint** (countries, bboxes, zooms, source subsets, `include_gdelt` modes) + **14.3% `wm_` user API key traffic** across 2 distinct paid accounts (`USER_A_KEY`, `USER_B_KEY`), so URL caching cannot cheat by repetition.
-- **Mock backend:** Deterministic local Upstash Redis REST + Convex internal API server (`perf/mock-backend.mjs`) loaded with production-scale fixtures (~1.23 MB ACLED, ~1.06 MB UCDP, ~311 KB Unrest, 2,400 Military Bases geo+meta, ~148 KB PizzINT+Tension Evidence, 30 gzipped catalog RSS feeds) and fixed datacenter RTT (`10ms` Redis HTTP, `25ms` Convex HTTP, matching `iad1` production baseline). **Zero traffic touches production.**
-- **Baseline noise floor** (two consecutive unmodified runs, `baseline-1` vs `baseline-2`): `ALL` p99 gap = **0.66ms (0.7%)**; per-endpoint p99 gap = **0.8%–3.7%**.
+- The harness bundles five domains separately with esbuild and runs them locally on Node 24. It uses a mock backend with 10 ms of Redis delay and 25 ms of Convex delay. The load test sends no production traffic.
+- Each k6 v2.4.0 run schedules 50 requests per second for 15 seconds. The scenario iteration selects the route, URL and account independently of virtual user assignment. Each route receives 125 requests, including nine from each paid account. Paid requests make up 108 of 750 samples (14.4%).
+- Counters recorded 31 distinct URLs each for ACLED and UCDP, 30 each for unrest, military bases and news, and two for PizzINT (both values of `include_gdelt`). The workload repeats URLs and measures warm cache behavior. It does not cover the full 30-second cache refresh cycle.
 
 ---
 
-## 2. Before vs. After (2-Run Average, 50 req/s Fixed Arrival Rate)
+## 2. Local results
+
+The table shows the mean of two runs per revision with the same workload and fixtures. The baseline used the API and server code at `a75eb8d68c`. Aggregate p99 ranged from 93.56 to 98.83 ms on the baseline and from 65.05 to 65.79 ms with the changes. These measurements do not establish production latency.
 
 | Endpoint | Before p50 | After p50 | Before p95 | After p95 | Before p99 | After p99 | p99 Change | Errors |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **ALL** | 29.34 ms | **13.65 ms** | 82.66 ms | **38.05 ms** | 93.37 ms | **50.49 ms** | **-45.9%** | 0.0% |
-| `list-acled-events` | 30.50 ms | **13.67 ms** | 79.88 ms | **37.88 ms** | 85.06 ms | **55.42 ms** | **-34.8%** | 0.0% |
-| `list-ucdp-events` | 30.04 ms | **13.67 ms** | 81.13 ms | **38.41 ms** | 87.83 ms | **40.61 ms** | **-53.8%** | 0.0% |
-| `list-unrest-events` | 26.91 ms | **13.57 ms** | 77.22 ms | **37.97 ms** | 81.65 ms | **46.81 ms** | **-42.7%** | 0.0% |
-| `list-military-bases` | 38.33 ms | **14.00 ms** | 92.58 ms | **37.87 ms** | 128.78 ms | **44.40 ms** | **-65.5%** | 0.0% |
-| `get-pizzint-status` | 25.68 ms | **13.38 ms** | 75.80 ms | **37.36 ms** | 82.43 ms | **42.78 ms** | **-48.1%** | 0.0% |
-| `list-source-items` | 14.10 ms | **13.94 ms** | 75.86 ms | **38.82 ms** | 83.59 ms | **40.74 ms** | **-51.3%** | 0.0% |
-| `user-api-key` (all routes) | 78.41 ms | **37.46 ms** | 94.09 ms | **60.90 ms** | 128.97 ms | **68.13 ms** | **-47.2%** | 0.0% |
+| **ALL** | 31.40 ms | **14.81 ms** | 86.25 ms | **41.33 ms** | 96.20 ms | **65.42 ms** | **-32.0%** | 0.0% |
+| `list-acled-events` | 32.63 ms | **14.83 ms** | 85.91 ms | **40.95 ms** | 91.92 ms | **57.76 ms** | **-37.2%** | 0.0% |
+| `list-ucdp-events` | 31.77 ms | **14.72 ms** | 80.52 ms | **40.26 ms** | 88.65 ms | **41.46 ms** | **-53.2%** | 0.0% |
+| `list-unrest-events` | 28.35 ms | **14.70 ms** | 79.40 ms | **41.05 ms** | 83.97 ms | **60.87 ms** | **-27.5%** | 0.0% |
+| `list-military-bases` | 41.60 ms | **15.43 ms** | 94.93 ms | **44.14 ms** | 138.70 ms | **81.04 ms** | **-41.6%** | 0.0% |
+| `get-pizzint-status` | 27.15 ms | **14.39 ms** | 84.18 ms | **40.34 ms** | 89.46 ms | **57.63 ms** | **-35.6%** | 0.0% |
+| `list-source-items` | 14.29 ms | **15.09 ms** | 85.07 ms | **41.48 ms** | 90.39 ms | **59.19 ms** | **-34.5%** | 0.0% |
+| `user-api-key` | 83.49 ms | **40.33 ms** | 98.93 ms | **66.37 ms** | 139.13 ms | **89.63 ms** | **-35.6%** | 0.0% |
 
-**Backend load per 15s (750 requests):**
-
-- **Redis HTTP calls:** `2,265` → **`1,199`** (**-47.1%**)
-- **Redis commands:** `2,726` → **`1,467`** (**-46.2%**)
-- **Redis egress transferred:** `331.0 MB` → **`3.4 MB`** (**-99.0%**)
-
-Every session endpoint now runs at the **1.0× Redis RTT floor (~13.6ms p50)** and every warm `user-api-key` endpoint runs at the **3.0× Redis RTT floor (~37.5ms p50)** — 1 RTT for live shared-Redis auth + entitlement pipeline overlapped with `pre-auth-validation`, plus 2 RTTs for sequential `checkBurst` → `reserveDailyMeter` overlapped with the route handler — adding **no isolate-local positive-cache delay** beyond shared Redis.
+Redis HTTP calls fell from 2,275 to 1,205 per run. Commands fell from 2,738 to 1,471 and response data fell from 330.3 to 3.4 MiB. All four runs completed without dropped iterations or HTTP errors. Median news latency increased by 0.80 ms even as its p99 improved.
 
 ---
 
-## 3. Kept Fixes (Predicted vs. Actual)
+## 3. Changes included in the measurement
 
-| # | Fix | Files Changed | Predicted Gain | Actual Gain |
-|---|---|---|---|---|
-| **1** | **Live shared-Redis key + entitlement pipeline overlapped with `pre-auth-validation`** via a non-authoritative `keyHash → userId` routing hint (never trusted for auth; unknown/rotating keys skip speculation with 0 Redis calls; every request still reads live shared Redis `user-api-key:<hash>` + `entitlements:<env>:<userId>`, adding no isolate-local positive-cache delay). Collapses Waves 1+2+3 (3 sequential Redis RTTs) into 1 parallel RTT. | `server/_shared/user-api-key.ts`, `server/_shared/entitlement-check.ts`, `server/gateway.ts` | `user-api-key` p50 -45–50%, p99 -30–45% with no isolate-local auth cache | `user-api-key` p50 **78.4 → 37.5ms (-52.2%)**, p99 **129.0 → 68.1ms (-47.2%)** combined with Fix #4; **no isolate-local positive-cache delay** |
-| **2** | **Isolate L1 cache for `military:bases:active` version (10s TTL — 3× under the 30s cleanup grace — with live active-version retry on empty views) + size-bounded bbox result LRU (30s, max 128 slots, max 500 entries/slot, max 8,000 total entries).** Eliminates 1–2 sequential Redis RTTs while capping worst-case isolate heap. | `server/worldmonitor/military/v1/list-military-bases.ts` | `list-military-bases` p50 -62%, p99 -20–32%; `ALL` p99 -12–20% | `list-military-bases` p50 **37.4 → 14.0ms (-62.6%)**, p99 **128.8 → 44.4ms (-65.5%)** combined with Fixes #6 & #8 |
-| **4** | **Overlap both `checkRateLimit` (session) and `checkBurst → reserveDailyMeter` (enforced `wm_` user keys) with verified pure-Redis-read GET handlers (`GLOBAL_RATE_LIMIT_OVERLAP_PATHS`).** Discards handler on 429; preserves exact `checkBurst`-before-`reserveDailyMeter` ordering so burst 429s never touch daily counters. | `server/gateway.ts` | `ALL` p99 -25%, p50 -42%; per-endpoint p99 -18% to -45% | `ALL` p99 **77.6 → 55.2ms (-28.9%)**, p95 **46.3 → 33.9ms (-26.8%)**, p50 **27.8 → 15.6ms (-44.1%)**; `user-api-key` p99 **-16.3%** |
-| **5** | **30s isolate L1 cache + pre-indexed `Map<iso2, Event[]>` (and pre-sorted unrest list) for large Railway-seeded conflict/unrest snapshots (`acled`, `ucdp`, `unrest`).** Eliminates multi-MB Redis downloads, `JSON.parse`, 2,800× country normalization, 18-field row validation, and O(N log N) sorting per request. | `server/worldmonitor/conflict/v1/list-acled-events.ts`, `server/worldmonitor/conflict/v1/list-ucdp-events.ts`, `server/worldmonitor/unrest/v1/list-unrest-events.ts` | `redisMB` -92%; `acled`/`ucdp` p99 -11–39% | `redisMB` **328.6 → 13.2 MB (-96.0%)**; `list-acled-events` p99 **-16.8%**; `list-ucdp-events` p99 **-18.8%**; `list-military-bases` p99 **-19.9%** from eliminated GC/event-loop pauses |
-| **6** | **Non-blocking `ctx.waitUntil` Redis cache writeback + version-isolated `baseMetaL1ByVersion` (max 2 versions, 5,000 entries/version) for `HMGET` deltas in `list-military-bases`.** Removes synchronous `SET` RTT from response path and prevents concurrent old-version reads from leaking into new versions. | `server/worldmonitor/military/v1/list-military-bases.ts` | `ALL` p99 -23–37%; `list-military-bases` p95 -30–45% | `ALL` p99 **57.0 → 40.7ms (-28.6%)**; `list-military-bases` p95 **51.6 → 38.3ms (-25.9%)** |
-| **8** | **Pipeline `GET <bboxCacheKey>` + `GEOSEARCH` into a single Redis round-trip in `list-military-bases`.** Eliminates an entire sequential RTT on every cold bbox miss. | `server/worldmonitor/military/v1/list-military-bases.ts` | `list-military-bases` p95 -24–32%, p99 -24–38% | `list-military-bases` p95 **38.3 → 28.0ms (-26.9%)**, p99 **68.1 → 37.9ms (-44.3%)** |
-| **9** | **15s freshness-deadline-checked isolate L1 cache (preserving `X-No-Cache` & per-key 503 isolation on cold misses) + `KNOWN_PAIR_IDS` Set in `get-pizzint-status`, plus 15s bounded L1 cache for decoded feed-only RSS batches in `readFeedBatch` (bypassed whenever paired `rss:feed-country:*` keys are requested).** | `server/worldmonitor/intelligence/v1/get-pizzint-status.ts`, `server/worldmonitor/news/v1/_rss-cache.ts` | `redisHttpCalls` -36%; `redisMB` -84%; `ALL` p99 -6–14% | `ALL` p99 **40.6 → 32.2ms (-20.8%)**; `get-pizzint-status` p99 **-19.0%**; `redisMB` **12.3 → 3.4 MB (-72.4%)** |
+- A routing hint lets the gateway read the current API key and entitlement together while the validation guard runs. A denial returns immediately even when the optional read is pending.
+- Only ACLED, UCDP, unrest and news can start while rate checks run. Military viewport writes and PizzINT source selection wait for admission. Burst checks still precede daily reservations.
+- Conflict and unrest handlers reuse indexed snapshots for up to 30 seconds. The military handler scopes metadata by dataset version, caps local viewport storage and combines the shared viewport lookup with geographic searches. Failed searches and incomplete metadata reads bypass viewport caching.
+- PizzINT checks source deadlines before reusing a 15-second local result. RSS feed-only reads can reuse decoded rows for 15 seconds. Paired feed and country reads bypass this cache. Failed batches prevent shared caching of partial news responses.
 
----
+## 4. Reverted experiments
 
-## 4. What Failed (Reverted Experiments)
+These earlier experiments used a different request sequence. Their timings are historical and excluded from the current comparison.
 
 1. **Fix #3a — `Promise.all([checkBurst, reserveDailyMeter])` with `meter.rollback()` on burst 429 (`server/gateway.ts`):**
    - **Why it failed:** Caught by `server/__tests__/gateway-enterprise-account.test.ts` ("burst over the contract rate → 429 per_minute"). Running `INCR` + `DECR` in parallel with a burst denial leaves the Redis daily counter at `0` instead of untouched `undefined`, and wastes 2 Redis write commands on every burst-429 flood request. **Reverted.**
@@ -105,7 +91,6 @@ These would deliver another step-function reduction in payload bytes, CPU serial
 
 ---
 
-## 7. CI Regression Gate
+## 7. CI regression gate
 
-- **Scripts:** `npm run perf:contract-lock` (76-case snapshot verifier) and `npm run perf:gate` (`perf/check-perf-gate.mjs`: production esbuild + sequential & concurrent contract lock + k6 fixed-arrival-rate load test vs. `perf/p99-budgets.json`).
-- **Workflow:** [`.github/workflows/api-perf-gate.yml`](.github/workflows/api-perf-gate.yml) runs on PRs and pushes to `main` touching `api/`, `server/`, `shared/`, `scripts/shared/rss-feed-codec.mjs`, or `perf/`, failing the build if any contract-lock case drifts or any hot endpoint's p99 regresses past its budget.
+The [workflow](.github/workflows/api-perf-gate.yml) runs `npm run perf:gate` for changes to the API, server, shared code, RSS codec, benchmark or workflow. It checks the contract snapshot twice, then checks the workload, HTTP errors, dropped iterations, Redis request count and per-route p99 against [the budgets](perf/p99-budgets.json). Local runs and CI use the same limits. Each p99 limit includes headroom and stays below the corresponding baseline. The Redis ceiling allows 1,220 HTTP calls per run.

@@ -1,7 +1,6 @@
 /**
  * k6 fixed-arrival-rate load test across WorldMonitor's 6 hottest API endpoints
- * + authenticated user API key mix, cycling across 30+ distinct paths per endpoint
- * so caches cannot cheat by repeating a single URL.
+ * + authenticated user API key mix. Cycle through every fixture for each route.
  *
  * Env vars supplied by perf/run-loadtest.mjs:
  *   BASE_URL       - local production-bundled API server URL
@@ -15,7 +14,8 @@
  */
 import http from 'k6/http';
 import { check } from 'k6';
-import { Trend, Rate } from 'k6/metrics';
+import { scenario } from 'k6/execution';
+import { Counter, Trend, Rate } from 'k6/metrics';
 
 const BASE_URL = __ENV.BASE_URL || 'http://127.0.0.1:4100';
 const SESSION_TOKEN = __ENV.SESSION_TOKEN || '';
@@ -23,6 +23,8 @@ const USER_A_KEY = __ENV.USER_A_KEY || '';
 const USER_B_KEY = __ENV.USER_B_KEY || '';
 const RATE = Number(__ENV.RATE || 40);
 const DURATION = __ENV.DURATION || '20s';
+// k6 can schedule one last arrival exactly at the end of a whole-second run.
+const REQUEST_LIMIT = /^\d+s$/.test(DURATION) ? RATE * parseInt(DURATION, 10) : Infinity;
 const SUMMARY_OUT = __ENV.SUMMARY_OUT || '';
 
 const PATHS = JSON.parse(open(__ENV.PATHS_JSON));
@@ -70,19 +72,31 @@ export const options = {
   noConnectionReuse: false,
 };
 
-let seq = 0;
+// Counters aggregate across all virtual users, including those added mid-run.
+const coverage = {};
+for (const ep of ENDPOINT_NAMES) {
+  const name = ep.replace(/-/g, '_');
+  coverage[ep] = {
+    paths: PATHS[ep].map((_, i) => new Counter(`path_${name}_${i}`)),
+    paid: [new Counter(`paid_a_${name}`), new Counter(`paid_b_${name}`)],
+  };
+}
 
 export default function () {
-  const n = (__VU * 100003 + __ITER * 7 + (seq++)) >>> 0;
-  // Weighted mix reflecting production traffic + worst-p99 hot endpoints:
-  // ~15% of requests use wm_ user API keys across endpoints to track user_api_key p99!
+  // The same scenario iteration always uses the same URL and credential,
+  // regardless of which virtual user is free. Each route gets a paid visit
+  // every seven rounds. Alternate accounts independently of route parity.
+  const n = scenario.iterationInTest;
+  if (n >= REQUEST_LIMIT) return;
   const ep = ENDPOINT_NAMES[n % ENDPOINT_NAMES.length];
-  const list = PATHS[ep];
-  const path = list[Math.floor(n / ENDPOINT_NAMES.length) % list.length];
+  const round = Math.floor(n / ENDPOINT_NAMES.length);
+  const index = round % PATHS[ep].length;
+  const path = PATHS[ep][index];
   const isUserKey = (n % 7) === 0;
+  const account = Math.floor(round / 7) % 2;
 
   const headers = isUserKey
-    ? { 'X-WorldMonitor-Key': (n % 14) === 0 ? USER_A_KEY : USER_B_KEY }
+    ? { 'X-WorldMonitor-Key': account === 0 ? USER_A_KEY : USER_B_KEY }
     : { 'X-WorldMonitor-Key': SESSION_TOKEN, Origin: 'https://www.worldmonitor.app' };
 
   const res = http.get(`${BASE_URL}${path}`, { headers, tags: { endpoint: ep, auth: isUserKey ? 'user_key' : 'session' } });
@@ -90,7 +104,9 @@ export default function () {
 
   epTrends[ep].add(res.timings.duration);
   epErrors[ep].add(!ok);
+  coverage[ep].paths[index].add(1);
   if (isUserKey) {
+    coverage[ep].paid[account].add(1);
     epTrends['user-api-key'].add(res.timings.duration);
     epErrors['user-api-key'].add(!ok);
   }
@@ -134,6 +150,12 @@ export function handleSummary(data) {
       max: fmt(t.max),
       errPct: fmt(errPct),
     };
+    if (coverage[label]) {
+      const samples = metric => data.metrics[metric.name]?.values?.count ?? 0;
+      const visited = PATHS[label].filter((_, i) => samples(coverage[label].paths[i]) > 0);
+      rows[label].distinctPaths = new Set(visited).size;
+      rows[label].paidSamples = coverage[label].paid.map(samples);
+    }
     const errDisplay = typeof rows[label].errPct === 'number' ? rows[label].errPct.toFixed(1) : '-';
     lines.push(
       `${label.padEnd(24)} | ${String(rows[label].count).padStart(5)} | ${String(rows[label].p50 ?? '-').padStart(7)} | ${String(rows[label].p95 ?? '-').padStart(7)} | ${String(rows[label].p99 ?? '-').padStart(7)} | ${errDisplay.padStart(5)}`,

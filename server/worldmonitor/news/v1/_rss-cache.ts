@@ -2,7 +2,7 @@ import { decodeFeedEntry } from '../../../../scripts/shared/rss-feed-codec.mjs';
 import { getCachedJsonBatch } from '../../../_shared/redis';
 
 // Short isolate-local L1 cache for already-decoded RSS feed rows.
-// Matches REVOCATION_MEMO_TTL_MS (10s) and eliminates redundant Redis GETs plus
+// Revocations are checked separately. Avoid redundant Redis GETs plus
 // gunzipSync + CRC32 + JSON.parse on every list-source-items request (249k/day).
 const FEED_L1_TTL_MS = 15_000;
 const FEED_L1_MAX_ENTRIES = 256;
@@ -28,7 +28,7 @@ function writeFeedL1(key: string, value: unknown, expiresAt: number): void {
   }
 }
 
-export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown>> {
+export async function readFeedBatch(keys: string[], onReadError?: () => void): Promise<Map<string, unknown>> {
   const result = new Map<string, unknown>();
   if (keys.length === 0) return result;
 
@@ -55,7 +55,7 @@ export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown
 
   if (missing.length === 0) return result;
 
-  const entries = await getCachedJsonBatch(missing);
+  const entries = await getCachedJsonBatch(missing, false, onReadError);
   const expiresAt = Date.now() + FEED_L1_TTL_MS;
   for (const [key, value] of entries) {
     const decoded = key.startsWith('rss:feed:') ? decodeFeedEntry(value) : value;

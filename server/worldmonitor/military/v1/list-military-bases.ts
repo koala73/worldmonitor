@@ -10,7 +10,7 @@ import filterParamContracts from '../../../../shared/openapi-filter-param-contra
 import {
   getCachedJson,
   setCachedJson,
-  getHashFieldsBatch,
+  getHashFieldsBatchStrict,
   runRedisPipeline,
   getKeyPrefix,
   type RedisPipelineCommand,
@@ -206,12 +206,14 @@ async function resolveBaseMetaMap(
     }
   }
   if (missing.length > 0) {
-    const fetched = await getHashFieldsBatch(metaKey, missing, rawKeys);
+    const fetched = await getHashFieldsBatchStrict(metaKey, missing, rawKeys);
     for (const id of missing) {
       const raw = fetched.get(id);
-      if (!raw) continue;
-      let meta: Record<string, unknown>;
-      try { meta = JSON.parse(raw); } catch { continue; }
+      if (!raw) throw new Error('Missing military base metadata');
+      const meta = JSON.parse(raw) as Record<string, unknown>;
+      if (!Number.isFinite(meta?.lat) || !Number.isFinite(meta?.lon)) {
+        throw new Error('Invalid military base coordinates');
+      }
       resolved.set(id, meta);
       if (versionMap) {
         if (versionMap.size >= BASE_META_L1_MAX_ENTRIES) {
@@ -399,11 +401,15 @@ export async function listMilitaryBases(
         }
 
         const pipeResults = await runRedisPipeline(commands, true);
-        const rawCached = pipeResults[0]?.result;
+        const cacheRead = pipeResults[0];
+        if (!cacheRead || cacheRead.error || cacheRead.result === undefined) {
+          throw new Error('Failed military viewport cache read');
+        }
+        const rawCached = cacheRead.result;
         if (typeof rawCached === 'string' && rawCached.length > 0) {
           try {
             const parsed = unwrapEnvelope(JSON.parse(rawCached)).data as ListMilitaryBasesResponse | null;
-            if (parsed && typeof parsed === 'object' && Array.isArray(parsed.bases)) {
+            if (parsed && Array.isArray(parsed.bases) && Array.isArray(parsed.clusters)) {
               return { kind: 'result', value: parsed };
             }
           } catch {
@@ -411,19 +417,17 @@ export async function listMilitaryBases(
           }
         }
 
-        let allIds: string[];
-        if (antimeridian) {
-          const ids1 = Array.isArray(pipeResults[1]?.result) ? (pipeResults[1]!.result as unknown[]).filter((x): x is string => typeof x === 'string') : [];
-          const ids2 = Array.isArray(pipeResults[2]?.result) ? (pipeResults[2]!.result as unknown[]).filter((x): x is string => typeof x === 'string') : [];
-          const seen = new Set<string>();
-          allIds = [];
-          for (const id of [...ids1, ...ids2]) {
-            if (!seen.has(id)) { seen.add(id); allIds.push(id); }
+        // Only a successful empty search is an empty viewport. An incomplete
+        // pipeline must never replace a good result in Redis or L1.
+        function searchIds(index: number): string[] {
+          const reply = pipeResults[index];
+          if (!reply || reply.error || !Array.isArray(reply.result)
+            || !reply.result.every(id => typeof id === 'string' && id.length > 0)) {
+            throw new Error('Incomplete military base GEOSEARCH');
           }
-        } else {
-          const rawIds = pipeResults[1]?.result;
-          allIds = Array.isArray(rawIds) ? rawIds.filter((x): x is string => typeof x === 'string') : [];
+          return reply.result;
         }
+        const allIds = antimeridian ? [...new Set([...searchIds(1), ...searchIds(2)])] : searchIds(1);
 
         const truncated = allIds.length >= cap;
         if (allIds.length === 0) {

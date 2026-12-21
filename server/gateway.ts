@@ -1217,14 +1217,13 @@ export function hasCredentialBearingHeader(request: Request): boolean {
   return CREDENTIAL_BEARING_HEADERS.some((header) => Boolean(request.headers.get(header)));
 }
 
-// Only handlers with bounded Redis cache reads, no upstream fetches or side effects.
+// Only bounded reads. Military viewports write to Redis and PizzINT must
+// evaluate its source freshness deadline after admission.
 const GLOBAL_RATE_LIMIT_OVERLAP_PATHS = new Set([
   '/api/news/v1/list-source-items',
   '/api/conflict/v1/list-acled-events',
   '/api/conflict/v1/list-ucdp-events',
   '/api/unrest/v1/list-unrest-events',
-  '/api/intelligence/v1/get-pizzint-status',
-  '/api/military/v1/list-military-bases',
 ]);
 
 // Bounded per-isolate memo of accounts currently denied by the per-account burst
@@ -1932,10 +1931,8 @@ export function createDomainGateway(
         ? prefetchLiveWithEntitlement(wmKey, entHelpers.redisKeyForUser!).catch(() => null)
         : Promise.resolve(null);
 
-      const [validationGuardResponse, livePrefetch] = await Promise.all([
-        validationGuardPromise,
-        livePrefetchPromise,
-      ]);
+      // The prefetch already handles rejection. A denial needs no data from it.
+      const validationGuardResponse = await validationGuardPromise;
       if (validationGuardResponse) {
         const reason = getRateLimitTelemetryReason(
           validationGuardResponse,
@@ -1946,6 +1943,7 @@ export function createDomainGateway(
       }
 
       try {
+        const livePrefetch = await livePrefetchPromise;
         const userKeyResult = livePrefetch?.principal ?? await validateUserApiKeyPrincipal(wmKey);
         if (livePrefetch?.principal && livePrefetch.rawEntitlement !== undefined && entHelpers.acceptCachedRow) {
           const accepted = entHelpers.acceptCachedRow(livePrefetch.rawEntitlement);
