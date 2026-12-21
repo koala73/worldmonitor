@@ -203,7 +203,7 @@ This key has no scoring consumer until the separate CII aggregation change ships
 
 ### IMD Marine Bulletins
 
-The IMD seeder reads public bulletin pages and needs no credentials. A run with no storm warnings, port signals, or surge warnings reports `OK`. A run between bulletin validity windows publishes no records and also reports `OK`. A page that fails to load or parse reports `sourceState: degraded`, which health shows as a warning.
+The IMD seeder reads public bulletin pages and needs no credentials. A run with no storm warnings, port signals, or surge warnings reports `OK`. A run between bulletin validity windows publishes no records and also reports `OK`. When a page fails, the seeder reads another official copy of that bulletin. A failed page with no current copy reports `sourceState: degraded`, which health shows as a warning. The warning leaves the overall `status` unchanged only while it is contained: current records exist, the containment evidence is usable, and contained warnings are at or below 3% of all probed keys.
 
 The v2 activation marker requires at least one bulletin page that parsed in the current run. A page whose validity window has ended qualifies. Total failures and carried-only snapshots do not.
 

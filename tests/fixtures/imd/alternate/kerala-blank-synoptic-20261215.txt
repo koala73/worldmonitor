@@ -1,0 +1,36 @@
+India Meteorological Department/   भा रत   मौ सम   िव  ा न   िव भा ग
+CWC THIRUVANANTHAPURAM /   सी   . डब  ू   . सी   ित रुव नं   त पु रम
+Coastal Weather Bulletin
+DAILY TWO Bulletin Valid for 12 hrs from 22 UTC of 2026-12-15 to 10 UTC of 2026-12-16
+Synoptic Situation
+Karnataka coast
+Wind   NORTH/ WEST, 15 - 20 KNOTS
+Weather   NO RAIN
+Visibility   EXCELLENT
+Sea Condition   MODERATE
+Port Signal   NIL AT ALL PORTS
+Storm Surge/Tidal Warning   NIL
+North Kerala coast
+Wind   NORTH EASTERLY/ WEST, 15 - 20 KNOTS
+Weather   ISOLATED RAIN/ THUNDERSTORM
+Visibility   GOOD BECOMING POOR IN RAIN/THUNDERSHOWERS.
+Sea Condition   MODERATE
+Port Signal   NIL AT ALL PORTS
+Storm Surge/Tidal Warning   NIL
+South Kerala coast
+Wind   NORTH EASTERLY/ WEST, 15 - 20 KNOTS
+Weather   ISOLATED RAIN/ THUNDERSTORM
+Visibility   GOOD BECOMING POOR IN RAIN/THUNDERSHOWERS.
+Sea Condition   MODERATE
+Port Signal   NIL AT ALL PORTS
+Storm Surge/Tidal Warning   NIL
+Lakshadweep area
+Wind   NORTH/ EAST, 15 - 20 KNOTS
+Weather   SCATTERED RAIN/ THUNDERSTORM
+Visibility   GOOD BECOMING POOR IN RAIN/THUNDERSHOWERS
+Sea Condition   MODERATE
+Port Signal   NIL AT ALL PORTS
+Storm Surge/Tidal Warning   NIL
+Time of Issue   21:26 IST of 2026-12-15
+12/15/26, 9:28 PM   mausam.imd.gov.in/Forecast/coastal_bulletin_new.php?id=2
+https://mausam.imd.gov.in/Forecast/coastal_bulletin_new.php?id=2   1/1

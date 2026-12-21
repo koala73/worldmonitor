@@ -411,7 +411,12 @@ function imdOutlook(v: unknown, max: number): string {
 const IMD_PRODUCT_NAMES: ReadonlyMap<string, string> = new Map([
   ['seaBulletin', 'sea-area bulletins'],
   ['coastalBulletin', 'coastal bulletins'],
+  ['highSeasBulletin', 'high-seas bulletin'],
 ]);
+
+/** The seeder uses IMD's high-seas areas, on `high-seas-<sea>` pages, when that sea's own page is down. */
+const IMD_HIGH_SEAS_PREFIX = 'high-seas-';
+const imdSea = (b: Row) => clean(b.page, 40).replace(IMD_HIGH_SEAS_PREFIX, '');
 
 /** Which sea each coastal bulletin page faces. The pages are the seeder's closed list. */
 const IMD_COAST_SIDES = [
@@ -436,7 +441,7 @@ export function buildCycloneBulletins(data: unknown, input: DatasetBuildInput): 
   const sea = rows(data.seaBulletins);
   const coastal = rows(data.coastalBulletins);
   const cyclones = rows(data.cyclones);
-  const pages = [...new Set(sea.map((b) => clean(b.page, 40)))];
+  const pages = [...new Set(sea.map(imdSea))];
   const asked = pages.filter((page) => input.question.includes(` ${normalizePhrase(page)} `));
   const orderedPages = [...asked, ...pages.filter((page) => !asked.includes(page))];
   const incomplete = isRow(data.products)
@@ -450,11 +455,11 @@ export function buildCycloneBulletins(data: unknown, input: DatasetBuildInput): 
   if (cyclones.length) head.push(`Cyclones tracked by the bulletin: ${cyclones.map((c) => clean(c.name ?? c.id, 40)).filter(Boolean).join(', ')}.`);
 
   const seas = orderedPages.map((page) => {
-    const areas = sea.filter((b) => clean(b.page, 40) === page);
+    const areas = sea.filter((b) => imdSea(b) === page);
     const warned = areas.filter((b) => b.hasTttWarning === true && imdText(b.tttWarning, 200));
     const first = areas[0]!;
     const warning = warned.length ? imdText(warned[0]!.tttWarning, 200) : '';
-    const status = `${seaName(page)}, ${areas.length} sea areas, issued ${utcMinute(num(first.issuedAt))} by ${clean(first.issuedBy, 30) || 'IMD'}: `
+    const status = `${seaName(page)}, ${areas.length} ${clean(first.page, 40).startsWith(IMD_HIGH_SEAS_PREFIX) ? 'high-seas' : 'sea'} areas, issued ${utcMinute(num(first.issuedAt))} by ${clean(first.issuedBy, 30) || 'IMD'}: `
       + (warned.length ? `${warned.length === areas.length ? `all ${areas.length}` : `${warned.length} of ${areas.length}`} under warning.` : 'no warning in force.');
     return {
       areas,

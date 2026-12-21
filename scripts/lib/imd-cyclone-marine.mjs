@@ -18,6 +18,8 @@ export const IMD_API_REFERENCE_URL = 'https://api.imd.gov.in/public/api_referenc
 export const IMD_RSMC_URL = 'https://rsmcnewdelhi.imd.gov.in/';
 export const IMD_PORT_WARNING_PAGE = 'https://rsmcnewdelhi.imd.gov.in/port-warning.php';
 export const IMD_SEA_BULLETIN_PAGE = 'https://mausam.imd.gov.in/responsive/marine_forecast.php';
+/** IMD New Delhi's GMDSS high-seas bulletin (WMO header FQIN01 DEMS), as relayed by the US National Weather Service. */
+export const IMD_HIGH_SEAS_URL = 'https://tgftp.nws.noaa.gov/data/raw/fq/fqin01.dems..txt';
 export const IMD_COASTAL_BULLETIN_PAGE = 'https://mausam.imd.gov.in/responsive/coastal_forecast.php';
 export const IMD_SOURCE_NAME = 'India Meteorological Department';
 export const IMD_CANONICAL_KEY = 'weather:imd-cyclone-marine:v1';
@@ -76,6 +78,19 @@ export const IMD_PRODUCTS = Object.freeze({
     pages: Object.freeze([
       Object.freeze({ key: 'bay-of-bengal', url: `${IMD_FORECAST_BASE}/seaarea_bulletin_new.php?id=1` }),
       Object.freeze({ key: 'arabian-sea', url: `${IMD_FORECAST_BASE}/seaarea_bulletin_new.php?id=4` }),
+    ]),
+  }),
+  // Stands in for a sea-area page that failed with nothing current saved. Its
+  // four areas are much larger than the sea-area bulletin's, so it never
+  // replaces a readable page and the failed page still counts as failed.
+  highSeasBulletin: Object.freeze({
+    id: 'highSeasBulletin',
+    kind: 'high-seas-forecast',
+    sourceUrl: IMD_HIGH_SEAS_URL,
+    standbyReason: 'SEA_AREA_BULLETINS_AVAILABLE',
+    standbyPages: Object.freeze([
+      Object.freeze({ key: 'high-seas-bay-of-bengal', seaPage: 'bay-of-bengal', url: IMD_HIGH_SEAS_URL }),
+      Object.freeze({ key: 'high-seas-arabian-sea', seaPage: 'arabian-sea', url: IMD_HIGH_SEAS_URL }),
     ]),
   }),
   coastalBulletin: Object.freeze({
@@ -157,13 +172,17 @@ export const IMD_AREA_CENTROIDS = Object.freeze({
   'south tamilnadu coast': [78.8, 9.0],
   'north andhra coast': [83.3, 17.7],
   'south andhra coast': [80.5, 15.5],
+  'arabian sea, equator to 10°n': [65.0, 5.0],
+  'arabian sea, north of 10°n': [64.0, 17.0],
+  'bay of bengal, equator to 10°n': [88.0, 5.0],
+  'bay of bengal, north of 10°n': [88.0, 15.0],
 });
 
 const NIL_PHRASES = new Set([
   '', '-', 'nil', 'nil at all ports', 'nil at all port', 'n/a', 'na', 'none', 'no warning', 'no storm warning',
 ]);
 
-function normalizeLabel(value) {
+export function normalizeLabel(value) {
   return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[\s.]+$/, '');
 }
 
@@ -199,7 +218,7 @@ function slug(value) {
 
 const NAMED_ENTITIES = Object.freeze({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' });
 
-function decodeEntities(text) {
+export function decodeEntities(text) {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
     if (entity[0] === '#') {
       const code = entity[1] === 'x' || entity[1] === 'X'
@@ -289,14 +308,14 @@ export function stripNonContentBlocks(html) {
   }
 }
 
-class ImdBulletinParseError extends Error {
+export class ImdBulletinParseError extends Error {
   constructor(code) {
     super(code);
     this.code = code;
   }
 }
 
-function fail(code) {
+export function fail(code) {
   throw new ImdBulletinParseError(code);
 }
 
@@ -425,7 +444,7 @@ export function parseImdBulletinHtml(html, productId, { allowEmptySynoptic = fal
   };
 }
 
-const KERALA_COASTAL_AREAS = Object.freeze([
+export const KERALA_COASTAL_AREAS = Object.freeze([
   'Karnataka coast', 'North Kerala coast', 'South Kerala coast', 'Lakshadweep area',
 ]);
 
@@ -433,28 +452,35 @@ function escapeHtml(value) {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-export function parseImdKeralaPdfText(text) {
+/**
+ * Parse the text of a printed bulletin page. `areaNames` are the captions the
+ * office's page carries, in order; any other area caption fails closed.
+ * `allowEmptySynoptic` works as in `parseImdBulletinHtml`.
+ */
+export function parseImdPrintedBulletinText(text, { office, areaNames, allowEmptySynoptic = false }) {
   if (text.length > 64_000) fail('BULLETIN_RESPONSE_TOO_LARGE');
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const firstArea = lines.indexOf(KERALA_COASTAL_AREAS[0]);
+  const firstArea = lines.indexOf(areaNames[0]);
   if (firstArea < 0) fail('BULLETIN_AREAS_MISSING');
   const header = lines.slice(0, firstArea).join(' ');
-  if (!/\bCWC THIRUVANANTHAPURAM\s*\//.test(header)) fail('BULLETIN_OFFICE_MISSING');
-  const synoptic = header.match(/\bSynoptic Situation\s*(.*)$/i)?.[1] || '';
+  if (!office.test(header)) fail('BULLETIN_OFFICE_MISSING');
+  const synoptic = header.match(/\bSynoptic Situation\s*(.*)$/i)?.[1] ?? fail('BULLETIN_SYNOPTIC_MISSING');
   const issueIndex = lines.findIndex((line, index) => index > firstArea && /^Time of Issue\b/i.test(line));
   if (issueIndex < 0) fail('BULLETIN_ISSUE_TIME_MISSING');
   const issue = lines.slice(issueIndex).join(' ').replace(/^Time of Issue\s*/i, '');
   const tables = [];
   let cursor = firstArea;
-  for (const area of KERALA_COASTAL_AREAS) {
+  for (const area of areaNames) {
     if (lines[cursor] !== area) fail('BULLETIN_AREAS_MISSING');
     cursor++;
     const fields = new Map();
     let label;
-    while (cursor < issueIndex && !KERALA_COASTAL_AREAS.includes(lines[cursor])) {
+    while (cursor < issueIndex && !areaNames.includes(lines[cursor])) {
       const line = lines[cursor++];
-      if (/^[A-Za-z -]+(?: coast| area)$/i.test(line)) fail('BULLETIN_AREAS_MISSING');
-      const field = line.match(/^(Storm Surge\/Tidal Warning|Sea Condition|Port Signal|Visibility|Weather|Wind)(?:\s+|$)(.*)$/i);
+      // Labels and captions are printed in title case. Forecast text is usually
+      // upper case and can wrap onto a line such as "WIND SPEED REACHING 45 KNOTS".
+      if (/^[A-Z][a-z][A-Za-z -]*(?: coast| area)$/.test(line)) fail('BULLETIN_AREAS_MISSING');
+      const field = line.match(/^(Storm Surge\/Tidal Warning|Sea Condition|Port Signal|Visibility|Weather|Wind)(?:\s+|$)(.*)$/);
       if (field) {
         label = normalizeLabel(field[1]);
         if (fields.has(label)) fail('BULLETIN_AREA_INCOMPLETE');
@@ -470,24 +496,38 @@ export function parseImdKeralaPdfText(text) {
   if (cursor !== issueIndex) fail('BULLETIN_AREAS_MISSING');
   const metadata = `<table><tr><td>Synoptic Situation</td><td>${escapeHtml(synoptic)}</td></tr>`
     + `<tr><td>Time of Issue</td><td>${escapeHtml(issue)}</td></tr></table>`;
-  return parseImdBulletinHtml(`<div>${escapeHtml(header)}</div>${metadata}${tables.join('')}`, 'coastalBulletin');
+  return parseImdBulletinHtml(`<div>${escapeHtml(header)}</div>${metadata}${tables.join('')}`, 'coastalBulletin', { allowEmptySynoptic });
 }
 
-async function parseImdKeralaPdf(bytes, evidence) {
+export function parseImdKeralaPdfText(text) {
+  return parseImdPrintedBulletinText(text, {
+    office: /\bCWC THIRUVANANTHAPURAM\s*\//, areaNames: KERALA_COASTAL_AREAS,
+  });
+}
+
+/** Text of a PDF of at most `maxPages` pages, one line per printed line. */
+export async function extractImdPdfText(bytes, { maxPages = 1 } = {}) {
   if (bytes.subarray(0, 5).toString() !== '%PDF-') fail('BULLETIN_PDF_INVALID');
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, useSystemFonts: false, verbosity: 0 });
   try {
     const doc = await task.promise;
-    if (doc.numPages !== 1) fail('BULLETIN_PDF_PAGE_COUNT');
-    const page = await doc.getPage(1);
-    const content = await page.getTextContent();
-    const text = content.items.map((item) => `${item.str || ''}${item.hasEOL ? '\n' : ' '}`).join('');
-    if (evidence && text.length <= 64_000) evidence.extractedText = text;
-    return parseImdKeralaPdfText(text);
+    if (doc.numPages < 1 || doc.numPages > maxPages) fail('BULLETIN_PDF_PAGE_COUNT');
+    const pages = [];
+    for (let number = 1; number <= doc.numPages; number++) {
+      const content = await (await doc.getPage(number)).getTextContent();
+      pages.push(content.items.map((item) => `${item.str || ''}${item.hasEOL ? '\n' : ' '}`).join(''));
+    }
+    return pages.join('\n');
   } finally {
     await task.destroy();
   }
+}
+
+async function parseImdKeralaPdf(bytes, evidence) {
+  const text = await extractImdPdfText(bytes);
+  if (evidence && text.length <= 64_000) evidence.extractedText = text;
+  return parseImdKeralaPdfText(text);
 }
 
 function compactUtcHour(ms) {
@@ -496,7 +536,7 @@ function compactUtcHour(ms) {
 
 export function bulletinRecords(bulletin, productId, page) {
   const spec = IMD_PRODUCTS[productId];
-  const hasTttWarning = !isNilText(bulletin.stormWarning);
+  const hasTttWarning = !isNilText(bulletin.stormWarning) && bulletin.stormWarningApplies !== false;
   return bulletin.areas.map((area) => {
     const centroid = lookupAreaCentroid(area.name);
     const portSignal = area.portSignal || null;
@@ -547,7 +587,7 @@ function isWarningRecord(record) {
   return record.hasTttWarning || record.hasPortSignal || record.hasStormSurgeWarning;
 }
 
-function isFutureDated(bulletin, now) {
+export function isFutureDated(bulletin, now) {
   return bulletin.validFrom > now + MAX_FUTURE_VALIDITY_MS || bulletin.issuedAt > now + MAX_FUTURE_ISSUE_MS;
 }
 
@@ -562,7 +602,10 @@ function evaluatePage(productId, page, result, previousRecords, now) {
     const { bulletin } = result;
     const timing = { issuedAt: bulletin.issuedAt, validFrom: bulletin.validFrom, validUntil: bulletin.validUntil };
     const source = result.fallbackUsed
-      ? { fallbackUsed: true, primaryFailure: result.primaryFailure, sourceUrl: result.sourceUrl }
+      ? {
+        fallbackUsed: true, primaryFailure: result.primaryFailure, sourceUrl: result.sourceUrl,
+        ...(result.synopticOmitted ? { synopticOmitted: true } : {}),
+      }
       : result.synopticOmitted
         ? { synopticOmitted: true, primaryFailure: result.primaryFailure, ...(result.fallbackFailure ? { fallbackFailure: result.fallbackFailure } : {}) }
         : {};
@@ -597,8 +640,8 @@ function productStatus(pageHealth) {
 
 function disabledProductHealth(spec) {
   return {
-    status: 'disabled',
-    reason: spec.disabledReason,
+    status: spec.standbyPages ? 'standby' : 'disabled',
+    reason: spec.standbyReason || spec.disabledReason,
     recordCount: 0,
     warningCount: 0,
     carried: false,
@@ -608,6 +651,32 @@ function disabledProductHealth(spec) {
 }
 
 const PREVIOUS_LIST = Object.freeze({ seaBulletin: 'seaBulletins', coastalBulletin: 'coastalBulletins' });
+
+/** High-seas areas for each sea-area page that failed and has no current saved records. */
+function highSeasProduct({ pageResults, previous, now, seaBulletins, seaPages }) {
+  const spec = IMD_PRODUCTS.highSeasBulletin;
+  const needed = spec.standbyPages.filter(({ key, seaPage }) => pageResults.highSeasBulletin?.[key]
+    && seaPages[seaPage].status === 'failed' && !seaBulletins.some((row) => row.page === seaPage));
+  if (needed.length === 0) return null;
+  const previousRecords = Array.isArray(previous?.seaBulletins) ? previous.seaBulletins : [];
+  const evaluated = needed.map((page) => [page.key, evaluatePage('highSeasBulletin', page, pageResults.highSeasBulletin[page.key], previousRecords, now)]);
+  const pages = Object.fromEntries(evaluated.map(([key, { health }]) => [key, health]));
+  const records = evaluated.flatMap(([, page]) => page.records);
+  const status = productStatus(pages);
+  return {
+    records,
+    health: {
+      status,
+      reason: status === 'ok' ? null : 'BULLETIN_PAGE_FAILED',
+      recordCount: records.length,
+      warningCount: records.filter(isWarningRecord).length,
+      carried: evaluated.some(([, page]) => page.carried),
+      requestCount: 1,
+      emptyMeans: null,
+      pages,
+    },
+  };
+}
 
 /**
  * Build the cache envelope from per-page results:
@@ -654,7 +723,15 @@ export function assembleImdSnapshot({ pageResults = {}, previous = null, previou
     };
   }
 
-  const pageStatuses = IMD_BULLETIN_PRODUCT_IDS.flatMap((id) => Object.values(products[id].pages).map((page) => page.status));
+  const highSeas = highSeasProduct({ pageResults, previous, now, seaBulletins: lists.seaBulletins, seaPages: products.seaBulletin.pages });
+  if (highSeas) {
+    products.highSeasBulletin = highSeas.health;
+    if (highSeas.health.status !== 'ok') failedProducts.push('highSeasBulletin');
+    lists.seaBulletins = [...lists.seaBulletins, ...highSeas.records];
+  }
+
+  const pageStatuses = [...IMD_BULLETIN_PRODUCT_IDS, 'highSeasBulletin']
+    .flatMap((id) => Object.values(products[id].pages || {}).map((page) => page.status));
   let coverageState = 'ok';
   if (pageStatuses.every((status) => status === 'failed')) coverageState = 'unavailable';
   else if (failedProducts.length > 0) coverageState = 'degraded';
@@ -697,7 +774,7 @@ export function assembleImdSnapshot({ pageResults = {}, previous = null, previou
   };
 }
 
-async function readBoundedBytes(response, maxBytes) {
+export async function readBoundedBytes(response, maxBytes) {
   const declared = Number(response.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) fail('BULLETIN_RESPONSE_TOO_LARGE');
   if (!response.body || typeof response.body.getReader !== 'function') {
@@ -722,7 +799,7 @@ async function readBoundedBytes(response, maxBytes) {
   return Buffer.concat(chunks);
 }
 
-function pageFailureReason(err) {
+export function pageFailureReason(err) {
   if (err instanceof ImdBulletinParseError) return err.code;
   if (err?.name === 'AbortError' || err?.name === 'TimeoutError') return 'IMD_FETCH_TIMEOUT';
   if (/^HTTP \d{3}$/.test(String(err?.message || ''))) return err.message;
@@ -805,8 +882,9 @@ export async function fetchImdCycloneMarine({
   delayMs = IMD_PAGE_DELAY_MS,
   sleep = defaultSleep,
   captureFailure,
+  recoverPages,
 } = {}) {
-  const pageResults = {};
+  let pageResults = {};
   let first = true;
   for (const id of IMD_BULLETIN_PRODUCT_IDS) {
     pageResults[id] = {};
@@ -826,9 +904,16 @@ export async function fetchImdCycloneMarine({
       }
     }
   }
+  if (recoverPages) {
+    try {
+      pageResults = await recoverPages({ pageResults, previous, fetchFn, userAgent, now, delayMs, sleep });
+    } catch (err) {
+      console.warn(`imd-cyclone-marine: alternate sources failed: ${pageFailureReason(err)}`);
+    }
+  }
   const snapshot = assembleImdSnapshot({ pageResults, previous, previousReadFailed, now });
-  for (const productId of IMD_BULLETIN_PRODUCT_IDS) {
-    for (const [pageKey, { status, ...details }] of Object.entries(snapshot.products[productId].pages)) {
+  for (const productId of [...IMD_BULLETIN_PRODUCT_IDS, 'highSeasBulletin']) {
+    for (const [pageKey, { status, ...details }] of Object.entries(snapshot.products[productId].pages || {})) {
       if (status === 'failed') {
         console.warn(JSON.stringify({ event: 'imd_bulletin_page_failed', productId, pageKey, ...details }));
       } else if (details.fallbackFailure) {
@@ -862,12 +947,17 @@ function marineSeverity(record) {
   return 'Minor';
 }
 
+const MARINE_EVENT_NAMES = Object.freeze({
+  'coastal-bulletin': 'IMD Coastal Bulletin',
+  'high-seas-forecast': 'IMD High Seas Forecast',
+});
+
 export function marineBulletinsFromSnapshot(snapshot) {
   return [...(snapshot?.seaBulletins || []), ...(snapshot?.coastalBulletins || [])].map((row) => {
     const warnings = activeWarnings(row);
     return {
       id: row.id,
-      event: row.kind === 'coastal-bulletin' ? 'IMD Coastal Bulletin' : 'IMD Sea Area Bulletin',
+      event: MARINE_EVENT_NAMES[row.kind] || 'IMD Sea Area Bulletin',
       severity: marineSeverity(row),
       headline: `${row.area}: ${warnings.length > 0
         ? `${warnings[0].label}: ${row[warnings[0].text]}`
@@ -926,7 +1016,7 @@ export function declareImdRecords(data) {
 }
 
 function parsedPages(data) {
-  return IMD_BULLETIN_PRODUCT_IDS.flatMap((id) => Object.values(data?.products?.[id]?.pages || {}))
+  return [...IMD_BULLETIN_PRODUCT_IDS, 'highSeasBulletin'].flatMap((id) => Object.values(data?.products?.[id]?.pages || {}))
     .filter((page) => page.status === 'ok' || page.status === 'expired');
 }
 

@@ -293,8 +293,8 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
   }),
   imd: Object.freeze({
     provider: 'India Meteorological Department',
-    memberHosts: Object.freeze(['api.imd.gov.in', 'rsmcnewdelhi.imd.gov.in', 'mausam.imd.gov.in']),
-    reason: 'The API gateway, RSMC New Delhi visualization, and Mausam marine bulletin pages belong to one IMD identity.',
+    memberHosts: Object.freeze(['api.imd.gov.in', 'rsmcnewdelhi.imd.gov.in', 'mausam.imd.gov.in', 'tgftp.nws.noaa.gov']),
+    reason: 'The API gateway, RSMC New Delhi visualization, and Mausam marine bulletin pages belong to one IMD identity, as does the IMD high-seas bulletin relayed by the US National Weather Service.',
     reviewReference: 'Issue #7005 source-rights probe',
   }),
   interfax: Object.freeze({
@@ -571,9 +571,16 @@ const PROVIDER_OVERRIDES = {
   'rsmcnewdelhi.imd.gov.in': {
     provider: 'India Meteorological Department',
     identityGroup: 'imd',
-    license: 'Official RSMC New Delhi visualization pages cited for attribution and source links, not scraped.',
+    license: 'Official coastal weather bulletin PDFs from IMD\'s regional offices, read when the same bulletin page on mausam.imd.gov.in fails. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to these bulletins too. World Monitor public-display and redistribution rights are validated.',
     attribution: 'Data source: India Meteorological Department / RSMC New Delhi. Link https://rsmcnewdelhi.imd.gov.in/.',
     status: 'reviewed',
+  },
+  'tgftp.nws.noaa.gov': {
+    provider: 'India Meteorological Department',
+    identityGroup: 'imd',
+    license: 'The IMD GMDSS high-seas bulletin (FQIN01 DEMS), relayed as plain text by the US National Weather Service Telecommunications Gateway. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to the bulletin. The relay host has no separate terms review.',
+    attribution: 'Data source: India Meteorological Department, relayed by the US National Weather Service. Link the bulletin file.',
+    status: 'terms-review',
   },
   'api.worldbank.org': {
     provider: 'World Bank Open Data',
@@ -1518,7 +1525,10 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // Sud Ouest, La Dépêche du Midi, Le Progrès, DNA, BFMTV Police-Justice).
   // 2026-12-20 (#12666): add the EU Publications Office (publications.europa.eu),
   // which serves the Official Journal, under terms-review.
-  sha256: 'c0a149519b4cb12884cd917077eb96a59930c101274414e82232dab4da033cee',
+  // 2026-12-21 (#12845): read IMD bulletins from the RSMC New Delhi PDFs and from the US
+  // National Weather Service relay (tgftp.nws.noaa.gov, under terms-review) when
+  // the mausam pages fail.
+  sha256: '1eff05560b3c2f270cf8dfbd9a0ad3b0d131b7c79f8371d9cf527c2975493569',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
