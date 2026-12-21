@@ -329,6 +329,44 @@ function dedupKeyFor(userId, eventType, title, coalesceKey) {
   return `wm:notif:dedup:${userId}:${hash}`;
 }
 
+// Stamp an existing per-user dedup claim once a send or quiet-hours hold
+// actually succeeded, preserving its remaining 30-minute TTL (XX KEEPTTL).
+// Unconfirmed claims (e.g. failed sends that retain at-most-once dedup) stay
+// unstamped so a duplicate arrival never turns a failed send into a 48h skip.
+const DEDUP_DELIVERED_PREFIX = 'delivered:';
+
+async function markDedupDelivered(key, deliveredAt = Date.now()) {
+  try {
+    await fetch(`${UPSTASH_URL}/${['SET', key, `${DEDUP_DELIVERED_PREFIX}${deliveredAt}`, 'XX', 'KEEPTTL'].map(encodeURIComponent).join('/')}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'User-Agent': 'worldmonitor-relay/1.0' },
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch { /* best-effort delivery proof */ }
+}
+
+async function getDedupDeliveredAt(key) {
+  try {
+    const res = await fetch(`${UPSTASH_URL}/${['GET', key].map(encodeURIComponent).join('/')}`, {
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'User-Agent': 'worldmonitor-relay/1.0' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (typeof json?.result !== 'string' || !json.result.startsWith(DEDUP_DELIVERED_PREFIX)) return null;
+    const ts = Number(json.result.slice(DEDUP_DELIVERED_PREFIX.length));
+    return Number.isFinite(ts) && ts > 0 ? ts : null;
+  } catch {
+    return null;
+  }
+}
+
+function recordDedupedUser(map, userId, ts) {
+  if (!userId || !Number.isFinite(ts)) return;
+  const prior = map.get(userId);
+  if (prior === undefined || ts > prior) map.set(userId, ts);
+}
+
 // claimToken is the value written under the key. The real-time path passes a
 // per-claim token so it can later release exactly its own claim.
 async function checkDedup(userId, eventType, title, coalesceKey, claimToken = '1') {
@@ -2626,8 +2664,8 @@ const NO_REWRITE = {
   decision: null,
   matchedAnchor: null,
   alreadyAlerted: new Set(),
-  primaryRepeatAlerted: new Set(),
-  crossEditionRepeatAlerted: new Set(),
+  primaryRepeatAlerted: new Map(),
+  crossEditionRepeatAlerted: new Map(),
   repeatAlerted: new Set(),
   pacedAlerted: new Set(),
   primaryRepeatAnchor: null,
@@ -2646,11 +2684,15 @@ function anchorSummary(anchor) {
   return anchor ? { id: anchor.id, title: String(anchor.title).slice(0, 160) } : null;
 }
 
-function alertedUsersForDecision(lib, decision, targetUsers) {
-  if (!decision?.anchor || !targetUsers.length) return Promise.resolve(new Set());
-  if (decision.cooldown) return lib.usersOverClusterCooldown(decision.anchorIds ?? [], targetUsers);
-  return lib.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, targetUsers, {
+async function alertedUsersForDecision(lib, decision, targetUsers, { timeoutMs = 1_000 } = {}) {
+  if (!decision?.anchor || !targetUsers.length) return new Map();
+  if (decision.cooldown) {
+    const paced = await lib.usersOverClusterCooldown(decision.anchorIds ?? [], targetUsers, { timeoutMs });
+    return new Map([...paced].map(uid => [uid, Date.now()]));
+  }
+  return lib.usersAlertedTimestamps(decision.anchorIds ?? decision.anchor.id, targetUsers, {
     mode: decision.compound ? 'all' : 'any',
+    timeoutMs,
   });
 }
 
@@ -2682,10 +2724,10 @@ function otherEditionUsersMap(enabledRules, userIds, currentVariant) {
 
 async function checkCrossEditionAlerts(
   lib, event, otherEditions, repeatAlerted, pacedAlerted,
-  { stage1Error = null, remainingMs = lib.REWRITE_CHECK_DEADLINE_MS } = {},
+  { stage1Error = null, deadlineAt = Date.now() + lib.REWRITE_CHECK_DEADLINE_MS } = {},
 ) {
   const variants = [...otherEditions.keys()].sort();
-  const crossEditionRepeatAlerted = new Set();
+  const crossEditionRepeatAlerted = new Map();
   let crossEditionRepeatAnchor = null;
   let crossEditionPacedAnchor = null;
 
@@ -2696,23 +2738,24 @@ async function checkCrossEditionAlerts(
         subset: [...otherEditions.get(otherVariant)].filter(uid => !repeatAlerted.has(uid)),
       }))
       .filter(c => c.exactId && c.subset.length > 0);
+    const exactTimeoutMs = Math.min(1_000, Math.max(100, deadlineAt - Date.now()));
     const exactResults = await Promise.all(
-      exactChecks.map(c => lib.usersAlertedFor(c.exactId, c.subset, { mode: 'any' })),
+      exactChecks.map(c => lib.usersAlertedTimestamps(c.exactId, c.subset, { mode: 'any', timeoutMs: exactTimeoutMs })),
     );
     for (let i = 0; i < exactChecks.length; i++) {
       const exactHits = exactResults[i];
       if (!exactHits.size) continue;
-      for (const uid of exactHits) {
+      for (const [uid, ts] of exactHits) {
         repeatAlerted.add(uid);
-        crossEditionRepeatAlerted.add(uid);
+        recordDedupedUser(crossEditionRepeatAlerted, uid, ts);
       }
       crossEditionRepeatAnchor ??= { id: exactChecks[i].exactId, title: formatEventTitle(event).slice(0, 160) };
     }
   }
 
-  // Skip Stage 2b semantic checks when Stage 1 errored/timed out or the shared
-  // event deadline budget has less than 1s left so failing upstreams cannot stall
-  // the single-event relay queue.
+  // Recompute remaining budget AFTER Stage 2a so slow Redis reads cannot let
+  // Stage 2b overrun the single-event REWRITE_CHECK_DEADLINE_MS ceiling.
+  const remainingMs = deadlineAt - Date.now();
   if (stage1Error != null || remainingMs < CROSS_EDITION_MIN_BUDGET_MS) {
     return { crossEditionRepeatAlerted, crossEditionRepeatAnchor, crossEditionPacedAnchor };
   }
@@ -2726,26 +2769,48 @@ async function checkCrossEditionAlerts(
   const otherDecisions = await Promise.all(
     activeVariants.map(otherVariant => lib.findRewriteAnchor({ ...event, variant: otherVariant }, { deadlineMs: remainingMs })),
   );
-  // Evaluate true rewrite matches before cluster cooldown so an alphabetically
-  // earlier edition's cooldown cannot shadow another edition's repeat match.
-  const order = activeVariants.map((_, i) => i)
-    .sort((a, b) => Number(Boolean(otherDecisions[a].cooldown)) - Number(Boolean(otherDecisions[b].cooldown)));
-  for (const i of order) {
+
+  // Evaluate true rewrite matches in parallel before cluster cooldowns so an
+  // alphabetically earlier edition's cooldown cannot shadow another edition's
+  // repeat match, and bound both receipt-read waves by the shared deadlineAt.
+  const repeatCandidates = [];
+  const cooldownCandidates = [];
+  for (let i = 0; i < activeVariants.length; i++) {
     const otherDecision = otherDecisions[i];
     if (!otherDecision.anchor) continue;
-    const subset = [...otherEditions.get(activeVariants[i])].filter(uid => !repeatAlerted.has(uid) && !pacedAlerted.has(uid));
-    if (!subset.length) continue;
-    const hits = await alertedUsersForDecision(lib, otherDecision, subset);
-    if (!hits.size) continue;
-    if (otherDecision.cooldown) {
-      for (const uid of hits) pacedAlerted.add(uid);
-      crossEditionPacedAnchor ??= anchorSummary(otherDecision.anchor);
-    } else {
-      for (const uid of hits) {
+    (otherDecision.cooldown ? cooldownCandidates : repeatCandidates).push({ variant: activeVariants[i], decision: otherDecision });
+  }
+
+  const repeatBudget = deadlineAt - Date.now();
+  if (repeatCandidates.length > 0 && repeatBudget > 0) {
+    const timeoutMs = Math.min(1_000, Math.max(100, repeatBudget));
+    const repeatReads = await Promise.all(repeatCandidates.map(({ variant, decision }) => {
+      const subset = [...otherEditions.get(variant)].filter(uid => !repeatAlerted.has(uid) && !pacedAlerted.has(uid));
+      return subset.length ? alertedUsersForDecision(lib, decision, subset, { timeoutMs }) : Promise.resolve(new Map());
+    }));
+    for (let i = 0; i < repeatCandidates.length; i++) {
+      const hits = repeatReads[i];
+      if (!hits.size) continue;
+      for (const [uid, ts] of hits) {
         repeatAlerted.add(uid);
-        crossEditionRepeatAlerted.add(uid);
+        recordDedupedUser(crossEditionRepeatAlerted, uid, ts);
       }
-      crossEditionRepeatAnchor ??= anchorSummary(otherDecision.anchor);
+      crossEditionRepeatAnchor ??= anchorSummary(repeatCandidates[i].decision.anchor);
+    }
+  }
+
+  const cooldownBudget = deadlineAt - Date.now();
+  if (cooldownCandidates.length > 0 && cooldownBudget > 0) {
+    const timeoutMs = Math.min(1_000, Math.max(100, cooldownBudget));
+    const cooldownReads = await Promise.all(cooldownCandidates.map(({ variant, decision }) => {
+      const subset = [...otherEditions.get(variant)].filter(uid => !repeatAlerted.has(uid) && !pacedAlerted.has(uid));
+      return subset.length ? alertedUsersForDecision(lib, decision, subset, { timeoutMs }) : Promise.resolve(new Map());
+    }));
+    for (let i = 0; i < cooldownCandidates.length; i++) {
+      const hits = cooldownReads[i];
+      if (!hits.size) continue;
+      for (const uid of hits.keys()) pacedAlerted.add(uid);
+      crossEditionPacedAnchor ??= anchorSummary(cooldownCandidates[i].decision.anchor);
     }
   }
 
@@ -2759,25 +2824,25 @@ async function checkAlertRewrite(event, matching, enabledRules = []) {
     if (!lib.rewriteCheckApplies(event)) return NO_REWRITE;
     const userIds = [...new Set(matching.map(r => r.userId))];
     const checkStartedAt = Date.now();
+    const deadlineAt = checkStartedAt + lib.REWRITE_CHECK_DEADLINE_MS;
     const decision = await lib.findRewriteAnchor(event);
     const matchedAnchor = lib.matchedAnchorId(decision, event.variant);
     const mergePromise = matchedAnchor ? lib.mergeStoryCoverage(event, matchedAnchor) : Promise.resolve(false);
     const primaryAlerted = await alertedUsersForDecision(lib, decision, userIds);
-    const primaryRepeatAlerted = decision.cooldown ? new Set() : new Set(primaryAlerted);
-    const repeatAlerted = new Set(primaryRepeatAlerted);
-    const pacedAlerted = decision.cooldown ? new Set(primaryAlerted) : new Set();
+    const primaryRepeatAlerted = decision.cooldown ? new Map() : primaryAlerted;
+    const repeatAlerted = new Set(primaryRepeatAlerted.keys());
+    const pacedAlerted = decision.cooldown ? new Set(primaryAlerted.keys()) : new Set();
     const primaryRepeatAnchor = !decision.cooldown && primaryAlerted.size > 0 ? anchorSummary(decision.anchor) : null;
     const primaryPacedAnchor = decision.cooldown && primaryAlerted.size > 0 ? anchorSummary(decision.anchor) : null;
 
     const unskippedUsers = userIds.filter(uid => !repeatAlerted.has(uid) && !pacedAlerted.has(uid));
     const otherEditions = otherEditionUsersMap(enabledRules, unskippedUsers, event.variant);
-    const remainingMs = lib.REWRITE_CHECK_DEADLINE_MS - (Date.now() - checkStartedAt);
     const { crossEditionRepeatAlerted, crossEditionRepeatAnchor, crossEditionPacedAnchor } = otherEditions.size > 0
       ? await checkCrossEditionAlerts(lib, event, otherEditions, repeatAlerted, pacedAlerted, {
         stage1Error: decision.error,
-        remainingMs,
+        deadlineAt,
       })
-      : { crossEditionRepeatAlerted: new Set(), crossEditionRepeatAnchor: null, crossEditionPacedAnchor: null };
+      : { crossEditionRepeatAlerted: new Map(), crossEditionRepeatAnchor: null, crossEditionPacedAnchor: null };
 
     const coverageMerged = await mergePromise;
     const alreadyAlerted = new Set([...repeatAlerted, ...pacedAlerted]);
@@ -2803,17 +2868,18 @@ async function checkAlertRewrite(event, matching, enabledRules = []) {
   }
 }
 
-async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers, dedupedUsers = new Set()) {
+async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers, dedupedUsers = new Map()) {
   if (!rewrite.applies) return;
   const matched = rewrite.matchedAnchor ?? null;
-  const shouldRecord = reachedUsers.size > 0 || dedupedUsers.size > 0;
+  const isMultiAnchorPrimary = !matched && !rewrite.decision?.cooldown && (rewrite.decision?.anchorIds?.length ?? 0) > 1;
+  const shouldRecord = reachedUsers.size > 0 || (dedupedUsers.size > 0 && !isMultiAnchorPrimary);
   const shouldAlias = Boolean(matched && (skippedUsers > 0 || shouldRecord));
   const [recorded, aliasRecorded] = await Promise.all([
     shouldRecord
       ? rewrite.lib.recordAlertAnchor(event, [...reachedUsers], {
         matchedAnchorId: matched,
         matchedAnchorTitle: rewrite.decision?.anchor?.title ?? null,
-        dedupedUserIds: [...dedupedUsers],
+        dedupedUserTimestamps: dedupedUsers,
       })
       : Promise.resolve(false),
     shouldAlias
@@ -3264,8 +3330,8 @@ async function deliverToRules(event, outcome) {
   const rewrite = await checkAlertRewrite(event, matching, enabledRules);
   if (rewrite.coverageMerged) await refreshAlertCoverage([event]);
   const reachedUsers = new Set();
-  const dedupedUsers = new Set();
-  const splitPrimarySkipped = new Set();
+  const dedupedUsers = new Map();
+  const splitPrimarySkipped = new Map();
 
   // Batch tier check: resolve all unique userIds in parallel instead of
   // one-by-one. getUserTier() has a 15-min Redis cache, so this is cheap
@@ -3312,9 +3378,9 @@ async function deliverToRules(event, outcome) {
     if (rewrite.repeatAlerted?.has(rule.userId)) {
       bump('repeat');
       if (rewrite.crossEditionRepeatAlerted?.has(rule.userId)) {
-        dedupedUsers.add(rule.userId);
+        recordDedupedUser(dedupedUsers, rule.userId, rewrite.crossEditionRepeatAlerted.get(rule.userId));
       } else if (!rewrite.matchedAnchor && !rewrite.decision?.compound) {
-        splitPrimarySkipped.add(rule.userId);
+        recordDedupedUser(splitPrimarySkipped, rule.userId, rewrite.primaryRepeatAlerted?.get(rule.userId) ?? Date.now());
       }
       continue;
     }
@@ -3337,6 +3403,7 @@ async function deliverToRules(event, outcome) {
     const coalesceKey = typeof event.payload?.coalesceKey === 'string' ? event.payload.coalesceKey : undefined;
 
     if (quietAction === 'hold') {
+      const heldDedupKey = dedupKeyFor(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey);
       const dedupResult = await checkDedup(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey);
       const dedupDecision = recordDedupOutcome(dedupResult, {
         surface: 'notification-relay-held',
@@ -3349,7 +3416,10 @@ async function deliverToRules(event, outcome) {
       if (!dedupDecision.shouldPublish) {
         if (dedupDecision.isDuplicate) {
           console.log(`[relay] Dedup hit (held) for ${rule.userId}`);
-          dedupedUsers.add(rule.userId);
+          if (rewrite.applies) {
+            const deliveredAt = await getDedupDeliveredAt(heldDedupKey);
+            if (deliveredAt != null) recordDedupedUser(dedupedUsers, rule.userId, deliveredAt);
+          }
         }
         bump('dedup');
         continue;
@@ -3360,6 +3430,7 @@ async function deliverToRules(event, outcome) {
         bump('holdFailed');
         continue;
       }
+      if (rewrite.applies) await markDedupDelivered(heldDedupKey);
       reachedUsers.add(rule.userId);
       bump('held');
       continue;
@@ -3382,7 +3453,10 @@ async function deliverToRules(event, outcome) {
     if (!dedupDecision.shouldPublish) {
       if (dedupDecision.isDuplicate) {
         console.log(`[relay] Dedup hit for ${rule.userId}`);
-        dedupedUsers.add(rule.userId);
+        if (rewrite.applies) {
+          const deliveredAt = await getDedupDeliveredAt(claim.key);
+          if (deliveredAt != null) recordDedupedUser(dedupedUsers, rule.userId, deliveredAt);
+        }
       }
       bump('dedup');
       continue;
@@ -3501,6 +3575,7 @@ async function deliverToRules(event, outcome) {
       }
     }
     if (deliveredChannels.length > 0) {
+      if (rewrite.applies) await markDedupDelivered(claim.key);
       reachedUsers.add(rule.userId);
       bump('sent');
       await noteSentAlertForEvent(rule.userId, event, deliveredChannels);
@@ -3511,7 +3586,7 @@ async function deliverToRules(event, outcome) {
     }
   }
   if (reachedUsers.size > 0) {
-    for (const uid of splitPrimarySkipped) dedupedUsers.add(uid);
+    for (const [uid, ts] of splitPrimarySkipped) recordDedupedUser(dedupedUsers, uid, ts);
   }
   await finishAlertRewrite(event, rewrite, reachedUsers, (outcome.repeat ?? 0) + (outcome.paced ?? 0), dedupedUsers);
   if (outcome.repeat) {

@@ -801,11 +801,11 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
   }
 }
 
-async function readUserAnchorScores(keyFn, anchorIds, userIds, pipeline, minIds = 1) {
+async function readUserAnchorScores(keyFn, anchorIds, userIds, pipeline, minIds = 1, timeoutMs = 1_000) {
   const ids = [...new Set((Array.isArray(anchorIds) ? anchorIds : [anchorIds]).filter(Boolean))];
   if (ids.length < minIds || !userIds.length) return null;
   try {
-    const rows = await pipeline(ids.map(id => ['ZMSCORE', keyFn(id), ...userIds]), { timeoutMs: 1_000 });
+    const rows = await pipeline(ids.map(id => ['ZMSCORE', keyFn(id), ...userIds]), { timeoutMs: Math.max(100, timeoutMs) });
     if (!Array.isArray(rows) || rows.length !== ids.length) return null;
     const fresh = scores => Array.isArray(scores) && scores.length === userIds.length;
     return rows.every(row => fresh(row?.result)) ? rows : null;
@@ -825,8 +825,9 @@ export async function usersOverClusterCooldown(anchorIds, userIds, {
   windowMs = STORY_COOLDOWN_WINDOW_MS,
   minDeliveries = STORY_COOLDOWN_MIN_ANCHORS,
   pipeline = defaultRedisPipeline,
+  timeoutMs = 1_000,
 } = {}) {
-  const rows = await readUserAnchorScores(deliveryRecipientsKey, anchorIds, userIds, pipeline, minDeliveries);
+  const rows = await readUserAnchorScores(deliveryRecipientsKey, anchorIds, userIds, pipeline, minDeliveries, timeoutMs);
   if (!rows) return new Set();
   const cutoff = now - windowMs;
   return new Set(userIds.filter((_, i) => {
@@ -842,6 +843,48 @@ export async function usersOverClusterCooldown(anchorIds, userIds, {
 }
 
 /**
+ * Map of `userId -> receiptTimestampMs` for users alerted in the last 48 hours
+ * for `anchorIds` (one id or several). Preserves original receipt timestamps so
+ * cross-edition skips do not extend a user's 48-hour suppression window.
+ * With `mode: 'all'` (default, compound headlines), every anchor must match and
+ * the earliest matching timestamp is returned; with `mode: 'any'` (single-event
+ * split votes or exact cross-edition matches), any anchor matching skips the
+ * user and the latest matching timestamp is returned. Fails open to empty Map.
+ */
+export async function usersAlertedTimestamps(anchorIds, userIds, {
+  now = Date.now(), pipeline = defaultRedisPipeline, mode = 'all', timeoutMs = 1_000,
+} = {}) {
+  const rows = await readUserAnchorScores(recipientsKey, anchorIds, userIds, pipeline, 1, timeoutMs);
+  if (!rows) return new Map();
+  const cutoff = now - REWRITE_WINDOW_MS;
+  const alerted = new Map();
+  for (let i = 0; i < userIds.length; i++) {
+    let matched = mode === 'all';
+    let ts = mode === 'all' ? Infinity : -Infinity;
+    for (const row of rows) {
+      const raw = row.result[i];
+      const score = raw != null ? Number(raw) : NaN;
+      const fresh = Number.isFinite(score) && score > cutoff;
+      if (mode === 'any') {
+        if (fresh) {
+          matched = true;
+          if (score > ts) ts = score;
+        }
+      } else if (!fresh) {
+        matched = false;
+        break;
+      } else if (score < ts) {
+        ts = score;
+      }
+    }
+    if (matched && Number.isFinite(ts)) {
+      alerted.set(userIds[i], Math.min(ts, now));
+    }
+  }
+  return alerted;
+}
+
+/**
  * Of `userIds`, those alerted in the last 48 hours for `anchorIds` (one id or
  * several). With `mode: 'all'` (default, used for multi-clause compound
  * headlines), every anchor must match; with `mode: 'any'` (used for
@@ -849,14 +892,8 @@ export async function usersOverClusterCooldown(anchorIds, userIds, {
  * matches), any anchor matching skips the user. An unreadable reply returns an
  * empty set, so nobody is skipped.
  */
-export async function usersAlertedFor(anchorIds, userIds, { now = Date.now(), pipeline = defaultRedisPipeline, mode = 'all' } = {}) {
-  const rows = await readUserAnchorScores(recipientsKey, anchorIds, userIds, pipeline);
-  if (!rows) return new Set();
-  const cutoff = now - REWRITE_WINDOW_MS;
-  const hit = (row, i) => row.result[i] != null && Number(row.result[i]) > cutoff;
-  return new Set(userIds.filter((_, i) => (mode === 'any'
-    ? rows.some(row => hit(row, i))
-    : rows.every(row => hit(row, i)))));
+export async function usersAlertedFor(anchorIds, userIds, opts = {}) {
+  return new Set((await usersAlertedTimestamps(anchorIds, userIds, opts)).keys());
 }
 
 // One script, so the copy filters against the records as they are when it
@@ -966,31 +1003,58 @@ export async function recordSuppressedAlias(event, targetAnchorId, { now = Date.
  * on later rewrites without inflating cluster pacing counts. Best effort.
  */
 export async function recordAlertAnchor(event, userIds, {
-  now = Date.now(), pipeline = defaultRedisPipeline, matchedAnchorId = null, matchedAnchorTitle = null, dedupedUserIds = [],
+  now = Date.now(), pipeline = defaultRedisPipeline, matchedAnchorId = null, matchedAnchorTitle = null,
+  dedupedUserIds = [], dedupedUserTimestamps = null,
 } = {}) {
   if (!rewriteCheckApplies(event)) return false;
   const directUsers = [...new Set((Array.isArray(userIds) ? userIds : []).filter(Boolean))];
-  const allUsers = [...new Set([...directUsers, ...(Array.isArray(dedupedUserIds) ? dedupedUserIds : []).filter(Boolean)])];
-  if (!allUsers.length) return false;
+  const cutoff = now - REWRITE_WINDOW_MS;
+  const receiptByUser = new Map();
+  if (dedupedUserTimestamps) {
+    const entries = dedupedUserTimestamps instanceof Map
+      ? dedupedUserTimestamps.entries()
+      : Array.isArray(dedupedUserTimestamps) ? dedupedUserTimestamps : Object.entries(dedupedUserTimestamps);
+    for (const [uid, rawTs] of entries) {
+      if (!uid) continue;
+      const ts = Number(rawTs);
+      if (Number.isFinite(ts) && ts > cutoff) {
+        receiptByUser.set(uid, Math.max(receiptByUser.get(uid) ?? -Infinity, Math.min(ts, now)));
+      }
+    }
+  }
+  for (const uid of (Array.isArray(dedupedUserIds) ? dedupedUserIds : [])) {
+    if (uid && !receiptByUser.has(uid)) receiptByUser.set(uid, now);
+  }
+  for (const uid of directUsers) receiptByUser.set(uid, now);
+  if (!receiptByUser.size) return false;
   const id = anchorIdFor(event.variant, event.payload.title);
   const matched = typeof matchedAnchorId === 'string' && matchedAnchorId.startsWith(`${event.variant}:`) && matchedAnchorId !== id
     ? matchedAnchorId : null;
   const targetId = matched ?? id;
-  const allReceipts = allUsers.flatMap(userId => [now, userId]);
+  const allReceipts = [...receiptByUser.entries()].flatMap(([userId, ts]) => [ts, userId]);
   const directReceipts = directUsers.flatMap(userId => [now, userId]);
-  const refreshCanonical = matched && directReceipts.length > 0 && typeof matchedAnchorTitle === 'string' && matchedAnchorTitle.length > 0;
+  const maxReceiptTs = Math.max(...receiptByUser.values());
+  const refreshCanonical = matched && typeof matchedAnchorTitle === 'string' && matchedAnchorTitle.length > 0;
   const commands = [
     ...(!matched ? [
-      ['ZREMRANGEBYSCORE', anchorsKey(event.variant), '-inf', now - REWRITE_WINDOW_MS],
-      ['ZADD', anchorsKey(event.variant), 'NX', now, JSON.stringify({ id, title: String(event.payload.title).slice(0, 2000) })],
+      ['ZREMRANGEBYSCORE', anchorsKey(event.variant), '-inf', cutoff],
+      ['ZADD', anchorsKey(event.variant), 'NX', maxReceiptTs, JSON.stringify({ id, title: String(event.payload.title).slice(0, 2000) })],
       ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
     ] : refreshCanonical ? [
-      ['ZADD', anchorsKey(event.variant), 'XX', 'GT', now, JSON.stringify({ id: matched, title: matchedAnchorTitle.slice(0, 2000) })],
+      ['ZADD', anchorsKey(event.variant), 'GT', maxReceiptTs, JSON.stringify({ id: matched, title: matchedAnchorTitle.slice(0, 2000) })],
       ['EXPIRE', anchorsKey(event.variant), REWRITE_WINDOW_MS / 1000],
     ] : []),
-    ['ZREMRANGEBYSCORE', recipientsKey(targetId), '-inf', now - REWRITE_WINDOW_MS],
-    ['ZADD', recipientsKey(targetId), ...allReceipts],
+    ['ZREMRANGEBYSCORE', recipientsKey(targetId), '-inf', cutoff],
+    ['ZADD', recipientsKey(targetId), 'GT', ...allReceipts],
     ['EXPIRE', recipientsKey(targetId), REWRITE_WINDOW_MS / 1000],
+    // When folding headline B into canonical anchor A, also record B's own
+    // recipientsKey (without creating an anchor or delivery receipt) so Stage 2a
+    // exact-title cross-edition checks still find B after the 30m dedup TTL expires.
+    ...(matched ? [
+      ['ZREMRANGEBYSCORE', recipientsKey(id), '-inf', cutoff],
+      ['ZADD', recipientsKey(id), 'GT', ...allReceipts],
+      ['EXPIRE', recipientsKey(id), REWRITE_WINDOW_MS / 1000],
+    ] : []),
     ...(directReceipts.length ? [
       ['ZREMRANGEBYSCORE', deliveryRecipientsKey(targetId), '-inf', now - STORY_COOLDOWN_WINDOW_MS],
       ['ZADD', deliveryRecipientsKey(targetId), ...directReceipts],

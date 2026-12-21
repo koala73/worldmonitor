@@ -88,7 +88,7 @@ function alert(title, variant = 'full') {
 
 function installHarness({ users = ['user-1'], rules = null, dedup = false, verdict = '{"same": 1}', judgeStatus = 200, anthropicVerdict = null, anthropicStatus = 200, embedStatus = 200, coverage = {}, vector = vectorFor } = {}) {
   const zsets = new Map();
-  const dedupKeys = new Set();
+  const dedupKeys = new Map();
   // Publisher history per exact headline, as the digest writes it.
   for (const [title, families] of Object.entries(coverage)) {
     zsets.set(newsPublisherCoverageKey(title), new Map(families.map(f => [f, Date.now() - 60_000])));
@@ -141,7 +141,7 @@ function installHarness({ users = ['user-1'], rules = null, dedup = false, verdi
         let added = 0;
         for (let i = 0; i + 1 < pairs.length; i += 2) {
           const [score, member] = [Number(pairs[i]), pairs[i + 1]];
-          if (key.startsWith('news:alert-anchors:') && !xx) calls.anchorWrites.push(JSON.parse(member).title);
+          if (key.startsWith('news:alert-anchors:') && !xx && !z.has(member)) calls.anchorWrites.push(JSON.parse(member).title);
           if (!z.has(member)) {
             if (!xx) {
               z.set(member, score);
@@ -197,7 +197,8 @@ function installHarness({ users = ['user-1'], rules = null, dedup = false, verdi
     }
     if (host === 'api.telegram.org') {
       calls.sends.push(JSON.parse(opts.body));
-      return { status: 200, ok: true, json: async () => ({ ok: true }) };
+      const status = state.telegramStatus ?? 200;
+      return { status, ok: status >= 200 && status < 300, json: async () => ({ ok: status >= 200 && status < 300 }) };
     }
     if (host === 'openrouter.ai' && path.endsWith('/embeddings')) {
       calls.embed++;
@@ -236,12 +237,23 @@ function installHarness({ users = ['user-1'], rules = null, dedup = false, verdi
       if (state.dedup) {
         const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
         const key = parts[1];
+        const value = parts[2] ?? '1';
         if (parts.includes('NX')) {
           if (dedupKeys.has(key)) return { ok: true, json: async () => ({ result: null }) };
-          dedupKeys.add(key);
+          dedupKeys.set(key, value);
+        } else if (parts.includes('XX')) {
+          if (!dedupKeys.has(key)) return { ok: true, json: async () => ({ result: null }) };
+          dedupKeys.set(key, value);
+        } else {
+          dedupKeys.set(key, value);
         }
       }
       return { ok: true, json: async () => ({ result: 'OK' }) };
+    }
+    if (path.includes('/GET/')) {
+      const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+      const key = parts[1];
+      return { ok: true, json: async () => ({ result: dedupKeys.has(key) ? dedupKeys.get(key) : null }) };
     }
     return { ok: true, json: async () => ({ result: null }) };
   };
@@ -1548,7 +1560,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       const { createHash } = await import('node:crypto');
       const { buildDedupMaterial } = require('../scripts/shared/notification-dedup.cjs');
       const hash = createHash('sha256').update(buildDedupMaterial('rss_alert', REUTERS, undefined)).digest('hex');
-      h.dedupKeys.add(`wm:notif:dedup:user-deduped:${hash}`);
+      h.dedupKeys.set(`wm:notif:dedup:user-deduped:${hash}`, `delivered:${Date.now() - 60_000}`);
 
       await relay.processEvent(alert(REUTERS, 'full'));
       assert.deepEqual(h.sentTo(), ['chat-user-fresh']);
@@ -1608,7 +1620,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       const { createHash } = await import('node:crypto');
       const { buildDedupMaterial } = require('../scripts/shared/notification-dedup.cjs');
       const dedupHash = createHash('sha256').update(buildDedupMaterial('rss_alert', REUTERS, undefined)).digest('hex');
-      h.dedupKeys.add(`wm:notif:dedup:user-solo:${dedupHash}`);
+      h.dedupKeys.set(`wm:notif:dedup:user-solo:${dedupHash}`, `delivered:${Date.now() - 60_000}`);
 
       await relay.processEvent(alert(REUTERS, 'commodity'));
       await relay.drainShadowLog(1_000);
@@ -1943,7 +1955,7 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       const { createHash } = await import('node:crypto');
       const { buildDedupMaterial } = require('../scripts/shared/notification-dedup.cjs');
       const dedupHash = createHash('sha256').update(buildDedupMaterial('rss_alert', REUTERS, undefined)).digest('hex');
-      h.dedupKeys.add(`wm:notif:dedup:user-quiet:${dedupHash}`);
+      h.dedupKeys.set(`wm:notif:dedup:user-quiet:${dedupHash}`, `delivered:${Date.now() - 60_000}`);
 
       await relay.processEvent(alert(REUTERS, 'full'));
       const fullAnchorId = `full:${newsPublisherCoverageKey(REUTERS).split(':').pop()}`;
@@ -1993,6 +2005,96 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       assert.equal(outcome?.repeat, 1, 'finance repeat must win over alphabetically earlier commodity cooldown');
       assert.equal(outcome?.paced, undefined);
       assert.equal(outcome?.repeatOf?.id, `finance:${newsPublisherCoverageKey(F1).split(':').pop()}`, 'outcome.repeatOf must attribute to finance anchor, not zero-hit primary full anchor');
+    } finally { h.restore(); }
+  });
+
+  it('does not turn an unconfirmed dedup claim from a failed send into a 48-hour anchor receipt', async () => {
+    const REUTERS = 'Bulk carrier struck by projectile in Strait of Hormuz, UKMTO says - Reuters';
+    const GULF_NEWS = 'UKMTO reports projectile strike on bulk carrier in Strait of Hormuz, fire breaks out';
+    const h = installHarness({
+      dedup: true,
+      users: ['user-fail', 'user-ok'],
+      verdict: '{"same": 1}',
+      vector: () => { const v = new Array(512).fill(0); v[0] = 1; return v; },
+    });
+    try {
+      // Attempt 1: Telegram returns 500 -> send fails for user-fail (claim stays
+      // unstamped without delivered:<ts>); simulate user-ok absent on attempt 1.
+      h.state.users = ['user-fail'];
+      h.state.telegramStatus = 500;
+      await relay.processEvent(alert(REUTERS, 'full'));
+      const fullAnchorId = `full:${newsPublisherCoverageKey(REUTERS).split(':').pop()}`;
+      assert.equal(h.zsets.get(`news:alert-anchor-recipients:v1:${fullAnchorId}`)?.has('user-fail') ?? false, false);
+
+      // Attempt 2 within 30m: Telegram recovers; REUTERS arrives again with user-fail + user-ok.
+      // user-fail hits the unconfirmed dedup claim -> MUST NOT be written to recipientsKey!
+      h.state.users = ['user-fail', 'user-ok'];
+      h.state.telegramStatus = 200;
+      h.calls.sends.length = 0;
+      await relay.processEvent(alert(REUTERS, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-ok']);
+      assert.equal(h.zsets.get(`news:alert-anchor-recipients:v1:${fullAnchorId}`)?.has('user-fail') ?? false, false, 'failed send dedup hit must not write a 48h receipt');
+
+      // Attempt 3: Gulf News rewrite arrives -> user-fail STILL receives it (only user-ok is skipped).
+      h.calls.sends.length = 0;
+      await relay.processEvent(alert(GULF_NEWS, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-fail'], 'user whose initial send failed must not be blocked from later rewrites');
+    } finally { h.restore(); }
+  });
+
+  it('preserves original receipt timestamp across cross-edition skips instead of extending suppression past 48 hours', async () => {
+    const WANA = 'Two Tankers Explode in Western Strait of Hormuz and North of Ghannam Island - WANA News Agency';
+    const MEHR = 'Two more tankers explode in Strait of Hormuz';
+    const rule = (userId, variant) => ({ userId, digestMode: 'realtime', eventTypes: [], sensitivity: 'all', countries: [], tickers: [], channels: ['telegram'], variant });
+    const h = installHarness({
+      rules: [rule('user-multi', 'full'), rule('user-multi', 'finance'), rule('user-fin', 'finance')],
+      verdict: '{"same": 1}',
+      vector: () => { const v = new Array(512).fill(0); v[0] = 1; return v; },
+    });
+    try {
+      await relay.processEvent(alert(WANA, 'full'));
+      const fullId = `full:${newsPublisherCoverageKey(WANA).split(':').pop()}`;
+      const originalTs = Date.now() - 47 * 3_600_000;
+      // Age user-multi's full receipt back to hour -47 (1 hour left in 48h window).
+      h.zsets.get(`news:alert-anchor-recipients:v1:${fullId}`).set('user-multi', originalTs);
+
+      h.calls.sends.length = 0;
+      await relay.processEvent(alert(MEHR, 'finance'));
+      assert.deepEqual(h.sentTo(), ['chat-user-fin'], 'user-multi skipped via full receipt at hour 47');
+      const financeId = `finance:${newsPublisherCoverageKey(MEHR).split(':').pop()}`;
+      const carriedTs = h.zsets.get(`news:alert-anchor-recipients:v1:${financeId}`)?.get('user-multi');
+      assert.equal(carriedTs, originalTs, 'cross-edition skip must carry original receipt timestamp instead of resetting to now');
+    } finally { h.restore(); }
+  });
+
+  it('keeps exact-title Stage 2a lookup working for folded headlines after 30m dedup expires even when judge fails', async () => {
+    const A = 'Two more tankers explode in Strait of Hormuz';
+    const B = 'Two vessels struck by projectiles in Strait of Hormuz, UKMTO says - Reuters';
+    const rule = (userId, variant) => ({ userId, digestMode: 'realtime', eventTypes: [], sensitivity: 'all', countries: [], tickers: [], channels: ['telegram'], variant });
+    const h = installHarness({
+      dedup: true,
+      rules: [rule('user-1', 'full')],
+      verdict: '{"same": 1}',
+      vector: () => { const v = new Array(512).fill(0); v[0] = 1; return v; },
+    });
+    try {
+      await relay.processEvent(alert(A, 'full'));
+      // Headline B arrives on full for user-multi (new subscriber) and folds into canonical A.
+      h.state.rules = [rule('user-1', 'full'), rule('user-multi', 'full'), rule('user-multi', 'finance'), rule('user-fin', 'finance')];
+      h.calls.sends.length = 0;
+      await relay.processEvent(alert(B, 'full'));
+      assert.deepEqual(h.sentTo(), ['chat-user-multi']);
+
+      // 30m dedup expires and judge goes down -> exact title B arrives on finance.
+      // Stage 2a must still skip user-multi via full:B's recipientsKey with zero LLM calls!
+      h.dedupKeys.clear();
+      h.state.judgeStatus = 500;
+      h.state.anthropicStatus = 500;
+      h.calls.sends.length = 0;
+      h.calls.judge.length = 0;
+      await relay.processEvent(alert(B, 'finance'));
+      assert.deepEqual(h.sentTo(), ['chat-user-fin'], 'folded headline B must still be found by Stage 2a on finance');
+      assert.equal(h.calls.judge.length, 0, 'Stage 2a exact match needs no LLM judge call');
     } finally { h.restore(); }
   });
 });

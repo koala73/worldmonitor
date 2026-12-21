@@ -524,10 +524,12 @@ async function checkRepeat(
   if (matched) await rewrite.mergeStoryCoverage(event, matched, pipeline);
   const repeatCheckError = decision.error ?? null;
   const reached = matchingIds.filter((id) => !alreadyAlerted.has(id));
+  const splitSkipped = !matched && !decision.cooldown && !decision.compound ? [...alreadyAlerted] : [];
   await Promise.all([
     reached.length
       ? rewrite.recordAlertAnchor(event, reached, {
         now, pipeline, matchedAnchorId: matched, matchedAnchorTitle: decision.anchor?.title ?? null,
+        dedupedUserIds: splitSkipped,
       })
       : Promise.resolve(false),
     matched && (reached.length > 0 || alreadyAlerted.size > 0) ? rewrite.recordSuppressedAlias(event, matched, { now, pipeline }) : Promise.resolve(false),
