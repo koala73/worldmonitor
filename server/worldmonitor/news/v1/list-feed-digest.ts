@@ -58,6 +58,7 @@ import { DigestLifecycle, type FeedRefreshOutcome, type RefreshStage } from './d
 import { getUsageScope } from '../../../_shared/usage';
 import { sha256Hex } from '../../../_shared/hash';
 import {
+  isLinkAggregatorFeed,
   isServerFeedReachableForLanguage,
   orderServerFeedEntries,
   VARIANT_FEEDS,
@@ -4083,16 +4084,6 @@ function expectedPublisherHostsForItem(
     if (Array.isArray(originDomains)) for (const domain of originDomains) hosts.add(domain);
   }
   return [...hosts];
-}
-
-// Curated link aggregators: each item links to the submitted article on any
-// site, so only the URL shape is checked, never the publisher.
-// Their links are not publisher-verified, so they never get `linkVerified`
-// and the alert relay re-gates them.
-const LINK_AGGREGATOR_FEED_HOSTS = new Set(['news.ycombinator.com', 'hnrss.org', 'lobste.rs']);
-
-function isLinkAggregatorFeed(feed: Pick<ServerFeed, 'url'>): boolean {
-  return LINK_AGGREGATOR_FEED_HOSTS.has(feedPublisherHost(feed?.url));
 }
 
 // Persistence no longer has the feed object. Recover its host from the

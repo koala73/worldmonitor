@@ -9,7 +9,8 @@ import { ValidationError } from '../../../../src/generated/server/worldmonitor/i
 
 import { isAssignedCountryCode } from '../../../../shared/country-code-resolve';
 import { countryDisplayName } from '../../../../shared/country-mention.js';
-import { cachedFetchJson, cachedFetchJsonWithMeta, getCachedJson, setCachedJsonIfAbsent } from '../../../_shared/redis';
+import { cachedFetchJson, cachedFetchJsonWithMeta, deleteRedisKey, getCachedJson, setCachedJsonIfAbsent } from '../../../_shared/redis';
+import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { displayNameForIso2 } from '../../../_shared/country-normalize';
 import { UPSTREAM_TIMEOUT_MS, TIER1_COUNTRIES, sha256Hex } from './_shared';
 import { callLlm } from '../../../_shared/llm';
@@ -722,12 +723,28 @@ Rules:
       if (await setCachedJsonIfAbsent(cacheKey, candidate, INTEL_CACHE_TTL)) return candidate;
       return await getCachedJson(cacheKey) as GetCountryIntelBriefResponse | null;
     };
-    result = sharedDefault
+    const loadBrief = async () => sharedDefault
       ? (await cachedFetchJsonWithMeta(cacheKey, INTEL_CACHE_TTL, fetchBrief, 120, {
           cachePositiveResult: false,
           cacheFailures: false,
         })).data
-      : await cachedFetchJson(cacheKey, INTEL_CACHE_TTL, fetchBrief);
+      : cachedFetchJson(cacheKey, INTEL_CACHE_TTL, fetchBrief);
+    result = await loadBrief();
+    // A cached brief outlives a revocation: rebuild one that cites a withdrawn
+    // article from our digest, and serve none when the set cannot be read (#7084).
+    const callerUrls = new Set(sources.map((source) => source.url));
+    const digestUrls = (brief: GetCountryIntelBriefResponse | null) =>
+      (brief?.sources ?? []).map((source) => source.url).filter((url) => !callerUrls.has(url));
+    if (digestUrls(result).length > 0) {
+      const revoked = await readRevokedUrlSet();
+      if (!revoked.readable) return unserved();
+      const citesRevoked = () => digestUrls(result).some((url) => revoked.urls.has(url));
+      if (citesRevoked()) {
+        await deleteRedisKey(cacheKey);
+        result = await loadBrief();
+        if (citesRevoked()) return unserved();
+      }
+    }
   } catch {
     return unserved();
   }

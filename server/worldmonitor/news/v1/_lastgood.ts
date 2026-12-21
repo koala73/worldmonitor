@@ -90,7 +90,8 @@ export function attemptMetaKey(variant: string, lang: string): string {
  *      Suppression happens on read, so this alone removes the item from every
  *      Redis-served path within REVOCATION_MEMO_TTL_MS (10 s), the time each
  *      instance reuses its last read: fresh build, digest cache hit, durable
- *      snapshot, and warm-isolate replay.
+ *      snapshot, warm-isolate replay, and a cached country brief that cites it
+ *      (the brief is rebuilt).
  *   2. Wait one minute, then PURGE THE CDN, every query variant, for the
  *      shared-cached routes that return article links:
  *        /api/news/v1/list-feed-digest

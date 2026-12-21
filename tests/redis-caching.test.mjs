@@ -2288,6 +2288,10 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
         }) : `brief-${counters.llmCalls}`;
         return jsonResponse({ choices: [{ message: { content: completion ?? content }, ...(finishReason ? { finish_reason: finishReason } : {}) }] });
       }
+      if (raw.includes('/del/')) {
+        store.delete(parseRedisKey(raw, 'del'));
+        return jsonResponse({ result: 1 });
+      }
       if (raw.includes('/get/')) {
         const key = parseRedisKey(raw, 'get');
         (counters.readKeys ??= []).push(key);
@@ -3008,6 +3012,47 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       await cleanup?.();
     }
   });
+
+  for (const [label, premium, context] of [
+    ['anonymous', false, ''],
+    ['premium default', true, ''],
+    ['premium headline-free', true, '&context=Signals%3A%20protests%20rising'],
+  ]) {
+    it(`rebuilds a cached ${label} brief once one of its sources is revoked`, async (t) => {
+      const { module, cleanup } = await importCountryIntelBrief({ premium });
+      const restoreEnv = withEnv(INTEL_TEST_ENV);
+      const originalFetch = globalThis.fetch;
+      const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+        { title: 'Israel retracted report', source: 'Reuters', link: 'https://example.com/il-revoked' },
+        { title: 'Israel announces new security framework', source: 'Reuters', link: 'https://example.com/il-ok' },
+      ])]]);
+      const counters = { llmCalls: 0 };
+      const revoked = [];
+      installIntelFetchMock({ store, setKeys: [], userPrompts: [], counters, revoked });
+      const read = () => module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL${context}`),
+        { countryCode: 'IL' },
+      );
+      try {
+        assert.equal((await read()).sources.length, 2);
+        await read();
+        assert.equal(counters.llmCalls, 1, 'an unaffected cached brief is reused');
+
+        revoked.push('https://example.com/il-revoked');
+        const later = Date.now() + 11_000; // past the revocation memo
+        t.mock.method(Date, 'now', () => later);
+        const rebuilt = await read();
+        assert.deepEqual(rebuilt.sources.map((source) => source.url), ['https://example.com/il-ok']);
+        assert.doesNotMatch(rebuilt.brief, /retracted/);
+        await read();
+        assert.equal(counters.llmCalls, 2, 'the rebuilt brief is cached again');
+      } finally {
+        globalThis.fetch = originalFetch;
+        restoreEnv();
+        await cleanup?.();
+      }
+    });
+  }
 
   it('names every country in the prompt, not only the tier-1 table', async () => {
     // Non-tier-1 countries got the bare ISO code as their name, which is

@@ -213,8 +213,8 @@ export async function fetchSharedCountryContext(countryCode: string): Promise<Sh
   try {
     const [digest, revoked] = await Promise.all([
       getCachedJson(DIGEST_KEY_EN, true),
-      // Fresh, not memoized: the brief is cached for 6h and never re-checks
-      // its sources, so a set from before a new SADD would outlive the memo.
+      // Fresh, not memoized: a set from before a new SADD would ground a brief
+      // that the serve-time check then has to discard and pay to rebuild.
       readRevokedUrlSet({ fresh: true }),
     ]);
     // Fail CLOSED on an unreadable suppression set, matching the digest
