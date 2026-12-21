@@ -51,11 +51,13 @@ async function startRelay(t, onSubscribe, env = {}) {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  // A child killed by a signal has a null exitCode.
+  const exited = () => child.exitCode !== null || child.signalCode !== null;
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
   child.stderr.on('data', (chunk) => { output += chunk; });
   t.after(async () => {
-    if (child.exitCode == null) {
+    if (!exited()) {
       child.kill('SIGKILL');
       await once(child, 'exit');
     }
@@ -63,7 +65,7 @@ async function startRelay(t, onSubscribe, env = {}) {
     await new Promise((resolve) => upstream.close(resolve));
   });
   const port = await until(() => {
-    assert.equal(child.exitCode, null, `relay exited before startup:\n${output}`);
+    assert.ok(!exited(), `relay exited before startup:\n${output}`);
     return output.match(/WebSocket relay on port (\d+)/)?.[1];
   }, 'relay startup');
   const base = `http://127.0.0.1:${port}`;
