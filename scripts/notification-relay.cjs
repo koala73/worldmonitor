@@ -2761,7 +2761,7 @@ async function checkCrossEditionAlerts(
   }
 
   const activeVariants = variants.filter(v =>
-    [...otherEditions.get(v)].some(uid => !repeatAlerted.has(uid) && !pacedAlerted.has(uid)));
+    [...otherEditions.get(v)].some(uid => !repeatAlerted.has(uid)));
   if (!activeVariants.length) {
     return { crossEditionRepeatAlerted, crossEditionRepeatAnchor, crossEditionPacedAnchor };
   }
@@ -2785,7 +2785,7 @@ async function checkCrossEditionAlerts(
   if (repeatCandidates.length > 0 && repeatBudget > 0) {
     const timeoutMs = Math.min(1_000, Math.max(100, repeatBudget));
     const repeatReads = await Promise.all(repeatCandidates.map(({ variant, decision }) => {
-      const subset = [...otherEditions.get(variant)].filter(uid => !repeatAlerted.has(uid) && !pacedAlerted.has(uid));
+      const subset = [...otherEditions.get(variant)].filter(uid => !repeatAlerted.has(uid));
       return subset.length ? alertedUsersForDecision(lib, decision, subset, { timeoutMs }) : Promise.resolve(new Map());
     }));
     for (let i = 0; i < repeatCandidates.length; i++) {
@@ -2835,7 +2835,7 @@ async function checkAlertRewrite(event, matching, enabledRules = []) {
     const primaryRepeatAnchor = !decision.cooldown && primaryAlerted.size > 0 ? anchorSummary(decision.anchor) : null;
     const primaryPacedAnchor = decision.cooldown && primaryAlerted.size > 0 ? anchorSummary(decision.anchor) : null;
 
-    const unskippedUsers = userIds.filter(uid => !repeatAlerted.has(uid) && !pacedAlerted.has(uid));
+    const unskippedUsers = userIds.filter(uid => !repeatAlerted.has(uid));
     const otherEditions = otherEditionUsersMap(enabledRules, unskippedUsers, event.variant);
     const { crossEditionRepeatAlerted, crossEditionRepeatAnchor, crossEditionPacedAnchor } = otherEditions.size > 0
       ? await checkCrossEditionAlerts(lib, event, otherEditions, repeatAlerted, pacedAlerted, {
@@ -3436,7 +3436,7 @@ async function deliverToRules(event, outcome) {
         bump('holdFailed');
         continue;
       }
-      if (rewrite.applies && dedupResult === 'claimed') await markDedupDelivered(heldDedupKey);
+      if (rewrite.applies && dedupResult === 'new') await markDedupDelivered(heldDedupKey);
       reachedUsers.add(rule.userId);
       bump('held');
       continue;
@@ -3581,7 +3581,7 @@ async function deliverToRules(event, outcome) {
       }
     }
     if (deliveredChannels.length > 0) {
-      if (rewrite.applies && dedupResult === 'claimed') await markDedupDelivered(claim.key);
+      if (rewrite.applies && dedupResult === 'new') await markDedupDelivered(claim.key);
       reachedUsers.add(rule.userId);
       bump('sent');
       await noteSentAlertForEvent(rule.userId, event, deliveredChannels);

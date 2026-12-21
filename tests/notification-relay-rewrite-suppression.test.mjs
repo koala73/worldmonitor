@@ -255,6 +255,9 @@ function installHarness({ users = ['user-1'], rules = null, dedup = false, verdi
       const key = parts[1];
       return { ok: true, json: async () => ({ result: dedupKeys.has(key) ? dedupKeys.get(key) : null }) };
     }
+    if (path.includes('/RPUSH/') || path.includes('/LTRIM/') || path.includes('/EXPIRE/')) {
+      return { ok: true, json: async () => ({ result: 1 }) };
+    }
     return { ok: true, json: async () => ({ result: null }) };
   };
 
@@ -1938,16 +1941,15 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
     } finally { h.restore(); }
   });
 
-  it('records quiet-hours held dedup hits in recipientsKey without deliveryRecipientsKey', async () => {
+  it('stamps delivered:<ts> proof on real sends so a subsequent dedup hit recovers the anchor receipt even without Stage 2', async () => {
     const REUTERS = 'Bulk carrier struck by projectile in Strait of Hormuz, UKMTO says - Reuters';
     const GULF_NEWS = 'UKMTO reports projectile strike on bulk carrier in Strait of Hormuz, fire breaks out';
-    const quietRule = {
-      userId: 'user-quiet', digestMode: 'realtime', eventTypes: [], sensitivity: 'all', countries: [], tickers: [], channels: ['telegram'], variant: 'full',
-      quietHoursEnabled: true, quietHoursStart: 0, quietHoursEnd: 24, quietHoursOverride: 'batch_on_wake', quietHoursTimezone: 'UTC',
-    };
+    const rule = (userId, variant) => ({
+      userId, digestMode: 'realtime', eventTypes: [], sensitivity: 'all', countries: [], tickers: [], channels: ['telegram'], variant,
+    });
     const h = installHarness({
       dedup: true,
-      rules: [quietRule],
+      rules: [rule('user-rt', 'commodity')],
       verdict: '{"same": 1}',
       vector: () => { const v = new Array(512).fill(0); v[0] = 1; return v; },
     });
@@ -1955,16 +1957,67 @@ describe('suppressed rewrite aliases, conjunction roundups, and cluster pacing',
       const { createHash } = await import('node:crypto');
       const { buildDedupMaterial } = require('../scripts/shared/notification-dedup.cjs');
       const dedupHash = createHash('sha256').update(buildDedupMaterial('rss_alert', REUTERS, undefined)).digest('hex');
-      h.dedupKeys.set(`wm:notif:dedup:user-quiet:${dedupHash}`, `delivered:${Date.now() - 60_000}`);
+      const dedupKey = `wm:notif:dedup:user-rt:${dedupHash}`;
 
-      await relay.processEvent(alert(REUTERS, 'full'));
-      const fullAnchorId = `full:${newsPublisherCoverageKey(REUTERS).split(':').pop()}`;
-      assert.ok(h.zsets.get(`news:alert-anchor-recipients:v1:${fullAnchorId}`)?.has('user-quiet'), 'held dedup hit recorded in recipientsKey');
-      assert.equal(h.zsets.get(`news:alert-anchor-deliveries:v1:${fullAnchorId}`)?.has('user-quiet') ?? false, false, 'held dedup hit omitted from deliveryRecipientsKey');
+      // Step 1: real send on commodity must stamp delivered:<ts> onto the newly claimed dedup key.
+      await relay.processEvent(alert(REUTERS, 'commodity'));
+      assert.deepEqual(h.sentTo(), ['chat-user-rt']);
+      assert.match(String(h.dedupKeys.get(dedupKey) ?? ''), /^delivered:\d+$/, 'successful send must stamp delivered:<ts> proof on dedup key');
 
+      // Step 2: switch subscriber to full only (so Stage 2 cannot mask the dedup-proof path);
+      // exact title arrives on full -> hits dedup, verifies delivered:<ts> proof, writes recipientsKey only.
+      h.state.rules = [rule('user-rt', 'full')];
       h.calls.sends.length = 0;
+      await relay.processEvent(alert(REUTERS, 'full'));
+      await relay.drainShadowLog(1_000);
+      assert.deepEqual(h.sentTo(), []);
+      const rows = [...(h.zsets.get('shadow:score-log:v5') ?? new Map()).keys()].map(m => JSON.parse(m));
+      assert.equal(rows.at(-1)?.outcome?.dedup, 1);
+      const fullAnchorId = `full:${newsPublisherCoverageKey(REUTERS).split(':').pop()}`;
+      assert.ok(h.zsets.get(`news:alert-anchor-recipients:v1:${fullAnchorId}`)?.has('user-rt'), 'confirmed dedup hit must record user in recipientsKey');
+      assert.equal(h.zsets.get(`news:alert-anchor-deliveries:v1:${fullAnchorId}`)?.has('user-rt') ?? false, false, 'confirmed dedup hit must not increment deliveryRecipientsKey');
+
+      // Step 3: Gulf News rewrite on full skips user-rt via Stage 1.
       await relay.processEvent(alert(GULF_NEWS, 'full'));
+      assert.deepEqual(h.sentTo(), []);
       assert.equal(h.record().skippedUsers, 1);
+    } finally { h.restore(); }
+  });
+
+  it('checks primary-paced users for cross-edition repeats so repeat takes precedence over pacing', async () => {
+    const F1 = 'Two more tankers explode in Strait of Hormuz';
+    const F2 = 'Tanker hit by drone in Strait of Hormuz';
+    const C1 = 'Bulk carrier struck by projectile in Strait of Hormuz, UKMTO says - Reuters';
+    const REWRITE = 'UKMTO reports projectile strike on bulk carrier in Strait of Hormuz';
+    const rule = (userId, variant) => ({ userId, digestMode: 'realtime', eventTypes: [], sensitivity: 'all', countries: [], tickers: [], channels: ['telegram'], variant });
+    const h = installHarness({
+      rules: [rule('user-multi', 'commodity'), rule('user-multi', 'full')],
+      verdict: '{"same": 0}',
+      vector: () => { const v = new Array(512).fill(0); v[0] = 1; return v; },
+    });
+    try {
+      // Seed 1 commodity anchor first, then 2 full cluster anchors for user-multi.
+      await relay.processEvent(alert(C1, 'commodity'));
+      await relay.processEvent(alert(F1, 'full'));
+      await relay.processEvent(alert(F2, 'full'));
+
+      // Now REWRITE arrives on full: Stage 1 returns cooldown (2 recent full anchors),
+      // while Stage 2 finds a true repeat on commodity:C1. user-multi must be logged
+      // as repeat (not paced) and recorded in full's recipientsKey.
+      h.state.verdict = (body) => {
+        const prompt = body.messages[1].content;
+        return prompt.includes(C1) ? '{"same": 1}' : '{"same": 0}';
+      };
+      h.calls.sends.length = 0;
+      await relay.processEvent(alert(REWRITE, 'full'));
+      await relay.drainShadowLog(1_000);
+      assert.deepEqual(h.sentTo(), []);
+      const rows = [...(h.zsets.get('shadow:score-log:v5') ?? new Map()).keys()].map(m => JSON.parse(m));
+      const outcome = rows.at(-1)?.outcome;
+      assert.equal(outcome?.repeat, 1, 'cross-edition repeat must take precedence over primary cluster pacing');
+      assert.equal(outcome?.paced, undefined);
+      const fullRewriteId = `full:${newsPublisherCoverageKey(REWRITE).split(':').pop()}`;
+      assert.ok(h.zsets.get(`news:alert-anchor-recipients:v1:${fullRewriteId}`)?.has('user-multi'), 'cross-edition repeat must record user in full recipientsKey');
     } finally { h.restore(); }
   });
 
