@@ -3125,6 +3125,8 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       const out = await read();
       assert.equal(out.brief, '');
       assert.deepEqual(out.sources, []);
+      // The next request may still reuse the revocation read from before the rebuild.
+      assert.deepEqual((await read()).sources, [], 'the withheld brief is not left in the cache');
     });
   });
 

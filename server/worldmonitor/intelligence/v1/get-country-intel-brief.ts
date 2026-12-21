@@ -749,6 +749,8 @@ Rules:
         // Read again: a URL can be revoked while the rebuild runs.
         const latest = await readRevokedUrlSet({ fresh: true });
         if (!latest.readable || citesRevoked(latest.urls)) {
+          // Not left in the cache: the next request may reuse the older memoized set.
+          await compareAndDeleteRedisKey(cacheKey, JSON.stringify(result));
           console.warn(`[country-intel] withheld a brief for ${req.countryCode}: its sources are still revoked or could not be checked`);
           return unserved();
         }
