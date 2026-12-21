@@ -32,7 +32,14 @@ Hidden tab (embeddings, sentiment and ner in use, then `unloadOptionalModels()`)
 
 ## Fix: replace the worker after an unload
 
-`MLWorkerManager` now ends the worker and starts a new one when the weights unloaded from it are at least as large as the weights still wanted. The new worker reloads the wanted models from the browser cache. It waits until no request is in flight.
+`MLWorkerManager` now ends the worker and starts a new one when the weights unloaded from it are at least as large as the weights still wanted. The new worker reloads the wanted models from the browser cache.
+
+Rules the swap follows:
+
+- It waits until no request is in flight, including a request the host timed out and the worker has not yet answered.
+- It waits until earlier worker crashes are forgiven, so a replacement that fails to start has the full retry budget.
+- If the replacement fails, the manager retries on its own. Until a worker is ready, the retries run out or the manager is terminated, `isAvailable` and `isModelLoaded()` keep answering for the models being reloaded, and a request that arrives is held for the retry.
+- A headline ingest or search that was waiting is dropped if Headline Memory is turned off in the meantime.
 
 | Model | After unload, before | After unload, after |
 |---|---|---|
@@ -42,9 +49,11 @@ Hidden tab (embeddings, sentiment and ner in use, then `unloadOptionalModels()`)
 | summarization-beta | 294 MB | 57 MB |
 | summarization | 608 MB | 55 MB |
 
-Hidden tab: 413 MB before, 126 to 128 MB after (three runs). Using all three models again after the unload took 6990 ms before and 6994 to 7136 ms after, with identical outputs.
+Hidden tab: 411 to 413 MB before (three runs), 124 to 129 MB after (eleven runs across the commits of this change). Outputs were identical in every run.
 
-Cost: the first embeddings request after the unload waits for the new worker and a reload of embeddings from the browser cache, 236 and 246 ms in two runs. `isAvailable` and `isModelLoaded('embeddings')` stay true through the swap, so callers that branch on them without awaiting take the same path as before.
+Using all three models again after the unload took 6990 ms before and 6994 to 7136 ms after in the first session. In a later session, with the machine under heavy load from other work (load average 18, batch times up to twice as slow), it took 7013 and 9535 ms before and 9219 and 13201 ms after. That session cannot show whether the swap adds to the time to resume; the first session showed no difference.
+
+Cost: the first embeddings request after the unload waits for the new worker and a reload of embeddings from the browser cache, 236 to 292 ms in the first session and 390 and 425 ms under load. `isAvailable` and `isModelLoaded('embeddings')` stay true through the swap, so callers that branch on them without awaiting take the same path as before.
 
 What remains after an unload (14 to 57 MB) is the new worker and memory Chrome had not yet returned when the reading was taken.
 
