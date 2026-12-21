@@ -18,6 +18,7 @@ const now = Date.UTC(2026, 11, 21, 18);
 // The UFLPA rows the seeder holds from its last good fetch.
 const HELD_UFLPA = {
   fetchedAt: now - 6 * 3_600_000,
+  asOf: now - 6 * 3_600_000,
   records: Object.entries(lastRelease['US-UFLPA']).map(([id, [, listedAt, ...aliases]]) => ({ id, effectiveAt: String(listedAt), _aliases: aliases })),
 };
 const NOVOGENE = 'US-1260H:us_dod_1260h-novogene-company-limited';
@@ -81,7 +82,7 @@ describe('US restricted-party lists against the last release of the previous fee
   });
 
   it('gives the same UFLPA rows from the Federal Register notice when the DHS page fails', async () => {
-    const heldUflpa = { ...HELD_UFLPA, records: HELD_UFLPA.records.slice(1), fetchedAt: Date.UTC(2026, 9, 28) };
+    const heldUflpa = { ...HELD_UFLPA, records: HELD_UFLPA.records.slice(1), asOf: Date.UTC(2026, 9, 28) };
     const { lists } = await ingest({ 'dhs-uflpa.html': 403 }, { heldUflpa });
     assert.equal(lists['US-UFLPA'].error, null);
     const [firstId] = Object.keys(lastRelease['US-UFLPA']);
@@ -286,7 +287,7 @@ describe('a blocked or changed page fails its own list and no other', () => {
   it('keeps the held UFLPA rows when the only notice is older than they are and differs', async () => {
     const heldUflpa = { ...HELD_UFLPA, records: [...HELD_UFLPA.records, { id: 'US-UFLPA:us_dhs_uflpa-example-textile-co-ltd', effectiveAt: '0' }] };
     const newAlias = { ...HELD_UFLPA, records: HELD_UFLPA.records.map((row, i) => (i ? row : { ...row, _aliases: ['Example New Name'] })) };
-    const sameDay = { ...heldUflpa, fetchedAt: Date.UTC(2026, 9, 29, 18) };
+    const sameDay = { ...heldUflpa, asOf: Date.UTC(2026, 9, 29, 18) };
     for (const held of [heldUflpa, { ...HELD_UFLPA, records: HELD_UFLPA.records.slice(1) }, newAlias, sameDay]) {
       const { 'US-UFLPA': list } = (await ingest({ 'dhs-uflpa.html': 403 }, { heldUflpa: held })).lists;
       assert.equal(list.error, 'URP_NOTICE_OUTDATED (FR Doc 2026-22094)');
@@ -294,22 +295,32 @@ describe('a blocked or changed page fails its own list and no other', () => {
     }
   });
 
-  it('accepts a later notice after re-reading an older one, but not over rows from the DHS page', async () => {
+  it('accepts a later notice after re-reading an older one, but not one from before the last DHS read', async () => {
     const newer = { document_number: '2026-26100', title: 'Notice Regarding the Uyghur Forced Labor Prevention Act Entity List', publication_date: '2026-12-21' };
-    const pages = { 'dhs-uflpa.html': 403, 'search-uflpa.json': addNotice(newer), '2026-26100.htm': file('2026-22094.htm') };
-    // Fetched later on the day of the new notice, with one row it does not have.
-    const extra = { id: 'US-UFLPA:us_dhs_uflpa-example-textile-co-ltd', effectiveAt: '0' };
-    const held = notice => ({ fetchedAt: now - 3_600_000, publishedAt: Date.UTC(2026, 9, 29),
-      records: [...HELD_UFLPA.records, extra].map(row => ({ ...row, _notice: notice })) });
-    const accepted = (await ingest(pages, { heldUflpa: held('FR Doc 2026-22094') })).lists['US-UFLPA'];
-    assert.equal(accepted.error, null);
-    assert.equal(accepted.records.length, 190);
-    assert.equal(accepted.records[0]._notice, 'FR Doc 2026-26100');
-    const refused = (await ingest(pages, { heldUflpa: held('DHS UFLPA Entity List') })).lists['US-UFLPA'];
+    const extra = '\nExample Textile Co., Ltd.\n\n[FR Doc. ';
+    const laterPages = { 'dhs-uflpa.html': 403, 'search-uflpa.json': addNotice(newer), '2026-26100.htm': file('2026-22094.htm').replace(/\n\[FR Doc\. /, extra) };
+    const read = async (pages, held, at) => (await ingest(pages, { heldUflpa: held, now: at })).lists['US-UFLPA'];
+    const morning = Date.UTC(2026, 11, 21, 6);
+    const noticeDay = Date.UTC(2026, 9, 29);
+    const oldNotice = { 'dhs-uflpa.html': 403 };
+
+    // Held rows from a notice, including those saved before asOf existed.
+    for (const held of [await read(oldNotice, null, morning), { ...HELD_UFLPA, asOf: undefined, publishedAt: noticeDay }]) {
+      const reread = await read(oldNotice, { ...held, fetchedAt: morning }, morning);
+      assert.equal(reread.asOf, noticeDay);
+      const later = await read(laterPages, { ...reread, fetchedAt: morning }, now);
+      assert.equal(later.error, null);
+      assert.equal(later.records.length, 191);
+      assert.equal(later.asOf, Date.UTC(2026, 11, 21));
+    }
+
+    // Rows read from the DHS page, then found again in the old notice.
+    const dhs = await read({}, null, morning);
+    assert.equal(dhs.asOf, morning);
+    const same = await read(oldNotice, { ...dhs, fetchedAt: morning }, now);
+    assert.deepEqual([same.error, same.asOf, same.publishedAt], [null, morning, noticeDay]);
+    const refused = await read(laterPages, { ...same, fetchedAt: now }, now);
     assert.equal(refused.error, 'URP_NOTICE_OUTDATED (FR Doc 2026-26100)');
-    // The notice the rows came from cannot replace them with different names.
-    const same = (await ingest({ 'dhs-uflpa.html': 403 }, { heldUflpa: held('FR Doc 2026-22094') })).lists['US-UFLPA'];
-    assert.equal(same.error, 'URP_NOTICE_OUTDATED (FR Doc 2026-22094)');
   });
 
   it('reads the notice when one DHS cell holds two companies on separate lines', async () => {

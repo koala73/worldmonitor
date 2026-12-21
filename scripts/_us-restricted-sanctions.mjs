@@ -611,9 +611,10 @@ async function fetchUflpaPage(get) {
 
 /**
  * The newest notice. It has no date per company: keep the dates already held, and
- * leave the rest unset. DHS can change its page after the notice, so a notice that
- * is not from a later day than the held rows must give the same names and aliases.
- * Rows held from a notice are as old as that notice, however often it was re-read.
+ * leave the rest unset. DHS can change its page after the notice, so a notice from
+ * before the held rows were last known current must give the same names and aliases.
+ * `asOf` is that time: the last read of the DHS page, or the date of the notice.
+ * Reading the same names again from an older notice does not move it.
  */
 async function fetchUflpaNotice(get, held) {
   const [notice] = await searchNotices(get, '"UFLPA Entity List"', 'homeland-security-department', /Uyghur Forced Labor Prevention Act Entity List/i);
@@ -624,20 +625,23 @@ async function fetchUflpaNotice(get, held) {
   const names = ({ id, _aliases }) => [id, ...(_aliases ?? []).map(normKey).sort()].join('|');
   const heldNames = new Set(heldRecords.map(names));
   const sameRows = heldNames.size === records.length && records.every(record => heldNames.has(names(record)));
-  const heldAsOf = heldRecords.every(({ _notice }) => _notice?.startsWith('FR Doc ')) ? held?.publishedAt : held?.fetchedAt;
-  if (heldRecords.length && !sameRows && !(dayMs(notice.publication_date) > heldAsOf)) {
+  const noticeMs = dayMs(notice.publication_date);
+  // Rows saved before `asOf` existed came from a notice.
+  const heldAsOf = held?.asOf ?? held?.publishedAt;
+  if (heldRecords.length && !sameRows && !(noticeMs > heldAsOf)) {
     fail(`URP_NOTICE_OUTDATED (FR Doc ${notice.document_number})`);
   }
   const heldDates = new Map(heldRecords.map(({ id, effectiveAt }) => [id, effectiveAt]));
   return {
     records: records.map(record => ({ ...record, effectiveAt: heldDates.get(record.id) ?? '0' })),
     publishedOn: [notice.publication_date],
+    asOf: sameRows ? Math.max(noticeMs, heldAsOf ?? 0) : noticeMs,
   };
 }
 
-async function fetchUflpa(get, held) {
+async function fetchUflpa(get, held, now) {
   try {
-    return await fetchUflpaPage(get);
+    return { ...await fetchUflpaPage(get), asOf: now };
   } catch (error) {
     console.warn(`  US-UFLPA: DHS page failed (${errorText(error)}), reading the Federal Register notice`);
     return fetchUflpaNotice(get, held);
@@ -678,7 +682,8 @@ function errorText(error) {
 /**
  * Fetch the four lists without throwing. Each list has its own `error`; the
  * top-level `error` is set only when there is no time to fetch any of them.
- * `heldUflpa` is the stored UFLPA snapshot, for its listing dates and its age.
+ * `heldUflpa` is the stored UFLPA snapshot, for its listing dates and its `asOf`,
+ * which the caller stores with the rows.
  */
 export async function ingestUsRestrictedEntries({
   fetchFn = globalThis.fetch,
@@ -695,9 +700,9 @@ export async function ingestUsRestrictedEntries({
         accept, observe, signal: budgetShare < 1 ? AbortSignal.any([signal, AbortSignal.timeout(Math.floor(budget * budgetShare))]) : signal,
       }));
     try {
-      const { records, publishedOn } = await URP_FETCHERS[source](get, heldUflpa);
+      const { records, publishedOn, asOf } = await URP_FETCHERS[source](get, heldUflpa, now);
       const publishedAt = Math.max(0, ...publishedOn.map(dayMs).filter(ms => ms <= now));
-      return [source, { records, publishedAt, error: null }];
+      return [source, { records, publishedAt, error: null, ...(asOf && { asOf }) }];
     } catch (error) {
       return [source, { records: [], publishedAt: 0, error: signal.aborted ? 'URP_FETCH_DEADLINE' : errorText(error) }];
     }
