@@ -350,7 +350,7 @@
     "mailchecker": "^6.0.21",
     "maplibre-gl": "^6.4.1",
     "marked": "^17.0.3",
-    "papaparse": "^5.5.3",
+    "papaparse": "^5.7.2",
     "pmtiles": "^4.4.0",
     "satellite.js": "^6.0.2",
     "stream-json": "file:vendor/stream-json",
