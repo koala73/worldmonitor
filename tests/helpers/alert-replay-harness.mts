@@ -149,9 +149,17 @@ export class SortedSets {
       case 'MULTI': case 'EXEC': return 'OK';
       case 'EXPIRE': return 1;
       case 'ZADD': {
-        const flag = args[0] === 'GT' || args[0] === 'NX' ? args[0] : null;
-        const gt = flag === 'GT';
-        const pairs = flag ? args.slice(1) : args;
+        let idx = 0;
+        let nx = false;
+        let xx = false;
+        let gt = false;
+        while (idx < args.length && (args[idx] === 'NX' || args[idx] === 'XX' || args[idx] === 'GT')) {
+          if (args[idx] === 'NX') nx = true;
+          else if (args[idx] === 'XX') xx = true;
+          else if (args[idx] === 'GT') gt = true;
+          idx++;
+        }
+        const pairs = args.slice(idx);
         const set = this.sets.get(key) ?? new Map<string, number>();
         this.sets.set(key, set);
         let added = 0;
@@ -159,8 +167,14 @@ export class SortedSets {
           const score = Number(pairs[i]);
           const member = pairs[i + 1]!;
           const prior = set.get(member);
-          if (prior === undefined) added++;
-          if (prior === undefined || (flag !== 'NX' && (!gt || score > prior))) set.set(member, score);
+          if (prior === undefined) {
+            if (!xx) {
+              set.set(member, score);
+              added++;
+            }
+          } else if (!nx && (!gt || score > prior)) {
+            set.set(member, score);
+          }
         }
         return added;
       }
@@ -501,15 +515,28 @@ async function checkRepeat(
     .map((sub) => sub.id);
   if (!matchingIds.length) return { repeatOf: null, repeatCheckError: null };
   const decision = await rewrite.findRewriteAnchor(event, { now, pipeline, embed, judge, ...(deadlineMs ? { deadlineMs } : {}) });
-  const matched = decision.anchor && decision.anchorIds?.length === 1 ? decision.anchor.id : null;
+  const matched = rewrite.matchedAnchorId(decision, event.variant);
+  const alertedTimestamps = !decision.anchor || decision.cooldown
+    ? new Map<string, number>()
+    : await rewrite.usersAlertedTimestamps(decision.anchorIds ?? decision.anchor.id, matchingIds, {
+      now, pipeline, mode: decision.compound ? 'all' : 'any',
+    });
   const alreadyAlerted = !decision.anchor ? new Set<string>()
     : decision.cooldown ? await rewrite.usersOverClusterCooldown(decision.anchorIds ?? [], matchingIds, { now, pipeline })
-    : await rewrite.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, matchingIds, { now, pipeline });
+    : new Set(alertedTimestamps.keys());
   if (matched) await rewrite.mergeStoryCoverage(event, matched, pipeline);
   const repeatCheckError = decision.error ?? null;
   const reached = matchingIds.filter((id) => !alreadyAlerted.has(id));
-  if (reached.length) await rewrite.recordAlertAnchor(event, reached, { now, pipeline, matchedAnchorId: matched });
-  else if (matched && alreadyAlerted.size > 0) await rewrite.recordSuppressedAlias(event, matched, { now, pipeline });
+  const splitSkipped = !matched && !decision.cooldown && !decision.compound ? alertedTimestamps : null;
+  await Promise.all([
+    reached.length
+      ? rewrite.recordAlertAnchor(event, reached, {
+        now, pipeline, matchedAnchorId: matched, matchedAnchorTitle: decision.anchor?.title ?? null,
+        dedupedUserTimestamps: splitSkipped,
+      })
+      : Promise.resolve(false),
+    matched && (reached.length > 0 || alreadyAlerted.size > 0) ? rewrite.recordSuppressedAlias(event, matched, { now, pipeline }) : Promise.resolve(false),
+  ]);
   const country = event.payload?.primaryCountryCode;
   const primarySub = reach === 'realtime'
     ? `replay-subscriber:${event.variant}`
