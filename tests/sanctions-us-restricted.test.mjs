@@ -342,7 +342,8 @@ describe('a blocked or changed page fails its own list and no other', () => {
 
   it('fails on an FCC row whose wording after the company names another one', async () => {
     for (const tail of ['including Example Telecom Inc.', 'including Example Telecom', 'subject to the terms for Example Telecom Inc.',
-      'subject to section 214 of the Communications Act of 1934, and Example Telecom Inc.', 'or any of its partners.', 'specifically: Example Telecom.']) {
+      'subject to section 214 of the Communications Act of 1934, and Example Telecom Inc.', 'or any of its partners.', 'specifically: Example Telecom.',
+      'specifically: (a) internet connectivity services; and (b) hosting by Example Telecom.', 'specifically: (a) hosting services and ZTE.']) {
       const { 'US-FCC': list } = (await ingest({ 'fcc-covered-list.html': text => {
         const changed = text.replace(/(<td\b[^>]*>)(?=International)[\s\S]*?(?=<\/td>)/, `$1International telecommunications services provided by Digitalsystem Technology Inc., ${tail}`);
         assert.notEqual(changed, text);

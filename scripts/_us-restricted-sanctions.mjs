@@ -555,7 +555,8 @@ const FCC_TAILS = [
   /^subject to section \d+ of the Communications Act of 1934\.?$/,
   /^or any of its (?:(?:predecessors|successors|assignees|parents|subsidiaries|affiliates|and|or)\b[ ,.]*)+$/,
   /^(?:to the extent it is used for [a-z, ]+, )?including telecommunications or video surveillance services provided by such entity or using such equipment\.?$/,
-  /^specifically: \(a\) (?!.*\b(?:Inc|Ltd|LLC|Corp|Corporation|Company|Limited)\b)/,
+  // A list of services. A capitalized word outside these terms may be a company.
+  /^specifically: \(a\) (?:Distributed Denial of Service\b|\b(?:IP|IX|BGP)\b|[^A-Z])+$/,
 ];
 // Rows that cover a type of equipment and name no company.
 const FCC_CATEGORY = /^(?:Foreign-produced\b|Routers\b.*\bproduced in a foreign country\b|Uncrewed aircraft systems\b.*\bproduced in a foreign country\b)/;
