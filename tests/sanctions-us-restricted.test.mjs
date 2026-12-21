@@ -1,194 +1,246 @@
 // US restricted-party lists that are not in the Consolidated Screening List
 // (DoD 1260H, Section 889, FCC Covered List, UFLPA) feed screening and the
-// change feed. The fixture is a real excerpt of the 2026-11-18 release.
+// change feed. The fixtures are the agencies' own pages, read on 2026-12-21.
+// last-release.json is what production held that day from the feed these pages
+// replaced: { source: { id: [name, listedAtMs, ...aliases] } }.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  URP_MANIFEST_URL, URP_RELEASE_URL, URP_SOURCES, URP_TIMEOUT_MS,
-  ingestUsRestrictedEntries, parseUrpList, sha256Hex, urpFetchBudget,
+  DHS_UFLPA_URL, FCC_COVERED_LIST_URL, URP_SOURCES, URP_TIMEOUT_MS,
+  ingestUsRestrictedEntries, parse1260hNotice, urpFetchBudget,
 } from '../scripts/_us-restricted-sanctions.mjs';
 import { screenSanctions } from '../server/_shared/sanctions-screen.ts';
 
-const file = name => readFileSync(new URL(`./fixtures/us-restricted-parties/${name}`, import.meta.url));
-const manifest = JSON.parse(file('manifest.json').toString('utf8'));
-const now = Date.UTC(2026, 10, 18, 12);
+const file = name => readFileSync(new URL(`./fixtures/us-restricted-lists/${name}`, import.meta.url), 'utf8');
+const lastRelease = JSON.parse(file('last-release.json'));
+const now = Date.UTC(2026, 11, 21, 18);
+const NOVOGENE = 'US-1260H:us_dod_1260h-novogene-company-limited';
 
-// Serves the fixture release the way GitHub does: latest/download lands on the asset host.
-function release({ files = {}, status = {} } = {}) {
+/** Fixture file for an official URL. */
+function fixtureFor(url) {
+  const { hostname, pathname, searchParams } = new URL(url);
+  if (hostname === 'www.federalregister.gov') {
+    return searchParams.get('conditions[agencies][]') === 'defense-department' ? 'search-1260h.json' : 'search-uflpa.json';
+  }
+  if (hostname === 'www.govinfo.gov') return pathname.split('/').at(-1);
+  if (hostname === 'www.ecfr.gov') return pathname.endsWith('titles.json') ? 'ecfr-titles.json' : 'ecfr-52.204-25.xml';
+  if (url === FCC_COVERED_LIST_URL) return 'fcc-covered-list.html';
+  if (url === DHS_UFLPA_URL) return 'dhs-uflpa.html';
+  throw new Error(`unexpected request: ${url}`);
+}
+
+// `pages` replaces a page by name: a string is its body, a number an HTTP status, a function edits the fixture.
+function agencies(pages = {}) {
   const seen = [];
-  const assetOrigin = 'https://release-assets.githubusercontent.com/';
   const fetchFn = async (url, init) => {
     seen.push({ url, init });
-    if (url.startsWith(URP_RELEASE_URL)) {
-      return Response.redirect(assetOrigin + url.slice(URP_RELEASE_URL.length), 302);
-    }
-    assert.ok(url.startsWith(assetOrigin));
-    const name = url.slice(assetOrigin.length);
-    if (status[name]) return new Response('unavailable', { status: status[name] });
-    return new Response(files[name] ?? file(name));
+    const name = fixtureFor(url);
+    const page = pages[name];
+    if (typeof page === 'number') return new Response('unavailable', { status: page });
+    return new Response(typeof page === 'function' ? page(file(name)) : page ?? file(name));
   };
   return { fetchFn, seen };
 }
 
-describe('US restricted-party list parsing', () => {
-  it('maps a 1260H row to the seeder record shape with its alias, citation and source link', () => {
-    const { records, error, publishedAt } = parseUrpList('us_dod_1260h', file('us_dod_1260h.jsonl'), manifest.lists.us_dod_1260h, now);
+const ingest = (pages, options = {}) => ingestUsRestrictedEntries({ ...agencies(pages), now, ...options });
+const summary = records => Object.fromEntries(records.map(r => [r.id, [r.name, Number(r.effectiveAt), ...r._aliases]]));
+const editSearch = change => text => {
+  const body = JSON.parse(text);
+  change(body);
+  return JSON.stringify(body);
+};
+const addNotice = notice => editSearch(body => {
+  body.results.push({ html_url: 'https://www.federalregister.gov/documents/x', ...notice });
+  body.count += 1;
+});
+const notice = (title, body) => `<html><pre>\n${title}\n\n${body}\n\n    Dated: December 18, 2026.\n[FR Doc. 2026-26000 Filed 12-18-26; 8:45 am]\n</pre></html>`;
+const removal = name => notice('Removal', `The Deputy Secretary of Defense has decided to delist the following \nentity from the list:\n\n${name}`);
+const REMOVAL = { document_number: '2026-26000', title: 'Notice of Removal of Designated Chinese Military Company', publication_date: '2026-12-18' };
+
+describe('US restricted-party lists against the last release of the previous feed', () => {
+  it('gives the same rows, except a company the previous feed failed to remove', async () => {
+    const { lists, error } = await ingest();
     assert.equal(error, null);
-    assert.equal(publishedAt, Date.parse('2026-11-18T02:14:50Z'));
-    const qihoo = records.find(r => r.name === '360 Security Technology, Inc.');
-    assert.equal(qihoo.id, 'US-1260H:us_dod_1260h-360-security-technology-inc');
-    assert.deepEqual(qihoo.sourceLists, ['US-1260H']);
-    assert.equal(qihoo.entityType, 'SANCTIONS_ENTITY_TYPE_ENTITY');
-    assert.deepEqual(qihoo._aliases, ['Qihoo 360']);
-    assert.equal(qihoo.effectiveAt, String(Date.UTC(2026, 5, 10)));
-    assert.equal(qihoo._notice, 'FR Doc 2026-11571');
-    assert.match(qihoo._url, /^https:\/\/www\.federalregister\.gov\/documents\/2026\/06\/10\/2026-11571\//);
-    assert.ok(records.some(r => r.name === '14th Research Institute of CETC'), 'named subsidiaries are their own rows');
+    for (const source of URP_SOURCES) assert.equal(lists[source].error, null, source);
+    // DoD listed "Novogene Company Limited" and delisted "Novogene Co., Ltd." (FR Doc 2026-25537).
+    const { [NOVOGENE]: removed, ...expected1260h } = lastRelease['US-1260H'];
+    assert.ok(removed);
+    assert.deepEqual(summary(lists['US-1260H'].records), expected1260h);
+    assert.deepEqual(summary(lists['US-889'].records), lastRelease['US-889']);
+    assert.deepEqual(summary(lists['US-FCC'].records), lastRelease['US-FCC']);
+    assert.deepEqual(lists['US-UFLPA'].records.map(r => [r.id, r.effectiveAt]).sort(),
+      Object.entries(lastRelease['US-UFLPA']).map(([id, [, listedAt]]) => [id, String(listedAt)]).sort());
+    assert.deepEqual(URP_SOURCES.map(source => new Date(lists[source].publishedAt).toISOString().slice(0, 10)),
+      ['2026-12-16', '2026-12-17', '2026-12-02', '2026-10-29']);
   });
 
-  it('keeps a citation that is not a Federal Register document number as written', () => {
-    const [dahua] = parseUrpList('us_far_889', file('us_far_889.jsonl'), manifest.lists.us_far_889, now).records;
-    assert.match(dahua._notice, /^48 CFR 52\.204-25/);
-    assert.equal(dahua._url, 'https://www.ecfr.gov/current/title-48/section-52.204-25');
+  it('gives the same UFLPA rows from the Federal Register notice when the DHS page fails', async () => {
+    const heldUflpaRecords = Object.entries(lastRelease['US-UFLPA']).slice(1).map(([id, [, listedAt]]) => ({ id, effectiveAt: String(listedAt) }));
+    const { lists } = await ingest({ 'dhs-uflpa.html': 403 }, { heldUflpaRecords });
+    assert.equal(lists['US-UFLPA'].error, null);
+    const [firstId] = Object.keys(lastRelease['US-UFLPA']);
+    const expected = structuredClone(lastRelease['US-UFLPA']);
+    expected[firstId][1] = 0; // The notice has no date per company, so a row not held before has none.
+    assert.deepEqual(summary(lists['US-UFLPA'].records), expected);
+    assert.equal(lists['US-UFLPA'].records[0]._notice, 'FR Doc 2026-22094');
   });
 
-  it('rejects a file whose bytes or row count do not match the manifest', () => {
-    const body = file('us_dhs_uflpa.jsonl');
-    const entry = manifest.lists.us_dhs_uflpa;
-    assert.equal(parseUrpList('us_dhs_uflpa', Buffer.concat([body, Buffer.from('\n')]), entry, now).error, 'URP_HASH_MISMATCH');
-    assert.equal(parseUrpList('us_dhs_uflpa', body, { ...entry, records: 3 }, now).error, 'URP_COUNT_MISMATCH');
-    for (const records of [undefined, '2', 2.5, 0]) {
-      assert.equal(parseUrpList('us_dhs_uflpa', body, { ...entry, records }, now).error, 'URP_COUNT_MISMATCH');
-    }
-    assert.equal(parseUrpList('us_dhs_uflpa', body, undefined, now).error, 'URP_LIST_MISSING');
-  });
-
-  it('drops a row whose RECORD_ID belongs to another list or is malformed', () => {
-    const rows = [
-      { RECORD_ID: 'us_dod_1260h-acme', NAME_ORG: 'Acme', RECORD_TYPE: 'ORGANIZATION' },
-      { RECORD_ID: 'us_dhs_uflpa-other-list', NAME_ORG: 'Other', RECORD_TYPE: 'ORGANIZATION' },
-      { RECORD_ID: 'us_dod_1260h-Bad Id', NAME_ORG: 'Bad', RECORD_TYPE: 'ORGANIZATION' },
-    ];
-    const body = Buffer.from(`${rows.map(r => JSON.stringify(r)).join('\n')}\n`);
-    const { records } = parseUrpList('us_dod_1260h', body, { sha256: sha256Hex(body), records: 3, fetched_at: '2026-11-18T00:00:00Z' }, now);
-    assert.deepEqual(records.map(r => r.name), ['Acme']);
-  });
-
-  it('leaves the listing date unset when LISTED_ON is not a real calendar day', () => {
-    const rows = [
-      { RECORD_ID: 'us_dod_1260h-real', NAME_ORG: 'Real', RECORD_TYPE: 'ORGANIZATION', LISTED_ON: '2024-02-29' },
-      { RECORD_ID: 'us_dod_1260h-feb', NAME_ORG: 'Feb', RECORD_TYPE: 'ORGANIZATION', LISTED_ON: '2026-02-30' },
-      { RECORD_ID: 'us_dod_1260h-apr', NAME_ORG: 'Apr', RECORD_TYPE: 'ORGANIZATION', LISTED_ON: '2026-04-31' },
-    ];
-    const body = Buffer.from(`${rows.map(r => JSON.stringify(r)).join('\n')}\n`);
-    const { records } = parseUrpList('us_dod_1260h', body, { sha256: sha256Hex(body), records: 3, fetched_at: '2026-11-18T00:00:00Z' }, now);
-    assert.deepEqual(Object.fromEntries(records.map(r => [r.name, r.effectiveAt])), {
-      Real: String(Date.UTC(2024, 1, 29)), Feb: '0', Apr: '0',
+  it('maps a row to the seeder record shape with its alias, citation and source link', async () => {
+    const { lists } = await ingest();
+    assert.deepEqual(lists['US-1260H'].records.find(r => r.name === '360 Security Technology, Inc.'), {
+      id: 'US-1260H:us_dod_1260h-360-security-technology-inc',
+      name: '360 Security Technology, Inc.',
+      entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY',
+      countryCodes: [], countryNames: [], programs: [],
+      sourceLists: ['US-1260H'],
+      effectiveAt: String(Date.UTC(2026, 5, 10)),
+      _aliases: ['Qihoo 360'], _identifiers: [],
+      _notice: 'FR Doc 2026-11571',
+      _url: 'https://www.federalregister.gov/documents/2026/06/10/2026-11571/notice-of-availability-of-designation-of-chinese-military-companies',
     });
-  });
-
-  it('rejects lists without a valid upstream fetch timestamp', () => {
-    const list = 'us_far_889';
-    const entry = manifest.lists[list];
-    const body = file(entry.file);
-    for (const fetched_at of [null, 'invalid', '2027-01-01T00:00:00Z']) {
-      const result = parseUrpList(list, body, { ...entry, fetched_at }, now);
-      assert.equal(result.error, 'URP_FETCH_UNCONFIRMED');
-      assert.deepEqual(result.records, []);
-    }
+    const [dahua] = lists['US-889'].records;
+    assert.equal(dahua._notice, '48 CFR 52.204-25 (eCFR as of 2026-12-17)');
+    assert.equal(dahua._url, 'https://www.ecfr.gov/current/title-48/section-52.204-25');
   });
 });
 
-describe('US restricted-party list ingest', () => {
-  it('fetches the manifest and the four list files, skipping the interim BIOSECURE file', async () => {
-    const { fetchFn, seen } = release();
-    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now });
-    assert.equal(error, null);
-    assert.deepEqual(URP_SOURCES.slice().sort(), ['US-1260H', 'US-889', 'US-FCC', 'US-UFLPA']);
-    assert.deepEqual(Object.keys(lists).sort(), [...URP_SOURCES].sort());
-    assert.ok(Object.values(lists).every(list => list.error === null && list.records.length > 0));
-    assert.equal(seen[0].url, URP_MANIFEST_URL);
-    assert.ok(!seen.some(({ url }) => url.includes('biosecure')));
-    assert.equal(seen.length, 10);
+describe('Section 1260H notices', () => {
+  const apply = (html, extra = {}) => ingest({ 'search-1260h.json': addNotice({ ...REMOVAL, ...extra }), '2026-26000.htm': html });
+
+  it('removes a named subsidiary and leaves its parent', async () => {
+    const { 'US-1260H': list } = (await apply(removal('Avicopter PLC'))).lists;
+    assert.equal(list.error, null);
+    assert.ok(!list.records.some(r => r.name === 'Avicopter PLC'));
+    assert.ok(list.records.some(r => r.name === 'Aviation Industry Corporation of China, Ltd.'));
+  });
+
+  it('adds a later designation with its own date and citation', async () => {
+    const html = notice('Designation', 'The Deputy Secretary has determined that the following \nentity qualifies as a ``Chinese military\n\n[[Page 84548]]\n\ncompany\'\' in accordance with Section 1260H:\n\nExample Drone Co., Ltd. (Example Drone)');
+    const { 'US-1260H': list } = (await apply(html, { title: 'Notice of Designation of Chinese Military Company' })).lists;
+    const row = list.records.find(r => r.name === 'Example Drone Co., Ltd.');
+    assert.deepEqual([row?.effectiveAt, row?._notice, row?._aliases], [String(Date.UTC(2026, 11, 18)), 'FR Doc 2026-26000', ['Example Drone']]);
+  });
+
+  it('applies a same-day removal before the new designation, whatever the document numbers', async () => {
+    const designation = notice('Designation', 'The following entity qualifies for designation:\n\nAerosun Corporation (Aerosun)');
+    const { lists } = await ingest({
+      'search-1260h.json': text => addNotice({ ...REMOVAL, document_number: '2026-26003' })(
+        addNotice({ ...REMOVAL, title: 'Notice of Designation of Chinese Military Company' })(text)),
+      '2026-26000.htm': designation, '2026-26003.htm': removal('Aerosun Corporation (Aerosun)'),
+    });
+    assert.equal(lists['US-1260H'].records.find(r => r.name === 'Aerosun Corporation')?.effectiveAt, String(Date.UTC(2026, 11, 18)));
+  });
+
+  it('fails when a removal names no listed company', async () => {
+    const { 'US-1260H': list } = (await apply(removal('Unlisted Example Co., Ltd.'))).lists;
+    assert.match(list.error, /^URP_REMOVAL_UNMATCHED: Unlisted Example/);
+    assert.deepEqual(list.records, []);
+  });
+
+  it('fails on a later notice about the list that has no list block, naming the document', async () => {
+    const { 'US-1260H': list } = (await apply(file('2024-25167.htm'), { title: 'Notice; Correction: Chinese Military Companies' })).lists;
+    assert.equal(list.error, 'URP_NOTICE_UNRECOGNIZED (FR Doc 2026-26000)');
+  });
+
+  it('reads the one-name-per-line layout and a removal that runs names together', () => {
+    const full = parse1260hNotice(file('2025-00070.htm'));
+    assert.deepEqual([full.add.length, full.remove.length], [134, 6]);
+    assert.ok(full.add.includes('AVIC Airborne Systems Co., Ltd. (formerly China Avionics Systems Co., Ltd.)'));
+    assert.deepEqual(parse1260hNotice(file('2024-30018.htm')).remove,
+      ['IDG Capital Partners Co., Ltd.', 'Advanced Micro-Fabrication Equipment Inc. China.']);
+  });
+
+  it('fails when the search returns only part of its results', async () => {
+    const { lists } = await ingest({ 'search-1260h.json': editSearch(body => { body.count += 1; }) });
+    assert.equal(lists['US-1260H'].error, 'URP_SEARCH_INCOMPLETE');
+  });
+});
+
+describe('a blocked or changed page fails its own list and no other', () => {
+  const captcha = '<html><body><h1>Request Access</h1><p>Complete the CAPTCHA to continue.</p></body></html>';
+  const cases = [
+    ['1260H text is a CAPTCHA page', 'US-1260H', { '2026-11571.htm': captcha }],
+    ['1260H notice is cut short', 'US-1260H', { '2026-11571.htm': text => text.slice(0, text.length / 2) }],
+    ['1260H notice loses its wrap markers', 'US-1260H', { '2026-11571.htm': text => text.replace(/ +$/gm, '') }],
+    ['1260H notice text is missing', 'US-1260H', { '2026-25537.htm': 404 }],
+    ['1260H search has no full list', 'US-1260H', { 'search-1260h.json': '{"count":0,"results":[]}' }],
+    ['889 section is a CAPTCHA page', 'US-889', { 'ecfr-52.204-25.xml': captcha }],
+    ['889 section names another company', 'US-889', { 'ecfr-52.204-25.xml': text => text.replace('or ZTE Corporation', ', ZTE Corporation, or Example Telecom Company') }],
+    ['889 section drops a company', 'US-889', { 'ecfr-52.204-25.xml': text => text.replaceAll('Hytera Communications Corporation, ', '') }],
+    ['FCC page is a CAPTCHA page', 'US-FCC', { 'fcc-covered-list.html': captcha }],
+    ['FCC row is worded in a new way', 'US-FCC', { 'fcc-covered-list.html': text => text.replace('Telecommunications equipment produced by', 'Telecommunications equipment from') }],
+    ['FCC row has no date', 'US-FCC', { 'fcc-covered-list.html': text => text.replace('July 23, 2024', 'Pending') }],
+    ['both UFLPA pages are CAPTCHA pages', 'US-UFLPA', { 'dhs-uflpa.html': captcha, '2026-22094.htm': captcha }],
+    ['UFLPA notice loses its wrap markers', 'US-UFLPA', { 'dhs-uflpa.html': 403, '2026-22094.htm': text => text.replace(/ +$/gm, '') }],
+    ['UFLPA notice has no list', 'US-UFLPA', { 'dhs-uflpa.html': 403, '2026-22094.htm': text => text.replace(/^UFLPA Entity List [A-Z].*$/m, '') }],
+  ];
+  for (const [name, source, pages] of cases) {
+    it(name, async () => {
+      const { lists, error } = await ingest(pages);
+      assert.equal(error, null);
+      for (const other of URP_SOURCES) {
+        assert.equal(lists[other].error !== null, other === source, `${other}: ${lists[other].error}`);
+        assert.equal(lists[other].records.length > 0, other !== source, other);
+      }
+    });
+  }
+
+  it('reads the notice when the DHS page is missing a table, instead of publishing part of the list', async () => {
+    const { lists } = await ingest({ 'dhs-uflpa.html': text => text.replace(/<table[\s\S]*?<\/table>(?=\s*<\/body>)/, '') });
+    assert.equal(lists['US-UFLPA'].records.length, 190);
+    assert.equal(lists['US-UFLPA'].records[0]._notice, 'FR Doc 2026-22094');
+  });
+});
+
+describe('US restricted-party list requests', () => {
+  it('asks only the agency hosts, with a user agent, manual redirects and one shared deadline', async () => {
+    const { fetchFn, seen } = agencies();
+    await ingestUsRestrictedEntries({ fetchFn, now });
+    assert.deepEqual([...new Set(seen.map(({ url }) => new URL(url).hostname))].sort(),
+      ['www.dhs.gov', 'www.ecfr.gov', 'www.fcc.gov', 'www.federalregister.gov', 'www.govinfo.gov']);
     assert.ok(seen.every(({ init }) => init.redirect === 'manual' && init.headers['User-Agent'] && init.signal === seen[0].init.signal));
-  });
-
-  it('fails only the list whose file is unavailable or altered', async () => {
-    const { fetchFn } = release({ status: { 'us_fcc_covered.jsonl': 502 }, files: { 'us_far_889.jsonl': Buffer.from('{}\n') } });
-    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now });
-    assert.equal(error, null);
-    assert.equal(lists['US-FCC'].error, 'URP_FETCH_FAILED');
-    assert.equal(lists['US-889'].error, 'URP_HASH_MISMATCH');
-    assert.equal(lists['US-1260H'].error, null);
-    assert.equal(lists['US-UFLPA'].error, null);
-  });
-
-  it('rejects a reported upstream failure while keeping the other lists from an older release', async () => {
-    const reportedFailure = { ...manifest, errors: { us_fcc_covered: 'agency request failed' } };
-    const { fetchFn, seen } = release({ files: { 'manifest.json': JSON.stringify(reportedFailure) } });
-    const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now: now + 30 * 86400_000 });
-    assert.equal(error, null);
-    assert.equal(lists['US-FCC'].error, 'URP_UPSTREAM_FAILED');
-    assert.ok(!seen.some(({ url }) => url.endsWith('us_fcc_covered.jsonl')));
-    for (const source of ['US-1260H', 'US-889', 'US-UFLPA']) {
-      const verified = lists[source];
-      assert.equal(verified.error, null);
-      assert.ok(verified.records.length > 0);
-    }
   });
 
   it('keeps completed lists when another request runs out of time', async t => {
     const deadline = new AbortController();
     t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
-    const fixture = release();
+    const fixture = agencies();
     const fetchFn = async (url, init) => {
-      if (!url.endsWith('us_fcc_covered.jsonl')) return fixture.fetchFn(url, init);
+      if (url !== FCC_COVERED_LIST_URL) return fixture.fetchFn(url, init);
       return new Promise((_, reject) => {
         init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
-        setImmediate(() => deadline.abort(new DOMException('Deadline exceeded', 'TimeoutError')));
+        setTimeout(() => deadline.abort(new DOMException('Deadline exceeded', 'TimeoutError')), 200);
       });
     };
     const { lists, error } = await ingestUsRestrictedEntries({ fetchFn, now });
     assert.equal(error, null);
-    assert.equal(lists['US-FCC'].error, 'URP_FETCH_DEADLINE');
-    for (const source of ['US-1260H', 'US-889', 'US-UFLPA']) {
-      assert.equal(lists[source].error, null);
-      assert.ok(lists[source].records.length > 0);
-    }
+    for (const source of URP_SOURCES) assert.equal(lists[source].error, source === 'US-FCC' ? 'URP_FETCH_DEADLINE' : null);
   });
 
-  it('fails every list when the manifest is unavailable', async () => {
-    const { fetchFn } = release({ status: { 'manifest.json': 503 } });
-    assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, now }), { lists: {}, error: 'HTTP 503' });
-  });
-
-  it('rejects off-host and non-HTTPS redirects before making another request', async () => {
-    for (const location of ['https://example.com/manifest.json', 'http://github.com/manifest.json']) {
-      const seen = [];
-      const fetchFn = async url => {
-        seen.push(url);
+  it('rejects off-host, non-HTTPS and endless redirects', async () => {
+    for (const [location, expected, requests] of [
+      ['https://example.com/list', 'URP_UNEXPECTED_HOST', 1],
+      ['http://www.fcc.gov/supplychain/coveredlist', 'URP_UNEXPECTED_HOST', 1],
+      [FCC_COVERED_LIST_URL, 'URP_INVALID_REDIRECT', 4],
+    ]) {
+      const fixture = agencies();
+      let seen = 0;
+      const fetchFn = async (url, init) => {
+        if (new URL(url).hostname !== 'www.fcc.gov') return fixture.fetchFn(url, init);
+        seen += 1;
         return Response.redirect(location, 302);
       };
-      assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, now }), { lists: {}, error: 'URP_UNEXPECTED_HOST' });
-      assert.deepEqual(seen, [URP_MANIFEST_URL]);
+      const { lists } = await ingestUsRestrictedEntries({ fetchFn, now });
+      assert.equal(lists['US-FCC'].error, expected);
+      assert.equal(seen, requests);
     }
-  });
-
-  it('caps redirects even when they stay on an allowed host', async () => {
-    let requests = 0;
-    const fetchFn = async () => {
-      requests += 1;
-      return new Response(null, { status: 302, headers: { Location: './manifest.json' } });
-    };
-    assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, now }), { lists: {}, error: 'URP_INVALID_REDIRECT' });
-    assert.equal(requests, 4);
   });
 
   it('skips the download when the deadline leaves too little time', async () => {
     assert.equal(urpFetchBudget(Date.now() + 1_000, Date.now()), 0);
     assert.equal(urpFetchBudget(Infinity, Date.now()), URP_TIMEOUT_MS);
-    const { fetchFn, seen } = release();
+    const { fetchFn, seen } = agencies();
     assert.deepEqual(await ingestUsRestrictedEntries({ fetchFn, deadlineAt: Date.now() + 1_000 }), { lists: {}, error: 'URP_FETCH_DEADLINE' });
     assert.equal(seen.length, 0);
   });
@@ -199,8 +251,7 @@ describe('screening with the US restricted-party rows', () => {
   const indexRow = e => ({ id: e.id, name: e.name, et: 'entity', cc: e.countryCodes, pr: e.programs, al: e._aliases, ids: [], sl: e.sourceLists });
 
   it('returns FCC Covered List, UFLPA and 1260H names, including an alias', async () => {
-    const { fetchFn } = release();
-    const { lists } = await ingestUsRestrictedEntries({ fetchFn, now });
+    const { lists } = await ingest();
     const index = Object.values(lists).flatMap(list => list.records).map(indexRow);
     const [fcc] = screenSanctions(index, 'China Mobile International USA');
     assert.equal(fcc.id, 'US-FCC:us_fcc_covered-china-mobile-international-usa-inc');

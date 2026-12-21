@@ -53,9 +53,9 @@ const LEGACY_EXTENDED_RETAIN_MS = 7 * 24 * 60 * 60 * 1000;
 // from the laws themselves (_eu-official-journal.mjs); removals do not, so during
 // an outage the source stays "retained" and the 30 days do not restart.
 //
-// The four US restricted-party lists come from one maintainer's GitHub releases,
-// which returned 404 from 2026-12-21 when GitHub hid the account. Listed names
-// stay listed, so they get the same 30 days.
+// The four US restricted-party lists are read from agency pages. A page that blocks
+// us or changes its layout fails its list until the parser is fixed, and listed
+// names stay listed, so they get the same 30 days.
 const LONG_RETAIN_MS = 30 * 24 * 60 * 60 * 1000;
 const LONG_RETAIN_SOURCES = new Set([EU_SOURCE, ...URP_SOURCES]);
 const MAX_RETAIN_MS = LONG_RETAIN_MS;
@@ -1088,7 +1088,8 @@ async function fetchSanctionsPressure() {
   const [un, sema, urp] = await Promise.all([
     ingestUnEntries({ timeoutMs: unTimeoutMs }),
     ingestSemaEntries(),
-    ingestUsRestrictedEntries({ deadlineAt: deadlineAt - CSL_TIMEOUT_MS }),
+    ingestUsRestrictedEntries({ deadlineAt: deadlineAt - CSL_TIMEOUT_MS,
+      heldUflpaRecords: previousSnapshots['US-UFLPA']?.records }),
   ]);
   outcomes[UN_SOURCE] = { records: un.records, publishedAt: un.publishedAtMs || 0, quarantinedCount: 0, error: un.error };
   if (un.error) console.warn(`  UN SC fetch failed: ${un.error}`);
