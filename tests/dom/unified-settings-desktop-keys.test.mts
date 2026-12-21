@@ -279,6 +279,11 @@ describe('Settings -> API Keys: which section each plan sees', () => {
     expect(cta?.textContent).toBe('Upgrade to API Starter');
     const consent = offer?.querySelector('.checkout-consent');
     expect(consent).not.toBeNull();
+    const price = offer?.querySelector('[data-api-starter-price]');
+    await vi.waitFor(() => expect(price?.textContent).toMatch(/USD\s99\.99 per month/));
+    expect(price?.textContent).toMatch(/USD\s899\.99 per year/);
+    expect(price?.parentElement?.textContent).toContain('Switching from individual Pro keeps your billing cycle.');
+    expect(price!.compareDocumentPosition(consent!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(consent!.compareDocumentPosition(cta!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     cta!.click();

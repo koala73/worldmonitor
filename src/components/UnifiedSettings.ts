@@ -2779,10 +2779,18 @@ export class UnifiedSettings {
       void import('../../shared/product-facts.generated.json').then(({ default: facts }) => {
         const plan = facts.plans.find(p => p.planKey === 'api_starter' && p.currentForCheckout && p.billingPeriod === 'monthly');
         if (!plan?.price) return;
-        const price = new Intl.NumberFormat(getLocale(), {
-          style: 'currency', currency: plan.priceCurrency, currencyDisplay: 'code',
-        }).format(plan.price);
-        starterPrice.textContent = `API Starter costs ${price} per month.`;
+        const format = (amount: number, currency: string) => new Intl.NumberFormat(getLocale(), {
+          style: 'currency', currency, currencyDisplay: 'code',
+        }).format(amount);
+        const monthly = format(plan.price, plan.priceCurrency);
+        if (starterPrice.closest('[data-api-starter-offer]')) {
+          // The switch preview preserves an individual Pro subscription's billing period.
+          const annual = facts.plans.find(p => p.planKey === 'api_starter_annual' && p.currentForCheckout && p.billingPeriod === 'annual');
+          if (!annual?.price) return;
+          starterPrice.textContent = `API Starter costs ${monthly} per month or ${format(annual.price, annual.priceCurrency)} per year.`;
+        } else {
+          starterPrice.textContent = `API Starter costs ${monthly} per month.`;
+        }
       }).catch(() => { /* Keep the checkout disclosure if the catalog cannot load. */ });
     }
 
@@ -3072,6 +3080,7 @@ export class UnifiedSettings {
         </div>
         <div class="api-starter-offer" data-api-starter-offer>
           <p class="api-keys-desc">Need the REST API, SDKs or webhooks for your organization's internal tools? API Starter adds them to your dashboard. Customer-facing products need API Business.</p>
+          <p class="api-keys-desc"><strong data-api-starter-price>Review the API Starter price before you confirm.</strong> Switching from individual Pro keeps your billing cycle. New subscriptions here renew monthly.</p>
           ${checkoutConsentHtml(WEB_APP_ORIGIN)}
           <button class="btn btn-secondary api-keys-gate-btn">Upgrade to API Starter</button>
         </div>
