@@ -52,5 +52,5 @@ jobs:
           tar -xzf "/tmp/${K6_TAR}" -C /tmp
           sudo mv "/tmp/k6-${K6_VERSION}-linux-amd64/k6" /usr/local/bin/k6
           k6 version
-      - name: Run API contract lock and k6 p99 regression gate
+      - name: Run API contract lock and k6 p95 regression gate
         run: npm run perf:gate

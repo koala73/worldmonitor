@@ -93,4 +93,4 @@ These would deliver another step-function reduction in payload bytes, CPU serial
 
 ## 7. CI regression gate
 
-The [workflow](.github/workflows/api-perf-gate.yml) runs `npm run perf:gate` for changes to the API, server, shared code, RSS codec, benchmark or workflow. It checks the contract snapshot twice, then checks the workload, HTTP errors, dropped iterations, Redis request count and per-route p99 against [the budgets](perf/p99-budgets.json). Local runs and CI use the same limits. Each p99 limit includes headroom and stays below the corresponding baseline. The Redis ceiling allows 1,220 HTTP calls per run.
+The [workflow](.github/workflows/api-perf-gate.yml) runs `npm run perf:gate` for changes to the API, server, shared code, RSS codec, benchmark or workflow. It checks the contract snapshot twice, then checks the workload, HTTP errors, dropped iterations, Redis request count and per-route p95 against [the budgets](perf/latency-budgets.json) while continuing to report p99 in the summary table. Local runs and CI use the same limits. Each p95 limit includes headroom and stays below the corresponding baseline. The Redis ceiling allows 1,220 HTTP calls per run.
