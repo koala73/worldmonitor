@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mergeSanctionEntries, semaTargetCountry, SEMA_SOURCE, SEMA_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, sanctionsListContentMeta } from '../scripts/_sema-sanctions.mjs';
 import { EU_SOURCE, EU_TIMEOUT_MS } from '../scripts/_eu-sanctions.mjs';
-import { EU_OJ_ROW_ID, EU_OJ_TIMEOUT_MS, listingsAlreadyIn } from '../scripts/_eu-official-journal.mjs';
+import { EU_OJ_ROW_ID, EU_OJ_TIMEOUT_MS, ingestEuOfficialJournal, listingsAlreadyIn } from '../scripts/_eu-official-journal.mjs';
 import { UK_SOURCE, UK_TIMEOUT_MS } from '../scripts/_uk-sanctions.mjs';
 import { UN_SOURCE, UN_TIMEOUT_MS } from '../scripts/_un-sanctions.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS } from '../scripts/_csl-sanctions.mjs';
@@ -75,7 +75,7 @@ async function publish({ ofacCountryCodes = ['RU'], successes = ['SDN', 'CONSOLI
       return { entries: [row(label, 1, ofacCountryCodes)], datasetDate: now - 86400000 };
     },
     EU_OJ_ROW_ID, EU_OJ_TIMEOUT_MS, listingsAlreadyIn,
-    ingestEuOfficialJournal: async ({ previous }) => ({ supplement: previous ?? null, error: 'EU_OJ_FIXTURE_OFF' }),
+    ingestEuOfficialJournal: options => ingestEuOfficialJournal({ ...options, fetchFn: async () => { throw new Error('EU_OJ_FIXTURE_OFF'); } }),
     ingestEuEntries: async () => successes.includes(EU_SOURCE)
       ? { records: [row(EU_SOURCE, 1, [])], publishedAtMs: now - 86400000, error: null }
       : { records: [], publishedAtMs: 0, error: 'EU_INGEST_FAILED' },
@@ -515,12 +515,12 @@ describe('sanctions source lifecycle', () => {
     }
   });
 
-  describe('EU listings read from the laws while the official file is locked (#12666)', () => {
+  describe('EU listings read from the laws that the official file lacks (#12666)', () => {
     const DOWN = ['SDN', 'CONSOLIDATED', UK_SOURCE, UN_SOURCE, SEMA_SOURCE, 'CSL', 'URP'];
     const HOUR = 3600000;
     const lawRow = (number, extra = {}) => ({ ...row(EU_SOURCE, 1), id: `${EU_SOURCE}:oj-32026R2829-1-${number}`,
       name: `Law Listing ${number}`, programs: ['EU-UKR'], effectiveAt: String(now), _aliases: [], ...extra });
-    const supplementOf = (...records) => ({ version: 1, acts: ['32026R2829'], records, deletions: [] });
+    const supplementOf = (...records) => ({ version: 1, acts: ['32026R2829'], records, deletions: [], lists: {} });
     const journal = (supplement, error = null) => ({ ingestEuOfficialJournal: async () => ({ supplement, error }) });
     const stateOf = run => normalize(run.options.extraKeys[0].transform(run.data));
     const euIds = run => normalize(run.data._entityIndex.map(entry => entry.id).filter(id => id.startsWith(`${EU_SOURCE}:`))).sort();
@@ -532,7 +532,7 @@ describe('sanctions source lifecycle', () => {
         io: { ingestEuOfficialJournal: async options => { asked = options; return { supplement: supplementOf(lawRow(1), lawRow(2)), error: null }; } } });
       assert.deepEqual(normalize(asked.heldRecords.map(record => record.id)), [`${EU_SOURCE}:1`]);
       assert.equal(asked.publishedAt, now - 86400000);
-      assert.equal(asked.previous, undefined);
+      assert.deepEqual(normalize(asked.previous.records), [], 'the first run found nothing to add');
       assert.ok(asked.timeoutMs > 0 && asked.timeoutMs <= EU_OJ_TIMEOUT_MS);
 
       assert.deepEqual(euIds(down), [`${EU_SOURCE}:1`, `${EU_SOURCE}:oj-32026R2829-1-1`, `${EU_SOURCE}:oj-32026R2829-1-2`]);
@@ -555,22 +555,43 @@ describe('sanctions source lifecycle', () => {
     it('returns to the official file without counting the same names as new twice', async () => {
       const first = await publish();
       const down = await publish({ successes: DOWN, stored: await save(first), previousState: stateOf(first), history: normalize(first.data._changes),
-        activated: true, clock: now + 6 * HOUR, io: journal(supplementOf(lawRow(1), lawRow(2))) });
+        activated: true, clock: now + 6 * HOUR, io: journal(supplementOf(lawRow(1), lawRow(2), lawRow(3))) });
       const official = (id, name) => ({ ...row(EU_SOURCE, id), name, programs: ['EU-UKR'], effectiveAt: String(now), _aliases: [] });
       const recovered = await publish({ stored: await save(down), previousState: stateOf(down), history: normalize(down.data._changes),
         activated: true, clock: now + 12 * HOUR, io: {
-          ingestEuOfficialJournal: () => assert.fail('the laws are not read while the official file works'),
           ingestEuEntries: async () => ({ error: null, publishedAtMs: now + 12 * HOUR,
             records: [row(EU_SOURCE, 1), { ...official(501, 'Law Listing 1'), effectiveAt: String(now + 86400000) }, official(502, 'Law Listing 2'), official(503, 'Not In Any Law Read')] }),
         } });
       assert.equal(recovered.data._sourceHealth[EU_SOURCE].status, 'ok');
-      assert.deepEqual(euIds(recovered), [1, 501, 502, 503].map(id => `${EU_SOURCE}:${id}`));
+      assert.deepEqual(euIds(recovered), [...[1, 501, 502, 503].map(id => `${EU_SOURCE}:${id}`), lawRow(3).id],
+        'names the file now has use its rows; a name it still lacks stays');
       assert.deepEqual(normalize(recovered.data.entries.filter(entry => entry.isNew).map(entry => entry.id)), [`${EU_SOURCE}:503`]);
       assert.equal(recovered.data.newEntryCount, 1);
-      assert.equal(recovered.data._sourceSnapshots[EU_SOURCE].supplement, undefined);
+      assert.deepEqual(normalize(recovered.data._sourceSnapshots[EU_SOURCE].supplement.records.map(record => record.id)), [lawRow(3).id]);
       assert.equal(recovered.data._changes.events.some(event => event.op === 'removed'), false, 'law IDs never appear as removals');
       assert.deepEqual(normalize(recovered.data._changes.events.filter(event => event.op === 'added').map(event => event.id)),
         [501, 502, 503].map(id => `${EU_SOURCE}:${id}`), 'the change log records each listing when the file returns');
+    });
+
+    // The file came back on 2026-12-21 as its 2026-12-16 edition, without 402 names the laws list.
+    it('keeps adding names while the official file downloads', async () => {
+      const first = await publish();
+      let asked;
+      const both = await publish({ stored: await save(first), previousState: stateOf(first), clock: now + 6 * HOUR,
+        io: { ingestEuOfficialJournal: async options => { asked = options; return { supplement: supplementOf(lawRow(1), lawRow(2)), error: null }; } } });
+      assert.deepEqual(normalize(asked.heldRecords), normalize(both.data._sourceSnapshots[EU_SOURCE].records), 'compared with the file just downloaded');
+      assert.equal(asked.publishedAt, both.data._sourceSnapshots[EU_SOURCE].publishedAt);
+      assert.deepEqual(euIds(both), [`${EU_SOURCE}:1`, lawRow(1).id, lawRow(2).id]);
+      const health = both.data._sourceHealth[EU_SOURCE];
+      assert.deepEqual([health.status, health.errorCode, health.recordCount], ['ok', null, 3]);
+      assert.equal(both.data.newEntryCount, 2);
+      assert.doesNotThrow(() => both.options.publishTransform(both.data), 'the published totals agree with the source counts');
+
+      const next = await publish({ stored: await save(both), previousState: stateOf(both), clock: now + 12 * HOUR,
+        io: { ingestEuOfficialJournal: async ({ previous }) => ({ supplement: previous, error: 'HTTP 503' }) } });
+      assert.deepEqual(euIds(next), euIds(both));
+      assert.equal(next.data._sourceHealth[EU_SOURCE].status, 'ok');
+      assert.equal(next.data.newEntryCount, 0);
     });
 
     it('still counts a returning name as new when the run that added it never published', async () => {

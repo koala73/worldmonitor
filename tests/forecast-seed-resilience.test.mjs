@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   makePrediction,
   resolveScenarioLlmResult,
+  enrichScenariosWithLLM,
   __redisSetForTests,
   __setRedisStoreForTests,
   __callForecastLlmForTests,
@@ -174,5 +175,185 @@ describe('resolveScenarioLlmResult validation retry', () => {
     } finally {
       if (oldOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = oldOpenRouterKey;
     }
+  });
+});
+
+describe('forecast LLM length-limit handling and combined max_tokens', () => {
+  const ENV_KEYS = ['OPENROUTER_API_KEY', 'USAGE_TELEMETRY', 'AXIOM_API_TOKEN', 'FORECAST_LLM_COMBINED_PROVIDER_ORDER', 'FORECAST_LLM_PROVIDER_ORDER'];
+  const savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
+
+  beforeEach(() => {
+    process.env.OPENROUTER_API_KEY = 'test-key';
+    process.env.USAGE_TELEMETRY = '1';
+    process.env.AXIOM_API_TOKEN = 'test-axiom-token';
+    delete process.env.FORECAST_LLM_COMBINED_PROVIDER_ORDER;
+    delete process.env.FORECAST_LLM_PROVIDER_ORDER;
+  });
+
+  afterEach(() => {
+    for (const key of ENV_KEYS) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+  });
+
+  it('rejects finish_reason=length, records reason=length telemetry, and falls back to the next provider', async () => {
+    const telemetryEvents = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('api.axiom.co')) {
+        telemetryEvents.push(...JSON.parse(String(init.body || '[]')));
+        return { ok: true, json: async () => ({}) };
+      }
+      throw new Error(`unexpected global fetch: ${url}`);
+    };
+
+    const modelsAttempted = [];
+    __setForecastLlmTransportForTests({
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        modelsAttempted.push(body.model);
+        const isBackup = body.model.endsWith(':free');
+        return {
+          ok: true,
+          json: async () => ({
+            model: body.model,
+            choices: [{
+              message: { content: isBackup ? 'Complete fallback response over twenty characters.' : '[{"index":0,"scenario":"Truncated mid-sentence because cap hit' },
+              finish_reason: isBackup ? 'stop' : 'length',
+            }],
+            usage: { prompt_tokens: 500, completion_tokens: isBackup ? 120 : 1500, total_tokens: isBackup ? 620 : 2000 },
+          }),
+        };
+      },
+    });
+
+    const res = await __callForecastLlmForTests('sys', 'user', {
+      providerOrder: ['openrouter', 'openrouter-free-backup'],
+      stage: 'combined',
+      retryDelayMs: 1,
+    });
+
+    assert.equal(modelsAttempted.length, 2);
+    assert.equal(res?.provider, 'openrouter-free-backup');
+    assert.equal(telemetryEvents.length, 2);
+    assert.equal(telemetryEvents[0].ok, false);
+    assert.equal(telemetryEvents[0].reason, 'length');
+    assert.equal(telemetryEvents[0].tokens_completion, 1500);
+    assert.equal(telemetryEvents[1].ok, true);
+    assert.equal(telemetryEvents[1].reason, '');
+  });
+
+  it('returns provider_failed when every provider is cut off by finish_reason=length', async () => {
+    const telemetryEvents = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('api.axiom.co')) {
+        telemetryEvents.push(...JSON.parse(String(init.body || '[]')));
+        return { ok: true, json: async () => ({}) };
+      }
+      throw new Error(`unexpected global fetch: ${url}`);
+    };
+
+    __setForecastLlmTransportForTests({
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        return {
+          ok: true,
+          json: async () => ({
+            model: body.model,
+            choices: [{
+              message: { content: '[{"index":0,"scenario":"Cut off before closing the JSON array' },
+              finish_reason: 'length',
+            }],
+            usage: { prompt_tokens: 500, completion_tokens: 1500, total_tokens: 2000 },
+          }),
+        };
+      },
+    });
+
+    const res = await __callForecastLlmForTests('sys', 'user', {
+      providerOrder: ['openrouter'],
+      stage: 'combined',
+      returnFailureReason: true,
+      retryDelayMs: 1,
+    });
+
+    assert.equal(res?.text, '');
+    assert.equal(res?.failureReason, 'provider_failed');
+    assert.equal(telemetryEvents.length, 1);
+    assert.equal(telemetryEvents[0].ok, false);
+    assert.equal(telemetryEvents[0].reason, 'length');
+  });
+
+  it('passes an explicit max_tokens cap above 1500 for the combined stage and does not cache length-limited replies', async () => {
+    const store = {};
+    __setRedisStoreForTests(store);
+    const telemetryEvents = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('api.axiom.co')) {
+        telemetryEvents.push(...JSON.parse(String(init.body || '[]')));
+        return { ok: true, json: async () => ({}) };
+      }
+      throw new Error(`unexpected global fetch: ${url}`);
+    };
+
+    process.env.FORECAST_LLM_COMBINED_PROVIDER_ORDER = 'openrouter';
+    const pred = makePrediction(
+      'military',
+      'Middle East',
+      'Strait of Hormuz tanker disruption escalates',
+      0.7,
+      0.75,
+      '7d',
+      [
+        { type: 'acled', value: 'ACLED kinetic incidents +34% vs 14d baseline', weight: 0.45 },
+        { type: 'ais', value: 'AIS dark-vessel count rose to 19 in corridor', weight: 0.35 },
+      ],
+    );
+    pred.newsContext = [
+      'Maritime security bulletin flags unmanned vessel sightings near shipping lane',
+      'Energy insurers revise war-risk surcharge schedule for transit corridors',
+    ];
+    pred.caseFile = {
+      supportingEvidence: [
+        { summary: 'ACLED kinetic incidents +34% vs 14d baseline', weight: 0.78 },
+        { summary: 'AIS dark-vessel count rose to 19 in corridor', weight: 0.66 },
+      ],
+      counterEvidence: [{ summary: 'Diplomatic channel remains active in Muscat' }],
+      triggers: ['Confirmed kinetic hit on commercial hull'],
+      actorLenses: [{ actor: 'Littoral Naval Command' }],
+    };
+
+    const requests = [];
+    __setForecastLlmTransportForTests({
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        requests.push(body);
+        return {
+          ok: true,
+          json: async () => ({
+            model: body.model,
+            choices: [{
+              message: {
+                content: '[{"index":0,"scenario":"ACLED kinetic incidents rose 34% with AIS dark-vessel count at 19 in the Strait of Hormuz corridor, cut off mid-sentence',
+              },
+              finish_reason: 'length',
+            }],
+            usage: { prompt_tokens: 900, completion_tokens: body.max_tokens, total_tokens: 900 + body.max_tokens },
+          }),
+        };
+      },
+    });
+
+    const meta = await enrichScenariosWithLLM([pred]);
+
+    assert.equal(requests.length, 1);
+    assert.ok(requests[0].max_tokens >= 3000, `expected combined max_tokens >= 3000, got ${requests[0].max_tokens}`);
+    assert.equal(meta.combined.succeeded, false);
+    assert.equal(meta.combined.failureReason, 'call_failed');
+    assert.equal(Object.keys(store).length, 0, 'length-limited reply must not be cached');
+    assert.equal(telemetryEvents.length, 1);
+    assert.equal(telemetryEvents[0].stage, 'combined');
+    assert.equal(telemetryEvents[0].ok, false);
+    assert.equal(telemetryEvents[0].reason, 'length');
   });
 });

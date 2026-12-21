@@ -167,7 +167,7 @@ jobs:
           REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
           gh_api_retry() {
-            local attempt=1 out status delay="${GH_API_RETRY_DELAY_SECONDS:-2}"
+            local attempt=1 max_attempts="${GH_API_RETRY_MAX_ATTEMPTS:-5}" out status delay="${GH_API_RETRY_DELAY_SECONDS:-2}"
             while true; do
               if out=$(gh api "$@"); then
                 printf '%s' "$out"
@@ -175,12 +175,12 @@ jobs:
               else
                 status=$?
               fi
-              if [ "$attempt" -ge 3 ]; then
+              if [ "$attempt" -ge "$max_attempts" ]; then
                 return "$status"
               fi
               echo "gh api failed on attempt $attempt (exit $status); retrying..." >&2
               if [ "$delay" -gt 0 ]; then
-                sleep $(( attempt * delay ))
+                sleep $(( delay * (1 << (attempt - 1)) ))
               fi
               attempt=$(( attempt + 1 ))
             done

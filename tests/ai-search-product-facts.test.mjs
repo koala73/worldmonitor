@@ -9,7 +9,7 @@
 // and the AI briefings carry a machine-readable version header.
 
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -82,15 +82,83 @@ describe('#6038 ai-search.md data coverage', () => {
   });
 });
 
+function runCommand(command, args, { cwd, env, timeoutMs, signal }) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    if (signal?.aborted) {
+      resolvePromise({ status: null, signal: 'SIGKILL', stdout: '', stderr: '', timedOut: true });
+      return;
+    }
+    const useProcessGroup = process.platform !== 'win32';
+    const child = spawn(command, args, {
+      cwd,
+      env,
+      detached: useProcessGroup,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const stdout = [];
+    const stderr = [];
+    let timedOut = false;
+    let settled = false;
+
+    const killTree = () => {
+      if (child.pid && useProcessGroup) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+          return;
+        } catch {
+          // Process group may already have exited; fall back to direct child kill.
+        }
+      }
+      child.kill('SIGKILL');
+    };
+
+    const onTimeout = () => {
+      timedOut = true;
+      killTree();
+    };
+    const timer = setTimeout(onTimeout, timeoutMs);
+    timer.unref?.();
+    signal?.addEventListener('abort', onTimeout, { once: true });
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onTimeout);
+    };
+
+    child.stdout.on('data', (chunk) => stdout.push(chunk));
+    child.stderr.on('data', (chunk) => stderr.push(chunk));
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectPromise(err);
+    });
+    child.on('close', (status, termSignal) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolvePromise({
+        status,
+        signal: termSignal,
+        stdout: Buffer.concat(stdout).toString('utf8'),
+        stderr: Buffer.concat(stderr).toString('utf8'),
+        timedOut,
+      });
+    });
+  });
+}
+
 describe('#6038 ai-search.md is generated, not hand-maintained', () => {
-  it('publishes changed registry counts and OpenAPI bytes through the real build pipelines', { timeout: 120_000 }, () => {
+  it('publishes changed registry counts and OpenAPI bytes through the real build pipelines', { timeout: 120_000 }, async (t) => {
     const sandbox = mkdtempSync(join(tmpdir(), 'wm-publication-'));
     const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot };
-    const run = (script) => spawnSync('npm', ['run', script], {
-      cwd: sandbox, env, encoding: 'utf8', timeout: 45_000,
+    const run = (script) => runCommand('npm', ['run', script], {
+      cwd: sandbox, env, timeoutMs: 45_000, signal: t.signal,
     });
-    const succeeds = (script) => {
-      const result = run(script);
+    const succeeds = async (script) => {
+      const result = await run(script);
+      assert.equal(result.timedOut, false, `${script} timed out:\n${result.stdout}\n${result.stderr}`);
+      assert.equal(result.signal, null, `${script} terminated by ${result.signal}:\n${result.stdout}\n${result.stderr}`);
       assert.equal(result.status, 0, `${script}: ${result.stdout}\n${result.stderr}`);
     };
     const fixtureRead = (path) => readFileSync(join(sandbox, path), 'utf8');
@@ -101,8 +169,8 @@ describe('#6038 ai-search.md is generated, not hand-maintained', () => {
       writeFileSync(join(sandbox, 'src/locales/zz.json'), '{}\n');
       const yaml = `${fixtureRead('docs/api/worldmonitor.openapi.yaml')}\nx-publication-fixture: café\n`;
       writeFileSync(join(sandbox, 'docs/api/worldmonitor.openapi.yaml'), yaml);
-      succeeds('product:facts');
-      succeeds('build:openapi');
+      await succeeds('product:facts');
+      await succeeds('build:openapi');
 
       const ai = fixtureRead(AI_SEARCH_PATH);
       assert.ok(ai.includes(`${originalLocales + 1} supported interface languages`));
@@ -113,23 +181,32 @@ describe('#6038 ai-search.md is generated, not hand-maintained', () => {
       assert.equal(JSON.parse(fixtureRead('public/openapi.json'))['x-publication-fixture'], 'café');
       const outputs = [AI_SEARCH_PATH, 'public/product-facts.json', 'public/llms.txt', 'public/openapi.json'];
       const before = outputs.map(fixtureRead);
-      succeeds('product:facts');
-      succeeds('build:openapi');
+      await succeeds('product:facts');
+      await succeeds('build:openapi');
       assert.deepEqual(outputs.map(fixtureRead), before);
-      succeeds('build:ai-search:check');
+      await succeeds('build:ai-search:check');
 
       writeFileSync(join(sandbox, AI_SEARCH_PATH), ai.replace(`${originalLocales + 1} supported interface languages`, '999 supported interface languages'));
-      assert.notEqual(run('build:ai-search:check').status, 0);
+      const staleCheck = await run('build:ai-search:check');
+      assert.equal(staleCheck.timedOut, false);
+      assert.equal(staleCheck.signal, null);
+      assert.notEqual(staleCheck.status, 0);
       const prose = fixtureRead('public/llms.txt');
       writeFileSync(join(sandbox, 'public/llms.txt'), prose.replace(`${expectedBytes} bytes`, '999 bytes'));
-      const freshness = spawnSync(process.execPath, ['--test', '--test-name-pattern=annotates the oversized', 'tests/llms-txt-mcp-tools.test.mjs'], {
-        cwd: sandbox, env, encoding: 'utf8', timeout: 10_000,
-      });
+      const freshness = await runCommand(
+        process.execPath,
+        ['--test', '--test-name-pattern=annotates the oversized', 'tests/llms-txt-mcp-tools.test.mjs'],
+        { cwd: sandbox, env, timeoutMs: 10_000, signal: t.signal },
+      );
+      assert.equal(freshness.timedOut, false);
+      assert.equal(freshness.signal, null);
       assert.notEqual(freshness.status, 0);
       assert.match(freshness.stdout, /annotates the oversized/);
       assert.ok(fixtureRead('public/llms.txt').includes('999 bytes'));
       writeFileSync(join(sandbox, 'public/llms.txt'), prose.replace(`${expectedBytes} bytes`, 'unknown size'));
-      const broken = run('build:openapi');
+      const broken = await run('build:openapi');
+      assert.equal(broken.timedOut, false);
+      assert.equal(broken.signal, null);
       assert.notEqual(broken.status, 0);
       assert.match(broken.stderr, /exactly one OpenAPI YAML byte-size annotation/);
     } finally {

@@ -3,9 +3,17 @@ import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+const GIT_TIMEOUT_MS = 30_000;
 
 export function listWorkingTreeFiles(rootDir, { env } = {}) {
-  const opts = { cwd: rootDir, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER, ...(env ? { env } : {}) };
+  const opts = {
+    cwd: rootDir,
+    encoding: 'utf8',
+    maxBuffer: GIT_MAX_BUFFER,
+    timeout: GIT_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
+    ...(env ? { env } : {}),
+  };
   const deleted = new Set(
     execFileSync('git', ['ls-files', '-z', '--deleted'], opts).split('\0').filter(Boolean),
   );

@@ -158,6 +158,7 @@ describe('prediction-market upstream coverage', () => {
         const key = `${parsed.searchParams.get('series_ticker')}:${parsed.searchParams.get('cursor') ?? ''}`;
         return Response.json(pages.get(key));
       },
+      sleep: async () => {},
       baseUrl: 'https://kalshi.example.test',
       userAgent: 'test',
     });
@@ -179,6 +180,7 @@ describe('prediction-market upstream coverage', () => {
           markets: [{ ticker: `IRAN-${calls + 1}` }],
           cursor: `page-${++calls}`,
         }),
+        sleep: async () => {},
         baseUrl: 'https://kalshi.example.test',
         userAgent: 'test',
         maxPagesPerSeries: 2,
@@ -195,6 +197,7 @@ describe('prediction-market upstream coverage', () => {
           markets: [{ ticker: `MARKET-${++calls}` }],
           cursor: calls === 1 ? 'next-page' : '',
         }),
+        sleep: async () => {},
         baseUrl: 'https://kalshi.example.test',
         userAgent: 'test',
         maxRequests: 2,
@@ -202,6 +205,126 @@ describe('prediction-market upstream coverage', () => {
       /Kalshi markets request budget exceeded 2 requests/,
     );
     assert.equal(calls, 2);
+  });
+
+  // Kalshi gives an unauthenticated caller a 600-token bucket that refills at
+  // about 200 tokens per second, and charges 100 per /markets request. This
+  // fake keeps the same books on a virtual clock that only sleep() advances.
+  function createKalshiBucket() {
+    let now = 0;
+    let tokens = 600;
+    let updatedAt = 0;
+    const statuses = [];
+    return {
+      statuses,
+      elapsed: () => now,
+      sleep: async (ms) => { now += ms; },
+      fetchFn: async () => {
+        now += 200;
+        tokens = Math.min(600, tokens + (now - updatedAt) * 0.2);
+        updatedAt = now;
+        if (tokens < 100) {
+          statuses.push(429);
+          return new Response('{"error":{"code":"too_many_requests"}}', {
+            status: 429,
+            headers: { 'X-RateLimit-Reset': String((600 - tokens) / 200) },
+          });
+        }
+        tokens -= 100;
+        statuses.push(200);
+        return Response.json({ markets: [{ ticker: 'M' }], cursor: '' });
+      },
+    };
+  }
+  const kalshiOptions = { baseUrl: 'https://kalshi.example.test', userAgent: 'test' };
+  const rateLimited = (headers = {}) => new Response('{}', { status: 429, headers });
+
+  it('hydrates 24 series without exceeding the Kalshi token bucket', async () => {
+    const bucket = createKalshiBucket();
+    const tickers = Array.from({ length: 24 }, (_, index) => `KX${index}`);
+    const markets = await fetchKalshiMarketsBySeries(tickers, {
+      ...kalshiOptions,
+      fetchFn: bucket.fetchFn,
+      sleep: bucket.sleep,
+      maxRequests: 24,
+    });
+
+    assert.equal(markets.length, 24);
+    assert.deepEqual(bucket.statuses, Array(24).fill(200));
+    assert.ok(bucket.elapsed() < 30_000, `took ${bucket.elapsed()}ms`);
+  });
+
+  it('waits for the Kalshi bucket to reset after a 429 and keeps the request budget', async () => {
+    const waits = [];
+    const requests = [];
+    const responses = [
+      rateLimited({ 'X-RateLimit-Reset': '2.98' }),
+      Response.json({ markets: [{ ticker: 'IRAN-1' }], cursor: '' }),
+    ];
+    const markets = await fetchKalshiMarketsBySeries(['KXIRAN'], {
+      ...kalshiOptions,
+      fetchFn: async () => responses.shift(),
+      sleep: async (ms) => { waits.push(ms); },
+      maxRequests: 1,
+      onRequest: (request) => requests.push(request),
+    });
+
+    assert.deepEqual(markets.map((market) => market.ticker), ['IRAN-1']);
+    assert.equal(requests.length, 1, 'a 429 was not served, so its retry is not a new request');
+    assert.equal(waits.length, 1);
+    assert.ok(waits[0] >= 2980 && waits[0] <= 5000, `waited ${waits[0]}ms`);
+  });
+
+  it('retries a 429 on Kalshi events and series', async () => {
+    const sleep = async () => {};
+    const eventResponses = [rateLimited(), Response.json({ events: [{ id: 'one' }], cursor: '' })];
+    const events = await fetchKalshiEvents({ ...kalshiOptions, sleep, fetchFn: async () => eventResponses.shift() });
+    assert.deepEqual(events.map((event) => event.id), ['one']);
+
+    const seriesResponses = [rateLimited(), Response.json({ series: [{ ticker: 'KXIRAN' }] })];
+    const series = await fetchKalshiSeries({ ...kalshiOptions, sleep, fetchFn: async () => seriesResponses.shift() });
+    assert.deepEqual(series.map((entry) => entry.ticker), ['KXIRAN']);
+  });
+
+  it('stops after a bounded number of Kalshi 429s and caps each wait', async () => {
+    const waits = [];
+    let calls = 0;
+    await assert.rejects(
+      fetchKalshiMarketsBySeries(['KXIRAN'], {
+        ...kalshiOptions,
+        fetchFn: async () => { calls += 1; return rateLimited({ 'X-RateLimit-Reset': '3600' }); },
+        sleep: async (ms) => { waits.push(ms); },
+      }),
+      /Kalshi HTTP 429/,
+    );
+    assert.equal(calls, 3);
+    assert.deepEqual(waits, [5000, 5000]);
+  });
+
+  it('tells the order-book retry how long the Kalshi bucket needs', async () => {
+    const errors = [];
+    await fetchKalshiOrderbookDepths(['KXIRAN-1'], {
+      ...kalshiOptions,
+      fetchFn: async () => rateLimited({ 'X-RateLimit-Reset': '2.5' }),
+      onChunkError: (error) => errors.push(error),
+    });
+    assert.equal(errors[0].retryAfterMs, 2500);
+    assert.equal(errors[0].nonRetryable, undefined);
+  });
+
+  it('does not retry other Kalshi errors', async () => {
+    for (const status of [403, 500]) {
+      let calls = 0;
+      await assert.rejects(
+        fetchKalshiMarketsBySeries(['KXIRAN'], {
+          ...kalshiOptions,
+          fetchFn: async () => { calls += 1; return new Response('{}', { status }); },
+          sleep: async () => { throw new Error('must not wait'); },
+        }),
+        new RegExp(`Kalshi HTTP ${status}`),
+      );
+      assert.equal(calls, 1);
+    }
   });
 
   it('rejects malformed Kalshi series and market payloads', async () => {
