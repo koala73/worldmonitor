@@ -315,12 +315,13 @@ function noticeLines(html) {
   let afterPage = false;
   const flush = () => {
     const text = current.replace('<bullet>', '').trim();
-    if (text.length > LINE_MAX) fail('URP_NOTICE_UNREADABLE', 'line too long');
     if (text) {
       const last = lines.at(-1);
       if (afterPage && last && (parenDepth(last.text) > 0 || (last.bullet && !last.text.endsWith('.')) || /^(?:[a-z]|1260H\()/.test(text))) {
         last.text += ` ${text}`;
       } else lines.push({ text, bullet: current.includes('<bullet>'), indented: current.startsWith('    '), afterPage });
+      // Checked after the join above, which can extend a line at every page break.
+      if (lines.at(-1).text.length > LINE_MAX) fail('URP_NOTICE_UNREADABLE', 'line too long');
       afterPage = false;
     }
     current = '';

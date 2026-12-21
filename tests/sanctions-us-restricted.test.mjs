@@ -320,6 +320,13 @@ describe('a blocked or changed page fails its own list and no other', () => {
     });
   }
 
+  it('limits a notice line that page breaks keep extending', () => {
+    const started = Date.now();
+    const html = notice('Designation', `The following entities qualify for designation:\n\n${'A (\n\n[[Page 1]]\n\n'.repeat(20_000)}`);
+    assert.throws(() => parse1260hNotice(html), /^Error: URP_NOTICE_UNREADABLE: line too long$/);
+    assert.ok(Date.now() - started < 3_000, `${Date.now() - started} ms`);
+  });
+
   it('rejects malformed pages quickly', async () => {
     const started = Date.now();
     for (const body of ['<tr>'.repeat(100_000), '<'.repeat(400_000), '<table>'.repeat(60_000), '<table><tr>' + '<td'.repeat(130_000)]) {
