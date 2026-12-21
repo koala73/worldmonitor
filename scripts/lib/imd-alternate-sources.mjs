@@ -164,7 +164,7 @@ function parseTamilNaduCoast(raw, coast) {
   };
 }
 
-/** Chennai uploads one PDF per coast; both must be the same issue. */
+/** Chennai uploads one PDF per coast; both must cover the same validity window. */
 export function parseTamilNaduCoastalText(northText, southText) {
   const north = parseTamilNaduCoast(northText, 'NORTH');
   const south = parseTamilNaduCoast(southText, 'SOUTH');
@@ -172,7 +172,10 @@ export function parseTamilNaduCoastalText(northText, southText) {
   const { synoptic, area, ...bulletin } = north;
   return {
     ...bulletin,
+    // Issue times are typed by hand and can differ by some minutes. Publish the earlier one, and
+    // keep the later one so that `rejection` can check it too.
     issuedAt: Math.min(north.issuedAt, south.issuedAt),
+    latestIssuedAt: Math.max(north.issuedAt, south.issuedAt),
     stormWarning: '',
     synopticSituation: isNilText(synoptic) ? south.synoptic : synoptic,
     areas: [area, south.area],
@@ -288,7 +291,7 @@ function newestSavedIssue(previous, pageKey, now) {
 /** Why a parsed alternate cannot be used, or null. */
 function rejection(bulletin, previous, pageKey, now) {
   if (bulletin.validUntil <= now) return 'BULLETIN_EXPIRED';
-  if (isFutureDated(bulletin, now)) return 'BULLETIN_FUTURE_DATED';
+  if (isFutureDated({ ...bulletin, issuedAt: bulletin.latestIssuedAt ?? bulletin.issuedAt }, now)) return 'BULLETIN_FUTURE_DATED';
   if (bulletin.issuedAt < newestSavedIssue(previous, pageKey, now)) return 'BULLETIN_OLDER_THAN_SAVED';
   return null;
 }
@@ -313,6 +316,7 @@ export async function recoverImdPages({
   async function get(url, accept, contentType, maxBytes = IMD_MAX_BYTES) {
     if (clock() >= deadline) fail('ALTERNATE_TIME_LIMIT');
     await sleep(delayMs);
+    if (clock() >= deadline) fail('ALTERNATE_TIME_LIMIT');
     const response = await fetchFn(url, {
       headers: { Accept: accept, 'User-Agent': userAgent }, redirect: 'error', signal: AbortSignal.timeout(IMD_TIMEOUT_MS),
     });

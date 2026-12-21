@@ -214,6 +214,25 @@ test('a bulletin dated in the future is rejected', async (t) => {
   assert.equal(snapshot.products.highSeasBulletin.pages['high-seas-bay-of-bengal'].reason, 'BULLETIN_FUTURE_DATED');
 });
 
+test('Tamil Nadu: each coast\'s own issue time is checked, and small differences are accepted', async (t) => {
+  // Chennai types the issue time by hand, so the two PDFs of one issue can differ by some minutes.
+  const southUrl = parseRsmcCoastalIndex(indexHtml).get('southTamil');
+  const southIssuedAt = async (hhmm) => {
+    const south = text('tamil-nadu-south-20261221').replace(/(TIME OF ISSUE ?: ?)\d{4}/, `$1${hhmm}`);
+    const { snapshot } = await run(t, {
+      now: Date.parse('2026-12-21T12:00:00Z'),
+      respond: (url) => (url === southUrl ? reply(pdf(south), 'application/pdf') : null),
+    });
+    return { page: snapshot.products.coastalBulletin.pages['tamil-nadu'], rows: rowsOf(snapshot, 'tamil-nadu') };
+  };
+  const near = await southIssuedAt('0830');
+  assert.equal(near.page.status, 'ok');
+  assert.deepEqual(near.rows.map((row) => iso(row.issuedAt)), ['2026-12-21T08:00', '2026-12-21T08:00']);
+  const future = await southIssuedAt('1500');
+  assert.equal(future.rows.length, 0);
+  assert.equal(future.page.fallbackFailure, 'BULLETIN_FUTURE_DATED');
+});
+
 test('a blocked alternate host leaves the outage as it was', async (t) => {
   const { snapshot } = await run(t, { respond: () => new Response('blocked', { status: 403 }) });
   assert.equal(snapshot.coverageState, 'unavailable');
@@ -258,10 +277,12 @@ test('recovery stops starting requests when its time budget is spent', async () 
   )]));
   const { fetchFn, calls } = outageFetch();
   let elapsed = 0;
+  const startedAt = [];
   const results = await recoverImdPages({
-    pageResults, now: NOW, fetchFn, sleep: async () => { elapsed += 25_000; }, clock: () => elapsed, budgetMs: 90_000,
+    pageResults, now: NOW, fetchFn: (...args) => { startedAt.push(elapsed); return fetchFn(...args); }, sleep: async () => { elapsed += 25_000; }, clock: () => elapsed, budgetMs: 90_000,
   });
-  assert.equal(calls.length, 4);
+  assert.deepEqual(startedAt, [25_000, 50_000, 75_000]);
+  assert.equal(calls.length, 3);
   assert.equal(results.coastalBulletin['andhra-pradesh'].reason, 'HTTP 404');
   assert.equal(results.coastalBulletin['andhra-pradesh'].fallbackFailure, 'ALTERNATE_TIME_LIMIT');
 });
