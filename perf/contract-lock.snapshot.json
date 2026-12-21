@@ -1,0 +1,1220 @@
+{
+  "recordedAt": "2026-12-21T03:09:27.487Z",
+  "caseCount": 76,
+  "cases": {
+    "list-acled-events:session:0": {
+      "id": "list-acled-events:session:0",
+      "path": "/api/conflict/v1/list-acled-events",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 1179494,
+      "bodySha256": "254a96d9854197b139f2594e8db069ebc980e790746be5a3d0684157ddf6c0ca",
+      "bodyPreview": "{\"events\":[{\"actors\":[\"State Forces (UA)\",\"Regional Militia 0\"],\"admin1\":\"Province 0\",\"country\":\"Ukraine\",\"eventType\":\"Battles\",\"fatalities\":2,\"id\":\"acled-perf-0\",\"location\":{\"latitude\":49.1678,\"longitude\":29.8496},\"notes\":\"Reported securit"
+    },
+    "list-acled-events:session:1": {
+      "id": "list-acled-events:session:1",
+      "path": "/api/conflict/v1/list-acled-events?country=Ukraine",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 32120,
+      "bodySha256": "800aaab13a80bea6ce293b71b7a91d7446e1954d2eae4fce0202198b4d9bf971",
+      "bodyPreview": "{\"events\":[{\"actors\":[\"State Forces (UA)\",\"Regional Militia 0\"],\"admin1\":\"Province 0\",\"country\":\"Ukraine\",\"eventType\":\"Battles\",\"fatalities\":2,\"id\":\"acled-perf-0\",\"location\":{\"latitude\":49.1678,\"longitude\":29.8496},\"notes\":\"Reported securit"
+    },
+    "list-acled-events:session:2": {
+      "id": "list-acled-events:session:2",
+      "path": "/api/conflict/v1/list-acled-events?country=Sudan",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 33298,
+      "bodySha256": "0527e1e88e73ab384e7c17a69b92acf814268c57f6c53fb45e8e7a61d0a06e3e",
+      "bodyPreview": "{\"events\":[{\"actors\":[\"State Forces (SD)\",\"Regional Militia 1\"],\"admin1\":\"Province 1\",\"country\":\"Sudan\",\"eventType\":\"Explosions/Remote violence\",\"fatalities\":0,\"id\":\"acled-perf-1\",\"location\":{\"latitude\":15.4171,\"longitude\":33.0443},\"notes\":"
+    },
+    "list-acled-events:session:3": {
+      "id": "list-acled-events:session:3",
+      "path": "/api/conflict/v1/list-acled-events?country=Myanmar",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 33602,
+      "bodySha256": "55cc9205277d029fa7deeb1a4cd5538e4d894bcee45e1378d8d14425f2c0f412",
+      "bodyPreview": "{\"events\":[{\"actors\":[\"State Forces (MM)\",\"Regional Militia 2\"],\"admin1\":\"Province 2\",\"country\":\"Myanmar\",\"eventType\":\"Violence against civilians\",\"fatalities\":11,\"id\":\"acled-perf-2\",\"location\":{\"latitude\":18.3973,\"longitude\":96.5173},\"note"
+    },
+    "list-acled-events:session:4": {
+      "id": "list-acled-events:session:4",
+      "path": "/api/conflict/v1/list-acled-events?country=Syria",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 31890,
+      "bodySha256": "117510bbbd271f654dc512a50d69b1c69052d0cbff2ad9739bbed24f448ca9e1",
+      "bodyPreview": "{\"events\":[{\"actors\":[\"State Forces (SY)\",\"Regional Militia 3\"],\"admin1\":\"Province 3\",\"country\":\"Syria\",\"eventType\":\"Protests\",\"fatalities\":2,\"id\":\"acled-perf-3\",\"location\":{\"latitude\":34.8901,\"longitude\":38.5891},\"notes\":\"Reported security"
+    },
+    "list-acled-events:session:5": {
+      "id": "list-acled-events:session:5",
+      "path": "/api/conflict/v1/list-acled-events?country=Yemen",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 31645,
+      "bodySha256": "7ca48098a0e1eee02e554f95af3d5483098d672083e6bbe25ef4c9828f61dad5",
+      "bodyPreview": "{\"events\":[{\"actors\":[\"State Forces (YE)\",\"Regional Militia 4\"],\"admin1\":\"Province 4\",\"country\":\"Yemen\",\"eventType\":\"Riots\",\"fatalities\":5,\"id\":\"acled-perf-4\",\"location\":{\"latitude\":15.9733,\"longitude\":47.7519},\"notes\":\"Reported security in"
+    },
+    "list-acled-events:session:6": {
+      "id": "list-acled-events:session:6",
+      "path": "/api/conflict/v1/list-acled-events?country=Somalia",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 33210,
+      "bodySha256": "e74b918439963a2b96a070b6ea782696f7ab4cc7c1cc0b62a13dba0a6cd63e0a",
+      "bodyPreview": "{\"events\":[{\"actors\":[\"State Forces (SO)\",\"Regional Militia 5\"],\"admin1\":\"Province 5\",\"country\":\"Somalia\",\"eventType\":\"Strategic developments\",\"fatalities\":9,\"id\":\"acled-perf-5\",\"location\":{\"latitude\":3.247,\"longitude\":47.3455},\"notes\":\"Rep"
+    },
+    "list-acled-events:session:7": {
+      "id": "list-acled-events:session:7",
+      "path": "/api/conflict/v1/list-acled-events?country=Democratic%20Republic%20of%20Congo",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 35400,
+      "bodySha256": "87f4b55a5925193fbe8f860b989084c11f75c6a174d72f90338413f56a9b7d5d",
+      "bodyPreview": "{\"events\":[{\"actors\":[\"State Forces (CD)\",\"Regional Militia 6\"],\"admin1\":\"Province 6\",\"country\":\"Democratic Republic of Congo\",\"eventType\":\"Battles\",\"fatalities\":10,\"id\":\"acled-perf-6\",\"location\":{\"latitude\":-4.1284,\"longitude\":22.495},\"not"
+    },
+    "list-acled-events:userA": {
+      "id": "list-acled-events:userA",
+      "path": "/api/conflict/v1/list-acled-events",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 1179494,
+      "bodySha256": "254a96d9854197b139f2594e8db069ebc980e790746be5a3d0684157ddf6c0ca",
+      "bodyPreview": "{\"events\":[{\"actors\":[\"State Forces (UA)\",\"Regional Militia 0\"],\"admin1\":\"Province 0\",\"country\":\"Ukraine\",\"eventType\":\"Battles\",\"fatalities\":2,\"id\":\"acled-perf-0\",\"location\":{\"latitude\":49.1678,\"longitude\":29.8496},\"notes\":\"Reported securit"
+    },
+    "list-acled-events:userB": {
+      "id": "list-acled-events:userB",
+      "path": "/api/conflict/v1/list-acled-events",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 1179494,
+      "bodySha256": "254a96d9854197b139f2594e8db069ebc980e790746be5a3d0684157ddf6c0ca",
+      "bodyPreview": "{\"events\":[{\"actors\":[\"State Forces (UA)\",\"Regional Militia 0\"],\"admin1\":\"Province 0\",\"country\":\"Ukraine\",\"eventType\":\"Battles\",\"fatalities\":2,\"id\":\"acled-perf-0\",\"location\":{\"latitude\":49.1678,\"longitude\":29.8496},\"notes\":\"Reported securit"
+    },
+    "list-acled-events:unauth": {
+      "id": "list-acled-events:unauth",
+      "path": "/api/conflict/v1/list-acled-events",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 28,
+      "bodySha256": "ee267edeeecddfcaca065f2e8b34682c5c12c4912df78ebd1bbd31931839c16a",
+      "bodyPreview": "{\"error\":\"API key required\"}"
+    },
+    "list-acled-events:badkey": {
+      "id": "list-acled-events:badkey",
+      "path": "/api/conflict/v1/list-acled-events",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 27,
+      "bodySha256": "1a47b153fd1fb4e74d638b0fe320bfbd0e6c216f8e5520164010ef99b7971a6b",
+      "bodyPreview": "{\"error\":\"Invalid API key\"}"
+    },
+    "list-ucdp-events:session:0": {
+      "id": "list-ucdp-events:session:0",
+      "path": "/api/conflict/v1/list-ucdp-events",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 1051385,
+      "bodySha256": "756ef2458d50dee8ade6ad39295229ec4ba7c2b7eff39fd3ccb16b52620dd7d3",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[{\"country\":\"Ukraine\",\"dateEnd\":\"<ANCHOR_MS:-2785028486>\",\"dateStart\":\"<ANCHOR_MS:-2871428486>\",\"deathsBest\":16,\"deathsHigh\":29,\"deathsLow\":4,\"id\":\"ucdp-perf-0\",\"location\":{\"latitude\":49.3533,\"longitud"
+    },
+    "list-ucdp-events:session:1": {
+      "id": "list-ucdp-events:session:1",
+      "path": "/api/conflict/v1/list-ucdp-events?country=Ukraine",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 29369,
+      "bodySha256": "758fbf1fc76044452032c3d0f80062eefe7728831430344a86167fde79ab7b11",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[{\"country\":\"Ukraine\",\"dateEnd\":\"<ANCHOR_MS:-2785028486>\",\"dateStart\":\"<ANCHOR_MS:-2871428486>\",\"deathsBest\":16,\"deathsHigh\":29,\"deathsLow\":4,\"id\":\"ucdp-perf-0\",\"location\":{\"latitude\":49.3533,\"longitud"
+    },
+    "list-ucdp-events:session:2": {
+      "id": "list-ucdp-events:session:2",
+      "path": "/api/conflict/v1/list-ucdp-events?country=Sudan",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 28826,
+      "bodySha256": "a65d2272a5a644c7882e50bedd5c902e7744712e25e3fe6ee7754930a18c7bdc",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[{\"country\":\"Sudan\",\"dateEnd\":\"<ANCHOR_MS:-11571459103>\",\"dateStart\":\"<ANCHOR_MS:-11657859103>\",\"deathsBest\":6,\"deathsHigh\":16,\"deathsLow\":4,\"id\":\"ucdp-perf-1\",\"location\":{\"latitude\":15.7473,\"longitude"
+    },
+    "list-ucdp-events:session:3": {
+      "id": "list-ucdp-events:session:3",
+      "path": "/api/conflict/v1/list-ucdp-events?country=Myanmar",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 29244,
+      "bodySha256": "bb28759529ce7ed8744ead704cf68c8da4a9dfd0cd87c2451845ceb0734bcb56",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[{\"country\":\"Myanmar\",\"dateEnd\":\"<ANCHOR_MS:-1360993817>\",\"dateStart\":\"<ANCHOR_MS:-1447393817>\",\"deathsBest\":1,\"deathsHigh\":15,\"deathsLow\":5,\"id\":\"ucdp-perf-2\",\"location\":{\"latitude\":19.27,\"longitude\":"
+    },
+    "list-ucdp-events:session:4": {
+      "id": "list-ucdp-events:session:4",
+      "path": "/api/conflict/v1/list-ucdp-events?country=Syria",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 28988,
+      "bodySha256": "f91ed5637c5c1b1885b528f9f68042ec27f678a4cd4e98a7bb2ca133cef13cb3",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[{\"country\":\"Syria\",\"dateEnd\":\"<ANCHOR_MS:-12621575870>\",\"dateStart\":\"<ANCHOR_MS:-12707975870>\",\"deathsBest\":9,\"deathsHigh\":13,\"deathsLow\":6,\"id\":\"ucdp-perf-3\",\"location\":{\"latitude\":36.2791,\"longitude"
+    },
+    "list-ucdp-events:session:5": {
+      "id": "list-ucdp-events:session:5",
+      "path": "/api/conflict/v1/list-ucdp-events?country=Yemen",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 28825,
+      "bodySha256": "c989bfe94ecde815f0934ca61450e01992e542ea1b9b8f89327c7e46d86ba557",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[{\"country\":\"Yemen\",\"dateEnd\":\"<ANCHOR_MS:-13727220753>\",\"dateStart\":\"<ANCHOR_MS:-13813620753>\",\"deathsBest\":6,\"deathsHigh\":24,\"deathsLow\":6,\"id\":\"ucdp-perf-4\",\"location\":{\"latitude\":16.7427,\"longitude"
+    },
+    "list-ucdp-events:session:6": {
+      "id": "list-ucdp-events:session:6",
+      "path": "/api/conflict/v1/list-ucdp-events?country=Somalia",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 29147,
+      "bodySha256": "a6bfeb12695dd5c1aebaa56fcaa92cfbc310178f994220c2aac765fb442f82a9",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[{\"country\":\"Somalia\",\"dateEnd\":\"<ANCHOR_MS:-14538245555>\",\"dateStart\":\"<ANCHOR_MS:-14624645555>\",\"deathsBest\":14,\"deathsHigh\":7,\"deathsLow\":1,\"id\":\"ucdp-perf-5\",\"location\":{\"latitude\":4.7596,\"longitud"
+    },
+    "list-ucdp-events:session:7": {
+      "id": "list-ucdp-events:session:7",
+      "path": "/api/conflict/v1/list-ucdp-events?country=Democratic%20Republic%20of%20Congo",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 42,
+      "bodySha256": "f1b7b9c7adfad56eae6109730f5ea43359d624ed32a5310906fe2e501f5eb08a",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[]}"
+    },
+    "list-ucdp-events:userA": {
+      "id": "list-ucdp-events:userA",
+      "path": "/api/conflict/v1/list-ucdp-events",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 1051385,
+      "bodySha256": "756ef2458d50dee8ade6ad39295229ec4ba7c2b7eff39fd3ccb16b52620dd7d3",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[{\"country\":\"Ukraine\",\"dateEnd\":\"<ANCHOR_MS:-2785028486>\",\"dateStart\":\"<ANCHOR_MS:-2871428486>\",\"deathsBest\":16,\"deathsHigh\":29,\"deathsLow\":4,\"id\":\"ucdp-perf-0\",\"location\":{\"latitude\":49.3533,\"longitud"
+    },
+    "list-ucdp-events:userB": {
+      "id": "list-ucdp-events:userB",
+      "path": "/api/conflict/v1/list-ucdp-events",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 1051385,
+      "bodySha256": "756ef2458d50dee8ade6ad39295229ec4ba7c2b7eff39fd3ccb16b52620dd7d3",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[{\"country\":\"Ukraine\",\"dateEnd\":\"<ANCHOR_MS:-2785028486>\",\"dateStart\":\"<ANCHOR_MS:-2871428486>\",\"deathsBest\":16,\"deathsHigh\":29,\"deathsLow\":4,\"id\":\"ucdp-perf-0\",\"location\":{\"latitude\":49.3533,\"longitud"
+    },
+    "list-ucdp-events:unauth": {
+      "id": "list-ucdp-events:unauth",
+      "path": "/api/conflict/v1/list-ucdp-events",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 28,
+      "bodySha256": "ee267edeeecddfcaca065f2e8b34682c5c12c4912df78ebd1bbd31931839c16a",
+      "bodyPreview": "{\"error\":\"API key required\"}"
+    },
+    "list-ucdp-events:badkey": {
+      "id": "list-ucdp-events:badkey",
+      "path": "/api/conflict/v1/list-ucdp-events",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 27,
+      "bodySha256": "1a47b153fd1fb4e74d638b0fe320bfbd0e6c216f8e5520164010ef99b7971a6b",
+      "bodyPreview": "{\"error\":\"Invalid API key\"}"
+    },
+    "list-unrest-events:session:0": {
+      "id": "list-unrest-events:session:0",
+      "path": "/api/unrest/v1/list-unrest-events",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 292776,
+      "bodySha256": "737262a594228405ead4bddbf17f9bd99c8bc41c8aacaeb84fa756451eb15ce3",
+      "bodyPreview": "{\"clusters\":[],\"events\":[{\"actors\":[\"Civilians (CO)\",\"Police Forces\"],\"city\":\"City 0\",\"confidence\":\"CONFIDENCE_LEVEL_HIGH\",\"country\":\"Colombia\",\"eventType\":\"UNREST_EVENT_TYPE_PROTEST\",\"fatalities\":1,\"id\":\"unrest-perf-80\",\"location\":{\"latitu"
+    },
+    "list-unrest-events:session:1": {
+      "id": "list-unrest-events:session:1",
+      "path": "/api/unrest/v1/list-unrest-events?country=Ukraine",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 9832,
+      "bodySha256": "3af93ff6c596345517f462f598c78fd27a979266f193d4edd2f3d221ca8c6bab",
+      "bodyPreview": "{\"clusters\":[],\"events\":[{\"actors\":[\"Civilians (UA)\",\"Police Forces\"],\"city\":\"City 10\",\"confidence\":\"CONFIDENCE_LEVEL_LOW\",\"country\":\"Ukraine\",\"eventType\":\"UNREST_EVENT_TYPE_UNSPECIFIED\",\"fatalities\":1,\"id\":\"unrest-perf-90\",\"location\":{\"lat"
+    },
+    "list-unrest-events:session:2": {
+      "id": "list-unrest-events:session:2",
+      "path": "/api/unrest/v1/list-unrest-events?country=Sudan",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 9684,
+      "bodySha256": "030005b5842584c32606fdb8463f675fd2d41d6591e3b1fec56c2f48bb0e6d02",
+      "bodyPreview": "{\"clusters\":[],\"events\":[{\"actors\":[\"Civilians (SD)\",\"Police Forces\"],\"city\":\"City 11\",\"confidence\":\"CONFIDENCE_LEVEL_HIGH\",\"country\":\"Sudan\",\"eventType\":\"UNREST_EVENT_TYPE_DEMONSTRATION\",\"fatalities\":0,\"id\":\"unrest-perf-31\",\"location\":{\"la"
+    },
+    "list-unrest-events:session:3": {
+      "id": "list-unrest-events:session:3",
+      "path": "/api/unrest/v1/list-unrest-events?country=Myanmar",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 9715,
+      "bodySha256": "bbf4541733ecc6bf47597d07597fbe646c5dc4675effab6450e4aea688fa4834",
+      "bodyPreview": "{\"clusters\":[],\"events\":[{\"actors\":[\"Civilians (MM)\",\"Police Forces\"],\"city\":\"City 2\",\"confidence\":\"CONFIDENCE_LEVEL_HIGH\",\"country\":\"Myanmar\",\"eventType\":\"UNREST_EVENT_TYPE_STRIKE\",\"fatalities\":0,\"id\":\"unrest-perf-182\",\"location\":{\"latitud"
+    },
+    "list-unrest-events:session:4": {
+      "id": "list-unrest-events:session:4",
+      "path": "/api/unrest/v1/list-unrest-events?country=Syria",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 9772,
+      "bodySha256": "645ef5317f1b55ecf6736df2d50abc749e0f423060e2d7763789d1416e3c8fe9",
+      "bodyPreview": "{\"clusters\":[],\"events\":[{\"actors\":[\"Civilians (SY)\",\"Police Forces\"],\"city\":\"City 13\",\"confidence\":\"CONFIDENCE_LEVEL_LOW\",\"country\":\"Syria\",\"eventType\":\"UNREST_EVENT_TYPE_UNSPECIFIED\",\"fatalities\":0,\"id\":\"unrest-perf-333\",\"location\":{\"lati"
+    },
+    "list-unrest-events:session:5": {
+      "id": "list-unrest-events:session:5",
+      "path": "/api/unrest/v1/list-unrest-events?country=Yemen",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 9659,
+      "bodySha256": "6ac178288c5711ecd0213a9a3c8791e757ce8d56641bd1012d7d8ff06288e528",
+      "bodyPreview": "{\"clusters\":[],\"events\":[{\"actors\":[\"Civilians (YE)\",\"Police Forces\"],\"city\":\"City 14\",\"confidence\":\"CONFIDENCE_LEVEL_HIGH\",\"country\":\"Yemen\",\"eventType\":\"UNREST_EVENT_TYPE_STRIKE\",\"fatalities\":0,\"id\":\"unrest-perf-274\",\"location\":{\"latitude"
+    },
+    "list-unrest-events:session:6": {
+      "id": "list-unrest-events:session:6",
+      "path": "/api/unrest/v1/list-unrest-events?country=Somalia",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 9729,
+      "bodySha256": "bc49a49f3811ffa46f76d051a2e20dd87067b000f47f5c33c1c0ad21812c6d76",
+      "bodyPreview": "{\"clusters\":[],\"events\":[{\"actors\":[\"Civilians (SO)\",\"Police Forces\"],\"city\":\"City 15\",\"confidence\":\"CONFIDENCE_LEVEL_HIGH\",\"country\":\"Somalia\",\"eventType\":\"UNREST_EVENT_TYPE_DEMONSTRATION\",\"fatalities\":0,\"id\":\"unrest-perf-395\",\"location\":{"
+    },
+    "list-unrest-events:session:7": {
+      "id": "list-unrest-events:session:7",
+      "path": "/api/unrest/v1/list-unrest-events?country=Democratic%20Republic%20of%20Congo",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 27,
+      "bodySha256": "0cd20288e1bf6015f18aa130e8ec640ad695d93187db7fc8e4de07384eb18158",
+      "bodyPreview": "{\"clusters\":[],\"events\":[]}"
+    },
+    "list-unrest-events:userA": {
+      "id": "list-unrest-events:userA",
+      "path": "/api/unrest/v1/list-unrest-events",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 292776,
+      "bodySha256": "737262a594228405ead4bddbf17f9bd99c8bc41c8aacaeb84fa756451eb15ce3",
+      "bodyPreview": "{\"clusters\":[],\"events\":[{\"actors\":[\"Civilians (CO)\",\"Police Forces\"],\"city\":\"City 0\",\"confidence\":\"CONFIDENCE_LEVEL_HIGH\",\"country\":\"Colombia\",\"eventType\":\"UNREST_EVENT_TYPE_PROTEST\",\"fatalities\":1,\"id\":\"unrest-perf-80\",\"location\":{\"latitu"
+    },
+    "list-unrest-events:userB": {
+      "id": "list-unrest-events:userB",
+      "path": "/api/unrest/v1/list-unrest-events",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 292776,
+      "bodySha256": "737262a594228405ead4bddbf17f9bd99c8bc41c8aacaeb84fa756451eb15ce3",
+      "bodyPreview": "{\"clusters\":[],\"events\":[{\"actors\":[\"Civilians (CO)\",\"Police Forces\"],\"city\":\"City 0\",\"confidence\":\"CONFIDENCE_LEVEL_HIGH\",\"country\":\"Colombia\",\"eventType\":\"UNREST_EVENT_TYPE_PROTEST\",\"fatalities\":1,\"id\":\"unrest-perf-80\",\"location\":{\"latitu"
+    },
+    "list-unrest-events:unauth": {
+      "id": "list-unrest-events:unauth",
+      "path": "/api/unrest/v1/list-unrest-events",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 28,
+      "bodySha256": "ee267edeeecddfcaca065f2e8b34682c5c12c4912df78ebd1bbd31931839c16a",
+      "bodyPreview": "{\"error\":\"API key required\"}"
+    },
+    "list-unrest-events:badkey": {
+      "id": "list-unrest-events:badkey",
+      "path": "/api/unrest/v1/list-unrest-events",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 27,
+      "bodySha256": "1a47b153fd1fb4e74d638b0fe320bfbd0e6c216f8e5520164010ef99b7971a6b",
+      "bodyPreview": "{\"error\":\"Invalid API key\"}"
+    },
+    "list-military-bases:session:0": {
+      "id": "list-military-bases:session:0",
+      "path": "/api/military/v1/list-military-bases?sw_lat=30&sw_lon=13&ne_lat=66&ne_lon=49&zoom=3&type=us-nato",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 2876,
+      "bodySha256": "eb18bd5f2ec411c5764b6f8b3b89a448df25880d0a13b43c124eb83993364825",
+      "bodyPreview": "{\"bases\":[{\"branch\":\"RU Armed Forces Command\",\"catAirforce\":false,\"catNaval\":false,\"catNuclear\":false,\"catSpace\":false,\"catTraining\":true,\"countryIso2\":\"RU\",\"id\":\"base-495\",\"kind\":\"base\",\"latitude\":51.2151,\"longitude\":34.0074,\"name\":\"Russia"
+    },
+    "list-military-bases:session:1": {
+      "id": "list-military-bases:session:1",
+      "path": "/api/military/v1/list-military-bases?sw_lat=8&sw_lon=25&ne_lat=24&ne_lon=41&zoom=5",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 8138,
+      "bodySha256": "868413b1cee03f314d72da01d7e5fb3e95d9e16967eb4075575143d551047a46",
+      "bodyPreview": "{\"bases\":[{\"branch\":\"SD Armed Forces Command\",\"catAirforce\":false,\"catNaval\":false,\"catNuclear\":false,\"catSpace\":false,\"catTraining\":false,\"countryIso2\":\"SD\",\"id\":\"base-145\",\"kind\":\"base\",\"latitude\":15.8332,\"longitude\":33.2311,\"name\":\"Sudan"
+    },
+    "list-military-bases:session:2": {
+      "id": "list-military-bases:session:2",
+      "path": "/api/military/v1/list-military-bases?sw_lat=12&sw_lon=88&ne_lat=28&ne_lon=104&zoom=6",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 18643,
+      "bodySha256": "1ea503f77aad0b67bfdaf0f50f78a1be7b7d0fba62081ef497be989bc31da2f3",
+      "bodyPreview": "{\"bases\":[{\"branch\":\"MM Armed Forces Command\",\"catAirforce\":false,\"catNaval\":false,\"catNuclear\":false,\"catSpace\":false,\"catTraining\":false,\"countryIso2\":\"MM\",\"id\":\"base-1838\",\"kind\":\"military\",\"latitude\":19.293,\"longitude\":95.1063,\"name\":\"M"
+    },
+    "list-military-bases:session:3": {
+      "id": "list-military-bases:session:3",
+      "path": "/api/military/v1/list-military-bases?sw_lat=31&sw_lon=35&ne_lat=39&ne_lon=43&zoom=8&type=uk",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 3128,
+      "bodySha256": "bdbad3ce633637b5625d7dc1d98f584a100accedef5563cc09057961873ab509",
+      "bodyPreview": "{\"bases\":[{\"branch\":\"TR Armed Forces Command\",\"catAirforce\":false,\"catNaval\":false,\"catNuclear\":true,\"catSpace\":true,\"catTraining\":true,\"countryIso2\":\"TR\",\"id\":\"base-960\",\"kind\":\"base\",\"latitude\":35.2374,\"longitude\":38.4744,\"name\":\"Turkey S"
+    },
+    "list-military-bases:session:4": {
+      "id": "list-military-bases:session:4",
+      "path": "/api/military/v1/list-military-bases?sw_lat=12&sw_lon=45&ne_lat=20&ne_lon=53&zoom=9",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 7549,
+      "bodySha256": "558b2b487cc4b3a4cbcc917202e21cb00196fa6e025b6813abf81a17a1d7b3af",
+      "bodyPreview": "{\"bases\":[{\"branch\":\"YE Armed Forces Command\",\"catAirforce\":false,\"catNaval\":false,\"catNuclear\":false,\"catSpace\":false,\"catTraining\":false,\"countryIso2\":\"YE\",\"id\":\"base-580\",\"kind\":\"base\",\"latitude\":16.1897,\"longitude\":49.106,\"name\":\"Yemen "
+    },
+    "list-military-bases:session:5": {
+      "id": "list-military-bases:session:5",
+      "path": "/api/military/v1/list-military-bases?sw_lat=-13&sw_lon=28&ne_lat=23&ne_lon=64&zoom=3",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 20927,
+      "bodySha256": "1834b580e9e049e6223ae6728bc67c61e3bf74ba4d7c1e2d21ec2776efd8b253",
+      "bodyPreview": "{\"bases\":[{\"branch\":\"SO Armed Forces Command\",\"catAirforce\":false,\"catNaval\":false,\"catNuclear\":false,\"catSpace\":false,\"catTraining\":false,\"countryIso2\":\"SO\",\"id\":\"base-1985\",\"kind\":\"base\",\"latitude\":5.0306,\"longitude\":44.0846,\"name\":\"Somal"
+    },
+    "list-military-bases:session:6": {
+      "id": "list-military-bases:session:6",
+      "path": "/api/military/v1/list-military-bases?sw_lat=-12&sw_lon=14&ne_lat=4&ne_lon=30&zoom=5&type=italy",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 1742,
+      "bodySha256": "d8ccec6f50f4f14c6998ba207563aaa3f6ca3cfbec64f826b7c53cea456f93c7",
+      "bodyPreview": "{\"bases\":[{\"branch\":\"CD Armed Forces Command\",\"catAirforce\":false,\"catNaval\":false,\"catNuclear\":false,\"catSpace\":false,\"catTraining\":false,\"countryIso2\":\"CD\",\"id\":\"base-1986\",\"kind\":\"airfield\",\"latitude\":-1.0194,\"longitude\":27.6928,\"name\":\""
+    },
+    "list-military-bases:session:7": {
+      "id": "list-military-bases:session:7",
+      "path": "/api/military/v1/list-military-bases?sw_lat=1&sw_lon=1&ne_lat=17&ne_lon=17&zoom=6",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 16907,
+      "bodySha256": "59e15cc4ee692dc6231d9a7f83dd576150ca1ff959761bb070221b976613abed",
+      "bodyPreview": "{\"bases\":[{\"branch\":\"NG Armed Forces Command\",\"catAirforce\":false,\"catNaval\":false,\"catNuclear\":false,\"catSpace\":false,\"catTraining\":false,\"countryIso2\":\"NG\",\"id\":\"base-2275\",\"kind\":\"base\",\"latitude\":7.9357,\"longitude\":9.0934,\"name\":\"Nigeri"
+    },
+    "list-military-bases:userA": {
+      "id": "list-military-bases:userA",
+      "path": "/api/military/v1/list-military-bases?sw_lat=30&sw_lon=13&ne_lat=66&ne_lon=49&zoom=3&type=us-nato",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 2876,
+      "bodySha256": "eb18bd5f2ec411c5764b6f8b3b89a448df25880d0a13b43c124eb83993364825",
+      "bodyPreview": "{\"bases\":[{\"branch\":\"RU Armed Forces Command\",\"catAirforce\":false,\"catNaval\":false,\"catNuclear\":false,\"catSpace\":false,\"catTraining\":true,\"countryIso2\":\"RU\",\"id\":\"base-495\",\"kind\":\"base\",\"latitude\":51.2151,\"longitude\":34.0074,\"name\":\"Russia"
+    },
+    "list-military-bases:userB": {
+      "id": "list-military-bases:userB",
+      "path": "/api/military/v1/list-military-bases?sw_lat=30&sw_lon=13&ne_lat=66&ne_lon=49&zoom=3&type=us-nato",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 2876,
+      "bodySha256": "eb18bd5f2ec411c5764b6f8b3b89a448df25880d0a13b43c124eb83993364825",
+      "bodyPreview": "{\"bases\":[{\"branch\":\"RU Armed Forces Command\",\"catAirforce\":false,\"catNaval\":false,\"catNuclear\":false,\"catSpace\":false,\"catTraining\":true,\"countryIso2\":\"RU\",\"id\":\"base-495\",\"kind\":\"base\",\"latitude\":51.2151,\"longitude\":34.0074,\"name\":\"Russia"
+    },
+    "list-military-bases:unauth": {
+      "id": "list-military-bases:unauth",
+      "path": "/api/military/v1/list-military-bases?sw_lat=30&sw_lon=13&ne_lat=66&ne_lon=49&zoom=3&type=us-nato",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 28,
+      "bodySha256": "ee267edeeecddfcaca065f2e8b34682c5c12c4912df78ebd1bbd31931839c16a",
+      "bodyPreview": "{\"error\":\"API key required\"}"
+    },
+    "list-military-bases:badkey": {
+      "id": "list-military-bases:badkey",
+      "path": "/api/military/v1/list-military-bases?sw_lat=30&sw_lon=13&ne_lat=66&ne_lon=49&zoom=3&type=us-nato",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 27,
+      "bodySha256": "1a47b153fd1fb4e74d638b0fe320bfbd0e6c216f8e5520164010ef99b7971a6b",
+      "bodyPreview": "{\"error\":\"Invalid API key\"}"
+    },
+    "get-pizzint-status:session:0": {
+      "id": "get-pizzint-status:session:0",
+      "path": "/api/intelligence/v1/get-pizzint-status?include_gdelt=true",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5880,
+      "bodySha256": "92b04b20e5ec26f38797dd9f92a9b2c03e54432226a83d0424df5b662186465a",
+      "bodyPreview": "{\"pizzint\":{\"activeSpikes\":2,\"aggregateActivity\":62,\"dataFreshness\":\"DATA_FRESHNESS_FRESH\",\"defconLabel\":\"ELEVATED\",\"defconLevel\":4,\"locations\":[{\"address\":\"100 Arlington Blvd, VA\",\"currentPopularity\":55,\"dataFreshness\":\"DATA_FRESHNESS_FRES"
+    },
+    "get-pizzint-status:session:1": {
+      "id": "get-pizzint-status:session:1",
+      "path": "/api/intelligence/v1/get-pizzint-status?include_gdelt=false",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 2090,
+      "bodySha256": "3a24bdf89252b83cd6be3127c15db40a6cb5c9654f5b44df364c5822991ccae8",
+      "bodyPreview": "{\"pizzint\":{\"activeSpikes\":2,\"aggregateActivity\":62,\"dataFreshness\":\"DATA_FRESHNESS_FRESH\",\"defconLabel\":\"ELEVATED\",\"defconLevel\":4,\"locations\":[{\"address\":\"100 Arlington Blvd, VA\",\"currentPopularity\":55,\"dataFreshness\":\"DATA_FRESHNESS_FRES"
+    },
+    "get-pizzint-status:userA": {
+      "id": "get-pizzint-status:userA",
+      "path": "/api/intelligence/v1/get-pizzint-status?include_gdelt=true",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5880,
+      "bodySha256": "92b04b20e5ec26f38797dd9f92a9b2c03e54432226a83d0424df5b662186465a",
+      "bodyPreview": "{\"pizzint\":{\"activeSpikes\":2,\"aggregateActivity\":62,\"dataFreshness\":\"DATA_FRESHNESS_FRESH\",\"defconLabel\":\"ELEVATED\",\"defconLevel\":4,\"locations\":[{\"address\":\"100 Arlington Blvd, VA\",\"currentPopularity\":55,\"dataFreshness\":\"DATA_FRESHNESS_FRES"
+    },
+    "get-pizzint-status:userB": {
+      "id": "get-pizzint-status:userB",
+      "path": "/api/intelligence/v1/get-pizzint-status?include_gdelt=true",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5880,
+      "bodySha256": "92b04b20e5ec26f38797dd9f92a9b2c03e54432226a83d0424df5b662186465a",
+      "bodyPreview": "{\"pizzint\":{\"activeSpikes\":2,\"aggregateActivity\":62,\"dataFreshness\":\"DATA_FRESHNESS_FRESH\",\"defconLabel\":\"ELEVATED\",\"defconLevel\":4,\"locations\":[{\"address\":\"100 Arlington Blvd, VA\",\"currentPopularity\":55,\"dataFreshness\":\"DATA_FRESHNESS_FRES"
+    },
+    "get-pizzint-status:unauth": {
+      "id": "get-pizzint-status:unauth",
+      "path": "/api/intelligence/v1/get-pizzint-status?include_gdelt=true",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 28,
+      "bodySha256": "ee267edeeecddfcaca065f2e8b34682c5c12c4912df78ebd1bbd31931839c16a",
+      "bodyPreview": "{\"error\":\"API key required\"}"
+    },
+    "get-pizzint-status:badkey": {
+      "id": "get-pizzint-status:badkey",
+      "path": "/api/intelligence/v1/get-pizzint-status?include_gdelt=true",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 27,
+      "bodySha256": "1a47b153fd1fb4e74d638b0fe320bfbd0e6c216f8e5520164010ef99b7971a6b",
+      "bodyPreview": "{\"error\":\"Invalid API key\"}"
+    },
+    "list-source-items:session:0": {
+      "id": "list-source-items:session:0",
+      "path": "/api/news/v1/list-source-items?editions=full&category=politics&sources=BBC%20World&sources=Guardian%20World&sources=AP%20News&sources=Reuters%20World&lang=en",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5724,
+      "bodySha256": "6037ee934d9a8810b26544049238e957fad9987e1329e2cfffc2eee42d0a703f",
+      "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":77,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/politics/0/article-0\",\"linkVerified\":false,\"locationName\":"
+    },
+    "list-source-items:session:1": {
+      "id": "list-source-items:session:1",
+      "path": "/api/news/v1/list-source-items?editions=full&category=politics&sources=Guardian%20World&sources=AP%20News&sources=Reuters%20World&sources=CNN%20World&lang=en",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5731,
+      "bodySha256": "9ec6a68ef80b2b5866c94111bed9edb8544b22e66292183e8f60f898bc6b1714",
+      "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":77,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/politics/1/article-0\",\"linkVerified\":false,\"locationName\":"
+    },
+    "list-source-items:session:2": {
+      "id": "list-source-items:session:2",
+      "path": "/api/news/v1/list-source-items?editions=full&category=politics&sources=AP%20News&sources=Reuters%20World&sources=CNN%20World&sources=Trump%20-%20Truth%20Social&lang=en",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5771,
+      "bodySha256": "5da7702ebe4f4afa41acdad7d65e30fe7d9a3877941fde4b86ad47c673da80a1",
+      "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":84,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/politics/2/article-0\",\"linkVerified\":false,\"locationName\":"
+    },
+    "list-source-items:session:3": {
+      "id": "list-source-items:session:3",
+      "path": "/api/news/v1/list-source-items?editions=full&category=us&sources=Reuters%20US&sources=NPR%20News&sources=PBS%20NewsHour&sources=ABC%20News&lang=en",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5545,
+      "bodySha256": "c673ddd3e930af07128299952acc96d3cdf74b5a6090ea2e68f74fecd6801349",
+      "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":84,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/us/0/article-0\",\"linkVerified\":false,\"locationName\":\"\",\"or"
+    },
+    "list-source-items:session:4": {
+      "id": "list-source-items:session:4",
+      "path": "/api/news/v1/list-source-items?editions=full&category=us&sources=NPR%20News&sources=PBS%20NewsHour&sources=ABC%20News&sources=CBS%20News&lang=en",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5538,
+      "bodySha256": "dd4668d0105543d83c1f14ea3b9ebc08ae67b3618418cff2b2abbe6de636d916",
+      "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":77,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/us/1/article-0\",\"linkVerified\":false,\"locationName\":\"\",\"or"
+    },
+    "list-source-items:session:5": {
+      "id": "list-source-items:session:5",
+      "path": "/api/news/v1/list-source-items?editions=full&category=us&sources=PBS%20NewsHour&sources=ABC%20News&sources=CBS%20News&sources=NBC%20News&lang=en",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5539,
+      "bodySha256": "33aa2a6656441cded373634795515e34313f7fc6f1365481df761b112c812f73",
+      "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":44,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/us/2/article-0\",\"linkVerified\":false,\"locationName\":\"\",\"or"
+    },
+    "list-source-items:session:6": {
+      "id": "list-source-items:session:6",
+      "path": "/api/news/v1/list-source-items?editions=full&category=europe&sources=France%2024&sources=EuroNews&sources=Le%20Monde&sources=DW%20News&lang=en",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5599,
+      "bodySha256": "5e433840ea1842d23bbf987cbe8930c6b92cb44668b5e5301134fbfb824196e4",
+      "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":52,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/europe/0/article-0\",\"linkVerified\":false,\"locationName\":\"\""
+    },
+    "list-source-items:session:7": {
+      "id": "list-source-items:session:7",
+      "path": "/api/news/v1/list-source-items?editions=full&category=europe&sources=EuroNews&sources=Le%20Monde&sources=DW%20News&sources=Telegraph&lang=en",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5606,
+      "bodySha256": "c65c524e6c04eb75d5ac2da1018190c9e5286f144f72e699fe65888cbe486284",
+      "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":77,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/europe/1/article-0\",\"linkVerified\":false,\"locationName\":\"\""
+    },
+    "list-source-items:userA": {
+      "id": "list-source-items:userA",
+      "path": "/api/news/v1/list-source-items?editions=full&category=politics&sources=BBC%20World&sources=Guardian%20World&sources=AP%20News&sources=Reuters%20World&lang=en",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5724,
+      "bodySha256": "6037ee934d9a8810b26544049238e957fad9987e1329e2cfffc2eee42d0a703f",
+      "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":77,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/politics/0/article-0\",\"linkVerified\":false,\"locationName\":"
+    },
+    "list-source-items:userB": {
+      "id": "list-source-items:userB",
+      "path": "/api/news/v1/list-source-items?editions=full&category=politics&sources=BBC%20World&sources=Guardian%20World&sources=AP%20News&sources=Reuters%20World&lang=en",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 5724,
+      "bodySha256": "6037ee934d9a8810b26544049238e957fad9987e1329e2cfffc2eee42d0a703f",
+      "bodyPreview": "{\"generatedAt\":\"<ISO_TS>\",\"items\":[{\"corroborationCount\":0,\"credibilityScore\":77,\"credibilityUnassessed\":false,\"importanceScore\":null,\"isAlert\":true,\"link\":\"https://news.example.org/politics/0/article-0\",\"linkVerified\":false,\"locationName\":"
+    },
+    "list-source-items:unauth": {
+      "id": "list-source-items:unauth",
+      "path": "/api/news/v1/list-source-items?editions=full&category=politics&sources=BBC%20World&sources=Guardian%20World&sources=AP%20News&sources=Reuters%20World&lang=en",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 28,
+      "bodySha256": "ee267edeeecddfcaca065f2e8b34682c5c12c4912df78ebd1bbd31931839c16a",
+      "bodyPreview": "{\"error\":\"API key required\"}"
+    },
+    "list-source-items:badkey": {
+      "id": "list-source-items:badkey",
+      "path": "/api/news/v1/list-source-items?editions=full&category=politics&sources=BBC%20World&sources=Guardian%20World&sources=AP%20News&sources=Reuters%20World&lang=en",
+      "method": "GET",
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 27,
+      "bodySha256": "1a47b153fd1fb4e74d638b0fe320bfbd0e6c216f8e5520164010ef99b7971a6b",
+      "bodyPreview": "{\"error\":\"Invalid API key\"}"
+    },
+    "bad:acled:unknown-country": {
+      "id": "bad:acled:unknown-country",
+      "path": "/api/conflict/v1/list-acled-events?country=NotARealCountryXYZ",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 46,
+      "bodySha256": "2ccffa21be27fb6d6238e40c0126717553addbed62163d4c96766d07bc6d13cf",
+      "bodyPreview": "{\"events\":[],\"pagination\":{\"totalCount\":2800}}"
+    },
+    "bad:ucdp:unknown-country": {
+      "id": "bad:ucdp:unknown-country",
+      "path": "/api/conflict/v1/list-ucdp-events?country=ZZZ",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 42,
+      "bodySha256": "f1b7b9c7adfad56eae6109730f5ea43359d624ed32a5310906fe2e501f5eb08a",
+      "bodyPreview": "{\"candidateVersion\":\"26.0.12\",\"events\":[]}"
+    },
+    "bad:unrest:unknown-country": {
+      "id": "bad:unrest:unknown-country",
+      "path": "/api/unrest/v1/list-unrest-events?country=ZZZ",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 27,
+      "bodySha256": "0cd20288e1bf6015f18aa130e8ec640ad695d93187db7fc8e4de07384eb18158",
+      "bodyPreview": "{\"clusters\":[],\"events\":[]}"
+    },
+    "bad:bases:invalid-type": {
+      "id": "bad:bases:invalid-type",
+      "path": "/api/military/v1/list-military-bases?sw_lat=10&sw_lon=10&ne_lat=20&ne_lon=20&zoom=5&type=spaceship",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 60,
+      "bodySha256": "f169af11ab9a538483b1174d8b99e4a29d9c094596b0cfddce13507e195dcb43",
+      "bodyPreview": "{\"bases\":[],\"clusters\":[],\"totalInView\":0,\"truncated\":false}"
+    },
+    "bad:bases:empty-bbox": {
+      "id": "bad:bases:empty-bbox",
+      "path": "/api/military/v1/list-military-bases",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "private, max-age=300, stale-while-revalidate=60, stale-if-error=1800",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 60,
+      "bodySha256": "f169af11ab9a538483b1174d8b99e4a29d9c094596b0cfddce13507e195dcb43",
+      "bodyPreview": "{\"bases\":[],\"clusters\":[],\"totalInView\":0,\"truncated\":false}"
+    },
+    "bad:source-items:unknown-category": {
+      "id": "bad:source-items:unknown-category",
+      "path": "/api/news/v1/list-source-items?editions=full&category=nonexistent_cat&sources=BBC%20World&lang=en",
+      "method": "GET",
+      "status": 400,
+      "headers": {
+        "content-type": "application/json",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 76,
+      "bodySha256": "29e2cebfa7cd9a14e61cd1161767be25882945096ee6c484571c65387892ec06",
+      "bodyPreview": "{\"violations\":[{\"description\":\"Not a category of full\",\"field\":\"category\"}]}"
+    },
+    "bad:source-items:bad-lang": {
+      "id": "bad:source-items:bad-lang",
+      "path": "/api/news/v1/list-source-items?editions=full&category=politics&sources=BBC%20World&lang=xx",
+      "method": "GET",
+      "status": 400,
+      "headers": {
+        "content-type": "application/json",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 81,
+      "bodySha256": "e8066370cb100902fdf974618958eab21cb62bc1754067668119de0dbbc974c2",
+      "bodyPreview": "{\"violations\":[{\"description\":\"Use a supported digest language\",\"field\":\"lang\"}]}"
+    },
+    "bad:jmespath:invalid-syntax": {
+      "id": "bad:jmespath:invalid-syntax",
+      "path": "/api/intelligence/v1/get-pizzint-status?include_gdelt=false&jmespath=[invalid",
+      "method": "GET",
+      "status": 400,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "x-content-type-options": "nosniff",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 110,
+      "bodySha256": "d78c4d062513658363a8b6cbbb290716db58d5537a8c15ed5ddbdfa63a8e6c19",
+      "bodyPreview": "{\"_jmespath_error\":\"invalid_expression: Invalid token (EOF): \\\"\\\"\",\"original_keys\":[\"pizzint\",\"tensionPairs\"]}"
+    },
+    "valid:jmespath:projection": {
+      "id": "valid:jmespath:projection",
+      "path": "/api/intelligence/v1/get-pizzint-status?include_gdelt=true&jmespath=tensionPairs[*].id",
+      "method": "GET",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": true,
+      "bodyBytes": 115,
+      "bodySha256": "b0b4732caaedb80665c3cc569cdfb90300d1671d37204ebbc507a947b465887c",
+      "bodyPreview": "[\"usa_russia\",\"russia_ukraine\",\"usa_china\",\"china_taiwan\",\"usa_iran\",\"israel_iran\",\"iran_gcc\",\"saudi_arabia_yemen\"]"
+    },
+    "bad:method-not-allowed": {
+      "id": "bad:method-not-allowed",
+      "path": "/api/conflict/v1/list-ucdp-events",
+      "method": "DELETE",
+      "status": 405,
+      "headers": {
+        "content-type": "application/json",
+        "vary": "Origin",
+        "access-control-allow-origin": "https://www.worldmonitor.app"
+      },
+      "hasEtag": false,
+      "bodyBytes": 30,
+      "bodySha256": "a95fc358abdccaedaa897d7b52208a16be222db5273af907da49ea31f40fad0a",
+      "bodyPreview": "{\"error\":\"Method not allowed\"}"
+    }
+  }
+}

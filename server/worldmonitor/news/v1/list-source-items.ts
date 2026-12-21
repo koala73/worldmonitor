@@ -75,7 +75,11 @@ export async function listSourceItems(
   ctx: ServerContext,
   req: ListSourceItemsRequest,
 ): Promise<ListSourceItemsResponse> {
-  const { response, revocationsReadable, hasActiveRevocations } = await readSources(canonicalQuery(req));
+  const { response, revocationsReadable, hasActiveRevocations } = await readSources(
+    canonicalQuery(req),
+    // Warm rows remain usable, but a Redis failure must not pin a partial batch.
+    () => markNoCacheResponse(ctx.request),
+  );
   // Fail closed when revocations cannot be read, stop feeding shared CDN caches
   // while any revocation is active (matching list-feed-digest.ts), never pin a
   // cold/empty cache miss where nothing was found, and refuse to cache bogus
@@ -88,7 +92,7 @@ export async function listSourceItems(
   return response;
 }
 
-async function readSources(query: SourceQuery): Promise<{
+async function readSources(query: SourceQuery, onReadError: () => void): Promise<{
   response: ListSourceItemsResponse;
   revocationsReadable: boolean;
   hasActiveRevocations: boolean;
@@ -105,7 +109,7 @@ async function readSources(query: SourceQuery): Promise<{
   const keys = placements.flatMap((placement) => placement.key ? [placement.key] : []);
   const [revoked, rows] = await Promise.all([
     readRevokedUrlSet(),
-    keys.length > 0 ? readFeedBatch(keys) : Promise.resolve(new Map<string, unknown>()),
+    readFeedBatch(keys, onReadError),
   ]);
 
   const oldest = nowMs - resolveMaxAgeMs();

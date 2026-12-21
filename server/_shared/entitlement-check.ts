@@ -645,12 +645,68 @@ export async function getEntitlements(
 }
 
 /**
+ * Validate a freshly-read Redis entitlement row against the same shape and
+ * expiry rules as `_getEntitlementsImpl`. Used both internally and by the
+ * gateway's live-Redis pipeline prefetch (which reads shared Redis on every
+ * request — never an isolate-local positive cache).
+ */
+function acceptCachedEntitlementRow(
+  cached: unknown,
+  options: GetEntitlementsOptions = {},
+): CachedEntitlements | null {
+  if (!cached || typeof cached !== 'object') return null;
+  const ent = cached as CachedEntitlements;
+  const hasCurrentEmbedAccessShape = typeof ent.features?.embedAccess === 'boolean';
+  // Verification markers have their own short Redis TTL. Serve them even
+  // though validUntil is expired so cooldown requests stop at Redis instead
+  // of repeating the Convex action/claim chain. A marker can carry a paid
+  // fallback whose validUntil lapses during this TTL; consumers must check
+  // expiry before granting access and retain the marker for denial details.
+  // The cache-shape check must run first: a pre-embedAccess marker is still an
+  // authorization row, and serving it would bypass the canonical Convex merge.
+  // The opt-in travel shape applies here too: a marker row written before
+  // `travelRiskAssessment` existed would otherwise admit the account at the
+  // MCP pre-check and then deny the tool as a missing plan feature.
+  const hasRequestedTravelShape = !options.requireTravelRiskShape || hasTravelRiskShape(ent);
+  if (hasCurrentEmbedAccessShape && hasRequestedTravelShape && entitlementMarkerTtlSeconds(ent) !== null) return ent;
+  if (!ent.features) return null;
+  // Only use cached data if it hasn't expired AND has the current post-U10 shape.
+  const legacySharedBudgetShape = ent.features.apiAccess === true
+    && typeof ent.features.planLimits?.mcpCallsPerDay === 'number';
+  if (
+    ent.validUntil >= Date.now() &&
+    typeof (ent.features as { mcpAccess?: boolean }).mcpAccess === 'boolean' &&
+    hasCurrentEmbedAccessShape &&
+    ent.features.planLimits?.dashboardAiCallsPerDay !== undefined &&
+    !legacySharedBudgetShape &&
+    (!options.requireDesktopKeyShape || hasDesktopKeyShape(ent)) &&
+    hasRequestedTravelShape
+  ) {
+    return ent;
+  }
+  return null;
+}
+
+(getEntitlements as typeof getEntitlements & {
+  acceptCachedRow?: typeof acceptCachedEntitlementRow;
+  redisKeyForUser?: (userId: string) => string;
+}).acceptCachedRow = acceptCachedEntitlementRow;
+(getEntitlements as typeof getEntitlements & {
+  acceptCachedRow?: typeof acceptCachedEntitlementRow;
+  redisKeyForUser?: (userId: string) => string;
+}).redisKeyForUser = (userId: string) => `entitlements:${ENV_PREFIX}:${userId}`;
+
+/**
  * A cached entry the desktop decision can read: tier 0 rows never qualify for
  * desktop keys, so only a current tier>=1 entry must carry the flag.
  */
 function hasDesktopKeyShape(ent: CachedEntitlements): boolean {
   if (ent.features.tier < 1) return true;
   return typeof ent.features.desktopKeyAccess === 'boolean';
+}
+
+function hasTravelRiskShape(ent: CachedEntitlements): boolean {
+  return typeof ent.features.travelRiskAssessment === 'boolean';
 }
 
 // Free-shaped deny-side value for transient lookup failures. Grants nothing
@@ -702,74 +758,9 @@ async function _getEntitlementsImpl(
       ? null
       : await getCachedJson(`entitlements:${ENV_PREFIX}:${userId}`, true);
 
-    if (cached && typeof cached === 'object') {
-      const ent = cached as CachedEntitlements;
-      const hasCurrentEmbedAccessShape = typeof ent.features?.embedAccess === 'boolean';
-      // Verification markers have their own short Redis TTL. Serve them even
-      // though validUntil is expired so cooldown requests stop at Redis instead
-      // of repeating the Convex action/claim chain. A marker can carry a paid
-      // fallback whose validUntil lapses during this TTL; consumers must check
-      // expiry before granting access and retain the marker for denial details.
-      // The cache-shape check must
-      // run first: a pre-embedAccess marker is still an authorization row, and
-      // serving it would bypass the canonical Convex merge below.
-      // The opt-in travel shape applies here too: a marker row written before
-      // `travelRiskAssessment` existed would otherwise admit the account at the
-      // MCP pre-check and then deny the tool as a missing plan feature.
-      const hasRequestedTravelShape = !options.requireTravelRiskShape || typeof ent.features.travelRiskAssessment === 'boolean';
-      if (hasCurrentEmbedAccessShape && hasRequestedTravelShape && entitlementMarkerTtlSeconds(ent) !== null) return ent;
-      // Only use cached data if it hasn't expired AND has the post-U10 shape.
-      //
-      // Legacy cache entries written before plan 2026-05-10-001 U10 lack the
-      // `features.mcpAccess` field. The Convex read path read-time-merges
-      // catalog defaults (convex/entitlements.ts:50), but bare-cache reads
-      // bypass that merge — paying users with hot pre-deploy cache entries
-      // would see `mcpAccess !== true` at the grant/MCP gates and get
-      // blocked for up to 15 min until the cache expires. Treating
-      // missing-field cache entries as stale falls through to Convex,
-      // which returns the merged shape and rewrites the cache with the
-      // post-U10 layout. Self-healing, bounded to one extra Convex
-      // round-trip per affected user during the migration window.
-      // Reviewer round-2 P2 (cache layer).
-      //
-      // The same trap re-opened for `planLimits.dashboardAiCallsPerDay`: a
-      // cache entry written before that dimension shipped already satisfies the
-      // mcpAccess check, so it would be served as fresh WITHOUT the new member
-      // and every paid tier above Pro would silently resolve to the Pro default
-      // (Pro Business 2,500 -> 500, API Business 10,000 -> 500). Require the
-      // member the same way, so those rows self-heal through Convex instead.
-      // Third instance of the same trap, for `planLimits.mcpCallsPerDay`. An
-      // API-tier entry written before the shared-budget marker carries the old
-      // numeric 1,000/10,000, which satisfies both checks above and resolves
-      // `{allowance: 'mcp'}` — same counter and same ceiling as the correct
-      // `{allowance: 'api', counter: 'mcp'}`, but one unit per call instead of
-      // the per-tool weight, so those callers under-pay until the entry ages
-      // out. No current plan pairs `apiAccess` with a NUMERIC mcpCallsPerDay
-      // (every apiAccess plan, Enterprise included, carries the marker), so
-      // that pairing identifies a pre-marker entry exactly. That includes an
-      // Enterprise entry cached before Enterprise moved onto the marker
-      // (100k REST, a dedicated 25k MCP ceiling).
-      const legacySharedBudgetShape = ent.features.apiAccess === true
-        && typeof ent.features.planLimits?.mcpCallsPerDay === 'number';
-      // Fourth instance, opt-in (plan 2026-10-25-001): a Pro entry written
-      // before `desktopKeyAccess` existed satisfies every check above, and the
-      // desktop-key predicate reads its absence as false — a paying Pro owner's
-      // new desktop key would be denied until the entry aged out. Only the
-      // desktop decision asks for this (`requireDesktopKeyShape`); the
-      // api-access decision never reads the field and keeps the entry.
-      if (
-        ent.validUntil >= Date.now() &&
-        typeof (ent.features as { mcpAccess?: boolean }).mcpAccess === 'boolean' &&
-        hasCurrentEmbedAccessShape &&
-        ent.features.planLimits?.dashboardAiCallsPerDay !== undefined &&
-        !legacySharedBudgetShape &&
-        (!options.requireDesktopKeyShape || hasDesktopKeyShape(ent)) &&
-        hasRequestedTravelShape
-      ) {
-        return ent;
-      }
-      // Expired OR legacy shape -- fall through to Convex.
-    }
+    const accepted = acceptCachedEntitlementRow(cached, options);
+    if (accepted) return accepted;
+    // Expired OR legacy shape -- fall through to Convex.
 
     // Convex fallback on cache miss or expired cache
     const convexSiteUrl = getConvexSiteUrl();

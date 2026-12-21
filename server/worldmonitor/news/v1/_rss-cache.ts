@@ -1,15 +1,70 @@
 import { decodeFeedEntry } from '../../../../scripts/shared/rss-feed-codec.mjs';
 import { getCachedJsonBatch } from '../../../_shared/redis';
 
-export async function readFeedBatch(keys: string[]): Promise<Map<string, unknown>> {
-  const entries = await getCachedJsonBatch(keys);
-  for (const [key, value] of entries) {
-    if (!key.startsWith('rss:feed:')) continue;
-    const decoded = decodeFeedEntry(value);
-    if (decoded == null) entries.delete(key);
-    else entries.set(key, decoded);
+// Short isolate-local L1 cache for already-decoded RSS feed rows.
+// Revocations are checked separately. Avoid redundant Redis GETs plus
+// gunzipSync + CRC32 + JSON.parse on every list-source-items request (249k/day).
+const FEED_L1_TTL_MS = 15_000;
+const FEED_L1_MAX_ENTRIES = 256;
+const decodedFeedL1 = new Map<string, { value: unknown; expiresAt: number }>();
+
+function isFeedL1Enabled(): boolean {
+  if (process.env.WM_TEST_ENABLE_L1_CACHE === '1') return true;
+  return !process.env.NODE_TEST_CONTEXT && !process.env.VITEST;
+}
+
+export function __resetFeedBatchL1ForTests(): void {
+  decodedFeedL1.clear();
+}
+
+const FEED_COUNTRY_KEY_PREFIX = 'rss:feed-country:v1:';
+
+function writeFeedL1(key: string, value: unknown, expiresAt: number): void {
+  decodedFeedL1.delete(key);
+  decodedFeedL1.set(key, { value, expiresAt });
+  if (decodedFeedL1.size > FEED_L1_MAX_ENTRIES) {
+    const oldest = decodedFeedL1.keys().next();
+    if (!oldest.done) decodedFeedL1.delete(oldest.value);
   }
-  return entries;
+}
+
+export async function readFeedBatch(keys: string[], onReadError?: () => void): Promise<Map<string, unknown>> {
+  const result = new Map<string, unknown>();
+  if (keys.length === 0) return result;
+
+  // Paired feed + country callers (list-country-headlines, search-claim-headlines,
+  // list-media-perspective) join feed and country entries by parsedAt. Bypass L1
+  // whenever country keys are requested so paired reads always come from one
+  // fresh Redis batch, while feed-only hot paths (list-source-items, 249k/day)
+  // get the full decoded L1 cache.
+  const useL1 = isFeedL1Enabled() && !keys.some((k) => k.startsWith(FEED_COUNTRY_KEY_PREFIX));
+  const now = Date.now();
+  const missing: string[] = [];
+
+  for (const key of keys) {
+    if (useL1) {
+      const hit = decodedFeedL1.get(key);
+      if (hit && hit.expiresAt > now) {
+        result.set(key, hit.value);
+        continue;
+      }
+      if (hit) decodedFeedL1.delete(key);
+    }
+    missing.push(key);
+  }
+
+  if (missing.length === 0) return result;
+
+  const entries = await getCachedJsonBatch(missing, false, onReadError);
+  const expiresAt = Date.now() + FEED_L1_TTL_MS;
+  for (const [key, value] of entries) {
+    const decoded = key.startsWith('rss:feed:') ? decodeFeedEntry(value) : value;
+    if (decoded == null) continue;
+    result.set(key, decoded);
+    if (useL1) writeFeedL1(key, decoded, expiresAt);
+  }
+
+  return result;
 }
 
 export function rssFeedCacheKey(variant: string, url: string): string {

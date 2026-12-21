@@ -604,8 +604,9 @@ function readLocalPositiveFallback(key: string): unknown | undefined {
 /**
  * Batch GET using Upstash pipeline API — single HTTP round-trip for N keys.
  * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
+ * Callers caching partial results can distinguish read errors from real misses.
  */
-export async function getCachedJsonBatch(keys: string[], raw = false): Promise<Map<string, unknown>> {
+export async function getCachedJsonBatch(keys: string[], raw = false, onReadError?: () => void): Promise<Map<string, unknown>> {
   const result = new Map<string, unknown>();
   if (keys.length === 0) return result;
 
@@ -617,6 +618,9 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
         if (value != null) result.set(key, value);
       }
     } catch (error) {
+      // sentry-coverage-ok: the desktop cache is optional. Keep the local warning
+      // and signal the partial read so callers can prevent shared caching.
+      onReadError?.();
       console.warn('[redis] getCachedJsonBatch failed:', errMsg(error));
     }
     return result;
@@ -624,7 +628,10 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
 
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return result;
+  if (!url || !token) {
+    onReadError?.();
+    return result;
+  }
 
   try {
     const pipeline = keys.map((k) => ['GET', raw ? k : prefixKey(k)]);
@@ -639,28 +646,32 @@ export async function getCachedJsonBatch(keys: string[], raw = false): Promise<M
       signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
     });
     if (!resp.ok) {
+      onReadError?.();
       console.warn(`[redis] getCachedJsonBatch HTTP ${resp.status}`);
       return result;
     }
 
-    const data = (await resp.json()) as Array<{ result?: string }>;
+    const data = (await resp.json()) as Array<{ result?: string | null; error?: string }>;
+    let failed = false;
     for (let i = 0; i < keys.length; i++) {
-      const rawResult = data[i]?.result;
-      if (rawResult) {
-        try {
-          const parsed = JSON.parse(rawResult);
-          if (parsed === NEG_SENTINEL) continue;
-          // Envelope-aware: unwrap contract-mode canonical keys; legacy values
-          // pass through.
-          result.set(keys[i]!, unwrapEnvelope(parsed).data);
-        } catch {
-          /* skip malformed */
-        }
+      const entry = data[i];
+      if (entry?.error || entry?.result === undefined) {
+        failed = true;
+        continue;
+      }
+      if (entry.result === null) continue;
+      try {
+        const parsed = JSON.parse(entry.result);
+        if (parsed === NEG_SENTINEL) continue;
+        result.set(keys[i]!, unwrapEnvelope(parsed).data);
+      } catch {
+        failed = true;
       }
     }
+    if (failed) onReadError?.();
   } catch (err) {
-    // sentry-coverage-ok: a failed batch read returns no keys and every caller
-    // treats that as a cache miss, as it did before #11715.
+    // sentry-coverage-ok: callers receive available rows and an optional failure signal.
+    onReadError?.();
     const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
     if (isTimeout) {
       console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${keys.length} timeoutMs=${REDIS_PIPELINE_TIMEOUT_MS}`);
@@ -766,6 +777,7 @@ export async function runRedisPipeline(
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
+        'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
       signal: AbortSignal.timeout(requestTimeoutMs),
