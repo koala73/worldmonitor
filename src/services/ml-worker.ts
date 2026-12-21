@@ -119,7 +119,10 @@ export class MLWorkerManager {
    * still initializing; it is resolved in-place when readiness settles rather
    * than forcing a news reload or re-grouping already-committed results (#7779).
    */
-  /** Settles once a worker swap has succeeded or handed over to recovery. */
+  /**
+   * Settles once a worker swap is over: the replacement or one of its retries
+   * is ready, the retries ran out, or the manager was terminated.
+   */
   private swapPromise: Promise<void> | null = null;
   /** Times the embeddings model was released; lets a waiting ingest notice. */
   private embeddingsReleases = 0;
@@ -158,21 +161,17 @@ export class MLWorkerManager {
   private async ensureReady(): Promise<boolean> {
     if (!this.enabled || this.recoveryBlocked) return false;
     // A caller that arrives during a swap was let in by the manager while it
-    // had no worker, so it waits for the swap and then for every retry the
-    // manager makes, instead of failing on the first one. A terminate in the
-    // meantime ends the wait: the caller belongs to the old lifecycle.
-    const lifecycleGeneration = this.lifecycleGeneration;
-    const arrivedDuringSwap = this.swapPromise !== null;
+    // had no worker, so it waits for the whole swap, retries included. A
+    // terminate in the meantime ends the wait: the caller belongs to the old
+    // lifecycle.
     if (this.swapPromise) {
+      const lifecycleGeneration = this.lifecycleGeneration;
       await this.swapPromise;
       if (lifecycleGeneration !== this.lifecycleGeneration) return false;
       if (!this.enabled || this.recoveryBlocked) return false;
     }
-    while (this.recoveryPromise) {
-      const recovered = await this.recoveryPromise;
-      if (lifecycleGeneration !== this.lifecycleGeneration) return false;
-      if (recovered) break;
-      if (!arrivedDuringSwap || !this.enabled || this.recoveryBlocked) return false;
+    if (this.recoveryPromise) {
+      if (!await this.recoveryPromise) return false;
     }
     return this.ensureReadyNow();
   }
@@ -180,6 +179,12 @@ export class MLWorkerManager {
   private async ensureReadyNow(): Promise<boolean> {
     while (this.enabled && !this.recoveryBlocked) {
       if (this.isReady && this.hasRestoredDesiredModels()) {
+        // The timer that forgives past crashes does nothing when it fires
+        // during a model load, and cleanup() drops it. Whenever a worker is
+        // fully restored with crashes still counted, restart it.
+        if (this.recoveryAttempts > 0 && !this.recoveryResetTimer && !this.recoveryScheduled) {
+          this.scheduleRecoveryBudgetReset();
+        }
         this.settleReadyWaiters(true);
         return true;
       }
@@ -364,6 +369,8 @@ export class MLWorkerManager {
           if (data.type === 'model-unloaded') {
             this.loadedModels.delete(data.modelId);
             this.unloadedModels.add(data.modelId);
+            // Asked for again while the unload was under way: load it back.
+            if (this.desiredModels.has(data.modelId)) void this.ensureReady();
           }
           if (pending) {
             clearTimeout(pending.timeout);
@@ -372,9 +379,7 @@ export class MLWorkerManager {
             if (data.type === 'model-loaded') {
               pending.resolve(this.acceptModelLoaded(data.modelId));
             } else if (data.type === 'model-unloaded') {
-              const shouldRemainUnloaded = !this.desiredModels.has(data.modelId);
-              pending.resolve(shouldRemainUnloaded);
-              if (!shouldRemainUnloaded) void this.ensureReady();
+              pending.resolve(!this.desiredModels.has(data.modelId));
             } else if (data.type === 'embed-result') {
               pending.resolve(data.embeddings);
             } else if (data.type === 'summarize-result') {
@@ -479,13 +484,21 @@ export class MLWorkerManager {
     this.cleanup(false, new Error('ML Worker recycled'));
     this.recyclingModels = reloading;
     const lifecycleGeneration = this.lifecycleGeneration;
-    const swap = this.ensureReady().then((ready) => {
+    // The swap gave up a working worker, so getting one back is this manager's
+    // job, through every retry; no caller may ask again. Until that is settled
+    // the routing answers and the wait in ensureReady() stay in place.
+    let swap: Promise<void> | null = null;
+    swap = (async () => {
+      let ready = await this.ensureReadyNow().catch(() => false);
+      while (!ready && this.enabled && lifecycleGeneration === this.lifecycleGeneration) {
+        this.scheduleRecovery();
+        const retry = this.recoveryPromise;
+        if (!retry) break;
+        ready = await retry;
+      }
       if (this.recyclingModels === reloading) this.recyclingModels = null;
-      // The swap gave up a working worker, so a replacement that fails without
-      // crashing is this manager's to retry; no caller may ask again.
-      if (!ready && lifecycleGeneration === this.lifecycleGeneration) this.scheduleRecovery();
       if (this.swapPromise === swap) this.swapPromise = null;
-    });
+    })();
     this.swapPromise = swap;
   }
 
@@ -615,8 +628,6 @@ export class MLWorkerManager {
     this.isReady = false;
     this.unloadedModels.clear();
     this.abandonedRequests = 0;
-    this.recyclingModels = null;
-    this.swapPromise = null;
     this.loadedModels.clear();
     this.pendingModelUnloads.clear();
     this.modelProgressCallbacks.clear();
@@ -831,6 +842,8 @@ export class MLWorkerManager {
     this.enabled = false;
     this.lifecycleGeneration += 1;
     this.clearRecoveryTimer();
+    this.recyclingModels = null;
+    this.swapPromise = null;
     this.cleanup(true, new Error('ML Worker terminated'));
     this.initPromise = null;
     this.settleReadyWaiters(false);
