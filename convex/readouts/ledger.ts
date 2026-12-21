@@ -1141,15 +1141,23 @@ export interface S1TrialOffersCounts {
 }
 
 export interface S1TrialOffersSummary extends S1TrialOffersCounts {
+  acceptanceUnknown: number;
   sendingEnabled: boolean;
   days: Array<S1TrialOffersCounts & { day: string }>;
   truncated: boolean;
 }
 
 interface S1TrialOffersPage {
+  acceptanceUnknown: number;
   days: Record<string, S1TrialOffersCounts>;
   isDone: boolean;
   continueCursor: string;
+}
+
+/** The stored trial payload can outlive an interrupted provider POST. */
+export function hasUnknownS1Acceptance(row: Doc<"lifecycleEmails">): boolean {
+  return !!row.s1Experiment && row.offersTrial === true && row.sentAt === undefined &&
+    (row.status === "skipped" || row.status === "abandoned");
 }
 
 /** Held or skipped S1 rows with these reasons mean the pipeline failed the account, not the reverse. */
@@ -1227,6 +1235,7 @@ export const readS1TrialOffersPage = internalQuery({
       });
 
     const days: Record<string, S1TrialOffersCounts> = {};
+    let acceptanceUnknown = 0;
     const count = (at: number, key: keyof S1TrialOffersCounts) => {
       if (at < args.startMs || at >= args.endMs) return;
       const day = new Date(at).toISOString().slice(0, 10);
@@ -1246,6 +1255,12 @@ export const readS1TrialOffersPage = internalQuery({
         ]);
         const sent = row?.status === "sent";
         const offered = sent && row.offersTrial === true;
+        // A retry can cross midnight. Qualify any window overlapping the attempts.
+        if (row && hasUnknownS1Acceptance(row) && row.claimedAt < args.endMs &&
+            (row.attemptAt ?? row.claimedAt) >= args.startMs) {
+          acceptanceUnknown++;
+          return;
+        }
         if (sent) count(row.sentAt ?? row.claimedAt, offered ? "offersSent" : "sentWithoutOffer");
 
         if (!user || enrollment.emailVerifiedAt === undefined || !enrollment.verifiedEmail) return;
@@ -1266,7 +1281,7 @@ export const readS1TrialOffersPage = internalQuery({
       }),
     );
 
-    return { days, isDone: page.isDone, continueCursor: page.continueCursor };
+    return { days, acceptanceUnknown, isDone: page.isDone, continueCursor: page.continueCursor };
   },
 });
 
@@ -1283,6 +1298,7 @@ export async function collectS1TrialOffers(
   },
 ): Promise<S1TrialOffersSummary> {
   const byDay = new Map<string, S1TrialOffersCounts>();
+  let acceptanceUnknown = 0;
   const total: S1TrialOffersCounts = { offersSent: 0, sentWithoutOffer: 0, eligible: 0, notSent: 0 };
   let cursor: string | null = null;
   let truncated = true;
@@ -1295,6 +1311,7 @@ export async function collectS1TrialOffers(
       cursor,
       pageSize: opts.pageSize ?? S1_OFFERS_PAGE_SIZE,
     });
+    acceptanceUnknown += page.acceptanceUnknown;
     for (const [day, counts] of Object.entries(page.days)) {
       const row = byDay.get(day) ?? { offersSent: 0, sentWithoutOffer: 0, eligible: 0, notSent: 0 };
       for (const key of Object.keys(total) as Array<keyof S1TrialOffersCounts>) {
@@ -1311,6 +1328,7 @@ export async function collectS1TrialOffers(
   }
   return {
     ...total,
+    acceptanceUnknown,
     sendingEnabled: isLifecycleSendingEnabled(opts.now),
     days: [...byDay.entries()]
       .sort(([a], [b]) => a.localeCompare(b))

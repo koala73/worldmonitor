@@ -142,6 +142,8 @@ Keep results private. Count from assignment, including failed and skipped sends.
   `acceptanceUnknown` counts currently skipped or abandoned offers with a stored payload but
   no recorded acceptance. Some may have stopped before the first send attempt. Check Resend
   before drawing delivery conclusions. This count uses current ledger status even for past cutoffs.
+  The daily signup-to-trial report withholds S1 yield when an unresolved offer's claim or
+  retry interval overlaps its reporting window. It still reports trial and confirmed offer counts.
 - Compare `hostedCheckout` and `firstPaid` per `mature21d`. Report `paidTimingUnknown` separately.
   It includes unresolved reconciliation timing and accounts that exceed the 100-row search
   for a first success or the separate 100-row reconciliation check.

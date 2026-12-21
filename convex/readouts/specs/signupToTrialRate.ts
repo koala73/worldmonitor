@@ -197,8 +197,9 @@ export function evaluateSignupToTrialRate(
         : null;
   const s1Trials = trials.bySource.s1;
   // A partial offer count would inflate the yield, so it needs both reads complete.
-  const s1YieldPct = truncated ? null : calcPct(s1Trials, offers.offersSent);
-  const s1Yield = truncated ? "n/a" : fmtPct(s1Trials, offers.offersSent);
+  const uncertain = offers.acceptanceUnknown > 0;
+  const s1YieldPct = truncated || uncertain ? null : calcPct(s1Trials, offers.offersSent);
+  const s1Yield = truncated || uncertain ? "n/a" : fmtPct(s1Trials, offers.offersSent);
   const yieldLine = `${plural(s1Trials, "trial")} from ${plural(offers.offersSent, "S1 offer")} in ${SIGNUP_TRIAL_WINDOW_DAYS}d (${s1Yield}).`;
 
   const guardrails: GuardrailResult[] = [
@@ -275,8 +276,14 @@ export function evaluateSignupToTrialRate(
     cause = `0 S1 trial offers sent in ${SIGNUP_TRIAL_WINDOW_DAYS}d; only ${plural(offers.eligible, "account")} eligible (need ${S1_OFFERS_MIN_ELIGIBLE} to judge).`;
   }
 
+  const uncertainty = `${plural(offers.acceptanceUnknown, "offer")} with unknown acceptance`;
+  if (uncertain) {
+    verdict = "INCONCLUSIVE";
+    cause = `${cause} ${uncertainty}. Check Resend before calculating yield.`;
+  }
   const primaryValue =
-    `S1 ${s1Trials}/${offers.offersSent} offers (${s1Yield}) in ${SIGNUP_TRIAL_WINDOW_DAYS}d` +
+    (uncertain ? `S1 yield unavailable · ${uncertainty}` :
+      `S1 ${s1Trials}/${offers.offersSent} offers (${s1Yield}) in ${SIGNUP_TRIAL_WINDOW_DAYS}d`) +
     ` · all sources ${latestTrials}/${latestSignups} signups${latestDay ? ` on ${latestDay}` : ""}, ${rollingTrials}/${rollingSignups} in ${SIGNUP_TRIAL_WINDOW_DAYS}d` +
     (truncated ? " · counts are lower bounds [truncated]" : "");
 
@@ -406,6 +413,7 @@ export function evaluateSignupToTrialRate(
       rollingRatePct,
       rollingSignupFlowRatePct,
       s1Offers: {
+        acceptanceUnknown: offers.acceptanceUnknown,
         sent: offers.offersSent,
         sentWithoutOffer: offers.sentWithoutOffer,
         eligible: offers.eligible,

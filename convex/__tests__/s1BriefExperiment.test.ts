@@ -238,6 +238,10 @@ describe("S1 brief experiment", () => {
     await finish(t);
     expect(fetch).not.toHaveBeenCalled();
     expect((await read(t, Date.now())).followerSample).toMatchObject({ offersSent: 0, acceptanceUnknown: 1 });
+    const daily = await t.query(internal.readouts.ledger.readS1TrialOffersPage, {
+      startMs: assignedAt, endMs: assignedAt + day, now: Date.now(), cursor: null, pageSize: 25,
+    });
+    expect(daily.acceptanceUnknown).toBe(1);
   });
 
   test.each(["rollback", "suppressed", "trial"] as const)(

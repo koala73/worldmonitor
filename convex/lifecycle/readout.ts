@@ -23,7 +23,7 @@ import {
   summarizePaymentRevocations,
 } from "../payments/subscriptionHelpers";
 import { CHECKOUT_SESSION_EVENT_RETENTION_MS, reportPaymentOutcome } from "../payments/checkoutSessionLog";
-import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
+import { hasUnknownS1Acceptance, READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { alertExperimentId } from "../readouts/types";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
 import {
@@ -1112,10 +1112,7 @@ export const s1BriefExperiment = internalQuery({
       const bucket = arms[arm];
       bucket.assigned++;
       if (row.offersTrial && row.sentAt !== undefined && row.sentAt <= asOfMs) bucket.offersSent++;
-      // offersTrial is set when storing the payload and survives terminal cleanup.
-      // A provider POST may have succeeded before the ledger recorded acceptance.
-      if (row.offersTrial && row.sentAt === undefined &&
-          (row.status === "skipped" || row.status === "abandoned")) bucket.acceptanceUnknown++;
+      if (hasUnknownS1Acceptance(row)) bucket.acceptanceUnknown++;
       const week = assignedAt + 7 * DAY_MS;
       if (week > asOfMs) continue;
       bucket.mature7d++;

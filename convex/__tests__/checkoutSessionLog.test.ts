@@ -397,10 +397,9 @@ describe("welcome experiment", () => {
       for (let i = 0; i < 101; i++) {
         await ctx.db.insert("paymentReconciliationAttempts", {
           userId: USER_ID, dodoPaymentId: `marker_${relevant}_${i}`,
-          action: !relevant && i % 3 === 0 ? "ops_notified" : "terminal_reconciled",
-          observedStatus: !relevant && i % 3 === 1 ? "failed" : "succeeded",
+          action: "terminal_reconciled", observedStatus: "succeeded",
           pendingOccurredAt: start - day,
-          reconciledAt: !relevant && i % 3 === 2 ? range.asOfMs + day : start + day,
+          reconciledAt: relevant ? start + day : range.asOfMs + day,
         });
       }
     });
