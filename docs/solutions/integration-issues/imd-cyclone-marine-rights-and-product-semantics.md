@@ -103,6 +103,29 @@ narrative. Page health records `synopticOmitted`, `primaryFailure`, and any
 `fallbackFailure`. A page with no synoptic row at all is still a changed layout
 and fails closed.
 
+## All bulletin pages gone, December 21
+
+From 03:45 UTC on December 21 every `mausam.imd.gov.in/Forecast/*` page returned
+404, and the saved records expired. IMD was still issuing the bulletins, so the
+seeder now reads two other official copies, for failed pages only
+(`scripts/lib/imd-alternate-sources.mjs`):
+
+- The PDF each regional office uploads to `rsmcnewdelhi.imd.gov.in`. Chennai and
+  Bhubaneswar use their own layouts. The other offices upload a print of the
+  mausam page, so those reuse the page parser.
+- The GMDSS high-seas bulletin (`FQIN01 DEMS`) on `tgftp.nws.noaa.gov`. Its four
+  areas are larger than the sea areas, so its records keep their own product name
+  instead of standing in for `seaBulletin`.
+
+Offices upload late or skip an issue, so an expired PDF is common and is
+rejected. Layouts change during cyclones: Chennai puts several coasts and a
+sea-area section in one PDF, and Visakhapatnam uploaded scanned images in October
+and November 2025, which have no text to parse. Test layout changes against the
+RSMC archive, not only against a quiet day.
+
+Before calling an upstream outage unfixable, look for other official copies of
+the same product. WMO bulletins are relayed by other national services.
+
 ## Related Issues
 
 - Fixes #7005.

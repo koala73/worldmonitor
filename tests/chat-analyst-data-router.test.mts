@@ -1210,6 +1210,23 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(kept, /Lakshadweep area\. Other: New coast\.(\n|$)/, 'a stretch from a page this list does not know is still named');
   });
 
+  it('answers a question about one sea from the high-seas areas when IMD\'s sea-area pages are down', () => {
+    const row = (page: string, area: string, seaCondition: string) => ({
+      page, area, seaCondition, issuedAt: Date.parse('2026-12-21T08:00:00Z'), issuedBy: 'IMD NEW DELHI', hasTttWarning: false,
+    });
+    const text = buildCycloneBulletins({
+      products: { seaBulletin: { status: 'failed' }, highSeasBulletin: { status: 'ok' } },
+      seaBulletins: [
+        row('high-seas-arabian-sea', 'Arabian Sea, north of 10°N', 'Wave height 0.5-3.0 MTR.'),
+        row('high-seas-bay-of-bengal', 'Bay of Bengal, north of 10°N', 'Wave height 1.5-2.5 MTR.'),
+      ],
+      coastalBulletins: [],
+    }, input('How rough is the Bay of Bengal today?'))!;
+    assert.match(text, /Bay of Bengal, 1 high-seas areas, issued/);
+    assert.match(text, /Sea state by area: Bay of Bengal, north of 10°N Wave height 1\.5-2\.5 MTR/);
+    assert.doesNotMatch(text, /Wave height 0\.5-3\.0/);
+  });
+
   it('cyclone bulletins: a sea with no warning still gives its sea state, and the asked sea its wind', () => {
     const imd = payload('weather:imd-cyclone-marine:v1');
     const arabian = buildCycloneBulletins(imd, input('What is the sea state in the Arabian Sea for shipping today?'))!;

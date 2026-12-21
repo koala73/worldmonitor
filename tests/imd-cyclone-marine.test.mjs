@@ -366,7 +366,7 @@ test('a run where every page fails is unavailable and does not activate, even wi
 test('API-only and PDF-only products are disabled with an explicit reason, not dropped', () => {
   const snapshot = assembleImdSnapshot({ pageResults: parsedResults(), now: NOW });
   assert.deepEqual(IMD_PRODUCT_IDS, [
-    'cycloneTrack', 'cycloneWind', 'cycloneCou', 'portWarning', 'seaBulletin', 'coastalBulletin', 'fishermenWarning',
+    'cycloneTrack', 'cycloneWind', 'cycloneCou', 'portWarning', 'seaBulletin', 'highSeasBulletin', 'coastalBulletin', 'fishermenWarning',
   ]);
   const disabled = Object.fromEntries(IMD_PRODUCT_IDS
     .filter((id) => snapshot.products[id].status === 'disabled')
@@ -378,6 +378,7 @@ test('API-only and PDF-only products are disabled with an explicit reason, not d
     portWarning: 'PDF_ONLY_PORT_SIGNALS_IN_COASTAL_BULLETINS',
     fishermenWarning: 'PDF_ONLY',
   });
+  assert.equal(snapshot.products.highSeasBulletin.status, 'standby');
   for (const key of ['cyclones', 'windRadii', 'cones', 'portWarnings', 'fishermenWarnings', 'cycloneEvents', 'portAlerts']) {
     assert.deepEqual(snapshot[key], [], key);
   }

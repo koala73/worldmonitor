@@ -24,6 +24,7 @@ import {
   validateImdEnvelope,
 } from './lib/imd-cyclone-marine.mjs';
 
+import { recoverImdPages } from './lib/imd-alternate-sources.mjs';
 import { createImdFailureCapture } from './lib/imd-failure-evidence.mjs';
 
 loadEnvFile(import.meta.url);
@@ -65,7 +66,7 @@ async function fetchSnapshot({ runStartedAtMs } = {}) {
   } catch {
     console.warn('imd-cyclone-marine: failure evidence unavailable');
   }
-  return fetchImdCycloneMarine({ userAgent: CHROME_UA, previous, previousReadFailed, captureFailure });
+  return fetchImdCycloneMarine({ userAgent: CHROME_UA, previous, previousReadFailed, captureFailure, recoverPages: recoverImdPages });
 }
 
 runSeed('weather', 'imd-cyclone-marine', IMD_CANONICAL_KEY, fetchSnapshot, {
@@ -76,6 +77,8 @@ runSeed('weather', 'imd-cyclone-marine', IMD_CANONICAL_KEY, fetchSnapshot, {
   zeroIsValid: true,
   schemaVersion: 1,
   maxStaleMin: 45,
+  // Nine failed pages plus their alternates, each allowed its full timeout.
+  fetchPhaseTimeoutMs: 6 * 60 * 1000,
   contentMeta: imdContentMeta,
   maxContentAgeMin: IMD_MAX_CONTENT_AGE_MIN,
   afterPublish: afterImdPublish,

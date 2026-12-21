@@ -1,0 +1,39 @@
+1
+COASTAL WEATHER BULLETIN
+DATE : 21-12-2026   TIME OF ISSUE: 0800 UTC
+FROM: AREA CYCLONE WARNING CENTRE CHENNAI
+SYNOPTIC SYSTEM:   NIL
+_______________________________________________________________________________________
+B1 : L
+B2:   B
+PRIORITY OF MESSAGE:   IMPORTANT
+DAILY ONE BULLETIN (AURORA) FOR SOUTH TAMIL NADU COAST VALID FOR 12
+HRS FROM   21/1000 UTC TO 21/2200 UTC:
+WIND   :   MAINLY NORTHEASTERLY 15-20 KNOTS GUSTING TO 25 KNOTS
+OCASSIONALLY.
+WEATHER   :   MAINLY DRY.
+VISIBILITY   :   GOOD.
+SEA CONDITION:   MODERATE BECOMING ROUGH IN GUST.
+PORT SIGNAL   :   NIL.
+OCEAN CURRENT/SWELL SURGE ALERT :
+Swell   Surge   Alert   for   the   coast   of   KANNIYAKUMARI,TAMIL   NADU   from   Neerodi   To
+Arockiyapuram. Swell waves in the range of 15.0 - 17.0 sec period with 1.0 - 1.1 m height are
+forecasted during 17:30 hours on 20-12-2026 to 05:30 hours on 21-12-2026. It advised that there is a
+possibility of surging of waves, boats to ply with utmost vigilance, recreation with due care.
+Swell Surge Alert for the coast of RAMANATHAPURAM,TAMIL NADU from Rojma Nagar To
+Theerthaandathanam. Swell waves in the range of 15.0 - 18.0 sec period with 1.0 - 1.1 m height are
+forecasted during 17:30 hours on 20-12-2026 to 11:30 hours on 22-12-2026. It advised that there is a
+possibility of surging of waves, boats to ply with utmost vigilance, recreation with due care.
+Swell Surge Alert for the coast of THOOTHUKKUDI,TAMIL NADU from Periyathalai To Vembar.
+Swell waves in the range of 16.0 - 18.0 sec period with 1.0 - 1.1 m height are forecasted during 17:30
+hours on 20-12-2026 to 14:30 hours on 22-12-2026. It advised that there is a possibility of surging of
+waves, boats to ply with utmost vigilance, recreation with due care.
+Swell Surge Alert for the coast of TIRUNELVELI,TAMIL NADU from Kuttapulli To Kooduthalai.
+Swell waves in the range of 14.0 - 17.0 sec period with 1.1 - 1.2 m height are forecasted during 17:30
+hours on 20-12-2026 to 05:30 hours on 21-12-2026. It advised that there is a possibility of surging of
+waves, boats to ply with utmost vigilance, recreation with due care.
+2
+Duty Officer
+For Director In-Charge
+Area Cyclone Warning Centre
+Regional Meteorological Centre, Chennai
