@@ -73,7 +73,7 @@ import {
   onEntitlementVerificationChange,
 } from '@/services/entitlements';
 import { hasPremiumAccess } from '@/services/panel-gating';
-import { getSubscription, isSubscriptionLoaded, onSubscriptionChange, openBillingPortal, prereserveBillingPortalTab, type SubscriptionInfo } from '@/services/billing';
+import { getSubscription, hasSubscriptionSnapshotForUser, isSubscriptionLoaded, onSubscriptionChange, openBillingPortal, prereserveBillingPortalTab, type SubscriptionInfo } from '@/services/billing';
 import { BusinessSeatsSection } from '@/components/BusinessSeatsSection';
 import { EnterpriseSeatsSection } from '@/components/EnterpriseSeatsSection';
 import {
@@ -2772,14 +2772,19 @@ export class UnifiedSettings {
     const desktopOffer = price.closest('[data-api-starter-offer]');
     if (desktopOffer) {
       price.textContent = 'Review the API Starter price before you confirm.';
-      if (!isSubscriptionLoaded() && !getSubscription()) return;
     }
     void import('../../shared/product-facts.generated.json').then(({ default: facts }) => {
-      // Only an active individual Pro Annual switch keeps annual billing.
-      const sub = getSubscription();
-      const annual = desktopOffer && this.ownsApiStarterSwitchSource(sub) && sub?.planKey === 'pro_annual';
+      // Read after the import so an account change or failed refresh wins.
+      let period: 'monthly' | 'annual' = 'monthly';
+      if (desktopOffer) {
+        const userId = getAuthState().user?.id;
+        if (!userId || !hasSubscriptionSnapshotForUser(userId)) return;
+        const sub = getSubscription();
+        if (sub && !sub.apiStarterOfferPeriod) return;
+        period = sub?.apiStarterOfferPeriod ?? 'monthly';
+      }
+      const annual = period === 'annual';
       const key = annual ? 'api_starter_annual' : 'api_starter';
-      const period = annual ? 'annual' : 'monthly';
       const plan = facts.plans.find(p => p.planKey === key && p.currentForCheckout && p.billingPeriod === period);
       if (!plan?.price) return;
       const amount = new Intl.NumberFormat(getLocale(), {

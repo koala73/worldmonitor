@@ -679,6 +679,11 @@ export const getSubscriptionForUser = query({
     if (allSubs.length === 0) return null;
 
     const now = Date.now();
+    // Match checkout's index order before sorting for the billing display.
+    const starter = selectPlanChangeCandidate("api_starter", allSubs, now);
+    const apiStarterOfferPeriod: "annual" | "monthly" | null = starter.ok
+      ? (starter.toPlanKey === "api_starter_annual" ? "annual" : "monthly")
+      : (API_STARTER_NOT_SWITCHABLE.has(starter.reason) ? "monthly" : null);
     allSubs.sort((a, b) => compareSubscriptionsForSelection(a, b, now));
 
     // Safe: we checked length > 0 above
@@ -710,6 +715,7 @@ export const getSubscriptionForUser = query({
       // Never expose/store the provider subscription id in browser storage.
       // A new subscription row gets a new Convex id, so win-backs re-onboard.
       activationKey: subscription._id,
+      apiStarterOfferPeriod,
       // Markerless cohort candidate for Pro Activation. This deliberately
       // exposes no billing dates or provider ids. The atomic claim mutation
       // re-checks delivery/API/MCP activation immediately before opening,
