@@ -26,6 +26,8 @@ import { openExternalUrl, prereserveExternalTab } from './external-navigation';
 import type { Id } from '../../convex/_generated/dataModel';
 
 export interface SubscriptionInfo {
+  // Older deployments omit the offer. A blocked switch has no rate to show.
+  apiStarterOfferPeriod?: 'monthly' | 'annual' | null;
   // Opaque Convex subscription-row identity for Pro Activation fire-once
   // keying. Optional across a mixed frontend/backend deploy; onboarding waits
   // for the updated response instead of persisting a provider billing id.

@@ -73,7 +73,7 @@ import {
   onEntitlementVerificationChange,
 } from '@/services/entitlements';
 import { hasPremiumAccess } from '@/services/panel-gating';
-import { getSubscription, isSubscriptionLoaded, onSubscriptionChange, openBillingPortal, prereserveBillingPortalTab, type SubscriptionInfo } from '@/services/billing';
+import { getSubscription, hasSubscriptionSnapshotForUser, isSubscriptionLoaded, onSubscriptionChange, openBillingPortal, prereserveBillingPortalTab, type SubscriptionInfo } from '@/services/billing';
 import { BusinessSeatsSection } from '@/components/BusinessSeatsSection';
 import { EnterpriseSeatsSection } from '@/components/EnterpriseSeatsSection';
 import {
@@ -934,6 +934,7 @@ export class UnifiedSettings {
     this.unsubscribeSubscription?.();
     this.unsubscribeSubscription = onSubscriptionChange(() => {
       this.replaceUpgradeSection();
+      this.refreshApiStarterPrice();
       this.refreshSummaries();
       // Ask for seats whenever the account has ANY subscription row, and let
       // the server decide who owns seats. Filtering here on the display row's
@@ -2765,6 +2766,34 @@ export class UnifiedSettings {
   // API Keys tab
   // ---------------------------------------------------------------------------
 
+  private refreshApiStarterPrice(): void {
+    const price = this.overlay.querySelector<HTMLElement>('[data-api-starter-price]');
+    if (!price) return;
+    const desktopOffer = price.closest('[data-api-starter-offer]');
+    if (desktopOffer) {
+      price.textContent = 'Review the API Starter price before you confirm.';
+    }
+    void import('../../shared/product-facts.generated.json').then(({ default: facts }) => {
+      // Read after the import so an account change or failed refresh wins.
+      let period: 'monthly' | 'annual' = 'monthly';
+      if (desktopOffer) {
+        const userId = getAuthState().user?.id;
+        if (!userId || !hasSubscriptionSnapshotForUser(userId)) return;
+        const sub = getSubscription();
+        if (sub && !sub.apiStarterOfferPeriod) return;
+        period = sub?.apiStarterOfferPeriod ?? 'monthly';
+      }
+      const annual = period === 'annual';
+      const key = annual ? 'api_starter_annual' : 'api_starter';
+      const plan = facts.plans.find(p => p.planKey === key && p.currentForCheckout && p.billingPeriod === period);
+      if (!plan?.price) return;
+      const amount = new Intl.NumberFormat(getLocale(), {
+        style: 'currency', currency: plan.priceCurrency, currencyDisplay: 'code',
+      }).format(plan.price);
+      price.textContent = `API Starter costs ${amount} per ${annual ? 'year' : 'month'}.`;
+    }).catch(() => { /* Keep the disclosure if the catalog cannot load. */ });
+  }
+
   private attachApiKeysHandlers(): void {
     // Enter to submit (only exists when entitled user sees full UI)
     const apiKeyInput = this.overlay.querySelector<HTMLInputElement>('[data-api-keys-host] .api-keys-name-input');
@@ -2774,17 +2803,7 @@ export class UnifiedSettings {
       });
     }
 
-    const starterPrice = this.overlay.querySelector<HTMLElement>('[data-api-starter-price]');
-    if (starterPrice) {
-      void import('../../shared/product-facts.generated.json').then(({ default: facts }) => {
-        const plan = facts.plans.find(p => p.planKey === 'api_starter' && p.currentForCheckout && p.billingPeriod === 'monthly');
-        if (!plan?.price) return;
-        const price = new Intl.NumberFormat(getLocale(), {
-          style: 'currency', currency: plan.priceCurrency, currencyDisplay: 'code',
-        }).format(plan.price);
-        starterPrice.textContent = `API Starter costs ${price} per month.`;
-      }).catch(() => { /* Keep the checkout disclosure if the catalog cannot load. */ });
-    }
+    this.refreshApiStarterPrice();
 
     // Gate CTA click (sign-in for anonymous, API Starter checkout otherwise).
     // The free prompt's "Upgrade to Pro" uses the delegated .upgrade-pro-cta.
@@ -3072,6 +3091,7 @@ export class UnifiedSettings {
         </div>
         <div class="api-starter-offer" data-api-starter-offer>
           <p class="api-keys-desc">Need the REST API, SDKs or webhooks for your organization's internal tools? API Starter adds them to your dashboard. Customer-facing products need API Business.</p>
+          <p class="api-keys-desc"><strong data-api-starter-price>Review the API Starter price before you confirm.</strong> Taxes and credits may change the amount due today.</p>
           ${checkoutConsentHtml(WEB_APP_ORIGIN)}
           <button class="btn btn-secondary api-keys-gate-btn">Upgrade to API Starter</button>
         </div>
