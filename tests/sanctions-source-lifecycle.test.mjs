@@ -532,7 +532,7 @@ describe('sanctions source lifecycle', () => {
         io: { ingestEuOfficialJournal: async options => { asked = options; return { supplement: supplementOf(lawRow(1), lawRow(2)), error: null }; } } });
       assert.deepEqual(normalize(asked.heldRecords.map(record => record.id)), [`${EU_SOURCE}:1`]);
       assert.equal(asked.publishedAt, now - 86400000);
-      assert.equal(asked.previous, undefined);
+      assert.deepEqual(normalize(asked.previous.records), [], 'the first run found nothing to add');
       assert.ok(asked.timeoutMs > 0 && asked.timeoutMs <= EU_OJ_TIMEOUT_MS);
 
       assert.deepEqual(euIds(down), [`${EU_SOURCE}:1`, `${EU_SOURCE}:oj-32026R2829-1-1`, `${EU_SOURCE}:oj-32026R2829-1-2`]);
