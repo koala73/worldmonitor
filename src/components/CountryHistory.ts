@@ -128,8 +128,13 @@ export class CountryHistory {
         ? new Date(snapshotAt).toISOString().slice(11, 16)
         : '';
       const note = snapshotUtc
-        ? `Daily snapshot (${snapshotUtc} UTC) · live Instability Index above updates intraday.`
-        : 'Daily snapshot · live Instability Index above updates intraday.';
+        ? t('countryHistory.snapshotNoteWithTime', {
+            time: snapshotUtc,
+            defaultValue: `Daily snapshot (${snapshotUtc} UTC) · live Instability Index above updates intraday.`,
+          })
+        : t('countryHistory.snapshotNote', {
+            defaultValue: 'Daily snapshot · live Instability Index above updates intraday.',
+          });
       detail.append(this.element('p', note, 'country-history-snapshot-note'));
     }
     if (point.ciiVersionBreak || point.resilienceVersionBreak) detail.append(this.element('p', t('countryHistory.break'), 'country-history-notice'));
