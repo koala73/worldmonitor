@@ -42,6 +42,7 @@ import {
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import reservoirLevelAlerts from './lib/reservoir-level-alerts.cjs';
 import { publishNotificationEventOutcome } from './regional-snapshot/alert-emitter.mjs';
+import { notificationQueueingEnabled } from './shared/notification-dedup.cjs';
 
 loadEnvFile(import.meta.url);
 
@@ -525,6 +526,8 @@ export function toAlertRecord(r) {
 
 /** Level alerts over the reservoirs a run just published; their state lives beside the seed keys. */
 export async function publishLevelAlerts(data, creds, publish = publishNotificationEventOutcome) {
+  // A skipped measurement must not be recorded as answered (#12779).
+  if (!notificationQueueingEnabled()) return { published: 0, failed: 0, seeded: 0, stateWritten: false };
   const records = (Array.isArray(data?.reservoirs) ? data.reservoirs : []).map(toAlertRecord);
   return reservoirLevelAlerts.publishReservoirLevelAlerts(records, {
     async readState(key, onError) {

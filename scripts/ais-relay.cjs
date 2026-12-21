@@ -142,6 +142,7 @@ const {
   classifySetNxResult,
   recordDedupOutcome,
   releaseFailOpenFallback,
+  notificationQueueingEnabled,
 } = require('./shared/notification-dedup.cjs');
 const {
   AVIATION_MIN_SERVED_COVERAGE,
@@ -563,6 +564,13 @@ if (UPSTASH_REDIS_REST_URL && !UPSTASH_REDIS_REST_URL.startsWith('https://') && 
 }
 if (UPSTASH_ENABLED) {
   console.log(`[Relay] Upstash Redis enabled (key: ${OREF_REDIS_KEY}${UPSTASH_REDIS_REST_URL.startsWith('http://') ? ', insecure-http opt-in' : ''})`);
+}
+// Opt-out for installs that run no notification-relay worker (such as the
+// self-hosted Docker Compose stack), so wm:events:queue does not grow
+// unboundedly or record undelivered alerts as sent (#12779).
+const RELAY_NOTIFICATIONS_ENABLED = notificationQueueingEnabled();
+if (!RELAY_NOTIFICATIONS_ENABLED) {
+  console.log('[Notify] Notification queueing disabled via RELAY_NOTIFICATIONS_ENABLED');
 }
 
 function upstashGet(key, onFailure, timeoutMs = 5000) {
@@ -1170,6 +1178,7 @@ async function settleNotificationPublishes() {
 }
 
 async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false, resolveLink }) {
+  if (!RELAY_NOTIFICATIONS_ENABLED) return false;
   try {
     // Include variant in dedup key so each variant can independently publish the same title
     // (e.g. finance and world users both receive an alert for the same headline).
@@ -6629,25 +6638,27 @@ async function seedClassify() {
       return;
     }
 
-    try {
-      await publishSaudiCivilDefenseAlerts(telegramState.items, {
-        now: Date.now,
-        readCache: upstashGet,
-        writeCache: upstashSet,
-        classify: (posts) => classifyFetchLlm(posts, MAX_POST_CHARS),
-        publish: (event) => publishNotificationEvent({
-          ...event,
-          payload: {
-            ...event.payload,
-            importanceScore: relayComputeImportanceScore(
-              event.severity, event.payload.source, 1, event.payload.publishedAt,
-              { title: event.payload.title, classSource: 'llm', entityCorroborationCount: 0 },
-            ),
-          },
-        }),
-      });
-    } catch (e) {
-      console.warn('[Classify] Saudi Civil Defense alerts failed:', e?.message || e);
+    if (RELAY_NOTIFICATIONS_ENABLED) {
+      try {
+        await publishSaudiCivilDefenseAlerts(telegramState.items, {
+          now: Date.now,
+          readCache: upstashGet,
+          writeCache: upstashSet,
+          classify: (posts) => classifyFetchLlm(posts, MAX_POST_CHARS),
+          publish: (event) => publishNotificationEvent({
+            ...event,
+            payload: {
+              ...event.payload,
+              importanceScore: relayComputeImportanceScore(
+                event.severity, event.payload.source, 1, event.payload.publishedAt,
+                { title: event.payload.title, classSource: 'llm', entityCorroborationCount: 0 },
+              ),
+            },
+          }),
+        });
+      } catch (e) {
+        console.warn('[Classify] Saudi Civil Defense alerts failed:', e?.message || e);
+      }
     }
 
     let totalClassified = 0;
@@ -8134,7 +8145,7 @@ async function runAirTrafficDetector(t) {
         console.log(`[AirTraffic] ${market.code} ${event.kind === 'collapse' ? 'collapse entered' : 'collapse ended'} ratio=${event.ratio.toFixed(2)} onset=${onset}Z`);
         // The market's state moves only once its event is queued, so a failed
         // publish is retried on the next bin, which still meets the condition.
-        if (!(await publishNotificationEvent(airTrafficDetector.buildCollapseNotification(event)))) continue;
+        if (RELAY_NOTIFICATIONS_ENABLED && !(await publishNotificationEvent(airTrafficDetector.buildCollapseNotification(event)))) continue;
       }
       next[market.code] = s;
     }
@@ -8384,15 +8395,17 @@ async function seedChokepointWarmPing() {
     // no direct write needed here.
     // The status key has a 5-min TTL, shorter than the tick, so the alert
     // check reads the response, not Redis.
-    const alerts = await publishChokepointDisruptionAlerts(data, {
-      now: Date.now,
-      readState: upstashGet,
-      writeState: upstashSet,
-      publish: publishNotificationEvent,
-      log: (message) => console.warn(message),
-    });
-    if (alerts === null) console.warn('[Chokepoints] Disruption alert state unreadable; skipped this tick');
-    else if (alerts.published || alerts.failed || !alerts.stateWritten) console.log(`[Chokepoints] Disruption alerts: published=${alerts.published} failed=${alerts.failed}${alerts.stateWritten ? '' : ' stateWritten=false'}`);
+    if (RELAY_NOTIFICATIONS_ENABLED) {
+      const alerts = await publishChokepointDisruptionAlerts(data, {
+        now: Date.now,
+        readState: upstashGet,
+        writeState: upstashSet,
+        publish: publishNotificationEvent,
+        log: (message) => console.warn(message),
+      });
+      if (alerts === null) console.warn('[Chokepoints] Disruption alert state unreadable; skipped this tick');
+      else if (alerts.published || alerts.failed || !alerts.stateWritten) console.log(`[Chokepoints] Disruption alerts: published=${alerts.published} failed=${alerts.failed}${alerts.stateWritten ? '' : ' stateWritten=false'}`);
+    }
   } catch (e) {
     console.warn('[Chokepoints] Warm-ping error:', e?.message || e);
   }

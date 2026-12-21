@@ -127,6 +127,23 @@ describe('seed-intelligence-findings', () => {
     assert.deepEqual(queue.map((e) => e.payload.findingId), ['A', 'B']);
   });
 
+  it('queues and claims nothing when the install has no notification worker (#12779)', async (t) => {
+    const before = process.env.RELAY_NOTIFICATIONS_ENABLED;
+    t.after(() => {
+      if (before === undefined) delete process.env.RELAY_NOTIFICATIONS_ENABLED;
+      else process.env.RELAY_NOTIFICATIONS_ENABLED = before;
+    });
+    const { redis, queue, store } = fakeRedis();
+    const finding = { findingId: 'f1', findingType: 'convergence', edition: 'full', title: 'Source Convergence', description: 'x', confidence: 0.9, severity: 'critical', detectedAt: NOW, memberLinks: ['a', 'b'] };
+    const failed = [];
+    process.env.RELAY_NOTIFICATIONS_ENABLED = 'false';
+    assert.equal(await publishNewFindings([{ ...finding }], redis, failed), 0);
+    assert.deepEqual([queue, failed], [[], []]);
+    assert.ok(![...store.values()].includes('pending'));
+    process.env.RELAY_NOTIFICATIONS_ENABLED = 'true';
+    assert.equal(await publishNewFindings([{ ...finding }], redis, failed), 1);
+  });
+
   it('a finding that strengthens to critical in its bucket is queued again under the same id', async () => {
     const { redis, queue } = fakeRedis();
     const base = { findingId: 'f1', findingType: 'velocity_spike', edition: 'full', title: 'News Velocity Spike', description: 'x', confidence: 0.8, severity: 'high', detectedAt: NOW, memberLinks: [] };

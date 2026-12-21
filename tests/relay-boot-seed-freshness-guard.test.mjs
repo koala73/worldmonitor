@@ -340,10 +340,10 @@ test('navigation gaps share the NGA diagnostic tag without skipping disruption c
   const messages = [];
   let checked;
   const run = new Function('fetch', 'console', 'warmPingHeaders', 'CHOKEPOINT_RPC_URL',
-    'publishChokepointDisruptionAlerts', 'upstashGet', 'upstashSet', 'publishNotificationEvent',
+    'RELAY_NOTIFICATIONS_ENABLED', 'publishChokepointDisruptionAlerts', 'upstashGet', 'upstashSet', 'publishNotificationEvent',
     `return (${fn})();`);
   await run(async () => Response.json(data), { warn: message => messages.push(message) }, () => ({}), 'test',
-    async payload => { checked = payload; return { stateWritten: true }; });
+    true, async payload => { checked = payload; return { stateWritten: true }; });
   assert.deepEqual(checked, data);
   assert.match(messages[0], /\[nga\].*1\/2/);
 });
