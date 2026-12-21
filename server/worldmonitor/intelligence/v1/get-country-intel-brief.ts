@@ -9,7 +9,7 @@ import { ValidationError } from '../../../../src/generated/server/worldmonitor/i
 
 import { isAssignedCountryCode } from '../../../../shared/country-code-resolve';
 import { countryDisplayName } from '../../../../shared/country-mention.js';
-import { cachedFetchJson, cachedFetchJsonWithMeta, deleteRedisKey, getCachedJson, setCachedJsonIfAbsent } from '../../../_shared/redis';
+import { cachedFetchJson, cachedFetchJsonWithMeta, compareAndDeleteRedisKey, getCachedJson, setCachedJsonIfAbsent } from '../../../_shared/redis';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { displayNameForIso2 } from '../../../_shared/country-normalize';
 import { UPSTREAM_TIMEOUT_MS, TIER1_COUNTRIES, sha256Hex } from './_shared';
@@ -20,7 +20,7 @@ import { isCallerPremium } from '../../../_shared/premium-check';
 import { markLlmProviderAccepted, markUnservedLlmResponse } from '../../../_shared/response-headers';
 import { sanitizeForPrompt } from '../../../_shared/llm-sanitize.js';
 import { ENERGY_SPINE_KEY_PREFIX } from '../../../_shared/cache-keys';
-import { deriveCountryIntelCacheKey, fetchSharedCountryContext } from './_country-brief-context';
+import { citedForms, deriveCountryIntelCacheKey, fetchSharedCountryContext } from './_country-brief-context';
 import { buildCountryBriefEvidence, readCountryAirportNotams, readCountryImageryFlags } from './_country-brief-evidence';
 import { isBriefRelevantTitle } from '../../../../shared/brief-relevance.js';
 import { energyEvidenceGrounded, evidenceNumbersGrounded, imageryEvidenceGrounded, isEvidenceLimitClaim, sanctionsEvidenceGrounded } from '../../../../shared/brief-claim-rules.js';
@@ -736,13 +736,22 @@ Rules:
     const digestUrls = (brief: GetCountryIntelBriefResponse | null) =>
       (brief?.sources ?? []).map((source) => source.url).filter((url) => !callerUrls.has(url));
     if (digestUrls(result).length > 0) {
+      const citesRevoked = (urls: ReadonlySet<string>) => {
+        const revokedCitations = citedForms(urls);
+        return digestUrls(result).some((url) => revokedCitations.has(url));
+      };
       const revoked = await readRevokedUrlSet();
       if (!revoked.readable) return unserved();
-      const citesRevoked = () => digestUrls(result).some((url) => revoked.urls.has(url));
-      if (citesRevoked()) {
-        await deleteRedisKey(cacheKey);
+      if (citesRevoked(revoked.urls)) {
+        // Only the copy just read: another request may have published a clean one.
+        await compareAndDeleteRedisKey(cacheKey, JSON.stringify(result));
         result = await loadBrief();
-        if (citesRevoked()) return unserved();
+        // Read again: a URL can be revoked while the rebuild runs.
+        const latest = await readRevokedUrlSet({ fresh: true });
+        if (!latest.readable || citesRevoked(latest.urls)) {
+          console.warn(`[country-intel] withheld a brief for ${req.countryCode}: its sources are still revoked or could not be checked`);
+          return unserved();
+        }
       }
     }
   } catch {

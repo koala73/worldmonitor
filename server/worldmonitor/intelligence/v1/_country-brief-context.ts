@@ -128,6 +128,11 @@ function normalizeUrl(value: unknown): string {
   }
 }
 
+/** Revoked URLs in the form a brief cites them; the set itself holds raw feed links. */
+export function citedForms(urls: ReadonlySet<string>): Set<string> {
+  return new Set([...urls].map(normalizeUrl).filter(Boolean));
+}
+
 function normalizeDate(value: unknown): string {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
   const ms = new Date(value).getTime();
@@ -167,8 +172,10 @@ export function buildSharedCountryContext(
   // news:digest:v1:* has to apply the operator suppression set itself. Skipping
   // it here published a revoked URL in this brief's `sources[]` — and the brief
   // is cached for 6h, so it outlived the digest's own TTL.
+  const revokedCitations = citedForms(revokedUrls);
   const allItems = filterRevokedUrls(flattenDigest(digest), revokedUrls).kept.filter(
-    (item) => typeof item.title === 'string' && item.title.length > 0,
+    (item) => typeof item.title === 'string' && item.title.length > 0
+      && (revokedCitations.size === 0 || !revokedCitations.has(normalizeUrl(item.link ?? item.url))),
   );
   if (allItems.length === 0) return EMPTY_CONTEXT;
 

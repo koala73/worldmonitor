@@ -2279,6 +2279,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       }
       if (raw.includes('llm.example.test/v1/chat/completions')) {
         counters.llmCalls += 1;
+        counters.onLlmCall?.(counters.llmCalls);
         const body = JSON.parse(String(init.body || '{}'));
         userPrompts.push(body.messages?.[1]?.content || '');
         systemPrompts.push(body.messages?.[0]?.content || '');
@@ -2288,9 +2289,12 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
         }) : `brief-${counters.llmCalls}`;
         return jsonResponse({ choices: [{ message: { content: completion ?? content }, ...(finishReason ? { finish_reason: finishReason } : {}) }] });
       }
-      if (raw.includes('/del/')) {
-        store.delete(parseRedisKey(raw, 'del'));
-        return jsonResponse({ result: 1 });
+      if (String(init.body || '').startsWith('["EVAL"')) {
+        const [, , , key, expected] = JSON.parse(init.body);
+        counters.beforeDelete?.(key);
+        const matches = store.get(key) === expected;
+        if (matches) store.delete(key);
+        return jsonResponse({ result: matches ? 1 : 0 });
       }
       if (raw.includes('/get/')) {
         const key = parseRedisKey(raw, 'get');
@@ -3053,6 +3057,76 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       }
     });
   }
+
+  // Caches a brief citing `link` and il-ok, then hands over to `run` with a
+  // `revoke` that also moves the clock past the revocation memo.
+  async function withCachedBrief(t, link, run) {
+    const { module, cleanup } = await importCountryIntelBrief();
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+      { title: 'Israel retracted report', source: 'Reuters', link },
+      { title: 'Israel announces new security framework', source: 'Reuters', link: 'https://example.com/il-ok' },
+    ])]]);
+    const counters = { llmCalls: 0 };
+    const revoked = [];
+    installIntelFetchMock({ store, setKeys: [], userPrompts: [], counters, revoked });
+    const read = () => module.getCountryIntelBrief(
+      makeCtx('https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL'),
+      { countryCode: 'IL' },
+    );
+    const revoke = (url) => {
+      revoked.push(url);
+      const later = Date.now() + 11_000;
+      t.mock.method(Date, 'now', () => later);
+    };
+    try {
+      assert.equal((await read()).sources.length, 2);
+      await run({ store, counters, revoked, read, revoke });
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  }
+
+  for (const [form, revokedUrl] of [
+    ['feed', 'https://example.com/\u00e9'],
+    ['cited', 'https://example.com/%C3%A9'],
+  ]) {
+    it(`rebuilds a cached brief when the ${form} form of its URL is revoked`, async (t) => {
+      await withCachedBrief(t, 'https://example.com/\u00e9', async ({ counters, read, revoke }) => {
+        revoke(revokedUrl);
+        assert.deepEqual((await read()).sources.map((source) => source.url), ['https://example.com/il-ok']);
+        await read();
+        assert.equal(counters.llmCalls, 2, 'one rebuild, then the clean brief is reused');
+      });
+    });
+  }
+
+  it('keeps a clean brief another request published while this one held the revoked copy', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ store, counters, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      counters.beforeDelete = (key) => {
+        const clean = JSON.parse(store.get(key));
+        clean.brief = 'clean replacement';
+        clean.sources = clean.sources.filter((source) => source.url.endsWith('il-ok'));
+        store.set(key, JSON.stringify(clean));
+      };
+      assert.equal((await read()).brief, 'clean replacement');
+      assert.equal(counters.llmCalls, 1, 'the replacement is served, not generated again');
+    });
+  });
+
+  it('withholds a rebuilt brief whose source is revoked during the rebuild', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ counters, revoked, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      counters.onLlmCall = () => revoked.push('https://example.com/il-ok');
+      const out = await read();
+      assert.equal(out.brief, '');
+      assert.deepEqual(out.sources, []);
+    });
+  });
 
   it('names every country in the prompt, not only the tier-1 table', async () => {
     // Non-tier-1 countries got the bare ISO code as their name, which is
