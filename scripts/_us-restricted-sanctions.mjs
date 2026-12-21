@@ -598,6 +598,7 @@ async function fetchUflpaPage(get) {
   const html = (await get(DHS_UFLPA_URL, { budgetShare: DHS_BUDGET_SHARE })).replace(/<(?:br|p|div|li)\b[^<>]*>/gi, '\ufffd');
   const tables = readTables(html);
   if (!/<\/html>$/i.test(html.trimEnd()) || tables.length !== DHS_TABLES
+    || new Set(tables.map(({ rows }) => JSON.stringify(rows))).size !== DHS_TABLES
     || tables.some(({ header }) => !/^(?:Name of Entity|Entity Name)\|Effective Date$/.test(header.join('|')))) {
     fail('URP_LAYOUT_CHANGED', 'DHS page');
   }
@@ -623,7 +624,9 @@ async function fetchUflpaNotice(get, held) {
   for (const name of await readNotice(get, notice, parseUflpaNotice)) list.add(name, { ...noticeOrigin(notice), listedOn: '' });
   const records = list.records();
   const heldRecords = held?.records ?? [];
-  const names = ({ id, _aliases }) => [id, ...(_aliases ?? []).map(normKey).sort()].join('|');
+  // Screening matches whole words, so an alias with different word breaks is a different alias.
+  const words = alias => alias.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const names = ({ id, _aliases }) => [id, ...(_aliases ?? []).map(words).sort()].join('|');
   const heldNames = new Set(heldRecords.map(names));
   const sameRows = heldNames.size === records.length && records.every(record => heldNames.has(names(record)));
   const noticeMs = dayMs(notice.publication_date);
@@ -640,9 +643,10 @@ async function fetchUflpaNotice(get, held) {
   };
 }
 
-async function fetchUflpa(get, held, now) {
+async function fetchUflpa(get, held, clock) {
   try {
-    return { ...await fetchUflpaPage(get), asOf: now };
+    const page = await fetchUflpaPage(get);
+    return { ...page, asOf: clock() };
   } catch (error) {
     console.warn(`  US-UFLPA: DHS page failed (${errorText(error)}), reading the Federal Register notice`);
     return fetchUflpaNotice(get, held);
@@ -689,6 +693,7 @@ function errorText(error) {
 export async function ingestUsRestrictedEntries({
   fetchFn = globalThis.fetch,
   now = Date.now(),
+  clock = Date.now,
   deadlineAt = Infinity,
   heldUflpa = null,
 } = {}) {
@@ -701,7 +706,7 @@ export async function ingestUsRestrictedEntries({
         accept, observe, signal: budgetShare < 1 ? AbortSignal.any([signal, AbortSignal.timeout(Math.floor(budget * budgetShare))]) : signal,
       }));
     try {
-      const { records, publishedOn, asOf } = await URP_FETCHERS[source](get, heldUflpa, now);
+      const { records, publishedOn, asOf } = await URP_FETCHERS[source](get, heldUflpa, clock);
       const publishedAt = Math.max(0, ...publishedOn.map(dayMs).filter(ms => ms <= now));
       return [source, { records, publishedAt, error: null, ...(asOf && { asOf }) }];
     } catch (error) {

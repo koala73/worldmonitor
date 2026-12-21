@@ -49,7 +49,7 @@ function agencies(pages = {}) {
   return { fetchFn, seen };
 }
 
-const ingest = (pages, options = {}) => ingestUsRestrictedEntries({ ...agencies(pages), now, ...options });
+const ingest = (pages, options = {}) => ingestUsRestrictedEntries({ ...agencies(pages), now, clock: () => options.now ?? now, ...options });
 const summary = records => Object.fromEntries(records.map(r => [r.id, [r.name, Number(r.effectiveAt), ...r._aliases]]));
 const editSearch = change => text => {
   const body = JSON.parse(text);
@@ -257,6 +257,7 @@ describe('a blocked or changed page fails its own list and no other', () => {
   const nthTable = (n, change) => text => { let i = 0; return text.replace(/<table[\s\S]*?<\/table>/g, table => (i++ === n ? change(table) : table)); };
   const changedDhsPages = [
     ...[0, 1, 2].map(n => [`is missing table ${n + 1}`, nthTable(n, () => '')]),
+    ['prints one table in place of another', text => nthTable(1, () => text.match(/<table[\s\S]*?<\/table>/g)[0])(text)],
     ['has a table of removed companies', text => text.replace('</body>', `<table><tr><th>Name</th><th>Removal Date</th></tr>${dhsRow('Example Textile Co., Ltd.')}</table></body>`)],
     ['has a row with one cell', nthTable(0, table => table.replace(/<td>June 21, 2022<\/td>/, ''))],
     ['has a row inside a comment', nthTable(0, table => table.replace('<tbody>', `<tbody><!-- ${dhsRow('Example Textile Co., Ltd.')} -->`))],
@@ -287,8 +288,9 @@ describe('a blocked or changed page fails its own list and no other', () => {
   it('keeps the held UFLPA rows when the only notice is older than they are and differs', async () => {
     const heldUflpa = { ...HELD_UFLPA, records: [...HELD_UFLPA.records, { id: 'US-UFLPA:us_dhs_uflpa-example-textile-co-ltd', effectiveAt: '0' }] };
     const newAlias = { ...HELD_UFLPA, records: HELD_UFLPA.records.map((row, i) => (i ? row : { ...row, _aliases: ['Example New Name'] })) };
+    const splitAlias = { ...HELD_UFLPA, records: HELD_UFLPA.records.map(row => ({ ...row, _aliases: row._aliases.map(alias => alias.replace(/ /, '')) })) };
     const sameDay = { ...heldUflpa, asOf: Date.UTC(2026, 9, 29, 18) };
-    for (const held of [heldUflpa, { ...HELD_UFLPA, records: HELD_UFLPA.records.slice(1) }, newAlias, sameDay]) {
+    for (const held of [heldUflpa, { ...HELD_UFLPA, records: HELD_UFLPA.records.slice(1) }, newAlias, splitAlias, sameDay]) {
       const { 'US-UFLPA': list } = (await ingest({ 'dhs-uflpa.html': 403 }, { heldUflpa: held })).lists;
       assert.equal(list.error, 'URP_NOTICE_OUTDATED (FR Doc 2026-22094)');
       assert.deepEqual(list.records, []);
@@ -317,6 +319,8 @@ describe('a blocked or changed page fails its own list and no other', () => {
     // Rows read from the DHS page, then found again in the old notice.
     const dhs = await read({}, null, morning);
     assert.equal(dhs.asOf, morning);
+    const overMidnight = await ingest({}, { now: morning, clock: () => now });
+    assert.equal(overMidnight.lists['US-UFLPA'].asOf, now, 'the time the page was read, not the start of the run');
     const same = await read(oldNotice, { ...dhs, fetchedAt: morning }, now);
     assert.deepEqual([same.error, same.asOf, same.publishedAt], [null, morning, noticeDay]);
     const refused = await read(laterPages, { ...same, fetchedAt: now }, now);
