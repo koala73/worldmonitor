@@ -115,6 +115,34 @@ describe("S1 brief experiment", () => {
     expect(JSON.stringify(final)).not.toContain(follower);
   });
 
+  test("a long payment history leaves other outcomes and the page cursor available", async () => {
+    const t = setup();
+    await t.run(async ctx => {
+      for (const userId of ["long", "paid"]) {
+        await ctx.db.insert("lifecycleEmails", {
+          userId, stage: "s1", status: "sent", claimedAt: assignedAt, sentAt: assignedAt, offersTrial: true,
+          s1Experiment: { startMs, assignedAt, arm: "sample" },
+        });
+      }
+      await ctx.db.insert("digestTrials", {
+        userId: "long", startedAt: assignedAt + day, endsAt: assignedAt + 8 * day, source: "s1",
+      });
+      for (let i = 0; i < 102; i++) {
+        const paid = i === 101;
+        await ctx.db.insert("paymentEvents", {
+          userId: paid ? "paid" : "long", type: "charge", amount: 100, currency: "USD",
+          status: paid ? "succeeded" : "failed", dodoPaymentId: "pay_" + i,
+          occurredAt: assignedAt + day + i, rawPayload: {},
+        });
+      }
+    });
+    vi.setSystemTime(assignedAt + 21 * day);
+    const result = await read(t, Date.now());
+    expect(result.sample).toMatchObject({ mature21d: 2, trial7d: 1, firstPaid: 1, paidTimingUnknown: 1 });
+    expect(result.isDone).toBe(true);
+    expect(result.continueCursor).toEqual(expect.any(String));
+  });
+
   test.each(["", "invalid", String(startMs + 1), String(startMs - 28 * day)])(
     "disabled or outside the enrollment window (%s) keeps followers silent", async value => {
       vi.stubEnv(flag, value);

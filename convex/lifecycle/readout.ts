@@ -22,7 +22,7 @@ import {
   isPaymentChargeRevoked,
   summarizePaymentRevocations,
 } from "../payments/subscriptionHelpers";
-import { CHECKOUT_SESSION_EVENT_RETENTION_MS, firstPaymentOutcome } from "../payments/checkoutSessionLog";
+import { CHECKOUT_SESSION_EVENT_RETENTION_MS, firstPaymentOutcome, PaymentHistoryLimitError } from "../payments/checkoutSessionLog";
 import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { alertExperimentId } from "../readouts/types";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
@@ -1142,8 +1142,13 @@ export const s1BriefExperiment = internalQuery({
         .withIndex("by_user_occurredAt", q => q.eq("userId", row.userId)
           .gte("occurredAt", assignedAt).lt("occurredAt", end)).first();
       if (checkout) bucket.hostedCheckout++;
-      const outcome = await firstPaymentOutcome(ctx, row.userId, assignedAt, end, asOfMs);
-      if (outcome) bucket[outcome]++;
+      try {
+        const outcome = await firstPaymentOutcome(ctx, row.userId, assignedAt, end, asOfMs);
+        if (outcome) bucket[outcome]++;
+      } catch (error) {
+        if (!(error instanceof PaymentHistoryLimitError)) throw error;
+        bucket.paidTimingUnknown++;
+      }
     }
     return { ...arms, isDone, continueCursor };
   },

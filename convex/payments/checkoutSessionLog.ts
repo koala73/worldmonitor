@@ -237,6 +237,8 @@ export const welcomeExperimentFunnel = internalQuery({
   },
 });
 
+export class PaymentHistoryLimitError extends Error {}
+
 /** Account-level first charge in [assignedAt, end), shared by funnel reports. */
 export async function firstPaymentOutcome(
   ctx: QueryCtx, userId: string, assignedAt: number, end: number, asOfMs: number,
@@ -250,7 +252,7 @@ export async function firstPaymentOutcome(
   const earliest = new Map<string, { at: number; tied: boolean }>();
   let scanned = 0;
   for await (const charge of payments) {
-    if (++scanned > HISTORY_LIMIT) throw new Error("Payment history exceeds report limit");
+    if (++scanned > HISTORY_LIMIT) throw new PaymentHistoryLimitError("Payment history exceeds report limit");
     if (charge.type !== "charge" || charge.status !== "succeeded" || charge.amount <= 0) continue;
     firstPaidAt = Math.min(firstPaidAt, charge.occurredAt);
     if (firstPaidAt < assignedAt) break;

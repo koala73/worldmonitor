@@ -140,6 +140,7 @@ Keep results private. Count from assignment, including failed and skipped sends.
 - Primary outcome is `trial7d / mature7d` from any source. Silent controls can start in settings.
   Use `s1Trial7d` only to diagnose attribution. `offersSent` records provider acceptance, not inbox delivery.
 - Compare `hostedCheckout` and `firstPaid` per `mature21d`. Report `paidTimingUnknown` separately.
+  It includes unresolved reconciliation timing and accounts that exceed the 100-row payment scan limit.
   Trial lift alone does not establish paid lift. Missing checkout logs and account deletion limit coverage.
 - Monitor provider complaints and unintended sends immediately. Pause on either, including any
   S1 send to a silent control or holdout. Check seven-day unsubscribes and complaints per mature
@@ -154,7 +155,14 @@ as insufficient evidence to expand. Review any increase in unsubscribes before r
 
 To stop, unset the variable. This blocks new assignments and pending experimental sends at their
 next eligibility check. It cannot recall in-flight mail. Unassigned accounts resume ordinary
-S1 rules. Preserve the optional ledger field and index during a code rollback.
+S1 rules.
+
+For a code rollback, retain the optional ledger field and index. Keep the experiment-aware
+sender and scanner deployed until all runs have drained. An older sender can retry a saved
+sample payload after the switch is off. An older scanner can delete expired held assignments
+and change the denominator. Before reverting either component, verify in Convex that no S1
+rows with `s1Experiment` remain in `claimed` or `held` status and no send actions are in flight.
+Keep the internal report available through the final readout.
 
 ## First five minutes after signup (#12491)
 
