@@ -10,9 +10,9 @@ const RSS_BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/53
 
 /**
  * Extra request headers for RSS hosts whose edge refuses or stalls the
- * default header set. The relay (`scripts/ais-relay.cjs`) and the feed
- * validator (`scripts/validate-rss-feeds.mjs`) both apply this table, so the
- * validator fetches a feed the way production does (#12339).
+ * default header set. The news digest, the relay (`scripts/ais-relay.cjs`) and
+ * the feed validator (`scripts/validate-rss-feeds.mjs`) all apply this table, so
+ * the validator fetches a feed the way production does (#12339).
  *
  * Smartraveller's Akamai edge stalls a request that claims to be Chrome
  * without Chrome's Sec-Fetch-Mode header (read ETIMEDOUT from Railway since

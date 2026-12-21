@@ -24,9 +24,8 @@ import {
   REDIS_PIPELINE_TIMEOUT_MS,
 } from '../../../_shared/redis';
 // @ts-expect-error — JS module, no declaration file
-import { RSS_BROWSER_UA } from '../../../../api/_rss-fetch-headers.js';
-// @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
+import { RSS_BROWSER_UA, rssHostExtraHeaders } from '../../../../scripts/shared/rss-host-headers.cjs';
 import { readBoundedResponsePrefix } from '../../../../api/mcp/bounded-body';
 import {
   classifyStaleSnapshot,
@@ -1215,6 +1214,7 @@ async function fetchRssText(
       'User-Agent': RSS_BROWSER_UA,
       'Accept': 'application/rss+xml, application/xml, text/xml, */*',
       'Accept-Language': 'en-US,en;q=0.9',
+      ...rssHostExtraHeaders(new URL(url).hostname),
     };
     if (validators?.etag) headers['If-None-Match'] = validators.etag;
     if (validators?.lastModified) headers['If-Modified-Since'] = validators.lastModified;

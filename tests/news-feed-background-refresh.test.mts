@@ -160,6 +160,15 @@ describe('feed cache background refresh', () => {
     assert.equal(result.items[0]?.title, 'Story');
   });
 
+  it('sends a host that refuses browsers the headers the relay sends it', async () => {
+    const feed = { name: 'Newsroom', url: 'https://newsroom.co.nz/feed/' };
+    install(({ headers }) => /Chrome/.test(headers.get('user-agent') ?? '')
+      ? new Response('<html>Checking your browser...</html>', { status: 403 })
+      : new Response(rss(['Story'])), feed);
+    const result = await fetchAndParseRss(feed, VARIANT, AbortSignal.timeout(1000));
+    assert.equal(result.items[0]?.title, 'Story');
+  });
+
   it('cancels unread direct and relay error bodies without waiting for cleanup', async () => {
     const cancelled: string[] = [];
     const unavailable = (leg: string) => new Response(new ReadableStream<Uint8Array>({
