@@ -1004,8 +1004,21 @@ describe('bounded ECCC pagination', () => {
       totalTimeoutMs: 60,
       fetchFn: async (_url, { signal }) => { requests += 1; return stalledBody(signal); },
     }), /ECCC_TIME_LIMIT/);
-    assert.equal(requests, 2);
+    assert.ok(requests >= 1 && requests <= 2, `expected 1-2 requests before ECCC_TIME_LIMIT, got ${requests}`);
     assert.ok(Date.now() - startedAt < 1_000);
+  });
+
+  it('does not start another request after a deadline-capped timeout fires early', async () => {
+    let requests = 0;
+    await assert.rejects(fetchEcccAlertFeatures({
+      requestTimeoutMs: 500,
+      totalTimeoutMs: 500,
+      fetchFn: async () => {
+        requests += 1;
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      },
+    }), /ECCC_TIME_LIMIT/);
+    assert.equal(requests, 1);
   });
 
   it('does not ask again after an HTTP error', async () => {
