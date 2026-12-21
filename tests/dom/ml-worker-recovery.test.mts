@@ -378,4 +378,80 @@ describe('MLWorkerManager recovery', () => {
     manager.terminate();
     expect(manager.snapshotAvailableForClustering()).toBe(false);
   });
+
+  // A WASM heap only grows: disposing a model returns its memory to the
+  // runtime's allocator, never to the browser. Measured in Chrome with
+  // e2e/ml-worker-memory-bench.mjs, a worker holds the same footprint after an
+  // unload as before it. Only ending the worker gives the memory back.
+  describe('memory reclaim after unload', () => {
+    it('replaces the worker once the unloaded models outweigh what stays loaded', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('sentiment')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+      const first = workerHarness.instances[0]!;
+
+      await manager.unloadOptionalModels();
+
+      expect(first.terminated).toBe(true);
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
+      expect(workerHarness.instances).toHaveLength(2);
+      expect(workerHarness.instances[1]!.posted.map(({ type, modelId }) => `${type}:${modelId}`)).toEqual([
+        'load-model:embeddings',
+      ]);
+      expect(manager.loadedModelIds).toEqual(['embeddings']);
+    });
+
+    it('keeps the worker when reloading what stays would cost more than was freed', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('summarization')).toBe(true);
+      expect(await manager.loadModel('sentiment')).toBe(true);
+
+      expect(await manager.unloadModel('sentiment')).toBe(true);
+      await Promise.resolve();
+
+      expect(workerHarness.instances).toHaveLength(1);
+      expect(workerHarness.instances[0]!.terminated).toBe(false);
+      expect(manager.loadedModelIds).toEqual(['summarization']);
+    });
+
+    it('waits for in-flight work before replacing the worker', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+      const first = workerHarness.instances[0]!;
+
+      workerHarness.deferEmbeds = true;
+      const embedding = manager.embedTexts(['in flight']);
+      await vi.waitFor(() => expect(first.posted.some(({ type }) => type === 'embed')).toBe(true));
+
+      expect(await manager.unloadModel('ner')).toBe(true);
+      await Promise.resolve();
+      expect(first.terminated).toBe(false);
+
+      const embed = first.posted.find(({ type }) => type === 'embed')!;
+      first.onmessage?.({ data: { type: 'embed-result', id: embed.id, embeddings: [[1, 0]] } } as MessageEvent);
+      await expect(embedding).resolves.toEqual([[1, 0]]);
+
+      expect(first.terminated).toBe(true);
+      workerHarness.deferEmbeds = false;
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
+      expect(manager.loadedModelIds).toEqual(['embeddings']);
+    });
+
+    it('serves a request made while the replacement worker starts', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      const unloading = manager.unloadModel('ner');
+      await expect(unloading).resolves.toBe(true);
+      await expect(manager.embedTexts(['right after'])).resolves.toEqual([[0.25, 0.75]]);
+      expect(workerHarness.instances).toHaveLength(2);
+    });
+  });
 });

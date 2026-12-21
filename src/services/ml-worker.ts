@@ -68,6 +68,10 @@ type WorkerResult =
   | { type: 'reset-complete' }
   | { type: 'error'; id?: string; error: string };
 
+function modelBytes(modelId: string): number {
+  return MODEL_CONFIGS.find(model => model.id === modelId)?.size ?? 0;
+}
+
 export class MLWorkerManager {
   private worker: Worker | null = null;
   private pendingRequests: Map<string, PendingRequest<unknown>> = new Map();
@@ -89,6 +93,11 @@ export class MLWorkerManager {
   private loadedModels = new Set<string>();
   private desiredModels = new Set<string>();
   private pendingModelUnloads = new Map<string, Promise<boolean>>();
+  /**
+   * Weight bytes unloaded from the current worker. The runtime's WASM heap only
+   * grows, so those bytes stay charged to the tab until the worker ends.
+   */
+  private reclaimableBytes = 0;
   private modelProgressCallbacks: Map<string, (progress: number) => void> = new Map();
   /**
    * Detached readiness continuations, keyed by caller label for debuggability.
@@ -318,6 +327,7 @@ export class MLWorkerManager {
               pending.resolve(this.acceptModelLoaded(data.modelId));
             } else if (data.type === 'model-unloaded') {
               this.loadedModels.delete(data.modelId);
+              this.reclaimableBytes += modelBytes(data.modelId);
               const shouldRemainUnloaded = !this.desiredModels.has(data.modelId);
               pending.resolve(shouldRemainUnloaded);
               if (!shouldRemainUnloaded) void this.ensureReady();
@@ -342,6 +352,7 @@ export class MLWorkerManager {
             } else if (data.type === 'status-result') {
               pending.resolve(data.loadedModels);
             }
+            this.reclaimUnloadedMemory();
           }
         }
       };
@@ -395,6 +406,24 @@ export class MLWorkerManager {
     }
 
     return false;
+  }
+
+  /**
+   * Replace the worker when that returns more memory than it costs to reload.
+   * Unloading a model frees nothing the browser can reuse (see
+   * {@link reclaimableBytes}); a fresh worker starts with an empty heap and
+   * reloads only the models still wanted, from the browser cache. Runs only
+   * between requests, so no caller loses work.
+   */
+  private reclaimUnloadedMemory(): void {
+    if (this.reclaimableBytes === 0 || !this.worker || !this.isReady) return;
+    if (this.pendingRequests.size > 0 || this.initPromise) return;
+    let keptBytes = 0;
+    for (const modelId of this.desiredModels) keptBytes += modelBytes(modelId);
+    if (keptBytes > this.reclaimableBytes) return;
+
+    this.cleanup(false, new Error('ML Worker recycled'));
+    void this.ensureReady();
   }
 
   private acceptModelLoaded(modelId: string): boolean {
@@ -519,6 +548,7 @@ export class MLWorkerManager {
       this.worker = null;
     }
     this.isReady = false;
+    this.reclaimableBytes = 0;
     this.loadedModels.clear();
     this.pendingModelUnloads.clear();
     this.modelProgressCallbacks.clear();
