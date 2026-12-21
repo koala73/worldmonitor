@@ -131,14 +131,16 @@ function rssProxyErrorFingerprint(step, error) {
   return ['rss-proxy', step, name];
 }
 
-function concatBytes(chunks, length) {
-  const joined = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    joined.set(chunk, offset);
-    offset += chunk.byteLength;
+// Copies into one doubling buffer: keeping each chunk would let a publisher that
+// sends tiny chunks hold many times the byte cap in per-chunk overhead.
+function appendBytes(buffer, length, chunk) {
+  let target = buffer;
+  if (length + chunk.byteLength > buffer.byteLength) {
+    target = new Uint8Array(Math.max(buffer.byteLength * 2, length + chunk.byteLength));
+    target.set(buffer.subarray(0, length));
   }
-  return joined;
+  target.set(chunk, length);
+  return target;
 }
 
 // Own the deadline through body consumption, without changing other relay callers.
@@ -171,9 +173,9 @@ async function fetchRssResponse(url, options, timeoutMs) {
       const contentType = response.headers.get('content-type');
       // Chosen once enough bytes are in to read the feed's declaration.
       let decoder = null;
-      // Raw chunks: the undecoded head, then the whole body of a single-byte
+      // Raw bytes: the undecoded head, then the whole body of a single-byte
       // feed, whose label can only be checked against all of it.
-      let chunks = [];
+      let raw = new Uint8Array(FEED_CHARSET_SNIFF_BYTES);
       let bytes = 0;
       // End offset of the last complete item, and how far we have scanned for
       // one. Scanning resumes a seam short of the tail so a close tag split
@@ -188,16 +190,16 @@ async function fetchRssResponse(url, options, timeoutMs) {
         controller.signal.throwIfAborted();
         if (done && decoder) break;
         // Fetch exposes decoded bytes; Content-Length may describe compressed data.
-        if (!done) bytes += value.byteLength;
+        if (!done) {
+          if (!decoder || isSingleByteEncoding(decoder.encoding)) raw = appendBytes(raw, bytes, value);
+          bytes += value.byteLength;
+        }
         if (!decoder) {
-          if (!done) chunks.push(value);
           if (!done && bytes < FEED_CHARSET_SNIFF_BYTES) continue;
-          const head = concatBytes(chunks, bytes);
+          const head = raw.subarray(0, bytes);
           decoder = new TextDecoder(feedEncoding(head, contentType));
-          chunks = isSingleByteEncoding(decoder.encoding) ? [head] : [];
           result.data = decoder.decode(head, { stream: true });
         } else {
-          if (isSingleByteEncoding(decoder.encoding)) chunks.push(value);
           result.data += decoder.decode(value, { stream: true });
         }
 
@@ -225,7 +227,7 @@ async function fetchRssResponse(url, options, timeoutMs) {
       }
       if (isSingleByteEncoding(decoder.encoding)) {
         // One byte per character, so the text length is also the byte length.
-        result.data = decodeFeedBody(concatBytes(chunks, bytes).subarray(0, result.data.length), contentType);
+        result.data = decodeFeedBody(raw.subarray(0, result.data.length), contentType);
       }
       if (bounded) result.data += closeOpenElements(result.data);
       return result;

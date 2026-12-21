@@ -4,11 +4,15 @@ export const FEED_CHARSET_SNIFF_BYTES = 256;
 // WHATWG names of the encodings where one byte is always one character.
 const SINGLE_BYTE_ENCODING = /^(?:windows-(?:125\d|874)|iso-8859-|koi8-|ibm866|macintosh|x-mac-cyrillic)/;
 
+// One Content-Type parameter: a token name, then a quoted string (which may
+// hold escaped quotes) or a bare value.
+const HEADER_PARAMETER = /(?:^|[;,\s])([^\s;,="]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s;,"]*))/g;
+
 // Reads whole parameters, so `other="; charset=x"` cannot pass for a charset.
 // MIMEType is not available in the Edge runtime.
 function headerCharset(contentType) {
-  for (const [, name, quoted, bare] of contentType.matchAll(/(?:^|[;,\s])([\w-]+)\s*=\s*(?:"([^"]*)"|'?([\w.:-]+))/g)) {
-    if (name.toLowerCase() === 'charset') return (quoted ?? bare).trim();
+  for (const [, name, quoted, bare] of contentType.matchAll(HEADER_PARAMETER)) {
+    if (name.toLowerCase() === 'charset') return (quoted ?? bare).replace(/[\\'\s]/g, '');
   }
   return undefined;
 }
