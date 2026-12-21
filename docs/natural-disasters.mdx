@@ -15,7 +15,7 @@ When a page fails on `mausam.imd.gov.in`, the seeder reads another official copy
 | Coastal bulletin | The PDF that the regional office uploads to `rsmcnewdelhi.imd.gov.in` | The same coastal areas and fields. Odisha's PDF has no storm-surge row, so that field is `null`. |
 | Sea-area bulletin | The IMD high-seas bulletin (`FQIN01 DEMS`), relayed by the US National Weather Service on `tgftp.nws.noaa.gov` | Four larger areas: the Arabian Sea and the Bay of Bengal, each split at 10°N. These records have `product: highSeasBulletin` and are used only when no sea-area record for that sea is still valid. |
 
-The seeder never publishes a copy whose validity window has ended, or one older than a saved bulletin that is still valid. If a coast's office has not uploaded a current PDF, the coast keeps its saved records until their validity window ends. After that it has no records until a current bulletin appears. Some offices upload scanned images during cyclones. The seeder cannot read those.
+The seeder never publishes a copy whose validity window has ended, or one older than a saved bulletin that is still valid. If a coast's office has not uploaded a current PDF, the coast keeps its saved records until their validity window ends or they are more than 36 hours past their issue time, whichever comes first. After that it has no records until a current bulletin appears. Some offices upload scanned images during cyclones. The seeder cannot read those.
 
 IMD cyclone track, forecast wind radii, and cone of uncertainty are available only from the IMD API, so these products are disabled with the reason `API_ONLY_COVERED_BY_GDACS`. GDACS tropical cyclones, described below, cover the North Indian Ocean. Port warnings and fishermen warnings are PDF-only. Port signals arrive in the coastal bulletins instead. A disabled product or an empty list is not an all-clear.
 
@@ -30,12 +30,12 @@ Each page is parsed on its own:
 - A page that parses and is inside its validity window publishes its area records.
 - A page whose validity window has ended publishes no records. The run still counts as healthy, because IMD replied and the page parsed.
 - A coastal page that fails and is read from its PDF instead reports `status: ok` with `fallbackUsed`, `primaryFailure`, and `sourceUrl`.
-- A page that fails and has no usable other copy keeps its last-good records until their validity window ends. The snapshot reports `coverageState: degraded` and names the page under `products.<id>.pages`. `fallbackFailure` says why the other copy was not used, for example `BULLETIN_EXPIRED`.
+- A page that fails and has no usable other copy keeps its last-good records until their validity window ends, or until 36 hours after their issue time if that comes first. The snapshot reports `coverageState: degraded` and names the page under `products.<id>.pages`. `fallbackFailure` says why the other copy was not used, for example `BULLETIN_EXPIRED`.
 - When every page and every other copy fails, the snapshot reports `coverageState: unavailable`.
 
 To verify a deployment, call the WorldMonitor MCP tool `get_imd_cyclone_marine`. Accept the deployment only when the response has `stale: false`, its IMD snapshot has `coverageState: ok`, and `generatedAt` is later than the deployment time. Also confirm that `https://api.worldmonitor.app/api/health?compact=1` does not list `imdCycloneMarine` in `problems`.
 
-While `mausam.imd.gov.in` pages are failing, the snapshot reports `coverageState: degraded` and health lists `imdCycloneMarine`, even when the other copies work. During such an outage, accept the deployment when all of these are true:
+If only coastal pages fail on `mausam.imd.gov.in` and every one is read from its PDF, the snapshot still reports `coverageState: ok` and the check above applies. A sea-area page stays failed even when high-seas records replace it, and so does a coastal page with no usable PDF. In both cases the snapshot reports `coverageState: degraded` and health can list `imdCycloneMarine`. During such an outage, accept the deployment when all of these are true:
 
 - `stale` is `false`, and `generatedAt` is later than the deployment time.
 - The snapshot has records whose validity window has not ended.
