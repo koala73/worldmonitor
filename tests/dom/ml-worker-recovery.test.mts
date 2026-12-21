@@ -932,5 +932,59 @@ describe('MLWorkerManager recovery', () => {
       const sent = workerHarness.instances.flatMap(worker => worker.posted.map(({ type }) => type));
       expect(sent).not.toContain('vector-store-ingest');
     });
+
+    it('forgives a crash when a model load outlasted the forgiveness window', async () => {
+      const manager = createManager({ recoveryStableMs: 50 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      workerHarness.instances[0]!.emitError('runtime crash');
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
+      const recovered = workerHarness.instances[1]!;
+
+      workerHarness.autoLoadModels = false;
+      const loading = manager.loadModel('ner');
+      await vi.waitFor(() => expect(recovered.pendingModelLoads).toHaveLength(1));
+      await new Promise(resolve => setTimeout(resolve, 120));
+      const state = manager as unknown as { recoveryAttempts: number };
+      expect(state.recoveryAttempts).toBe(1);
+      recovered.respondToNextModelLoad();
+      expect(await loading).toBe(true);
+
+      // Nothing is unloaded here: the restored worker alone earns the reset.
+      await vi.waitFor(() => expect(state.recoveryAttempts).toBe(0));
+      expect(recovered.terminated).toBe(false);
+    });
+
+    it('drops a caller whose initialization finished just before a restart', async () => {
+      const manager = createManager();
+      const first = manager.init();
+      const { initPromise } = manager as unknown as { initPromise: Promise<boolean> };
+      let restarted: Promise<boolean> | null = null;
+      // Queued ahead of the second caller's continuation on the same promise.
+      void initPromise.then(() => {
+        manager.terminate();
+        restarted = manager.init();
+      });
+      const second = manager.init();
+
+      expect(await first).toBe(true);
+      expect(await second).toBe(false);
+      expect(await restarted).toBe(true);
+    });
+
+    it('keeps a waiter from after a restart when the earlier initialization ends', async () => {
+      const manager = createManager();
+      workerHarness.autoReady = false;
+      const first = manager.init();
+      await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(1));
+      manager.terminate();
+      workerHarness.autoReady = true;
+      const restarted = manager.init();
+      const waiter = manager.whenReady('after-restart');
+
+      expect(await first).toBe(false);
+      expect(await restarted).toBe(true);
+      await expect(waiter).resolves.toBe(true);
+    });
   });
 });

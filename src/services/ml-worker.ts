@@ -178,6 +178,7 @@ export class MLWorkerManager {
   }
 
   private async ensureReadyNow(): Promise<boolean> {
+    const lifecycleGeneration = this.lifecycleGeneration;
     while (this.enabled && !this.recoveryBlocked) {
       if (this.isReady && this.hasRestoredDesiredModels()) {
         this.settleReadyWaiters(true);
@@ -188,7 +189,11 @@ export class MLWorkerManager {
         ?? this.initializeAndRestore(this.lifecycleGeneration);
       this.initPromise = initialization;
       try {
-        if (!await initialization) {
+        const initialized = await initialization;
+        // terminate() has already answered this lifecycle's waiters; any that
+        // are registered now belong to the next one.
+        if (lifecycleGeneration !== this.lifecycleGeneration) return false;
+        if (!initialized) {
           this.settleReadyWaiters(false);
           return false;
         }
@@ -471,13 +476,8 @@ export class MLWorkerManager {
     if (keptBytes > reclaimableBytes) return;
     // A swap gives up a working worker. It waits until earlier crashes are
     // forgiven, so a replacement that fails has the full retry budget. The
-    // forgiveness timer does nothing when it fires while a wanted model is
-    // missing (still loading, or failed), so start it again if it has run out;
-    // it calls back here.
-    if (this.recoveryAttempts > 0) {
-      if (!this.recoveryResetTimer && !this.recoveryScheduled) this.scheduleRecoveryBudgetReset();
-      return;
-    }
+    // forgiveness timer calls back here.
+    if (this.recoveryAttempts > 0) return;
 
     const reloading = new Set(
       Array.from(this.desiredModels).filter(modelId => this.loadedModels.has(modelId)),
@@ -575,11 +575,15 @@ export class MLWorkerManager {
     if (this.recoveryResetTimer) clearTimeout(this.recoveryResetTimer);
     this.recoveryResetTimer = setTimeout(() => {
       this.recoveryResetTimer = null;
-      if (this.enabled && this.isReady && this.hasRestoredDesiredModels()) {
-        this.recoveryAttempts = 0;
-        this.recoveryBlocked = false;
-        this.reclaimUnloadedMemory();
+      if (!this.enabled || this.recoveryBlocked) return;
+      // A wanted model is missing (still loading, or failed): look again after
+      // another window, or the crash would stay counted for the session.
+      if (!this.isReady || !this.hasRestoredDesiredModels()) {
+        this.scheduleRecoveryBudgetReset();
+        return;
       }
+      this.recoveryAttempts = 0;
+      this.reclaimUnloadedMemory();
     }, this.recoveryStableMs);
     this.recoveryResetTimer.unref?.();
   }
