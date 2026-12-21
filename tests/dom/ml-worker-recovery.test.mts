@@ -545,7 +545,7 @@ describe('MLWorkerManager recovery', () => {
       expect(first.terminated).toBe(true);
     });
 
-    it('replaces the worker when the last in-flight request times out', async () => {
+    it('replaces the worker once a timed-out request really finishes', async () => {
       const manager = createManager();
       expect(await manager.init()).toBe(true);
       expect(await manager.loadModel('embeddings')).toBe(true);
@@ -563,6 +563,12 @@ describe('MLWorkerManager recovery', () => {
 
         await vi.advanceTimersByTimeAsync(120_000);
         await expect(embedding).rejects.toThrow('timed out');
+        // The worker may still be running that request (an ingest mid-write);
+        // it is replaced only once it reports the work finished.
+        expect(first.terminated).toBe(false);
+
+        const embed = first.posted.find(({ type }) => type === 'embed')!;
+        first.onmessage?.({ data: { type: 'embed-result', id: embed.id, embeddings: [[1, 0]] } } as MessageEvent);
         expect(first.terminated).toBe(true);
       } finally {
         vi.useRealTimers();
@@ -603,6 +609,46 @@ describe('MLWorkerManager recovery', () => {
 
       expect(workerHarness.instances).toHaveLength(1);
       expect(workerHarness.instances[0]!.terminated).toBe(false);
+    });
+
+    it('does not let whenReady() report ready before the replacement is', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      expect(manager.isAvailable).toBe(true);
+
+      const ready = manager.whenReady('during-swap');
+      await expect(Promise.race([ready, Promise.resolve('pending')])).resolves.toBe('pending');
+
+      workerHarness.instances[1]!.emitReady();
+      await expect(ready).resolves.toBe(true);
+    });
+
+    it('retries on its own when the replacement worker fails to start', async () => {
+      const manager = createManager({ readyTimeoutMs: 20, recoveryStableMs: 30 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      workerHarness.instances[0]!.emitError('runtime crash');
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
+      expect(await manager.loadModel('ner')).toBe(true);
+      const internals = manager as unknown as { recoveryAttempts: number; loadedModels: Set<string> };
+
+      // The replacement never reports ready; nothing crashes.
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      const count = workerHarness.instances.length;
+      workerHarness.autoReady = true;
+
+      // No caller asks again. The manager must bring embeddings back itself.
+      await vi.waitFor(() => expect(workerHarness.instances.length).toBeGreaterThan(count));
+      await vi.waitFor(() => expect(Array.from(internals.loadedModels)).toEqual(['embeddings']));
+      expect(manager.isAvailable).toBe(true);
+      // And the successor is eventually forgiven its history.
+      await vi.waitFor(() => expect(internals.recoveryAttempts).toBe(0));
     });
 
     it('serves a request made while the replacement worker starts', async () => {

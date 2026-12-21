@@ -101,6 +101,12 @@ export class MLWorkerManager {
    */
   private unloadedModels = new Set<string>();
   /**
+   * Requests the host timed out that the current worker has not answered. The
+   * worker may still be running them (an ingest between its write and its
+   * prune), so it is not replaced while any remain.
+   */
+  private abandonedRequests = 0;
+  /**
    * Models a replacement worker is reloading after {@link reclaimUnloadedMemory}.
    * They were loaded a moment ago and requests for them wait for the new
    * worker, so availability checks keep answering as they did before.
@@ -156,6 +162,11 @@ export class MLWorkerManager {
   private async ensureReadyNow(): Promise<boolean> {
     while (this.enabled && !this.recoveryBlocked) {
       if (this.isReady && this.hasRestoredDesiredModels()) {
+        // cleanup() drops the timer that forgives past crashes. Whenever a
+        // worker is fully restored with crashes still counted, restart it.
+        if (this.recoveryAttempts > 0 && !this.recoveryResetTimer && !this.recoveryScheduled) {
+          this.scheduleRecoveryBudgetReset();
+        }
         this.settleReadyWaiters(true);
         return true;
       }
@@ -194,7 +205,7 @@ export class MLWorkerManager {
    * the startup work.
    */
   whenReady(caller = 'anonymous'): Promise<boolean> {
-    if (this.isAvailable) return Promise.resolve(true);
+    if (this.isFullyReady) return Promise.resolve(true);
     if (!this.enabled || this.recoveryBlocked) return Promise.resolve(false);
     void this.ensureReady();
     return this.waiterPromise(caller);
@@ -321,19 +332,21 @@ export class MLWorkerManager {
 
         if (data.type === 'error') {
           const pending = data.id ? this.pendingRequests.get(data.id) : null;
+          if (data.id && !pending && this.abandonedRequests > 0) this.abandonedRequests -= 1;
           if (pending) {
             clearTimeout(pending.timeout);
             this.pendingRequests.delete(data.id!);
             pending.reject(new Error(data.error));
-            this.reclaimUnloadedMemory();
           } else {
             console.error('[MLWorker] Error:', data.error);
           }
+          this.reclaimUnloadedMemory();
           return;
         }
 
         if ('id' in data && data.id) {
           const pending = this.pendingRequests.get(data.id);
+          if (!pending && this.abandonedRequests > 0) this.abandonedRequests -= 1;
           if (pending) {
             clearTimeout(pending.timeout);
             this.pendingRequests.delete(data.id);
@@ -367,8 +380,10 @@ export class MLWorkerManager {
             } else if (data.type === 'status-result') {
               pending.resolve(data.loadedModels);
             }
-            this.reclaimUnloadedMemory();
           }
+          // Also reached for a reply to a request the host already timed out:
+          // only now has the worker finished that work.
+          this.reclaimUnloadedMemory();
         }
       };
 
@@ -432,7 +447,7 @@ export class MLWorkerManager {
    */
   private reclaimUnloadedMemory(): void {
     if (this.unloadedModels.size === 0 || !this.worker || !this.isReady) return;
-    if (this.pendingRequests.size > 0 || this.initPromise) return;
+    if (this.pendingRequests.size > 0 || this.abandonedRequests > 0 || this.initPromise) return;
     let reclaimableBytes = 0;
     for (const modelId of this.unloadedModels) reclaimableBytes += modelBytes(modelId);
     let keptBytes = 0;
@@ -444,11 +459,12 @@ export class MLWorkerManager {
     );
     this.cleanup(false, new Error('ML Worker recycled'));
     this.recyclingModels = reloading;
+    const lifecycleGeneration = this.lifecycleGeneration;
     void this.ensureReady().then((ready) => {
       if (this.recyclingModels === reloading) this.recyclingModels = null;
-      // cleanup() dropped the timer that forgives past crashes. Restart it once
-      // the models are back: it only forgives a worker that is fully restored.
-      if (ready && this.recoveryAttempts > 0) this.scheduleRecoveryBudgetReset();
+      // The swap gave up a working worker, so a replacement that fails without
+      // crashing is this manager's to retry; no caller may ask again.
+      if (!ready && lifecycleGeneration === this.lifecycleGeneration) this.scheduleRecovery();
     });
   }
 
@@ -576,6 +592,7 @@ export class MLWorkerManager {
     }
     this.isReady = false;
     this.unloadedModels.clear();
+    this.abandonedRequests = 0;
     this.recyclingModels = null;
     this.loadedModels.clear();
     this.pendingModelUnloads.clear();
@@ -602,7 +619,7 @@ export class MLWorkerManager {
       const timeout = setTimeout(() => {
         this.pendingRequests.delete(id);
         reject(new Error(`ML request ${type} timed out after ${timeoutMs}ms`));
-        this.reclaimUnloadedMemory();
+        this.abandonedRequests += 1;
       }, timeoutMs);
 
       this.pendingRequests.set(id, {
@@ -794,9 +811,21 @@ export class MLWorkerManager {
    * Check if ML features are available
    */
   get isAvailable(): boolean {
+    if (this.isFullyReady) return true;
+    // During a planned worker swap this stays true as a routing hint: requests
+    // made now wait for the replacement. It is not proof of readiness; use
+    // whenReady() for that.
+    return this.recyclingModels !== null
+      && this.enabled
+      && !this.recoveryBlocked
+      && (this.capabilities?.isSupported ?? false);
+  }
+
+  private get isFullyReady(): boolean {
     return this.enabled
       && !this.recoveryBlocked
-      && (this.recyclingModels !== null || (this.isReady && this.hasRestoredDesiredModels()))
+      && this.isReady
+      && this.hasRestoredDesiredModels()
       && (this.capabilities?.isSupported ?? false);
   }
 
