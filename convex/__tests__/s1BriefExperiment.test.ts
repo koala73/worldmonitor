@@ -131,10 +131,12 @@ describe("S1 brief experiment", () => {
     const t = setup();
     const userId = await idFor("held", true);
     await seed(t, userId, true);
+    await seed(t, await idFor("silent", false), true);
     await scan(t);
     vi.stubEnv("RESEND_API_KEY", "");
     await finish(t);
-    const held = await t.run(ctx => ctx.db.query("lifecycleEmails").first());
+    const held = await t.run(ctx => ctx.db.query("lifecycleEmails")
+      .withIndex("by_userId_stage", q => q.eq("userId", userId).eq("stage", "s1")).unique());
     expect(held?.status).toBe("held");
     expect(held?.s1Experiment).toEqual({ arm: "followerSample", assignedAt, startMs });
     vi.stubEnv("RESEND_API_KEY", "re_test");
@@ -142,6 +144,10 @@ describe("S1 brief experiment", () => {
     await scan(t);
     expect(fetch).not.toHaveBeenCalled();
     expect((await read(t, Date.now())).followerSample).toMatchObject({ assigned: 1, offersSent: 0 });
+    const daily = await t.query(internal.readouts.ledger.readS1TrialOffersPage, {
+      startMs: assignedAt, endMs: assignedAt + day, now: Date.now(), cursor: null, pageSize: 25,
+    });
+    expect(daily.days["2026-12-24"]).toMatchObject({ eligible: 1, notSent: 1, offersSent: 0 });
   });
 
   test("a former customer who follows a country gets neither assignment nor email", async () => {

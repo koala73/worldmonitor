@@ -1173,13 +1173,17 @@ function mayHaveMissedS1(row: Doc<"lifecycleEmails"> | null): boolean {
  * times, so a trial, follow or plan begun later does not hide a missed offer.
  * Past and present payers get S1 without the trial link, so they are excluded.
  */
-async function wasTrialOfferDue(ctx: QueryCtx, user: Doc<"users">, at: number): Promise<boolean> {
+async function wasTrialOfferDue(
+  ctx: QueryCtx, user: Doc<"users">, at: number, experiment: Doc<"lifecycleEmails">["s1Experiment"],
+): Promise<boolean> {
+  if (experiment?.arm === "followerSilent") return false;
   const email = user.email?.trim().toLowerCase();
   if (!email) return false;
   const { userId } = user;
   const [trial, follow, subscription] = await Promise.all([
     ctx.db.query("digestTrials").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
-    ctx.db.query("followedCountries").withIndex("by_user", (q) => q.eq("userId", userId)).first(),
+    experiment?.arm === "followerSample" ? null :
+      ctx.db.query("followedCountries").withIndex("by_user", (q) => q.eq("userId", userId)).first(),
     ctx.db.query("subscriptions").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
   ]);
   if (trial && trial.startedAt <= at) return false;
@@ -1255,7 +1259,7 @@ export const readS1TrialOffersPage = internalQuery({
         if (!offered) {
           if (dueAt >= user.firstSeenAt + LIFECYCLE_S1_MAX_AGE_MS) return;
           if (!sent && !mayHaveMissedS1(row)) return;
-          if (!(await wasTrialOfferDue(ctx, user, dueAt))) return;
+          if (!(await wasTrialOfferDue(ctx, user, dueAt, row?.s1Experiment))) return;
         }
         count(dueAt, "eligible");
         if (!sent) count(dueAt, "notSent");
