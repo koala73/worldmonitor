@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="content-type" content="text/html; charset=UTF-8">
+<meta charset="utf-8">
+<title>RSMC</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<link href="https://fonts.googleapis.com/css?family=Roboto:700,700i" rel="stylesheet">
+<link href="css/font-awesome.min.css" rel="stylesheet">
+<link href="css/bootstrap.min.css" rel="stylesheet">
+<link href="css/comman.css" rel="stylesheet">
+<link rel="stylesheet" href="admin/dist/css/jquery-ui.css">
+<link rel="icon" href="favicon.ico" type="image/x-icon">
+
+</head>
+
+<body>
+<header class="top-navbar">
+<div class="container header_top">
+<nav class="navbar navbar-default">
+<div class="navbar-header">
+<button type="button" class="navbar-toggle collapsed" data-toggle="collapse" id="navbar-toggle" data-target="#navbar" aria-expanded="false" aria-controls="navbar">
+<span class="sr-only">Toggle navigation</span>
+<span class="icon-bar bar-1"></span>
+<span class="icon-bar bar-2"></span>
+<span class="icon-bar bar-3"></span>
+</button>
+<div id="headerTop">
+<!--<div class="addthis_inline_share_toolbox" style="position:absolute;"></div>-->
+<div style="position:absolute;"><a href="https://www.facebook.com/India.Meteorological.Department/"><i class="fa fa-facebook fa-lg" aria-hidden="true" style="background-color:#3B5998; color:white; padding:8px; width:35px; text-align:center;"></i></a>&nbsp;<a href="https://twitter.com/Indiametdept"><i class="fa fa-twitter fa-lg" aria-hidden="true" style="background-color:#55ACEE; color:white; padding:8px; width:35px; text-align:center;"></i></a></div>
+<ul class="color-them pull-right">
+<li class="last"><a href="#">A</a></li>
+<li class="last"><a href="#">A</a></li>
+</ul>
+<ul class="accessControl pull-right">
+<li class="last"><a href="#">A</a></li>
+<li class="last"><a href="#">A<sup>+</sup></a></li>
+<li class="last"><a href="#">A<sup>+</sup></a></li>
+</ul>
+<ul class="topmiscmenu pull-right">
+<li><a href="#main-content" class="firstitem">Skip to main content</a></li>
+<li class="last"><a href="screen-reader-access.php">Screen Reader Access</a></li>
+</ul>
+</div>
+</div>
+<div class="logoPart">
+<div class="col-xs-3 col-sm-2 text-left">
+<a href="index.php"><img src="images/logo-new-1.png" alt="Regional Specialized Meteorological Centre"></a>
+</div>
+<div class="text-logo col-xs-6 col-sm-8 text-center">
+<a href="index.php"><img src="images/logo-text-new1.png" class="img-responsive" alt="Regional Specialized Meteorological Centre"></a>
+</div>
+<div class="col-xs-3 col-sm-2  text-right">
+<img src="images/wmo-logo-new.png" alt="WMO" title="WMO">
+</div>
+</div>
+<div id="navbar" class="navbar-collapse collapse pull-left" aria-expanded="false">
+<div>
+<ul class="nav navbar-nav text-capitalize main-menu">
+<li class="active"><a href="index.php">Home</a></li>
+<li class="dropdown"><a href="historical-perspective.php" class="dropdown-toggle" data-toggle="dropdown">RSMC</a>
+<ul class="dropdown-menu">
+<li><a href="historical-perspective.php">Historical Perspective</a></li>
+<li><a href="rsmc-tropical-cyclones.php">RSMCs - Tropical Cyclones</a></li>
+<li><a href="activities-of-rsmc-new-delhi.php">Activities  of RSMC, New Delhi</a></li>
+<li><a href="bulletins-products.php">Bulletins & Products</a></li>
+</ul>
+</li>
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">CWD</a>
+<ul class="dropdown-menu">
+<li> <a href="historical-perspective-cwd.php">Historical Perspective</a></li>
+<li> <a href="present-organisational-structure.php">Present Organisational Structure</a></li>
+<li> <a href="bulletins-products-cwd.php">Bulletins & Products</a></li>
+</ul>
+</li>
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">Vision</a>
+<ul class="dropdown-menu">
+<li><a href="report.php?internal_menu=Njg=">Cyclone Warning Services</a></li>
+<li><a href="report.php?internal_menu=Njk=">Marine Weather Services</a></li>
+</ul>
+</li>
+
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">DM Act &amp; Guidelines</a>
+<ul class="dropdown-menu">
+<li> <a href="images/pdf/DM_act2005.pdf" target="_blank">DM Act-2005</a></li>
+<li> <a href="images/pdf/NDMA_Guidelines_Cyclone_2008.pdf" target="_blank">NDMA Guidelines-2008</a></li>
+<li> <a href="images/pdf/National_DM_Policy2009.pdf" target="_blank">NDM Policy-2009</a></li>
+<li> <a href="images/pdf/NDM_Plan_2019.pdf" target="_blank">NDM Plan-2019</a></li>
+<li> <a href="images/pdf/NMSAR_Plan_2022.pdf" target="_blank">NMSAR Plan-2022</a></li>
+</ul>
+</li>
+
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">SOP</a>
+<ul class="dropdown-menu">
+<li><a href="report.php?internal_menu=NjE=">Cyclone Warning Services SOP</a></li>
+<li><a href="report.php?internal_menu=NzE=">Marine Weather Services SOP</a></li>
+<li><a href="report.php?internal_menu=NzI=">Cyclone and Marine Weather Bulletins SOP</a></li>
+<li><a href="report.php?internal_menu=Mjg=">TCP-21</a></li>
+</ul>
+</li>
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">Awareness</a>
+<ul class="dropdown-menu">
+<li> <a href="dos-and-dont-does.php">Do's and Don't</a></li>
+<li> <a href="images/pdf/faq.pdf">FAQs</a></li>
+<li> <a href="images/pdf/terminology.pdf">Terminology</a></li>
+<li> <a href="warning-graphics-legend.php">Warning Graphics Legend </a></li>
+<li> <a href="images/pdf/tc-names.pdf">TC Names</a></li>
+<li> <a href="four-stage-warning.php">Four Stage Warning </a></li>
+<li> <a href="images/pdf/damage.pdf">Damage Potential of Cyclones</a></li>
+<li> <a href="port-warning-signals.php">Port Warning & Signals</a></li>
+<li> <a href="acronyms.php">Acronyms </a></li>
+<li> <a href="images/pdf/Evolution_of_IMD.pdf">Evolution of IMD</a></li>
+</ul>
+</li>
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">Publications</a>
+<ul class="dropdown-menu">
+<li><a href="report.php?internal_menu=MjY=">Preliminary Report</a></li>
+<li><a href="report.php?internal_menu=Mjc=">Annual RSMC Report</a></li>
+<li><a href="report.php?internal_menu=Mjk=">Annual Cyclone Review</a></li>
+<li><a href="report.php?internal_menu=MzA=">FDP Implementation Plan</a></li>
+<li><a href="report.php?internal_menu=MzE=">FDP Implementation Report</a></li>
+<li><a href="report.php?internal_menu=NjI=">Brochure</a></li>
+<li><a href="images/pdf/cyclone_science_plan.pdf">FDP Science Plan</a></li>
+<li class="dropdown-submenu"><a href="#" class="dropdown-toggle" data-toggle="dropdown">Met. Monograph</a>
+<ul class="dropdown-menu">
+<li> <a href="images/pdf/ogni.pdf">Ogni</a></li>
+<li> <a href="images/pdf/gonu.pdf">Gonu</a></li>
+</ul>
+</li>
+<li><a href="images/pdf/Global_Guide_TCF.pdf">Global Guide to TC Forecasting</a></li>
+<li><a href="images/pdf/Souvenir_RSMC_17Aug.pdf">Souvenir_RSMC New Delhi</a></li>
+
+</ul>
+</li>
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">Tools</a>
+<ul class="dropdown-menu">
+<li class="dropdown-submenu"><a href="#" class="dropdown-toggle" data-toggle="dropdown">Surface and Upper Air Charts</a>
+<ul class="dropdown-menu">
+<li><a href="surface_chart00.php">00/03 UTC</a></li>
+<li><a href="surface_chart12.php">12 UTC</a></li>
+</ul>
+</li>
+<li class="dropdown-submenu"><a href="#">Observations</a>
+<ul class="dropdown-menu">
+<li><a href="http://aws.imd.gov.in:8091/">AWS/ARG</a></li>
+<li><a href="https://mausam.imd.gov.in/responsive/coastal_observations.php">Marine Observations</a></li>
+</ul>
+
+</li>
+<li class="dropdown-submenu">
+<a href="#" class="dropdown-toggle" data-toggle="dropdown">Satellite Products</a>
+<ul class="dropdown-menu">
+<li><a href="cyclone-enhancement.php">Cyclone Enhancement</a></li>
+<li><a href="http://www.rapid.imd.gov.in/rapid/">RAPID</a></li>
+<li class="dropdown-submenu"> <a href="#" class="dropdown-toggle" data-toggle="dropdown">Infra Red Channel</a>
+<ul class="dropdown-menu">
+<li><a href="infra-red-sector.php">Infra Red Sector</a></li>
+<li><a href="infra-red-globe.php">Infra Red Globe</a></li>
+</ul>
+</li>
+<li class="dropdown-submenu"> <a href="#" class="dropdown-toggle" data-toggle="dropdown">Water Vapour Channel</a>
+<ul class="dropdown-menu">
+<li><a href="water-vapour-sector.php">Water Vapour Sector</a></li>
+<li><a href="water-vapour-globe.php">Water Vapour Globe</a></li>
+</ul>
+</li>
+<li class="dropdown-submenu"> <a href="#" class="dropdown-toggle" data-toggle="dropdown">Color Composite</a>
+<ul class="dropdown-menu">
+<li><a href="color-composite-sector.php">Color Composite Sector</a></li>
+<li><a href="color-composite-globe.php">Color Composite Globe</a></li>
+</ul>
+</li>
+
+<li class="dropdown-submenu"> <a href="#" class="dropdown-toggle" data-toggle="dropdown">Visible Channel</a>
+<ul class="dropdown-menu">
+<li><a href="visible-sector.php">Visible Sector</a></li>
+<li><a href="visible-globe.php">Visible Globe</a></li>
+</ul>
+</li>
+<li class="dropdown-submenu"> <a href="#" class="dropdown-toggle" data-toggle="dropdown">Satellite Bulletin</a>
+<ul class="dropdown-menu">
+<li><a href="download.php?path=uploads/archive/22/22_46d0a00b9868c47b08ca.pdf">Routine</a></li>
+
+<li><a href="archive-information.php?internal_menu=MjI=&menu_id=OQ=="> Routine Archive</a></li>
+
+<li><a href="download.php?path=uploads/archive/73/73_280e7261e716279df042.pdf">Special</a></li>
+
+<li><a href="archive-information.php?internal_menu=NzM=&menu_id=OQ==">Special Archive</a></li>
+</ul>
+</li>
+<li><a href="cloud-top-temperature.php">Cloud Top Temperature</a></li>
+</ul>
+</li>
+
+
+<li class="dropdown-submenu">
+<a href="#" class="dropdown-toggle" data-toggle="dropdown">Radar Products</a>
+<ul class="dropdown-menu">
+<li><a href="https://mausam.imd.gov.in/responsive/radar.php" target="_blank">Radar</a></li>
+<li class="dropdown-submenu"> <a href="#" class="dropdown-toggle" data-toggle="dropdown">Radar Bulletin</a>
+<ul class="dropdown-menu">
+<li><a href="download.php?path=uploads/archive/74/74_23cd80e86b336bdf9cf9.pdf">Current</a></li>
+
+<li><a href="archive-information.php?internal_menu=NzQ=&menu_id=OQ=="> Archive</a></li>
+</ul>
+</li>
+
+</ul>
+</li>
+
+<li><a href="http://nwp.imd.gov.in/gfsproducts_cycle00_mausam.php" target="_blank">NWP Products</a></li>
+</ul>
+</li>
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">Verification</a>
+<ul class="dropdown-menu">
+<li><a href="genesis-forecast.php">TC Genesis</a></li>
+<li><a href="track-forecast.php">TC Track</a></li>
+<li><a href="intensity-forecast.php">TC Intensity</a></li>
+<li><a href="landfall-forecast.php">TC Landfall</a></li>
+<li><a href="https://nwp.imd.gov.in/sea_area_fr_rsmc.php">Marine Weather(Real Time)</a></li>
+</ul>
+</li>
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">Archive</a>
+<ul class="dropdown-menu">
+<li><a href="http://14.139.191.203/login.aspx?ReturnUrl=%2f">Cyclone E-Atlas</a></li>
+<li><a href="report.php?internal_menu=MzM=">Best Track</a></li>
+<li><a href="report.php?internal_menu=MzQ=">Bulletins</a></li>
+<li><a href="Sat_Radar_Animation.php">Animations</a></li>
+<li><a href="archive-information.php?internal_menu=NzQ=&menu_id=OQ==">Radar Bulletin</a></li>
+</ul>
+</li>
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">Climatology</a>
+<ul class="dropdown-menu">
+<li class="dropdown-submenu"> <a href="#" class="dropdown-toggle" data-toggle="dropdown">Tropical Cyclone</a>
+<ul class="dropdown-menu">
+<li><a href="download.php?path=uploads/climatology/hazard.pdf" target="_blank">Cyclones Hazard Climatology</a></li>
+<li><a href="genesis.php">Genesis</a></li>
+<li><a href="download.php?path=uploads/climatology/uniquecyclone-tracks.pdf">Unique Tracks</a></li>
+<li><a href="intensification.php">Intensification</a></li>
+<li><a href="movement.php">Movement</a></li>
+<li><a href="landfall.php">Landfall</a></li>
+<li><a href="genesis-and-landfall-of-cycloneic-disturbances.php">Genesis and Landfall of Cyclonic Disturbances</a></li>
+<li><a href="frequency-of-formation-of-cyclone.php">Frequency of Formation of Depression and Above</a></li>
+<li><a href="frequency-of-landfalling-cyclone.php">Frequency of Landfalling Cyclones</a></li>
+<li><a href="download.php?path=uploads/climatology/scs.xls">Frequency of SCS and Above(Since 1965)</a></li>
+<li><a href="download.php?path=uploads/climatology/tcenergymatrix.pdf">TC Energy Matrix</a></li>
+<li><a href="download.php?path=uploads/climatology/tcintensity.xls">TC Intensity</a></li>
+<li><a href="download.php?path=uploads/climatology/transpeed.pdf">Translational Speed of Cyclonic Disturbances</a></li>
+<li><a href="download.php?path=uploads/climatology/lifeperiod.pdf">Life Period of TCs</a></li>
+<li><a href="download.php?path=uploads/climatology/tcstructure.pdf">Structure of TC</a></li>
+</ul>
+</li>
+<li class="dropdown-submenu"> <a href="#" class="dropdown-toggle" data-toggle="dropdown">Marine Weather</a>
+<ul class="dropdown-menu">
+
+<li><a href="download.php?path=uploads/climatology/RainfallExtremesoverCoastalStations.pdf">Rainfall Extremes over Coastal Stations</a></li>
+<li><a href="download.php?path=uploads/climatology/IMDMarineSurfaceStations.pdf">Surface Stations</a></li>
+<li><a href="download.php?path=uploads/climatology/MarineClimatogicalAtlas.pdf">Climatogical Atlas 1961-1990</a></li>
+<li><a href="download.php?path=uploads/climatology/Marine_Climatological_Charts.pdf" target="_blank">Climatological Atlas 1991-2000</a></li>
+<li><a href="download.php?path=uploads/climatology/Marine_Climate_summry2001-10.pdf" target="_blank">Climatological Atlas 2001-2010</a></li>
+<li><a href="download.php?path=uploads/climatology/Marine_Climate_summry2011-20.pdf" target="_blank">Climatological Atlas 2011-2020</a></li>
+<li><a href="download.php?path=uploads/climatology/Marine_Climate_summry1991-2020.pdf" target="_blank">Climatological Atlas 1991-2020</a></li>
+<li><a href="download.php?path=uploads/climatology/Metadata.pdf">Metadata of Coastal Stations</a></li>
+<li><a href="download.php?path=uploads/climatology/INCOIS_MHVM_Atlas_Document_HS.pdf">Multi Hazard Vulnerability Atlas_INCOIS</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown">Survey Reports</a>
+<ul class="dropdown-menu">
+<li><a href="uploads/survey/NCAER2020.pdf" target="_blank">NCAER Reports 2020</a></li>
+<li><a href="uploads/survey/NCAER2015.pdf" target="_blank">NCAER Reports 2015</a></li>
+<li><a href="uploads/survey/NCAER2012.pdf" target="_blank">NCAER Reports 2012</a></li>
+<li><a href="uploads/survey/NCAER2010.pdf" target="_blank">NCAER Reports 2010</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</div>
+</nav>
+</div></header>
+<div class="main-content" id="main-content">
+<div class="container">
+<div class="cyclon-map-cont inner-pages">
+<div class="row">
+<div class="col-sm-9 left-cont">
+<div class="inner-pages-left">
+<h2><span>Coastal Weather Bulletin</span></h2>
+<div class="col-md-12">
+<a href="warning-archive-information.php?internal_menu=NDk%3D&menu_id=OA%3D%3D" class="btn btn-warning" id="archive-button">Archive</a>
+</div>
+<div class="moduletable" style="display: table; margin-bottom:60px;">
+<div id="fisherMap">
+<img src="images/Map-of-responsibility-of-ACWC-CWC-new.png" alt="Coastal Responsibility Map" border="0" usemap="#fishermap">
+<div style="right:222px; top:154px;" class="indicatorsFM tdottip southOrissa">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw southOrissa">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>South Orissa</strong><br>CWC Bhubaneswar<br>
+DAILY ONE COASTAL BULLETIN<br>
+<small>No Warning<br>21-12-2026 07:30:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_dd4a715935770a47c8b6.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:204px; top:125px;" class="indicatorsFM tdottip northOrissa">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw northOrissa">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>North Orissa</strong><br>CWC Bhubaneswar<br>
+DAILY ONE COASTAL BULLETIN<br>
+<small>No Warning<br>21-12-2026 07:30:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_1142f2fa76fd21b93e0e.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:316px; top:213px;" class="indicatorsFM tdottip southAndhra">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw southAndhra">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>South Andhra</strong><br>CWC Visakhapatnam<br>
+DAILY TWO BULLETIN<br>
+<small>Fishermen are advised not to venture into the sea<br>20-12-2026 16:00:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_a6ae0e84f85b8218bdd2.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:270px; top:168px;" class="indicatorsFM tdottip northAndhra">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw northAndhra">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>North Andhra</strong><br>CWC Visakhapatnam<br>
+DAILY TWO BULLETIN<br>
+<small>Fishermen are advised not to venture into the sea<br>20-12-2026 16:00:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_9da3083d0031e3547b5f.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:366px; top:337px;" class="indicatorsFM tdottip southTamil">
+<div class="indiInnerFM">
+<a href="#" class="indicator "></a>
+<div style="display: none;" id="state_div" class="hid_shw southTamil">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>South Tamil Nadu</strong><br>ACWC Chennai<br>
+<br>
+<small>Fishermen are advised not to venture into the sea<br>21-12-2026 08:00:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_72dcbf3658601a6de4dc.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:338px; top:279px;" class="indicatorsFM tdottip northTamil">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw northTamil">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>North Tamil Nadu</strong><br>ACWC Chennai<br>
+<br>
+<small>No Warning<br>21-12-2026 08:00:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_137360f3aa84e541907f.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:405px; top:339px;" class="indicatorsFM tdottip southKerala">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw southKerala">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>South Kerala</strong><br>CWC Kerala<br>
+The Well Marked Low Pressure Area over southwest Bay of Bengal and adjoining East Equatorial Indian Ocean persisted over the same region at 0530 hrs IST of today, the 21st December<br>
+<small>No Warning<br>21-12-2026 06:30:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_eae37ae7498a576edfad.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:436px; top:291px;" class="indicatorsFM tdottip northKerala">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw northKerala">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>North Kerala</strong><br>CWC Kerala<br>
+The Well Marked Low Pressure Area over southwest Bay of Bengal and adjoining East Equatorial Indian Ocean persisted over the same region at 0530 hrs IST of today, the 21st December<br>
+<small>No Warning<br>21-12-2026 06:30:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_c31ebe3807c92156cbed.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:435px; top:248px;" class="indicatorsFM tdottip karnataka">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw karnataka">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>Karnataka</strong><br>CWC Kerala<br>
+The Well Marked Low Pressure Area over southwest Bay of Bengal and adjoining East Equatorial Indian Ocean persisted over the same region at 0530 hrs IST of today, the 21st December.<br>
+<small>No Warning<br>21-12-2026 06:30:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_84b90b364799a0f501e6.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:442px; top:230px;" class="indicatorsFM tdottip goa">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw goa">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>Goa</strong><br>ACWC Mumbai<br>
+Goa<br>
+<small>No Warning<br>20-12-2026 22:00:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_71c82eea7ef1083d4514.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:455px; top:196px;" class="indicatorsFM tdottip southMaha">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw southMaha">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>South Maharashtra</strong><br>ACWC Mumbai<br>
+South Maharashtra<br>
+<small>No Warning<br>20-12-2026 22:00:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_2f20682a07b2103dbdce.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:503px; top:109px;" class="indicatorsFM tdottip southGuj">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw southGuj">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>South Gujarat</strong><br>CWC Ahmedabad<br>
+NIL<br>
+<small>No Warning<br>20-12-2026 06:30:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_fc5d0e40c345bcec6d04.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:549px; top:74px;" class="indicatorsFM tdottip northGuj">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw northGuj">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>North Gujarat</strong><br>CWC Ahmedabad<br>
+NIL<br>
+<small>No Warning<br>20-12-2026 06:30:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_54593d8dcc0a8fe11fc6.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:464px; top:153px;" class="indicatorsFM tdottip northMaha">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw northMaha">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>North Maharashtra</strong><br>ACWC Mumbai<br>
+North Maharashtra<br>
+<small>No Warning<br>20-12-2026 22:00:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_27fb80e1abf13c43ce65.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+<div style="right:184px; top:108px;" class="indicatorsFM tdottip westBengal">
+<div class="indiInnerFM">
+<a href="#" class="indicator noIndicator"></a>
+<div style="display: none;" id="state_div" class="hid_shw westBengal">
+<dl class="clearfix">
+<dd class="tipTop"></dd>
+<dd class="tipMid">
+<strong>West Bengal</strong><br>ACWC Kolkata<br>
+<br>
+<small>No Warning<br>20-12-2026 21:00:00</small><br>
+<strong><a class="readDetail" target="_blank" rel="noopener" href="uploads/archive/49/49_c223834af7c2b46772a9.pdf">Read More</a></strong>
+</dd>
+<dd class="tipBot"></dd>
+</dl>
+</div>
+</div>
+</div>
+</div>
+</div>
+<h3><a href="https://mausam.imd.gov.in/responsive/coastal_forecast.php" target="_blank" rel="noopener">Click for Coastal Graphical Forecast</a></h3>
+</div>
+</div>
+<div class="col-sm-3">
+<div class="right-col">
+<div class="contentHome">
+<h2>Marine Forecast/Warnings</h2>
+<ul class="menu">
+<li><a href="https://incois.gov.in/portal/osf/osf.jsp" target="_blank">Ocean State Forecast</a></li>
+<li><a href="uploads/archive/51/51_6a67669c78aa377717b7.png" target="_blank">Fishermen Warning Graphics</a></li>
+
+<li><a href="uploads/archive/65/65_30b48c70b33df01c6b96.png" target="_blank">Probability of Exceedance</a></li>
+
+<li><a href="sea-area-bulletin.php">Sea Area Bulletin</a></li>
+<li><a href="coastal-weather-bulletin.php">Coastal Weather Bulletin</a></li>
+<li><a href="port-warning.php">Port Warning</a></li>
+<li><a href="fishermen-warning.php">Fishermen Warning</a></li>
+
+</ul>
+</div>
+</div>				</div>
+</div>
+</div>
+</div>
+</div>
+<footer>
+<div class="container">
+<div class="row">
+<div class="col-sm-9 text-left">
+<ul class="footer-menu">
+<li><a href="index.php">Home</a></li>
+<li><a href="dos-and-dont-does.php">Cyclone Awareness</a></li>
+<li><a href="report.php?internal_menu=MjY=">Publications</a></li>
+<li><a href="surface-charts.php">Tools &amp; Data</a></li>
+<!-- li><a href="track-forecast.php">Forecast Verification</a></li -->
+<li><a href="report.php?internal_menu=MzQ=">Archive</a></li>
+<!--li><a href="genesis.php">Climatalogy</a></li-->
+<li><a href="recruitment-rule.php">Recruitment Rules</a></li>
+<li><a href="uploads/duty_charter.pdf">Duty Charter</a></li>
+<li><a href="sitemap.php">Sitemap</a></li>
+<li><a href="contact.php?contact=Contact Us">Contact</a></li>
+
+</ul>
+<ul class="footer-menu">
+<li><a href="terms-conditions.php">Terms & Conditions</a></li>
+<li><a href="privacy-policy.php">Privacy Policy</a></li>
+<li><a href="copyright-policy.php">Copyright Policy</a></li>
+<li><a href="hyperlinking-policy.php">Hyperlinking Policy</a></li>
+<li><a href="accessibility-statement.php">Accessibility Statement</a></li>
+<li><a href="disclaimer.php">Disclaimer</a></li>
+<li><a href="help.php">Help</a></li>
+</ul>
+<p class="copyright">Copyright © 2013 - RSMC. All rights reserved. <img src="images/valid-xhtml10.gif" border="0" alt="Valid XHTML 1.0 Transitional"> <img src="images/vcss.gif" border="0" alt="Valid XHTML 1.0 Transitional"></p>
+</div>
+<div class="col-sm-3 text-right">
+<div><a href="https://www.facebook.com/India.Meteorological.Department/" target="_blank"><i class="fa fa-facebook fa-lg" aria-hidden="true" style="background-color:#3B5998; color:white; padding:8px; width:35px; text-align:center;"></i></a>&nbsp;<a href="https://twitter.com/Indiametdept" target="_blank"><i class="fa fa-twitter fa-lg" aria-hidden="true" style="background-color:#55ACEE; color:white; padding:8px; width:35px; text-align:center;"></i></a></div>
+<p>
+Website updated on : 21/Dec/2026			</p>
+
+
+</div>
+</div>
+</div></footer>
+<script src="js/jquery.min.js"></script>
+<script src="js/slick.js"></script>
+<script src="js/bootstrap.min.js"></script>
+<script src="admin/dist/js/jquery-ui.js"></script>
+<!-- Global site tag (gtag.js) - Google Analytics -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=UA-167223165-1"></script>
+<script src="js/custom.js"></script>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-PSHMF7HZ');</script>
+<!-- End Google Tag Manager --></body>
+</html>

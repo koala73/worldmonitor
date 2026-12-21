@@ -427,6 +427,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['services7.arcgis.com', 'ArcGIS'],
   ['services9.arcgis.com', 'ArcGIS'],
   ['stats.bis.org', 'Bank for International Settlements (BIS)'],
+  ['tgftp.nws.noaa.gov', 'India Meteorological Department'],
   ['tools.cdc.gov', 'U.S. Centers for Disease Control and Prevention'],
   ['travel.state.gov', 'U.S. Department of State'],
   ['ucdpapi.pcr.uu.se', 'Uppsala Conflict Data Program (UCDP)'],

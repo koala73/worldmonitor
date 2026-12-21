@@ -468,7 +468,7 @@ Natural hazards and climate stress, merged from independent government and UN-co
 - Western Pacific tropical-cyclone observations (Hong Kong Observatory, Japan Meteorological Agency)
 - Climate anomaly detection over 15 conflict- and disaster-prone zones (Open-Meteo ERA5)
 - Weather alerts and severe conditions (NWS + ECCC polygons, WMO SWIC official CAP points)
-- IMD sea-area and coastal marine bulletins, including storm warnings, port signals, and storm-surge or tidal warnings (`weather:imd-cyclone-marine:v1`, on-demand), parsed from the public `mausam.imd.gov.in` bulletin pages. IMD cyclone track, wind radii, and cone are API-only and disabled; GDACS covers North Indian Ocean cyclones. A disabled product is not an all-clear.
+- IMD sea-area and coastal marine bulletins, including storm warnings, port signals, and storm-surge or tidal warnings (`weather:imd-cyclone-marine:v1`, on-demand), parsed from the public `mausam.imd.gov.in` bulletin pages. When a page fails, the seeder reads the regional office's PDF on `rsmcnewdelhi.imd.gov.in` or the IMD high-seas bulletin relayed on `tgftp.nws.noaa.gov`. IMD cyclone track, wind radii, and cone are API-only and disabled; GDACS covers North Indian Ocean cyclones. A disabled product is not an all-clear.
 - Water-surface level change of strategic reservoirs and lakes from NASA ICESat-2 lidar (`climate:reservoir-levels:v1`, served by `/api/climate/v1/list-reservoir-levels`), 50 to 70 days behind real time
 - Radiation monitoring — see the [Radiation Watch panel](/panels/radiation-watch)
 
@@ -490,7 +490,7 @@ Natural hazards and climate stress, merged from independent government and UN-co
 | US National Weather Service | Official US weather alerts (polygon tier) | [api.weather.gov](https://api.weather.gov/alerts/active) |
 | Environment and Climate Change Canada | Official Canadian weather alerts (polygon tier) | [api.weather.gc.ca](https://api.weather.gc.ca) |
 | WMO Severe Weather Information Centre | Official CAP from WMO members, merged into `weather:alerts:v1` (point tier) | [severeweather.wmo.int](https://severeweather.wmo.int/json/wmo_all.json) |
-| India Meteorological Department | Sea-area and coastal marine bulletins with storm warnings and port signals, parsed from public pages. Cyclone track / wind / cone (API-only), port warning PDFs, and fishermen warning PDFs stay disabled. Not merged into `weather:alerts:v1`. | [mausam.imd.gov.in](https://mausam.imd.gov.in/responsive/marine_forecast.php) |
+| India Meteorological Department | Sea-area and coastal marine bulletins with storm warnings and port signals, parsed from public pages, or from IMD's regional PDFs and high-seas bulletin when a page fails. Cyclone track / wind / cone (API-only), port warning PDFs, and fishermen warning PDFs stay disabled. Not merged into `weather:alerts:v1`. | [mausam.imd.gov.in](https://mausam.imd.gov.in/responsive/marine_forecast.php) |
 
 Deep dives: [Natural disasters](/natural-disasters) · [Disease alert methodology](/methodology/disease-alert-level) · [Thermal escalation panel](/panels/thermal-escalation)
 

@@ -12164,10 +12164,13 @@
       "provider": "India Meteorological Department",
       "kind": "structured",
       "observed": true,
-      "license": "Official RSMC New Delhi visualization pages cited for attribution and source links, not scraped.",
+      "license": "Official coastal weather bulletin PDFs from IMD's regional offices, read when the same bulletin page on mausam.imd.gov.in fails. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to these bulletins too. World Monitor public-display and redistribution rights are validated.",
       "attribution": "Data source: India Meteorological Department / RSMC New Delhi. Link https://rsmcnewdelhi.imd.gov.in/.",
       "status": "reviewed",
       "references": [
+        {
+          "path": "scripts/lib/imd-alternate-sources.mjs"
+        },
         {
           "path": "scripts/lib/imd-cyclone-marine.mjs"
         }
@@ -14364,6 +14367,20 @@
         },
         {
           "path": "scripts/ais-relay.cjs"
+        }
+      ]
+    },
+    {
+      "host": "tgftp.nws.noaa.gov",
+      "provider": "India Meteorological Department",
+      "kind": "structured",
+      "observed": true,
+      "license": "The IMD GMDSS high-seas bulletin (FQIN01 DEMS), relayed as plain text by the US National Weather Service Telecommunications Gateway. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to the bulletin. The relay host has no separate terms review.",
+      "attribution": "Data source: India Meteorological Department, relayed by the US National Weather Service. Link the bulletin file.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/lib/imd-cyclone-marine.mjs"
         }
       ]
     },
