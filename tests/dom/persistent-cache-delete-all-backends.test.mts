@@ -20,6 +20,8 @@ const tauri = vi.hoisted(() => ({
   deleteMode: 'ok' as 'ok' | 'reject' | 'hang',
   // Holds the next delete until `release()`, and removes the entry only then.
   holdNextDelete: null as null | { release: () => void },
+  // How long a read takes to answer; null means it never does.
+  readDelayMs: 0 as number | null,
 }));
 
 async function beforeTauriDelete(): Promise<void> {
@@ -47,6 +49,10 @@ vi.mock('@/services/tauri-bridge', () => ({
         return;
       }
       case 'read_cache_entry': {
+        const delay = tauri.readDelayMs;
+        if (delay !== 0) {
+          await new Promise<void>((resolve) => { if (delay !== null) setTimeout(resolve, delay); });
+        }
         const raw = tauri.entries.get(key);
         return raw ? JSON.parse(raw) : null;
       }
@@ -68,6 +74,8 @@ vi.mock('@/services/tauri-bridge', () => ({
 
 // Just enough of IndexedDB for persistent-cache.ts: one object store keyed by
 // `key`, get/put/delete and a key cursor over a bound range.
+// `hang` leaves one step unanswered until it is reset to null.
+const idb: { hang: null | 'open' | 'get' } = { hang: null };
 function installFakeIndexedDb(): Map<string, unknown> {
   const rows = new Map<string, unknown>();
   const later = (fn: () => void) => setTimeout(fn, 0);
@@ -88,7 +96,7 @@ function installFakeIndexedDb(): Map<string, unknown> {
       return req;
     };
     tx.objectStore = () => ({
-      get: (key: string) => request(() => rows.get(key)),
+      get: (key: string) => (idb.hang === 'get' ? {} : request(() => rows.get(key))),
       put: (value: { key: string }) => request(() => { rows.set(value.key, value); }),
       delete: (key: string) => request(() => { rows.delete(key); }),
       openKeyCursor: (range: { lower: string; upper: string }) => {
@@ -118,7 +126,7 @@ function installFakeIndexedDb(): Map<string, unknown> {
   (window as unknown as { indexedDB: unknown }).indexedDB = {
     open: () => {
       const req: Record<string, unknown> & { onsuccess?: () => void } = { result: db };
-      later(() => req.onsuccess?.());
+      if (idb.hang !== 'open') later(() => req.onsuccess?.());
       return req;
     },
   };
@@ -145,6 +153,8 @@ beforeEach(() => {
   tauri.holdNextWrite = null;
   tauri.deleteMode = 'ok';
   tauri.holdNextDelete = null;
+  tauri.readDelayMs = 0;
+  idb.hang = null;
   localStorage.clear();
   idbRows = installFakeIndexedDb();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -559,6 +569,148 @@ describe('persistent-cache deletes reach every backend (#12687)', () => {
       expect(localStorage.length).toBe(0);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+// A read that never settled also blocked whatever its caller did next, such as
+// the network request that would have returned the data.
+describe('persistent-cache reads do not wait for a stuck backend (#12852)', () => {
+  const entry = (data: unknown) => ({ key: 'news:a', updatedAt: 1, data });
+
+  // Runs `op` on fake timers and fails if it has not settled after `ms`.
+  async function settlesWithin<T>(ms: number, op: () => Promise<T>): Promise<T> {
+    vi.useFakeTimers();
+    try {
+      const outcome: { value?: T; settled: boolean } = { settled: false };
+      void op().then((value) => { outcome.value = value; outcome.settled = true; });
+      await vi.advanceTimersByTimeAsync(ms);
+      expect(outcome.settled).toBe(true);
+      return outcome.value as T;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('a desktop read falls back to browser storage when Tauri never answers', async () => {
+    const cache = await freshCache();
+    idbRows.set('news:a', entry('from IndexedDB'));
+    tauri.readDelayMs = null;
+    expect(await settlesWithin(5_500, () => cache.getPersistentCache('news:a')))
+      .toMatchObject({ data: 'from IndexedDB' });
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('Desktop read failed'), expect.any(Error));
+    // IndexedDB answering does not mean Tauri has recovered.
+    expect(await settlesWithin(600, () => cache.getPersistentCache('news:a')))
+      .toMatchObject({ data: 'from IndexedDB' });
+  });
+
+  it.each(['open', 'get'] as const)(
+    'a browser read falls back to localStorage when the IndexedDB %s never answers, and the next read reopens it',
+    async (step) => {
+      desktop.enabled = false;
+      const cache = await freshCache();
+      idbRows.set('news:a', entry('from IndexedDB'));
+      localStorage.setItem('worldmonitor-persistent-cache:news:a', JSON.stringify(entry('from localStorage')));
+      const open = vi.spyOn(window.indexedDB, 'open');
+
+      idb.hang = step;
+      expect(await settlesWithin(5_500, () => cache.getPersistentCache('news:a')))
+        .toMatchObject({ data: 'from localStorage' });
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('IndexedDB read failed'), expect.any(Error));
+
+      idb.hang = null;
+      expect(await settlesWithin(100, () => cache.getPersistentCache('news:a')))
+        .toMatchObject({ data: 'from IndexedDB' });
+      expect(open).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  // A dashboard load makes many reads one after another; at 5 s each, a stuck
+  // backend held some requests back for more than 40 s.
+  it.each([['desktop', true], ['browser', false]])(
+    'reads after a timeout give up quickly until the backend answers again (%s)',
+    async (_name, isDesktop) => {
+      desktop.enabled = isDesktop;
+      const cache = await freshCache();
+      const stuck = isDesktop ? { hang: 'open' as const, delay: null } : { hang: 'get' as const, delay: 0 };
+      idb.hang = stuck.hang;
+      tauri.readDelayMs = stuck.delay;
+      await settlesWithin(11_000, () => cache.getPersistentCache('news:a'));
+      expect(await settlesWithin(1_100, () => cache.getPersistentCache('news:b'))).toBeNull();
+
+      // One answer restores the full limit, so a slow read is a hit again.
+      idb.hang = null;
+      tauri.readDelayMs = 0;
+      await cache.setPersistentCache('news:a', 'slow');
+      expect(await cache.getPersistentCache('news:a')).toMatchObject({ data: 'slow' });
+      if (!isDesktop) return;
+      tauri.readDelayMs = 4_000;
+      expect(await settlesWithin(4_100, () => cache.getPersistentCache('news:a'))).toMatchObject({ data: 'slow' });
+    },
+  );
+
+  it('an answer that arrives after its read timed out restores the full limit', async () => {
+    const cache = await freshCache();
+    await cache.setPersistentCache('news:a', 'slow');
+    tauri.readDelayMs = 6_000;
+    vi.useFakeTimers();
+    try {
+      void cache.getPersistentCache('news:a');
+      await vi.advanceTimersByTimeAsync(6_100);
+    } finally {
+      vi.useRealTimers();
+    }
+    tauri.readDelayMs = 4_000;
+    expect(await settlesWithin(4_100, () => cache.getPersistentCache('news:a'))).toMatchObject({ data: 'slow' });
+  });
+
+  it('a read is a miss when every backend is stuck', async () => {
+    const cache = await freshCache();
+    tauri.readDelayMs = null;
+    idb.hang = 'open';
+    expect(await settlesWithin(11_000, () => cache.getPersistentCache('news:a'))).toBeNull();
+  });
+
+  // Healthy reads took up to 2.4 s on a dashboard load with a 6x slower CPU.
+  it('a slow read still returns its entry', async () => {
+    const cache = await freshCache();
+    await cache.setPersistentCache('news:a', 'slow');
+    tauri.readDelayMs = 4_000;
+    expect(await settlesWithin(4_100, () => cache.getPersistentCache('news:a'))).toMatchObject({ data: 'slow' });
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('a circuit breaker still makes its live request, for every caller of the key', async () => {
+    desktop.enabled = false;
+    await freshCache();
+    const { createCircuitBreaker } = await import('@/utils/circuit-breaker');
+    const breaker = createCircuitBreaker<string>({ name: 'stuck-read', persistCache: true });
+    idb.hang = 'open';
+    const live = vi.fn(async () => 'live');
+    expect(await settlesWithin(5_500, () => Promise.all([
+      breaker.execute(live, 'default'),
+      breaker.execute(live, 'default'),
+    ]))).toEqual(['live', 'live']);
+    // The key is loaded now, so a later call does not wait for storage again.
+    expect(await settlesWithin(0, () => breaker.execute(live, 'default'))).toBe('live');
+  });
+
+  it.each([
+    ['sends its request', 'no-store'],
+    ['returns a response it cannot save', 'max-age=60'],
+  ])('fetchWithProxy still %s', async (_name, cacheControl) => {
+    desktop.enabled = false;
+    await freshCache();
+    const { fetchWithProxy } = await import('@/utils/proxy');
+    idb.hang = 'open';
+    const send = vi.fn(async () => new Response('live', { headers: { 'cache-control': cacheControl } }));
+    vi.stubGlobal('fetch', send);
+    try {
+      const response = await settlesWithin(6_100, () => fetchWithProxy('/api/news'));
+      expect(await response.text()).toBe('live');
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
