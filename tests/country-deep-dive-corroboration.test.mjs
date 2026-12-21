@@ -136,6 +136,26 @@ describe('CountryDeepDivePanel corroboration (#6428, #6419)', () => {
     assert.match(row.meta, /^TechCrunch •/);
   });
 
+  it('exports the outlet the row credits, not the search feed', async () => {
+    const harness = await createCountryDeepDivePanelHarness({ sourceProvenance: {} });
+    try {
+      const panel = harness.createPanel();
+      panel.show('China', 'CN', null, EMPTY_SIGNALS);
+      panel.updateNews([
+        { ...headline('OpenAI launches new coding model', 'AI News', '2026-09-20T12:00:00.000Z'), publisher: 'TechCrunch' },
+      ]);
+      for (let attempt = 0; attempt < 25 && harness.getWidgets().length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      panel.downloadText = async () => ({});
+      await panel.exportEvidenceBundle(new AbortController().signal);
+      const [data] = globalThis.__wmCountryDeepDiveTestState.evidenceExports;
+      assert.deepEqual(data.headlines.map((item) => item.source), ['TechCrunch']);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
   it('keeps the reviewed feed label when the publisher is the same newsroom', async () => {
     const [row] = await renderRows([
       { ...headline('Rates held at 4.5% - Reuters', 'Reuters World', '2026-09-20T12:00:00.000Z'), publisher: 'Reuters' },

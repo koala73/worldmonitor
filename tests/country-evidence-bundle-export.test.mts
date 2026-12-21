@@ -161,6 +161,7 @@ describe('country evidence bundle export', () => {
       const invoke = runInNewContext(compiled, {
         Date: ExportDate,
         countryEvidenceMarkdownArtifact: exports.countryEvidenceMarkdownArtifact,
+        itemAttribution: (item: { source: string }) => ({ publisher: item.source }),
       });
       const snapshot = {
         currentName: 'Canada', currentCode: 'CA', currentBrief: state.brief,

@@ -5207,7 +5207,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     if (this.currentHeadlines.length > 0) {
       data.headlines = this.currentHeadlines.map((headline) => ({
         title: headline.title,
-        source: headline.source,
+        source: itemAttribution(headline).publisher,
         link: headline.link,
         pubDate: headline.pubDate ? new Date(headline.pubDate).toISOString() : undefined,
       }));
