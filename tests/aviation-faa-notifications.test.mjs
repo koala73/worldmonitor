@@ -181,13 +181,21 @@ test('a ground stop whose queue push failed is retried on the next tick', () => 
   }
 });
 
-test('a dedup key left by a failed push and a failed rollback does not mark the airport as sent', () => {
+test('a stale dedup key is treated as already queued so the airport does not re-alert after expiry', () => {
+  // #12806: a failed LPUSH + failed DEL can leave a scan-dedup key with no
+  // queue event. The publisher now reports that as a dedup hit, and the
+  // dispatcher marks the airport as alerted — the same as a real already-
+  // queued closure — so a later expiry cannot fire a second notice.
   const { run, cleanup } = makeRunner();
   try {
     const feed = { stops: ['JFK'] };
     assert.deepEqual(closureTitles(run(feed, { TEST_LPUSH_FAIL: '1', TEST_DEL_FAIL: '1' })), []);
     assert.deepEqual(closureTitles(run(feed)), [], 'the stale dedup key still blocks the push');
-    assert.equal(closureTitles(run(feed, { TEST_EXPIRE_DEDUP: '1' })).length, 1, 'publishes once the dedup key expires');
+    assert.deepEqual(
+      closureTitles(run(feed, { TEST_EXPIRE_DEDUP: '1' })),
+      [],
+      'a dedup hit marks the airport as sent, so expiry does not re-alert',
+    );
   } finally {
     cleanup();
   }
