@@ -23,6 +23,7 @@ const { readFileSync } = require('fs');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
 const { isIP } = require('node:net');
+const { MIMEType } = require('node:util');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
 const { parseProxyConfig, proxyFetch, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
@@ -12703,6 +12704,18 @@ const RSS_CACHE_MAX_ENTRIES = 200; // hard cap — ~20 allowed domains × ~5 pat
 const RSS_NEGATIVE_CACHE_MAX_ENTRIES = 64; // short-lived failures need less headroom than feed bodies
 const RSS_CACHE_CLEANUP_INTERVAL_MS = Math.max(1, Number(process.env.RELAY_TEST_RSS_CACHE_CLEANUP_INTERVAL_MS) || 60 * 1000);
 
+// Relay only the publisher's charset. Keep serving the original bytes as XML.
+function rssXmlContentType(header, fallback = 'application/xml') {
+  if (!header) return fallback;
+  try {
+    const charset = new MIMEType(header).params.get('charset');
+    if (charset && /^[\w.:-]+$/.test(charset)) return `application/xml; charset=${charset}`;
+  } catch {
+    // A malformed Content-Type should not discard an otherwise usable feed.
+  }
+  return fallback;
+}
+
 function rssRecordFailure(feedUrl) {
   const prev = rssFailureCount.get(feedUrl) || 0;
   const ttl = nextBackoffMs(prev, RSS_NEGATIVE_CACHE_TTL_MS, RSS_MAX_NEGATIVE_CACHE_TTL_MS);
@@ -15241,6 +15254,7 @@ async function handleRelayRequest(req, res) {
             const outcome = recordAttemptOutcome(200);
             incrementRelayMetric('rssServed');
             rssCached.timestamp = Date.now();
+            rssCached.contentType = rssXmlContentType(response.headers['content-type'], rssCached.contentType);
             rssResetFailure(feedUrl);
             resolveInFlight({ outcome });
             logThrottled('log', `rss-revalidated:${feedUrl}`, '[Relay] RSS 304 revalidated:', feedUrl);
@@ -15278,8 +15292,9 @@ async function handleRelayRequest(req, res) {
             responseHandled = true;
             const data = Buffer.concat(chunks);
             const isSuccess = response.statusCode >= 200 && response.statusCode < 300;
+            const contentType = rssXmlContentType(response.headers['content-type']);
             const cacheEntry = {
-              data, contentType: 'application/xml', statusCode: response.statusCode, timestamp: Date.now(),
+              data, contentType, statusCode: response.statusCode, timestamp: Date.now(),
             };
             if (isSuccess) {
               cacheEntry.etag = response.headers.etag || null;
@@ -15290,7 +15305,7 @@ async function handleRelayRequest(req, res) {
               setBoundedCacheEntry(rssNegativeCache, feedUrl, cacheEntry, RSS_NEGATIVE_CACHE_MAX_ENTRIES);
             }
             const responseHeaders = {
-              'Content-Type': 'application/xml',
+              'Content-Type': contentType,
               'Cache-Control': isSuccess ? 'public, max-age=300' : 'no-cache',
               'CDN-Cache-Control': isSuccess ? 'public, max-age=600, stale-while-revalidate=300' : 'no-store',
               'X-Cache': 'MISS',

@@ -23,6 +23,7 @@ import {
   isRedisConfigured,
   REDIS_PIPELINE_TIMEOUT_MS,
 } from '../../../_shared/redis';
+import { decodeFeedBody } from '../../../../api/_feed-charset.js';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
 import { RSS_BROWSER_UA, rssHostExtraHeaders } from '../../../../scripts/shared/rss-host-headers.cjs';
@@ -1143,37 +1144,6 @@ function responseValidators(resp: Response): FeedValidators | undefined {
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
 const COMPLETE_FEED_ITEM_RE = /<\/(?:item|entry|url)>/i;
 
-/**
- * Decode a feed body in the charset it declares: the Content-Type charset,
- * else the XML prolog's encoding, else UTF-8. Folha de S.Paulo serves
- * ISO-8859-1 with a bare `text/xml`, so a fixed UTF-8 decode garbled every
- * accented title. An unknown label falls back to UTF-8.
- */
-export function decodeFeedBody(bytes: Uint8Array, contentType: string | null): string {
-  // A byte-order mark wins over any declaration, as in browsers. UTF-16 has
-  // no ASCII prolog to sniff, so the BOM is the only way to find it.
-  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8'
-    : bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le'
-      : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be'
-        : null;
-  if (bom) return new TextDecoder(bom).decode(bytes);
-  let label = /charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType ?? '')?.[1];
-  if (!label) {
-    // The prolog is ASCII in every encoding a feed declares, so a Latin-1
-    // read of the first bytes finds it without knowing the charset yet.
-    const head = new TextDecoder('latin1').decode(bytes.subarray(0, 256));
-    label = /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]+)["']/i.exec(head)?.[1];
-  }
-  if (label) {
-    try {
-      return new TextDecoder(label).decode(bytes);
-    } catch {
-      // Unknown label: fall through to UTF-8.
-    }
-  }
-  return new TextDecoder().decode(bytes);
-}
-
 // A transport can leave fetch pending after abort. Stop waiting for headers
 // on the same signal as the body reader, and discard any late response.
 async function fetchRssHeaders(url: string, headers: HeadersInit, signal: AbortSignal): Promise<Response> {
@@ -1280,7 +1250,7 @@ async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: Re
     }
     mark?.('relay_body');
     const { bytes, truncated } = await readBoundedResponsePrefix(resp, RSS_MAX_BODY_BYTES, controller.signal);
-    const relayText = new TextDecoder().decode(bytes);
+    const relayText = decodeFeedBody(bytes, resp.headers.get('content-type'));
     // Relay can also return CF-challenge HTML if the relay's IP is
     // challenged — apply the same sniff to keep the cache clean.
     if (!looksLikeRssXml(relayText)) {
