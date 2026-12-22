@@ -1,6 +1,6 @@
 # Search Console daily history
 
-Updated 2026-12-15 by `scripts/seo-gsc-collect.mjs`. The rows live in `search.json`; this file is generated from it.
+Updated 2026-12-22 by `scripts/seo-gsc-collect.mjs`. The rows live in `search.json`; this file is generated from it.
 
 - Dates are Pacific Time, as Search Console reports them.
 - A date with no row was not reported: no data, or not yet final. It is not a zero.
@@ -14,10 +14,10 @@ Updated 2026-12-15 by `scripts/seo-gsc-collect.mjs`. The rows live in `search.js
 
 | Series | First date | Last date | Days stored | Last refresh |
 |---|---|---|---:|---|
-| web | 2026-03-01 | 2026-12-12 | 287 | 2025-08-15 to 2026-12-14, 287 rows |
-| webNonBrand | 2026-03-01 | 2026-12-12 | 287 | 2025-08-15 to 2026-12-14, 287 rows |
-| webGenerativeAi | 2026-05-18 | 2026-12-12 | 209 | 2026-05-18 to 2026-12-14, 209 rows |
-| discoverGenerativeAi | 2026-05-18 | 2026-12-12 | 209 | 2026-05-18 to 2026-12-14, 209 rows |
+| web | 2026-03-01 | 2026-12-20 | 295 | 2025-08-22 to 2026-12-21, 295 rows |
+| webNonBrand | 2026-03-01 | 2026-12-20 | 295 | 2025-08-22 to 2026-12-21, 295 rows |
+| webGenerativeAi | 2026-05-18 | 2026-12-20 | 217 | 2026-05-18 to 2026-12-21, 217 rows |
+| discoverGenerativeAi | 2026-05-18 | 2026-12-20 | 217 | 2026-05-18 to 2026-12-21, 217 rows |
 
 ## By month
 
@@ -34,9 +34,9 @@ Sums of the stored days; Days is how many dates Google reported, so a month in p
 | 2026-09 | 30 | 341806 | 93852 | 134607 | 7937 | 75010 | 6724 | 21.9% | 0 |
 | 2026-10 | 31 | 374722 | 65619 | 194923 | 7304 | 104682 | 6633 | 27.9% | 0 |
 | 2026-11 | 30 | 843058 | 71285 | 514261 | 11082 | 187640 | 7727 | 22.3% | 0 |
-| 2026-12 | 12 | 499895 | 22090 | 313139 | 3853 | 110151 | 3074 | 22.0% | 0 |
+| 2026-12 | 20 | 787278 | 36933 | 479366 | 7506 | 190162 | 5116 | 24.2% | 0 |
 
-AI columns before 2026-05 read n/a because Google did not measure them, not because they were zero. The AI share divides AI by web impressions over the same days: 2026-05-18 through 2026-12-12, the days both series have final data for.
+AI columns before 2026-05 read n/a because Google did not measure them, not because they were zero. The AI share divides AI by web impressions over the same days: 2026-05-18 through 2026-12-20, the days both series have final data for.
 
 ## Pages shown in AI features, by month
 
