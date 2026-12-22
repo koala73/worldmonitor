@@ -749,6 +749,30 @@ describe('MLWorkerManager recovery', () => {
       expect(replacement.posted.map(({ type }) => type)).not.toContain('vector-store-search');
     });
 
+    it('withholds stored headlines found after Headline Memory was turned off', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      const worker = workerHarness.instances[0]!;
+
+      // The search is already running when the user turns the feature off. A
+      // country brief would send what it returns to the server.
+      const search = manager.vectorStoreSearch(['q']);
+      const sent = () => worker.posted.find(({ type }) => type === 'vector-store-search');
+      await vi.waitFor(() => expect(sent()).toBeDefined());
+      workerHarness.deferUnloads = true;
+      void manager.unloadModel('embeddings');
+      worker.onmessage?.({
+        data: {
+          type: 'vector-store-search-result',
+          id: sent()!.id,
+          results: [{ text: 'a', pubDate: 1, source: 's', score: 0.9 }],
+        },
+      } as MessageEvent);
+
+      await expect(search).resolves.toEqual([]);
+    });
+
     it('counts an unload whose reply arrives after the request timed out', async () => {
       const manager = createManager();
       expect(await manager.init()).toBe(true);
@@ -773,6 +797,291 @@ describe('MLWorkerManager recovery', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('reloads a model asked for again before its late unload reply', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+      const first = workerHarness.instances[0]!;
+      const embeddingLoads = () => first.posted
+        .filter(({ type, modelId }) => type === 'load-model' && modelId === 'embeddings').length;
+
+      workerHarness.deferUnloads = true;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const unloading = manager.unloadModel('embeddings');
+        // Turned back on before the worker has confirmed the unload.
+        expect(await manager.loadModel('embeddings')).toBe(true);
+        await vi.advanceTimersByTimeAsync(120_000);
+        await expect(unloading).resolves.toBe(false);
+        expect(embeddingLoads()).toBe(1);
+
+        const unload = first.posted.find(({ type }) => type === 'unload-model')!;
+        first.onmessage?.({
+          data: { type: 'model-unloaded', id: unload.id, modelId: 'embeddings' },
+        } as MessageEvent);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(embeddingLoads()).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('sends other work to its fallback and stores a batch after the first replacement failed', async () => {
+      const manager = createManager({ readyTimeoutMs: 20, recoveryBaseDelayMs: 200 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      const replacement = workerHarness.instances[1]!;
+      await vi.waitFor(() => expect(replacement.terminated).toBe(true));
+      // The manager is between the failed replacement and its retry. Clustering,
+      // briefs and summaries have a fallback and must not wait for the retries;
+      // a feed batch has none, so it is still taken and kept for the retry.
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(false));
+      expect(manager.isModelLoaded('embeddings')).toBe(false);
+      expect(manager.canStoreHeadlines).toBe(true);
+      const ingest = manager.vectorStoreIngest([{ text: 'a', pubDate: 1, source: 's', url: 'u' }]);
+      workerHarness.autoReady = true;
+
+      await expect(ingest).resolves.toBe(1);
+      expect(manager.isAvailable).toBe(true);
+    });
+
+    it('refuses headlines after Headline Memory is turned off between retries', async () => {
+      const manager = createManager({ readyTimeoutMs: 20, recoveryBaseDelayMs: 200 });
+      expect(manager.canStoreHeadlines).toBe(false);
+      expect(await manager.init()).toBe(true);
+      expect(manager.canStoreHeadlines).toBe(false);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(manager.canStoreHeadlines).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      await vi.waitFor(() => expect(workerHarness.instances[1]!.terminated).toBe(true));
+      expect(manager.canStoreHeadlines).toBe(true);
+      await manager.unloadModel('embeddings');
+      expect(manager.canStoreHeadlines).toBe(false);
+    });
+
+    it('does not store a held batch when the setting was turned off in another tab', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      // No unload reaches this manager: only the tab that changed the setting
+      // hears about it. The shared stored value is all this tab can check.
+      let enabled = true;
+      const ingest = manager.vectorStoreIngest(
+        [{ text: 'a', pubDate: 1, source: 's', url: 'u' }],
+        () => enabled,
+      );
+      enabled = false;
+      workerHarness.instances[1]!.emitReady();
+
+      await expect(ingest).resolves.toBe(0);
+      const sent = workerHarness.instances.flatMap(worker => worker.posted.map(({ type }) => type));
+      expect(sent).not.toContain('vector-store-ingest');
+    });
+
+    it('keeps a whenReady() waiter through a failed replacement', async () => {
+      const manager = createManager({ readyTimeoutMs: 20, recoveryBaseDelayMs: 50 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      const waiter = manager.whenReady('during-swap');
+      await vi.waitFor(() => expect(workerHarness.instances[1]!.terminated).toBe(true));
+      workerHarness.autoReady = true;
+
+      await expect(waiter).resolves.toBe(true);
+      expect(manager.isModelLoaded('embeddings')).toBe(true);
+    });
+
+    it('answers a whenReady() waiter false once the swap has used every retry', async () => {
+      const manager = createManager({ readyTimeoutMs: 10 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      await expect(manager.whenReady('during-swap')).resolves.toBe(false);
+      // The first replacement plus three retries, and no waiter left behind.
+      expect(workerHarness.instances).toHaveLength(5);
+      expect((manager as unknown as { readyWaiters: Map<string, unknown> }).readyWaiters.size).toBe(0);
+    });
+
+    it('answers an init made while the swap is retrying once a retry succeeds', async () => {
+      const manager = createManager({ readyTimeoutMs: 200 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      expect(await manager.loadModel('ner')).toBe(true);
+
+      workerHarness.autoReady = false;
+      expect(await manager.unloadModel('ner')).toBe(true);
+      await vi.waitFor(() => expect(workerHarness.instances[1]!.terminated).toBe(true));
+      // Headline Memory is switched on now; the retry this call joins fails too.
+      const init = manager.init();
+      await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(3));
+      workerHarness.autoReady = true;
+
+      await expect(init).resolves.toBe(true);
+    });
+
+    it('still replaces the worker when a model load outlasted the forgiveness window', async () => {
+      const manager = createManager({ recoveryStableMs: 50 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      workerHarness.instances[0]!.emitError('runtime crash');
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
+      const recovered = workerHarness.instances[1]!;
+
+      // A model load is in flight when the forgiveness timer fires.
+      workerHarness.autoLoadModels = false;
+      const loading = manager.loadModel('ner');
+      await vi.waitFor(() => expect(recovered.pendingModelLoads).toHaveLength(1));
+      await new Promise(resolve => setTimeout(resolve, 120));
+      recovered.respondToNextModelLoad();
+      expect(await loading).toBe(true);
+      workerHarness.autoLoadModels = true;
+
+      expect(await manager.unloadModel('ner')).toBe(true);
+      await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(3));
+      expect(recovered.terminated).toBe(true);
+    });
+
+    // Crash and recover, then let a model load outlast the forgiveness window
+    // and fail on every attempt, so the crash is still counted.
+    const failLoadAcrossForgivenessWindow = async (manager: MLWorkerManager) => {
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('sentiment')).toBe(true);
+      workerHarness.instances[0]!.emitError('runtime crash');
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
+      const recovered = workerHarness.instances[1]!;
+
+      workerHarness.autoLoadModels = false;
+      const loading = manager.loadModel('ner');
+      await vi.waitFor(() => expect(recovered.pendingModelLoads).toHaveLength(1));
+      await new Promise(resolve => setTimeout(resolve, 120));
+      workerHarness.failModelLoads = 10;
+      const first = recovered.pendingModelLoads.shift()!;
+      recovered.onmessage?.({
+        data: { type: 'error', id: first.id, error: 'model load failed' },
+      } as MessageEvent);
+      expect(await loading).toBe(false);
+      workerHarness.failModelLoads = 0;
+      workerHarness.autoLoadModels = true;
+      return recovered;
+    };
+
+    it('still replaces the worker when a load that outlasted the forgiveness window failed', async () => {
+      const manager = createManager({ recoveryStableMs: 50 });
+      const recovered = await failLoadAcrossForgivenessWindow(manager);
+
+      await manager.unloadOptionalModels();
+      await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(3));
+      expect(recovered.terminated).toBe(true);
+    });
+
+    it('replaces the worker once a model that never loaded is given up later', async () => {
+      const manager = createManager({ recoveryStableMs: 50 });
+      const recovered = await failLoadAcrossForgivenessWindow(manager);
+
+      expect(await manager.unloadModel('sentiment')).toBe(true);
+      // ner is still wanted, so the forgiveness window passes without effect.
+      await new Promise(resolve => setTimeout(resolve, 120));
+      expect(recovered.terminated).toBe(false);
+
+      await manager.unloadModel('ner');
+      await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(3));
+      expect(recovered.terminated).toBe(true);
+    });
+
+    it('drops a request that waited for a crash recovery when the manager is restarted', async () => {
+      const manager = createManager();
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      workerHarness.instances[0]!.emitError('runtime crash');
+
+      // The restart lands after the recovery succeeded and before the waiting
+      // request resumes: this continuation is queued ahead of the request's.
+      const { recoveryPromise } = manager as unknown as { recoveryPromise: Promise<boolean> };
+      let restarted: Promise<boolean> | null = null;
+      void recoveryPromise.then(() => {
+        manager.terminate();
+        restarted = manager.init();
+      });
+      const ingest = manager.vectorStoreIngest([{ text: 'a', pubDate: 1, source: 's', url: 'u' }]);
+
+      await expect(ingest).resolves.toBe(0);
+      expect(await restarted).toBe(true);
+      const sent = workerHarness.instances.flatMap(worker => worker.posted.map(({ type }) => type));
+      expect(sent).not.toContain('vector-store-ingest');
+    });
+
+    it('forgives a crash when a model load outlasted the forgiveness window', async () => {
+      const manager = createManager({ recoveryStableMs: 50 });
+      expect(await manager.init()).toBe(true);
+      expect(await manager.loadModel('embeddings')).toBe(true);
+      workerHarness.instances[0]!.emitError('runtime crash');
+      await vi.waitFor(() => expect(manager.isAvailable).toBe(true));
+      const recovered = workerHarness.instances[1]!;
+
+      workerHarness.autoLoadModels = false;
+      const loading = manager.loadModel('ner');
+      await vi.waitFor(() => expect(recovered.pendingModelLoads).toHaveLength(1));
+      await new Promise(resolve => setTimeout(resolve, 120));
+      const state = manager as unknown as { recoveryAttempts: number };
+      expect(state.recoveryAttempts).toBe(1);
+      recovered.respondToNextModelLoad();
+      expect(await loading).toBe(true);
+
+      // Nothing is unloaded here: the restored worker alone earns the reset.
+      await vi.waitFor(() => expect(state.recoveryAttempts).toBe(0));
+      expect(recovered.terminated).toBe(false);
+    });
+
+    it('drops a caller whose initialization finished just before a restart', async () => {
+      const manager = createManager();
+      const first = manager.init();
+      const { initPromise } = manager as unknown as { initPromise: Promise<boolean> };
+      let restarted: Promise<boolean> | null = null;
+      // Queued ahead of the second caller's continuation on the same promise.
+      void initPromise.then(() => {
+        manager.terminate();
+        restarted = manager.init();
+      });
+      const second = manager.init();
+
+      expect(await first).toBe(true);
+      expect(await second).toBe(false);
+      expect(await restarted).toBe(true);
+    });
+
+    it('keeps a waiter from after a restart when the earlier initialization ends', async () => {
+      const manager = createManager();
+      workerHarness.autoReady = false;
+      const first = manager.init();
+      await vi.waitFor(() => expect(workerHarness.instances).toHaveLength(1));
+      manager.terminate();
+      workerHarness.autoReady = true;
+      const restarted = manager.init();
+      const waiter = manager.whenReady('after-restart');
+
+      expect(await first).toBe(false);
+      expect(await restarted).toBe(true);
+      await expect(waiter).resolves.toBe(true);
     });
   });
 });

@@ -39,8 +39,7 @@ vi.mock('@/services/ml-worker', async (importOriginal) => {
     ...actual,
     mlWorker: {
       ...actual.mlWorker,
-      get isAvailable() { return true; },
-      isModelLoaded: () => true,
+      get canStoreHeadlines() { return true; },
       vectorStoreIngest: memoryMocks.vectorStoreIngest,
     },
   };
@@ -162,6 +161,17 @@ describe('brief-only RSS fetch policy', () => {
     expect(classifierMocks.classifyWithAI).not.toHaveBeenCalled();
 
     releaseFrance();
+  });
+
+  it('hands stored headlines over with a live check of the Headline Memory setting', async () => {
+    proxyMocks.fetchWithProxy.mockImplementation(async () => new Response(overlappingRss(OVERLAPPING_TITLES)));
+    await fetchFeed({ name: 'Memory feed', url: 'https://example.com/memory.xml' });
+
+    expect(memoryMocks.vectorStoreIngest).toHaveBeenCalledOnce();
+    const [, stillAllowed] = memoryMocks.vectorStoreIngest.mock.calls[0] as unknown as [unknown, () => boolean];
+    expect(stillAllowed()).toBe(true);
+    memoryMocks.isHeadlineMemoryEnabled.mockReturnValue(false);
+    expect(stillAllowed()).toBe(false);
   });
 
   it('looks beyond five raw headlines, then returns at most five reviewed items', async () => {

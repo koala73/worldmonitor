@@ -386,8 +386,7 @@ export async function fetchFeed(feed: Feed, options: FetchFeedOptions = {}): Pro
     if (
       policy.ingestVectorMemory
       && isHeadlineMemoryEnabled()
-      && mlWorker.isAvailable
-      && mlWorker.isModelLoaded('embeddings')
+      && mlWorker.canStoreHeadlines
       && parsed.length > 0
     ) {
       mlWorker.vectorStoreIngest(parsed.map(item => ({
@@ -396,7 +395,7 @@ export async function fetchFeed(feed: Feed, options: FetchFeedOptions = {}): Pro
         source: item.source,
         url: item.link,
         tags: item.locationName ? [item.locationName] : undefined,
-      }))).catch(() => {});
+      })), isHeadlineMemoryEnabled).catch(() => {});
     }
 
     if (policy.classifyWithAi) {
