@@ -134,30 +134,30 @@ test('curlFetch default maxBuffer rejects a body larger than 1 MiB, and a raised
       process.stdout.write(String(server.address().port));
     });
   `], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const port = await new Promise((resolve, reject) => {
-    let buf = '';
-    const timer = setTimeout(() => reject(new Error('local HTS fixture server did not start')), 5_000);
-    child.stdout.on('data', (chunk) => {
-      buf += chunk;
-      const parsed = Number(buf);
-      if (Number.isInteger(parsed) && parsed > 0) {
-        clearTimeout(timer);
-        resolve(parsed);
-      }
-    });
-    child.on('error', (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on('exit', (code) => {
-      if (!buf) {
-        clearTimeout(timer);
-        reject(new Error(`local HTS fixture server exited ${code}`));
-      }
-    });
-  });
-  const localUrl = `http://127.0.0.1:${port}/hts-notes`;
   try {
+    const port = await new Promise((resolve, reject) => {
+      let buf = '';
+      const timer = setTimeout(() => reject(new Error('local HTS fixture server did not start')), 5_000);
+      child.stdout.on('data', (chunk) => {
+        buf += chunk;
+        const parsed = Number(buf);
+        if (Number.isInteger(parsed) && parsed > 0) {
+          clearTimeout(timer);
+          resolve(parsed);
+        }
+      });
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.on('exit', (code) => {
+        if (!buf) {
+          clearTimeout(timer);
+          reject(new Error(`local HTS fixture server exited ${code}`));
+        }
+      });
+    });
+    const localUrl = `http://127.0.0.1:${port}/hts-notes`;
     assert.throws(
       () => curlFetch(localUrl, null, {}, { timeoutMs: 10_000 }),
       /curl failed/,
