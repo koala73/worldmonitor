@@ -850,6 +850,7 @@ const HOST_ORIGINS = Object.freeze({
   'www.nature.com': 'GB',
   'www.netlifystatus.com': 'US',
   'www.newscientist.com': 'GB',
+  'www.news24.com': 'ZA',
   'www.newyorkfed.org': 'US',
   'www.nfx.com': 'US',
   'www.northernminer.com': 'CA',

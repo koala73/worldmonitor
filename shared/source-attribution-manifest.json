@@ -4714,6 +4714,20 @@
       ]
     },
     {
+      "host": "diena.lv",
+      "provider": "diena.lv",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit diena.lv and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "diggers.news",
       "provider": "diggers.news",
       "kind": "feed",
@@ -5989,15 +6003,10 @@
       "host": "feed.koreatimes.co.kr",
       "provider": "feed.koreatimes.co.kr",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit feed.koreatimes.co.kr and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "scripts/shared/news-catalog.json"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "feeds.abcnews.com",
@@ -6144,15 +6153,10 @@
       "host": "feeds.news24.com",
       "provider": "feeds.news24.com",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit feeds.news24.com and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "scripts/shared/news-catalog.json"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "feeds.nos.nl",
@@ -7961,15 +7965,10 @@
       "host": "jamestown.org",
       "provider": "jamestown.org",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit jamestown.org and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "scripts/shared/news-catalog.json"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "janes.com",
@@ -8315,6 +8314,20 @@
       "observed": true,
       "license": "Publisher terms apply; verify before redistribution.",
       "attribution": "Kompas — headlines and publisher links.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "koreatimes.co.kr",
+      "provider": "koreatimes.co.kr",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit koreatimes.co.kr and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -18150,15 +18163,10 @@
       "host": "www.diena.lv",
       "provider": "www.diena.lv",
       "kind": "feed",
-      "observed": true,
+      "observed": false,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.diena.lv and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "scripts/shared/news-catalog.json"
-        }
-      ]
+      "status": "excluded"
     },
     {
       "host": "www.diepresse.com",
@@ -20963,6 +20971,20 @@
       "references": [
         {
           "path": "server/worldmonitor/infrastructure/v1/list-service-statuses.ts"
+        }
+      ]
+    },
+    {
+      "host": "www.news24.com",
+      "provider": "www.news24.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.news24.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
         }
       ]
     },
@@ -23837,9 +23859,6 @@
         },
         {
           "path": "scripts/seo-indexnow-submit.mjs"
-        },
-        {
-          "path": "scripts/shared/rss-host-headers.cjs"
         },
         {
           "path": "scripts/syndication-candidates.mjs"
