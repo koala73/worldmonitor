@@ -118,7 +118,7 @@ describe('htsFetch: direct Node fetch, then curl, then proxy on HTTP 403', () =>
 
   it('returns a curl body larger than Node default 1 MiB maxBuffer', async () => {
     globalThis.fetch = async () => jsonResponse('denied', 403);
-    const notes = `<html>${'n'.repeat(1_200_000)}</html>`;
+    const notes = `<html>${'n'.repeat(2_000_000)}</html>`;
     _setHtsTransportForTesting({
       curlFetch: (_url, _proxyAuth, _headers, opts) => {
         curlCalls.push(opts);
@@ -181,23 +181,25 @@ describe('htsFetch: direct Node fetch, then curl, then proxy on HTTP 403', () =>
 
   it('preserves a proxy transport error that has no HTTP status', async () => {
     globalThis.fetch = async () => jsonResponse('denied', 403);
-    _setHtsTransportForTesting({
-      curlFetch: (...args) => {
-        curlCalls.push(args);
-        throw Object.assign(new Error('HTTP 403'), { status: 403 });
-      },
-      httpsProxyFetchRaw: async (...args) => {
-        proxyCalls.push(args);
-        throw new Error('proxy timeout');
-      },
-      proxyAuth: 'user:pass@proxy.test:8000',
-    });
+    for (const message of ['proxy timeout', 'connect ECONNREFUSED']) {
+      curlCalls = [];
+      proxyCalls = [];
+      _setHtsTransportForTesting({
+        curlFetch: (...args) => {
+          curlCalls.push(args);
+          throw Object.assign(new Error('HTTP 403'), { status: 403 });
+        },
+        httpsProxyFetchRaw: async (...args) => {
+          proxyCalls.push(args);
+          throw new Error(message);
+        },
+        proxyAuth: 'user:pass@proxy.test:8000',
+      });
 
-    await assert.rejects(() => htsFetch('releaseList', 20_000), {
-      message: 'proxy timeout',
-    });
-    assert.equal(curlCalls.length, 1);
-    assert.equal(proxyCalls.length, 1);
+      await assert.rejects(() => htsFetch('releaseList', 20_000), { message });
+      assert.equal(curlCalls.length, 1);
+      assert.equal(proxyCalls.length, 1);
+    }
   });
 });
 

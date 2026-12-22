@@ -125,7 +125,7 @@ test('curlFetch default maxBuffer rejects a body larger than 1 MiB, and a raised
   // process. A same-process server cannot answer while curl is running.
   const child = spawn(process.execPath, ['-e', `
     const http = require('node:http');
-    const body = 'x'.repeat(1200000);
+    const body = 'x'.repeat(2000000);
     const server = http.createServer((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
       res.end(body);
@@ -166,7 +166,7 @@ test('curlFetch default maxBuffer rejects a body larger than 1 MiB, and a raised
       timeoutMs: 10_000,
       maxBuffer: 20 * 2 ** 20,
     });
-    assert.equal(got.length, 1_200_000);
+    assert.equal(got.length, 2_000_000);
   } finally {
     child.kill('SIGTERM');
   }
