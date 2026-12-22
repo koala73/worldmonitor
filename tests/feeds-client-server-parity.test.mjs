@@ -275,6 +275,7 @@ describe('feed parity: client vs server (PR #3715 follow-up)', () => {
     ['us:Ottawa Citizen', 'The digest parses Ottawa Citizen’s news sitemap. The browser fallback parses RSS and Atom.'],
     ['finance:Yahoo Finance', 'The digest parses Yahoo Finance’s news sitemap. The browser fallback parses RSS and Atom.'],
     ['latam:Primicias', 'The digest parses Primicias’s news sitemap. The browser reads its RSS feed, which pins a section index as the newest item.'],
+    ['asia:Vietnam News', 'The digest parses Vietnam News’s news sitemap. Its all-news RSS holds one empty item, so the browser reads the politics feed.'],
     ['europe:ANSA', 'The server uses ANSA’s site-wide feed; the client uses its top-news feed.'],
     ['europe:DW News', 'Locale variants intentionally select language-specific DW feeds.'],
     ['europe:France 24', 'Locale variants intentionally select language-specific France 24 feeds.'],

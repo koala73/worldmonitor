@@ -904,7 +904,8 @@ export class CountryIntelManager implements AppModule {
             try {
               const results = await mlWorker.vectorStoreSearch(briefHeadlines.slice(0, 3), 5, 0.3);
               if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
-              if (results.length > 0) {
+              // Asked again: it may have been turned off in another tab meanwhile.
+              if (results.length > 0 && isHeadlineMemoryEnabled()) {
                 const historical = results.map(r =>
                   `- ${r.text} (${new Date(r.pubDate).toISOString().slice(0, 10)})`
                 ).join('\n').slice(0, 350);

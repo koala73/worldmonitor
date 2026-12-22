@@ -169,6 +169,44 @@ describe('feed cache background refresh', () => {
     assert.equal(result.items[0]?.title, 'Story');
   });
 
+  it('reads a BOM-less UTF-16 feed when only the relay can reach it', async () => {
+    install(() => new Response(null, { status: 403 }));
+    process.env.WS_RELAY_URL = 'https://relay.example';
+    const origin = globalThis.fetch;
+    const title = 'Tin tức Việt Nam';
+    globalThis.fetch = (input, init) => String(input).startsWith('https://relay.example/')
+      ? Promise.resolve(new Response(Buffer.from(rss([title]), 'utf16le'), {
+        headers: { 'content-type': 'application/xml; charset=utf-16' },
+      }))
+      : origin(input, init);
+
+    const result = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    assert.equal(result.items[0]?.title, title);
+  });
+
+  it('reads UTF-8 that is mislabelled as ISO-8859-1, and still honors a correct legacy label', async () => {
+    const title = 'à l’Alzheimer’s';
+    for (const [bytes, charset] of [
+      [Buffer.from(rss([title])), 'ISO-8859-1'],
+      [Buffer.from(rss([title]).replaceAll('’', '\x92'), 'latin1'), 'windows-1252'],
+    ] as const) {
+      const feed = () => new Response(bytes, { headers: { 'content-type': `application/xml; charset=${charset}` } });
+      install(feed);
+      const direct = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+      assert.equal(direct.items[0]?.title, title, `direct ${charset}`);
+
+      install(() => new Response(null, { status: 403 }));
+      process.env.WS_RELAY_URL = 'https://relay.example';
+      const origin = globalThis.fetch;
+      globalThis.fetch = (input, init) => String(input).startsWith('https://relay.example/')
+        ? Promise.resolve(feed())
+        : origin(input, init);
+      const relayed = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+      assert.equal(relayed.items[0]?.title, title, `relay ${charset}`);
+      delete process.env.WS_RELAY_URL;
+    }
+  });
+
   it('cancels unread direct and relay error bodies without waiting for cleanup', async () => {
     const cancelled: string[] = [];
     const unavailable = (leg: string) => new Response(new ReadableStream<Uint8Array>({

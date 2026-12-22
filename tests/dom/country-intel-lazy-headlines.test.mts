@@ -12,13 +12,17 @@ const coverageMocks = vi.hoisted(() => ({
   premiumFetch: vi.fn(),
   activeFramework: vi.fn(),
   summarize: vi.fn(),
+  vectorStoreSearch: vi.fn(),
   localSummaryAvailable: false,
+  embeddingsLoaded: false,
 }));
 
 vi.mock('@/services/ml-worker', () => ({
   mlWorker: {
-    get isAvailable() { return coverageMocks.localSummaryAvailable; },
-    isModelLoaded: (model: string) => coverageMocks.localSummaryAvailable && model.startsWith('summarization'),
+    get isAvailable() { return coverageMocks.localSummaryAvailable || coverageMocks.embeddingsLoaded; },
+    isModelLoaded: (model: string) => (coverageMocks.localSummaryAvailable && model.startsWith('summarization'))
+      || (coverageMocks.embeddingsLoaded && model === 'embeddings'),
+    vectorStoreSearch: (...args: unknown[]) => coverageMocks.vectorStoreSearch(...args),
     summarize: (...args: unknown[]) => coverageMocks.summarize(...args),
   },
 }));
@@ -228,6 +232,8 @@ describe('CountryIntelManager lazy coverage headlines', () => {
     coverageMocks.premiumFetch.mockRejectedValue(new Error('offline'));
     coverageMocks.activeFramework.mockReset().mockReturnValue(null);
     coverageMocks.localSummaryAvailable = false;
+    coverageMocks.embeddingsLoaded = false;
+    coverageMocks.vectorStoreSearch.mockReset();
     coverageMocks.summarize.mockReset();
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
   });
@@ -421,6 +427,33 @@ describe('CountryIntelManager lazy coverage headlines', () => {
     const url = new URL(String(briefCall[0]), 'https://worldmonitor.app');
     expect(url.searchParams.get('framework')).toBe('Focus on energy.');
     expect(url.searchParams.get('context')).toContain('United States energy policy');
+  });
+
+  it.each([
+    { change: 'stays on', sendsHistory: true },
+    { change: 'is turned off in another tab', sendsHistory: false },
+  ])('sends stored headlines only while Headline Memory $change during the search', async ({ sendsHistory }) => {
+    localStorage.setItem('wm-ai-flow-browser-model', 'true');
+    localStorage.setItem('wm-headline-memory', 'true');
+    try {
+      coverageMocks.embeddingsLoaded = true;
+      coverageMocks.vectorStoreSearch.mockImplementation(async () => {
+        if (!sendsHistory) localStorage.setItem('wm-headline-memory', 'false');
+        return [{ text: 'Stored headline from last week', pubDate: Date.UTC(2026, 7, 25), source: 'Test wire', score: 0.9 }];
+      });
+      coverageMocks.activeFramework.mockReturnValue({ systemPromptAppend: 'Focus on energy.' });
+      coverageMocks.fetchCountryCoverage.mockResolvedValue({ headlines: [], timelineEvents: [] });
+      const harness = createBriefHarness([newsItem('United States energy policy')], { realBriefFetch: true });
+      await harness.open();
+      const briefUrl = () => coverageMocks.premiumFetch.mock.calls.map(([input]) => String(input)).find(input => input.includes('/get-country-intel-brief?'));
+      await vi.waitFor(() => expect(briefUrl()).toBeDefined());
+      expect(coverageMocks.vectorStoreSearch).toHaveBeenCalledOnce();
+      const context = new URL(briefUrl()!, 'https://worldmonitor.app').searchParams.get('context');
+      expect(context?.includes('Stored headline from last week')).toBe(sendsHistory);
+    } finally {
+      localStorage.removeItem('wm-ai-flow-browser-model');
+      localStorage.removeItem('wm-headline-memory');
+    }
   });
 
   it.each([200, 503])('keeps browser source links on a local fallback after HTTP %s without an accepted brief', async (status) => {

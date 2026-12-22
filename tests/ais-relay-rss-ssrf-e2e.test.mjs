@@ -386,6 +386,57 @@ const EDGE_HEADER_CASES = [
   },
 ];
 
+test('relay /rss: keeps the feed charset on a miss and a cache hit', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rss-charset-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctl = path.join(dir, 'mode');
+  fs.writeFileSync(ctl, 'reroute');
+  let requests = 0;
+  const upstream = http.createServer((req, res) => {
+    requests++;
+    res.writeHead(200, { 'Content-Type': 'application/rss+xml; other="; charset=windows-1252"; Charset="utf-16"', Connection: 'close' });
+    res.end(Buffer.from('<?xml version="1.0"?><rss><channel/></rss>', 'utf16le'));
+  });
+  const upstreamPort = await listen(upstream);
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const { port } = await startRelay(t, upstreamPort, ctl, { RELAY_TEST_RSS_CACHE_TTL_MS: '60000' });
+  const pathname = `/rss?url=${encodeURIComponent(`http://${TARGET}/charset.xml`)}`;
+  for (const cache of ['MISS', 'HIT']) {
+    const res = await get(port, pathname);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['x-cache'], cache);
+    assert.equal(res.headers['content-type'], 'application/xml; charset=utf-16');
+  }
+  assert.equal(requests, 1);
+});
+
+test('relay /rss: a 304 can correct the charset without replacing the feed body', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rss-revalidate-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctl = path.join(dir, 'mode');
+  fs.writeFileSync(ctl, 'reroute');
+  const body = '<rss><channel><title>café</title></channel></rss>';
+  const upstream = http.createServer((req, res) => {
+    if (req.headers['if-none-match'] === '"v1"') {
+      res.writeHead(304, { 'Content-Type': 'application/rss+xml; charset=utf-8' });
+      return res.end();
+    }
+    res.writeHead(200, { ETag: '"v1"', 'Content-Type': 'application/rss+xml; charset=utf-16' });
+    res.end(body);
+  });
+  const upstreamPort = await listen(upstream);
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const { port } = await startRelay(t, upstreamPort, ctl);
+  const pathname = `/rss?url=${encodeURIComponent(`http://${TARGET}/revalidate.xml`)}`;
+  const first = await get(port, pathname);
+  assert.equal(first.headers['content-type'], 'application/xml; charset=utf-16');
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const refreshed = await get(port, pathname);
+  assert.equal(refreshed.headers['x-cache'], 'REVALIDATED');
+  assert.equal(refreshed.headers['content-type'], 'application/xml; charset=utf-8');
+  assert.equal(refreshed.body, body);
+});
+
 for (const { target, feedPath, required, refuse } of EDGE_HEADER_CASES) {
   test(`relay /rss: ${target} gets the headers its edge requires`, async (t) => {
     const ctl = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rss-ssrf-')), 'mode');

@@ -159,6 +159,20 @@ describe('per-host request headers shared with the relay', () => {
     assert.equal(sent[1].headers['user-agent'], 'WorldMonitor/1.0 (+https://www.worldmonitor.app)');
   });
 
+  // GitHub's runners got 403, 429 or 402 from these hosts with the Chrome UA
+  // and the feed with the honest one, in 2 of 2 runs (#12825).
+  for (const host of ['feed.businesswire.com', 'japantoday.com', 'www.mining-technology.com', 'www.rp.pl', 'www.eia.gov', 'www.coindesk.com', 'www.telegraph.co.uk']) {
+    it(`identifies itself honestly to ${host} (#12825)`, async (t) => {
+      const sent = [];
+      t.mock.method(globalThis, 'fetch', async (_url, init) => {
+        sent.push(headersOf(init));
+        return new Response('<rss/>');
+      });
+      await fetchFeed(`https://${host}/feed`, { ci: true });
+      assert.equal(sent[0]['user-agent'], 'WorldMonitor/1.0 (+https://www.worldmonitor.app)');
+    });
+  }
+
   it('leaves other hosts on the default browser headers', async (t) => {
     const sent = [];
     t.mock.method(globalThis, 'fetch', async (_url, init) => {

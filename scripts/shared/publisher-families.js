@@ -113,7 +113,7 @@ const PUBLISHER_FAMILY_DATA = {
   'korea-times': { publisher: "Korea Times", labels: [] },
   'deutschlandradio': { publisher: "Deutschlandradio", labels: ["Deutschlandfunk"] },
   'dw': { publisher: "Deutsche Welle", labels: ["DW News", "DW Turkish", "DW Brasil"] },
-  'eia': { publisher: "US Energy Information Administration", labels: ["EIA Press Room", "EIA Reports"] },
+  'eia': { publisher: "US Energy Information Administration", labels: ["EIA Reports"] },
   'el-mundo': { publisher: "El Mundo", labels: [] },
   'el-pais': { publisher: "El País", labels: [] },
   'fao': { publisher: "UN Food and Agriculture Organization", labels: ["FAO GIEWS", "FAO News"] },
