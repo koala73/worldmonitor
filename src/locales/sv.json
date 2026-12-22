@@ -5044,7 +5044,8 @@
     "resilienceMissing": "Motståndskraft otillgänglig",
     "noEvents": "Inga utvalda rubriker registrerades för detta datum. Det bevisar inte att inga händelser inträffade.",
     "unlock90": "Lås upp 90 dagar med Pro",
-    "unlock365": "Lås upp 365 dagar med ett API-abonnemang"
+    "unlock365": "Lås upp 365 dagar med ett API-abonnemang",
+    "snapshotNoteWithTime": "Daglig ögonblicksbild ({{time}} UTC) · live-instabilitetsindexet ovan uppdateras under dagen."
   },
   "layerExplanation": {
     "labels": {

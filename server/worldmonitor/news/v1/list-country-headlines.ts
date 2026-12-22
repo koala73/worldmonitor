@@ -9,7 +9,7 @@ import { markNoCacheResponse } from '../../../_shared/response-headers';
 import { countryMentionTerms, mentionsCountry } from '../../../../shared/country-mention.js';
 import { publisherFamilyFor } from '../../../../shared/publisher-families.js';
 import { isVerifiableArticleUrl } from '../../../../shared/article-url.js';
-import { INTEL_SOURCES, isServerFeedReachableForLanguage, VARIANT_FEEDS } from './_feeds';
+import { INTEL_SOURCES, isLinkAggregatorFeed, isServerFeedReachableForLanguage, VARIANT_FEEDS } from './_feeds';
 import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
 const HEADLINE_LIMIT = 5;
@@ -40,8 +40,11 @@ export async function listCountryHeadlines(
   req: ListCountryHeadlinesRequest,
 ): Promise<ListCountryHeadlinesResponse> {
   const codes = [...new Set(req.countryCodes.map(code => code.trim().toUpperCase()).filter(code => /^[A-Z]{2}$/.test(code)))].slice(0, 250);
-  const feeds = [...Object.values(VARIANT_FEEDS.full ?? {}).flat(), ...INTEL_SOURCES]
+  const reachable = [...Object.values(VARIANT_FEEDS.full ?? {}).flat(), ...INTEL_SOURCES]
     .filter(feed => isServerFeedReachableForLanguage(feed, 'en'));
+  // Link-sharing feeds go last, so a submitted link never claims an article from its publisher's own feed.
+  const linkSharing = new Set(reachable.filter(isLinkAggregatorFeed));
+  const feeds = [...reachable.filter(feed => !linkSharing.has(feed)), ...linkSharing];
   const now = Date.now();
   const response: ListCountryHeadlinesResponse = {
     countries: {}, state: 'unavailable', feedTotal: feeds.length, feedCached: 0, readAt: new Date(now).toISOString(),
@@ -56,6 +59,7 @@ export async function listCountryHeadlines(
   const cutoff = now - resolveMaxAgeMs();
   const items: CountryHeadline[] = [];
   const seen = new Set<string>();
+  const submittedLinks = new Set<string>();
   for (const feed of feeds) {
     const entry = cached.get(rssFeedCacheKey('full', feed.url));
     if (!entry || typeof entry !== 'object' || !('items' in entry) || !Array.isArray(entry.items)) continue;
@@ -65,6 +69,7 @@ export async function listCountryHeadlines(
       const item = headlineFromCache(value, feed.name, now, cutoff, revoked.urls);
       if (!item || seen.has(item.link)) continue;
       seen.add(item.link);
+      if (linkSharing.has(feed)) submittedLinks.add(item.link);
       items.push(item);
     }
   }
@@ -75,7 +80,12 @@ export async function listCountryHeadlines(
     const families = new Set<string>();
     const first: CountryHeadline[] = [];
     const rest: CountryHeadline[] = [];
+    const submitted: CountryHeadline[] = [];
     for (const item of matches) {
+      if (submittedLinks.has(item.link)) {
+        submitted.push(item);
+        continue;
+      }
       const family = publisherFamilyFor(item.source);
       if (families.has(family)) rest.push(item);
       else {
@@ -83,7 +93,7 @@ export async function listCountryHeadlines(
         first.push(item);
       }
     }
-    const selected = [...first, ...rest].slice(0, HEADLINE_LIMIT);
+    const selected = [...first, ...rest, ...submitted].slice(0, HEADLINE_LIMIT);
     if (selected.length) response.countries[code] = { items: selected };
   }
   response.state = response.feedCached === feeds.length ? 'complete' : response.feedCached > 0 ? 'partial' : 'unavailable';

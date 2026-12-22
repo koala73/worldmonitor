@@ -13,6 +13,7 @@ import { canQueueAiClassification, AI_CLASSIFY_MAX_PER_FEED } from './ai-classif
 import { mlWorker } from './ml-worker';
 import { isHeadlineMemoryEnabled } from './ai-flow-settings';
 import { yieldToMain } from '@/utils/after-paint';
+import { decodeHtmlEntities } from '@/utils/html-entities';
 import { createYieldingWorkQueue } from '@/utils/yielding-work-queue';
 
 export interface RssFetchPolicy {
@@ -318,7 +319,7 @@ export async function fetchFeed(feed: Feed, options: FetchFeedOptions = {}): Pro
     const itemNodes = Array.from(items).slice(0, maxItems);
     const parsed: Array<NewsItem & { threat: ReturnType<typeof classifyByKeyword> }> = [];
     for (const [index, item] of itemNodes.entries()) {
-      const title = item.querySelector('title')?.textContent || '';
+      const title = decodeHtmlEntities(item.querySelector('title')?.textContent || '');
       let link = '';
       if (isAtom) {
         const linkEl = item.querySelector('link[href]');

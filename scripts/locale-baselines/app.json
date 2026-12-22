@@ -5019,5 +5019,6 @@
   "widgets.saveFailed": "Widget could not be saved. Please try again.",
   "widgets.send": "Send",
   "widgets.serverError": "Server error: {{status}}",
-  "widgets.unknownError": "Unknown error"
+  "widgets.unknownError": "Unknown error",
+  "countryHistory.snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday."
 }

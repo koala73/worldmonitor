@@ -2274,11 +2274,13 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
         counters.pipelineCalls = (counters.pipelineCalls ?? 0) + 1;
         const commands = JSON.parse(String(init.body || '[]'));
         return jsonResponse(commands.map(([verb]) => (
-          String(verb).toUpperCase() === 'SMEMBERS' ? { result: revoked } : { result: null }
+          String(verb).toUpperCase() !== 'SMEMBERS' ? { result: null }
+            : counters.revocationsUnreadable ? { error: 'unavailable' } : { result: revoked }
         )));
       }
       if (raw.includes('llm.example.test/v1/chat/completions')) {
         counters.llmCalls += 1;
+        counters.onLlmCall?.(counters.llmCalls);
         const body = JSON.parse(String(init.body || '{}'));
         userPrompts.push(body.messages?.[1]?.content || '');
         systemPrompts.push(body.messages?.[0]?.content || '');
@@ -2287,6 +2289,14 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
           situation: [{ text: title, sources: [1], evidence: [] }], implications: [], risks: [], outlook: [], watch: [],
         }) : `brief-${counters.llmCalls}`;
         return jsonResponse({ choices: [{ message: { content: completion ?? content }, ...(finishReason ? { finish_reason: finishReason } : {}) }] });
+      }
+      if (String(init.body || '').startsWith('["EVAL"')) {
+        const [, , , key, expected] = JSON.parse(init.body);
+        counters.beforeDelete?.(key);
+        if (counters.deletesFail) return jsonResponse({ error: 'unavailable' });
+        const matches = store.get(key) === expected;
+        if (matches) store.delete(key);
+        return jsonResponse({ result: matches ? 1 : 0 });
       }
       if (raw.includes('/get/')) {
         const key = parseRedisKey(raw, 'get');
@@ -3007,6 +3017,223 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       restoreEnv();
       await cleanup?.();
     }
+  });
+
+  for (const [label, premium, context] of [
+    ['anonymous', false, ''],
+    ['premium default', true, ''],
+    ['premium headline-free', true, '&context=Signals%3A%20protests%20rising'],
+  ]) {
+    it(`rebuilds a cached ${label} brief once one of its sources is revoked`, async (t) => {
+      const { module, cleanup } = await importCountryIntelBrief({ premium });
+      const restoreEnv = withEnv(INTEL_TEST_ENV);
+      const originalFetch = globalThis.fetch;
+      const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+        { title: 'Israel retracted report', source: 'Reuters', link: 'https://example.com/il-revoked' },
+        { title: 'Israel announces new security framework', source: 'Reuters', link: 'https://example.com/il-ok' },
+      ])]]);
+      const counters = { llmCalls: 0 };
+      const revoked = [];
+      installIntelFetchMock({ store, setKeys: [], userPrompts: [], counters, revoked });
+      const read = () => module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL${context}`),
+        { countryCode: 'IL' },
+      );
+      try {
+        assert.equal((await read()).sources.length, 2);
+        await read();
+        assert.equal(counters.llmCalls, 1, 'an unaffected cached brief is reused');
+
+        revoked.push('https://example.com/il-revoked');
+        const later = Date.now() + 11_000; // past the revocation memo
+        t.mock.method(Date, 'now', () => later);
+        const rebuilt = await read();
+        assert.deepEqual(rebuilt.sources.map((source) => source.url), ['https://example.com/il-ok']);
+        assert.doesNotMatch(rebuilt.brief, /retracted/);
+        await read();
+        assert.equal(counters.llmCalls, 2, 'the rebuilt brief is cached again');
+      } finally {
+        globalThis.fetch = originalFetch;
+        restoreEnv();
+        await cleanup?.();
+      }
+    });
+  }
+
+  // Caches a brief citing `link` and il-ok, then hands over to `run` with a
+  // `revoke` that also moves the clock past the revocation memo.
+  async function withCachedBrief(t, link, run, { premium = false, context = '', framework = '' } = {}) {
+    const { module, cleanup } = await importCountryIntelBrief({ premium });
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+      { title: 'Israel retracted report', source: 'Reuters', link },
+      { title: 'Israel announces new security framework', source: 'Reuters', link: 'https://example.com/il-ok' },
+    ])]]);
+    const counters = { llmCalls: 0 };
+    const revoked = [];
+    installIntelFetchMock({ store, setKeys: [], userPrompts: [], counters, revoked });
+    const read = (callerContext = context) => module.getCountryIntelBrief(
+      makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL&context=${encodeURIComponent(callerContext)}`),
+      { countryCode: 'IL', framework },
+    );
+    const revoke = (url) => {
+      revoked.push(url);
+      const later = Date.now() + 11_000;
+      t.mock.method(Date, 'now', () => later);
+    };
+    try {
+      assert.equal((await read()).sources.length, 2);
+      await run({ store, counters, revoked, read, revoke });
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  }
+
+  for (const [form, revokedUrl] of [
+    ['feed', 'https://example.com/\u00e9'],
+    ['cited', 'https://example.com/%C3%A9'],
+  ]) {
+    it(`rebuilds a cached brief when the ${form} form of its URL is revoked`, async (t) => {
+      await withCachedBrief(t, 'https://example.com/\u00e9', async ({ counters, read, revoke }) => {
+        revoke(revokedUrl);
+        assert.deepEqual((await read()).sources.map((source) => source.url), ['https://example.com/il-ok']);
+        await read();
+        assert.equal(counters.llmCalls, 2, 'one rebuild, then the clean brief is reused');
+      });
+    });
+  }
+
+  it('keeps a clean brief another request published while this one held the revoked copy', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ store, counters, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      counters.beforeDelete = (key) => {
+        const clean = JSON.parse(store.get(key));
+        clean.brief = 'clean replacement';
+        clean.sources = clean.sources.filter((source) => source.url.endsWith('il-ok'));
+        store.set(key, JSON.stringify(clean));
+      };
+      assert.equal((await read()).brief, 'clean replacement');
+      assert.equal(counters.llmCalls, 1, 'the replacement is served, not generated again');
+    });
+  });
+
+  it('withholds a rebuilt brief whose source is revoked during the rebuild', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ counters, revoked, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      counters.onLlmCall = () => revoked.push('https://example.com/il-ok');
+      const out = await read();
+      assert.equal(out.brief, '');
+      assert.deepEqual(out.sources, []);
+      // The next request may still reuse the revocation read from before the rebuild.
+      assert.deepEqual((await read()).sources, [], 'the withheld brief is not left in the cache');
+    });
+  });
+
+  it('keeps rejecting a rebuilt brief it could not delete', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ counters, revoked, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      counters.onLlmCall = () => {
+        revoked.push('https://example.com/il-ok');
+        counters.deletesFail = true;
+      };
+      assert.deepEqual((await read()).sources, []);
+      assert.deepEqual((await read()).sources, []);
+    });
+  });
+
+  it('does not delete a clean replacement it could not check', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ store, counters, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      let entry;
+      counters.beforeDelete = (key) => {
+        if (entry) return;
+        const clean = JSON.parse(store.get(key));
+        clean.sources = clean.sources.filter((source) => source.url.endsWith('il-ok'));
+        entry = { key, value: JSON.stringify(clean) };
+        store.set(key, entry.value);
+        counters.revocationsUnreadable = true;
+      };
+      assert.equal((await read()).brief, '', 'an unchecked brief is withheld');
+      assert.equal(store.get(entry.key), entry.value);
+    });
+  });
+
+  it('withholds a cached brief when the revocation set cannot be read', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ store, counters, read }) => {
+      const cached = [...store.entries()].find(([key]) => key.startsWith('ci-sebuf:'));
+      counters.revocationsUnreadable = true;
+      const later = Date.now() + 11_000;
+      t.mock.method(Date, 'now', () => later);
+      const out = await read();
+      assert.equal(out.brief, '');
+      assert.deepEqual(out.sources, []);
+      assert.equal(counters.llmCalls, 1, 'nothing is generated while the set is unreadable');
+      assert.equal(store.get(cached[0]), cached[1], 'the cached brief is kept for when the set is readable again');
+    });
+  });
+
+  // A premium caller can send a headline it loaded before the link was revoked.
+  for (const lang of ['en', 'fr']) {
+    it(`drops a revoked link a premium caller sends before it reaches the ${lang} prompt`, async (t) => {
+      const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+      const restoreEnv = withEnv(INTEL_TEST_ENV);
+      const originalFetch = globalThis.fetch;
+      const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+        { title: 'Israel announces new security framework', source: 'Reuters', link: 'https://example.com/il-ok' },
+      ])]]);
+      const counters = { llmCalls: 0 };
+      const userPrompts = [];
+      const revoked = [];
+      installIntelFetchMock({ store, setKeys: [], userPrompts, counters, revoked });
+      const caller = { title: 'Israel cabinet approves withdrawn plan', source: 'Reuters', url: 'https://example.com/il-caller' };
+      const context = `Headlines: ${caller.title} | Israel holds talks\nSource [1]: ${JSON.stringify(caller)}`;
+      const read = () => module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL&lang=${lang}&context=${encodeURIComponent(context)}`),
+        { countryCode: 'IL', framework: '' },
+      );
+      try {
+        assert.deepEqual((await read()).sources.map((source) => source.url), [caller.url]);
+        revoked.push(caller.url);
+        const later = Date.now() + 11_000;
+        t.mock.method(Date, 'now', () => later);
+        const out = await read();
+        assert.ok(!out.sources.some((source) => source.url === caller.url), 'the revoked link is not cited');
+        assert.equal(counters.llmCalls, 2, 'the brief is built again without it');
+        assert.ok(!userPrompts.at(-1).includes('withdrawn plan'), 'its headline is not in the prompt');
+        if (lang === 'fr') assert.ok(userPrompts.at(-1).includes('Israel holds talks'), 'other headlines stay');
+        counters.revocationsUnreadable = true;
+        t.mock.method(Date, 'now', () => later + 11_000);
+        assert.equal((await read()).brief, '', 'an unchecked caller source is not served');
+      } finally {
+        globalThis.fetch = originalFetch;
+        restoreEnv();
+        await cleanup?.();
+      }
+    });
+  }
+
+  it('checks a digest source the caller also sent under a headline the cache key ignores', async (t) => {
+    const link = 'https://example.com/il-revoked';
+    const context = 'Signals: protests rising';
+    const sports = `${context}\nSource [1]: ${JSON.stringify({ title: 'Israel win football World Cup qualifier', source: 'Reuters', url: link })}`;
+    await withCachedBrief(t, link, async ({ counters, read, revoke }) => {
+      assert.equal((await read(sports)).sources.length, 2);
+      assert.equal(counters.llmCalls, 1, 'both requests share one entry');
+      revoke(link);
+      assert.deepEqual((await read(sports)).sources.map((source) => source.url), ['https://example.com/il-ok']);
+    }, { premium: true, context });
+  });
+
+  it('checks a digest source behind a framework brief whose caller sources were all dropped', async (t) => {
+    const link = 'https://example.com/il-revoked';
+    const context = `Source [1]: ${JSON.stringify({ title: 'Israel win football World Cup qualifier', source: 'Reuters', url: link })}`;
+    await withCachedBrief(t, link, async ({ read, revoke }) => {
+      revoke(link);
+      assert.deepEqual((await read()).sources.map((source) => source.url), ['https://example.com/il-ok']);
+    }, { premium: true, context, framework: 'CUSTOM LENS' });
   });
 
   it('names every country in the prompt, not only the tier-1 table', async () => {

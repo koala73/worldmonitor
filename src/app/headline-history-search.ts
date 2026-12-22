@@ -1,6 +1,8 @@
 import type { SearchableSource } from '@/components/search-types';
 import type { HistoryHeadline } from '@/services/headline-history';
 import { headlineTitleKey } from '@/shared/headline-title-key';
+import { decodeHtmlEntities } from '@/utils/html-entities';
+import { withoutOwnSourceSuffix } from '@/utils/headline-title';
 
 /**
  * Cmd+K source for headlines the dashboard served earlier and no longer
@@ -31,7 +33,7 @@ export interface HeadlineHistorySearchDeps {
    * one phrase while the server matches its words in any order, so a loaded
    * headline the browser does not match must still be listed from the server.
    */
-  isLoadedMatch(titleKey: string, query: string): boolean;
+  isLoadedMatch(titleKey: string, query: string, link?: string): boolean;
   /**
    * Whether selecting a row with this link can open it (the dashboard's
    * article-opening policy). A row that cannot be opened is not listed.
@@ -186,10 +188,11 @@ export class HeadlineHistorySearch {
       // The server keeps http links too, which API callers can use; the
       // dashboard opens https only, and a row that does nothing is not listed.
       if (!this.deps.isOpenable(headline.link)) continue;
-      const titleKey = headlineTitleKey(headline.title);
+      const title = withoutOwnSourceSuffix(decodeHtmlEntities(headline.title), headline.source);
+      const titleKey = headlineTitleKey(title);
       // One row per title: where the loaded item is listed too it wins,
       // because selecting it scrolls to the story in its panel.
-      if (!titleKey || seen.has(titleKey) || this.deps.isLoadedMatch(titleKey, query)) continue;
+      if (!titleKey || seen.has(titleKey) || this.deps.isLoadedMatch(titleKey, query, headline.link)) continue;
       seen.add(titleKey);
       const age = headline.publishedAt > 0 ? this.deps.formatAge(new Date(headline.publishedAt)) : '';
       const data: HeadlineHistoryResultData = {
@@ -199,8 +202,9 @@ export class HeadlineHistorySearch {
       };
       items.push({
         id: headline.link,
-        title: headline.title,
+        title,
         subtitle: age ? `${headline.source} · ${age}` : headline.source,
+        matchSubtitle: headline.source,
         // The server matches words in any order; the modal keeps a row only
         // when its text contains the typed query. Carrying the query here
         // keeps every server match listed for exactly the query it answered.

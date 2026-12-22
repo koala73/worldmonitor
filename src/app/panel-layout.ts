@@ -1113,8 +1113,8 @@ export class PanelLayoutManager implements AppModule {
               header.insertAdjacentElement('afterend', hud.getMobileStripElement());
             }
           }
+          this.ctx.container.querySelector('.site-footer')?.append(hud.getDockElement());
           this.ctx.container.append(
-            hud.getDockElement(),
             hud.getBackdropElement(),
             hud.getWindowElement(),
           );

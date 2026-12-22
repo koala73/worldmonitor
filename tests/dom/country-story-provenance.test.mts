@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { withoutOwnSourceSuffix } from '@/utils/headline-title';
+import { itemAttribution } from '@/components/news/source-provenance';
 import { readFileSync } from 'node:fs';
 import { URL as FileURL } from 'node:url';
 import vm from 'node:vm';
@@ -29,7 +31,7 @@ function fixture() {
   const context = { exports: {} as { Harness?: new () => any }, Date, Array, AbortController, clearTimeout, document,
     console: { error: (...args: unknown[]) => failures.push(args) }, BRIEF_SECTIONS, briefSectionState, summarizeCountryBrief,
     collectBriefSources, renderBriefSourcesFooter, renderBriefEvidenceFooter, formatIntelBrief, trustedHtml, setTrustedHtml,
-    validateUrl, decodeHtmlEntities: (value: string) => value, t: (key: string) => key, getLocale: () => 'en-US', showToast: (message: string) => failures.push(message), require: () => outputModule };
+    validateUrl, decodeHtmlEntities: (value: string) => value, withoutOwnSourceSuffix, itemAttribution, t: (key: string) => key, getLocale: () => 'en-US', showToast: (message: string) => failures.push(message), require: () => outputModule };
   vm.runInNewContext(executable, context);
   const panel = new context.exports.Harness!();
   panel.abortController = new AbortController(); Object.defineProperty(panel, 'signal', { get: () => panel.abortController.signal });

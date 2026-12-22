@@ -5077,7 +5077,8 @@
     "resilienceMissing": "Resilienza non disponibile",
     "noEvents": "Nessun titolo selezionato acquisito per questa data. Ciò non dimostra l’assenza di eventi.",
     "unlock90": "Sblocca 90 giorni con Pro",
-    "unlock365": "Sblocca 365 giorni con un piano API"
+    "unlock365": "Sblocca 365 giorni con un piano API",
+    "snapshotNoteWithTime": "Istantanea giornaliera ({{time}} UTC) · l’Indice di Instabilità in tempo reale sopra si aggiorna durante la giornata."
   },
   "layerExplanation": {
     "labels": {

@@ -5011,7 +5011,8 @@
     "resilienceMissing": "회복력 이용 불가",
     "noEvents": "이 날짜에 선택된 헤드라인이 기록되지 않았습니다. 사건이 없었다는 뜻은 아닙니다.",
     "unlock90": "Pro로 90일 기록 이용",
-    "unlock365": "API 요금제로 365일 기록 이용"
+    "unlock365": "API 요금제로 365일 기록 이용",
+    "snapshotNoteWithTime": "일일 스냅샷({{time}} UTC) · 상단의 실시간 불안정 지수는 하루 중 계속 업데이트됩니다."
   },
   "layerExplanation": {
     "labels": {

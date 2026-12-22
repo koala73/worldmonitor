@@ -5011,7 +5011,8 @@
     "resilienceMissing": "Khả năng chống chịu không khả dụng",
     "noEvents": "Không có tiêu đề được chọn nào được ghi nhận cho ngày này. Điều này không chứng minh rằng không có sự kiện xảy ra.",
     "unlock90": "Mở khóa 90 ngày với Pro",
-    "unlock365": "Mở khóa 365 ngày với gói API"
+    "unlock365": "Mở khóa 365 ngày với gói API",
+    "snapshotNoteWithTime": "Ảnh chụp hằng ngày ({{time}} UTC) · Chỉ số Bất ổn trực tiếp ở trên được cập nhật trong ngày."
   },
   "layerExplanation": {
     "labels": {

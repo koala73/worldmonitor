@@ -1,6 +1,8 @@
 import type { NewsItem } from '@/types';
 import type { NewsItem as ProtoNewsItem, ThreatClassification as ProtoThreatClassification } from '@/generated/client/worldmonitor/news/v1/service_client';
 import { protoThreatLevelToLabel } from '../../shared/news-item-fields.js';
+import { decodeHtmlEntities } from '../utils/html-entities.ts';
+import { withoutOwnSourceSuffix } from '../utils/headline-title.ts';
 
 const PROTO_TO_CLIENT_PHASE: Record<string, import('@/types').StoryPhase> = {
   STORY_PHASE_BREAKING:   'breaking',
@@ -19,9 +21,12 @@ export function protoThreatToNewsThreat(threat: ProtoThreatClassification | unde
 }
 
 export function protoItemToNewsItem(p: ProtoNewsItem): NewsItem {
+  const publisher = p.publisherName?.trim() || '';
+  const decodedTitle = decodeHtmlEntities(p.title);
+  const title = publisher ? withoutOwnSourceSuffix(decodedTitle, publisher) : decodedTitle;
   return {
     source: p.source,
-    title: p.title,
+    title,
     link: p.link,
     pubDate: new Date(p.publishedAt),
     isAlert: p.isAlert,

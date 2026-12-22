@@ -128,6 +128,11 @@ function normalizeUrl(value: unknown): string {
   }
 }
 
+/** Revoked URLs in the form a brief cites them; the set itself holds raw feed links. */
+export function citedForms(urls: ReadonlySet<string>): Set<string> {
+  return new Set([...urls].map(normalizeUrl).filter(Boolean));
+}
+
 function normalizeDate(value: unknown): string {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
   const ms = new Date(value).getTime();
@@ -167,8 +172,10 @@ export function buildSharedCountryContext(
   // news:digest:v1:* has to apply the operator suppression set itself. Skipping
   // it here published a revoked URL in this brief's `sources[]` — and the brief
   // is cached for 6h, so it outlived the digest's own TTL.
+  const revokedCitations = citedForms(revokedUrls);
   const allItems = filterRevokedUrls(flattenDigest(digest), revokedUrls).kept.filter(
-    (item) => typeof item.title === 'string' && item.title.length > 0,
+    (item) => typeof item.title === 'string' && item.title.length > 0
+      && (revokedCitations.size === 0 || !revokedCitations.has(normalizeUrl(item.link ?? item.url))),
   );
   if (allItems.length === 0) return EMPTY_CONTEXT;
 
@@ -213,8 +220,8 @@ export async function fetchSharedCountryContext(countryCode: string): Promise<Sh
   try {
     const [digest, revoked] = await Promise.all([
       getCachedJson(DIGEST_KEY_EN, true),
-      // Fresh, not memoized: the brief is cached for 6h and never re-checks
-      // its sources, so a set from before a new SADD would outlive the memo.
+      // Fresh, not memoized: a set from before a new SADD would ground a brief
+      // that the serve-time check then has to discard and pay to rebuild.
       readRevokedUrlSet({ fresh: true }),
     ]);
     // Fail CLOSED on an unreadable suppression set, matching the digest

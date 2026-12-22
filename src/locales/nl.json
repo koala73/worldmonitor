@@ -5044,7 +5044,8 @@
     "resilienceMissing": "Veerkracht niet beschikbaar",
     "noEvents": "Voor deze datum zijn geen geselecteerde koppen vastgelegd. Dit bewijst niet dat er geen gebeurtenissen waren.",
     "unlock90": "Ontgrendel 90 dagen met Pro",
-    "unlock365": "Ontgrendel 365 dagen met een API-abonnement"
+    "unlock365": "Ontgrendel 365 dagen met een API-abonnement",
+    "snapshotNoteWithTime": "Dagelijkse momentopname ({{time}} UTC) · de live Instabiliteitsindex hierboven wordt gedurende de dag bijgewerkt."
   },
   "layerExplanation": {
     "labels": {

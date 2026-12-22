@@ -2,6 +2,8 @@ import { t } from '@/services/i18n';
 import { fetchCountryHistory, type GetCountryHistoryResponse, type CountryHistoryPoint } from '@/services/country-history';
 import { onEntitlementChange } from '@/services/entitlements';
 import { trackCountryHistoryAction, trackCountryHistoryUpsellClick } from '@/services/analytics';
+import { decodeHtmlEntities } from '@/utils/html-entities';
+import { withoutOwnSourceSuffix } from '@/utils/headline-title';
 
 export class CountryHistory {
   private days = 7;
@@ -120,12 +122,19 @@ export class CountryHistory {
       point.resilience ? `${t('countryHistory.resilience')} ${point.resilience.score.toFixed(0)}` : t('countryHistory.resilienceMissing'),
     ];
     detail.replaceChildren(this.element('strong', point.date), this.element('p', scores.join(' / ')));
+    if (point.cii) {
+      const time = new Date(point.cii.observedAt).toISOString().slice(11, 16);
+      detail.append(this.element('p', t('countryHistory.snapshotNoteWithTime', {
+        time,
+        defaultValue: `Daily snapshot (${time} UTC) · live Instability Index above updates intraday.`,
+      }), 'country-history-snapshot-note'));
+    }
     if (point.ciiVersionBreak || point.resilienceVersionBreak) detail.append(this.element('p', t('countryHistory.break'), 'country-history-notice'));
     if (point.keySignals.includes('news_partial')) detail.append(this.element('p', t('countryHistory.partial')));
     const list = this.element('ul');
     for (const event of point.topEvents) {
       const item = this.element('li');
-      const link = this.element('a', event.title);
+      const link = this.element('a', withoutOwnSourceSuffix(decodeHtmlEntities(event.title), event.source));
       if (!/^https?:\/\//i.test(event.link)) continue;
       link.href = event.link;
       link.target = '_blank';
@@ -162,14 +171,9 @@ export class CountryHistory {
         circle.setAttribute('cx', String(x(point))); circle.setAttribute('cy', String(100 - score.score * .9));
         circle.setAttribute('r', point.topEvents.length ? '4' : '2');
         circle.setAttribute('class', `country-history-${kind}`);
-        circle.setAttribute('role', 'button');
-        circle.setAttribute('tabindex', '-1');
-        circle.setAttribute('aria-label', t('countryHistory.selectDate', { date: point.date, count: point.topEvents.length }));
+        circle.setAttribute('aria-hidden', 'true');
         const selectDate = () => this.mount.querySelector<HTMLButtonElement>(`[data-history-date="${point.date}"]`)?.click();
         circle.addEventListener('click', selectDate);
-        circle.addEventListener('keydown', event => {
-          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectDate(); }
-        });
         svg.append(circle);
         previous = point;
       }

@@ -5011,7 +5011,8 @@
     "resilienceMissing": "韌性不可用",
     "noEvents": "此日期未採集到精選新聞標題。這不代表沒有事件發生。",
     "unlock90": "使用 Pro 解鎖 90 天歷史",
-    "unlock365": "使用 API 套餐解鎖 365 天歷史"
+    "unlock365": "使用 API 套餐解鎖 365 天歷史",
+    "snapshotNoteWithTime": "每日快照（{{time}} UTC）· 上方即時不穩定指數會在日內持續更新。"
   },
   "layerExplanation": {
     "labels": {

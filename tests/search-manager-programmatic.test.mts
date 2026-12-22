@@ -24,7 +24,7 @@ import {
   isSearchResultEffectHostExecutable,
   searchResultEffectRequiresCancellation,
 } from '../src/app/webmcp-search-effects.ts';
-import { searchMatchIdentity, type SearchMatch, type SearchResult } from '../src/components/search-types.ts';
+import { searchMatchIdentity, type SearchableSource, type SearchMatch, type SearchResult } from '../src/components/search-types.ts';
 import { OpaqueResultCache } from '../src/services/opaque-result-cache.ts';
 import {
   raceWebMcpAbort,
@@ -34,7 +34,10 @@ import {
 import { withTimeout } from '../src/utils/with-timeout.ts';
 import { timeRangeCutoff } from '../src/utils/time-range.ts';
 import { effectivePubDateMs } from '../src/services/feed-date.ts';
+import { withoutOwnSourceSuffix } from '../src/utils/headline-title.ts';
 import { HeadlineHistorySearch } from '../src/app/headline-history-search.ts';
+import { itemAttribution } from '../src/components/news/source-provenance.ts';
+import { querySearchIndex } from '../src/components/search-engine.ts';
 import { headlineTitleKey } from '../src/shared/headline-title-key.ts';
 
 type Variant = 'full' | 'tech' | 'finance' | 'happy' | 'commodity' | 'energy';
@@ -234,6 +237,8 @@ function createHarness(variant: Variant, runtime: Runtime): new (ctx: any, callb
     'normalizeSearchText',
     'timeRangeCutoff',
     'effectivePubDateMs',
+    'withoutOwnSourceSuffix',
+    'itemAttribution',
   ];
   // Regular `function`s, not arrow functions: the receiver check below only
   // reflects how the caller invoked us (arrow functions ignore call-site
@@ -372,6 +377,8 @@ function createHarness(variant: Variant, runtime: Runtime): new (ctx: any, callb
     (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'"),
     timeRangeCutoff,
     effectivePubDateMs,
+    withoutOwnSourceSuffix,
+    itemAttribution,
   ];
 
   // eslint-disable-next-line no-new-func
@@ -2733,6 +2740,73 @@ describe('SearchManager programmatic dashboard search (#6212)', () => {
     productionUpdate.call(scenario.manager, { updateVisibleMetrics: false });
 
     assert.deepEqual(loadedAtNotification, [true, false], 'the history re-lists against the news just indexed');
+  });
+
+  describe('loaded news in the search index', () => {
+    const NEWS_LINK = 'https://news.google.com/rss/articles/openai-model';
+    function indexNews(allNews: unknown[]) {
+      const scenario = makeScenario([]);
+      scenario.manager.updateSearchIndex = undefined;
+      scenario.manager.syncPanelSearchIndex = () => {};
+      scenario.manager.buildCountrySearchItems = () => [];
+      scenario.ctx.latestPredictions = [];
+      scenario.ctx.latestMarkets = [];
+      scenario.ctx.allNews = allNews;
+      const sources = new Map<string, SearchableSource['items']>();
+      scenario.ctx.searchModal.registerSource = (type: string, items: SearchableSource['items']) => { sources.set(type, items); };
+      Object.getPrototypeOf(scenario.manager).updateSearchIndex.call(scenario.manager, { updateVisibleMetrics: false });
+      const news = sources.get('news')!;
+      const find = (rawInput: string) => querySearchIndex({
+        rawInput,
+        scope: 'all',
+        sources: [{ type: 'news', items: news }],
+        commands: [],
+        isMobile: false,
+        flightPrefixEnabled: true,
+        isPanelCommandVisible: () => true,
+        isLayerCommandExecutable: () => true,
+        isCommandVisible: () => true,
+        isResultVisible: () => true,
+        resolveCommandLabel: (candidate) => candidate.label,
+        resolveCommandCategoryLabel: (candidate) => candidate.category,
+      }).entityMatches.map(({ result }) => result.id);
+      const isLoadedMatch = (titleKey: string, query: string, link?: string): boolean =>
+        scenario.manager.headlineHistory.deps.isLoadedMatch(titleKey, query, link);
+      return { news, find, isLoadedMatch };
+    }
+    const openAi = {
+      link: NEWS_LINK, title: 'OpenAI launches new coding model - TechCrunch', source: 'AI News', publisher: 'TechCrunch',
+      pubDate: new Date('2026-12-21T10:00:00Z'),
+    };
+
+    it('names the outlet and the age of each story', () => {
+      const { news } = indexNews([
+        openAi,
+        { ...openAi, link: 'https://example.com/undated', title: 'Undated story', pubDateMissing: true },
+        { ...openAi, link: 'https://example.com/rates', title: 'Rates held - Reuters', source: 'Reuters World', publisher: 'Reuters' },
+      ]);
+      assert.deepEqual(news.map(({ title, subtitle }) => ({ title, subtitle })), [
+        { title: 'OpenAI launches new coding model', subtitle: 'TechCrunch · 1h ago' },
+        { title: 'Undated story', subtitle: 'TechCrunch' },
+        { title: 'Rates held', subtitle: 'Reuters World · 1h ago' },
+      ]);
+    });
+
+    it('matches a query on the title or the outlet, never on the age', () => {
+      const { find } = indexNews([openAi]);
+      assert.deepEqual(find('techcrunch'), [NEWS_LINK]);
+      assert.deepEqual(find('coding model'), [NEWS_LINK]);
+      assert.deepEqual(find('1h ago'), []);
+      assert.deepEqual(find('ago'), []);
+    });
+
+    it('covers a server headline with another title only when the loaded row at that link matches the query', () => {
+      const { isLoadedMatch } = indexNews([openAi]);
+      assert.equal(isLoadedMatch('another wording', 'openai', NEWS_LINK), true);
+      assert.equal(isLoadedMatch('another wording', 'sahel', NEWS_LINK), false);
+      assert.equal(isLoadedMatch('another wording', '1h ago', NEWS_LINK), false);
+      assert.equal(isLoadedMatch('another wording', 'openai', 'https://example.com/other'), false);
+    });
   });
 
   it('populates flight search for every premium access path, including runtime API keys', () => {

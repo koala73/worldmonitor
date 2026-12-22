@@ -225,6 +225,25 @@ describe('headline history write', () => {
     assert.deepEqual(titles(payload), ['Rates held at 4.5%']);
   });
 
+  it('records the trusted publisher of an aggregated story, and the feed name when there is none or it is too long to store', async () => {
+    const served = (source: string, title: string, slug: string, originPublisher: string, originPublisherTrusted: boolean) =>
+      ({ source, title, link: `https://news.google.com/rss/articles/${slug}`, publishedAt: NOW - HOUR, originPublisher, originPublisherTrusted });
+    assert.equal(await digest.recordServedHeadlines([
+      served('AI News', 'OpenAI launches new coding model - TechCrunch', 'a', 'TechCrunch', true),
+      served('AI News', 'OpenAI hires new chief - Example Blog', 'b', 'Example Blog', false),
+      served('AI News', 'OpenAI opens new office', 'c', 'x'.repeat(201), true),
+    ] as never, 'full', 'en'), true);
+    const { payload } = await search(freeRoute, 'openai');
+    assert.deepEqual(
+      payload.headlines.map(({ title, source }) => [title, source]).sort(),
+      [
+        ['OpenAI hires new chief - Example Blog', 'AI News'],
+        ['OpenAI launches new coding model - TechCrunch', 'TechCrunch'],
+        ['OpenAI opens new office', 'AI News'],
+      ],
+    );
+  });
+
   it('does not start a write the digest deadline has no room for', async () => {
     const ok = await digest.recordServedHeadlines([
       { source: 'Reuters World', title: 'Rates held', link: 'https://www.reuters.com/world/rates', publishedAt: NOW,

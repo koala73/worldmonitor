@@ -8,6 +8,9 @@ const rssMocks = vi.hoisted(() => ({
 const runtimeMocks = vi.hoisted(() => ({
   isDesktopRuntime: vi.fn(() => false),
 }));
+const rpcMocks = vi.hoisted(() => ({
+  listCountryHeadlines: vi.fn(),
+}));
 
 vi.mock('@/services/rss', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/rss')>(),
@@ -16,6 +19,12 @@ vi.mock('@/services/rss', async (importOriginal) => ({
 vi.mock('@/services/runtime', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/runtime')>(),
   isDesktopRuntime: runtimeMocks.isDesktopRuntime,
+}));
+vi.mock('@/services/generated-rpc-clients', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/generated-rpc-clients')>(),
+  NewsServiceClient: class {
+    listCountryHeadlines = rpcMocks.listCountryHeadlines;
+  },
 }));
 
 import { fetchCountryCoverage } from '@/services/country-coverage';
@@ -50,11 +59,15 @@ function newsItem(
 describe('country coverage', () => {
   beforeEach(() => {
     rssMocks.fetchFeed.mockReset();
+    rpcMocks.listCountryHeadlines.mockReset();
+    rpcMocks.listCountryHeadlines.mockResolvedValue({ countries: {} });
     runtimeMocks.isDesktopRuntime.mockReturnValue(false);
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('keeps reviewed reporting and omits encyclopedia and sports PR from Top News', async () => {
@@ -315,5 +328,161 @@ describe('country coverage', () => {
     controller.abort();
     releaseFirst();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('sorts headlines newest-first before applying the limit so same-day items beat older relevance hits', async () => {
+    vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+    const older = Array.from({ length: 5 }, (_, i) => newsItem(
+      `France older story ${i + 1} - Reuters`,
+      'economic',
+      new Date(`2026-08-26T0${i}:00:00Z`),
+    ));
+    const sameDay = newsItem(
+      'France same-day breakthrough - Reuters',
+      'economic',
+      new Date('2026-08-31T11:30:00Z'),
+    );
+    rssMocks.fetchFeed.mockImplementation(async (feed) => (
+      feed.name === 'Country coverage: France' ? [...older, sameDay] : []
+    ));
+
+    const coverage = await fetchCountryCoverage('France');
+
+    expect(coverage.headlines[0]?.title).toBe('France same-day breakthrough');
+    expect(coverage.headlines).toHaveLength(5);
+  });
+
+  it('merges same-day server country-headline pool items when countryCode is passed', async () => {
+    vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+    const olderGoogle = newsItem(
+      'Ivory Coast cocoa update - Reuters',
+      'economic',
+      new Date('2026-08-26T08:00:00Z'),
+    );
+    rssMocks.fetchFeed.mockImplementation(async (feed) => (
+      feed.name === "Country coverage: Cote d'Ivoire" ? [olderGoogle] : []
+    ));
+    rpcMocks.listCountryHeadlines.mockResolvedValue({
+      countries: {
+        CI: {
+          items: [
+            {
+              source: 'BBC',
+              title: "Cote d'Ivoire launches port upgrade &#8211; talks - BBC",
+              link: 'https://example.com/ci-same-day',
+              publishedAt: Date.parse('2026-08-31T11:00:00Z'),
+            },
+          ],
+        },
+      },
+    });
+
+    const coverage = await fetchCountryCoverage("Cote d'Ivoire", [], { countryCode: 'CI' });
+
+    expect(rpcMocks.listCountryHeadlines).toHaveBeenCalledWith({ countryCodes: ['CI'] }, { signal: expect.any(AbortSignal) });
+    expect(coverage.headlines.map(h => h.title)).toEqual([
+      "Cote d'Ivoire launches port upgrade \u2013 talks",
+      'Ivory Coast cocoa update',
+    ]);
+    expect(coverage.headlines[0]?.source).toBe('BBC');
+  });
+
+  it('does not let 5 pool headlines crowd out distinct Google News headlines', async () => {
+    vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+    const googleStory = newsItem(
+      'France distinct Google News story - Reuters',
+      'economic',
+      new Date('2026-08-31T08:00:00Z'),
+    );
+    googleStory.link = 'https://example.com/google-distinct';
+    rssMocks.fetchFeed.mockImplementation(async (feed) => (
+      feed.name === 'Country coverage: France' ? [googleStory] : []
+    ));
+    rpcMocks.listCountryHeadlines.mockResolvedValue({
+      countries: {
+        FR: {
+          items: Array.from({ length: 5 }, (_, i) => ({
+            source: 'BBC',
+            title: `France pool story ${i + 1}`,
+            link: `https://example.com/pool-${i + 1}`,
+            publishedAt: Date.parse(`2026-08-31T1${i}:00:00Z`),
+          })),
+        },
+      },
+    });
+
+    const coverage = await fetchCountryCoverage('France', [], { countryCode: 'FR' });
+
+    expect(coverage.headlines.some(h => h.link === 'https://example.com/google-distinct')).toBe(true);
+    expect(coverage.headlines).toHaveLength(6);
+  });
+
+  describe('when the server headline pool does not answer', () => {
+    const google = () => newsItem('France reports stronger quarterly growth - Reuters', 'economic', new Date('2026-08-31T08:00:00Z'));
+    let warn: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      rssMocks.fetchFeed.mockImplementation(async (feed) => (feed.name === 'Country coverage: France' ? [google()] : []));
+    });
+
+    it.each([
+      ['a server error', new Error('503')],
+      ['its own deadline (Chromium)', new DOMException('signal timed out', 'TimeoutError')],
+      ['its own deadline (Safari reports AbortError)', new DOMException('Fetch is aborted', 'AbortError')],
+    ])('keeps the Google News headlines after %s', async (_label, error) => {
+      rpcMocks.listCountryHeadlines.mockRejectedValue(error);
+      const coverage = await fetchCountryCoverage('France', [], { countryCode: 'FR', signal: new AbortController().signal });
+      expect(coverage.headlines.map(item => item.title)).toEqual(['France reports stronger quarterly growth']);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a pool the server calls unavailable, and stays quiet when the country has no match', async () => {
+      rpcMocks.listCountryHeadlines.mockResolvedValue({ countries: {}, state: 'unavailable' });
+      await fetchCountryCoverage('France', [], { countryCode: 'FR' });
+      expect(warn).toHaveBeenCalledTimes(1);
+      rpcMocks.listCountryHeadlines.mockResolvedValue({ countries: {}, state: 'complete' });
+      await fetchCountryCoverage('France', [], { countryCode: 'FR' });
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects when the caller moved to another country', async () => {
+      const controller = new AbortController();
+      rpcMocks.listCountryHeadlines.mockImplementation(() => {
+        controller.abort();
+        return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+      });
+      await expect(fetchCountryCoverage('France', [], { countryCode: 'FR', signal: controller.signal }))
+        .rejects.toMatchObject({ name: 'AbortError' });
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    // The generated client is loaded on first use, so the call can stall before any request exists.
+    it('gives up on a pool whose client never loads, and cancels the late request', async () => {
+      const deadlines: number[] = [];
+      const deadline = new AbortController();
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { deadlines.push(ms); return deadline.signal; });
+      rpcMocks.listCountryHeadlines.mockReturnValue(new Promise(() => {}));
+      const pending = fetchCountryCoverage('France', [], { countryCode: 'FR' });
+      expect(deadlines).toEqual([8_000]);
+      deadline.abort(new DOMException('signal timed out', 'TimeoutError'));
+      const coverage = await pending;
+      expect(coverage.headlines.map(item => item.title)).toEqual(['France reports stronger quarterly growth']);
+      expect(rpcMocks.listCountryHeadlines.mock.calls[0]![1].signal.aborted).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes the caller\'s cancellation to the pool request', async () => {
+      const caller = new AbortController();
+      rpcMocks.listCountryHeadlines.mockReturnValue(new Promise(() => {}));
+      const pending = fetchCountryCoverage('France', [], { countryCode: 'FR', signal: caller.signal });
+      const { signal } = rpcMocks.listCountryHeadlines.mock.calls[0]![1];
+      expect(signal.aborted).toBe(false);
+      caller.abort();
+      expect(signal.aborted).toBe(true);
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 });

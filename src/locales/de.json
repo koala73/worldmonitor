@@ -5044,7 +5044,8 @@
     "resilienceMissing": "Resilienz nicht verfügbar",
     "noEvents": "Für dieses Datum wurden keine ausgewählten Schlagzeilen erfasst. Das beweist nicht, dass keine Ereignisse stattfanden.",
     "unlock90": "90 Tage mit Pro freischalten",
-    "unlock365": "365 Tage mit einem API-Tarif freischalten"
+    "unlock365": "365 Tage mit einem API-Tarif freischalten",
+    "snapshotNoteWithTime": "Tages-Snapshot ({{time}} UTC) · der aktuelle Instabilitätsindex oben wird untertägig aktualisiert."
   },
   "layerExplanation": {
     "labels": {

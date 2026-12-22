@@ -19,7 +19,8 @@
     "resilienceMissing": "Resilience unavailable",
     "noEvents": "No selected headlines were captured for this date. This does not prove no events occurred.",
     "unlock90": "Unlock 90 days with Pro",
-    "unlock365": "Unlock 365 days with an API plan"
+    "unlock365": "Unlock 365 days with an API plan",
+    "snapshotNoteWithTime": "Daily snapshot ({{time}} UTC) · live Instability Index above updates intraday."
   },
   "shell": {
     "documentTitle": "World Monitor — Real-Time Global Intelligence Dashboard",

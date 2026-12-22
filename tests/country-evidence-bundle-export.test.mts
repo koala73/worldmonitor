@@ -161,6 +161,7 @@ describe('country evidence bundle export', () => {
       const invoke = runInNewContext(compiled, {
         Date: ExportDate,
         countryEvidenceMarkdownArtifact: exports.countryEvidenceMarkdownArtifact,
+        itemAttribution: (item: { source: string }) => ({ publisher: item.source }),
       });
       const snapshot = {
         currentName: 'Canada', currentCode: 'CA', currentBrief: state.brief,
@@ -412,6 +413,26 @@ describe('country evidence bundle export', () => {
     assert.doesNotMatch(markdown, /\]\(http:\/\/evil\.com\)/);
     assert.match(markdown, /Unlinked \\\]\\\(http:\/\/evil\\\.com\\\) title/);
     assert.match(markdown, /Publisher: Publisher \\\[spoof\\\]\\\(http:\/\/evil\\\.com\\\)/);
+  });
+
+  it('keeps markup in a linked source title as text', async () => {
+    const { buildCountryEvidenceBundle, renderCountryEvidenceMarkdown } = await loadExportUtils();
+    const markdown = renderCountryEvidenceMarkdown(buildCountryEvidenceBundle({
+      country: 'Testland',
+      code: 'TL',
+      exportedAt: '2026-06-01T12:00:00.000Z',
+      headlines: [{
+        title: 'Talks <img src="https://tracker.example/p.png"> `resume\n# Injected heading',
+        source: 'Example Wire',
+        link: 'https://example.com/a',
+      }],
+    }));
+
+    const linked = markdown.split('\n').find((line) => line.startsWith('1. ['));
+    assert.ok(linked?.endsWith('](https://example.com/a)'), 'the title and its link stay on one line');
+    assert.doesNotMatch(markdown, /(?<!\\)<img/, 'a decoded tag must not become live HTML');
+    assert.doesNotMatch(linked ?? '', /(?<!\\)`/, 'a backtick must not open a code span over the link');
+    assert.doesNotMatch(markdown, /^# Injected heading/m);
   });
 
   it('renders Markdown with the expected handoff sections', async () => {

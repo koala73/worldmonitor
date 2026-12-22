@@ -14,6 +14,7 @@ import {
   getSourceType,
 } from '@/config/source-provenance';
 import { getCountryCentroid, ME_STRIKE_BOUNDS } from '@/services/country-geometry';
+import { effectivePubDateMs } from '@/services/feed-date';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import type { CountryScore } from '@/services/country-instability';
@@ -22,6 +23,7 @@ import type { ReservoirLevel } from '@/services/climate';
 import { reservoirCard, reservoirSummaryLine, sortReservoirCards } from './reservoir-card';
 import type { ReservoirNextPass } from '@/services/orbital/reservoir-next-pass-expiry';
 import { STRATEGIC_RESERVOIR_SITES } from '@/services/climate/reservoir-context';
+import { itemAttribution } from './news/source-provenance';
 import { CountryHistory } from './CountryHistory';
 import { CountryIntelMemory } from './CountryIntelMemory';
 import { getCountryInfrastructure } from '@/services/related-assets';
@@ -74,10 +76,11 @@ import { CHINA_DECISION_SIGNAL_GROUP_IDS } from '../../shared/china-decision-sig
 import { formatChinaSignalText } from './china-signal-labels';
 import { fetchMultiSectorCostShock, HS2_SHORT_LABELS } from '@/services/supply-chain';
 import type { MapContainer } from './MapContainer';
-import { dedupeHeadlines } from './CountryDeepDivePanel-news-utils';
+import { dedupeHeadlines, LINK_SHARING_FEEDS } from './CountryDeepDivePanel-news-utils';
 import { assessCorroboration, corroborationFlag, evidenceFromCluster, publisherRoster } from '@/utils/corroboration-flag';
 import { describePublisherRoster, renderPublisherRosterElement } from './news/publisher-roster';
 import { decodeHtmlEntities } from '@/utils/html-entities';
+import { withoutOwnSourceSuffix } from '@/utils/headline-title';
 import { renderFollowButton } from '@/utils/follow-button';
 import { renderNotifyCountryLink } from '@/utils/notify-country-link';
 import { createCountryBriefSoftWall } from './CountryBriefSoftWall';
@@ -686,16 +689,22 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     this.newsBody.replaceChildren();
     this.currentHeadlines = [];
 
+    const eligible = headlines.filter((item) => !LINK_SHARING_FEEDS.has(item.source));
+    const newestTs = eligible.reduce((max, item) => Math.max(max, effectivePubDateMs(item)), 0);
+    const freshCutoff = newestTs > 0 ? newestTs - 24 * 60 * 60 * 1000 : 0;
+    const isFresh = (item: NewsItem) => freshCutoff > 0 && effectivePubDateMs(item) >= freshCutoff;
     const compare = (a: NewsItem, b: NewsItem) => {
+      const freshness = Number(isFresh(b)) - Number(isFresh(a));
+      if (freshness !== 0) return freshness;
       const sa = SEVERITY_ORDER[this.toThreatLevel(a.threat?.level)];
       const sb = SEVERITY_ORDER[this.toThreatLevel(b.threat?.level)];
       if (sb !== sa) return sb - sa;
-      return this.toTimestamp(b.pubDate) - this.toTimestamp(a.pubDate);
+      return effectivePubDateMs(b) - effectivePubDateMs(a);
     };
 
-    const sorted = [...headlines].sort(compare);
+    const sorted = eligible.sort(compare);
 
-    const deduped = dedupeHeadlines(sorted, (it) => it.tier ?? getSourceTier(it.source))
+    const deduped = dedupeHeadlines(sorted, (it) => it.tier ?? getSourceTier(itemAttribution(it).provenanceName), isFresh)
       .sort((a, b) => compare(a.item, b.item));
 
     this.currentHeadlineCount = deduped.length;
@@ -709,7 +718,8 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
 
     for (let i = 0; i < deduped.length; i++) {
       const { item, items } = deduped[i]!;
-      const evidence = evidenceFromCluster({ allItems: items });
+      // Count outlets, not feed labels: a search feed's copy and the outlet's own are one publisher.
+      const evidence = evidenceFromCluster({ allItems: items.map((it) => ({ ...it, source: itemAttribution(it).provenanceName })) });
       const corroboration = assessCorroboration(evidence);
       const row = this.el('a', 'cdp-news-item');
       row.id = `cdp-news-${i + 1}`;
@@ -723,8 +733,9 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       }
 
       const top = this.el('div', 'cdp-news-top');
-      const tier = declaredSourceTier(item.source);
-      const sourceType = getSourceType(item.source);
+      const { publisher: displaySource, provenanceName: provenanceSource } = itemAttribution(item);
+      const tier = declaredSourceTier(provenanceSource);
+      const sourceType = getSourceType(provenanceSource);
       if (tier !== null) {
         const tierBadge = this.badge(`T${tier} SRC`, `cdp-tier-badge tier-${tier}`);
         tierBadge.setAttribute(
@@ -741,7 +752,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       sevBadge.setAttribute('title', 'Article severity: how serious the event is. Independent of source tier.');
       top.append(sevBadge);
 
-      const risk = getSourcePropagandaRisk(item.source);
+      const risk = getSourcePropagandaRisk(provenanceSource);
       const riskDescription = describePropagandaBadge(risk, sourceType);
       if (riskDescription) {
         const riskBadge = this.badge(
@@ -758,8 +769,8 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         top.append(factBadge);
       }
 
-      const title = this.el('div', 'cdp-news-title', decodeHtmlEntities(item.title));
-      const meta = this.el('div', 'cdp-news-meta', `${item.source} • ${this.formatRelativeTime(item.pubDate)}`);
+      const title = this.el('div', 'cdp-news-title', withoutOwnSourceSuffix(decodeHtmlEntities(item.title), item.publisher?.trim() || item.source));
+      const meta = this.el('div', 'cdp-news-meta', `${displaySource} • ${this.formatRelativeTime(item.pubDate)}`);
       const flag = corroborationFlag(corroboration);
       if (flag) {
         const pill = this.el('span', 'corroboration-flag', flag.text);
@@ -3679,9 +3690,10 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         row.setAttribute('target', '_blank');
         row.setAttribute('rel', 'noopener');
       }
+      const displaySource = itemAttribution(item).publisher;
       row.append(
-        this.el('span', 'cdp-news-title', decodeHtmlEntities(item.title)),
-        this.el('span', 'cdp-news-meta', `${item.source} • ${this.formatRelativeTime(item.pubDate)}`),
+        this.el('span', 'cdp-news-title', withoutOwnSourceSuffix(decodeHtmlEntities(item.title), item.publisher?.trim() || item.source)),
+        this.el('span', 'cdp-news-meta', `${displaySource} • ${this.formatRelativeTime(item.pubDate)}`),
       );
       slot.append(row);
     }
@@ -5196,7 +5208,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     if (this.currentHeadlines.length > 0) {
       data.headlines = this.currentHeadlines.map((headline) => ({
         title: headline.title,
-        source: headline.source,
+        source: itemAttribution(headline).publisher,
         link: headline.link,
         pubDate: headline.pubDate ? new Date(headline.pubDate).toISOString() : undefined,
       }));

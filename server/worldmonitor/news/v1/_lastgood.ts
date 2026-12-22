@@ -90,16 +90,26 @@ export function attemptMetaKey(variant: string, lang: string): string {
  *      Suppression happens on read, so this alone removes the item from every
  *      Redis-served path within REVOCATION_MEMO_TTL_MS (10 s), the time each
  *      instance reuses its last read: fresh build, digest cache hit, durable
- *      snapshot, and warm-isolate replay.
- *   2. Wait one minute, then PURGE THE CDN for /api/news/v1/list-feed-digest
- *      and /api/news/v1/list-source-items.
- *      That covers the 10 s memo plus a 25 s request that started before the
- *      SADD; an earlier purge can be refilled by such a request.
- *      list-feed-digest is on the gateway's `slow` tier (s-maxage=1800,
- *      CDN-Cache-Control s-maxage=3600) and list-source-items is on the `fast`
- *      tier, so copies already in shared caches survive step 1. Once a
- *      revocation is live both handlers stop feeding shared caches, but they
- *      cannot evict what is already stored.
+ *      snapshot, warm-isolate replay, and a country brief: a cached brief that
+ *      cites it is rebuilt, and a copy a caller sends is dropped from the request.
+ *   2. Wait one minute, then PURGE THE CDN, every query variant, for the
+ *      shared-cached routes that return article links:
+ *        /api/news/v1/list-feed-digest
+ *        /api/news/v1/list-source-items
+ *        /api/news/v1/list-country-headlines
+ *        /api/news/v1/list-news-pool
+ *        /api/news/v1/list-media-perspective
+ *        /api/news/v1/list-label-changes
+ *        /api/news/v1/search-claim-headlines
+ *        /api/intelligence/v1/search-gdelt-documents
+ *        /api/intelligence/v1/get-country-intel-brief
+ *        /api/bootstrap
+ *      The minute covers the 10 s memo plus a 25 s request that started before
+ *      the SADD; an earlier purge can be refilled by such a request.
+ *      Copies already in shared caches survive step 1 for their tier's
+ *      lifetime (RPC_CACHE_TIER and TIER_CDN_CACHE in server/gateway.ts). Once
+ *      a revocation is live no handler feeds the URL to shared caches, but
+ *      they cannot evict what is already stored.
  *   3. Optional, to force an immediate rebuild rather than waiting out the
  *      900s digest TTL:
  *        DEL news:digest:v1:<variant>:<lang>

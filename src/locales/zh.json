@@ -5011,7 +5011,8 @@
     "resilienceMissing": "韧性不可用",
     "noEvents": "此日期未采集到精选新闻标题。这不代表没有事件发生。",
     "unlock90": "使用 Pro 解锁 90 天历史",
-    "unlock365": "使用 API 套餐解锁 365 天历史"
+    "unlock365": "使用 API 套餐解锁 365 天历史",
+    "snapshotNoteWithTime": "每日快照（{{time}} UTC）· 上方实时不稳定指数会在日内持续更新。"
   },
   "layerExplanation": {
     "labels": {

@@ -5087,7 +5087,8 @@
     "resilienceMissing": "Otpornost nije dostupna",
     "noEvents": "Za ovaj datum nisu zabilježeni odabrani naslovi. To ne dokazuje da nije bilo događaja.",
     "unlock90": "Otključajte 90 dana uz Pro",
-    "unlock365": "Otključajte 365 dana uz API paket"
+    "unlock365": "Otključajte 365 dana uz API paket",
+    "snapshotNoteWithTime": "Dnevni snimak ({{time}} UTC) · aktualni Indeks nestabilnosti iznad ažurira se tijekom dana."
   },
   "layerExplanation": {
     "labels": {

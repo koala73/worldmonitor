@@ -59,6 +59,7 @@ import { DigestLifecycle, type FeedRefreshOutcome, type RefreshStage } from './d
 import { getUsageScope } from '../../../_shared/usage';
 import { sha256Hex } from '../../../_shared/hash';
 import {
+  isLinkAggregatorFeed,
   isServerFeedReachableForLanguage,
   orderServerFeedEntries,
   VARIANT_FEEDS,
@@ -155,7 +156,7 @@ import {
   DIGEST_ACCUMULATOR_TTL,
 } from '../../../_shared/cache-keys';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
-import { writeHeadlineHistory } from './_headline-history';
+import { MAX_SOURCE_CHARS, writeHeadlineHistory } from './_headline-history';
 import diplomacyKeywordsData from '../../../../scripts/shared/diplomacy-keywords.json';
 import { normalizeFeedDateZone } from '../../../../shared/feed-date-zone.js';
 import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
@@ -4055,16 +4056,6 @@ function expectedPublisherHostsForItem(
   return [...hosts];
 }
 
-// Curated link aggregators: each item links to the submitted article on any
-// site, so only the URL shape is checked, never the publisher.
-// Their links are not publisher-verified, so they never get `linkVerified`
-// and the alert relay re-gates them.
-const LINK_AGGREGATOR_FEED_HOSTS = new Set(['news.ycombinator.com', 'hnrss.org', 'lobste.rs']);
-
-function isLinkAggregatorFeed(feed: Pick<ServerFeed, 'url'>): boolean {
-  return LINK_AGGREGATOR_FEED_HOSTS.has(feedPublisherHost(feed?.url));
-}
-
 // Persistence no longer has the feed object. Recover its host from the
 // server-owned registry, never from upstream item metadata. Build once so
 // each story lookup stays independent of the number of configured feeds.
@@ -4296,12 +4287,17 @@ async function recordServedHeadlines(
   }
   try {
     const confirmed = await writeHeadlineHistory(
-      items.map((item) => ({
-        title: item.title,
-        source: item.source,
-        link: publisherGatedLink(item),
-        publishedAt: item.publishedAt,
-      })),
+      items.map((item) => {
+        const { publisherName } = resolveItemOrigin(item);
+        return {
+          title: item.title,
+          // The outlet a reader sees. The feed name stands in when no trusted publisher is
+          // known, or its name is longer than history stores, which would drop the headline.
+          source: publisherName && publisherName.length <= MAX_SOURCE_CHARS ? publisherName : item.source,
+          link: publisherGatedLink(item),
+          publishedAt: item.publishedAt,
+        };
+      }),
       variant,
       lang,
       Date.now(),
@@ -5368,6 +5364,7 @@ export const __testing__ = {
   warmDepthFeeds,
   parseRssXml,
   isTrustedOriginAggregator,
+  isLinkAggregatorFeed,
   decodeXmlEntities,
   extractDescription,
   extractRawTagBody,

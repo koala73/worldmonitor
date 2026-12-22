@@ -32842,28 +32842,36 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
   --analyst-cta-fg: #111111;
   --analyst-surface: rgba(15, 19, 25, 0.94);
 
-  position: fixed;
-  right: 20px;
-  bottom: calc(34px + var(--wm-bottom-banner, 0px));
-  z-index: 550;
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: calc(100vw - 32px);
-  padding: 5px 6px 5px 10px;
+  /* Last in the footer whichever of the dock and the status row mounts first. */
+  order: 1;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  height: 22px;
+  padding: 1px 4px 1px 8px;
   border: 1px solid var(--analyst-accent-line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--analyst-surface);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
-  backdrop-filter: blur(12px);
   color: var(--text);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  transition: border-color 0.18s ease-out, box-shadow 0.18s ease-out;
+  transition: border-color 0.18s ease-out;
 }
 
-/* Keep the dock & floating window over the panels column when the user flips the map to the right side. */
-#app:has(.main-content.map-right) .analyst-hud-dock,
+.site-footer > .analyst-hud-dock .analyst-hud-open {
+  padding: 2px 8px;
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+}
+
+.site-footer > .analyst-hud-dock .analyst-hud-tuck {
+  width: 18px;
+  height: 18px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
+/* Keep the floating window over the panels column when the user flips the map to the right side. */
 #app:has(.main-content.map-right) .analyst-floating-window {
   left: 20px;
   right: auto;
@@ -32904,7 +32912,7 @@ a.media-perspective-headline:hover { color: var(--accent); text-decoration: unde
 }
 
 .analyst-hud-dock.is-tucked {
-  padding: 5px 8px;
+  padding: 1px 6px;
 }
 
 .analyst-hud-dock.is-tucked .analyst-hud-open {

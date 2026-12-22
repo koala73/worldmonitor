@@ -45,6 +45,8 @@ import { STOCK_EXCHANGES, FINANCIAL_CENTERS, CENTRAL_BANKS, COMMODITY_HUBS } fro
 import { trackSearchResultSelected, trackCountrySelected } from '@/services/analytics';
 import { getCurrentLanguage, getLocale, t } from '@/services/i18n';
 import { formatTime, saveToStorage, setTheme } from '@/utils';
+import { withoutOwnSourceSuffix } from '@/utils/headline-title';
+import { itemAttribution } from '@/components/news/source-provenance';
 import { timeRangeCutoff } from '@/utils/time-range';
 import { withTimeout } from '@/utils/with-timeout';
 import { effectivePubDateMs } from '@/services/feed-date';
@@ -206,6 +208,8 @@ export class SearchManager implements AppModule {
    * text the modal matches a query against, title and publisher.
    */
   private loadedNewsSearchText = new Map<string, string[]>();
+  /** The same text by article link: a server headline can carry another title for a loaded article. */
+  private loadedNewsSearchTextByLink = new Map<string, string[]>();
   private destroyed = false;
   private flightSourceExpiresAt = 0;
   private flightSearchItems: FlightSearchItem[] = [];
@@ -264,9 +268,12 @@ export class SearchManager implements AppModule {
         this.ctx.searchModal?.registerSource('headline', items, { updateVisibleMetrics: false });
         if (refresh) this.ctx.searchModal?.refreshResultsInBackground();
       },
-      isLoadedMatch: (titleKey, query) => {
+      isLoadedMatch: (titleKey, query, link) => {
         const normalizedQuery = normalizeSearchText(query);
-        return this.loadedNewsSearchText.get(titleKey)?.some((text) => text.includes(normalizedQuery)) ?? false;
+        if (this.loadedNewsSearchText.get(titleKey)?.some((text) => text.includes(normalizedQuery))) {
+          return true;
+        }
+        return Boolean(link && this.loadedNewsSearchTextByLink.get(link)?.some((text) => text.includes(normalizedQuery)));
       },
       isOpenable: isOpenableExternalUrl,
       formatAge: formatTime,
@@ -1026,25 +1033,39 @@ export class SearchManager implements AppModule {
     this.syncPanelSearchIndex(sourceOptions);
     this.ctx.searchModal.registerSource('country', this.buildCountrySearchItems(), sourceOptions);
 
-    const newsItems = this.ctx.allNews.slice(0, 500).map(n => ({
-      id: n.link,
-      title: n.title,
-      subtitle: n.source,
-      data: n,
-    }));
+    const newsItems = this.ctx.allNews.slice(0, 500).map(n => {
+      const sourceLabel = itemAttribution(n).publisher;
+      const pubMs = effectivePubDateMs(n);
+      const age = pubMs > 0 ? formatTime(new Date(pubMs)) : '';
+      return {
+        id: n.link,
+        title: withoutOwnSourceSuffix(n.title, n.publisher?.trim() || n.source),
+        subtitle: age ? `${sourceLabel} · ${age}` : sourceLabel,
+        matchSubtitle: sourceLabel,
+        data: n,
+      };
+    });
     console.log(`[Search] Indexing ${newsItems.length} news items (allNews total: ${this.ctx.allNews.length})`);
     this.ctx.searchModal.registerSource('news', newsItems, sourceOptions);
     // Only rows this source can return: a headline that is loaded but not
     // indexed here must still come back from the server history.
     const loadedNewsSearchText = new Map<string, string[]>();
+    const loadedNewsSearchTextByLink = new Map<string, string[]>();
     for (const item of newsItems) {
       const titleKey = headlineTitleKey(item.title);
-      const texts = loadedNewsSearchText.get(titleKey) ?? [];
+      const searchable = normalizeSearchText(`${item.title}\n${item.matchSubtitle}`);
       // Title and publisher on separate lines: a query never spans both.
-      texts.push(normalizeSearchText(`${item.title}\n${item.subtitle ?? ''}`));
+      const texts = loadedNewsSearchText.get(titleKey) ?? [];
+      texts.push(searchable);
       loadedNewsSearchText.set(titleKey, texts);
+      if (item.id) {
+        const byLink = loadedNewsSearchTextByLink.get(item.id) ?? [];
+        byLink.push(searchable);
+        loadedNewsSearchTextByLink.set(item.id, byLink);
+      }
     }
     this.loadedNewsSearchText = loadedNewsSearchText;
+    this.loadedNewsSearchTextByLink = loadedNewsSearchTextByLink;
     // A headline that just left the loaded news is listed from the history.
     this.headlineHistory.onLoadedNewsChange();
 

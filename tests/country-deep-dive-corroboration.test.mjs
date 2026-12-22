@@ -43,6 +43,7 @@ async function renderRows(headlines, sourceProvenance) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     return [...harness.getPanelRoot().querySelectorAll('.cdp-news-entry')].map((entry) => ({
+      title: entry.querySelector('.cdp-news-title')?.textContent ?? '',
       meta: entry.querySelector('.cdp-news-meta')?.textContent ?? '',
       metaTitle: entry.querySelector('.cdp-news-meta')?.getAttribute('title') ?? null,
       flag: entry.querySelector('.corroboration-flag')?.textContent ?? null,
@@ -115,5 +116,79 @@ describe('CountryDeepDivePanel corroboration (#6428, #6419)', () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].tierBadge, null);
     assert.equal(rows[0].flag, 'components.corroboration.singlePublisher');
+  });
+
+  it('counts an aggregated copy and the outlet\'s own feed as one publisher', async () => {
+    const rows = await renderRows([
+      { ...headline('OpenAI launches new coding model', 'AI News', '2026-09-20T12:00:00.000Z'), publisher: 'TechCrunch' },
+      headline('OpenAI launches new coding model', 'TechCrunch', '2026-09-20T11:00:00.000Z'),
+    ], {});
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].flag, 'components.corroboration.singlePublisher');
+    assert.equal(rows[0].roster, null, 'there is no second publisher to list');
+  });
+
+  it('credits the outlet of an aggregated story and drops its name from the title', async () => {
+    const [row] = await renderRows([
+      { ...headline('OpenAI launches new coding model - TechCrunch', 'AI News', '2026-09-20T12:00:00.000Z'), publisher: 'TechCrunch' },
+    ], {});
+    assert.equal(row.title, 'OpenAI launches new coding model');
+    assert.match(row.meta, /^TechCrunch •/);
+  });
+
+  it('exports the outlet the row credits, not the search feed', async () => {
+    const harness = await createCountryDeepDivePanelHarness({ sourceProvenance: {} });
+    try {
+      const panel = harness.createPanel();
+      panel.show('China', 'CN', null, EMPTY_SIGNALS);
+      panel.updateNews([
+        { ...headline('OpenAI launches new coding model', 'AI News', '2026-09-20T12:00:00.000Z'), publisher: 'TechCrunch' },
+      ]);
+      for (let attempt = 0; attempt < 25 && harness.getWidgets().length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      panel.downloadText = async () => ({});
+      await panel.exportEvidenceBundle(new AbortController().signal);
+      const [data] = globalThis.__wmCountryDeepDiveTestState.evidenceExports;
+      assert.deepEqual(data.headlines.map((item) => item.source), ['TechCrunch']);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it('keeps the reviewed feed label when the publisher is the same newsroom', async () => {
+    const [row] = await renderRows([
+      { ...headline('Rates held at 4.5% - Reuters', 'Reuters World', '2026-09-20T12:00:00.000Z'), publisher: 'Reuters' },
+    ], { 'Reuters World': { tier: 1, type: 'wire', riskProfile: { risk: 'low', note: 'Wire' } } });
+    assert.match(row.meta, /^Reuters World •/);
+    assert.equal(row.tierBadge, 'T1 SRC');
+    assert.equal(row.title, 'Rates held at 4.5%');
+  });
+
+  it('leaves link-sharing feeds out of Top News', async () => {
+    const rows = await renderRows([
+      headline('Show and tell from a developer forum', 'Hacker News', '2026-09-20T12:00:00.000Z'),
+      headline('Ministers agree new border protocol', 'AIP', '2026-09-20T11:00:00.000Z'),
+    ]);
+    assert.deepEqual(rows.map((row) => row.title), ['Ministers agree new border protocol']);
+  });
+
+  it('lists fresh stories by severity before an older critical one, and shows the fresh copy of a story', async () => {
+    const now = Date.parse('2026-09-20T12:00:00.000Z');
+    const at = (hours) => new Date(now - hours * 60 * 60 * 1000);
+    const rows = await renderRows([
+      { ...headline('Old reactor emergency declared at coastal plant', 'Reuters', at(6 * 24)), threat: { level: 'critical' } },
+      { ...headline('Culture ministry opens regional museum wing', 'Reuters', at(0)), threat: { level: 'info' } },
+      { ...headline('Missile strike hits northern rail junction', 'Reuters', at(2)), threat: { level: 'high' } },
+      { ...headline('Border ceasefire talks resume in Geneva', 'Reuters', at(5 * 24)), threat: { level: 'medium' } },
+      { ...headline('Border ceasefire talks resume in Geneva', 'France 24', at(1)), threat: { level: 'medium' } },
+    ], { Reuters: { tier: 1, type: 'wire' }, 'France 24': { tier: 2, type: 'mainstream' } });
+    assert.deepEqual(rows.map((row) => row.title), [
+      'Missile strike hits northern rail junction',
+      'Border ceasefire talks resume in Geneva',
+      'Culture ministry opens regional museum wing',
+      'Old reactor emergency declared at coastal plant',
+    ]);
+    assert.match(rows[1].meta, /^France 24 •/, 'the fresh tier 2 copy stands for the story, not the five-day-old tier 1 copy');
   });
 });

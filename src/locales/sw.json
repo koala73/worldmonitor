@@ -5044,7 +5044,8 @@
     "resilienceMissing": "Ustahimilivu haupatikani",
     "noEvents": "Hakuna vichwa vya habari vilivyochaguliwa vilivyorekodiwa kwa tarehe hii. Hii haithibitishi kwamba hakuna matukio yaliyotokea.",
     "unlock90": "Fungua siku 90 kwa Pro",
-    "unlock365": "Fungua siku 365 kwa mpango wa API"
+    "unlock365": "Fungua siku 365 kwa mpango wa API",
+    "snapshotNoteWithTime": "Picha ya kila siku ({{time}} UTC) · Kielezo cha Kutokuwa na Utulivu hapo juu husasishwa ndani ya siku."
   },
   "layerExplanation": {
     "labels": {

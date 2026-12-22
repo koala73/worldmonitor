@@ -11,6 +11,8 @@ const harness = vi.hoisted(() => ({
 }));
 
 vi.mock('../../server/_shared/redis', () => ({
+  // No Redis means no revocation set to check cached sources against.
+  isRedisConfigured: () => false,
   getCachedJson: async (key: string) => structuredClone(harness.entries.get(key) ?? null),
   setCachedJsonIfAbsent: async (key: string, value: unknown) => {
     if (!harness.writeAvailable || harness.entries.has(key)) return false;
