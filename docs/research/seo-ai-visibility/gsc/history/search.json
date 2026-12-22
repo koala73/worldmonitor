@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-15T06:08:29.757Z",
+  "updatedAt": "2026-12-22T06:02:12.359Z",
   "source": "Search Console Search Analytics, dataState final, by date",
   "notes": [
     "Dates are Pacific Time, as Search Console reports them.",
@@ -22,17 +22,17 @@
       ],
       "firstMeasurableDate": null,
       "firstDate": "2026-03-01",
-      "lastDate": "2026-12-12",
+      "lastDate": "2026-12-20",
       "coverage": {
         "startDate": "2025-08-15",
-        "endDate": "2026-12-12"
+        "endDate": "2026-12-20"
       },
       "lastRefresh": {
         "status": "available",
         "reason": null,
-        "startDate": "2025-08-15",
-        "endDate": "2026-12-14",
-        "rowsReturned": 287
+        "startDate": "2025-08-22",
+        "endDate": "2026-12-21",
+        "rowsReturned": 295
       },
       "rows": [
         {
@@ -1756,6 +1756,54 @@
           "clicks": 1456,
           "impressions": 29323,
           "position": 7.89
+        },
+        {
+          "date": "2026-12-13",
+          "clicks": 1627,
+          "impressions": 40587,
+          "position": 7.87
+        },
+        {
+          "date": "2026-12-14",
+          "clicks": 1628,
+          "impressions": 45628,
+          "position": 7.49
+        },
+        {
+          "date": "2026-12-15",
+          "clicks": 1508,
+          "impressions": 38014,
+          "position": 7.82
+        },
+        {
+          "date": "2026-12-16",
+          "clicks": 1544,
+          "impressions": 34130,
+          "position": 6.51
+        },
+        {
+          "date": "2026-12-17",
+          "clicks": 1529,
+          "impressions": 38094,
+          "position": 6.59
+        },
+        {
+          "date": "2026-12-18",
+          "clicks": 2490,
+          "impressions": 32724,
+          "position": 6.55
+        },
+        {
+          "date": "2026-12-19",
+          "clicks": 2100,
+          "impressions": 29498,
+          "position": 6.71
+        },
+        {
+          "date": "2026-12-20",
+          "clicks": 2417,
+          "impressions": 28708,
+          "position": 6.62
         }
       ]
     },
@@ -1768,17 +1816,17 @@
       ],
       "firstMeasurableDate": null,
       "firstDate": "2026-03-01",
-      "lastDate": "2026-12-12",
+      "lastDate": "2026-12-20",
       "coverage": {
         "startDate": "2025-08-15",
-        "endDate": "2026-12-12"
+        "endDate": "2026-12-20"
       },
       "lastRefresh": {
         "status": "available",
         "reason": null,
-        "startDate": "2025-08-15",
-        "endDate": "2026-12-14",
-        "rowsReturned": 287
+        "startDate": "2025-08-22",
+        "endDate": "2026-12-21",
+        "rowsReturned": 295
       },
       "rows": [
         {
@@ -3215,6 +3263,46 @@
           "date": "2026-12-12",
           "clicks": 170,
           "impressions": 19393
+        },
+        {
+          "date": "2026-12-13",
+          "clicks": 290,
+          "impressions": 26871
+        },
+        {
+          "date": "2026-12-14",
+          "clicks": 297,
+          "impressions": 30825
+        },
+        {
+          "date": "2026-12-15",
+          "clicks": 273,
+          "impressions": 23682
+        },
+        {
+          "date": "2026-12-16",
+          "clicks": 254,
+          "impressions": 20181
+        },
+        {
+          "date": "2026-12-17",
+          "clicks": 212,
+          "impressions": 19875
+        },
+        {
+          "date": "2026-12-18",
+          "clicks": 794,
+          "impressions": 17753
+        },
+        {
+          "date": "2026-12-19",
+          "clicks": 818,
+          "impressions": 13527
+        },
+        {
+          "date": "2026-12-20",
+          "clicks": 715,
+          "impressions": 13513
         }
       ]
     },
@@ -3227,17 +3315,17 @@
       ],
       "firstMeasurableDate": "2026-05-18",
       "firstDate": "2026-05-18",
-      "lastDate": "2026-12-12",
+      "lastDate": "2026-12-20",
       "coverage": {
         "startDate": "2026-05-18",
-        "endDate": "2026-12-12"
+        "endDate": "2026-12-20"
       },
       "lastRefresh": {
         "status": "available",
         "reason": null,
         "startDate": "2026-05-18",
-        "endDate": "2026-12-14",
-        "rowsReturned": 209
+        "endDate": "2026-12-21",
+        "rowsReturned": 217
       },
       "rows": [
         {
@@ -4284,6 +4372,46 @@
           "date": "2026-12-12",
           "clicks": 186,
           "impressions": 7111
+        },
+        {
+          "date": "2026-12-13",
+          "clicks": 251,
+          "impressions": 10353
+        },
+        {
+          "date": "2026-12-14",
+          "clicks": 221,
+          "impressions": 11870
+        },
+        {
+          "date": "2026-12-15",
+          "clicks": 199,
+          "impressions": 10020
+        },
+        {
+          "date": "2026-12-16",
+          "clicks": 234,
+          "impressions": 10476
+        },
+        {
+          "date": "2026-12-17",
+          "clicks": 200,
+          "impressions": 10585
+        },
+        {
+          "date": "2026-12-18",
+          "clicks": 288,
+          "impressions": 9810
+        },
+        {
+          "date": "2026-12-19",
+          "clicks": 347,
+          "impressions": 8239
+        },
+        {
+          "date": "2026-12-20",
+          "clicks": 302,
+          "impressions": 8658
         }
       ]
     },
@@ -4296,17 +4424,17 @@
       ],
       "firstMeasurableDate": "2026-05-18",
       "firstDate": "2026-05-18",
-      "lastDate": "2026-12-12",
+      "lastDate": "2026-12-20",
       "coverage": {
         "startDate": "2026-05-18",
-        "endDate": "2026-12-12"
+        "endDate": "2026-12-20"
       },
       "lastRefresh": {
         "status": "available",
         "reason": null,
         "startDate": "2026-05-18",
-        "endDate": "2026-12-14",
-        "rowsReturned": 209
+        "endDate": "2026-12-21",
+        "rowsReturned": 217
       },
       "rows": [
         {
@@ -5351,6 +5479,46 @@
         },
         {
           "date": "2026-12-12",
+          "clicks": 0,
+          "impressions": 0
+        },
+        {
+          "date": "2026-12-13",
+          "clicks": 0,
+          "impressions": 0
+        },
+        {
+          "date": "2026-12-14",
+          "clicks": 0,
+          "impressions": 0
+        },
+        {
+          "date": "2026-12-15",
+          "clicks": 0,
+          "impressions": 0
+        },
+        {
+          "date": "2026-12-16",
+          "clicks": 0,
+          "impressions": 0
+        },
+        {
+          "date": "2026-12-17",
+          "clicks": 0,
+          "impressions": 0
+        },
+        {
+          "date": "2026-12-18",
+          "clicks": 0,
+          "impressions": 0
+        },
+        {
+          "date": "2026-12-19",
+          "clicks": 0,
+          "impressions": 0
+        },
+        {
+          "date": "2026-12-20",
           "clicks": 0,
           "impressions": 0
         }
