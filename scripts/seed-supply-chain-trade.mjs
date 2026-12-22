@@ -1440,6 +1440,10 @@ async function fetchCustomsRevenue() {
 // past the budget, so classifyKey reported EMPTY instead of STALE_SEED.
 // HTS revisions land every two weeks or so; the 6h cron keeps the key alive.
 export const US_HTS_TTL = 172800;
+// Chapter 99 notes are ~5 MB and heading rows ~3 MB. curlFetch uses
+// execFileSync, whose default maxBuffer is 1 MiB, so the 403 fallback
+// must raise the allowance or a successful download still fails.
+export const HTS_CURL_MAX_BUFFER = 20 * 2 ** 20;
 const US_HTS_META_KEY = 'seed-meta:trade:us-hts:catalog';
 const HTS_REST = 'https://hts.usitc.gov/reststop';
 const _require = _createRequire(import.meta.url);
@@ -1490,7 +1494,10 @@ export async function htsFetch(path, timeoutMs) {
   try {
     // curlFetch always sends --compressed. Direct Node fetch is the first try;
     // curl is the 403 fallback before the configured proxy.
-    const body = curlImpl(url, null, { 'User-Agent': CHROME_UA, 'Accept-Language': '*' }, { timeoutMs });
+    const body = curlImpl(url, null, { 'User-Agent': CHROME_UA, 'Accept-Language': '*' }, {
+      timeoutMs,
+      maxBuffer: HTS_CURL_MAX_BUFFER,
+    });
     console.log(`  US HTS fetched via curl (${path.split('?')[0]})`);
     return htsTextResponse(body);
   } catch (curlErr) {
@@ -1508,7 +1515,8 @@ export async function htsFetch(path, timeoutMs) {
       console.log(`  US HTS fetched via proxy (${path.split('?')[0]})`);
       return htsTextResponse(Buffer.isBuffer(buffer) ? buffer.toString('utf8') : String(buffer ?? ''));
     } catch (proxyErr) {
-      throw htsHttpError(path, proxyErr?.status || 403);
+      if (proxyErr?.status) throw htsHttpError(path, proxyErr.status);
+      throw proxyErr;
     }
   }
 }

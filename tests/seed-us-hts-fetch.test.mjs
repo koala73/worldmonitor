@@ -9,6 +9,7 @@ import {
   retainLastGoodUsHtsKeys,
   _setHtsTransportForTesting,
   US_HTS_TTL,
+  HTS_CURL_MAX_BUFFER,
 } from '../scripts/seed-supply-chain-trade.mjs';
 import {
   US_HTS_ACTIVATION_KEY,
@@ -109,8 +110,30 @@ describe('htsFetch: direct Node fetch, then curl, then proxy on HTTP 403', () =>
     assert.equal(curlCalls[0].proxyAuth, null);
     assert.deepEqual(curlCalls[0].headers, { 'User-Agent': CHROME_UA, 'Accept-Language': '*' });
     assert.equal(curlCalls[0].opts.timeoutMs, 20_000);
+    assert.equal(curlCalls[0].opts.maxBuffer, HTS_CURL_MAX_BUFFER);
+    assert.ok(HTS_CURL_MAX_BUFFER > 5_300_000, 'curl buffer must fit chapter 99 notes');
     assert.equal(proxyCalls.length, 0);
     assert.ok(logs.some((line) => line.includes('US HTS fetched via curl')));
+  });
+
+  it('returns a curl body larger than Node default 1 MiB maxBuffer', async () => {
+    globalThis.fetch = async () => jsonResponse('denied', 403);
+    const notes = `<html>${'n'.repeat(1_200_000)}</html>`;
+    _setHtsTransportForTesting({
+      curlFetch: (_url, _proxyAuth, _headers, opts) => {
+        curlCalls.push(opts);
+        if (!opts?.maxBuffer || opts.maxBuffer < notes.length) {
+          throw Object.assign(new Error('spawnSync curl ENOBUFS'), { code: 'ENOBUFS' });
+        }
+        return notes;
+      },
+      proxyAuth: 'user:pass@proxy.test:8000',
+    });
+
+    const resp = await htsFetch('getChapterNotes?doc=99', 90_000);
+    assert.equal(await resp.text(), notes);
+    assert.equal(curlCalls.length, 1);
+    assert.equal(proxyCalls.length, 0);
   });
 
   it('falls back to httpsProxyFetchRaw when direct and curl both 403 and proxy auth is set', async () => {
@@ -154,6 +177,27 @@ describe('htsFetch: direct Node fetch, then curl, then proxy on HTTP 403', () =>
     });
     assert.equal(curlCalls.length, 1);
     assert.equal(proxyCalls.length, 0);
+  });
+
+  it('preserves a proxy transport error that has no HTTP status', async () => {
+    globalThis.fetch = async () => jsonResponse('denied', 403);
+    _setHtsTransportForTesting({
+      curlFetch: (...args) => {
+        curlCalls.push(args);
+        throw Object.assign(new Error('HTTP 403'), { status: 403 });
+      },
+      httpsProxyFetchRaw: async (...args) => {
+        proxyCalls.push(args);
+        throw new Error('proxy timeout');
+      },
+      proxyAuth: 'user:pass@proxy.test:8000',
+    });
+
+    await assert.rejects(() => htsFetch('releaseList', 20_000), {
+      message: 'proxy timeout',
+    });
+    assert.equal(curlCalls.length, 1);
+    assert.equal(proxyCalls.length, 1);
   });
 });
 
