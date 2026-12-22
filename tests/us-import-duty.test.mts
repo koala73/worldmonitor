@@ -590,7 +590,8 @@ describe('US HTS seeder branch', () => {
     for (const key of shardKeys) assert.ok(redisSets.indexOf(key) >= 0 && redisSets.indexOf(key) < catalogAt, key);
     assert.ok(redisSets.includes('seed-meta:trade:us-hts:catalog'), 'seed-meta written');
     assert.ok(redisSets.indexOf('seed-activated:trade:us-hts') > catalogAt, 'activation marker set after the catalog');
-    assert.equal(US_HTS_TTL, 86400);
+    assert.equal(US_HTS_TTL, 172800);
+    assert.ok(US_HTS_TTL > 1440 * 60, 'catalog TTL must outlive the 1440min health budget');
     const catalog = JSON.parse(redisStore.get(US_HTS_CATALOG_KEY)!);
     assert.equal(catalog.release, '2026HTSRev21');
     assert.deepEqual(catalog.chapters, Object.keys(INDEX.coverage).sort());
