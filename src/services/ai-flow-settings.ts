@@ -102,13 +102,39 @@ export function isAnyAiProviderEnabled(): boolean {
   return s.cloudLlm || s.browserModel;
 }
 
+/** Settings with cross-tab subscribers: the providers a brief may use, and the ML worker's models. */
+const CROSS_TAB_KEYS = ['browserModel', 'cloudLlm', 'headlineMemory'] as const satisfies readonly (keyof AiFlowSettings)[];
+
+/**
+ * Calls `cb` with the setting that changed, in this tab or in another one. A
+ * custom event reaches only the tab that dispatched it; the others see the
+ * shared `localStorage` write as a `storage` event (#12861).
+ */
 export function subscribeAiFlowChange(cb: (changedKey?: keyof AiFlowSettings) => void): () => void {
+  let last = getAiFlowSettings();
   const handler = (e: Event) => {
+    last = getAiFlowSettings();
     const detail = (e as CustomEvent).detail as { key?: keyof AiFlowSettings } | undefined;
     cb(detail?.key);
   };
+  const onStorage = (e: StorageEvent) => {
+    // A null key means the whole store was cleared.
+    if (e.key !== null && !CROSS_TAB_KEYS.some((key) => STORAGE_KEY_MAP[key] === e.key)) return;
+    // Compare values: a write can leave the setting as it was, and by the time
+    // this event arrives a later write may already have undone the change.
+    const previous = last;
+    const current = getAiFlowSettings();
+    last = current;
+    for (const key of CROSS_TAB_KEYS) {
+      if (current[key] !== previous[key]) cb(key);
+    }
+  };
   window.addEventListener(EVENT_NAME, handler);
-  return () => window.removeEventListener(EVENT_NAME, handler);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(EVENT_NAME, handler);
+    window.removeEventListener('storage', onStorage);
+  };
 }
 
 // ── Stream Quality ──
