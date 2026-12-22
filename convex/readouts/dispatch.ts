@@ -1699,6 +1699,10 @@ export const dispatchDailyReadout = internalAction({
     to: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    // Development shares the owner inbox and can consume production's daily Resend key.
+    if (process.env.CONVEX_IS_DEV === "true" && !args.dryRun) {
+      return { sent: false, reason: "development" };
+    }
     return runDailyReadoutDispatch(ctx as never, args);
   },
 });
@@ -1720,6 +1724,7 @@ export const retryReadoutDelivery = internalAction({
     retryAttempt: v.number(),
   },
   handler: async (ctx, args) => {
+    if (process.env.CONVEX_IS_DEV === "true") return { sent: false, reason: "development" };
     return runReadoutDeliveryRetry(ctx as never, args);
   },
 });

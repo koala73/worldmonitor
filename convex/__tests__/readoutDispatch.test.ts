@@ -61,7 +61,34 @@ function makeStubSpec(
 
 describe("daily readout dispatcher, failure isolation, alerts, retries & retirement", () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  test("development skips digest delivery, retries and watchdog alerts but allows dry runs", async () => {
+    vi.stubEnv("CONVEX_IS_DEV", "true");
+    const t = convexTest(schema, modules);
+    const date = "2026-12-22";
+    const skipped = { sent: false, reason: "development" };
+    await expect(t.action(internal.readouts.dispatch.dispatchDailyReadout, {})).resolves.toEqual(skipped);
+    await expect(t.action(internal.readouts.dispatch.retryReadoutDelivery, {
+      experimentId: DIGEST_EXPERIMENT_ID, period: date, retryAttempt: 1,
+    })).resolves.toEqual(skipped);
+    await expect(t.action(internal.readouts.watchdog.checkDailyDigestDelivery, {})).resolves.toEqual({
+      fallbackAlertSent: false, reason: "development",
+    });
+    expect(await t.run(ctx => ctx.db.query("readoutRuns").first())).toBeNull();
+    await expect(t.action(internal.readouts.dispatch.dispatchDailyReadout, {
+      date, dryRun: true, forceMode: "replay",
+    })).rejects.toThrow("No stored digest");
+  });
+
+  test("without the dev flag, a delivery retry still checks the ledger", async () => {
+    vi.stubEnv("CONVEX_IS_DEV", undefined);
+    const t = convexTest(schema, modules);
+    await expect(t.action(internal.readouts.dispatch.retryReadoutDelivery, {
+      experimentId: DIGEST_EXPERIMENT_ID, period: "2026-12-22", retryAttempt: 1,
+    })).resolves.toEqual({ sent: false, reason: "not_found" });
   });
 
   test("Proof #5: forced Umami HTTP 524 marks sign-up-escape BROKEN naming umami while other specs succeed and digest still sends", async () => {

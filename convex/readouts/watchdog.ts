@@ -214,6 +214,8 @@ export const checkDailyDigestDelivery = internalAction({
     date: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    // Development skips dispatch, so a missing digest is expected.
+    if (process.env.CONVEX_IS_DEV === "true") return { fallbackAlertSent: false, reason: "development" };
     return runDigestWatchdogCheck(ctx as never, args);
   },
 });
