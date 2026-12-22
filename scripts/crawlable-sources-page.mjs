@@ -488,6 +488,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['www.mnd.gov.tw', 'Taiwan Ministry of National Defense'],
   ['www.mod.go.jp', 'Japan Ministry of Defense'],
   ['www.ncei.noaa.gov', 'NOAA National Centers for Environmental Information'],
+  ['www.news24.com', 'News24'],
   ['www.newyorkfed.org', 'Federal Reserve Bank of New York'],
   ['www.opec.org', 'OPEC'],
   ['www.oref.org.il', 'Israel Home Front Command'],

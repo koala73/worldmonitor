@@ -482,7 +482,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "Diena",
-    "url": "https://www.diena.lv/rss/"
+    "url": "https://news.google.com/rss/search?q=site%3Adiena.lv%20-intitle%3AArh%C4%ABvs%20when%3A7d&hl=lv&gl=LV&ceid=LV:lv"
   },
   {
     "name": "EVN Report",
@@ -594,7 +594,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "Le Soir",
-    "url": "https://lesoir.be/rss.xml"
+    "url": "https://news.google.com/rss/search?q=site%3Alesoir.be%20when%3A7d&hl=fr&gl=BE&ceid=BE:fr"
   },
   {
     "name": "Le Temps",
@@ -1379,7 +1379,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "VentureBeat AI",
-    "url": "https://venturebeat.com/category/ai/feed/"
+    "url": "https://news.google.com/rss/search?q=site%3Aventurebeat.com%20AI%20-intitle%3AEvent%20when%3A1d&hl=en-US&gl=US&ceid=US:en"
   },
   {
     "name": "The Verge AI",
@@ -1539,7 +1539,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "News24",
-    "url": "https://feeds.news24.com/articles/news24/TopStories/rss"
+    "url": "https://news.google.com/rss/search?q=site%3Awww.news24.com%20when%3A1d&hl=en-ZA&gl=ZA&ceid=ZA:en"
   },
   {
     "name": "Africanews",
@@ -1735,7 +1735,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "Citizen TV",
-    "url": "https://citizen.digital/feed.xml"
+    "url": "https://news.google.com/rss/search?q=site%3Acitizen.digital%20when%3A7d&hl=en-KE&gl=KE&ceid=KE:en"
   },
   {
     "name": "Club of Mozambique",
@@ -2595,7 +2595,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "La Prensa",
-    "url": "https://www.prensa.com/arc/outboundfeeds/rss/?outputType=xml"
+    "url": "https://news.google.com/rss/search?q=site%3Awww.prensa.com%20when%3A7d&hl=es-419&gl=PA&ceid=PA:es-419"
   },
   {
     "name": "La Prensa Honduras",
@@ -3243,7 +3243,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "Korea Times",
-    "url": "https://feed.koreatimes.co.kr/k/allnews.xml"
+    "url": "https://news.google.com/rss/search?q=site%3Akoreatimes.co.kr%20when%3A7d&hl=en-US&gl=US&ceid=US:en"
   },
   {
     "name": "Kuensel",
@@ -3531,7 +3531,7 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   },
   {
     "name": "Vietnam News",
-    "url": "https://vietnamnews.vn/rss/all-news.rss"
+    "url": "https://vietnamnews.vn/sitemap_news.xml"
   },
   {
     "name": "bdnews24",
@@ -3580,10 +3580,6 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
   {
     "name": "FPRI",
     "url": "https://news.google.com/rss/search?q=site:fpri.org+when:7d&hl=en-US&gl=US&ceid=US:en"
-  },
-  {
-    "name": "Jamestown",
-    "url": "https://jamestown.org/feed/"
   },
   {
     "name": "RAND",

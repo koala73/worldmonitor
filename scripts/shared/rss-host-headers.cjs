@@ -25,6 +25,11 @@ const RSS_BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/53
  * newsroom.co.nz, newsday.co.zw and theindependent.co.zw answer every Chrome UA
  * tried with a 403 JavaScript challenge and an honest one with the feed (Mac,
  * 3 of 3 each way, 2026-12-21).
+ * Business Wire, Japan Today, Mining Technology, Rzeczpospolita, EIA, CoinDesk
+ * and the Telegraph refused the Chrome UA from GitHub's runners (403, 429 or
+ * 402) and served the feed to an honest one, in 2 of 2 Feed Validation runs
+ * against a same-hour Chrome control (2026-12-22, #12825). GlobeNewswire went
+ * the other way, so it is not listed.
  *
  * Add a host only with an observed failure and the measurement that fixed it.
  */
@@ -36,6 +41,13 @@ const RSS_HOST_EXTRA_HEADERS = new Map([
   ['newsroom.co.nz', HONEST_UA],
   ['newsday.co.zw', HONEST_UA],
   ['theindependent.co.zw', HONEST_UA],
+  ['feed.businesswire.com', HONEST_UA],
+  ['japantoday.com', HONEST_UA],
+  ['www.mining-technology.com', HONEST_UA],
+  ['www.rp.pl', HONEST_UA],
+  ['www.eia.gov', HONEST_UA],
+  ['www.coindesk.com', HONEST_UA],
+  ['www.telegraph.co.uk', HONEST_UA],
 ]);
 
 /** Headers to spread over the defaults for `hostname`; empty for other hosts. */
