@@ -18,7 +18,8 @@ import { filterRevokedUrls, readRevokedUrlSet, type RevocationRead } from '../..
 // plain sanitizeForPrompt call site would be the bug, not an exception.
 import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
 import { displayNameForIso2 } from '../../../_shared/country-normalize';
-import { getUsEquitySessionAt, isUsEquityTradingDate } from '../../market/v1/analyze-stock';
+import { isUsEquityTradingDate } from '../../market/v1/analyze-stock';
+import { getUsEquitySessionAt } from '../../../../src/shared/us-equity-session';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
 // Pure, import-safe helper module (no Redis, no network, no top-level exec) —

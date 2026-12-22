@@ -33,6 +33,7 @@ const FIXED_LOCALE_CALLS: Record<string, number> = {
   'src/components/nq-catalysts-content.ts': 1,
   'src/services/daily-market-brief.ts': 3,
   'src/services/orbital/local-time.ts': 1,
+  'src/shared/us-equity-session.ts': 2,
   'src/utils/place-time-zone.ts': 1,
 };
 
