@@ -265,7 +265,11 @@ export async function firstChargeNet(
   const revoked = isPaymentChargeRevoked(reversals, charge.dodoPaymentId, charge.amount);
   // Webhook ingestion stores unusable amounts as zero. A known full reversal
   // still establishes zero net even if a partial refund lacks an amount.
-  if (!revoked && relevant.some(uncertainRefund)) {
+  // Reconciliation can store a payment snapshot without separate refund
+  // events. Its gross amount cannot establish the remaining net balance.
+  const { refund_status, refunds } = charge.rawPayload;
+  const snapshotRefund = refund_status != null || (Array.isArray(refunds) && refunds.length > 0);
+  if (!revoked && (snapshotRefund || relevant.some(uncertainRefund))) {
     return { charge, net: null };
   }
   const net = revoked ? 0 : charge.amount - (reversals.refunded.get(charge.dodoPaymentId) ?? 0);

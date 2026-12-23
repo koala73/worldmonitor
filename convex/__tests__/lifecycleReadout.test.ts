@@ -435,7 +435,10 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
           userId, type: "charge" as const, status: "succeeded" as const,
           planKey: userId === "annual" ? "pro_annual" : "pro_business_monthly",
           dodoPaymentId: userId, currency: "USD", amount: 4200,
-          rawPayload: { currency: "USD", settlement_currency: "USD", settlement_amount: 4200, settlement_tax: 200 },
+          rawPayload: {
+            currency: "USD", settlement_currency: "USD", settlement_amount: 4200, settlement_tax: 200,
+            refund_status: userId === "refunded" ? "full" : null, refunds: [],
+          },
           occurredAt: enrolledAt + (userId === "boundary" ? DAY_MS : HOUR_MS),
         };
         await ctx.db.insert("paymentEvents", charge);
@@ -462,6 +465,26 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       mature: 1, paid: 1, monthly: 1, amountUnknown: 1, monthlyMinor: {},
     });
   });
+
+  test.each([{ refund_status: "partial" }, { refund_status: "full" }, { refunds: [{ refund_id: "r" }] }])(
+    "snapshot refund evidence without a reversal leaves receipts incomplete: %j", async evidence => {
+      const t = convexTest(schema, modules);
+      const start = READOUT_NOW - 2 * DAY_MS;
+      const userId = "reconciled";
+      await t.run(async ctx => {
+        await ctx.db.insert("users", { userId, firstSeenAt: start, lastSeenAt: start, clerkCreatedAt: start });
+        await ctx.db.insert("lifecycleEnrollments", { userId, cohort: "treatment", enrolledAt: start });
+        await ctx.db.insert("paymentEvents", {
+          userId, type: "charge", status: "succeeded", planKey: "pro_monthly",
+          dodoPaymentId: userId, currency: "USD", amount: 4200, occurredAt: start + HOUR_MS,
+          rawPayload: { currency: "USD", settlement_currency: "USD", settlement_amount: 4200, settlement_tax: 200, ...evidence },
+        });
+      });
+      const { treatment } = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {});
+      expect(treatment.firstDay[3]!.monthlyMinor).toEqual({});
+      expect(treatment.firstDay[3]).toMatchObject({ paid: 1, monthly: 1, amountUnknown: 1 });
+    },
+  );
 
   test("a delayed Clerk event dates signup before checkout and unknown signup times stay excluded", async () => {
     const t = convexTest(schema, modules);
