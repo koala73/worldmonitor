@@ -986,6 +986,7 @@ export async function collectLifecycleExperimentReadout(
     maxPagesPerCohort?: number;
     maxPaymentEventsPages?: number;
     deadlineMs?: number;
+    alertedHoldoutLeakAt?: number;
   } = {},
 ): Promise<LifecycleExperimentReadout> {
   return collectLifecycleReadout(
@@ -995,6 +996,7 @@ export async function collectLifecycleExperimentReadout(
     opts.maxPagesPerCohort ?? READOUT_MAX_PAGES_PER_COHORT,
     opts.deadlineMs,
     opts.maxPaymentEventsPages ?? READOUT_PAYMENT_EVENTS_MAX_PAGES,
+    { alertedHoldoutLeakAt: opts.alertedHoldoutLeakAt },
   );
 }
 
@@ -1005,7 +1007,7 @@ async function collectLifecycleReadout(
   maxPagesPerCohort = READOUT_MAX_PAGES_PER_COHORT,
   deadlineMs?: number,
   maxPaymentEventsPages = READOUT_PAYMENT_EVENTS_MAX_PAGES,
-  coreOnly = false,
+  { coreOnly, alertedHoldoutLeakAt }: { coreOnly?: boolean; alertedHoldoutLeakAt?: number } = {},
 ): Promise<LifecycleExperimentReadout> {
   // Start the CLI budget before the core scans, but never shorten those scans.
   // Scheduled runs reserve five seconds for the evaluator and alert handoff.
@@ -1127,7 +1129,11 @@ async function collectLifecycleReadout(
     return null;
   };
   let firstDayUnavailable = true;
-  if (!truncated && !coreOnly) {
+  // Only dispatch supplies the timestamp of the latest sent or queued alert.
+  // Return new breaches immediately. A previously alerted leak must not
+  // suppress first-day reporting on every subsequent run.
+  const newLeak = alertedHoldoutLeakAt !== undefined && holdout.holdoutLeakLatestAt > alertedHoldoutLeakAt;
+  if (!truncated && !coreOnly && !newLeak) {
     try {
       const t = await scanFirstDay("treatment");
       const h = t && await scanFirstDay("holdout");
@@ -1199,7 +1205,7 @@ export const getLifecycleExperimentReadout = internalAction({
         READOUT_PAYMENT_EVENTS_MAX_PAGES,
       ),
     );
-    return collectLifecycleReadout(ctx, now, args.pageSize, cap, undefined, paymentPagesCap, args.coreOnly);
+    return collectLifecycleReadout(ctx, now, args.pageSize, cap, undefined, paymentPagesCap, { coreOnly: args.coreOnly });
   },
 });
 

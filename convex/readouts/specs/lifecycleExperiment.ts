@@ -558,6 +558,7 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
     )) as number;
     const result = await fetchLifecycleCohortMetrics({
       ctx: { runQuery: ctx.runQuery as LifecycleQueryRunner["runQuery"] },
+      alertedHoldoutLeakAt,
       now: ctx.now,
       budgetMs: ctx.budgetMs === undefined ? undefined : Math.max(0, ctx.budgetMs - (Date.now() - startedAt)),
     });
