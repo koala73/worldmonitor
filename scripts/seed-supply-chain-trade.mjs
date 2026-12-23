@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, runSeed, writeExtraKey, extendExistingTtl, writeExtraKeyWithMeta, writeSeedMeta, sleep, verifySeedKey, readCanonicalValue, resolveProxyForConnect, fredFetchJson, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, runSeed, writeExtraKey, extendExistingTtl, writeExtraKeyWithMeta, writeSeedMeta, sleep, verifySeedKey, readCanonicalValue, resolveProxyForConnect, fredFetchJson, getRedisCredentials, redisCommand, curlFetch, httpsProxyFetchRaw, resolveSeedMetaTtl } from './_seed-utils.mjs';
 import { tokensToContentMeta, DAY_MIN } from './_content-age-helpers.mjs';
 import { fetchWtoBulkFlowRows } from './_wto-bulk-flows.mjs';
 import { createRequire as _createRequire } from 'node:module';
@@ -1435,19 +1435,90 @@ async function fetchCustomsRevenue() {
 // is rebuilt from the current HTS release every run (the notes are ~5 MB,
 // the heading rows ~3 MB) and published as one catalog plus one coverage
 // shard per HS chapter, versioned by release. See shared/us-hts-chapter99.mjs.
-// 24h, matching maxStaleMin 1440 on usHtsDuties in api/health.js. HTS
-// revisions land every two weeks or so; the 6h cron keeps the key alive.
-export const US_HTS_TTL = 86400;
+// 48h so the catalog outlives maxStaleMin 1440 on usHtsDuties. Equal 24h
+// TTLs made a missed day expire the payload at the same minute health aged
+// past the budget, so classifyKey reported EMPTY instead of STALE_SEED.
+// HTS revisions land every two weeks or so; the 6h cron keeps the key alive.
+export const US_HTS_TTL = 172800;
+// Chapter 99 notes are ~5 MB and heading rows ~3 MB. curlFetch uses
+// execFileSync, whose default maxBuffer is 1 MiB, so the 403 fallback
+// must raise the allowance or a successful download still fails.
+export const HTS_CURL_MAX_BUFFER = 20 * 2 ** 20;
+const US_HTS_META_KEY = 'seed-meta:trade:us-hts:catalog';
 const HTS_REST = 'https://hts.usitc.gov/reststop';
 const _require = _createRequire(import.meta.url);
 
-async function htsFetch(path, timeoutMs) {
-  const resp = await fetch(`${HTS_REST}/${path}`, {
+// Test seams for the curl and proxy fallbacks. Production leaves these unset
+// and uses curlFetch / httpsProxyFetchRaw / _proxyAuth.
+let htsCurlFetchForTesting = null;
+let htsProxyFetchForTesting = null;
+let htsProxyAuthForTesting;
+
+export function _setHtsTransportForTesting(overrides = null) {
+  htsCurlFetchForTesting = overrides?.curlFetch ?? null;
+  htsProxyFetchForTesting = overrides?.httpsProxyFetchRaw ?? null;
+  htsProxyAuthForTesting = overrides && 'proxyAuth' in overrides ? overrides.proxyAuth : undefined;
+}
+
+function htsHttpError(path, status) {
+  return new Error(`HTS ${path.split('?')[0]}: HTTP ${status}`);
+}
+
+function htsTextResponse(body) {
+  const text = String(body ?? '');
+  return {
+    status: 200,
+    json: async () => JSON.parse(text),
+    text: async () => text,
+  };
+}
+
+function isHttp403(err) {
+  return err?.status === 403 || /\bHTTP 403\b/.test(String(err?.message || ''));
+}
+
+function htsProxyAuth() {
+  return htsProxyAuthForTesting !== undefined ? htsProxyAuthForTesting : _proxyAuth;
+}
+
+export async function htsFetch(path, timeoutMs) {
+  const url = `${HTS_REST}/${path}`;
+  const resp = await fetch(url, {
     headers: { 'User-Agent': CHROME_UA, Accept: 'application/json, text/html' },
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!resp.ok) throw new Error(`HTS ${path.split('?')[0]}: HTTP ${resp.status}`);
-  return resp;
+  if (resp.ok) return resp;
+  if (resp.status !== 403) throw htsHttpError(path, resp.status);
+
+  const curlImpl = htsCurlFetchForTesting || curlFetch;
+  try {
+    // curlFetch always sends --compressed. Direct Node fetch is the first try;
+    // curl is the 403 fallback before the configured proxy.
+    const body = curlImpl(url, null, { 'User-Agent': CHROME_UA, 'Accept-Language': '*' }, {
+      timeoutMs,
+      maxBuffer: HTS_CURL_MAX_BUFFER,
+    });
+    console.log(`  US HTS fetched via curl (${path.split('?')[0]})`);
+    return htsTextResponse(body);
+  } catch (curlErr) {
+    const proxyAuth = htsProxyAuth();
+    if (!isHttp403(curlErr) || !proxyAuth) {
+      if (isHttp403(curlErr)) throw htsHttpError(path, 403);
+      throw curlErr;
+    }
+    const proxyImpl = htsProxyFetchForTesting || httpsProxyFetchRaw;
+    try {
+      const { buffer } = await proxyImpl(url, proxyAuth, {
+        accept: 'application/json, text/html',
+        timeoutMs,
+      });
+      console.log(`  US HTS fetched via proxy (${path.split('?')[0]})`);
+      return htsTextResponse(Buffer.isBuffer(buffer) ? buffer.toString('utf8') : String(buffer ?? ''));
+    } catch (proxyErr) {
+      if (proxyErr?.status) throw htsHttpError(path, proxyErr.status);
+      throw proxyErr;
+    }
+  }
 }
 
 /** Name and start date of the HTS release USITC marks current. */
@@ -1561,8 +1632,46 @@ export async function retainLastGoodTradeKeys() {
   }
 }
 
+/**
+ * Keep the last published US HTS catalog, its coverage shards, and seed-meta
+ * alive across a USITC outage. Runs before the fetch so a deadline-killed run
+ * still extends TTLs, and again after a failed fetch or publish.
+ *
+ * seed-activated:trade:us-hts stays durable (no TTL). EXPIRE would attach one
+ * and a later miss would look like a first-run cutover instead of a failure.
+ * Freshness is untouched: seed-meta still ages into STALE_SEED.
+ */
+export async function retainLastGoodUsHtsKeys() {
+  try {
+    const catalog = await verifySeedKey(US_HTS_CATALOG_KEY);
+    if (!catalog || typeof catalog !== 'object') return;
+    const release = typeof catalog.release === 'string' ? catalog.release : '';
+    const chapters = Array.isArray(catalog.chapters) ? catalog.chapters : [];
+    const shardKeys = [];
+    if (/^[0-9]{4}HTS[A-Za-z0-9._-]+$/.test(release)) {
+      for (const ch of chapters) {
+        if (typeof ch === 'string' && /^[0-9]{2}$/.test(ch)) {
+          shardKeys.push(usHtsCoverageKey(release, ch));
+        }
+      }
+    }
+    await extendExistingTtl(
+      [US_HTS_CATALOG_KEY, ...shardKeys],
+      US_HTS_TTL,
+      { allowMissingKeys: shardKeys },
+    );
+    await extendExistingTtl(
+      [US_HTS_META_KEY],
+      resolveSeedMetaTtl(undefined, US_HTS_TTL),
+    );
+  } catch (err) {
+    console.warn(`  US HTS retention: could not extend last-good keys: ${err?.message || err}`);
+  }
+}
+
 async function fetchAll() {
   await retainLastGoodTradeKeys();
+  await retainLastGoodUsHtsKeys();
   await fetchWtoReporters();
   const [shipping, scfi, ccfi, bdi, barriers, restrictions, flows, tariffs, customs, usHts] = await Promise.allSettled([
     fetchShippingRates(),
@@ -1597,7 +1706,10 @@ async function fetchAll() {
   if (flows.status === 'rejected') console.warn(`  Flows failed: ${flows.reason?.message || flows.reason}`);
   if (tariffs.status === 'rejected') console.warn(`  Tariffs failed: ${tariffs.reason?.message || tariffs.reason}`);
   if (customs.status === 'rejected') console.warn(`  Treasury customs failed: ${customs.reason?.message || customs.reason}`);
-  if (usHts.status === 'rejected') console.warn(`  US HTS duties failed: ${usHts.reason?.message || usHts.reason}`);
+  if (usHts.status === 'rejected') {
+    console.warn(`  US HTS duties failed: ${usHts.reason?.message || usHts.reason}`);
+    await retainLastGoodUsHtsKeys();
+  }
 
   const allIndices = [
     ...(sh?.indices || []),
@@ -1623,7 +1735,10 @@ async function fetchAll() {
   // Isolated like the others: a failed US HTS publish leaves the previous
   // release's catalog and shards to age out instead of failing the run.
   if (hts) {
-    try { await publishUsHtsIndex(hts); } catch (err) { console.warn(`  US HTS publish failed: ${err?.message || err}`); }
+    try { await publishUsHtsIndex(hts); } catch (err) {
+      console.warn(`  US HTS publish failed: ${err?.message || err}`);
+      await retainLastGoodUsHtsKeys();
+    }
   }
 
   return mergedIndices.length > 0

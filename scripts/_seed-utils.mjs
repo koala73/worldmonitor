@@ -1670,7 +1670,7 @@ export function curlFetch(
   url,
   proxyAuth,
   headers = {},
-  { exec = execFileSync, timeoutMs = 15_000 } = {},
+  { exec = execFileSync, timeoutMs = 15_000, maxBuffer } = {},
 ) {
   const curlTimeoutSeconds = Math.max(1, Math.ceil(timeoutMs / 1000));
   const args = ['-sS', '--compressed', '--max-time', String(curlTimeoutSeconds), '-L'];
@@ -1690,6 +1690,10 @@ export function curlFetch(
       encoding: 'utf8',
       timeout: timeoutMs + 5_000,
       stdio: ['pipe', 'pipe', 'pipe'],
+      // Node's execFileSync default is 1 MiB. Callers that download larger
+      // bodies (US HTS chapter notes are ~5 MB) must raise this or curl
+      // succeeds at HTTP 200 and then fails with ENOBUFS.
+      ...(Number.isFinite(maxBuffer) && maxBuffer > 0 ? { maxBuffer } : {}),
     });
   } catch (err) {
     // SECURITY: when curl itself exits non-zero (SSL_ERROR_SYSCALL, "CONNECT tunnel
