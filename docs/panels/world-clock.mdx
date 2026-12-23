@@ -3,28 +3,42 @@ title: "World Clock"
 description: "Market-open-aware world clock covering major global exchanges — open/closed indicators, concurrent session visibility, and trading-hour overlaps."
 ---
 
-The **World Clock** panel (internal id `world-clock`) is a market-aware clock — not just a timezone grid. Each entry shows the current local time for a major financial capital, the exchange code (NYSE, LSE, XETRA, HKEX, SGX, Tadawul, etc.), and whether that exchange is currently open based on its trading hours.
+The **World Clock** panel (internal id `world-clock`) shows the local time in major financial centres. For cities with a market, it also shows the market name or exchange code and whether continuous trading is open.
 
 ## What the panel shows
 
-Rows for the 30 global market centres in `WORLD_CITIES` (`src/components/WorldClockPanel.ts:14-43`). Each row includes:
+One row for each city you select from the 30 in `WORLD_CITIES` (`src/components/WorldClockPanel.ts`). Each row includes:
 
-- **City + exchange label** — e.g. New York / NYSE, London / LSE, Tokyo / TSE, Riyadh / Tadawul.
+- **City and market label** — e.g. New York / NYSE, London / LSE, Tokyo / TSE, Riyadh / Tadawul.
 - **Local time** — continuously updated.
-- **Market open / closed indicator** — derived from each city's `marketOpen` / `marketClose` hours in the entry config.
+- **Market open / closed indicator** — derived from the trading days and sessions in each city's `market` entry.
 
-The default coverage spans the Americas (New York, Chicago, São Paulo, Toronto, Mexico City), EMEA (London, Paris, Frankfurt, Zurich, Moscow, Istanbul), Middle East (Riyadh, Dubai), Asia-Pacific (Mumbai, Bangkok, Singapore, Hong Kong, Shanghai, Seoul, Tokyo), and Oceania (Sydney, Auckland).
+The indicator follows each exchange's published continuous trading, to the minute:
+
+- **Lunch breaks** show as closed (Tokyo, Hong Kong, Shanghai, Singapore, Bangkok, Jakarta, Kuala Lumpur).
+- **Closing phases** show as `CLSD` from the start of the closing auction or pre-close, for every exchange. A row can therefore close before the time the exchange quotes: Tokyo at 15:25, not 15:30, and Kuala Lumpur at 16:45, not 17:00.
+- **Trading days** are Monday to Friday, except Riyadh and Cairo, which trade Sunday to Thursday.
+- **Working Saturdays**: Moscow also opens on an official working Saturday when MOEX holds its ordinary session, as on 20 February 2027. MOEX's additional weekend sessions show as closed.
+- **US daylight time** moves the São Paulo close and the Mexico City session by one hour.
+- **Holidays and short days** are included through 31 December 2027. New York uses the NYSE holiday rules, which do not expire.
+- **Chicago** is labeled `US Equities` and follows the NYSE regular session, normally 08:30–15:00 Chicago time.
+
+Pre-market and after-hours sessions are excluded. Some 2027 dates are estimates pending exchange announcements or moon sightings. Cairo can show as open on national holidays that EGX announces only a few days ahead.
+
+Mumbai's 2027 dates are provisional pending the NSE equity trading calendar. They use Maharashtra's public holiday dates for holidays NSE observed in 2024–2026. Bank-only holidays leave regular trading hours unchanged.
+
+The panel starts with New York, London, Dubai, Bangkok, Tokyo, and Sydney, plus the city for your browser's time zone if it is on the list. The settings button offers all 30: the Americas (New York, Chicago, Toronto, Los Angeles, Mexico City, São Paulo, Buenos Aires), Europe (London, Paris, Frankfurt, Zurich, Moscow, Istanbul), the Middle East and Africa (Riyadh, Dubai, Cairo, Lagos, Johannesburg), and Asia-Pacific (Mumbai, Bangkok, Jakarta, Kuala Lumpur, Singapore, Hong Kong, Shanghai, Taipei, Seoul, Tokyo, Sydney, Auckland).
 
 Panel id is `world-clock`; canonical component is `src/components/WorldClockPanel.ts`. Title from i18n (config name: "World Clock").
 
 ## How you reach it
 
-- **Cmd+K**: type *clock*, *time*, or an exchange code.
-- **Availability by variant**: registered and enabled by default in the **full/geopolitical**, **tech**, **finance**, and **commodity** variants (all `priority: 2`). Not present in the happy variant. Source: `world-clock` entries in `FULL_PANELS`, `TECH_PANELS`, `FINANCE_PANELS`, `COMMODITY_PANELS` of `src/config/panels.ts`.
+- **Cmd+K**: type *clock* or *time*.
+- **Availability by variant**: enabled by default in the **tech**, **finance**, and **commodity** variants (`priority: 2`) and the **energy** variant (`priority: 3`). The finance defaults exceed the free plan's panel limit, which leaves World Clock off there for free users. Registered but disabled (opt-in) in the **full/geopolitical** variant. Not registered in the happy variant. Source: `world-clock` entries in `FULL_PANELS`, `TECH_PANELS`, `FINANCE_PANELS`, `COMMODITY_PANELS`, and `ENERGY_PANELS` of `src/config/panels.ts`.
 
 ## Data sources
 
-No external data — the panel runs locally. Time is computed from the browser clock using each city's IANA timezone (e.g. `America/New_York`, `Asia/Hong_Kong`). Exchange-open state is derived from the panel's built-in `marketOpen` / `marketClose` hours per city.
+No external data — the panel runs locally. Time is computed from the browser clock using each city's IANA timezone (e.g. `America/New_York`, `Asia/Hong_Kong`). Exchange-open state is derived from the panel's built-in trading days and sessions per city. New York and Chicago use the NYSE calendar in `src/shared/us-equity-session.ts`. The other exchanges use the dates in `src/config/exchange-holidays.generated.ts`, written by `scripts/generate-exchange-holidays.py`.
 
 ## Refresh cadence
 

@@ -1,0 +1,40 @@
+name: Exchange Holiday Horizon
+
+on:
+  schedule:
+    - cron: '17 7 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/generate-exchange-holidays.py
+      - src/config/exchange-holidays.generated.ts
+      - .github/workflows/exchange-holiday-horizon.yml
+
+permissions:
+  contents: read
+
+jobs:
+  generated-file:
+    if: github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Fail when the holiday file does not match its generator
+        run: |
+          pip install exchange-calendars==4.13.4
+          python3 scripts/generate-exchange-holidays.py --check
+  horizon:
+    if: github.event_name != 'pull_request' && (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Fail when any World Clock exchange's holidays end within 45 days
+        run: node scripts/check-exchange-holiday-horizon.mts

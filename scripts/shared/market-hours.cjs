@@ -11,10 +11,10 @@
  * post 16:00–20:00; early-close days end regular at 13:00 with post
  * 13:00–17:00; weekends and full NYSE holidays are 'closed' all day.
  *
- * Server-side TypeScript twin: getUsEquitySessionAt() in
- * server/worldmonitor/market/v1/analyze-stock.ts (server code must not
- * import this .cjs — Vercel bundling). tests/market-hours.test.mjs
- * cross-checks both implementations on the same fixtures.
+ * TypeScript twin: getUsEquitySessionAt() in src/shared/us-equity-session.ts
+ * (the Vercel functions and the browser bundle cannot import this .cjs).
+ * tests/market-hours.test.mjs cross-checks both implementations on the same
+ * fixtures.
  */
 
 const ET_PARTS_FMT = new Intl.DateTimeFormat('en-US', {
