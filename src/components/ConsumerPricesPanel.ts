@@ -84,7 +84,9 @@ function pricePressureBadge(wowPct: number): string {
 function freshnessLabel(min: number | null): string {
   if (min == null || min === 0) return 'Unknown';
   if (min < 60) return `${min}m ago`;
-  if (min < 1440) return `${Math.round(min / 60)}h ago`;
+  // Pick the unit after rounding, so 1,410 minutes reads "1d ago", not "24h ago"
+  const hours = Math.round(min / 60);
+  if (hours < 24) return `${hours}h ago`;
   return `${Math.round(min / 1440)}d ago`;
 }
 
