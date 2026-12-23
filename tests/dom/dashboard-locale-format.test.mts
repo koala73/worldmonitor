@@ -12,6 +12,7 @@ import { PredictionPanel } from '@/components/PredictionPanel';
 import { SatelliteFiresPanel } from '@/components/SatelliteFiresPanel';
 import tr from '@/locales/tr.json';
 import { attributionFooterHtml } from '@/utils/attribution-footer';
+import { formatChange, formatDecimal, formatUsdBillions } from '@/utils/market-format';
 import { initTestI18n, restoreEnglish, useCatalogue } from './helpers/i18n.mts';
 
 /** Model a browser whose default locale is `browserLocale`, whatever this machine uses. */
@@ -66,6 +67,48 @@ describe('a Turkish dashboard on an en-US browser', () => {
     panel.destroy();
   });
 
+  // #12628: these skipped the locale, so "+1.20%" stood beside "$234,50".
+  it('formats percentages, compact values and counts in Turkish', async () => {
+    const markets = new MarketPanel();
+    markets.renderMarkets([{ symbol: 'AAPL', name: 'Apple', display: 'AAPL', price: 234.5, change: 1.2 }]);
+    expect(await textOf(markets, '.market-change')).toBe('+1,20%');
+    markets.destroy();
+
+    const predictions = new PredictionPanel();
+    predictions.renderPredictions([{ title: 'Test', yesPrice: 50, volume: 2_500_000, source: 'polymarket' } as never]);
+    expect(await textOf(predictions, '.prediction-meta')).toContain('$2,5M');
+    predictions.destroy();
+
+    const fires = new SatelliteFiresPanel();
+    fires.update({
+      regions: [{ region: 'Iran', fires: [], fireCount: 1240, totalFrp: 15_300, highIntensityCount: 1100, possibleExplosionCount: 0 }],
+      agencyReports: [{ region: 'Canada', fireCount: 2300, oldestDatedAt: 0, newestDatedAt: 0 }],
+      sources: [],
+      shownCount: 1500,
+    } as never, 23_372);
+    expect(await textOf(fires, '.fire-row')).toBe('Iran 1.240 1.100 15,3k');
+    expect(await textOf(fires, '.fire-totals')).toMatch(/1\.240 1\.100 15,3k$/);
+    expect(await textOf(fires, '.fires-agency-table .fire-count')).toBe('2.300');
+    expect(await textOf(fires, '.panel-count')).toBe('23.372');
+    fires.destroy();
+
+    expect(formatUsdBillions(-188.64)).toBe('-$188,6B');
+  });
+
+  it('animates the count badge only when a grouped count goes up', async () => {
+    localStorage.setItem('wm-badge-animation', 'true');
+    const panel = new SatelliteFiresPanel();
+    const badge = panel.getElement().querySelector('.panel-count')!;
+    panel.setCount(23_372);
+    expect(badge.classList.contains('bump')).toBe(true);
+    badge.classList.remove('bump');
+    panel.setCount(23_372);
+    panel.setCount(1500);
+    expect(badge.classList.contains('bump')).toBe(false);
+    panel.destroy();
+    localStorage.removeItem('wm-badge-animation');
+  });
+
   it('formats panel counts in Turkish', async () => {
     const panel = new SatelliteFiresPanel();
     panel.update({ regions: [{ region: 'Iran', fires: [], fireCount: 1, totalFrp: 10, highIntensityCount: 0, possibleExplosionCount: 0 }], agencyReports: [], sources: [], shownCount: 1500 } as never, 23_372);
@@ -86,6 +129,14 @@ describe('a Turkish dashboard on an en-US browser', () => {
     expect(formatDemographicsObservation({ available: true, value: 78.4, year: 2025, source: 'WHO', unit: 'years' }, 'n/a')).toContain('78,4 yıl');
     expect(attributionFooterHtml({ sourceType: 'ais', sampleSize: 12_500 })).toContain('12.500 obs');
   });
+});
+
+it('keeps the digits that English readers already see', () => {
+  for (const value of [0, -0.001, 1.005, 0.125, -2.5, 12.345, 999.995, 1234.5]) {
+    for (const digits of [0, 1, 2, 4]) expect(formatDecimal(value, digits)).toBe(value.toFixed(digits));
+  }
+  expect(formatChange(1.2)).toBe('+1.20%');
+  expect(formatUsdBillions(-0.004)).toBe('$0.00B');
 });
 
 it('reads market hours on a browser whose digits are not Latin', () => {

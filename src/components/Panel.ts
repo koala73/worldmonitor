@@ -5,6 +5,7 @@ import { t } from '../services/i18n';
 import { type DomChild, h, replaceChildren, safeHtml as sanitizeHtmlFragment, setTrustedHtml, trustedHtml, type TrustedHtml } from '../utils/dom-utils';
 import { isModalOpen } from '@/utils/open-modal';
 import { safeHtmlToString, type SafeHtml } from '@/utils/sanitize';
+import { getLocale } from '@/utils/ui-locale';
 import { trackGateHit, trackLayoutCustomized, trackPanelGateClick } from '@/services/analytics';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { getSecretState } from '@/services/runtime-config';
@@ -142,6 +143,7 @@ export class Panel {
   protected content: HTMLElement;
   protected header: HTMLElement;
   protected countEl: HTMLElement | null = null;
+  private shownCount = 0;
   protected statusBadgeEl: HTMLElement | null = null;
   protected newBadgeEl: HTMLElement | null = null;
   private freshnessBadgeEl: HTMLElement | null = null;
@@ -1678,8 +1680,9 @@ export class Panel {
 
   public setCount(count: number): void {
     if (this.countEl) {
-      const prev = parseInt(this.countEl.textContent ?? '0', 10);
-      this.countEl.textContent = count.toString();
+      const prev = this.shownCount;
+      this.shownCount = count;
+      this.countEl.textContent = count.toLocaleString(getLocale());
       if (count > prev && getAiFlowSettings().badgeAnimation) {
         this.countEl.classList.remove('bump');
         void this.countEl.offsetWidth;
