@@ -51,4 +51,10 @@ describe('formatTime units', () => {
     expect(formatTime(secondsAgo(2 * 3600))).toBe('2 hours ago');
     expect(formatTime(secondsAgo(5 * 86400))).toBe('5 days ago');
   });
+
+  it('reads "now" for a timestamp ahead of the clock', () => {
+    expect(formatTime(secondsAgo(0))).toBe('now');
+    expect(formatTime(secondsAgo(-1))).toBe('now');
+    expect(formatTime(secondsAgo(-45 * 60))).toBe('now');
+  });
 });
