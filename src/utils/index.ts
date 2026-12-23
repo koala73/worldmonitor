@@ -20,9 +20,12 @@ export function formatTime(date: Date): string {
   try {
     const rtf = getRelativeTimeFormat(lang);
 
+    // Pick the unit after rounding, so 59.5 minutes reads "1 hour ago", not "60 minutes ago"
     if (diff < 60) return rtf.format(-Math.round(diff), 'second');
-    if (diff < 3600) return rtf.format(-Math.round(diff / 60), 'minute');
-    if (diff < 86400) return rtf.format(-Math.round(diff / 3600), 'hour');
+    const minutes = Math.round(diff / 60);
+    if (minutes < 60) return rtf.format(-minutes, 'minute');
+    const hours = Math.round(diff / 3600);
+    if (hours < 24) return rtf.format(-hours, 'hour');
     return rtf.format(-Math.round(diff / 86400), 'day');
   } catch (e) {
     if (diff < 60) return 'Just now';

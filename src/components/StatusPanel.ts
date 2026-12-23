@@ -89,7 +89,8 @@ const formatCount = (n: number): string => n.toLocaleString(getLocale());
 
 function formatAge(seconds: number): string {
   if (seconds < 60) return 'under a minute';
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
   return `${Math.round(seconds / 3600)} h`;
 }
 
