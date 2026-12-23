@@ -198,6 +198,13 @@ describe('StatusPanel digest coverage breadth and stale cause', () => {
     expect(text).not.toContain('did not respond');
   });
 
+  it('moves the age to hours when the minutes round up to 60', () => {
+    const at = (contentAgeSeconds: number) => rowTitle({ ...coverage('stale'), contentAgeSeconds });
+    expect(at(59 * 60 + 29)).toContain('from 59 min ago');
+    expect(at(59 * 60 + 30)).toContain('from 1 h ago');
+    expect(at(3599)).toContain('from 1 h ago');
+  });
+
   it('omits the age when it is unknown', () => {
     const text = rowTitle({ ...coverage('stale'), staleCause: 'device', contentAgeSeconds: null });
     expect(text).toContain('saved on this device');
