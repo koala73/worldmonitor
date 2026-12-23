@@ -421,16 +421,22 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(degraded.firstDayUnavailable).toBe(true);
     expect(degraded.holdout.holdoutLeakSent).toBe(1);
     expect(degraded.holdout.holdoutLeakLatestAt).toBe(ENROLL_BASE + 65_000);
-    const slow = collectLifecycleExperimentReadout({
+    const stalledReadout = (deadlineMs?: number) => collectLifecycleExperimentReadout({
       runQuery: async (query, ...args) => {
         if (getFunctionName(query) === getFunctionName(internal.lifecycle.readout.readFirstDayPage)) {
           return new Promise<never>(() => {});
         }
         return t.query(query, ...args);
       },
-    }, { now: READOUT_NOW, deadlineMs: READOUT_NOW + 6_000 });
+    }, { now: READOUT_NOW, deadlineMs });
+    const slow = stalledReadout(READOUT_NOW + 6_000);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(await slow).toMatchObject({ firstDayUnavailable: true, holdout: { holdoutLeakSent: 1 } });
+    const onDemand = stalledReadout();
+    await vi.advanceTimersByTimeAsync(8 * 60_000);
+    expect(await onDemand).toMatchObject({
+      firstDayUnavailable: true, truncated: false, holdout: { holdoutLeakSent: 1 },
+    });
   });
 
   test("sign-up windows are ordered and start at the production deploys", () => {

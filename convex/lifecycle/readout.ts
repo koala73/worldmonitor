@@ -1007,6 +1007,9 @@ async function collectLifecycleReadout(
   maxPaymentEventsPages = READOUT_PAYMENT_EVENTS_MAX_PAGES,
   coreOnly = false,
 ): Promise<LifecycleExperimentReadout> {
+  // Start the CLI budget before the core scans, but never shorten those scans.
+  // Scheduled runs reserve five seconds for the evaluator and alert handoff.
+  const firstDayDeadline = deadlineMs === undefined ? Date.now() + 8 * 60_000 : deadlineMs - 5_000;
   const treatment = emptyCohortMetrics();
   const holdout = emptyCohortMetrics();
   const stages = emptyStages();
@@ -1103,22 +1106,19 @@ async function collectLifecycleReadout(
   const truncated = treatmentTruncated || holdoutTruncated;
   // Finish the safety scan first. Never publish partial rates or lose a
   // holdout alert because an optional preference or payment read failed.
-  // Reserve time for the evaluator to hand the alert to dispatch.
-  const firstDayDeadline = deadlineMs === undefined ? undefined : deadlineMs - 5_000;
   const scanFirstDay = async (cohort: LifecycleCohort) => {
     const windows = LIFECYCLE_SIGNUP_WINDOWS.map(emptyFirstDay);
     let cursor: string | null = null;
     for (let i = 0; i < maxPagesPerCohort; i++) {
-      const remaining = firstDayDeadline === undefined ? undefined : firstDayDeadline - Date.now();
-      if (remaining !== undefined && remaining <= 0) return null;
+      const remaining = firstDayDeadline - Date.now();
+      if (remaining <= 0) return null;
       const query: Promise<FirstDayPage> = ctx.runQuery(
         internal.lifecycle.readout.readFirstDayPage, { cohort, now, cursor, pageSize },
       );
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const page: FirstDayPage | null =
-        remaining === undefined ? await query : await Promise.race([
-          query, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), remaining); }),
-        ]).finally(() => clearTimeout(timer));
+      const page: FirstDayPage | null = await Promise.race([
+        query, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), remaining); }),
+      ]).finally(() => clearTimeout(timer));
       if (!page) return null;
       mergeFirstDay(windows, page.windows);
       if (page.isDone) return windows;
