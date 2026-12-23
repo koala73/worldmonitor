@@ -101,4 +101,20 @@ describe('ThermalEscalationPanel', () => {
       ['Iran', '2.50°S 60.25°W'],
     ]);
   });
+
+  it('moves persistence to days when the hours round up to 24', async () => {
+    const hours = [23.4, 23.5, 23.9, 24, 30];
+    (hydration.data as { clusters: Array<{ persistenceHours: number }> }).clusters = hours.map((h, i) => ({
+      ...protoCluster(`p${i}`, 30 + i, 47),
+      persistenceHours: h,
+    }));
+    const watch = await fetchThermalEscalations(hours.length);
+    const panel = new ThermalEscalationPanel();
+    document.body.appendChild(panel.getElement());
+    panel.notifyConnected();
+    panel.setData(watch);
+    await vi.waitFor(() => expect(document.querySelector('.te-card')).not.toBeNull());
+    const labels = [...document.querySelectorAll('.te-persist')].map((el) => el.textContent?.trim());
+    expect(labels.sort()).toEqual(['1d', '1d', '1d', '1d', '23h']);
+  });
 });

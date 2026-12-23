@@ -104,9 +104,11 @@ export class ThermalEscalationPanel extends Panel {
     // P1: use allowlisted class names, never raw API strings in attributes
     const statusClass = STATUS_CLASS[c.status] ?? 'normal';
 
-    const persistence = c.persistenceHours >= 24
+    // Pick the unit after rounding, so 23.6 hours reads "1d", not "24h"
+    const persistenceHours = Math.round(c.persistenceHours);
+    const persistence = persistenceHours >= 24
       ? `${Math.round(c.persistenceHours / 24)}d`
-      : `${Math.round(c.persistenceHours)}h`;
+      : `${persistenceHours}h`;
     const frpDisplay = c.totalFrp >= 1000 ? `${(c.totalFrp / 1000).toFixed(1)}k` : c.totalFrp.toFixed(0);
     const deltaSign = c.countDelta > 0 ? '+' : '';
     const deltaClass = c.countDelta > 0 ? 'pos' : c.countDelta < 0 ? 'neg' : '';
