@@ -1971,8 +1971,11 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
         return { sent: true, id: `re_${req.idempotencyKey}` };
       };
 
-      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
-      await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      const breach = await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+      expect(JSON.stringify(breach.renderedData.detailSections)).toContain("First-day data unavailable");
+      const repeat = await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(JSON.stringify(repeat.renderedData.detailSections)).toContain("24h hosted checkout");
       expect(alertKeys).toHaveLength(1);
 
       await leakEmail(t, "u_hold_1", "s1", Date.parse("2026-12-14T00:00:05Z"));

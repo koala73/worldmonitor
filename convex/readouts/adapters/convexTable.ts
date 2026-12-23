@@ -14,12 +14,10 @@ export interface FetchLifecycleCohortParams {
   ctx: LifecycleQueryRunner;
   now?: number;
   budgetMs?: number;
+  alertedHoldoutLeakAt?: number;
   pageSize?: number;
   maxPagesPerCohort?: number;
-  collector?: (
-    ctx: LifecycleQueryRunner,
-    opts?: { now?: number; pageSize?: number; maxPagesPerCohort?: number; deadlineMs?: number },
-  ) => Promise<LifecycleExperimentReadout>;
+  collector?: typeof collectLifecycleExperimentReadout;
 }
 
 /**
@@ -40,6 +38,7 @@ export async function fetchLifecycleCohortMetrics(
       pageSize: params.pageSize ?? READOUT_PAGE_SIZE,
       maxPagesPerCohort: params.maxPagesPerCohort ?? READOUT_MAX_PAGES_PER_COHORT,
       deadlineMs,
+      alertedHoldoutLeakAt: params.alertedHoldoutLeakAt,
     });
     const notes: string[] = [];
     if (readout.treatmentTruncated) notes.push("treatment arm hit pagination cap");

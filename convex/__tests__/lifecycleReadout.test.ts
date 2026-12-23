@@ -1,4 +1,5 @@
 import { convexTest } from "convex-test";
+import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
@@ -8,6 +9,7 @@ import { setResendRetrySleepForTests } from "../lib/resendEmail";
 import { LIFECYCLE_EMAILS_ENABLED_ENV } from "../lifecycle/enrollment";
 import {
   type CohortMetrics,
+  collectLifecycleExperimentReadout,
   computeReturnLift,
   LIFECYCLE_SIGNUP_WINDOWS,
   READOUT_PAYMENT_EVENTS_INLINE_CAP,
@@ -402,6 +404,39 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       {},
     );
     expect(leakyReadout.holdout.holdoutLeakSent).toBe(1);
+    const core = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { coreOnly: true });
+    expect(core.firstDayUnavailable).toBe(true);
+    expect(core.holdout.holdoutLeakSent).toBe(1);
+    expect(core.holdout.enrolled).toBe(leakyReadout.holdout.enrolled);
+    expect(core.treatment.enrolled).toBe(leakyReadout.treatment.enrolled);
+    expect(core.truncated).toBe(false);
+    const degraded = await collectLifecycleExperimentReadout({
+      runQuery: async (query, ...args) => {
+        if (getFunctionName(query) === getFunctionName(internal.lifecycle.readout.readFirstDayPage)) {
+          throw new Error("optional read failed");
+        }
+        return t.query(query, ...args);
+      },
+    }, { now: READOUT_NOW });
+    expect(degraded.firstDayUnavailable).toBe(true);
+    expect(degraded.holdout.holdoutLeakSent).toBe(1);
+    expect(degraded.holdout.holdoutLeakLatestAt).toBe(ENROLL_BASE + 65_000);
+    const stalledReadout = (deadlineMs?: number) => collectLifecycleExperimentReadout({
+      runQuery: async (query, ...args) => {
+        if (getFunctionName(query) === getFunctionName(internal.lifecycle.readout.readFirstDayPage)) {
+          return new Promise<never>(() => {});
+        }
+        return t.query(query, ...args);
+      },
+    }, { now: READOUT_NOW, deadlineMs });
+    const slow = stalledReadout(READOUT_NOW + 6_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await slow).toMatchObject({ firstDayUnavailable: true, holdout: { holdoutLeakSent: 1 } });
+    const onDemand = stalledReadout();
+    await vi.advanceTimersByTimeAsync(8 * 60_000);
+    expect(await onDemand).toMatchObject({
+      firstDayUnavailable: true, truncated: false, holdout: { holdoutLeakSent: 1 },
+    });
   });
 
   test("sign-up windows are ordered and start at the production deploys", () => {
@@ -413,6 +448,125 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       [12506, "2026-12-14T07:24:21.000Z"], // Convex deploy (prod) step completed
       [12623, "2026-12-17T08:27:45.000Z"], // Vercel Production alias, after Convex deploy (prod) at 08:21:11Z
     ]);
+  });
+
+  test("first-day receipts use mature signups, first checkout and first charge across pages", async () => {
+    const t = convexTest(schema, modules);
+    const start = READOUT_NOW - 2 * DAY_MS;
+    await t.run(async ctx => {
+      for (const userId of ["buyer", "refunded", "annual", "boundary", "young", "partial"]) {
+        const enrolledAt = userId === "young" ? READOUT_NOW - DAY_MS + 1 : start;
+        await ctx.db.insert("users", { userId, firstSeenAt: enrolledAt, lastSeenAt: enrolledAt, clerkCreatedAt: enrolledAt });
+        await ctx.db.insert("lifecycleEnrollments", {
+          userId, cohort: userId === "partial" ? "holdout" : "treatment",
+          enrolledAt, d0ShownAt: enrolledAt + 100,
+        });
+        for (const offset of [userId === "buyer" ? 50 : 200, 300]) {
+          await ctx.db.insert("checkoutSessionEvents", {
+            userId, productId: "test", occurredAt: enrolledAt + offset, anonymous: false,
+          });
+        }
+        const charge = {
+          userId, type: "charge" as const, status: "succeeded" as const,
+          planKey: userId === "annual" ? "pro_annual" : "pro_business_monthly",
+          dodoPaymentId: userId, currency: "USD", amount: 4200,
+          rawPayload: {
+            currency: "USD", settlement_currency: "USD", settlement_amount: 4200, settlement_tax: 200,
+            refund_status: userId === "refunded" ? "full" : null, refunds: [],
+          },
+          occurredAt: enrolledAt + (userId === "boundary" ? DAY_MS : HOUR_MS),
+        };
+        await ctx.db.insert("paymentEvents", charge);
+        if (userId === "buyer" || userId === "annual") {
+          await ctx.db.insert("paymentEvents", {
+            ...charge, dodoPaymentId: "later", planKey: "pro_monthly", occurredAt: enrolledAt + 2 * HOUR_MS,
+          });
+        }
+        if (userId === "refunded" || userId === "partial") {
+          await ctx.db.insert("paymentEvents", {
+            ...charge, type: "refund", occurredAt: READOUT_NOW - 1,
+            amount: userId === "partial" ? 100 : 4200,
+            rawPayload: { currency: "USD", is_partial: userId === "partial", refund_id: "refund" },
+          });
+        }
+      }
+    });
+    const result = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { pageSize: 1 });
+    expect(result.treatment.firstDay[3]).toMatchObject({
+      mature: 4, checkout: 4, shownBeforeCheckout: 3, paid: 3, monthly: 2,
+      monthlyMinor: { USD: 4000 }, amountUnknown: 0,
+    });
+    expect(result.holdout.firstDay[3]).toMatchObject({
+      mature: 1, paid: 1, monthly: 1, amountUnknown: 1, monthlyMinor: {},
+    });
+  });
+
+  test.each([{ refund_status: "partial" }, { refund_status: "full" }, { refunds: [{ refund_id: "r" }] }])(
+    "snapshot refund evidence without a reversal leaves receipts incomplete: %j", async evidence => {
+      const t = convexTest(schema, modules);
+      const start = READOUT_NOW - 2 * DAY_MS;
+      const userId = "reconciled";
+      await t.run(async ctx => {
+        await ctx.db.insert("users", { userId, firstSeenAt: start, lastSeenAt: start, clerkCreatedAt: start });
+        await ctx.db.insert("lifecycleEnrollments", { userId, cohort: "treatment", enrolledAt: start });
+        await ctx.db.insert("paymentEvents", {
+          userId, type: "charge", status: "succeeded", planKey: "pro_monthly",
+          dodoPaymentId: userId, currency: "USD", amount: 4200, occurredAt: start + HOUR_MS,
+          rawPayload: { currency: "USD", settlement_currency: "USD", settlement_amount: 4200, settlement_tax: 200, ...evidence },
+        });
+      });
+      const { treatment } = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {});
+      expect(treatment.firstDay[3]!.monthlyMinor).toEqual({});
+      expect(treatment.firstDay[3]).toMatchObject({ paid: 1, monthly: 1, amountUnknown: 1 });
+    },
+  );
+
+  test("a saved opt-out on another variant excludes the account from first-day analytics", async () => {
+    const t = convexTest(schema, modules);
+    const userId = "private";
+    const start = READOUT_NOW - 2 * DAY_MS;
+    await t.run(async ctx => {
+      await ctx.db.insert("users", { userId, firstSeenAt: start, lastSeenAt: start, clerkCreatedAt: start });
+      await ctx.db.insert("lifecycleEnrollments", { userId, cohort: "treatment", enrolledAt: start });
+      await ctx.db.insert("checkoutSessionEvents", { userId, productId: "test", occurredAt: start + 1, anonymous: false });
+      await ctx.db.insert("paymentEvents", {
+        userId, type: "charge", status: "succeeded", planKey: "pro_monthly",
+        dodoPaymentId: userId, currency: "USD", amount: 4200, occurredAt: start + 2, rawPayload: {},
+      });
+      await ctx.db.insert("userPreferences", {
+        userId, variant: "finance", data: { "wm-analytics-opt-out": "1" },
+        schemaVersion: 1, syncVersion: 1, updatedAt: READOUT_NOW,
+      });
+    });
+    const { treatment, firstDayUnavailable } = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {});
+    expect(firstDayUnavailable).toBe(false);
+    expect(treatment.enrolled).toBe(1);
+    expect(treatment.firstDay[3]).toMatchObject({ mature: 0, checkout: 0, paid: 0, signupUnknown: 0 });
+  });
+
+  test("a delayed Clerk event dates signup before checkout and unknown signup times stay excluded", async () => {
+    const t = convexTest(schema, modules);
+    const checkout = READOUT_NOW - 2 * DAY_MS;
+    const createdAt = LIFECYCLE_SIGNUP_WINDOWS[3]!.startsAt - 1;
+    await t.run(async ctx => {
+      for (const userId of ["late", "unknown"]) {
+        await ctx.db.insert("users", { userId, firstSeenAt: checkout, lastSeenAt: checkout });
+        await ctx.db.insert("lifecycleEnrollments", { userId, cohort: "treatment", enrolledAt: checkout });
+        await ctx.db.insert("checkoutSessionEvents", { userId, productId: "test", occurredAt: checkout, anonymous: false });
+        await ctx.db.insert("paymentEvents", {
+          userId, type: "charge", status: "succeeded", planKey: "pro_monthly",
+          dodoPaymentId: userId, currency: "USD", amount: 4200, occurredAt: checkout + 1, rawPayload: {},
+        });
+      }
+    });
+    await t.mutation(internal.users.syncFromClerkWebhook, {
+      userId: "late", eventType: "user.created", createdAt, emailVerified: false,
+    });
+    const { treatment } = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { pageSize: 1 });
+    expect(treatment.firstDay[2]).toMatchObject({ mature: 1, enrolledAfterDayOne: 1, checkout: 0, paid: 0, signupUnknown: 0 });
+    expect(treatment.signupWindows[2]!.enrolled).toBe(0);
+    expect(treatment.signupWindows[3]!.enrolled).toBe(2);
+    expect(treatment.firstDay[3]).toMatchObject({ mature: 0, checkout: 0, paid: 0, signupUnknown: 1 });
   });
 
   test("splits both arms by sign-up window across the #12390 and #12506 deploys", async () => {
