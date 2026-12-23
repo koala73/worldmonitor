@@ -22,7 +22,7 @@ import {
   isPaymentChargeRevoked,
   summarizePaymentRevocations,
 } from "../payments/subscriptionHelpers";
-import { CHECKOUT_SESSION_EVENT_RETENTION_MS, reportPaymentOutcome } from "../payments/checkoutSessionLog";
+import { CHECKOUT_SESSION_EVENT_RETENTION_MS, firstChargeNet, reportPaymentOutcome } from "../payments/checkoutSessionLog";
 import { hasUnknownS1Acceptance, READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { alertExperimentId } from "../readouts/types";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
@@ -108,6 +108,59 @@ const SIGNUP_WINDOW_METRICS = [
 type SignupWindowMetric = (typeof SIGNUP_WINDOW_METRICS)[number];
 export type SignupWindowMetrics = Record<SignupWindowMetric, number>;
 
+function emptyFirstDay() {
+  return {
+    mature: 0, checkout: 0, shownBeforeCheckout: 0, checkoutExpired: 0,
+    paid: 0, monthly: 0, timingUnknown: 0, planUnknown: 0, amountUnknown: 0,
+    monthlyMinor: {} as Record<string, number>,
+  };
+}
+export type FirstDayMetrics = ReturnType<typeof emptyFirstDay>;
+
+// Count every mature enrollment, including buyers who never opened the dashboard
+// and accounts whose access has since expired. Only the first charge qualifies.
+async function collectFirstDay(
+  ctx: QueryCtx, bucket: FirstDayMetrics, enrollment: Doc<"lifecycleEnrollments">,
+  start: number, asOf: number,
+) {
+  const end = start + DAY_MS;
+  if (end > asOf) return;
+  bucket.mature++;
+  const { userId, d0ShownAt } = enrollment;
+  if (start < asOf - CHECKOUT_SESSION_EVENT_RETENTION_MS) {
+    bucket.checkoutExpired++;
+  } else {
+    const session = await ctx.db.query("checkoutSessionEvents")
+      .withIndex("by_user_occurredAt", q => q.eq("userId", userId).gte("occurredAt", start).lt("occurredAt", end))
+      .first();
+    if (session) {
+      bucket.checkout++;
+      if (d0ShownAt !== undefined && d0ShownAt >= start && d0ShownAt < session.occurredAt) bucket.shownBeforeCheckout++;
+    }
+  }
+  const outcome = await reportPaymentOutcome(ctx, userId, start, end, asOf);
+  if (outcome === "paidTimingUnknown") bucket.timingUnknown++;
+  if (outcome !== "firstPaid") return;
+  bucket.paid++;
+  const { charge, net } = await firstChargeNet(ctx, userId, start, end, asOf);
+  if (!charge?.planKey) {
+    bucket.planUnknown++;
+    return;
+  }
+  if (!["pro_monthly", "pro_monthly_mcp", "pro_business_monthly"].includes(charge.planKey)) return;
+  bucket.monthly++;
+  if (net === 0) return;
+  // A partial refund in the buyer's currency cannot establish the tax or FX
+  // adjustment to the settlement. Never estimate it or combine currencies.
+  const { settlement_amount: amount, settlement_tax: tax, settlement_currency: currency } = charge.rawPayload ?? {};
+  if (net !== charge.amount || !["USD", "EUR", "GBP"].includes(currency) ||
+      !Number.isSafeInteger(amount) || !Number.isSafeInteger(tax) || tax < 0 || amount <= tax) {
+    bucket.amountUnknown++;
+    return;
+  }
+  bucket.monthlyMinor[currency] = (bucket.monthlyMinor[currency] ?? 0) + amount - tax;
+}
+
 export interface CohortMetrics {
   enrolled: number;
   verified: number;
@@ -144,6 +197,7 @@ export interface CohortMetrics {
   holdoutLeakLatestAt: number;
   /** Same counts split by sign-up time, one entry per `LIFECYCLE_SIGNUP_WINDOWS`. */
   signupWindows: SignupWindowMetrics[];
+  firstDay: FirstDayMetrics[];
 }
 
 export interface StageMetrics {
@@ -254,6 +308,7 @@ export function emptyCohortMetrics(): CohortMetrics {
     holdoutLeakSent: 0,
     holdoutLeakLatestAt: 0,
     signupWindows: LIFECYCLE_SIGNUP_WINDOWS.map(emptySignupWindow),
+    firstDay: LIFECYCLE_SIGNUP_WINDOWS.map(emptyFirstDay),
   };
 }
 
@@ -311,6 +366,14 @@ function mergeCohortMetrics(target: CohortMetrics, delta: CohortMetrics): void {
   target.holdoutLeakSent += delta.holdoutLeakSent;
   target.holdoutLeakLatestAt = Math.max(target.holdoutLeakLatestAt, delta.holdoutLeakLatestAt);
   target.signupWindows.forEach((window, idx) => {
+    const total = target.firstDay[idx]!;
+    const page = delta.firstDay[idx]!;
+    for (const key of Object.keys(page) as Array<keyof FirstDayMetrics>) {
+      if (key !== "monthlyMinor") total[key] += page[key];
+    }
+    for (const [currency, amount] of Object.entries(page.monthlyMinor)) {
+      total.monthlyMinor[currency] = (total.monthlyMinor[currency] ?? 0) + amount;
+    }
     for (const key of SIGNUP_WINDOW_METRICS) window[key] += delta.signupWindows[idx]![key];
   });
 }
@@ -542,6 +605,7 @@ export const readLifecycleReadoutPage = internalQuery({
       subscriptions: Array<Doc<"subscriptions">>;
     }> = [];
 
+    const firstDayAccounts: Array<{ enrollment: Doc<"lifecycleEnrollments">; signedUpAt: number; windowIndex: number }> = [];
     for (const enrollment of page.page) {
       if (enrollment.emailVerifiedAt !== undefined) metrics.verified += 1;
       if (enrollment.d0Action === "trial_started") metrics.d0TrialStarted += 1;
@@ -589,7 +653,9 @@ export const readLifecycleReadoutPage = internalQuery({
         ]);
 
       // Enrollment can lag sign-up (late Clerk event or scan), so group by sign-up time.
-      const windowIndex = lifecycleSignupWindowIndex(user?.firstSeenAt ?? enrollment.enrolledAt);
+      const signedUpAt = user?.firstSeenAt ?? enrollment.enrolledAt;
+      const windowIndex = lifecycleSignupWindowIndex(signedUpAt);
+      firstDayAccounts.push({ enrollment, signedUpAt, windowIndex });
       const count = (key: SignupWindowMetric) => countAccount(metrics, windowIndex, key);
       count("enrolled");
       if (enrollment.d0ShownAt !== undefined) count("d0Shown");
@@ -695,6 +761,10 @@ export const readLifecycleReadoutPage = internalQuery({
       if (lifecycleClick !== null && userHadSentEmail) metrics.uniqueUsersClicked += 1;
     }
 
+    // Batch the extra indexed reads within the existing 50-account page.
+    await Promise.all(firstDayAccounts.map(({ enrollment, signedUpAt, windowIndex }) =>
+      collectFirstDay(ctx, metrics.firstDay[windowIndex]!, enrollment, signedUpAt, args.now),
+    ));
     const overflowPaidUsers: Array<OverflowPaidUser> = [];
     if (pendingPaidUsers.length > 0) {
       const inlineEventBatches = await Promise.all(

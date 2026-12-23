@@ -230,6 +230,18 @@ function authCounts() {
 async function addFirstChargeNet(
   ctx: QueryCtx, bucket: ReturnType<typeof authCounts>, userId: string, start: number, end: number, asOf: number,
 ) {
+  const { charge, net } = await firstChargeNet(ctx, userId, start, end, asOf);
+  if (!charge || net === null) {
+    bucket.netUnknown++;
+    return;
+  }
+  bucket.netFirstChargeMinor[charge.currency] = (bucket.netFirstChargeMinor[charge.currency] ?? 0) + net;
+}
+
+// Call only after reportPaymentOutcome confirms the first payment in this interval.
+export async function firstChargeNet(
+  ctx: QueryCtx, userId: string, start: number, end: number, asOf: number,
+) {
   const charge = await ctx.db.query("paymentEvents")
     .withIndex("by_userId_occurredAt", q => q.eq("userId", userId).gte("occurredAt", start).lt("occurredAt", end))
     .filter(q => q.and(q.eq(q.field("type"), "charge"), q.eq(q.field("status"), "succeeded"), q.gt(q.field("amount"), 0)))
@@ -237,16 +249,14 @@ async function addFirstChargeNet(
   // Ingestion defaults a missing currency to USD. Only the original provider
   // payload can confirm the currency used for a monetary comparison.
   if (!charge || !/^[A-Z]{3}$/.test(charge.currency) || charge.rawPayload?.currency !== charge.currency) {
-    bucket.netUnknown++;
-    return;
+    return { charge, net: null };
   }
   const rows = await ctx.db.query("paymentEvents")
     .withIndex("by_dodoPaymentId", q => q.eq("dodoPaymentId", charge.dodoPaymentId))
     .take(HISTORY_LIMIT + 1);
   const relevant = rows.filter(row => row.userId === userId && row.occurredAt <= asOf);
   if (rows.length > HISTORY_LIMIT) {
-    bucket.netUnknown++;
-    return;
+    return { charge, net: null };
   }
   const uncertainRefund = (row: typeof charge) => row.type === "refund" && row.status === "succeeded" &&
     row.rawPayload?.is_partial !== false && (row.amount === 0 || row.currency !== charge.currency ||
@@ -256,11 +266,10 @@ async function addFirstChargeNet(
   // Webhook ingestion stores unusable amounts as zero. A known full reversal
   // still establishes zero net even if a partial refund lacks an amount.
   if (!revoked && relevant.some(uncertainRefund)) {
-    bucket.netUnknown++;
-    return;
+    return { charge, net: null };
   }
   const net = revoked ? 0 : charge.amount - (reversals.refunded.get(charge.dodoPaymentId) ?? 0);
-  bucket.netFirstChargeMinor[charge.currency] = (bucket.netFirstChargeMinor[charge.currency] ?? 0) + net;
+  return { charge, net };
 }
 
 /**

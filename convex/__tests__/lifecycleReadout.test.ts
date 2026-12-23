@@ -415,6 +415,53 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     ]);
   });
 
+  test("first-day receipts use mature signups, first checkout and first charge across pages", async () => {
+    const t = convexTest(schema, modules);
+    const start = READOUT_NOW - 2 * DAY_MS;
+    await t.run(async ctx => {
+      for (const userId of ["buyer", "refunded", "annual", "boundary", "young", "partial"]) {
+        const enrolledAt = userId === "young" ? READOUT_NOW - DAY_MS + 1 : start;
+        await ctx.db.insert("lifecycleEnrollments", {
+          userId, cohort: userId === "partial" ? "holdout" : "treatment",
+          enrolledAt, d0ShownAt: enrolledAt + 100,
+        });
+        for (const offset of [userId === "buyer" ? 50 : 200, 300]) {
+          await ctx.db.insert("checkoutSessionEvents", {
+            userId, productId: "test", occurredAt: enrolledAt + offset, anonymous: false,
+          });
+        }
+        const charge = {
+          userId, type: "charge" as const, status: "succeeded" as const,
+          planKey: userId === "annual" ? "pro_annual" : "pro_business_monthly",
+          dodoPaymentId: userId, currency: "USD", amount: 4200,
+          rawPayload: { currency: "USD", settlement_currency: "USD", settlement_amount: 4200, settlement_tax: 200 },
+          occurredAt: enrolledAt + (userId === "boundary" ? DAY_MS : HOUR_MS),
+        };
+        await ctx.db.insert("paymentEvents", charge);
+        if (userId === "buyer" || userId === "annual") {
+          await ctx.db.insert("paymentEvents", {
+            ...charge, dodoPaymentId: "later", planKey: "pro_monthly", occurredAt: enrolledAt + 2 * HOUR_MS,
+          });
+        }
+        if (userId === "refunded" || userId === "partial") {
+          await ctx.db.insert("paymentEvents", {
+            ...charge, type: "refund", occurredAt: READOUT_NOW - 1,
+            amount: userId === "partial" ? 100 : 4200,
+            rawPayload: { currency: "USD", is_partial: userId === "partial", refund_id: "refund" },
+          });
+        }
+      }
+    });
+    const result = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { pageSize: 1 });
+    expect(result.treatment.firstDay[3]).toMatchObject({
+      mature: 4, checkout: 4, shownBeforeCheckout: 3, paid: 3, monthly: 2,
+      monthlyMinor: { USD: 4000 }, amountUnknown: 0,
+    });
+    expect(result.holdout.firstDay[3]).toMatchObject({
+      mature: 1, paid: 1, monthly: 1, amountUnknown: 1, monthlyMinor: {},
+    });
+  });
+
   test("splits both arms by sign-up window across the #12390 and #12506 deploys", async () => {
     const t = convexTest(schema, modules);
     const [, fast, deferred] = LIFECYCLE_SIGNUP_WINDOWS.map((w) => w.startsAt) as [number, number, number, number];
