@@ -5,11 +5,13 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatDemographicsObservation } from '@/components/demographics-capability-view-model';
+import { InvestmentsPanel } from '@/components/InvestmentsPanel';
 import { MapPopup } from '@/components/MapPopup';
 import { MarketPanel } from '@/components/MarketPanel';
 import type { Panel } from '@/components/Panel';
 import { PredictionPanel } from '@/components/PredictionPanel';
 import { SatelliteFiresPanel } from '@/components/SatelliteFiresPanel';
+import fa from '@/locales/fa.json';
 import tr from '@/locales/tr.json';
 import { attributionFooterHtml } from '@/utils/attribution-footer';
 import { formatChange, formatDecimal, formatUsdBillions } from '@/utils/market-format';
@@ -129,6 +131,26 @@ describe('a Turkish dashboard on an en-US browser', () => {
     expect(formatDemographicsObservation({ available: true, value: 78.4, year: 2025, source: 'WHO', unit: 'years' }, 'n/a')).toContain('78,4 yıl');
     expect(attributionFooterHtml({ sourceType: 'ais', sampleSize: 12_500 })).toContain('12.500 obs');
   });
+});
+
+it('shows the investments count in the digits of the dashboard language', async () => {
+  localStorage.setItem('wm-badge-animation', 'true');
+  await useCatalogue('fa', fa as Record<string, unknown>);
+  const panel = new InvestmentsPanel();
+  const badge = panel.getElement().querySelector('.panel-count')!;
+  const search = async (text: string): Promise<string> => {
+    const input = panel.getElement().querySelector<HTMLInputElement>('.fdi-search')!;
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return textOf(panel, '.panel-count');
+  };
+  const all = await textOf(panel, '.panel-count');
+  expect(all).toMatch(/^[۱-۹][۰-۹]*$/);
+  expect(await search('no such asset')).toBe('۰');
+  expect(await search('')).toBe(all);
+  expect(badge.classList.contains('bump')).toBe(false);
+  panel.destroy();
+  localStorage.removeItem('wm-badge-animation');
 });
 
 it('keeps the digits that English readers already see', () => {

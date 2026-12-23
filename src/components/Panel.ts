@@ -1678,11 +1678,17 @@ export class Panel {
     this.replaceContent(msgEl);
   }
 
+  /** Show a count without the animation, for counts that follow the reader's own filters. */
+  protected setCountText(count: number): void {
+    if (!this.countEl) return;
+    this.shownCount = count;
+    this.countEl.textContent = count.toLocaleString(getLocale());
+  }
+
   public setCount(count: number): void {
     if (this.countEl) {
       const prev = this.shownCount;
-      this.shownCount = count;
-      this.countEl.textContent = count.toLocaleString(getLocale());
+      this.setCountText(count);
       if (count > prev && getAiFlowSettings().badgeAnimation) {
         this.countEl.classList.remove('bump');
         void this.countEl.offsetWidth;
