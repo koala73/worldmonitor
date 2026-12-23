@@ -11,7 +11,9 @@ function getRelativeTimeFormat(lang: string): Intl.RelativeTimeFormat {
 
 export function formatTime(date: Date): string {
   const now = new Date();
-  const diff = Math.floor((now.getTime() - date.getTime()) / 1000);
+  // A feed's clock can run ahead: the server keeps items dated up to an hour from
+  // now. They are out already, so they read "now", not "in 2,700 seconds".
+  const diff = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
   // Script-sensitive, so the full tag: Intl renders zh as Simplified, which put
   // 分钟/小时/上周 in front of Traditional readers on every timestamped item.
   const lang = getCurrentLanguageTag();
