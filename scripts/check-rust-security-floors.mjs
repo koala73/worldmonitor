@@ -46,8 +46,8 @@ export const RUST_SECURITY_FLOORS = [
     crate: 'tao',
     minVersion: '0.37.2',
     advisory: 'RUSTSEC-2026-0717',
-    reason:
-      'On Linux and BSD, a failed XOpenDisplay could lead to a null pointer dereference. Tauri 2.11 restricts tao to 0.35.x, so update Tauri to 2.12 or later before resolving tao.',
+    reason: 'On Linux and BSD, a failed XOpenDisplay could lead to a null pointer dereference.',
+    fix: 'Tauri 2.11 requires tao 0.35.x. From src-tauri, update Tauri first if still on 2.11 (cargo update -p tauri --precise 2.12.7), then run cargo update -p tao if needed and commit Cargo.lock.',
     issue: 'tauri-apps/tao#1347',
   },
   {
@@ -126,7 +126,7 @@ export function checkRustSecurityFloors(lockSource, floors = RUST_SECURITY_FLOOR
       errors.push(
         `${floor.crate} ${version} is below the security floor ${floor.minVersion} (${floor.advisory}, ${floor.issue})` +
           `${locked.length > 1 ? ` [${locked.length} versions locked: ${locked.join(', ')}]` : ''}. ` +
-          `Fix: cd src-tauri && cargo update -p ${floor.crate} --precise <patched-version> && commit Cargo.lock`,
+          'Fix: ' + (floor.fix ?? `cd src-tauri && cargo update -p ${floor.crate} --precise <patched-version> && commit Cargo.lock`),
       );
     }
   }

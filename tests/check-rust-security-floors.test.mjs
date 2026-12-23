@@ -93,6 +93,7 @@ describe('check-rust-security-floors', () => {
       const errors = checkRustSecurityFloors(satisfyingLock({ tao }));
       assert.equal(errors.length, 1);
       assert.match(errors[0], /below the security floor 0\.37\.2 .*RUSTSEC-2026-0717/);
+      assert.match(errors[0], /Tauri 2\.11 .*cargo update -p tauri --precise 2\.12\.7/);
     }
     assert.deepEqual(checkRustSecurityFloors(satisfyingLock({ tao: '0.37.2' })), []);
   });
