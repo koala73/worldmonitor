@@ -3,11 +3,9 @@
  * Rust dependency security floors (#5518, part of #5902).
  *
  * `src-tauri/Cargo.lock` is what actually decides which crate versions ship —
- * the manifest constraint only bounds resolution. Nothing else in CI inspects
- * it: the security-audit workflow covers npm lockfiles only, so before this
- * check a `cargo update` (or a loosened constraint) could silently drop the
- * desktop app back onto a version with a known advisory and no gate would
- * notice. That is the desktop-drift class #5902 exists to close.
+ * the manifest constraint only bounds resolution. These offline checks
+ * complement the live RustSec audit and catch regressions even when the
+ * advisory database is unavailable.
  *
  * Each floor is a recorded decision: crate, minimum patched version, and the
  * advisory that set it. A crate named here but ABSENT from the lockfile fails
@@ -43,6 +41,14 @@ export const RUST_SECURITY_FLOORS = [
     // Lower bound the manifest constraint must also honour, so the two floors
     // cannot silently diverge (asserted in tests/check-rust-security-floors.test.mjs).
     manifestFile: 'src-tauri/Cargo.toml',
+  },
+  {
+    crate: 'tao',
+    minVersion: '0.37.2',
+    advisory: 'RUSTSEC-2026-0717',
+    reason: 'On Linux and BSD, a failed XOpenDisplay could lead to a null pointer dereference.',
+    fix: 'Tauri 2.11 requires tao 0.35.x. From src-tauri, update Tauri first if still on 2.11 (cargo update -p tauri --precise 2.12.7), then run cargo update -p tao if needed and commit Cargo.lock.',
+    issue: 'tauri-apps/tao#1347',
   },
   {
     crate: 'openssl',
@@ -120,7 +126,7 @@ export function checkRustSecurityFloors(lockSource, floors = RUST_SECURITY_FLOOR
       errors.push(
         `${floor.crate} ${version} is below the security floor ${floor.minVersion} (${floor.advisory}, ${floor.issue})` +
           `${locked.length > 1 ? ` [${locked.length} versions locked: ${locked.join(', ')}]` : ''}. ` +
-          `Fix: cd src-tauri && cargo update -p ${floor.crate} --precise <patched-version> && commit Cargo.lock`,
+          'Fix: ' + (floor.fix ?? `cd src-tauri && cargo update -p ${floor.crate} --precise <patched-version> && commit Cargo.lock`),
       );
     }
   }
