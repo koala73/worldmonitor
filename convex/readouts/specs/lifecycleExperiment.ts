@@ -2,7 +2,6 @@ import { internal } from "../../_generated/api";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "../../lifecycle/copy";
 import { isLifecycleSendingEnabled } from "../../lifecycle/enrollment";
 import {
-  type CohortMetrics,
   type FirstDayMetrics,
   computeReturnLift,
   LIFECYCLE_SIGNUP_WINDOWS,
@@ -82,11 +81,13 @@ function firstDayRows(t: FirstDayMetrics, h: FirstDayMetrics): string[][] {
 }
 
 /** One treatment-vs-holdout table per sign-up window that has accounts. */
-function signupWindowSlots(treatment: CohortMetrics, holdout: CohortMetrics): DetailSlot[] {
+function signupWindowSlots({ treatment, holdout, firstDayUnavailable }: LifecycleExperimentReadout): DetailSlot[] {
   return LIFECYCLE_SIGNUP_WINDOWS.flatMap((window, idx): DetailSlot[] => {
     const t = treatment.signupWindows[idx]!;
     const h = holdout.signupWindows[idx]!;
-    if (t.enrolled + h.enrolled === 0) return [];
+    const td = treatment.firstDay[idx]!;
+    const hd = holdout.firstDay[idx]!;
+    if (t.enrolled + h.enrolled === 0 && !td.mature && !hd.mature) return [];
     const next = LIFECYCLE_SIGNUP_WINDOWS[idx + 1];
     const signedUp = next
       ? `Signed up ${fmtUtcMinute(window.startsAt)} to ${fmtUtcMinute(next.startsAt)} UTC.`
@@ -107,7 +108,7 @@ function signupWindowSlots(treatment: CohortMetrics, holdout: CohortMetrics): De
         headers: ["Signed up in this window", "Treatment", "Holdout"],
         rows: [
           row("Enrolled", (m) => m.enrolled.toLocaleString("en-US")),
-          ...firstDayRows(treatment.firstDay[idx]!, holdout.firstDay[idx]!),
+          ...(firstDayUnavailable ? [] : firstDayRows(td, hd)),
           row("D0 shown", (m) => cohortCell(m.d0Shown, m.enrolled)),
           row("Followed country", (m) => cohortCell(m.followedCountry, m.enrolled)),
           row("Started trial", (m) => cohortCell(m.trialStarted, m.enrolled)),
@@ -335,7 +336,7 @@ export function evaluateLifecycleReadout(
     detailSlots.push({ kind: "alert_card", label: "Experiment caveats", severity: "amber", lines });
   }
 
-  const windowSlots = signupWindowSlots(treatment, holdout);
+  const windowSlots = signupWindowSlots(r);
   detailSlots.push({
     kind: "facts",
     title: "Return lift comparison",
@@ -360,8 +361,9 @@ export function evaluateLifecycleReadout(
     detailSlots.push({
       kind: "note",
       title: "First 24 hours after signup",
-      lines: [
-        "Only accounts with a confirmed Clerk signup time and a full day of observation count. Incomplete coverage can bias rates. D0 order uses the first hosted checkout and the recorded prompt time.",
+      lines: r.firstDayUnavailable ? ["First-day data unavailable. The lifecycle and holdout checks ran separately."] : [
+        "24h rates exclude accounts with Product analytics off and require a confirmed Clerk signup time and a full day of observation. Incomplete coverage can bias rates.",
+        "24h rows use Clerk signup time. Other rows use first contact or enrollment, so accounts can fall in different windows. D0 order uses the first hosted checkout and the recorded prompt time.",
         "Monthly Pro includes Business and MCP monthly. Receipts use the first successful charge per account, excluding tax, before fees, by settlement currency. Full reversals through this report reduce receipts to zero. Partial refunds or missing data can leave totals incomplete.",
       ],
     });
@@ -529,6 +531,7 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
   },
 
   async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
+    const startedAt = Date.now();
     if (!ctx.runQuery) {
       return evaluateLifecycleReadout(
         {
@@ -554,7 +557,7 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
     const result = await fetchLifecycleCohortMetrics({
       ctx: { runQuery: ctx.runQuery as LifecycleQueryRunner["runQuery"] },
       now: ctx.now,
-      budgetMs: ctx.budgetMs,
+      budgetMs: ctx.budgetMs === undefined ? undefined : Math.max(0, ctx.budgetMs - (Date.now() - startedAt)),
     });
     return evaluateLifecycleReadout(result, {
       period: ctx.period,

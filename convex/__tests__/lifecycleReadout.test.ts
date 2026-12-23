@@ -1,4 +1,5 @@
 import { convexTest } from "convex-test";
+import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
@@ -8,6 +9,7 @@ import { setResendRetrySleepForTests } from "../lib/resendEmail";
 import { LIFECYCLE_EMAILS_ENABLED_ENV } from "../lifecycle/enrollment";
 import {
   type CohortMetrics,
+  collectLifecycleExperimentReadout,
   computeReturnLift,
   LIFECYCLE_SIGNUP_WINDOWS,
   READOUT_PAYMENT_EVENTS_INLINE_CAP,
@@ -402,6 +404,27 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       {},
     );
     expect(leakyReadout.holdout.holdoutLeakSent).toBe(1);
+    const degraded = await collectLifecycleExperimentReadout({
+      runQuery: async (query, ...args) => {
+        if (getFunctionName(query) === getFunctionName(internal.lifecycle.readout.readFirstDayPage)) {
+          throw new Error("optional read failed");
+        }
+        return t.query(query, ...args);
+      },
+    }, { now: READOUT_NOW });
+    expect(degraded.firstDayUnavailable).toBe(true);
+    expect(degraded.holdout.holdoutLeakSent).toBe(1);
+    expect(degraded.holdout.holdoutLeakLatestAt).toBe(ENROLL_BASE + 65_000);
+    const slow = collectLifecycleExperimentReadout({
+      runQuery: async (query, ...args) => {
+        if (getFunctionName(query) === getFunctionName(internal.lifecycle.readout.readFirstDayPage)) {
+          return new Promise<never>(() => {});
+        }
+        return t.query(query, ...args);
+      },
+    }, { now: READOUT_NOW, deadlineMs: READOUT_NOW + 6_000 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await slow).toMatchObject({ firstDayUnavailable: true, holdout: { holdoutLeakSent: 1 } });
   });
 
   test("sign-up windows are ordered and start at the production deploys", () => {
@@ -486,6 +509,29 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     },
   );
 
+  test("a saved opt-out on another variant excludes the account from first-day analytics", async () => {
+    const t = convexTest(schema, modules);
+    const userId = "private";
+    const start = READOUT_NOW - 2 * DAY_MS;
+    await t.run(async ctx => {
+      await ctx.db.insert("users", { userId, firstSeenAt: start, lastSeenAt: start, clerkCreatedAt: start });
+      await ctx.db.insert("lifecycleEnrollments", { userId, cohort: "treatment", enrolledAt: start });
+      await ctx.db.insert("checkoutSessionEvents", { userId, productId: "test", occurredAt: start + 1, anonymous: false });
+      await ctx.db.insert("paymentEvents", {
+        userId, type: "charge", status: "succeeded", planKey: "pro_monthly",
+        dodoPaymentId: userId, currency: "USD", amount: 4200, occurredAt: start + 2, rawPayload: {},
+      });
+      await ctx.db.insert("userPreferences", {
+        userId, variant: "finance", data: { "wm-analytics-opt-out": "1" },
+        schemaVersion: 1, syncVersion: 1, updatedAt: READOUT_NOW,
+      });
+    });
+    const { treatment, firstDayUnavailable } = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, {});
+    expect(firstDayUnavailable).toBe(false);
+    expect(treatment.enrolled).toBe(1);
+    expect(treatment.firstDay[3]).toMatchObject({ mature: 0, checkout: 0, paid: 0, signupUnknown: 0 });
+  });
+
   test("a delayed Clerk event dates signup before checkout and unknown signup times stay excluded", async () => {
     const t = convexTest(schema, modules);
     const checkout = READOUT_NOW - 2 * DAY_MS;
@@ -506,6 +552,8 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     });
     const { treatment } = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { pageSize: 1 });
     expect(treatment.firstDay[2]).toMatchObject({ mature: 1, checkout: 0, paid: 0, signupUnknown: 0 });
+    expect(treatment.signupWindows[2]!.enrolled).toBe(0);
+    expect(treatment.signupWindows[3]!.enrolled).toBe(2);
     expect(treatment.firstDay[3]).toMatchObject({ mature: 0, checkout: 0, paid: 0, signupUnknown: 1 });
   });
 

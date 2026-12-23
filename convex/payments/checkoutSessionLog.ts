@@ -28,6 +28,14 @@ export const CHECKOUT_SESSION_EVENT_PRUNE_BATCH = 50;
 /** Read cap for one count; a day's sessions are two orders of magnitude below it. */
 export const CHECKOUT_SESSION_COUNT_SCAN_LIMIT = 5_000;
 
+export async function allowsCheckoutAnalytics(ctx: QueryCtx, userId: string) {
+  const preferences = await ctx.db.query("userPreferences")
+    .withIndex("by_user_variant", q => q.eq("userId", userId))
+    .take(PREFERENCE_VARIANTS.length + 1);
+  return preferences.length <= PREFERENCE_VARIANTS.length &&
+    !preferences.some(({ data }) => data?.["wm-analytics-opt-out"] === "1");
+}
+
 export const recordCheckoutSessionCreated = internalMutation({
   args: {
     userId: v.string(),
@@ -58,13 +66,7 @@ export const recordCheckoutSessionCreated = internalMutation({
     let attributed = Boolean(welcomeExperiment || authExperiment);
     if (attributed) {
       try {
-        const preferences = await ctx.db.query("userPreferences")
-          .withIndex("by_user_variant", (q) => q.eq("userId", args.userId))
-          .take(PREFERENCE_VARIANTS.length + 1);
-        if (preferences.length > PREFERENCE_VARIANTS.length ||
-            preferences.some(({ data }) => data?.["wm-analytics-opt-out"] === "1")) {
-          attributed = false;
-        }
+        attributed = await allowsCheckoutAnalytics(ctx, args.userId);
       } catch {
         // sentry-coverage-ok: omit optional attribution and log only the
         // coverage gap. Forwarding the raw error risks exposing preferences.

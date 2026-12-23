@@ -376,14 +376,16 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(pass.primaryNumeric).toBeCloseTo(20, 4);
 
     // Holdout leak -> BROKEN + immediate red alert even during wind-down
+    const degraded = buildReadout({ tMature: 200, tRet: 80, hMature: 50, hRet: 10, holdoutLeak: 2, enabled: false });
+    degraded.firstDayUnavailable = true;
+    degraded.treatment.signupWindows[0]!.enrolled = 210;
     const leak = evaluateLifecycleReadout(
-      okAdapterResult(
-        "convex-table",
-        buildReadout({ tMature: 200, tRet: 80, hMature: 50, hRet: 10, holdoutLeak: 2, enabled: false }),
-      ),
+      okAdapterResult("convex-table", degraded),
       { period: "2026-W52", now: Date.parse("2026-12-21T14:35:00Z") },
     );
     expect(leak.verdict).toBe("BROKEN");
+    expect(JSON.stringify(leak.detailSlots)).toContain("First-day data unavailable");
+    expect(JSON.stringify(leak.detailSlots)).not.toContain("24h hosted checkout");
     expect(leak.immediateAlerts).toHaveLength(1);
     expect(leak.immediateAlerts[0]?.eventKey).toBe(`holdout_leak_${Date.parse("2026-12-20T09:00:00Z")}`);
 
