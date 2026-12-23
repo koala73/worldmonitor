@@ -421,6 +421,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     await t.run(async ctx => {
       for (const userId of ["buyer", "refunded", "annual", "boundary", "young", "partial"]) {
         const enrolledAt = userId === "young" ? READOUT_NOW - DAY_MS + 1 : start;
+        await ctx.db.insert("users", { userId, firstSeenAt: enrolledAt, lastSeenAt: enrolledAt, clerkCreatedAt: enrolledAt });
         await ctx.db.insert("lifecycleEnrollments", {
           userId, cohort: userId === "partial" ? "holdout" : "treatment",
           enrolledAt, d0ShownAt: enrolledAt + 100,
@@ -460,6 +461,29 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
     expect(result.holdout.firstDay[3]).toMatchObject({
       mature: 1, paid: 1, monthly: 1, amountUnknown: 1, monthlyMinor: {},
     });
+  });
+
+  test("a delayed Clerk event dates signup before checkout and unknown signup times stay excluded", async () => {
+    const t = convexTest(schema, modules);
+    const checkout = READOUT_NOW - 2 * DAY_MS;
+    const createdAt = LIFECYCLE_SIGNUP_WINDOWS[3]!.startsAt - 1;
+    await t.run(async ctx => {
+      for (const userId of ["late", "unknown"]) {
+        await ctx.db.insert("users", { userId, firstSeenAt: checkout, lastSeenAt: checkout });
+        await ctx.db.insert("lifecycleEnrollments", { userId, cohort: "treatment", enrolledAt: checkout });
+        await ctx.db.insert("checkoutSessionEvents", { userId, productId: "test", occurredAt: checkout, anonymous: false });
+        await ctx.db.insert("paymentEvents", {
+          userId, type: "charge", status: "succeeded", planKey: "pro_monthly",
+          dodoPaymentId: userId, currency: "USD", amount: 4200, occurredAt: checkout + 1, rawPayload: {},
+        });
+      }
+    });
+    await t.mutation(internal.users.syncFromClerkWebhook, {
+      userId: "late", eventType: "user.created", createdAt, emailVerified: false,
+    });
+    const { treatment } = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { pageSize: 1 });
+    expect(treatment.firstDay[2]).toMatchObject({ mature: 1, checkout: 0, paid: 0, signupUnknown: 0 });
+    expect(treatment.firstDay[3]).toMatchObject({ mature: 0, checkout: 0, paid: 0, signupUnknown: 1 });
   });
 
   test("splits both arms by sign-up window across the #12390 and #12506 deploys", async () => {

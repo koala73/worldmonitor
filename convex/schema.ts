@@ -1373,6 +1373,8 @@ export default defineSchema({
     briefLanguage: v.optional(v.string()),
     timezone: v.optional(v.string()), // IANA zone (e.g. "Asia/Shanghai")
     country: v.optional(v.string()), // ISO 3166-1 alpha-2; CLIENT-REPORTED — see warning above
+    // Clerk account creation. Browser and checkout writes only establish first contact.
+    clerkCreatedAt: v.optional(v.number()),
     firstSeenAt: v.number(),
     lastSeenAt: v.number(),
     // When `email` was last written from the Clerk identity. Unlike

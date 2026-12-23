@@ -68,6 +68,7 @@ function firstDayRows(t: FirstDayMetrics, h: FirstDayMetrics): string[][] {
     [label, ...[t, h].map(m => m.mature ? cell(m) : "pending")];
   const rate = (n: number, m: FirstDayMetrics) => `${n}/${m.mature} (${(100 * n / m.mature).toFixed(2)}%)`;
   return [
+    ["Excluded from 24h · signup time unknown", ...[t, h].map(m => m.signupUnknown.toLocaleString("en-US"))],
     row("24h hosted checkout", m => m.checkoutExpired ? "history expired" : rate(m.checkout, m)),
     row("  ↳ D0 recorded before checkout", m => m.checkoutExpired ? "history expired" : ratioCell(m.shownBeforeCheckout, m.checkout)),
     row("24h first paid · all plans", m => m.timingUnknown ? "timing incomplete" : rate(m.paid, m)),
@@ -360,7 +361,7 @@ export function evaluateLifecycleReadout(
       kind: "note",
       title: "First 24 hours after signup",
       lines: [
-        "Only accounts with a full day of observation count. D0 order uses the first hosted checkout and the recorded prompt time.",
+        "Only accounts with a confirmed Clerk signup time and a full day of observation count. Incomplete coverage can bias rates. D0 order uses the first hosted checkout and the recorded prompt time.",
         "Monthly Pro includes Business and MCP monthly. Receipts use the first successful charge per account, excluding tax, before fees, by settlement currency. Full reversals through this report reduce receipts to zero. Partial refunds or missing data can leave totals incomplete.",
       ],
     });

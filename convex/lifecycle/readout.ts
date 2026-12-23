@@ -110,7 +110,7 @@ export type SignupWindowMetrics = Record<SignupWindowMetric, number>;
 
 function emptyFirstDay() {
   return {
-    mature: 0, checkout: 0, shownBeforeCheckout: 0, checkoutExpired: 0,
+    signupUnknown: 0, mature: 0, checkout: 0, shownBeforeCheckout: 0, checkoutExpired: 0,
     paid: 0, monthly: 0, timingUnknown: 0, planUnknown: 0, amountUnknown: 0,
     monthlyMinor: {} as Record<string, number>,
   };
@@ -652,10 +652,12 @@ export const readLifecycleReadoutPage = internalQuery({
             .first(),
         ]);
 
-      // Enrollment can lag sign-up (late Clerk event or scan), so group by sign-up time.
-      const signedUpAt = user?.firstSeenAt ?? enrollment.enrolledAt;
-      const windowIndex = lifecycleSignupWindowIndex(signedUpAt);
-      firstDayAccounts.push({ enrollment, signedUpAt, windowIndex });
+      // First contact and enrollment can both lag signup. Keep legacy rows in
+      // the broader lifecycle totals, but never start a 24h clock from either.
+      const signedUpAt = user?.clerkCreatedAt;
+      const windowIndex = lifecycleSignupWindowIndex(signedUpAt ?? user?.firstSeenAt ?? enrollment.enrolledAt);
+      if (signedUpAt === undefined) metrics.firstDay[windowIndex]!.signupUnknown++;
+      else firstDayAccounts.push({ enrollment, signedUpAt, windowIndex });
       const count = (key: SignupWindowMetric) => countAccount(metrics, windowIndex, key);
       count("enrolled");
       if (enrollment.d0ShownAt !== undefined) count("d0Shown");

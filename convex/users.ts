@@ -534,6 +534,7 @@ export const syncFromClerkWebhook = internalMutation({
     const incomingEmail = (args.email ?? "").trim();
     const incomingNormalizedEmail = incomingEmail.toLowerCase();
     const createdTs = clampPastTimestamp(args.createdAt, now);
+    const clerkCreatedAt = createdTs === args.createdAt ? createdTs : undefined;
     const eventFreshnessMs =
       clampPastTimestamp(args.eventTimestampMs, now) ?? createdTs ?? now;
     const isCreated = args.eventType === "user.created";
@@ -579,6 +580,9 @@ export const syncFromClerkWebhook = internalMutation({
       // Order-independent signup work: if `user.updated` arrived before
       // `user.created`, complete Terms assent and lifecycle enrollment without
       // overwriting any Terms already recorded by `ensureRecord` or checkout.
+      if (clerkCreatedAt !== undefined && existing.clerkCreatedAt === undefined) {
+        patch.clerkCreatedAt = clerkCreatedAt;
+      }
       if (signupIntent && existing.signupIntent === undefined) {
         patch.signupIntent = signupIntent;
       }
@@ -633,6 +637,7 @@ export const syncFromClerkWebhook = internalMutation({
         incomingNormalizedEmail.length > 0 ? incomingNormalizedEmail : undefined,
       signupIntent,
       emailSeenAt: incomingEmail.length > 0 ? eventFreshnessMs : undefined,
+      clerkCreatedAt,
       firstSeenAt,
       lastSeenAt,
       ...(isCreated && canStampCurrentTermsForSignup(firstSeenAt)
@@ -751,6 +756,7 @@ export const backfillFromClerkBatch = internalMutation({
           normalizedEmail:
             incomingNormalizedEmail.length > 0 ? incomingNormalizedEmail : undefined,
           emailSeenAt: incomingEmail.length > 0 ? snapshotEmailSeenAt : undefined,
+          clerkCreatedAt: record.createdAt === firstSeenAt ? firstSeenAt : undefined,
           firstSeenAt,
           lastSeenAt,
         });
