@@ -140,7 +140,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       day2ReturnComparison: lift("matureDay2", "returnedDay2"),
     };
     Object.assign(treatment.firstDay[0]!, {
-      signupUnknown: 7, mature: 900, checkout: 30, shownBeforeCheckout: 6, paid: 18, monthly: 12,
+      signupUnknown: 7, mature: 900, enrolledAfterDayOne: 9, checkout: 30, shownBeforeCheckout: 6, paid: 18, monthly: 12,
       monthlyMinor: { USD: 36000, EUR: 9000 },
     });
     Object.assign(holdout.firstDay[0]!, { mature: 240, paid: 1, monthly: 1, amountUnknown: 1 });
@@ -158,6 +158,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(tables[0]!.rows).toEqual([
       ["Enrolled", "1,000", "250"],
       ["Excluded from 24h · signup time unknown", "7", "0"],
+      ["Included · enrolled at least 24h after signup", "9/900 (1.00%)", "0/240 (0.00%)"],
       ["24h hosted checkout", "30/900 (3.33%)", "0/240 (0.00%)"],
       ["  ↳ D0 recorded before checkout", "6/30 (20.0%)", "0/0 (n/a)"],
       ["24h first paid · all plans", "18/900 (2.00%)", "1/240 (0.42%)"],

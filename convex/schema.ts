@@ -1374,6 +1374,7 @@ export default defineSchema({
     timezone: v.optional(v.string()), // IANA zone (e.g. "Asia/Shanghai")
     country: v.optional(v.string()), // ISO 3166-1 alpha-2; CLIENT-REPORTED — see warning above
     // Clerk account creation. Browser and checkout writes only establish first contact.
+    // Rollback: keep this optional field after the first write, even if reverting the digest.
     clerkCreatedAt: v.optional(v.number()),
     firstSeenAt: v.number(),
     lastSeenAt: v.number(),

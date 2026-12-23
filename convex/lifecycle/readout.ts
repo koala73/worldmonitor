@@ -110,7 +110,7 @@ export type SignupWindowMetrics = Record<SignupWindowMetric, number>;
 
 function emptyFirstDay() {
   return {
-    signupUnknown: 0, mature: 0, checkout: 0, shownBeforeCheckout: 0, checkoutExpired: 0,
+    signupUnknown: 0, mature: 0, enrolledAfterDayOne: 0, checkout: 0, shownBeforeCheckout: 0, checkoutExpired: 0,
     paid: 0, monthly: 0, timingUnknown: 0, planUnknown: 0, amountUnknown: 0,
     monthlyMinor: {} as Record<string, number>,
   };
@@ -126,6 +126,8 @@ async function collectFirstDay(
   const end = start + DAY_MS;
   if (end > asOf) return;
   bucket.mature++;
+  // Keep the signup denominator independent of when the enrollment job ran.
+  if (enrollment.enrolledAt >= end) bucket.enrolledAfterDayOne++;
   const { userId, d0ShownAt } = enrollment;
   if (start < asOf - CHECKOUT_SESSION_EVENT_RETENTION_MS) {
     bucket.checkoutExpired++;
@@ -1003,6 +1005,7 @@ async function collectLifecycleReadout(
   maxPagesPerCohort = READOUT_MAX_PAGES_PER_COHORT,
   deadlineMs?: number,
   maxPaymentEventsPages = READOUT_PAYMENT_EVENTS_MAX_PAGES,
+  coreOnly = false,
 ): Promise<LifecycleExperimentReadout> {
   const treatment = emptyCohortMetrics();
   const holdout = emptyCohortMetrics();
@@ -1124,7 +1127,7 @@ async function collectLifecycleReadout(
     return null;
   };
   let firstDayUnavailable = true;
-  if (!truncated) {
+  if (!truncated && !coreOnly) {
     try {
       const t = await scanFirstDay("treatment");
       const h = t && await scanFirstDay("holdout");
@@ -1173,9 +1176,12 @@ async function collectLifecycleReadout(
 /**
  * On-demand CLI readout (live as of `Date.now()`):
  *   `npx convex run lifecycle/readout:getLifecycleExperimentReadout '{}'`
+ * For holdout diagnostics without the optional first-day scan, pass
+ * `'{"coreOnly":true}'`. This leaves the original cohort page limits intact.
  */
 export const getLifecycleExperimentReadout = internalAction({
   args: {
+    coreOnly: v.optional(v.boolean()),
     pageSize: v.optional(v.number()),
     maxPagesPerCohort: v.optional(v.number()),
     maxPaymentEventsPages: v.optional(v.number()),
@@ -1193,7 +1199,7 @@ export const getLifecycleExperimentReadout = internalAction({
         READOUT_PAYMENT_EVENTS_MAX_PAGES,
       ),
     );
-    return collectLifecycleReadout(ctx, now, args.pageSize, cap, undefined, paymentPagesCap);
+    return collectLifecycleReadout(ctx, now, args.pageSize, cap, undefined, paymentPagesCap, args.coreOnly);
   },
 });
 

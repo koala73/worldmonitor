@@ -68,6 +68,7 @@ function firstDayRows(t: FirstDayMetrics, h: FirstDayMetrics): string[][] {
   const rate = (n: number, m: FirstDayMetrics) => `${n}/${m.mature} (${(100 * n / m.mature).toFixed(2)}%)`;
   return [
     ["Excluded from 24h · signup time unknown", ...[t, h].map(m => m.signupUnknown.toLocaleString("en-US"))],
+    row("Included · enrolled at least 24h after signup", m => rate(m.enrolledAfterDayOne, m)),
     row("24h hosted checkout", m => m.checkoutExpired ? "history expired" : rate(m.checkout, m)),
     row("  ↳ D0 recorded before checkout", m => m.checkoutExpired ? "history expired" : ratioCell(m.shownBeforeCheckout, m.checkout)),
     row("24h first paid · all plans", m => m.timingUnknown ? "timing incomplete" : rate(m.paid, m)),
@@ -363,7 +364,8 @@ export function evaluateLifecycleReadout(
       title: "First 24 hours after signup",
       lines: r.firstDayUnavailable ? ["First-day data unavailable. The lifecycle and holdout checks ran separately."] : [
         "24h rates exclude accounts with Product analytics off and require a confirmed Clerk signup time and a full day of observation. Incomplete coverage can bias rates.",
-        "24h rows use Clerk signup time. Other rows use first contact or enrollment, so accounts can fall in different windows. D0 order uses the first hosted checkout and the recorded prompt time.",
+        "24h rows use Clerk signup time. Other rows use first contact or enrollment, so accounts can fall in different windows. Late enrollees count toward signup rates even though their first day preceded assignment.",
+        "D0 order uses the first hosted checkout and the recorded prompt time. These comparisons cannot establish the prompt’s effect.",
         "Monthly Pro includes Business and MCP monthly. Receipts use the first successful charge per account, excluding tax, before fees, by settlement currency. Full reversals through this report reduce receipts to zero. Partial refunds or missing data can leave totals incomplete.",
       ],
     });

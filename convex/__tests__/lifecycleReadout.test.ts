@@ -404,6 +404,12 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       {},
     );
     expect(leakyReadout.holdout.holdoutLeakSent).toBe(1);
+    const core = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { coreOnly: true });
+    expect(core.firstDayUnavailable).toBe(true);
+    expect(core.holdout.holdoutLeakSent).toBe(1);
+    expect(core.holdout.enrolled).toBe(leakyReadout.holdout.enrolled);
+    expect(core.treatment.enrolled).toBe(leakyReadout.treatment.enrolled);
+    expect(core.truncated).toBe(false);
     const degraded = await collectLifecycleExperimentReadout({
       runQuery: async (query, ...args) => {
         if (getFunctionName(query) === getFunctionName(internal.lifecycle.readout.readFirstDayPage)) {
@@ -551,7 +557,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       userId: "late", eventType: "user.created", createdAt, emailVerified: false,
     });
     const { treatment } = await t.action(internal.lifecycle.readout.getLifecycleExperimentReadout, { pageSize: 1 });
-    expect(treatment.firstDay[2]).toMatchObject({ mature: 1, checkout: 0, paid: 0, signupUnknown: 0 });
+    expect(treatment.firstDay[2]).toMatchObject({ mature: 1, enrolledAfterDayOne: 1, checkout: 0, paid: 0, signupUnknown: 0 });
     expect(treatment.signupWindows[2]!.enrolled).toBe(0);
     expect(treatment.signupWindows[3]!.enrolled).toBe(2);
     expect(treatment.firstDay[3]).toMatchObject({ mature: 0, checkout: 0, paid: 0, signupUnknown: 1 });
