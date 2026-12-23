@@ -2016,8 +2016,10 @@ const SEED_META = {
   secCikMap:           { key: 'seed-meta:intelligence:sec-cik-map',          maxStaleMin: 2880, minRecordCount: 5000 }, // daily bundle section; 2880min = 48h = 2x interval. minRecordCount mirrors MIN_CIK_ENTRIES in scripts/seed-sec-cik-map.mjs.
   sec8kStream:         { key: 'seed-meta:intelligence:sec-8k-stream',        maxStaleMin: 120, minRecordCount: 50 }, // 30min bundle section; 120min = 4x interval. minRecordCount mirrors MIN_STREAM_EVENTS in scripts/seed-sec-8k-stream.mjs — a drained window means Atom-parse decay, not a quiet market.
   customsRevenue:      { key: 'seed-meta:trade:customs-revenue',              maxStaleMin: 1440 },
-  // 6h cron, 24h data TTL (US_HTS_TTL); 132 measures in HTS 2026 Rev 21.
-  // seed-supply-chain-trade sets the marker after its first catalog publish.
+  // 6h cron, 48h data TTL (US_HTS_TTL) so the catalog outlives maxStaleMin 1440
+  // and a missed day reports STALE_SEED instead of EMPTY. 134 measures in
+  // HTS 2026 Rev 24. seed-supply-chain-trade sets the marker after its first
+  // catalog publish.
   usHtsDuties: {
     key: 'seed-meta:trade:us-hts:catalog',
     maxStaleMin: 1440,
