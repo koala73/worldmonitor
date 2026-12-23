@@ -3,11 +3,9 @@
  * Rust dependency security floors (#5518, part of #5902).
  *
  * `src-tauri/Cargo.lock` is what actually decides which crate versions ship —
- * the manifest constraint only bounds resolution. Nothing else in CI inspects
- * it: the security-audit workflow covers npm lockfiles only, so before this
- * check a `cargo update` (or a loosened constraint) could silently drop the
- * desktop app back onto a version with a known advisory and no gate would
- * notice. That is the desktop-drift class #5902 exists to close.
+ * the manifest constraint only bounds resolution. These offline checks
+ * complement the live RustSec audit and catch regressions even when the
+ * advisory database is unavailable.
  *
  * Each floor is a recorded decision: crate, minimum patched version, and the
  * advisory that set it. A crate named here but ABSENT from the lockfile fails
@@ -43,6 +41,14 @@ export const RUST_SECURITY_FLOORS = [
     // Lower bound the manifest constraint must also honour, so the two floors
     // cannot silently diverge (asserted in tests/check-rust-security-floors.test.mjs).
     manifestFile: 'src-tauri/Cargo.toml',
+  },
+  {
+    crate: 'tao',
+    minVersion: '0.37.2',
+    advisory: 'RUSTSEC-2026-0717',
+    reason:
+      'On Linux and BSD, a failed XOpenDisplay could lead to a null pointer dereference. Tauri 2.11 restricts tao to 0.35.x, so update Tauri to 2.12 or later before resolving tao.',
+    issue: 'tauri-apps/tao#1347',
   },
   {
     crate: 'openssl',
