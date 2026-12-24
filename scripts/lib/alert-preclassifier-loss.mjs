@@ -33,9 +33,13 @@ export async function auditCriticalReferences(input, transport) {
   const retrospectives = [];
   async function retrospective(copy) {
     if (hasRetrospectivePrefix(copy.title)) return true;
+    // The recorder gets url from the feed catalog. Both link and
+    // originPublisher come from the item and cannot establish provenance.
+    const source = URL.parse(copy.url);
+    if (source?.protocol !== 'https:') return false;
+    if (['reuters.com', 'www.reuters.com'].includes(source.hostname)) return isAnnualGallery(copy.link);
     const id = googleNews.googleNewsArticleId(copy.link);
-    if (!id) return isAnnualGallery(copy.link);
-    if (!/^Reuters\b/i.test(copy.originPublisher || copy.feed)) return false;
+    if (!id || !googleNews.googleNewsSiteHosts({ feeds: [copy] }).has('reuters.com')) return false;
     if (!resolved.has(id)) {
       if (resolved.size >= MAX_GOOGLE_LOOKUPS) return false;
       const result = await googleNews.resolveGoogleNewsArticleLink(copy.link, { transport, allowedHosts });

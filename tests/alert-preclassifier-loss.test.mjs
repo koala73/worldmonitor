@@ -123,7 +123,8 @@ describe('critical reference verification', () => {
   const title = 'Aftermath of an Israel-U.S. strike on a police station in Tehran - Reuters';
   const gallery = 'https://www.reuters.com/pictures/one-photo-every-week-2026-2026-12-21/EXAMPLE/';
   const google = 'https://news.google.com/rss/articles/ABCDEFGHIJKLMNOP';
-  const copy = { ...record('Reuters — Kuwait', title, 'kept', { rank: 3 }), link: google, publishedAt: at('00:00') };
+  const copy = { ...record('Reuters — Kuwait', title, 'kept', { rank: 3 }), link: google,
+    url: 'https://news.google.com/rss/search?q=site%3Areuters.com+Kuwait', publishedAt: at('00:00') };
   const check = (records, transport) => auditCriticalReferences({
     records, day: DAY, runs: fullDay, pipeline: { trackedHashes: new Set(), titles: [] },
     labels: () => ({ cached: 'critical', keyword: 'low' }),
@@ -144,9 +145,20 @@ describe('critical reference verification', () => {
     assert.deepEqual(result.gates, {});
   });
 
+  it('does not trust a publisher label or a gallery link from an unrelated feed', async () => {
+    let calls = 0;
+    for (const link of [google, gallery]) {
+      const result = await check([{ ...copy, url: 'https://example.org/rss', originPublisher: 'Reuters', link }], async () => { calls++; });
+      assert.equal(result.counts.alertable.lostCritical, 1);
+    }
+    assert.equal(calls, 0);
+  });
+
   it('keeps unresolved links, regular photo reports and mixed evidence critical', async () => {
+    const direct = { ...copy, url: 'https://www.reuters.com/rss', link: gallery };
+    assert.equal((await check([direct])).retrospectives.length, 1);
     for (const link of [google, gallery.replace('reuters.com', 'reuters.com.example'), gallery.replace('one-photo-every-week', 'tehran-strike')]) {
-      const result = await check([{ ...copy, link: gallery }, { ...copy, link }], async () => { throw new Error('timeout'); });
+      const result = await check([direct, { ...direct, link, url: link === google ? copy.url : direct.url }], async () => { throw new Error('timeout'); });
       assert.equal(result.lostCritical[0].gate, 'late_reference');
     }
   });
