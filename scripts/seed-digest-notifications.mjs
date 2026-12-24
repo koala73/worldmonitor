@@ -118,6 +118,7 @@ import {
   generateDigestProsePublic,
   greetingBucket,
   leadGroundsAgainstStory,
+  memoizeSuccessfulCalls,
 } from './lib/brief-llm.mjs';
 import { parseDigestOnlyUser } from './lib/digest-only-user.mjs';
 import { fetchDigestRules } from './lib/digest-rules-fetch.mjs';
@@ -338,23 +339,10 @@ function normalizeForDescriptionEquality(s) {
   return String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-/**
- * POST one story to the analyst whyMatters endpoint. Returns the
- * string on success, null on any failure (auth, non-200, parse error,
- * timeout, missing value). The cron's `generateWhyMatters` is
- * responsible for falling through to the direct-Gemini path on null.
- *
- * Ground-truth signal: logs `source` (cache|analyst|gemini) and
- * `producedBy` (analyst|gemini|null) at the call site so the cron's
- * log stream has a forensic trail of which path actually produced each
- * story's whyMatters — needed for shadow-diff review and for the
- * "stop writing v2" decision once analyst coverage is proven.
- * (See feedback_gate_on_ground_truth_not_configured_state.md.)
- */
-async function callAnalystWhyMatters(story) {
-  if (!ANALYST_RELAY_SECRET) return null;
-  // Forward a trimmed story payload so the endpoint only sees the
-  // fields it validates. `description` is NEW for prompt-v2 — when
+// The trimmed story payload the endpoint validates. It is the whole request
+// body, so it is also the per-run memo key below.
+function analystWhyMattersPayload(story) {
+  // `description` is NEW for prompt-v2 — when
   // upstream has a real one (falls back to headline via
   // shared/brief-filter.js:134), it gives the LLM a grounded sentence
   // beyond the headline. Skip when it equals the headline (no signal).
@@ -377,6 +365,24 @@ async function callAnalystWhyMatters(story) {
   ) {
     payload.description = story.description;
   }
+  return payload;
+}
+
+/**
+ * POST one story to the analyst whyMatters endpoint. Returns the
+ * string on success, null on any failure (auth, non-200, parse error,
+ * timeout, missing value). The cron's `generateWhyMatters` is
+ * responsible for falling through to the direct-Gemini path on null.
+ *
+ * Ground-truth signal: logs `source` (cache|analyst|gemini) and
+ * `producedBy` (analyst|gemini|null) at the call site so the cron's
+ * log stream has a forensic trail of which path actually produced each
+ * story's whyMatters — needed for shadow-diff review and for the
+ * "stop writing v2" decision once analyst coverage is proven.
+ * (See feedback_gate_on_ground_truth_not_configured_state.md.)
+ */
+async function postAnalystWhyMatters(payload) {
+  if (!ANALYST_RELAY_SECRET) return null;
   try {
     const resp = await fetch(BRIEF_WHY_MATTERS_ENDPOINT_URL, {
       method: 'POST',
@@ -415,6 +421,17 @@ async function callAnalystWhyMatters(story) {
     );
     return null;
   }
+}
+
+// Every recipient whose brief carries a story sends the same payload, so one
+// run shares one endpoint call per distinct payload (see memoizeSuccessfulCalls).
+const postAnalystWhyMattersOncePerPayload = memoizeSuccessfulCalls(
+  postAnalystWhyMatters,
+  (payload) => JSON.stringify(payload),
+);
+
+function callAnalystWhyMatters(story) {
+  return postAnalystWhyMattersOncePerPayload(analystWhyMattersPayload(story));
 }
 
 // Personalised digest prose carries the user's profile and greeting, so it
