@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * AIS WebSocket Relay Server
- * Proxies aisstream.io data to browsers via WebSocket
+ * Proxies the configured AIS feed to browsers via WebSocket
  *
  * Deploy on Railway with:
- *   AISSTREAM_API_KEY=your_key
+ *   AISSTREAM_API_KEY=your_key (other vendors: AIS_FEED_PROVIDER, shared/ais-feeds.js)
  *
  * Local: node scripts/ais-relay.cjs
  *
@@ -209,6 +209,7 @@ const {
   classifyAisFailure,
   createAisReconnectPolicy,
 } = require('../shared/ais-watchdog.js');
+const { resolveAisFeeds } = require('../shared/ais-feeds.js');
 const chinaCountryStockIndexHelpersPromise = import('./_country-stock-index.mjs');
 // Terminal handler attached AT DECLARATION. This promise is created at module
 // load but not awaited until seedWeatherAlerts() runs, so without a .catch()
@@ -251,10 +252,6 @@ const _heapStats = v8.getHeapStatistics();
 console.log(`[Relay] Heap limit: ${(_heapStats.heap_size_limit / 1024 / 1024).toFixed(0)}MB`);
 
 const RELAY_TEST_MODE = process.env.RELAY_TEST_MODE === 'true';
-const AISSTREAM_URL = RELAY_TEST_MODE && process.env.AISSTREAM_URL
-  ? process.env.AISSTREAM_URL
-  : 'wss://stream.aisstream.io/v0/stream';
-const API_KEY = process.env.AISSTREAM_API_KEY || process.env.VITE_AISSTREAM_API_KEY;
 const PORT = process.env.PORT || 3004;
 // Unset = every interface, which Railway and the Docker network need. A native
 // install with no container boundary sets RELAY_BIND_HOST=127.0.0.1.
@@ -269,9 +266,8 @@ const RELAY_SELF_HOST = !RELAY_BIND_HOST || RELAY_BIND_HOST === '0.0.0.0' || REL
 // the server listens on, and `http://localhost:0` fails outright.
 let relayBoundPort = PORT;
 
-if (!API_KEY) {
-  console.warn('[Relay] AIS disabled: AISSTREAM_API_KEY is not set (other relay and seed services remain available)');
-}
+const aisFeedConfig = resolveAisFeeds(process.env, { testMode: RELAY_TEST_MODE });
+for (const { level, message } of aisFeedConfig.problems) console[level](`[Relay] ${message}`);
 
 const MAX_WS_CLIENTS = 10; // Cap WS clients — app uses HTTP snapshots, not WS
 const UPSTREAM_QUEUE_HIGH_WATER = Math.max(500, Number(process.env.AIS_UPSTREAM_QUEUE_HIGH_WATER || 4000));
@@ -1278,19 +1274,6 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
   }
 }
 
-let upstreamSocket = null;
-let upstreamReconnectTimer = null;
-let upstreamReconnectAt = 0;
-let upstreamLastPositionAt = 0;
-// Monotonic mirrors. Every freshness DECISION reads these; the wall values above
-// exist only so an operator can be told an age or a timestamp.
-let upstreamLastPositionMono = 0;
-let upstreamSocketOpenedMono = 0;
-// The delay the reconnect policy computed for the failure that just occurred.
-// `scheduleUpstreamReconnect` consumes it, so the ladder ceiling and the throttle
-// escalation are decided once inside shared/ais-watchdog.js rather than re-derived
-// from counters here (the two drifting apart is how a stalled feed goes unnoticed).
-let upstreamPendingReconnectDelayMs = null;
 let relayShuttingDown = false;
 // Floors are deliberate: this change exists to stop the relay hammering a
 // provider that is rejecting it, so the tunables must not open a config path to
@@ -1347,41 +1330,66 @@ const AIS_AUTH_PROBE_MS = safeInt(
   60_000,
 );
 
-// The reconnect policy owns: what a failure MEANS, how many consecutive throttles
-// have happened, whether the ceiling is escalated, and the auth terminal state.
-// The relay keeps owning the transport and the single retry timer.
-const aisReconnectPolicy = createAisReconnectPolicy({
-  // nextBackoffMs is 0-indexed (failures already elapsed); the policy is
-  // 1-indexed (failures INCLUDING this one), hence the -1. Jitter and the cap stay
-  // in nextBackoffMs so there is one ladder implementation, not two.
-  ladder: (attempts, ceilingMs) => nextBackoffMs(attempts - 1, AIS_RECONNECT_BASE_MS, ceilingMs),
-  maxMs: AIS_RECONNECT_MAX_MS,
-  throttleCeilingMs: AIS_THROTTLE_RECONNECT_MAX_MS,
-  escalateAfter: AIS_THROTTLE_ESCALATE_AFTER,
-  authProbeMs: AIS_AUTH_PROBE_MS,
-});
-
-const aisUpstreamMetrics = {
-  connectionAttempts: 0,
-  success: 0,
-  throttle: 0,
-  terminalFailure: 0,
-  lastSuccessAt: 0,
-  lastFailureAt: 0,
-  lastFailure: null,
-};
-let upstreamPaused = false;
-let upstreamQueue = [];
-let upstreamQueueReadIndex = 0;
-let upstreamDrainScheduled = false;
+// One entry per configured AIS feed, primary first. Each feed owns its socket,
+// retry timer, queue and freshness clocks, so a second feed's outage can never
+// stall, back off or vouch for the first.
+const aisFeeds = aisFeedConfig.feeds.map((feed) => ({
+  ...feed,
+  socket: null,
+  reconnectTimer: null,
+  reconnectAt: 0,
+  lastPositionAt: 0,
+  // Monotonic mirrors. Every freshness DECISION reads these; the wall values
+  // exist only so an operator can be told an age or a timestamp.
+  lastPositionMono: 0,
+  socketOpenedMono: 0,
+  // Survives a socket release, unlike lastPositionMono: it measures how long this
+  // feed was blind, and which feeds the retained vessel rows can come from.
+  lastObservedMono: 0,
+  // The delay the reconnect policy computed for the failure that just occurred.
+  // `scheduleUpstreamReconnect` consumes it, so the ladder ceiling and the throttle
+  // escalation are decided once inside shared/ais-watchdog.js rather than re-derived
+  // from counters here (the two drifting apart is how a stalled feed goes unnoticed).
+  pendingReconnectDelayMs: null,
+  // The reconnect policy owns: what a failure MEANS, how many consecutive throttles
+  // have happened, whether the ceiling is escalated, and the auth terminal state.
+  // The relay keeps owning the transport and the single retry timer.
+  policy: createAisReconnectPolicy({
+    // nextBackoffMs is 0-indexed (failures already elapsed); the policy is
+    // 1-indexed (failures INCLUDING this one), hence the -1. Jitter and the cap stay
+    // in nextBackoffMs so there is one ladder implementation, not two.
+    ladder: (attempts, ceilingMs) => nextBackoffMs(attempts - 1, AIS_RECONNECT_BASE_MS, ceilingMs),
+    maxMs: AIS_RECONNECT_MAX_MS,
+    throttleCeilingMs: AIS_THROTTLE_RECONNECT_MAX_MS,
+    escalateAfter: AIS_THROTTLE_ESCALATE_AFTER,
+    authProbeMs: AIS_AUTH_PROBE_MS,
+  }),
+  metrics: {
+    connectionAttempts: 0,
+    success: 0,
+    throttle: 0,
+    terminalFailure: 0,
+    lastSuccessAt: 0,
+    lastFailureAt: 0,
+    lastFailure: null,
+  },
+  paused: false,
+  queue: [],
+  queueReadIndex: 0,
+  drainScheduled: false,
+}));
 const clients = new Set();
 let messageCount = 0;
 let droppedMessages = 0;
 const requestRateBuckets = new Map(); // key: route:ip -> { count, resetAt }
 const logThrottleState = new Map(); // key: event key -> timestamp
 
-function isAisThrottleEscalated() {
-  return aisReconnectPolicy.snapshot().escalated;
+function isAisThrottleEscalated(feed) {
+  return feed.policy.snapshot().escalated;
+}
+
+function isAisConnected() {
+  return aisFeeds.some((feed) => feed.socket?.readyState === WebSocket.OPEN);
 }
 
 // Liveness is proven by DATA, never by the socket. `readyState === OPEN` only
@@ -1390,17 +1398,17 @@ function isAisThrottleEscalated() {
 // whole watchdog exists to catch. So readiness is recomputed from the age of the
 // last ACCEPTED position, on a monotonic clock, and silence gets its own verdict
 // (report at `AIS_POSITION_STALE_MS`, recycle at `AIS_POSITION_FRESHNESS_MS`).
-function getAisPositionFreshness(nowMs = Date.now()) {
-  const positionAgeMonoMs = upstreamLastPositionMono
-    ? Math.max(0, monoNow() - upstreamLastPositionMono)
+function getFeedPositionFreshness(feed, nowMs = Date.now()) {
+  const positionAgeMonoMs = feed.lastPositionMono
+    ? Math.max(0, monoNow() - feed.lastPositionMono)
     : null;
   return {
-    currentPositionReady: upstreamSocket?.readyState === WebSocket.OPEN
+    currentPositionReady: feed.socket?.readyState === WebSocket.OPEN
       && positionAgeMonoMs !== null
       && positionAgeMonoMs <= AIS_POSITION_FRESHNESS_MS,
     // Wall age, for operators. The verdict below never uses it.
-    positionAgeMs: upstreamLastPositionAt
-      ? Math.max(0, nowMs - upstreamLastPositionAt)
+    positionAgeMs: feed.lastPositionAt
+      ? Math.max(0, nowMs - feed.lastPositionAt)
       : null,
     positionStale: positionAgeMonoMs !== null && aisSilenceVerdict({
       silentForMs: positionAgeMonoMs,
@@ -1408,6 +1416,23 @@ function getAisPositionFreshness(nowMs = Date.now()) {
       recycleAfterMs: AIS_POSITION_FRESHNESS_MS,
     }) === 'stale',
   };
+}
+
+/** The freshest feed speaks for the relay: one ready feed keeps AIS available. */
+function getAisPositionFreshness(nowMs = Date.now()) {
+  return aisFeeds
+    .map((feed) => getFeedPositionFreshness(feed, nowMs))
+    .reduce((best, next) => {
+      if (best.currentPositionReady !== next.currentPositionReady) return next.currentPositionReady ? next : best;
+      return (next.positionAgeMs ?? Infinity) < (best.positionAgeMs ?? Infinity) ? next : best;
+    });
+}
+
+/** Providers that can have supplied a vessel row the relay still publishes. */
+function getAisSources() {
+  return aisFeeds
+    .filter((feed) => feed.lastObservedMono && monoNow() - feed.lastObservedMono <= CANDIDATE_RETENTION_MS)
+    .map((feed) => feed.id);
 }
 
 // Safe response: guard against "headers already sent" crashes
@@ -7713,15 +7738,20 @@ function recentMilitaryVesselNames() {
  * a ship AIS now places in another theater counts there, not at its stale USNI
  * position. The level comes from the shared rule
  * (scripts/shared/theater-posture.js), which caps the vessel contribution.
+ *
+ * `byTheater` feeds the ship-threshold calibration. Without live AIS it holds the
+ * whole roster and no `ais`, because a zero from a dead feed would pull it down.
  */
-function theaterVesselCounts(usniVessels) {
+function theaterVesselCounts(usniVessels, aisAvailable) {
   const byTheater = {};
   const totals = new Map();
   const aisNames = recentMilitaryVesselNames();
   for (const theater of POSTURE_THEATERS) {
     const ais = militaryVesselsInBounds(theater.bounds);
     const usni = countUsniVesselsInBounds(usniVessels, theater.bounds, aisNames);
-    byTheater[theater.id] = { ais: ais.count, usni };
+    byTheater[theater.id] = aisAvailable
+      ? { ais: ais.count, usni }
+      : { usni: countUsniVesselsInBounds(usniVessels, theater.bounds) };
     totals.set(theater.id, ais.count + usni);
   }
   return { byTheater, totals };
@@ -7748,7 +7778,7 @@ let theaterPostureLastRun = null;
  * A failed read skips the write, because writing then would replace the stored
  * history with a single entry.
  */
-async function recordTheaterVesselHistory(at, byTheater) {
+async function recordTheaterVesselHistory(at, theaters) {
   try {
     let readFailure = null;
     const stored = await upstashGet(VESSEL_HISTORY_KEY, (reason) => { readFailure = reason; });
@@ -7757,7 +7787,7 @@ async function recordTheaterVesselHistory(at, byTheater) {
       return;
     }
     const prior = Array.isArray(stored?.history) ? stored.history : [];
-    const history = appendVesselHistory(prior, { at, theaters: byTheater });
+    const history = appendVesselHistory(prior, { at, theaters });
     if (history[history.length - 1]?.at !== at) return; // under an hour since the last entry
     // Logged either way: nothing else watches this series, and the ship-threshold
     // calibration needs about 30 days of it.
@@ -7800,7 +7830,9 @@ async function seedTheaterPosture() {
   // The relay seeds the USNI roster itself (seedUsniFleet); a missing or stale
   // roster only means the AIS count stands alone.
   const usniReport = await envelopeRead(USNI_REDIS_KEY);
-  const vesselCounts = theaterVesselCounts(Array.isArray(usniReport?.vessels) ? usniReport.vessels : []);
+  // Without a live AIS feed the vessel counts are a floor, not an observation.
+  const aisAvailable = getAisPositionFreshness().currentPositionReady;
+  const vesselCounts = theaterVesselCounts(Array.isArray(usniReport?.vessels) ? usniReport.vessels : [], aisAvailable);
   const theaters = scoreTheaterPostures(flights, vesselCounts.totals);
   const totalVessels = theaters.reduce((sum, t) => sum + t.trackedVessels, 0);
   const inputRecordCount = flights.length + totalVessels;
@@ -7818,7 +7850,7 @@ async function seedTheaterPosture() {
     console.warn(`[TheaterPosture] Rejected empty publication: no military flights or vessels; preserving last-known-good data [${elapsed}s]`);
     return;
   }
-  const payload = { theaters, provider: flightSource };
+  const payload = { theaters, provider: flightSource, aisAvailable, aisSources: getAisSources() };
   const publicationId = `ais-relay:${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const lockResult = await upstashSetNx(THEATER_POSTURE_LOCK_KEY, publicationId, THEATER_POSTURE_LOCK_TTL_SECONDS);
   if (lockResult !== 'new') {
@@ -11177,6 +11209,31 @@ function safeRatio(numerator, denominator) {
   return Number((numerator / denominator).toFixed(4));
 }
 
+/** Public through /health: no key, URL or raw provider text. */
+function describeAisFeed(feed, nowMs) {
+  const policy = feed.policy.snapshot();
+  const isoOrNull = (at) => (at ? new Date(at).toISOString() : null);
+  return {
+    provider: feed.id,
+    enabled: feed.enabled,
+    connected: feed.socket?.readyState === WebSocket.OPEN,
+    ...getFeedPositionFreshness(feed, nowMs),
+    connectionAttemptsSinceBoot: feed.metrics.connectionAttempts,
+    successfulConnectionsSinceBoot: feed.metrics.success,
+    throttlesSinceBoot: feed.metrics.throttle,
+    terminalFailuresSinceBoot: feed.metrics.terminalFailure,
+    reconnectFailures: policy.attempts,
+    consecutiveThrottles: policy.consecutiveThrottles,
+    throttleEscalated: policy.escalated,
+    reconnectCooldownRemainingMs: Math.max(0, feed.reconnectAt - nowMs),
+    lastSuccessAt: isoOrNull(feed.metrics.lastSuccessAt),
+    lastFailureAt: isoOrNull(feed.metrics.lastFailureAt),
+    lastFailure: feed.metrics.lastFailure,
+    currentQueue: getUpstreamQueueSize(feed),
+    upstreamPaused: feed.paused,
+  };
+}
+
 function getRelayRollingMetrics() {
   const nowSec = getMetricsNowSec();
   const minSec = nowSec - METRICS_WINDOW_SECONDS + 1;
@@ -11237,7 +11294,6 @@ function getRelayRollingMetrics() {
   const dedupCount = rollup.openskyDedup + rollup.openskyDedupNeg + rollup.openskyDedupEmpty;
   const cacheServedCount = rollup.openskyCacheHit + rollup.openskyNegativeHit + dedupCount;
   const nowMs = Date.now();
-  const aisPositionFreshness = getAisPositionFreshness(nowMs);
   const openskyProviderBlocked = nowMs < openskyGlobal429Until;
   const observedOpenSkyCoverage = summarizeServedCoverage({
     requests: rollup.openskyRequests,
@@ -11302,34 +11358,18 @@ function getRelayRollingMetrics() {
       last429At: openskyLast429At ? new Date(openskyLast429At).toISOString() : null,
       requestSpacingMs: OPENSKY_REQUEST_SPACING_MS,
     },
+    // The counters describe the primary. Readiness describes AIS as a whole.
     ais: {
-      enabled: !!API_KEY,
-      connected: upstreamSocket?.readyState === WebSocket.OPEN,
-      currentPositionReady: aisPositionFreshness.currentPositionReady,
-      positionStale: aisPositionFreshness.positionStale,
-      positionAgeMs: aisPositionFreshness.positionAgeMs,
+      ...describeAisFeed(aisFeeds[0], nowMs),
+      enabled: aisFeeds.some((feed) => feed.enabled),
+      connected: isAisConnected(),
+      ...getAisPositionFreshness(nowMs),
       positionFreshnessMs: AIS_POSITION_FRESHNESS_MS,
       positionStaleMs: AIS_POSITION_STALE_MS,
-      connectionAttemptsSinceBoot: aisUpstreamMetrics.connectionAttempts,
-      successfulConnectionsSinceBoot: aisUpstreamMetrics.success,
-      throttlesSinceBoot: aisUpstreamMetrics.throttle,
-      terminalFailuresSinceBoot: aisUpstreamMetrics.terminalFailure,
-      reconnectFailures: aisReconnectPolicy.snapshot().attempts,
-      consecutiveThrottles: aisReconnectPolicy.snapshot().consecutiveThrottles,
-      throttleEscalated: isAisThrottleEscalated(),
-      reconnectCooldownRemainingMs: Math.max(0, upstreamReconnectAt - nowMs),
-      lastSuccessAt: aisUpstreamMetrics.lastSuccessAt
-        ? new Date(aisUpstreamMetrics.lastSuccessAt).toISOString()
-        : null,
-      lastFailureAt: aisUpstreamMetrics.lastFailureAt
-        ? new Date(aisUpstreamMetrics.lastFailureAt).toISOString()
-        : null,
-      lastFailure: aisUpstreamMetrics.lastFailure,
       queueMax: rollup.queueMax,
-      currentQueue: getUpstreamQueueSize(),
       drops: rollup.drops,
       dropsPerSec: Number((rollup.drops / METRICS_WINDOW_SECONDS).toFixed(4)),
-      upstreamPaused,
+      feeds: aisFeeds.map((feed) => ({ slot: feed.slot, ...describeAisFeed(feed, nowMs) })),
     },
     notifications: {
       dedupSetNxErrors: rollup.notificationDedupSetNxErrors,
@@ -11474,7 +11514,7 @@ const MAX_VESSEL_META = 50000;
 
 const vessels = new Map();
 const vesselHistory = new Map();
-// mmsi → timestamp of the vessel's most recent position fix. Retention must
+// mmsi → { at, source } of the vessel's most recent position fix. Retention must
 // exceed GAP_THRESHOLD: the dark-ship return check compares the CURRENT fix
 // against this value, and the vesselHistory equivalent loses the prior fix
 // to its 30-minute DENSITY_WINDOW prune and 10-entry cap long before a >1h
@@ -11491,7 +11531,7 @@ const candidateReports = new Map();
 // consumer's contract is unchanged.
 const tankerReports = new Map();
 
-// MMSI → { shipType, shipName, lastSeen } cache populated from
+// `feed:MMSI` → ship type, name and voyage data, cached from
 // ShipStaticData messages. AISStream's PositionReport message does NOT
 // carry ShipType in MetaData (per their schema), so a relay that filters
 // to PositionReport-only never gets the type signal — tanker classification
@@ -11576,16 +11616,8 @@ function getGridKey(lat, lon) {
   return `${gridLat},${gridLon}`;
 }
 
-function isLikelyMilitaryCandidate(meta, resolvedShipType) {
-  const mmsi = String(meta?.MMSI || '');
-  // Prefer caller-resolved shipType (typically from vesselMeta cache) so
-  // PositionReport callers — where MetaData lacks ShipType — still hit the
-  // type-based military arm (35/55/50-59) instead of relying purely on
-  // NAVAL_PREFIX_RE + MMSI-suffix fallbacks.
-  const shipType = Number.isFinite(Number(resolvedShipType))
-    ? Number(resolvedShipType)
-    : Number(meta?.ShipType);
-  const name = (meta?.ShipName || '').trim().toUpperCase();
+function isLikelyMilitaryCandidate({ mmsi, name: rawName, shipType }) {
+  const name = rawName.trim().toUpperCase();
 
   if (Number.isFinite(shipType) && (shipType === 35 || shipType === 55 || (shipType >= 50 && shipType <= 59))) {
     return true;
@@ -11601,30 +11633,30 @@ function isLikelyMilitaryCandidate(meta, resolvedShipType) {
   return false;
 }
 
-function getUpstreamQueueSize() {
-  return upstreamQueue.length - upstreamQueueReadIndex;
+function getUpstreamQueueSize(feed) {
+  return feed.queue.length - feed.queueReadIndex;
 }
 
-function enqueueUpstreamMessage(raw) {
-  upstreamQueue.push(raw);
-  sampleRelayQueueSize(getUpstreamQueueSize());
+function enqueueUpstreamMessage(feed, raw) {
+  feed.queue.push(raw);
+  sampleRelayQueueSize(getUpstreamQueueSize(feed));
 }
 
-function dequeueUpstreamMessage() {
-  if (upstreamQueueReadIndex >= upstreamQueue.length) return null;
-  const raw = upstreamQueue[upstreamQueueReadIndex++];
+function dequeueUpstreamMessage(feed) {
+  if (feed.queueReadIndex >= feed.queue.length) return null;
+  const raw = feed.queue[feed.queueReadIndex++];
   // Compact queue periodically to avoid unbounded sparse arrays.
-  if (upstreamQueueReadIndex >= 1024 && upstreamQueueReadIndex * 2 >= upstreamQueue.length) {
-    upstreamQueue = upstreamQueue.slice(upstreamQueueReadIndex);
-    upstreamQueueReadIndex = 0;
+  if (feed.queueReadIndex >= 1024 && feed.queueReadIndex * 2 >= feed.queue.length) {
+    feed.queue = feed.queue.slice(feed.queueReadIndex);
+    feed.queueReadIndex = 0;
   }
   return raw;
 }
 
-function clearUpstreamQueue() {
-  upstreamQueue = [];
-  upstreamQueueReadIndex = 0;
-  upstreamDrainScheduled = false;
+function clearUpstreamQueue(feed) {
+  feed.queue = [];
+  feed.queueReadIndex = 0;
+  feed.drainScheduled = false;
   sampleRelayQueueSize(0);
 }
 
@@ -11688,28 +11720,33 @@ function updateVesselChokepoints(mmsi, lat, lon) {
   else vesselChokepoints.set(mmsi, next);
 }
 
-function processRawUpstreamMessage(raw, onSubscriptionError) {
+function processRawUpstreamMessage(feed, raw, { onFeedError, sendSubscription }) {
   messageCount++;
   if (messageCount % 5000 === 0) {
     const mem = process.memoryUsage();
-    console.log(`[Relay] ${messageCount} msgs, ${clients.size} ws-clients, ${vessels.size} vessels, queue=${getUpstreamQueueSize()}, dropped=${droppedMessages}, rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB, cache: opensky=${openskyResponseCache.size} opensky_neg=${openskyNegativeCache.size} rss_feed=${rssResponseCache.size} rss_neg=${rssNegativeCache.size} rss_backoff=${rssFailureCount.size}`);
+    console.log(`[Relay] ${messageCount} msgs, ${clients.size} ws-clients, ${vessels.size} vessels, queue=${aisFeeds.reduce((sum, item) => sum + getUpstreamQueueSize(item), 0)}, dropped=${droppedMessages}, rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB, cache: opensky=${openskyResponseCache.size} opensky_neg=${openskyNegativeCache.size} rss_feed=${rssResponseCache.size} rss_neg=${rssNegativeCache.size} rss_backoff=${rssFailureCount.size}`);
   }
 
   let acceptedType = null;
   try {
-    const parsed = JSON.parse(raw);
-    if (typeof parsed?.error === 'string' && parsed.error.trim()) {
-      onSubscriptionError(parsed.error);
-      return null;
-    }
-    if (parsed?.MessageType === 'PositionReport') {
-      if (processPositionReportForSnapshot(parsed)) acceptedType = 'position';
-    } else if (parsed?.MessageType === 'ShipStaticData') {
-      // Cache ShipType + ShipName by MMSI so subsequent PositionReports
-      // can classify the vessel as a tanker. AISStream broadcasts static
-      // data ~every 6 min per vessel; in steady state the cache covers
-      // most active MMSIs within minutes of relay startup.
-      if (processShipStaticDataForMeta(parsed)) acceptedType = 'static';
+    const event = feed.decode(JSON.parse(raw));
+    switch (event?.kind) {
+      case 'position':
+        if (processAisPosition(event.record, feed)) acceptedType = 'position';
+        break;
+      case 'static':
+        if (processAisStatic(event.record, feed)) acceptedType = 'static';
+        break;
+      case 'subscribe':
+        sendSubscription(event.message);
+        return null;
+      case 'log':
+        console[event.level](`[Relay] ${feed.label} ${event.message}`);
+        return null;
+      case 'error':
+        console.error(`[Relay] ${feed.label} error ${event.message}`);
+        onFeedError(event.message, event.statusCode);
+        return null;
     }
   } catch {
     // Ignore malformed upstream payloads
@@ -11717,7 +11754,8 @@ function processRawUpstreamMessage(raw, onSubscriptionError) {
 
   // Heavily throttled WS fanout: every 50th message only
   // The app primarily uses HTTP snapshot polling, WS is for rare external consumers
-  if (clients.size > 0 && messageCount % 50 === 0) {
+  // Most AIS licences forbid passing raw frames on, so each feed must opt in.
+  if (feed.allowRawForward && clients.size > 0 && messageCount % 50 === 0) {
     const message = raw.toString();
     for (const client of clients) {
       if (client.readyState === WebSocket.OPEN) {
@@ -11732,77 +11770,65 @@ function processRawUpstreamMessage(raw, onSubscriptionError) {
   return acceptedType;
 }
 
-function processShipStaticDataForMeta(data) {
-  // AISStream Type 5 (ShipStaticData). Carries ShipType, ShipName, IMO,
-  // CallSign, dimensions. We only need ShipType + ShipName for classification.
-  const meta = data?.MetaData;
-  const sd = data?.Message?.ShipStaticData;
-  if (!meta || !sd) return false;
-  // MMSI fallback: AISStream's PositionReport wrapper puts MMSI under
-  // MetaData.MMSI, but the ShipStaticData payload sample shows MMSI mirrored
-  // as `UserID` on the message body itself. Read MetaData.MMSI first (the
-  // documented wrapper field), then fall back to the message-body field so
-  // a wrapper schema variant doesn't silently re-empty vesselMeta.
-  const mmsi = String(meta.MMSI || sd.UserID || '');
-  if (!mmsi) return false;
-  // ShipType lives in the message body, not MetaData, on Type 5 frames.
-  // Gate on `> 0` (not just `Number.isFinite`) so that Number(null) === 0
-  // and AIS code 0 ("Not available" per ITU-R M.1371) don't overwrite a
-  // previously-cached valid type. Otherwise a vessel that broadcasts
-  // {Type: 85} then later {Type: null} would be downgraded to non-tanker
-  // because the second write replaces the first with shipType=0.
-  const shipType = Number(sd.Type);
-  if (!Number.isFinite(shipType) || shipType <= 0) return false;
-  vesselMeta.set(mmsi, {
-    shipType,
-    shipName: (sd.Name || meta.ShipName || '').trim(),
+// Keyed by feed as well as MMSI. A row then never mixes one provider's position
+// with another's static data, so a volunteer (ODbL) feed and a paid feed can run
+// side by side without producing a combined record.
+const vesselMetaKey = (mmsi, feed) => `${feed.id}:${mmsi}`;
+
+function processAisStatic(record, feed) {
+  // 0 is AIS "not available". Storing it would downgrade a vessel already known
+  // to be a tanker.
+  if (!(record.shipType > 0)) return false;
+  vesselMeta.set(vesselMetaKey(record.mmsi, feed), {
+    shipType: record.shipType,
+    shipName: record.name.trim(),
+    imo: record.imo,
+    draught: record.draught,
+    destination: record.destination,
+    eta: record.eta,
     lastSeen: Date.now(),
   });
   return true;
 }
 
-function processPositionReportForSnapshot(data) {
-  const meta = data?.MetaData;
-  const pos = data?.Message?.PositionReport;
-  if (!meta || !pos) return false;
+/** How long a feed has gone without positions, or 0 while it counts as watching. */
+function feedBlindMs(feed) {
+  const ms = feed?.lastObservedMono ? monoNow() - feed.lastObservedMono : 0;
+  return ms > AIS_POSITION_FRESHNESS_MS ? ms : 0;
+}
 
-  const mmsi = String(meta.MMSI || '');
-  if (!mmsi) return false;
-
-  const lat = Number.isFinite(pos.Latitude) ? pos.Latitude : meta.latitude;
-  const lon = Number.isFinite(pos.Longitude) ? pos.Longitude : meta.longitude;
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+function processAisPosition(record, feed) {
+  const { lat, lon, heading, speed, course } = record;
+  if (lat === null || lon === null) return false;
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return false;
 
+  const mmsi = String(record.mmsi);
   const now = Date.now();
+  const source = feed.id;
 
-  // Resolve ShipType ONCE per position report and feed it to every consumer
-  // below (vessels record, military classifier, tanker capture). Pre-fix,
-  // each consumer read meta.ShipType directly — but AISStream's PositionReport
-  // MetaData does NOT carry that field; ShipType only arrives via Type 5
-  // ShipStaticData frames cached in vesselMeta. The consequence wasn't just
-  // an empty tanker layer (PR #3410 original scope) — `vessels[mmsi].shipType`
-  // was also undefined, so classifyVesselType(vessel?.shipType) used by
-  // chokepoint transit logging at line ~6555 always returned 'other'. That
-  // silently broke per-type transit counts in /seedChokepointTransits and
-  // every downstream consumer of transit-by-type breakdowns. PR3410 review
-  // catch — same root cause, same vesselMeta cache fixes all three sites.
-  const cachedMeta = vesselMeta.get(mmsi);
-  const effectiveShipType = Number.isFinite(Number(meta.ShipType))
-    ? Number(meta.ShipType)
-    : (cachedMeta ? cachedMeta.shipType : undefined);
+  // A blind feed cannot tell a silent ship from its own outage. Leave the outage
+  // out of the silence of the ships it was following, so they do not all count as
+  // dark-ship returns. Ships last seen by the other feed keep their clocks.
+  const blindMs = feedBlindMs(feed);
+  if (blindMs) {
+    for (const fix of vesselLastFixSeen.values()) {
+      if (fix.source === source) fix.at = Math.min(fix.at + blindMs, now);
+    }
+  }
 
-  vessels.set(mmsi, {
-    mmsi,
-    name: meta.ShipName || (cachedMeta && cachedMeta.shipName) || '',
-    lat,
-    lon,
-    timestamp: now,
-    shipType: effectiveShipType,
-    heading: pos.TrueHeading,
-    speed: pos.Sog,
-    course: pos.Cog,
-  });
+  // Two feeds can report one ship. The newest fix wins, and an older one still
+  // proves its feed is alive. A single feed keeps its own delivery order.
+  const fixAt = Math.min(record.ts ?? now, now);
+  const current = vessels.get(mmsi);
+  if (current && aisFeeds.length > 1 && fixAt < current.fixAt) return true;
+
+  // Position frames rarely carry a ship type or name, so both resolve through the
+  // static-data cache once, and every consumer below shares the result.
+  const cachedMeta = vesselMeta.get(vesselMetaKey(mmsi, feed));
+  const shipType = record.shipType ?? cachedMeta?.shipType;
+  const name = record.name || cachedMeta?.shipName || '';
+
+  vessels.set(mmsi, { mmsi, name, lat, lon, timestamp: now, shipType, heading, speed, course, source, fixAt });
 
   const history = vesselHistory.get(mmsi) || [];
   // Dark-ship return detection (#7574): a fix arriving more than
@@ -11812,11 +11838,15 @@ function processPositionReportForSnapshot(data) {
   // 30-min DENSITY_WINDOW and caps it at 10 entries, so by the time a >1h
   // silence ends the old fix is long gone from that structure and a
   // history-diffing form of this check can never fire.
-  const lastFixAt = vesselLastFixSeen.get(mmsi);
-  if (lastFixAt && now - lastFixAt > GAP_THRESHOLD) {
+  const lastFix = vesselLastFixSeen.get(mmsi);
+  // The feed that last saw the ship can still be down when the other one reports it.
+  const ownerBlindMs = lastFix && lastFix.source !== source
+    ? feedBlindMs(aisFeeds.find((f) => f.id === lastFix.source))
+    : 0;
+  if (lastFix && now - lastFix.at - ownerBlindMs > GAP_THRESHOLD) {
     darkShipReturns.set(mmsi, now);
   }
-  vesselLastFixSeen.set(mmsi, now);
+  vesselLastFixSeen.set(mmsi, { at: now, source });
   history.push(now);
   if (history.length > 10) history.shift();
   vesselHistory.set(mmsi, history);
@@ -11838,20 +11868,16 @@ function processPositionReportForSnapshot(data) {
 
   // Maintain exact chokepoint membership so moving vessels don't get "stuck" in old buckets.
   updateVesselChokepoints(mmsi, lat, lon);
-  transitTracker.observe(mmsi, lat, lon, classifyVesselType(effectiveShipType), now);
+  transitTracker.observe(mmsi, lat, lon, classifyVesselType(shipType), now);
 
-  if (isLikelyMilitaryCandidate(meta, effectiveShipType)) {
-    candidateReports.set(mmsi, {
-      mmsi,
-      name: meta.ShipName || (cachedMeta && cachedMeta.shipName) || '',
-      lat,
-      lon,
-      shipType: effectiveShipType,
-      heading: pos.TrueHeading,
-      speed: pos.Sog,
-      course: pos.Cog,
-      timestamp: now,
-    });
+  // This fix may come from a feed that has not typed the ship yet. The other feed's
+  // report is then an older position, so drop it instead of serving it.
+  for (const reports of [candidateReports, tankerReports]) {
+    if ((reports.get(mmsi)?.source ?? source) !== source) reports.delete(mmsi);
+  }
+
+  if (isLikelyMilitaryCandidate({ mmsi, name: record.name, shipType })) {
+    candidateReports.set(mmsi, { mmsi, name, lat, lon, shipType, heading, speed, course, timestamp: now, source });
   }
 
   // Tanker capture for the Energy Atlas live-tanker layer. AIS ship type
@@ -11859,19 +11885,8 @@ function processPositionReportForSnapshot(data) {
   // hazardous cargo classes A-D, and other tanker variants). Stored in a
   // SEPARATE Map from candidateReports so the existing military-detection
   // consumer never sees tankers (their contract is unchanged).
-  const shipType = Number.isFinite(Number(effectiveShipType)) ? Number(effectiveShipType) : NaN;
-  if (Number.isFinite(shipType) && shipType >= 80 && shipType <= 89) {
-    tankerReports.set(mmsi, {
-      mmsi,
-      name: (cachedMeta && cachedMeta.shipName) || meta.ShipName || '',
-      lat,
-      lon,
-      shipType,
-      heading: pos.TrueHeading,
-      speed: pos.Sog,
-      course: pos.Cog,
-      timestamp: now,
-    });
+  if (shipType >= 80 && shipType <= 89) {
+    tankerReports.set(mmsi, { mmsi, name: cachedMeta?.shipName || name, lat, lon, shipType, heading, speed, course, timestamp: now, source });
   }
   return true;
 }
@@ -11908,10 +11923,10 @@ function cleanupAggregates() {
   // older than the retention window can never be part of a live >1h silence
   // comparison again, and the cap bounds memory against vessel churn.
   const lastFixCutoff = now - LAST_FIX_RETENTION_MS;
-  for (const [mmsi, ts] of vesselLastFixSeen) {
-    if (ts < lastFixCutoff) vesselLastFixSeen.delete(mmsi);
+  for (const [mmsi, fix] of vesselLastFixSeen) {
+    if (fix.at < lastFixCutoff) vesselLastFixSeen.delete(mmsi);
   }
-  evictMapByTimestamp(vesselLastFixSeen, MAX_VESSEL_HISTORY, (ts) => ts);
+  evictMapByTimestamp(vesselLastFixSeen, MAX_VESSEL_HISTORY, (fix) => fix.at);
   // Hard cap: keep the most recent vessel histories.
   evictMapByTimestamp(vesselHistory, MAX_VESSEL_HISTORY, (history) => history[history.length - 1] || 0);
 
@@ -11964,7 +11979,7 @@ function cleanupAggregates() {
   // Hard size cap as defense-in-depth against a hostile/buggy upstream
   // flooding unique MMSIs faster than the TTL eviction can drain them.
   // Matches the pattern used by every peer Map in this function.
-  evictMapByTimestamp(vesselMeta, MAX_VESSEL_META, (entry) => entry.lastSeen || 0);
+  evictMapByTimestamp(vesselMeta, MAX_VESSEL_META * aisFeeds.length, (entry) => entry.lastSeen || 0);
 
   // Clean chokepoint buckets: remove stale vessels
   for (const [cpName, bucket] of chokepointBuckets) {
@@ -11998,7 +12013,7 @@ const darkShipReturns = new Map();
  * Vessels that returned after extended AIS silence and were seen again
  * within the last 10 minutes — the signal the retired client-side ais_gaps
  * baseline counted per browser session (#7574). Sightings are recorded at
- * ingestion (processPositionReportForSnapshot) because cleanupAggregates
+ * ingestion (processAisPosition) because cleanupAggregates
  * prunes vesselHistory to the 30-minute DENSITY_WINDOW, which can never
  * span the 1-hour GAP_THRESHOLD.
  */
@@ -12179,7 +12194,7 @@ function buildSnapshot() {
     sequence: snapshotSequence,
     timestamp: new Date(now).toISOString(),
     status: {
-      connected: upstreamSocket?.readyState === WebSocket.OPEN,
+      connected: isAisConnected(),
       currentPositionReady: aisPositionFreshness.currentPositionReady,
       positionStale: aisPositionFreshness.positionStale,
       vessels: vessels.size,
@@ -12187,6 +12202,7 @@ function buildSnapshot() {
       clients: clients.size,
       droppedMessages,
     },
+    sources: getAisSources(),
     disruptions: detectDisruptions(),
     density: calculateDensityZones(),
   };
@@ -12243,7 +12259,7 @@ function recordAisSnapshotAvailability(snapshot) {
 }
 
 setInterval(() => {
-  if (upstreamSocket?.readyState === WebSocket.OPEN || vessels.size > 0) {
+  if (isAisConnected() || vessels.size > 0) {
     buildSnapshot();
   }
 }, SNAPSHOT_INTERVAL_MS).unref?.();
@@ -12286,7 +12302,7 @@ async function seedChokepointTransits() {
  * (gapsContentClock); computing `now` once and threading it through both
  * writes keeps `_seed.fetchedAt` and seed-meta in agreement (#6775).
  *
- * The publish is gated on AIS position freshness: while the aisstream feed
+ * The publish is gated on AIS position freshness: while the AIS feed
  * is down or stale the relay cannot observe returns, so publishing a count
  * (most robusly a zero) would stamp OK on a blind sensor. Skipping BOTH
  * writes instead lets the 30min health budget age the missing stamp into
@@ -12299,7 +12315,7 @@ async function seedAisGaps() {
     return;
   }
   const darkShips = countDarkShips(now);
-  const envelopeOk = await envelopeWrite(AIS_GAPS_REDIS_KEY, { darkShips, sampledAt: now }, AIS_GAPS_TTL, { fetchedAt: now, recordCount: darkShips, sourceVersion: 'ais-gaps', zeroOk: true });
+  const envelopeOk = await envelopeWrite(AIS_GAPS_REDIS_KEY, { darkShips, sampledAt: now, sources: getAisSources() }, AIS_GAPS_TTL, { fetchedAt: now, recordCount: darkShips, sourceVersion: 'ais-gaps', zeroOk: true });
   const metaOk = await upstashSet('seed-meta:maritime:ais-gaps', { fetchedAt: now, recordCount: darkShips }, 604800);
   if (!envelopeOk || !metaOk) {
     console.warn(`[AisGaps] Seed write FAILED (envelope=${envelopeOk} meta=${metaOk})`);
@@ -14611,8 +14627,8 @@ async function handleRelayRequest(req, res) {
       clients: clients.size,
       messages: messageCount,
       droppedMessages,
-      connected: upstreamSocket?.readyState === WebSocket.OPEN,
-      upstreamPaused,
+      connected: aisConnected,
+      upstreamPaused: aisFeeds.some((feed) => feed.paused),
       vessels: vessels.size,
       densityZones: Array.from(densityGrid.values()).filter(c => c.vessels.size >= 2).length,
       telegram: {
@@ -14763,7 +14779,7 @@ async function handleRelayRequest(req, res) {
   } else if (pathname.startsWith('/ais/snapshot')) {
     incrementRelayMetric('aisSnapshotRequests');
     // Aggregated AIS snapshot for server-side fanout — serve pre-serialized + pre-gzipped
-    connectUpstream();
+    connectAisFeeds();
     recordAisSnapshotAvailability(buildSnapshot()); // ensures cache is warm and records usable freshness
     const url = new URL(req.url, `http://localhost:${PORT}`);
     const includeCandidates = url.searchParams.get('candidates') === 'true';
@@ -17107,47 +17123,52 @@ function switchTab(btn, key) {
 
 // ─── End Widget Agent ────────────────────────────────────────────────────────
 
-function scheduleUpstreamReconnect() {
-  if (relayShuttingDown || upstreamReconnectTimer || !API_KEY) return;
-  const throttleEscalated = isAisThrottleEscalated();
+function scheduleUpstreamReconnect(feed) {
+  if (relayShuttingDown || feed.reconnectTimer || !feed.enabled) return;
+  const throttleEscalated = isAisThrottleEscalated(feed);
   const ceilingMs = throttleEscalated ? AIS_THROTTLE_RECONNECT_MAX_MS : AIS_RECONNECT_MAX_MS;
   // The delay comes from the policy that classified the failure (it is the one
   // place that knows about a Retry-After, the auth probe cadence and the ceiling
   // escalation). The fallback recomputes the plain ladder for the defensive case
   // where a reconnect is requested without a recorded outcome.
-  const delayMs = upstreamPendingReconnectDelayMs != null
-    ? upstreamPendingReconnectDelayMs
-    : nextBackoffMs(aisReconnectPolicy.snapshot().attempts, AIS_RECONNECT_BASE_MS, ceilingMs);
-  upstreamPendingReconnectDelayMs = null;
-  upstreamReconnectAt = Date.now() + delayMs;
-  upstreamReconnectTimer = setTimeout(() => {
-    upstreamReconnectTimer = null;
-    upstreamReconnectAt = 0;
-    connectUpstream();
+  const delayMs = feed.pendingReconnectDelayMs != null
+    ? feed.pendingReconnectDelayMs
+    : nextBackoffMs(feed.policy.snapshot().attempts, AIS_RECONNECT_BASE_MS, ceilingMs);
+  feed.pendingReconnectDelayMs = null;
+  feed.reconnectAt = Date.now() + delayMs;
+  feed.reconnectTimer = setTimeout(() => {
+    feed.reconnectTimer = null;
+    feed.reconnectAt = 0;
+    connectUpstream(feed);
   }, delayMs);
-  upstreamReconnectTimer.unref?.();
+  feed.reconnectTimer.unref?.();
   const escalationNote = throttleEscalated
-    ? ` [throttle-escalated after ${aisReconnectPolicy.snapshot().consecutiveThrottles} consecutive 429s]`
+    ? ` [throttle-escalated after ${feed.policy.snapshot().consecutiveThrottles} consecutive 429s]`
     : '';
-  console.log(`[Relay] AIS reconnect scheduled in ${Math.ceil(delayMs / 1000)}s (attempt=${aisReconnectPolicy.snapshot().attempts})${escalationNote}`);
+  console.log(`[Relay] AIS reconnect scheduled in ${Math.ceil(delayMs / 1000)}s (feed=${feed.id}, attempt=${feed.policy.snapshot().attempts})${escalationNote}`);
 }
 
-function connectUpstream() {
-  if (!API_KEY) return;
+function connectAisFeeds() {
+  for (const feed of aisFeeds) connectUpstream(feed);
+}
+
+function connectUpstream(feed) {
+  if (!feed.enabled) return;
   // Snapshot and downstream WebSocket traffic may call this while a provider
   // cooldown is active. Preserve the scheduled exponential backoff instead of
   // letting request traffic turn one upstream 429 into a reconnect storm.
-  if (upstreamReconnectTimer) return;
+  if (feed.reconnectTimer) return;
 
   // The close handler owns socket release. Even CLOSING/CLOSED sockets remain
   // current until that handler clears them, preventing request traffic from
   // replacing a failed socket during the error-to-close gap.
-  if (upstreamSocket) return;
+  if (feed.socket) return;
 
-  console.log('[Relay] Connecting to aisstream.io...');
-  aisUpstreamMetrics.connectionAttempts++;
-  const socket = new WebSocket(AISSTREAM_URL, {
+  console.log(`[Relay] Connecting to ${feed.label}...`);
+  feed.metrics.connectionAttempts++;
+  const socket = new WebSocket(feed.url, {
     handshakeTimeout: AIS_HANDSHAKE_TIMEOUT_MS,
+    headers: feed.headers,
   });
   let socketServedData = false;
   let socketFailureRecorded = false;
@@ -17156,13 +17177,13 @@ function connectUpstream() {
   let socketHttpStatus = 0;
   let socketRetryAfterMs = null;
   let positionWatchdogTimer = null;
-  upstreamSocket = socket;
-  upstreamLastPositionAt = 0;
-  upstreamLastPositionMono = 0;
-  upstreamSocketOpenedMono = 0;
+  feed.socket = socket;
+  feed.lastPositionAt = 0;
+  feed.lastPositionMono = 0;
+  feed.socketOpenedMono = 0;
   lastSnapshotAt = 0;
-  clearUpstreamQueue();
-  upstreamPaused = false;
+  clearUpstreamQueue(feed);
+  feed.paused = false;
 
   // The single place a socket outcome becomes: health telemetry, the failure the
   // reconnect policy sees, and the delay the next attempt uses. Exactly one outcome
@@ -17185,18 +17206,18 @@ function connectUpstream() {
     const label = !servedData && !positionTimedOut && !statusCode && !message
       ? 'closed_without_data'
       : classified.label;
-    aisUpstreamMetrics[classified.kind === 'rate-limit' ? 'throttle' : 'terminalFailure']++;
-    aisUpstreamMetrics.lastFailureAt = Date.now();
-    aisUpstreamMetrics.lastFailure = label;
+    feed.metrics[classified.kind === 'rate-limit' ? 'throttle' : 'terminalFailure']++;
+    feed.metrics.lastFailureAt = Date.now();
+    feed.metrics.lastFailure = label;
     // Clear the escalation BEFORE computing the delay when this is not a throttle,
     // so an unrelated failure falls straight back to the ordinary ceiling instead
     // of inheriting the throttle block (the ladder itself is unchanged either way).
-    if (classified.kind === 'transport') aisReconnectPolicy.onNonThrottleOutcome();
-    const outcome = aisReconnectPolicy.onFailure(classified.kind, { retryAfterMs });
-    upstreamPendingReconnectDelayMs = outcome.delayMs;
+    if (classified.kind === 'transport') feed.policy.onNonThrottleOutcome();
+    const outcome = feed.policy.onFailure(classified.kind, { retryAfterMs });
+    feed.pendingReconnectDelayMs = outcome.delayMs;
     if (outcome.terminal) {
       console.error(
-        `[Relay] Upstream rejected the credential (${label}); probing every `
+        `[Relay] ${feed.label} rejected the credential (${label}); probing every `
         + `${Math.round(AIS_AUTH_PROBE_MS / 1000)}s until valid data or a new key`,
       );
     }
@@ -17214,31 +17235,31 @@ function connectUpstream() {
   // path that forgot one of these fields would wedge the reconnect.
   const releaseUpstreamSocket = () => {
     clearPositionWatchdog();
-    upstreamSocket = null;
-    upstreamLastPositionAt = 0;
-    upstreamLastPositionMono = 0;
-    upstreamSocketOpenedMono = 0;
+    feed.socket = null;
+    feed.lastPositionAt = 0;
+    feed.lastPositionMono = 0;
+    feed.socketOpenedMono = 0;
     lastSnapshotAt = 0;
-    clearUpstreamQueue();
-    upstreamPaused = false;
+    clearUpstreamQueue(feed);
+    feed.paused = false;
   };
 
   const armPositionWatchdog = () => {
     clearPositionWatchdog();
-    if (upstreamSocket !== socket || socket.readyState !== WebSocket.OPEN || !socketOpenedAt) return;
+    if (feed.socket !== socket || socket.readyState !== WebSocket.OPEN || !socketOpenedAt) return;
     // Monotonic, so an NTP step cannot postpone the recycle of a silent socket.
-    const lastPositionOrOpenMono = upstreamLastPositionMono || upstreamSocketOpenedMono;
+    const lastPositionOrOpenMono = feed.lastPositionMono || feed.socketOpenedMono;
     const remainingMs = Math.max(1, lastPositionOrOpenMono + AIS_POSITION_FRESHNESS_MS - monoNow());
     positionWatchdogTimer = setTimeout(() => {
       positionWatchdogTimer = null;
-      if (upstreamSocket !== socket || socket.readyState !== WebSocket.OPEN) return;
-      const latestPositionOrOpenMono = upstreamLastPositionMono || upstreamSocketOpenedMono;
+      if (feed.socket !== socket || socket.readyState !== WebSocket.OPEN) return;
+      const latestPositionOrOpenMono = feed.lastPositionMono || feed.socketOpenedMono;
       if (monoNow() - latestPositionOrOpenMono < AIS_POSITION_FRESHNESS_MS) {
         armPositionWatchdog();
         return;
       }
       socketPositionTimedOut = true;
-      console.warn(`[Relay] AIS position stream timed out after ${AIS_POSITION_FRESHNESS_MS}ms; reconnecting`);
+      console.warn(`[Relay] ${feed.label} position stream timed out after ${AIS_POSITION_FRESHNESS_MS}ms; reconnecting`);
       // terminate(), never close(): a graceful close on a socket that is already
       // not delivering sits in CLOSING without a 'close' event, so the reconnect
       // never runs and the one-connection-per-key slot stays occupied.
@@ -17248,35 +17269,39 @@ function connectUpstream() {
   };
 
   const scheduleUpstreamDrain = () => {
-    if (upstreamDrainScheduled) return;
-    upstreamDrainScheduled = true;
+    if (feed.drainScheduled) return;
+    feed.drainScheduled = true;
     setImmediate(drainUpstreamQueue);
   };
 
-  const onSubscriptionError = (message) => {
-    recordUpstreamOutcome({ message });
+  const onFeedError = (message, statusCode = 0) => {
+    recordUpstreamOutcome({ message, statusCode });
     // The key is sent after upgrade, so subscription errors arrive as data.
     // The close handler releases the socket and schedules the classified delay.
     socket.terminate();
   };
 
+  const sendSubscription = (message) => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  };
+
   const drainUpstreamQueue = () => {
-    if (upstreamSocket !== socket) {
-      clearUpstreamQueue();
-      upstreamPaused = false;
+    if (feed.socket !== socket) {
+      clearUpstreamQueue(feed);
+      feed.paused = false;
       return;
     }
 
-    upstreamDrainScheduled = false;
+    feed.drainScheduled = false;
     const startedAt = Date.now();
     let processed = 0;
 
     while (processed < UPSTREAM_DRAIN_BATCH &&
-           getUpstreamQueueSize() > 0 &&
+           getUpstreamQueueSize(feed) > 0 &&
            Date.now() - startedAt < UPSTREAM_DRAIN_BUDGET_MS) {
-      const raw = dequeueUpstreamMessage();
+      const raw = dequeueUpstreamMessage(feed);
       if (!raw) break;
-      const acceptedType = processRawUpstreamMessage(raw, onSubscriptionError);
+      const acceptedType = processRawUpstreamMessage(feed, raw, { onFeedError, sendSubscription });
       if (socketFailureRecorded) return;
       if (acceptedType) {
         // A successful WebSocket upgrade or arbitrary JSON frame is not AIS
@@ -17284,19 +17309,20 @@ function connectUpstream() {
         // provider failure telemetry and reconnect backoff.
         if (!socketServedData) {
           socketServedData = true;
-          aisUpstreamMetrics.success++;
-          aisUpstreamMetrics.lastSuccessAt = Date.now();
-          aisUpstreamMetrics.lastFailure = null;
+          feed.metrics.success++;
+          feed.metrics.lastSuccessAt = Date.now();
+          feed.metrics.lastFailure = null;
         }
         // Valid data is the ONLY event that proves the feed works, so it is also
         // the only one that clears the ladder, the throttle escalation and a
         // refused credential.
-        aisReconnectPolicy.onAcceptedFrame();
+        feed.policy.onAcceptedFrame();
         if (acceptedType === 'position') {
-          const wasCurrentPositionReady = getAisPositionFreshness().currentPositionReady;
+          const wasCurrentPositionReady = getFeedPositionFreshness(feed).currentPositionReady;
           const nowMs = Date.now();
-          upstreamLastPositionAt = nowMs;
-          upstreamLastPositionMono = monoNow();
+          feed.lastPositionAt = nowMs;
+          feed.lastPositionMono = monoNow();
+          feed.lastObservedMono = feed.lastPositionMono;
           armPositionWatchdog();
           if (!wasCurrentPositionReady) lastSnapshotAt = 0;
         }
@@ -17304,13 +17330,13 @@ function connectUpstream() {
       processed++;
     }
 
-    const queueSize = getUpstreamQueueSize();
-    if (queueSize >= UPSTREAM_QUEUE_HIGH_WATER && !upstreamPaused) {
-      upstreamPaused = true;
+    const queueSize = getUpstreamQueueSize(feed);
+    if (queueSize >= UPSTREAM_QUEUE_HIGH_WATER && !feed.paused) {
+      feed.paused = true;
       socket.pause();
       console.warn(`[Relay] Upstream paused (queue=${queueSize}, dropped=${droppedMessages})`);
-    } else if (upstreamPaused && queueSize <= UPSTREAM_QUEUE_LOW_WATER) {
-      upstreamPaused = false;
+    } else if (feed.paused && queueSize <= UPSTREAM_QUEUE_LOW_WATER) {
+      feed.paused = false;
       socket.resume();
       console.log(`[Relay] Upstream resumed (queue=${queueSize})`);
     }
@@ -17320,7 +17346,7 @@ function connectUpstream() {
 
   socket.on('open', () => {
     // Verify this socket is still the current one (race condition guard)
-    if (upstreamSocket !== socket) {
+    if (feed.socket !== socket) {
       console.log('[Relay] Stale socket open event, terminating');
       // terminate(), not close(): this socket no longer owns the slot, and a
       // graceful close would leave it in CLOSING holding the one stream per key
@@ -17328,58 +17354,53 @@ function connectUpstream() {
       socket.terminate();
       return;
     }
-    console.log('[Relay] Connected to aisstream.io');
+    console.log(`[Relay] Connected to ${feed.label}`);
     socketOpenedAt = Date.now();
-    upstreamSocketOpenedMono = monoNow();
+    feed.socketOpenedMono = monoNow();
     armPositionWatchdog();
-    socket.send(JSON.stringify({
-      APIKey: API_KEY,
-      BoundingBoxes: [[[-90, -180], [90, 180]]],
-      // ShipStaticData (AIS Type 5) carries ShipType, which PositionReport
-      // does not. Required for tanker classification on the Energy Atlas
-      // live-tanker layer — without it, vesselMeta cache stays empty and
-      // tankerReports never populates. Static data is broadcast every ~6
-      // min per vessel (ITU-R M.1371), so the volume add is small relative
-      // to PositionReport (which broadcasts every 2-10s underway).
-      FilterMessageTypes: ['PositionReport', 'ShipStaticData'],
-    }));
+    if (feed.subscription) sendSubscription(feed.subscription);
   });
 
   socket.on('message', (data) => {
-    if (upstreamSocket !== socket) return;
+    if (feed.socket !== socket) return;
 
     const raw = data instanceof Buffer ? data : Buffer.from(data);
-    if (getUpstreamQueueSize() >= UPSTREAM_QUEUE_HARD_CAP) {
+    if (getUpstreamQueueSize(feed) >= UPSTREAM_QUEUE_HARD_CAP) {
       droppedMessages++;
       incrementRelayMetric('drops');
       return;
     }
 
-    enqueueUpstreamMessage(raw);
-    if (!upstreamPaused && getUpstreamQueueSize() >= UPSTREAM_QUEUE_HIGH_WATER) {
-      upstreamPaused = true;
+    enqueueUpstreamMessage(feed, raw);
+    if (!feed.paused && getUpstreamQueueSize(feed) >= UPSTREAM_QUEUE_HIGH_WATER) {
+      feed.paused = true;
       socket.pause();
-      console.warn(`[Relay] Upstream paused (queue=${getUpstreamQueueSize()}, dropped=${droppedMessages})`);
+      console.warn(`[Relay] Upstream paused (queue=${getUpstreamQueueSize(feed)}, dropped=${droppedMessages})`);
     }
     scheduleUpstreamDrain();
   });
 
-  socket.on('close', (_code, reason) => {
-    if (upstreamSocket === socket) {
+  socket.on('close', (code, reason) => {
+    if (feed.socket === socket) {
+      const { statusCode = 0, reconnectAfterMs = null } = feed.closeDetail?.(code) ?? {};
       if (!relayShuttingDown && !socketFailureRecorded) {
         const message = reason.toString();
-        const failure = classifyAisFailure({ message });
-        if (failure.kind !== 'rate-limit') aisReconnectPolicy.onCleanClose();
+        const failure = classifyAisFailure({ message, statusCode });
+        if (failure.kind !== 'rate-limit') feed.policy.onCleanClose();
         recordUpstreamOutcome({
           // A generic policy close can mean a malformed subscription, not auth.
           message: failure.kind === 'transport' ? '' : message,
+          statusCode,
           servedData: socketServedData,
           positionTimedOut: socketPositionTimedOut,
         });
       }
+      if (reconnectAfterMs) {
+        feed.pendingReconnectDelayMs = Math.max(feed.pendingReconnectDelayMs ?? 0, reconnectAfterMs);
+      }
       releaseUpstreamSocket();
-      console.log('[Relay] Disconnected');
-      scheduleUpstreamReconnect();
+      console.log(`[Relay] Disconnected from ${feed.label}`);
+      scheduleUpstreamReconnect(feed);
     }
   });
 
@@ -17393,7 +17414,7 @@ function connectUpstream() {
       statusCode: socketHttpStatus,
       retryAfterMs: socketRetryAfterMs,
     });
-    console.error('[Relay] Upstream error:', message);
+    console.error(`[Relay] ${feed.label} upstream error:`, message);
   });
 
   // `ws` only exposes the upgrade response — and with it Retry-After — through this
@@ -17406,7 +17427,7 @@ function connectUpstream() {
   socket.on('unexpected-response', (req, res) => {
     res.resume();
     req.destroy();
-    if (upstreamSocket !== socket) return;
+    if (feed.socket !== socket) return;
     socketHttpStatus = Number(res?.statusCode) || 0;
     socketRetryAfterMs = parseRetryAfterHeaderMs(res?.headers?.['retry-after']);
     recordUpstreamOutcome({
@@ -17416,7 +17437,7 @@ function connectUpstream() {
     });
     if (!relayShuttingDown) {
       releaseUpstreamSocket();
-      scheduleUpstreamReconnect();
+      scheduleUpstreamReconnect(feed);
     }
   });
 }
@@ -17519,7 +17540,7 @@ wss.on('connection', (ws, req) => {
   }
   console.log(`[Relay] Client connected (${clients.size + 1}/${MAX_WS_CLIENTS})`);
   clients.add(ws);
-  connectUpstream();
+  connectAisFeeds();
 
   ws.on('close', () => {
     clients.delete(ws);
@@ -17555,10 +17576,10 @@ setInterval(() => {
 // the Telegram session alive while the new container connects → AUTH_KEY_DUPLICATED.
 async function gracefulShutdown(signal) {
   relayShuttingDown = true;
-  if (upstreamReconnectTimer) {
-    clearTimeout(upstreamReconnectTimer);
-    upstreamReconnectTimer = null;
-    upstreamReconnectAt = 0;
+  for (const feed of aisFeeds) {
+    clearTimeout(feed.reconnectTimer);
+    feed.reconnectTimer = null;
+    feed.reconnectAt = 0;
   }
   console.log(`[Relay] ${signal} received — shutting down`);
   if (telegramState.client) {
@@ -17574,10 +17595,10 @@ async function gracefulShutdown(signal) {
     }
     destroyTelegramClient();
   }
-  if (upstreamSocket) {
-    // terminate(), not close(): shutdown must not wait on a socket that is
-    // already silent, and the process is about to exit regardless.
-    try { upstreamSocket.terminate(); } catch {}
+  // terminate(), not close(): shutdown must not wait on a socket that is
+  // already silent, and the process is about to exit regardless.
+  for (const feed of aisFeeds) {
+    try { feed.socket?.terminate(); } catch {}
   }
   await transitTracker.flush(Date.now()).catch(error => console.warn('[Transit] Shutdown gate flush failed:', error.message));
   // process.exit skips beforeExit, so report the Redis bytes counted since the

@@ -124,6 +124,7 @@ type Harness = {
   registerAisCallback(callback: (data: { mmsi: string }) => void): Promise<void>;
   initAisStream(): void;
   getAisStatus(): { connected: boolean; vessels: number; messages: number };
+  fetchAisSignals(): Promise<{ disruptions: unknown[]; density: unknown[] }>;
   unregisterAisCallback(callback: (data: { mmsi: string }) => void): void;
   disconnectAisStream(): void;
 };
@@ -131,7 +132,7 @@ type Harness = {
 before(async () => {
   const result = await build({
     stdin: {
-      contents: `export { fetchSnapshotPayload, pollSnapshot, registerAisCallback, unregisterAisCallback, initAisStream, getAisStatus, getAisCandidateDataState, disconnectAisStream, testBreaker } from './src/services/maritime/index.ts';`,
+      contents: `export { fetchSnapshotPayload, pollSnapshot, registerAisCallback, unregisterAisCallback, initAisStream, getAisStatus, fetchAisSignals, getAisCandidateDataState, disconnectAisStream, testBreaker } from './src/services/maritime/index.ts';`,
       loader: 'ts',
       resolveDir: root,
       sourcefile: 'maritime-cache-runtime-entry.ts',
@@ -372,3 +373,43 @@ for (const sequence of [0, null, undefined, Number.NaN, Number.POSITIVE_INFINITY
     assert.equal(h.getAisCandidateDataState().mode, 'unavailable');
   });
 }
+
+function responseWithSignals(): SnapshotResponse {
+  const withSignals = response(7);
+  Object.assign(withSignals.snapshot!, {
+    densityZones: [{ id: 'z', name: 'Zone', location: { latitude: 1, longitude: 1 }, intensity: 1, deltaPct: 0, shipsPerDay: 5, note: '' }],
+  });
+  return withSignals;
+}
+
+test('density and disruptions from before an AIS outage are not handed out as current (#11665)', async () => {
+  setup([responseWithSignals(), { dataAvailable: false, fetchedAt: 0 }, { dataAvailable: false, fetchedAt: 0 }]);
+  const harness = await loadHarness();
+  await harness.pollSnapshot(true);
+  assert.equal((await harness.fetchAisSignals()).density.length, 1);
+
+  await settleBackgroundWork();
+  const later = originalNow() + 16 * 60_000;
+  Date.now = () => later;
+  assert.deepEqual(await harness.fetchAisSignals(), { disruptions: [], density: [] });
+  assert.equal(harness.getAisStatus().connected, false);
+  harness.disconnectAisStream();
+});
+
+test('copied arrays expire with the snapshot, not with the last cached poll', async () => {
+  const unavailable = { dataAvailable: false, fetchedAt: 0 };
+  setup([responseWithSignals(), unavailable, unavailable, unavailable, unavailable, unavailable, unavailable]);
+  const harness = await loadHarness();
+  await harness.pollSnapshot(true);
+  for (const minutes of [5, 10]) {
+    Date.now = () => originalNow() + minutes * 60_000;
+    await harness.pollSnapshot(true);
+    await settleBackgroundWork();
+  }
+  assert.equal((await harness.fetchAisSignals()).density.length, 1, 'still inside the serve limit');
+  Date.now = () => originalNow() + 15.2 * 60_000;
+  await harness.pollSnapshot(true);
+  await settleBackgroundWork();
+  assert.deepEqual(await harness.fetchAisSignals(), { disruptions: [], density: [] });
+  harness.disconnectAisStream();
+});

@@ -173,9 +173,19 @@ describe('relay vessel counts', () => {
     const mid = (b) => ({ lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 });
     const candidateReports = new Map([[1, { name: 'USS SPRUANCE', shipType: 35, timestamp: Date.now(), ...mid(redSea) }]]);
     const usni = [{ name: 'USS Spruance', hullNumber: 'DDG-111', deploymentStatus: 'deployed', regionLat: mid(iran).lat, regionLon: mid(iran).lon }];
-    const { byTheater } = relayVesselFunctions(relayDeps({ candidateReports })).theaterVesselCounts(usni);
+    const { byTheater } = relayVesselFunctions(relayDeps({ candidateReports })).theaterVesselCounts(usni, true);
     assert.deepEqual(byTheater['yemen-redsea-theater'], { ais: 1, usni: 0 });
     assert.deepEqual(byTheater['iran-theater'], { ais: 0, usni: 0 }, 'the stale USNI position counts the same ship twice');
+  });
+
+  it('records the whole roster and no AIS count while AIS is down, without scoring a ship twice', () => {
+    const { bounds } = theater('iran-theater');
+    const at = { lat: (bounds.north + bounds.south) / 2, lon: (bounds.east + bounds.west) / 2 };
+    const candidateReports = new Map([[1, { name: 'USS SPRUANCE', shipType: 35, timestamp: Date.now(), ...at }]]);
+    const usni = [{ name: 'USS Spruance', deploymentStatus: 'deployed', regionLat: at.lat, regionLon: at.lon }];
+    const { byTheater, totals } = relayVesselFunctions(relayDeps({ candidateReports })).theaterVesselCounts(usni, false);
+    assert.deepEqual(byTheater['iran-theater'], { usni: 1 });
+    assert.equal(totals.get('iran-theater'), 1);
   });
 });
 

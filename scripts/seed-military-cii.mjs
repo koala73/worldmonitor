@@ -12,7 +12,11 @@
 //
 // Output key: `intelligence:military-cii:v1`
 //   { assessedAt, byCountry: { ISO2: { ownFlights, foreignFlights, ownVessels,
-//     foreignVessels, aisDisruptionHigh, aisDisruptionElevated, aisDisruptionLow } }, stats }
+//     foreignVessels, aisDisruptionHigh, aisDisruptionElevated, aisDisruptionLow } },
+//     aisAvailable, aisSources, stats }
+//
+// When AIS is unavailable (`aisAvailable: false`) the vessel and disruption fields are
+// absent. Zero always means "watched and saw none".
 //
 // "Honest counts": own vs foreign presence are stored as SEPARATE integers — the consumer
 // applies any foreign-presence weighting at scoring time. This deliberately does NOT mirror
@@ -46,6 +50,8 @@ loadEnvFile(import.meta.url);
 const LIVE_KEY = 'intelligence:military-cii:v1';
 const LIVE_TTL = 3600;
 const RELAY_TIMEOUT_MS = 15_000;
+// How long vessel and disruption counts may outlive the AIS feed that produced them.
+const AIS_PRESERVE_MAX_AGE_MS = 40 * 60_000;
 
 // ── Country reference tables (mirror server/.../get-risk-scores.ts + _shared.ts) ──────
 
@@ -320,16 +326,32 @@ async function readMilitaryFlights(readJson) {
   }
 }
 
-async function preserveLastGoodMilitaryCii(url, token, reason, missingSuffix = 'skipped publish') {
+function hasUsableAisCounts(payload, nowMs = Date.now()) {
+  return payload.aisAvailable !== false && nowMs - safeNum(payload.assessedAt) < AIS_PRESERVE_MAX_AGE_MS;
+}
+
+function withoutAisCounts(payload) {
+  const flightsOnly = ({ ownFlights, foreignFlights }) => ({ ownFlights, foreignFlights });
+  return {
+    assessedAt: payload.assessedAt,
+    byCountry: Object.fromEntries(Object.entries(payload.byCountry).map(([code, row]) => [code, flightsOnly(row)])),
+    aisAvailable: false,
+    aisSources: [],
+    stats: { relayOk: false, flightsInput: payload.stats?.flightsInput, ...flightsOnly(payload.stats ?? {}) },
+  };
+}
+
+async function preserveLastGoodMilitaryCii(url, token, reason) {
   const existing = await redisGetJson(url, token, LIVE_KEY).catch(() => null);
   if (existing && existing.byCountry) {
-    await withRetry(() => redisSetJson(url, token, LIVE_KEY, existing, LIVE_TTL), 2, 1000);
+    const preserved = hasUsableAisCounts(existing) ? existing : withoutAisCounts(existing);
+    await withRetry(() => redisSetJson(url, token, LIVE_KEY, preserved, LIVE_TTL), 2, 1000);
     await writeFreshnessMetadata('intelligence', 'military-cii', Object.keys(existing.byCountry).length, 'seed-military-cii', LIVE_TTL);
     console.warn(`  ${reason} — preserved last-good ${LIVE_KEY}`);
     return true;
   }
 
-  console.warn(`  ${reason}, no prior ${LIVE_KEY} — ${missingSuffix}`);
+  console.warn(`  ${reason}, no prior ${LIVE_KEY} — skipped publish`);
   return false;
 }
 
@@ -353,12 +375,13 @@ function getRelayHeaders() {
 }
 
 // Returns { ok, candidateReports, disruptions }. ok=false when the relay is missing or
-// unreachable (after retries) — the caller must NOT publish the empty arrays as fresh data.
+// unreachable (after retries), or answers while its AIS feed has no current positions.
+// The caller must NOT publish the empty arrays as fresh data.
 async function fetchRelaySnapshot() {
   const base = getRelayBaseUrl();
   if (!base) {
     console.warn('  WS_RELAY_URL not set — vessels + AIS disruptions skipped');
-    return { ok: false, candidateReports: [], disruptions: [] };
+    return { ok: false, candidateReports: [], disruptions: [], sources: [] };
   }
   try {
     const data = await withRetry(async () => {
@@ -369,13 +392,17 @@ async function fetchRelaySnapshot() {
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       return resp.json();
     }, 2, 1000);
+    if (data?.status?.currentPositionReady !== true) {
+      console.warn('  relay has no current AIS positions — vessels + AIS skipped');
+      return { ok: false, candidateReports: [], disruptions: [], sources: [] };
+    }
     // Cap to bound classification work — a hostile/buggy relay must not OOM the job
     // or overrun the lock TTL. Consumers in get-risk-scores cap reads at maxLen=10000.
     const cap = (a) => (Array.isArray(a) ? a.slice(0, 20_000) : []);
-    return { ok: true, candidateReports: cap(data.candidateReports), disruptions: cap(data.disruptions) };
+    return { ok: true, candidateReports: cap(data.candidateReports), disruptions: cap(data.disruptions), sources: cap(data.sources) };
   } catch (err) {
     console.warn(`  relay /ais/snapshot failed (${err.message || err}) — vessels + AIS skipped`);
-    return { ok: false, candidateReports: [], disruptions: [] };
+    return { ok: false, candidateReports: [], disruptions: [], sources: [] };
   }
 }
 
@@ -473,20 +500,19 @@ async function main() {
     const relay = await fetchRelaySnapshot();
     console.log(`  inputs: ${flights.length} flights, ${relay.candidateReports.length} vessel candidates, ${relay.disruptions.length} AIS disruptions`);
 
-    // Relay unavailable: do NOT overwrite last-good vessel/AIS data with zeros. Re-publish
-    // the existing key (refreshing its TTL) so the CII engine keeps the last-good military
-    // signal until the relay recovers; fall through to a flights-only publish only when
-    // there is no prior key (cold start).
+    // Relay unavailable: do NOT overwrite last-good vessel/AIS data with zeros. Keep the
+    // existing payload while its AIS counts are recent, so a reconnect or a relay deploy
+    // does not move scores. After that, publish the fresh flights with AIS marked absent.
     if (!relay.ok) {
-      console.warn(`  relay unavailable - preserving last-good complete military CII if present; ${flights.length} freshly read flights will not be published unless this is a cold start`);
-      if (await preserveLastGoodMilitaryCii(url, token, 'relay unavailable (vessels/AIS not overwritten)', 'publishing flights-only')) return;
+      const existing = await redisGetJson(url, token, LIVE_KEY).catch(() => null);
+      if (existing?.byCountry && hasUsableAisCounts(existing)) {
+        await preserveLastGoodMilitaryCii(url, token, 'relay unavailable (vessels/AIS not overwritten)');
+        return;
+      }
+      console.warn('  relay unavailable and no recent AIS counts to keep — publishing flights-only');
     }
 
-    const { byCountry, militaryVesselCount } = aggregate(
-      flights,
-      relay.ok ? relay.candidateReports : [],
-      relay.ok ? relay.disruptions : [],
-    );
+    const { byCountry, militaryVesselCount } = aggregate(flights, relay.candidateReports, relay.disruptions);
 
     const totals = Object.values(byCountry).reduce((acc, r) => {
       acc.ownFlights += r.ownFlights; acc.foreignFlights += r.foreignFlights;
@@ -494,23 +520,27 @@ async function main() {
       return acc;
     }, { ownFlights: 0, foreignFlights: 0, ownVessels: 0, foreignVessels: 0 });
 
-    const payload = {
+    const complete = {
       assessedAt: Date.now(),
       byCountry,
+      aisAvailable: relay.ok,
+      aisSources: relay.sources,
       stats: {
         relayOk: relay.ok,
         flightsInput: flights.length,
-        vesselCandidatesInput: relay.ok ? relay.candidateReports.length : 0,
+        vesselCandidatesInput: relay.candidateReports.length,
         militaryVesselsClassified: militaryVesselCount,
-        disruptionsInput: relay.ok ? relay.disruptions.length : 0,
+        disruptionsInput: relay.disruptions.length,
         ...totals,
       },
     };
+    const payload = relay.ok ? complete : withoutAisCounts(complete);
 
     await withRetry(() => redisSetJson(url, token, LIVE_KEY, payload, LIVE_TTL), 2, 1000);
     // Freshness record for health/seed monitoring — seed-meta:intelligence:military-cii.
     await writeFreshnessMetadata('intelligence', 'military-cii', Object.keys(byCountry).length, 'seed-military-cii', LIVE_TTL);
-    console.log(`  wrote ${LIVE_KEY}: own ${totals.ownFlights}f/${totals.ownVessels}v, foreign ${totals.foreignFlights}f/${totals.foreignVessels}v across ${Object.keys(byCountry).length} countries`);
+    const vessels = (count) => (relay.ok ? `${count}v` : 'AIS unavailable');
+    console.log(`  wrote ${LIVE_KEY}: own ${totals.ownFlights}f/${vessels(totals.ownVessels)}, foreign ${totals.foreignFlights}f/${vessels(totals.foreignVessels)} across ${Object.keys(byCountry).length} countries`);
   } finally {
     await releaseLock('intelligence:military-cii', runId);
   }
