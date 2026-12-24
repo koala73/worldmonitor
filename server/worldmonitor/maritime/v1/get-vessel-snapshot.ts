@@ -137,16 +137,20 @@ async function fetchVesselSnapshot(
     return slot.inFlight;
   }
 
-  slot.inFlight = fetchVesselSnapshotFromRelay(includeCandidates, includeTankers, bbox);
-  try {
-    const result = await slot.inFlight;
+  // Concurrent callers share this promise, so the stale fallback belongs inside it.
+  const refresh = async (): Promise<VesselSnapshot | undefined> => {
+    const result = await fetchVesselSnapshotFromRelay(includeCandidates, includeTankers, bbox);
     if (result) {
       slot.snapshot = result;
       slot.timestamp = Date.now();
       touchSlot(key, slot);
+      return result;
     }
-    if (result) return result;
     return Date.now() - slot.timestamp < SNAPSHOT_MAX_STALE_MS ? slot.snapshot : undefined;
+  };
+  slot.inFlight = refresh();
+  try {
+    return await slot.inFlight;
   } finally {
     slot.inFlight = null;
   }

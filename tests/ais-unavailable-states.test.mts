@@ -82,6 +82,19 @@ describe('GetVesselSnapshot', () => {
   });
 });
 
+describe('GetVesselSnapshot under concurrent requests', () => {
+  it('gives every caller the same answer from one refresh', async () => {
+    const request = { neLat: 0, neLon: 0, swLat: 0, swLon: 0, includeCandidates: true, includeTankers: true };
+    const read = () => getVesselSnapshot({} as never, request);
+    globalThis.fetch = (async () => Response.json(relaySnapshot(true, [tanker]))) as typeof fetch;
+    await read();
+    clock += 5 * MINUTE;
+    globalThis.fetch = (async () => Response.json(relaySnapshot(false))) as typeof fetch;
+    const answers = await Promise.all([read(), read()]);
+    assert.deepEqual(answers.map((answer) => answer.dataAvailable), [true, true]);
+  });
+});
+
 describe('live tanker layer', () => {
   const zone = [{ id: 'hormuz_strait', lat: 26.5, lon: 56.5 }] as unknown as Parameters<typeof fetchLiveTankers>[0];
   const serve = (body: object) => { globalThis.fetch = (async () => Response.json(body)) as typeof fetch; };
@@ -101,6 +114,15 @@ describe('live tanker layer', () => {
     assert.deepEqual([during?.stale, during?.tankers.length], [true, 1]);
     clock += 6 * MINUTE;
     assert.deepEqual(await fetchLiveTankers(zone), []);
+  });
+
+  it('checks the age after a slow request fails, and when the request was cancelled', async () => {
+    serve(available);
+    await fetchLiveTankers(zone);
+    clock += 9 * MINUTE;
+    globalThis.fetch = (async () => { clock += 2 * MINUTE; throw new Error('timed out'); }) as typeof fetch;
+    assert.deepEqual(await fetchLiveTankers(zone), []);
+    assert.deepEqual(await fetchLiveTankers(zone, { signal: AbortSignal.abort() }), []);
   });
 });
 

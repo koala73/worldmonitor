@@ -59,6 +59,9 @@ interface CacheSlot {
 
 const cache = new Map<string, CacheSlot>();
 
+// Read the clock at the point of use: a slow fetch can outlast the limit.
+const isServable = (slot: CacheSlot): boolean => Date.now() - slot.fetchedAt < MAX_STALE_MS;
+
 export interface ChokepointTankers {
   chokepoint: ChokepointRegistryEntry;
   tankers: SnapshotCandidateReport[];
@@ -128,7 +131,7 @@ export async function fetchLiveTankers(
       // Bail early if already aborted before the per-zone fetch starts —
       // saves a wasted RPC + cache write when the caller has moved on.
       if (signal?.aborted) {
-        if (slot) return { chokepoint: c, tankers: slot.data, stale: true };
+        if (slot && isServable(slot)) return { chokepoint: c, tankers: slot.data, stale: true };
         throw new DOMException('aborted before fetch', 'AbortError');
       }
       try {
@@ -136,7 +139,7 @@ export async function fetchLiveTankers(
         // Re-check abort after the fetch resolves: prevents a slow
         // resolver from clobbering cache after the caller cancelled.
         if (signal?.aborted) {
-          if (slot) return { chokepoint: c, tankers: slot.data, stale: true };
+          if (slot && isServable(slot)) return { chokepoint: c, tankers: slot.data, stale: true };
           throw new DOMException('aborted after fetch', 'AbortError');
         }
         cache.set(c.id, { data: tankers, fetchedAt: now });
@@ -144,7 +147,7 @@ export async function fetchLiveTankers(
       } catch (err) {
         // Per-zone failure: serve last-known data if any. The layer
         // continues rendering even if one chokepoint's relay is flaky.
-        if (slot && now - slot.fetchedAt < MAX_STALE_MS) {
+        if (slot && isServable(slot)) {
           return { chokepoint: c, tankers: slot.data, stale: true };
         }
         throw err; // no usable last-known data → drop this zone

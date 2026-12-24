@@ -374,12 +374,16 @@ for (const sequence of [0, null, undefined, Number.NaN, Number.POSITIVE_INFINITY
   });
 }
 
-test('density and disruptions from before an AIS outage are not handed out as current (#11665)', async () => {
+function responseWithSignals(): SnapshotResponse {
   const withSignals = response(7);
   Object.assign(withSignals.snapshot!, {
     densityZones: [{ id: 'z', name: 'Zone', location: { latitude: 1, longitude: 1 }, intensity: 1, deltaPct: 0, shipsPerDay: 5, note: '' }],
   });
-  setup([withSignals, { dataAvailable: false, fetchedAt: 0 }, { dataAvailable: false, fetchedAt: 0 }]);
+  return withSignals;
+}
+
+test('density and disruptions from before an AIS outage are not handed out as current (#11665)', async () => {
+  setup([responseWithSignals(), { dataAvailable: false, fetchedAt: 0 }, { dataAvailable: false, fetchedAt: 0 }]);
   const harness = await loadHarness();
   await harness.pollSnapshot(true);
   assert.equal((await harness.fetchAisSignals()).density.length, 1);
@@ -389,5 +393,23 @@ test('density and disruptions from before an AIS outage are not handed out as cu
   Date.now = () => later;
   assert.deepEqual(await harness.fetchAisSignals(), { disruptions: [], density: [] });
   assert.equal(harness.getAisStatus().connected, false);
+  harness.disconnectAisStream();
+});
+
+test('copied arrays expire with the snapshot, not with the last cached poll', async () => {
+  const unavailable = { dataAvailable: false, fetchedAt: 0 };
+  setup([responseWithSignals(), unavailable, unavailable, unavailable, unavailable, unavailable, unavailable]);
+  const harness = await loadHarness();
+  await harness.pollSnapshot(true);
+  for (const minutes of [5, 10]) {
+    Date.now = () => originalNow() + minutes * 60_000;
+    await harness.pollSnapshot(true);
+    await settleBackgroundWork();
+  }
+  assert.equal((await harness.fetchAisSignals()).density.length, 1, 'still inside the serve limit');
+  Date.now = () => originalNow() + 15.2 * 60_000;
+  await harness.pollSnapshot(true);
+  await settleBackgroundWork();
+  assert.deepEqual(await harness.fetchAisSignals(), { disruptions: [], density: [] });
   harness.disconnectAisStream();
 });
