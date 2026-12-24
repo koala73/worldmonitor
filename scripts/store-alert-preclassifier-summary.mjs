@@ -53,6 +53,10 @@ export function readValidatedSummary(summaryPath, day) {
     const parsed = JSON.parse(readFileSync(summaryPath, 'utf8'));
     const validated = validateSummaryForDay(parsed, day);
     if (!validated) return { summary: null, reason: `summary file invalid or day mismatch for ${day}` };
+    if (validated.galleryChecksV1 === undefined || validated.pendingRetrospectives === undefined ||
+        validated.excludedRetrospectives === undefined) {
+      return { summary: null, reason: 'summary lacks retrospective verification fields; rerun the current audit' };
+    }
     return { summary: validated, reason: null };
   } catch {
     return { summary: null, reason: 'summary file unreadable JSON' };

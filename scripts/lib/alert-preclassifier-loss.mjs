@@ -52,14 +52,33 @@ export async function auditCriticalReferences(input, transport, previous) {
   // Rotate past the last attempt even on failure. Keep the cursor in the
   // full eligible order so resolving the last attempt cannot reset it.
   const wordings = initial.criticalWordings.map((copies) => ({ copies, checks: copies.map(evidence) }));
+  const candidates = new Map();
+  const ruledOut = new Set();
+  for (const { checks } of wordings) {
+    if (checks.includes(false)) continue;
+    for (const id of checks) {
+      if (typeof id !== 'string') continue;
+      if (galleryChecksV1[id] === false) ruledOut.add(checks);
+      if (!candidates.has(id)) candidates.set(id, []);
+      candidates.get(id).push(checks);
+    }
+  }
   const keys = [...links.keys()];
   const start = previous?.day === input.day ? keys.indexOf(previous.galleryCursor) + 1 : 0;
   let galleryCursor;
-  const unchecked = [...keys.slice(start), ...keys.slice(0, start)].filter((key) => !Object.hasOwn(galleryChecksV1, key));
-  for (const key of unchecked.slice(0, MAX_GOOGLE_LOOKUPS)) {
+  let attempts = 0;
+  for (const key of [...keys.slice(start), ...keys.slice(0, start)]) {
+    if (attempts === MAX_GOOGLE_LOOKUPS) break;
+    if (Object.hasOwn(galleryChecksV1, key)) continue;
+    // A negative result, including one found this run, rules out the whole
+    // wording. Another wording can still need the same article.
+    const affected = candidates.get(key);
+    if (!affected?.some((checks) => !ruledOut.has(checks))) continue;
+    attempts++;
     galleryCursor = key;
     const result = await googleNews.resolveGoogleNewsArticleLink(links.get(key), { transport, allowedHosts });
     if (result.outcome === 'resolved' || result.outcome === 'off-catalog') galleryChecksV1[key] = isAnnualGallery(result.link);
+    if (galleryChecksV1[key] === false) for (const checks of affected) ruledOut.add(checks);
   }
   for (const { copies, checks } of wordings) {
     const results = checks.map((check) => typeof check === 'string' ? galleryChecksV1[check] : check);

@@ -166,6 +166,20 @@ describe('critical reference verification', () => {
     }
   });
 
+  it('skips links in a disqualified wording but checks a link shared with another candidate', async () => {
+    const mixed = Array.from({ length: 9 }, (_, i) => ({ ...copy, link: google + i }));
+    const other = { ...mixed[8], title: 'Missile attack damages port facilities in a coastal city' };
+    let requests = 0;
+    const result = await check([...mixed, { ...copy, url: 'https://example.org/feed' }, other], async (_url, init) => {
+      requests++;
+      return { status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
+        : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', gallery])]]) };
+    });
+    assert.equal(requests, 2);
+    assert.deepEqual(result.retrospectives, [other.title]);
+    assert.equal(result.pendingRetrospectives, 0);
+  });
+
   it('finishes nine verifications over two runs using the persisted daily summary', async () => {
     let requests = 0;
     const copies = Array.from({ length: 9 }, (_, i) => ({ ...copy, link: google + i }));
@@ -208,11 +222,14 @@ describe('critical reference verification', () => {
   it('retries failures and reuses confirmed non-gallery decisions', async () => {
     const failed = await check([copy], async () => { throw new Error('timeout'); });
     assert.deepEqual(failed.galleryChecksV1, {});
-    const retry = await check([copy], async (_url, init) => ({
+    const copies = [copy, { ...copy, link: google + '2' }];
+    const retry = await check(copies, async (_url, init) => ({
       status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
         : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', 'https://www.reuters.com/world/news/'])]]),
     }), { day: DAY, galleryChecksV1: failed.galleryChecksV1 });
-    const cached = await check([copy], undefined, { day: DAY, galleryChecksV1: retry.galleryChecksV1 });
+    assert.deepEqual(Object.values(retry.galleryChecksV1), [false]);
+    const cached = await check(copies, async () => assert.fail('cached negative rules out this wording'),
+      { day: DAY, galleryChecksV1: retry.galleryChecksV1 });
     assert.equal(cached.pendingRetrospectives, 0);
     assert.equal(cached.counts.alertable.lostCritical, 1);
   });

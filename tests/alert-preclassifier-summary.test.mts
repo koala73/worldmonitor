@@ -114,6 +114,20 @@ test('persistPreclassifierSummary writes summary key and clears failure sentinel
     assert.deepEqual(sentCommands[0].slice(3), ['EX', String(SUMMARY_TTL_SECONDS)]);
     assert.deepEqual(sentCommands[1].slice(0, 2), ['SET', 'shadow:alert-preclassifier-audit:v1:2026-11-30']);
     assert.deepEqual(sentCommands[2], ['DEL', failureStatusKey('2026-11-30')]);
+    const legacy = { ...summary };
+    delete legacy.pendingRetrospectives;
+    delete legacy.excludedRetrospectives;
+    delete legacy.galleryChecksV1;
+    writeFileSync(file, JSON.stringify(legacy));
+    const invalid = await persistPreclassifierSummary({
+      day: summary.day, summaryPath: file, redisUrl: 'https://redis.example.test', redisToken: 'tok',
+      fetchImpl: async (_url, init) => {
+        const commands = JSON.parse(String(init.body));
+        assert.deepEqual(commands.map((cmd) => cmd[1]), [failureStatusKey(summary.day)]);
+        return new Response(JSON.stringify([{ result: 'OK' }]));
+      },
+    });
+    assert.equal(invalid.stored, 'failure_sentinel');
     writeFileSync(file, JSON.stringify({ ...summary, pendingRetrospectives: 1, settled: false }));
     await persistPreclassifierSummary({
       day: summary.day, summaryPath: file, redisUrl: 'https://redis.example.test', redisToken: 'tok',

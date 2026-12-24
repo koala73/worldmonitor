@@ -295,7 +295,10 @@ async function main() {
 
   console.log(`\nExcluded retrospective wordings: ${audit.retrospectives.length}`);
   for (const title of audit.retrospectives) console.log(`  ${title}`);
-  if (audit.pendingRetrospectives) console.log(`Provisional losses: ${audit.pendingRetrospectives} critical wordings need Google News verification (lookup failed or budget exhausted).`);
+  if (audit.pendingRetrospectives) {
+    console.log(`Provisional losses: ${audit.pendingRetrospectives} critical wordings need Google News verification (lookup failed or budget exhausted).`);
+    console.log('Hold cap changes for the entire window. Older digests may show this day as missing and still suggest caps from other days.');
+  }
   console.log(`\nLost critical stories: ${audit.lostCritical.length}`);
   for (const s of audit.lostCritical) {
     console.log(`  ${iso(s.firstSeenAt)}  ${s.title}`);

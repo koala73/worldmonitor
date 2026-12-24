@@ -243,6 +243,7 @@ export function evaluateAlertPreclassifierLoss(
   const pendingVerification = reauditableRows.some((r) => r.summary?.pendingRetrospectives);
   const hasPending = state.rows.some((r) => r.status === "pending");
   const totalLostCritical = auditedRows.reduce((sum, r) => sum + (r.summary?.lost.critical ?? 0), 0);
+  const excluded = auditedRows.reduce((sum, r) => sum + (r.summary?.excludedRetrospectives ?? 0), 0);
 
   const incompleteSummaryParts: string[] = [];
   if (reauditableRows.length > 0) {
@@ -451,7 +452,6 @@ export function evaluateAlertPreclassifierLoss(
         },
         { label: "Lost", value: `${s.lost.stories} total` },
         { label: "Critical / High", value: `${s.lost.critical} lost critical · ${s.lost.high} lost high` },
-        ...(s.excludedRetrospectives ? [{ label: "Excluded retrospective headlines", value: String(s.excludedRetrospectives) }] : []),
         { label: "By gate", value: gateList(s.gates) },
         { label: "Not alertable", value: `${s.notAlertableLost} lost (${gateList(s.notAlertGates)})` },
       ],
@@ -488,7 +488,8 @@ export function evaluateAlertPreclassifierLoss(
         statusText,
       ];
     }),
-    note: `A day is complete when its largest capture gap is at most ${minutes(MAX_CAPTURE_GAP_MS)} and its largest Google gap at most ${minutes(MAX_GOOGLE_GAP_MS)}. Each UTC day settles 36h after the day ends and is audited at 12:15 UTC (D+2), so 02:00 UTC digests reflect through D−3.`,
+    note: (excluded ? `Excluded retrospective headlines across audited days: ${excluded}. ` : "") +
+      `A day is complete when its largest capture gap is at most ${minutes(MAX_CAPTURE_GAP_MS)} and its largest Google gap at most ${minutes(MAX_GOOGLE_GAP_MS)}. Each UTC day settles 36h after the day ends and is audited at 12:15 UTC (D+2), so 02:00 UTC digests reflect through D−3.`,
   });
 
   const allLostCritical = auditedRows.flatMap((r) =>
