@@ -477,8 +477,9 @@ export class Panel {
     }
 
     this.content.addEventListener('click', (e) => {
-      const target = (e.target as HTMLElement).closest('[data-panel-retry]');
-      if (!target) return;
+      // A script can dispatch on a Text node, which has no closest().
+      const target = e.target instanceof Element ? e.target : (e.target instanceof Node ? e.target.parentElement : null);
+      if (!target?.closest('[data-panel-retry]')) return;
       this.retryCallback?.();
     });
 
