@@ -22,7 +22,7 @@ Set these before enabling strict relay auth.
 
 | Variable | Required | Example | Notes |
 | --- | --- | --- | --- |
-| `AISSTREAM_API_KEY` | Yes | `ais_...` | Required for AIS upstream WebSocket feed. |
+| `AISSTREAM_API_KEY` | With the default `AIS_FEED_PROVIDER` | `ais_...` | Key for the default AIS upstream WebSocket feed. Another provider needs its own key instead. |
 | `RELAY_SHARED_SECRET` | Yes | `wm_relay_prod_...` | Must exactly match Vercel value. |
 | `RELAY_AUTH_HEADER` | Recommended | `x-relay-key` | Must match Vercel if changed from default. |
 
@@ -40,7 +40,11 @@ Set these before enabling strict relay auth.
 
 | Variable | Set On | Default | Required | Purpose |
 | --- | --- | --- | --- | --- |
-| `AISSTREAM_API_KEY` | Railway | none | Yes | Auth for AIS upstream stream source. |
+| `AISSTREAM_API_KEY` | Railway | none | When a feed slot is `aisstream` | Auth for the aisstream.io stream. |
+| `AIS_FEED_PROVIDER` | Railway | `aisstream` | No | Provider of ship positions: `aisstream`, `openwaters` or `pelyr`. An unknown name turns AIS off. It never falls back to another provider. |
+| `AIS_SECONDARY_FEED_PROVIDER` | Railway | none (off) | No | Second provider that runs beside the first. It takes the same names and must differ from `AIS_FEED_PROVIDER`. See [Two AIS feeds](#two-ais-feeds). |
+| `OPENWATERS_API_KEY` | Railway | none | When a feed slot is `openwaters` | Auth for the Open Waters stream. Needs a plan with worldwide coverage. |
+| `PELYR_API_KEY` | Railway | none | When a feed slot is `pelyr` | Auth for the Pelyr stream. Needs a plan with no area limit. |
 | `VITE_AISSTREAM_API_KEY` | Local dev only | none | No | Local fallback if `AISSTREAM_API_KEY` is missing. Not recommended for production. |
 | `PORT` | Railway/local | `3004` | No | HTTP server listen port for relay process. |
 | `RELAY_BIND_HOST` | Local | all interfaces | No | Address the relay listens on. Native installs outside Docker set `127.0.0.1`; leave unset on Railway. |
@@ -108,6 +112,17 @@ route has not been deployed.
 | `AIS_RECONNECT_MAX_MS` | Railway | `300000` (min `100`) | No | Ordinary ceiling for the reconnect ladder. |
 | `AIS_THROTTLE_RECONNECT_MAX_MS` | Railway | `1800000` (min `100`, and never below `AIS_RECONNECT_MAX_MS`) | No | Escalated ceiling applied once the provider throttles persistently. Clamped up to `AIS_RECONNECT_MAX_MS` when configured lower, so escalation can never shorten the wait and reconnect harder while being throttled. |
 | `AIS_THROTTLE_ESCALATE_AFTER` | Railway | `5` (min `1`) | No | Consecutive HTTP 429 upgrade rejections before the escalated ceiling applies. |
+
+### Two AIS feeds
+
+With `AIS_SECONDARY_FEED_PROVIDER` set, the relay holds one connection per provider. Each has its own retries, and losing one does not affect the other.
+
+- One vessel gives one row. The newest position wins, and the row's `source` names the provider it came from.
+- A row never combines providers. A position from one feed is not filled in with a ship type or name from another.
+- `sources` in `/ais/snapshot` lists the providers behind the published data. `/health` lists each feed under `ingestion.aisSnapshot.upstream.feeds`.
+- Raw provider messages reach WebSocket clients from `aisstream` only. Pelyr's licence forbids passing them on, and Open Waters includes AISHub data, which has the same rule.
+
+Open Waters data is under the Open Database License (ODbL). Counts such as vessel density use both feeds. Review the ODbL terms before you run Open Waters beside a paid feed.
 
 ## Rate Limit / Logging / Metrics
 

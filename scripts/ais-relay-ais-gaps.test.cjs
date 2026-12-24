@@ -58,7 +58,7 @@ assert.ok(relaySource.includes('const AIS_GAPS_TTL = 3600'),
 assert.ok(relaySource.includes('const lastFixAt = vesselLastFixSeen.get(mmsi);'),
   'the dark-ship return check must read the prior fix from vesselLastFixSeen');
 assert.ok(relaySource.includes('darkShipReturns.set(mmsi, now)'),
-  'dark-ship returns must be recorded at ingestion time in processPositionReportForSnapshot');
+  'dark-ship returns must be recorded at ingestion time in processAisPosition');
 assert.ok(relaySource.includes('vesselLastFixSeen.set(mmsi, now)'),
   'the last-fix map must be updated on every position report');
 assert.ok(relaySource.includes('const lastFixCutoff = now - LAST_FIX_RETENTION_MS;'),
@@ -72,7 +72,7 @@ const { countDarkShips, seedAisGaps } = loadFunctions(['countDarkShips', 'seedAi
 // The eval'd function bodies resolve free variables against globalThis.
 globalThis.GAP_THRESHOLD = GAP_THRESHOLD_MS;
 
-const STUB_GLOBALS = ['darkShipReturns', 'AIS_GAPS_REDIS_KEY', 'AIS_GAPS_TTL', 'countDarkShips', 'envelopeWrite', 'upstashSet', 'getAisPositionFreshness'];
+const STUB_GLOBALS = ['darkShipReturns', 'AIS_GAPS_REDIS_KEY', 'AIS_GAPS_TTL', 'countDarkShips', 'envelopeWrite', 'upstashSet', 'getAisPositionFreshness', 'getAisSources'];
 function withStubs(stubs, fn) {
   const saved = {};
   for (const key of STUB_GLOBALS) {
@@ -127,6 +127,7 @@ test('seedAisGaps publishes one envelope and one seed-meta stamp on a single clo
     envelopeWrite,
     upstashSet,
     getAisPositionFreshness: () => ({ currentPositionReady: true, positionAgeMs: 1000 }),
+    getAisSources: () => ['openwaters'],
   }, async () => {
     await seedAisGaps();
 
@@ -134,6 +135,7 @@ test('seedAisGaps publishes one envelope and one seed-meta stamp on a single clo
     assert.ok(envelope, 'must write the maritime:ais-gaps:v1 envelope');
     assert.equal(envelope.ttlSeconds, 3600);
     assert.equal(envelope.data.darkShips, 1, 'envelope data carries the dark-ship count');
+    assert.deepEqual(envelope.data.sources, ['openwaters'], 'envelope data names the AIS feeds behind the count');
     assert.equal(typeof envelope.data.sampledAt, 'number', 'envelope data carries the content clock');
     assert.equal(envelope.meta.recordCount, 1);
     assert.equal(envelope.meta.fetchedAt, envelope.data.sampledAt, '#6775: one clock for _seed and payload');
@@ -155,6 +157,7 @@ test('seedAisGaps publishes OK_ZERO when no vessel went dark', () => {
     envelopeWrite,
     upstashSet,
     getAisPositionFreshness: () => ({ currentPositionReady: true, positionAgeMs: 1000 }),
+    getAisSources: () => ['openwaters'],
   }, async () => {
     await seedAisGaps();
 
@@ -178,6 +181,7 @@ test('seedAisGaps skips BOTH writes while the AIS sensor is blind', () => {
     envelopeWrite,
     upstashSet,
     getAisPositionFreshness: () => ({ currentPositionReady: false, positionAgeMs: 10 * 60 * 1000 }),
+    getAisSources: () => ['openwaters'],
   }, async () => {
     await seedAisGaps();
     assert.equal(writes.length, 0, 'a blind sensor must not publish an OK it cannot back');
@@ -197,6 +201,7 @@ test('seedAisGaps surfaces write failures instead of logging success', () => {
     envelopeWrite: async () => false,
     upstashSet,
     getAisPositionFreshness: () => ({ currentPositionReady: true, positionAgeMs: 1000 }),
+    getAisSources: () => ['openwaters'],
   }, async () => {
     try {
       await seedAisGaps();
