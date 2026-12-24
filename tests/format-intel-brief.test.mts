@@ -77,6 +77,17 @@ describe('formatIntelBrief markdown and ISO headings', () => {
   });
 });
 
+describe('formatIntelBrief lines with bold text at both ends', () => {
+  it('keeps the first and the last word bold, not the text between them', () => {
+    const html = formatIntelBrief('**Egypt** faces pressure from **Iran**');
+    assert.equal(html, '<div class="brief-para"><strong>Egypt</strong> faces pressure from <strong>Iran</strong></div>');
+  });
+
+  it('still unwraps a line that is bold as a whole', () => {
+    assert.equal(formatIntelBrief('**Transit is halted [1].**'), '<div class="brief-para">Transit is halted [1].</div>');
+  });
+});
+
 describe('formatIntelBrief evidence citations and whole-line headings', () => {
   const evidence = [
     { id: 'E1', label: 'Unsafe link', value: '12', asOf: '2026-09-20T00:00:00.000Z', url: 'javascript:alert(1)' },

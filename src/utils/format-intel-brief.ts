@@ -33,7 +33,8 @@ function unwrapBriefEmphasisLine(line: string): string {
   for (let i = 0; i < 4; i++) {
     const next = current
       .replace(/^#{1,6}\s+/, '')
-      .replace(/^\*\*(.*)\*\*$/, '$1')
+      // One pair around the whole line, not "**A** and **B**".
+      .replace(/^\*\*((?:(?!\*\*).)*)\*\*$/, '$1')
       .trim();
     if (next === current) break;
     current = next;
