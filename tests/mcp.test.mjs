@@ -3786,6 +3786,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.equal(data.country_code, 'AE');
     assert.ok(innerUrl !== null, 'inner vessel-snapshot fetch must happen');
     assert.ok(!/sw_lat|ne_lat/.test(innerUrl), 'inner fetch must NOT send a bbox (handler caps at 10°/side)');
+    assert.equal(data.available, true);
     assert.equal(data.total_zones, 1, 'North Sea zone must be filtered out of AE results');
     assert.equal(data.total_disruptions, 1, 'Taiwan Strait must be filtered out of AE results');
     assert.equal(data.density_zones[0].name, 'Strait of Hormuz');
@@ -3793,6 +3794,16 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.equal(data.disruptions[0].dark_ships, 3);
     assert.equal(data.snapshot_at, new Date(1711620000000).toISOString(), 'snapshotAt wire field must populate snapshot_at');
     assert.ok(data.bounding_box?.sw_lat !== undefined, 'bounding_box must be present');
+  });
+
+  it('get_maritime_activity says unavailable instead of zero when AIS is down (#11665)', async () => {
+    globalThis.fetch = async () => Response.json({ dataAvailable: false, fetchedAt: 1711620000000 });
+    const res = await handler(makeReq('POST', callBody('get_maritime_activity', { country_code: 'AE' })));
+    const data = JSON.parse((await res.json()).result.content[0].text);
+    assert.equal(data.available, false);
+    for (const field of ['snapshot_at', 'total_zones', 'total_disruptions', 'density_zones', 'disruptions']) {
+      assert.equal(field in data, false, `${field} must be absent, not zero`);
+    }
   });
 
   it('get_maritime_activity keeps dateline-adjacent results when the pad crosses ±180 (FJ)', async () => {

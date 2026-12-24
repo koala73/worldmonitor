@@ -81,6 +81,7 @@ export interface AisSnapshotStatus {
   connected: boolean;
   vessels: number;
   messages: number;
+  sources: string[];
 }
 
 export interface SnapshotCandidateReport {

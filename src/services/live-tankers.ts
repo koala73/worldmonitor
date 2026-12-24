@@ -7,8 +7,9 @@
 //   (NOT `server/.../_chokepoint-ids.ts` — that file strips lat/lon).
 // - One getVesselSnapshot call per chokepoint, ±2° box around centroid.
 // - In-memory cache, 60s TTL per chokepoint key.
-// - On per-zone failure, returns last successful response (graceful
-//   degradation; one outage doesn't blank the whole layer).
+// - On per-zone failure, returns the last successful response for up to
+//   MAX_STALE_MS (one outage doesn't blank the whole layer, and a lost AIS feed
+//   doesn't leave old positions on a live map).
 //
 // The handler-side cache (server/worldmonitor/maritime/v1/get-vessel-snapshot.ts)
 // also caches by quantized bbox + tankers flag at 60s TTL, and the gateway
@@ -37,6 +38,7 @@ const BBOX_HALF_DEGREES = 2;
 // Cache TTL must match the gateway 'live' tier's s-maxage (60s). Going
 // shorter wastes CDN cache hits; going longer breaks the freshness contract.
 const CACHE_TTL_MS = 60_000;
+const MAX_STALE_MS = 10 * 60_000;
 
 // Default chokepoints whose live tankers we render. Energy-relevant subset
 // of the full chokepoint registry — global trade hubs that aren't oil/gas
@@ -89,13 +91,16 @@ async function fetchOne(c: ChokepointRegistryEntry, signal?: AbortSignal): Promi
     },
     { signal },
   );
-  return resp.snapshot?.tankerReports ?? [];
+  // An unavailable snapshot is not a zone without tankers.
+  if (!resp.dataAvailable || !resp.snapshot) throw new Error('AIS snapshot unavailable');
+  return resp.snapshot.tankerReports;
 }
 
 /**
  * Fetch tanker positions for a set of chokepoints, returning per-zone
- * results. Failed zones return their last successful data with `stale: true`;
- * if a zone has never succeeded, it's omitted from the return value.
+ * results. Failed zones return their last successful data with `stale: true`
+ * until it is MAX_STALE_MS old. After that, or if a zone has never succeeded,
+ * the zone is omitted from the return value.
  *
  * @param chokepoints - chokepoints to query. Defaults to the energy-relevant
  *                      subset (Hormuz, Suez, Bab el-Mandeb, Malacca, Panama,
@@ -139,8 +144,10 @@ export async function fetchLiveTankers(
       } catch (err) {
         // Per-zone failure: serve last-known data if any. The layer
         // continues rendering even if one chokepoint's relay is flaky.
-        if (slot) return { chokepoint: c, tankers: slot.data, stale: true };
-        throw err; // no last-known data → drop this zone
+        if (slot && now - slot.fetchedAt < MAX_STALE_MS) {
+          return { chokepoint: c, tankers: slot.data, stale: true };
+        }
+        throw err; // no usable last-known data → drop this zone
       }
     }),
   );

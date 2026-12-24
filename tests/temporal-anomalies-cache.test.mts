@@ -847,6 +847,16 @@ describe('server-side producers for client-reported metrics (#7574)', () => {
     assert.ok(anomaly);
     assert.equal(anomaly.currentCount, 6);
   });
+
+  it('does not fold a vessel count into the baseline when the posture was built without AIS (#11665)', async () => {
+    const { response, calls } = await runWithRedisStub({
+      'theater-posture:sebuf:v1': redisValueFor('vessels', { ...livePosture(), aisAvailable: false }),
+      [baselineKeyFor('vessels')]: dueBaseline(),
+      'maritime:ais-gaps:v1': redisValueFor('ais_gaps', liveGaps()),
+    });
+    assert.equal(response.anomalies.some((a) => a.type === 'vessels'), false);
+    assert.equal(calls.some((c) => c.method === 'POST' && c.key === baselineKeyFor('vessels')), false);
+  });
 });
 
 describe('temporal anomalies content-age extractor (#7141)', () => {

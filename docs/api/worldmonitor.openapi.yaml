@@ -23305,10 +23305,8 @@ paths:
                   in: query
                   description: |-
                     When true, populate VesselSnapshot.tanker_reports with per-vessel
-                     position reports for AIS ship-type 80-89 (tanker class). Used by the
-                     Energy Atlas live-tanker map layer. Stored separately from
-                     candidate_reports (which is military-only) so consumers self-select
-                     via this flag rather than the response field changing meaning.
+                     position reports for AIS ship types 80-89 (tankers). Kept apart from
+                     candidate_reports, which is military-only.
                   required: false
                   example: true
                   schema:
@@ -58726,10 +58724,8 @@ components:
                     type: boolean
                     description: |-
                         When true, populate VesselSnapshot.tanker_reports with per-vessel
-                         position reports for AIS ship-type 80-89 (tanker class). Used by the
-                         Energy Atlas live-tanker map layer. Stored separately from
-                         candidate_reports (which is military-only) so consumers self-select
-                         via this flag rather than the response field changing meaning.
+                         position reports for AIS ship types 80-89 (tankers). Kept apart from
+                         candidate_reports, which is military-only.
             description: GetVesselSnapshotRequest specifies filters for the vessel snapshot.
         worldmonitor_maritime_v1_GetVesselSnapshotResponse:
             type: object
@@ -58747,7 +58743,7 @@ components:
                     type: boolean
                     description: |-
                         True when snapshot is populated. False means an absent snapshot is
-                         graceful degradation because the relay snapshot is unavailable.
+                         graceful degradation because current AIS data is unavailable.
             description: GetVesselSnapshotResponse contains the vessel traffic snapshot.
         worldmonitor_maritime_v1_VesselSnapshot:
             type: object
@@ -58881,6 +58877,11 @@ components:
                     type: integer
                     format: int32
                     description: Total AIS messages processed in the current session.
+                sources:
+                    type: array
+                    items:
+                        type: string
+                        description: AIS providers the vessel data came from, e.g. "aisstream".
             description: AisSnapshotStatus reports relay health at the time of the snapshot.
         worldmonitor_maritime_v1_SnapshotCandidateReport:
             type: object

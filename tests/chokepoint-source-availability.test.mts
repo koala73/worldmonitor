@@ -249,7 +249,7 @@ describe('chokepoint source availability', () => {
             description: 'Observed AIS congestion.',
           }],
           snapshotAt: Date.now(),
-          status: { connected: true, vessels: 10, messages: 20 },
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
         });
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -291,7 +291,7 @@ describe('chokepoint source availability', () => {
           density: [],
           disruptions: [],
           snapshotAt: Date.now(),
-          status: { connected: true, vessels: 10, messages: 20 },
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
         });
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -337,7 +337,7 @@ describe('chokepoint source availability', () => {
           density: [],
           disruptions: [],
           snapshotAt: Date.now(),
-          status: { connected: true, vessels: 10, messages: 20 },
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
         });
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -375,7 +375,7 @@ describe('chokepoint source availability', () => {
           density: [],
           disruptions: [],
           snapshotAt: Date.now(),
-          status: { connected: true, vessels: 10, messages: 20 },
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
         });
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -402,7 +402,7 @@ describe('chokepoint source availability', () => {
           density: [],
           disruptions: [],
           snapshotAt: Date.now(),
-          status: { connected: true, vessels: 10, messages: 20 },
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
         });
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -457,7 +457,7 @@ describe('chokepoint source availability', () => {
     const harness = redisHarness(async (url) => {
       if (url.includes('msi.nga.mil')) return Response.json([]);
       if (url.startsWith('https://relay.test/ais/snapshot')) return Response.json({
-        density: [], disruptions: [], snapshotAt: Date.now(), status: { connected: true, vessels: 10, messages: 20 },
+        density: [], disruptions: [], snapshotAt: Date.now(), status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
       });
       throw new Error(`unexpected fetch: ${url}`);
     });
@@ -529,7 +529,7 @@ describe('chokepoint source availability', () => {
     const harness = redisHarness(async (url) => {
       if (url.includes('msi.nga.mil')) return Response.json([]);
       if (url.startsWith('https://relay.test/ais/snapshot')) return Response.json({
-        density: [], disruptions: [], snapshotAt: Date.now(), status: { connected: true, vessels: 10, messages: 20 },
+        density: [], disruptions: [], snapshotAt: Date.now(), status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
       });
       throw new Error(`unexpected fetch: ${url}`);
     });
