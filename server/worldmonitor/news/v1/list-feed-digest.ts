@@ -3781,7 +3781,7 @@ async function recordLabelPool(servable: readonly ParsedItem[], variant: string,
   await runRedisTransaction([['SET', labelPoolKey(variant, lang), JSON.stringify({ generatedAt: now, items }), 'EX', LABEL_POOL_TTL_SECONDS]], false, timeout);
 }
 
-const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
+export const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
 // Matches RELAY_RECENCY_MS in scripts/ais-relay.cjs: items inside the relay's
 // 15-minute recency gate always rank ahead of older items when allocating the
 // bounded pool slots under RELAY_GATES_READY=1.

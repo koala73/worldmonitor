@@ -4,6 +4,7 @@
 // (scripts/record-alert-reference-feeds.mjs) with everything the pipeline
 // tracked, served or scored, and names the gate behind each story it never
 // saw. Pure: scripts/audit-alert-preclassifier-loss.mjs does the reads.
+import { ALERT_POOL_WINDOW_MS } from '../../server/worldmonitor/news/v1/list-feed-digest.ts';
 import { jaccardSimilarity } from './brief-dedup-jaccard.mjs';
 import { BREAKING_WIRES, STORY_MATCH_MIN, groupStories, stems } from './alert-miss-audit.mjs';
 import { DIGEST_STATES, REFERENCE_WINDOW_MS, normalizeTitle, titleHash } from './alert-reference-capture.mjs';
@@ -248,7 +249,12 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
     const gateCopies = copies.filter(alertable);
     const bestRank = Math.min(...gateCopies.map((c) => stateOrder(c.digest.state)));
     const bestState = DIGEST_STATES[bestRank] ?? gateCopies.find((c) => stateOrder(c.digest.state) === bestRank).digest.state;
-    const gate = GATES[bestState] ?? UNKNOWN_GATE;
+    // A kept rank can come from a much later cache snapshot. If every
+    // alertable copy was already too old for the pool at first capture,
+    // we cannot infer a category cap loss or when the upstream listed it.
+    const lateReference = bestState === 'kept' && gateCopies.every((c) =>
+      Number.isFinite(c.publishedAt) && c.firstSeenAt - c.publishedAt > ALERT_POOL_WINDOW_MS);
+    const gate = lateReference ? 'late_reference' : GATES[bestState] ?? UNKNOWN_GATE;
     gates[gate] = (gates[gate] ?? 0) + 1;
     const verdict = groupVerdict(eligible);
     if (verdict.level !== 'critical') {

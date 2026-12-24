@@ -709,7 +709,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
           gate: "feed_cap",
           feeds: ["reuters-world"],
           rank: 9,
-          firstSeenAt: Date.parse("2026-12-07T08:00:00Z"),
+          firstSeenAt: Date.parse("2026-12-08T01:50:00Z"),
         },
       ],
       capNeed: [{ feed: "reuters-world", cap: 9, stories: 1, unranked: 0 }],
@@ -730,6 +730,9 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(partialKill.phase).toBe("running");
     expect(partialKill.immediateAlerts[0]?.eventKey).toBe("lost_critical_2026-12-07");
     expect(partialKill.immediateAlerts[0]?.dedupeScope).toBe("event");
+    for (const slots of [partialKill.detailSlots, partialKill.immediateAlerts[0]?.detailSlots]) {
+      expect(JSON.stringify(slots)).toContain("first reference 2026-12-08 01:50 UTC");
+    }
     expect(partialKill.nextAction).toContain("reuters-world >= 9");
 
     // Same lost critical once Day 7 has settled -> phase: "final"

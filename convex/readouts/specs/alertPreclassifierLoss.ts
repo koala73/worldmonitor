@@ -62,7 +62,11 @@ export interface PreclassifierWindowState {
 }
 
 const minutes = (ms: number) => `${Math.round(ms / 60_000)} min`;
-const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+function lossMeta(item: PreclassifierSummary["lostCritical"][number]): string {
+  const seen = new Date(item.firstSeenAt).toISOString().slice(0, 16).replace("T", " ");
+  const gate = item.gate === "late_reference" ? "late_reference (outside alert pool window)" : item.gate;
+  return `first reference ${seen} UTC · gate ${gate} · best digest evidence: ${item.feeds.join(", ")} · rank ${item.rank ?? "unknown"}`;
+}
 const gateList = (gates: Record<string, number>) =>
   Object.entries(gates)
     .map(([gate, n]) => `${gate}=${n}`)
@@ -312,7 +316,7 @@ export function evaluateAlertPreclassifierLoss(
           accent: "red",
           items: s.lostCritical.slice(0, MAX_LISTED_STORIES).map((item) => ({
             headline: item.title,
-            meta: `${hhmm(item.firstSeenAt)} UTC · gate ${item.gate} · ${item.feeds.join(", ")} · rank ${item.rank ?? "unknown"}`,
+            meta: lossMeta(item),
           })),
         },
       ],
@@ -485,7 +489,7 @@ export function evaluateAlertPreclassifierLoss(
       accent: "red",
       items: listed.map((x) => ({
         headline: x.title,
-        meta: `${x.day} ${hhmm(x.firstSeenAt)} UTC · gate ${x.gate} · ${x.feeds.join(", ")} · rank ${x.rank ?? "unknown"}`,
+        meta: `audit ${x.day} · ${lossMeta(x)}`,
       })),
       note:
         allLostCritical.length > listed.length

@@ -120,6 +120,23 @@ describe('fuzzy match boundary', () => {
 });
 
 describe('gate mapping', () => {
+  it('keeps a critical loss when every reference arrived after pool expiry, without blaming the category cap', () => {
+    const title = 'Missile attack on a police station';
+    const first = { ...record('Wire A', title, 'notListed', { seen: '11:00' }), publishedAt: at('00:00') };
+    const kept = { ...record('Wire B', title, 'kept', { seen: '19:00', rank: 3 }), publishedAt: at('00:00') };
+    const result = audit([kept, first]);
+    assert.equal(result.counts.alertable.lostCritical, 1);
+    assert.deepEqual(result.gates, { late_reference: 1 });
+    assert.equal(result.lostCritical[0].gate, 'late_reference');
+    assert.equal(result.lostCritical[0].firstSeenAt, first.firstSeenAt);
+    assert.deepEqual(result.capNeed, []);
+
+    // A single copy at the inclusive six-hour boundary or without a date prevents that inference.
+    for (const publishedAt of [at('05:00'), null]) {
+      assert.equal(audit([kept, { ...first, publishedAt }]).lostCritical[0].gate, 'category_cap_no_pool');
+    }
+  });
+
   const cases = [
     ['kept', 'category_cap_no_pool'],
     ['beyondCap', 'feed_cap'],
