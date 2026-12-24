@@ -2775,10 +2775,19 @@ export async function fetchCrossStraitActivitySnapshot({
           const html = await fetchBoundedText(requestFetchFn, url, mndContract, diagnostic);
           rows = parseTaiwanMndList(html);
           if (rows.length === 0) {
-            mndErrors.push('MND_LIST_ROWS_MISSING');
             mndRequestDiagnostics.push({
               ...diagnostic, errorCode: 'MND_LIST_ROWS_MISSING', elapsedMs: Math.round(monotonicNow() - startedAt),
             });
+            // MND's edge answers Railway egress with HTTP 200 and a zero-byte
+            // body (since 2026-12-23) while the proxy still gets the list. A
+            // page with markup but no rows is a layout problem the proxy
+            // cannot fix, so only the empty body is retried there.
+            if (attempt === 0 && html.trim() === '' && mndProxyFetchFn && requestFetchFn === fetchFn
+              && listRequestCount < MND_MAX_LIST_PAGES_PER_BACKFILL_RUN
+              && hasMndOutboundBudget({ runStartedAt, nowFn, cadenceMs: REQUEST_CADENCE_MS })) {
+              continue;
+            }
+            mndErrors.push('MND_LIST_ROWS_MISSING');
           } else {
             mndPreferredFetchFn = requestFetchFn;
             if (attempt > 0 && mndProxyFetchFn) {

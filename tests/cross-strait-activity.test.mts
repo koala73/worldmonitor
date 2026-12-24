@@ -3210,6 +3210,39 @@ describe('quantified cross-Strait activity (#5575)', () => {
     assert.equal(mnd.requestDiagnostics[1].recoveredVia, 'direct');
   });
 
+  it('retries an MND list through the proxy when direct returns 200 with an empty body', async () => {
+    // Production since 2026-12-23: MND answers Railway egress with HTTP 200 and
+    // a zero-byte body, while the residential proxy receives the full list.
+    const transports: string[] = [];
+    const snapshot = await fetchCrossStraitActivitySnapshot({
+      now: Date.parse(retrievedAt), proxyUrl: '', mndProxyUrl: 'https://proxy.test',
+      sleepFn: async () => {},
+      fetchFn: async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes('mod.go.jp')) return new Response(usableJapanEnglishIndex);
+        transports.push(`direct:${new URL(url).pathname}`);
+        return new Response('', { status: 200 });
+      },
+      proxyRequestFn: async (url: string) => {
+        transports.push(`proxy:${new URL(url).pathname}`);
+        return { status: 200, buffer: Buffer.from(url.includes('plaactlist')
+          ? mndListWithCount(1) : fixture('mnd-detail.html')) };
+      },
+    });
+    const mnd = snapshot.sources.find(source => source.id === 'taiwan-mnd');
+
+    assert.deepEqual(transports.slice(0, 2), ['direct:/en/news/plaactlist', 'proxy:/en/news/plaactlist']);
+    assert.ok(transports.slice(2).every(row => row.startsWith('proxy:')));
+    assert.ok(transports.includes('proxy:/en/News/PLAAct/90000'));
+    assert.equal(mnd.transportStatus, 'fresh');
+    assert.deepEqual(mnd.errorCodes, []);
+    const { elapsedMs, ...listFailure } = mnd.requestDiagnostics[0];
+    assert.deepEqual(listFailure, {
+      path: '/en/news/plaactlist', purpose: 'list', attempt: 1,
+      stage: 'parse', httpStatus: 200, errorCode: 'MND_LIST_ROWS_MISSING', recoveredVia: 'proxy',
+    });
+  });
+
   it('uses direct retry when a preferred proxy later times out on an MND detail', async () => {
     const transports: string[] = [];
     const secondDetailUrl = 'https://www.mnd.gov.tw/en/News/PLAAct/90001';
