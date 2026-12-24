@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 
 import { auditableFrom, auditLoss, auditCriticalReferences, keywordRecall, representativeCopy, storyVerdict } from '../scripts/lib/alert-preclassifier-loss.mjs';
 import { titleHash } from '../scripts/lib/alert-reference-capture.mjs';
+import { auditSummary, validateSummaryForDay } from '../scripts/lib/alert-preclassifier-summary.mts';
 
 const { isOtherLanguageCandidate } = createRequire(import.meta.url)('../scripts/lib/digest-stale-gate.cjs');
 
@@ -125,10 +126,10 @@ describe('critical reference verification', () => {
   const google = 'https://news.google.com/rss/articles/ABCDEFGHIJKLMNOP';
   const copy = { ...record('Reuters — Kuwait', title, 'kept', { rank: 3 }), link: google,
     url: 'https://news.google.com/rss/search?q=site%3Areuters.com+Kuwait', publishedAt: at('00:00') };
-  const check = (records, transport) => auditCriticalReferences({
+  const check = (records, transport, previous) => auditCriticalReferences({
     records, day: DAY, runs: fullDay, pipeline: { trackedHashes: new Set(), titles: [] },
     labels: () => ({ cached: 'critical', keyword: 'low' }),
-  }, transport);
+  }, transport, previous);
 
   it('resolves a repeated Google link once and removes the annual gallery from the loss and reference totals', async () => {
     const calls = [];
@@ -165,17 +166,40 @@ describe('critical reference verification', () => {
     }
   });
 
-  it('keeps a critical wording provisional when the lookup budget runs out', async () => {
+  it('finishes nine verifications over two runs using the persisted daily summary', async () => {
     let requests = 0;
     const copies = Array.from({ length: 9 }, (_, i) => ({ ...copy, link: google + i }));
-    const result = await check(copies, async (_url, init) => {
+    const transport = async (_url, init) => {
       requests++;
       return { status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
         : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', gallery])]]) };
-    });
+    };
+    const result = await check(copies, transport);
     assert.equal(requests, 16);
     assert.equal(result.pendingRetrospectives, 1);
     assert.equal(result.counts.alertable.lostCritical, 1);
+    const classifier = { llm: true, ready: true, verdicts: 1, wanted: 1, fallbacks: 0 };
+    const stored = JSON.stringify(auditSummary(DAY, result, classifier, true));
+    assert.equal(stored.includes('ABCDEFGHIJKLMNOP'), false);
+    const previous = validateSummaryForDay(JSON.parse(stored), DAY);
+    assert.equal(previous.settled, false);
+    const retry = await check(copies, transport, previous);
+    assert.equal(requests, 18);
+    assert.equal(retry.pendingRetrospectives, 0);
+    assert.equal(retry.counts.alertable.lostCritical, 0);
+    assert.equal(auditSummary(DAY, retry, classifier, true).settled, true);
+  });
+
+  it('retries failures and reuses confirmed non-gallery decisions', async () => {
+    const failed = await check([copy], async () => { throw new Error('timeout'); });
+    assert.deepEqual(failed.galleryChecksV1, {});
+    const retry = await check([copy], async (_url, init) => ({
+      status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
+        : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', 'https://www.reuters.com/world/news/'])]]),
+    }), { day: DAY, galleryChecksV1: failed.galleryChecksV1 });
+    const cached = await check([copy], undefined, { day: DAY, galleryChecksV1: retry.galleryChecksV1 });
+    assert.equal(cached.pendingRetrospectives, 0);
+    assert.equal(cached.counts.alertable.lostCritical, 1);
   });
 
   it('does not require a retry if a second copy rules out exclusion', async () => {

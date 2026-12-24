@@ -9,7 +9,7 @@ import { hasRetrospectivePrefix } from '../../shared/non-event-alert.js';
 import googleNews from './google-news-article-link.cjs';
 import { jaccardSimilarity } from './brief-dedup-jaccard.mjs';
 import { BREAKING_WIRES, STORY_MATCH_MIN, groupStories, stems } from './alert-miss-audit.mjs';
-import { DIGEST_STATES, REFERENCE_WINDOW_MS, normalizeTitle, titleHash } from './alert-reference-capture.mjs';
+import { DIGEST_STATES, REFERENCE_WINDOW_MS, normalizeTitle, sha256Hex, titleHash } from './alert-reference-capture.mjs';
 import { MAX_CAPTURE_GAP_MS } from './alert-preclassifier-summary.mts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -25,8 +25,11 @@ function isAnnualGallery(link) {
 
 /** Check only unseen critical wordings. Keep uncertain copies and recompute
  * grouping, severity and cap recommendations if any wording was excluded. */
-export async function auditCriticalReferences(input, transport) {
+export async function auditCriticalReferences(input, transport, previous) {
   const initial = auditLoss(input);
+  // Recheck catalog eligibility on every run. Only reuse definitive decisions
+  // for the same immutable Google article ID in this day's validated summary.
+  const galleryChecksV1 = previous?.day === input.day ? { ...previous.galleryChecksV1 } : {};
   const resolved = new Map();
   const allowedHosts = new Set(['reuters.com']);
   const excluded = new Set();
@@ -43,11 +46,14 @@ export async function auditCriticalReferences(input, transport) {
     if (['reuters.com', 'www.reuters.com'].includes(source.hostname)) return isAnnualGallery(copy.link);
     const id = googleNews.googleNewsArticleId(copy.link);
     if (!id || !googleNews.googleNewsSiteHosts({ feeds: [copy] }).has('reuters.com')) return false;
+    const key = sha256Hex(id);
+    if (Object.hasOwn(galleryChecksV1, key)) return galleryChecksV1[key];
     if (!resolved.has(id)) {
       if (resolved.size >= MAX_GOOGLE_LOOKUPS) return null;
       const result = await googleNews.resolveGoogleNewsArticleLink(copy.link, { transport, allowedHosts });
-      resolved.set(id, result.outcome === 'resolved' ? isAnnualGallery(result.link)
-        : result.outcome === 'off-catalog' ? false : null);
+      const checked = result.outcome === 'resolved' || result.outcome === 'off-catalog';
+      if (checked) galleryChecksV1[key] = isAnnualGallery(result.link);
+      resolved.set(id, checked ? galleryChecksV1[key] : null);
     }
     return resolved.get(id);
   }
@@ -67,7 +73,7 @@ export async function auditCriticalReferences(input, transport) {
     for (const copy of copies) excluded.add(copy);
   }
   const audit = excluded.size ? auditLoss({ ...input, records: input.records.filter((r) => !excluded.has(r)) }) : initial;
-  return { ...audit, retrospectives, pendingRetrospectives };
+  return { ...audit, retrospectives, pendingRetrospectives, galleryChecksV1 };
 }
 // Match MAX_CAPTURE_GAP_MS (60 min): GitHub Actions midnight cron congestion
 // routinely delays the first post-00:00 UTC tick to 00:34-00:56 UTC even when

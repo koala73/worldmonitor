@@ -761,6 +761,10 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(pendingLookup.verdict).toBe("KILL");
     expect(pendingLookup.phase).toBe("running");
     expect(pendingLookup.immediateAlerts[0]?.subjectDetail).toContain("provisional");
+    expect(pendingLookup.immediateAlerts[0]?.eventKey).not.toBe(finalKill.immediateAlerts[0]?.eventKey);
+    expect(pendingLookup.immediateAlerts[0]?.summary).toContain("workflow_dispatch");
+    expect(pendingLookup.immediateAlerts[0]?.detailSlots).toBeUndefined();
+    expect(JSON.stringify(pendingLookup.detailSlots)).toContain("Google News verification pending");
     expect(pendingLookup.nextAction).toContain("2026-12-07");
     expect(pendingLookup.nextAction).not.toContain("Change per-feed cap");
     expect(JSON.stringify(pendingLookup.detailSlots)).not.toContain("Per-feed cap sizing");

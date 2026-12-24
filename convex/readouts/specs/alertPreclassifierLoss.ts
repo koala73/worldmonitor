@@ -80,7 +80,7 @@ const settlesOn = (day: string) =>
 export function dayReauditableReasons(s: PreclassifierSummary): string[] {
   const reasons: string[] = [];
   if (s.pendingRetrospectives) reasons.push(`${s.pendingRetrospectives} critical headlines await Google News verification`);
-  if (!s.settled) reasons.push("audited with --unsettled, before the day's late copies arrived");
+  if (!s.settled && !s.pendingRetrospectives) reasons.push("audited with --unsettled, before the day's late copies arrived");
   if (!s.classifier.llm) {
     reasons.push("run with --no-llm: severities are the keyword level only");
   } else if (!s.classifier.ready) {
@@ -305,11 +305,21 @@ export function evaluateAlertPreclassifierLoss(
   if (lostRows.length > 0) {
     const latestLost = lostRows[lostRows.length - 1]!;
     const s = latestLost.summary!;
-    immediateAlerts.push({
+    // A retry can deliver the stored notice after a newer audit. Keep it
+    // dated and separate from the confirmed story list and its delivery key.
+    if (s.pendingRetrospectives) {
+      immediateAlerts.push({
+        eventKey: `verification_pending_${latestLost.day}`,
+        dedupeScope: "event",
+        label: "Critical alert verification pending",
+        subjectDetail: `Alert loss audit ${latestLost.day}: provisional result`,
+        summary: `The ${opts.period} readout could not verify all Google News links for ${latestLost.day}. Check the latest daily digest for the outcome. If still pending, rerun alert-preclassifier-audit via workflow_dispatch for ${latestLost.day} before ${redoBy(latestLost.day)}.`,
+      });
+    } else immediateAlerts.push({
       eventKey: `lost_critical_${latestLost.day}`,
       dedupeScope: "event",
       label: "Lost critical alerts before classifier",
-      subjectDetail: `Alert loss audit ${latestLost.day}: ${s.lost.critical} critical lost before classifier${s.pendingRetrospectives ? " (provisional)" : ""}`,
+      subjectDetail: `Alert loss audit ${latestLost.day}: ${s.lost.critical} critical lost before classifier`,
       summary: `${s.lost.critical} critical ${s.lost.critical === 1 ? "story" : "stories"} never reached the classifier on ${latestLost.day} (gates: ${gateList(s.gates)}).`,
       detailSlots: [
         {
@@ -361,7 +371,7 @@ export function evaluateAlertPreclassifierLoss(
     cause = `${totalLostCritical} critical lost across ${lostRows.map((r) => r.day).join(", ")}.${other}`;
     nextAction =
       (pendingVerification
-        ? "Verify unresolved Google News links before changing caps."
+        ? "Resume Google News verification via alert-preclassifier-audit workflow_dispatch before changing caps."
         : caps.length
         ? `Change per-feed cap (#11492, now ${CURRENT_FEED_CAP}): ${caps.join("; ")}`
         : `Inspect non-cap lost critical gates (#11492): ${gateList(state.otherGates)}`) +
@@ -466,8 +476,9 @@ export function evaluateAlertPreclassifierLoss(
     headers: ["Day", "Reference", "Lost", "Critical", "Capture gap", "Google gap", "Status"],
     rows: state.rows.map((r) => {
       const x = r.summary;
-      const statusText =
-        r.status === "pending" ? `settles ${settlesOn(r.day)} 12:00 UTC` : STATUS_LABEL[r.status];
+      const statusText = x?.pendingRetrospectives
+        ? "PROVISIONAL · Google News verification pending"
+        : r.status === "pending" ? `settles ${settlesOn(r.day)} 12:00 UTC` : STATUS_LABEL[r.status];
       return [
         r.day,
         x ? String(x.referenceStories.alertable) : "—",

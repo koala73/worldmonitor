@@ -57,11 +57,13 @@ test('auditSummary builds v1 ReadoutSummary and exports pinned gap thresholds', 
   );
   assert.equal(summary.v, 1);
   assert.equal(summary.day, '2026-11-30');
-  assert.equal(summary.settled, true);
+  assert.equal(summary.settled, false);
+  assert.deepEqual(summary.capNeed, []);
   assert.equal(summary.lost.critical, 1);
   assert.equal(summary.fuzzyCritical, 1);
   assert.equal(summary.excludedRetrospectives, 1);
   assert.equal(summary.pendingRetrospectives, 1);
+  assert.equal(validateSummaryForDay({ ...summary, galleryChecksV1: { bad: true } }, summary.day), null);
   assert.equal(validateSummaryForDay({ ...summary, pendingRetrospectives: -1 }, summary.day), null);
   assert.equal(validateSummaryForDay({ ...summary, excludedRetrospectives: -1 }, summary.day), null);
   assert.deepEqual(validateSummaryForDay(summary, '2026-11-30'), summary);

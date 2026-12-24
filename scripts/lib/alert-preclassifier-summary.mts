@@ -25,7 +25,8 @@ export interface ReadoutSummary {
   excludedRetrospectives?: number;
   pendingRetrospectives?: number;
   classifier: { llm: boolean; ready: boolean; verdicts: number; wanted: number; fallbacks: number };
-  /** False when run with --unsettled before the day's late copies arrived. */
+  galleryChecksV1?: Record<string, boolean>;
+  /** Legacy readers also require settled=false while verification is pending. */
   settled: boolean;
   coverage: {
     runs: number;
@@ -55,6 +56,7 @@ export interface AuditResultLike {
   lostCritical: Array<{ title: string; gate: string; feeds: string[]; rank: number | null; firstSeenAt: number }>;
   fuzzyCritical: unknown[];
   retrospectives?: string[];
+  galleryChecksV1?: Record<string, boolean>;
   pendingRetrospectives?: number;
   coverage: {
     runs: number;
@@ -95,7 +97,8 @@ export function auditSummary(
     excludedRetrospectives: audit.retrospectives?.length ?? 0,
     pendingRetrospectives: audit.pendingRetrospectives ?? 0,
     classifier: { ...classifier },
-    settled,
+    galleryChecksV1: audit.galleryChecksV1 ?? {},
+    settled: settled && !audit.pendingRetrospectives,
     coverage: {
       runs: coverage.runs,
       largestGapMs: coverage.largestGapMs,
@@ -104,7 +107,7 @@ export function auditSummary(
       googleLargestGapMs: coverage.googleLargestGapMs,
       feedFailures: coverage.feedFailures.length,
     },
-    capNeed: audit.capNeed.map((n) => ({ ...n })),
+    capNeed: audit.pendingRetrospectives ? [] : audit.capNeed.map((n) => ({ ...n })),
   };
 }
 
@@ -119,6 +122,8 @@ export function validateSummaryForDay(raw: unknown, day: string): ReadoutSummary
   if (raw.v !== 1 || raw.day !== day) return null;
   if (!isFiniteNum(raw.generatedAt)) return null;
   if (typeof raw.settled !== 'boolean') return null;
+  if (raw.galleryChecksV1 !== undefined && (!isPlainObj(raw.galleryChecksV1)
+    || !Object.entries(raw.galleryChecksV1).every(([key, value]) => /^[a-f0-9]{64}$/.test(key) && typeof value === 'boolean'))) return null;
   if (!isFiniteNum(raw.notAlertableLost) || !isFiniteNum(raw.fuzzyCritical)) return null;
   if (raw.pendingRetrospectives !== undefined && (!isFiniteNum(raw.pendingRetrospectives) || !Number.isSafeInteger(raw.pendingRetrospectives) || raw.pendingRetrospectives < 0)) return null;
   if (raw.excludedRetrospectives !== undefined && (!isFiniteNum(raw.excludedRetrospectives) || !Number.isSafeInteger(raw.excludedRetrospectives) || raw.excludedRetrospectives < 0)) return null;
