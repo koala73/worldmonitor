@@ -31,6 +31,9 @@ export async function auditCriticalReferences(input, transport) {
   const allowedHosts = new Set(['reuters.com']);
   const excluded = new Set();
   const retrospectives = [];
+  let pendingRetrospectives = 0;
+  // null means a retry could change the verdict. A definite false on
+  // any copy keeps the wording regardless of the other lookups.
   async function retrospective(copy) {
     if (hasRetrospectivePrefix(copy.title)) return true;
     // The recorder gets url from the feed catalog. Both link and
@@ -41,26 +44,30 @@ export async function auditCriticalReferences(input, transport) {
     const id = googleNews.googleNewsArticleId(copy.link);
     if (!id || !googleNews.googleNewsSiteHosts({ feeds: [copy] }).has('reuters.com')) return false;
     if (!resolved.has(id)) {
-      if (resolved.size >= MAX_GOOGLE_LOOKUPS) return false;
+      if (resolved.size >= MAX_GOOGLE_LOOKUPS) return null;
       const result = await googleNews.resolveGoogleNewsArticleLink(copy.link, { transport, allowedHosts });
-      resolved.set(id, isAnnualGallery(result.link));
+      resolved.set(id, result.outcome === 'resolved' ? isAnnualGallery(result.link)
+        : result.outcome === 'off-catalog' ? false : null);
     }
     return resolved.get(id);
   }
   for (const copies of initial.criticalWordings) {
     let confirmed = true;
     for (const copy of copies) {
-      if (!await retrospective(copy)) {
+      const status = await retrospective(copy);
+      if (status === false) {
         confirmed = false;
         break;
       }
+      if (status === null) confirmed = null;
     }
+    if (confirmed === null) pendingRetrospectives++;
     if (!confirmed) continue;
     retrospectives.push(copies[0].title);
     for (const copy of copies) excluded.add(copy);
   }
   const audit = excluded.size ? auditLoss({ ...input, records: input.records.filter((r) => !excluded.has(r)) }) : initial;
-  return { ...audit, retrospectives };
+  return { ...audit, retrospectives, pendingRetrospectives };
 }
 // Match MAX_CAPTURE_GAP_MS (60 min): GitHub Actions midnight cron congestion
 // routinely delays the first post-00:00 UTC tick to 00:34-00:56 UTC even when

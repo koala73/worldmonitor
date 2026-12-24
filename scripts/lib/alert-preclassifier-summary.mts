@@ -23,6 +23,7 @@ export interface ReadoutSummary {
   lostCritical: Array<{ title: string; gate: string; feeds: string[]; rank: number | null; firstSeenAt: number }>;
   fuzzyCritical: number;
   excludedRetrospectives?: number;
+  pendingRetrospectives?: number;
   classifier: { llm: boolean; ready: boolean; verdicts: number; wanted: number; fallbacks: number };
   /** False when run with --unsettled before the day's late copies arrived. */
   settled: boolean;
@@ -54,6 +55,7 @@ export interface AuditResultLike {
   lostCritical: Array<{ title: string; gate: string; feeds: string[]; rank: number | null; firstSeenAt: number }>;
   fuzzyCritical: unknown[];
   retrospectives?: string[];
+  pendingRetrospectives?: number;
   coverage: {
     runs: number;
     largestGapMs: number;
@@ -91,6 +93,7 @@ export function auditSummary(
     })),
     fuzzyCritical: audit.fuzzyCritical.length,
     excludedRetrospectives: audit.retrospectives?.length ?? 0,
+    pendingRetrospectives: audit.pendingRetrospectives ?? 0,
     classifier: { ...classifier },
     settled,
     coverage: {
@@ -117,6 +120,7 @@ export function validateSummaryForDay(raw: unknown, day: string): ReadoutSummary
   if (!isFiniteNum(raw.generatedAt)) return null;
   if (typeof raw.settled !== 'boolean') return null;
   if (!isFiniteNum(raw.notAlertableLost) || !isFiniteNum(raw.fuzzyCritical)) return null;
+  if (raw.pendingRetrospectives !== undefined && (!isFiniteNum(raw.pendingRetrospectives) || !Number.isSafeInteger(raw.pendingRetrospectives) || raw.pendingRetrospectives < 0)) return null;
   if (raw.excludedRetrospectives !== undefined && (!isFiniteNum(raw.excludedRetrospectives) || !Number.isSafeInteger(raw.excludedRetrospectives) || raw.excludedRetrospectives < 0)) return null;
   if (!isCountMap(raw.gates) || !isCountMap(raw.notAlertGates)) return null;
 

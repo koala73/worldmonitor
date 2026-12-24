@@ -749,6 +749,22 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(finalKill.verdict).toBe("KILL");
     expect(finalKill.phase).toBe("final");
 
+    // A failed Google lookup keeps the red alert but must not retire the window.
+    const pendingLookup = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: { ...allCleanSummaries, "2026-12-07": { ...day2Lost, pendingRetrospectives: 1 } },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-15", now: Date.parse("2026-12-15T14:35:00Z"), window: FIXTURE_WINDOW },
+    );
+    expect(pendingLookup.verdict).toBe("KILL");
+    expect(pendingLookup.phase).toBe("running");
+    expect(pendingLookup.immediateAlerts[0]?.subjectDetail).toContain("provisional");
+    expect(pendingLookup.nextAction).toContain("2026-12-07");
+    expect(pendingLookup.nextAction).not.toContain("Change per-feed cap");
+    expect(JSON.stringify(pendingLookup.detailSlots)).not.toContain("Per-feed cap sizing");
+
     // Lost critical with Day 7 overdue-missing (no pending left, but redo needed) stays running
     const killWithMissingDay7 = evaluateAlertPreclassifierLoss(
       okAdapterResult("redis-shadow", {

@@ -139,6 +139,7 @@ describe('critical reference verification', () => {
     });
     assert.deepEqual(calls, ['news.google.com', 'news.google.com']);
     assert.deepEqual(result.retrospectives, [title]);
+    assert.equal(result.pendingRetrospectives, 0);
     assert.equal(result.referenceStories.alertable, 0);
     assert.equal(result.counts.alertable.lost, 0);
     assert.equal(result.counts.alertable.lostCritical, 0);
@@ -160,7 +161,27 @@ describe('critical reference verification', () => {
     for (const link of [google, gallery.replace('reuters.com', 'reuters.com.example'), gallery.replace('one-photo-every-week', 'tehran-strike')]) {
       const result = await check([direct, { ...direct, link, url: link === google ? copy.url : direct.url }], async () => { throw new Error('timeout'); });
       assert.equal(result.lostCritical[0].gate, 'late_reference');
+      assert.equal(result.pendingRetrospectives, link === google ? 1 : 0);
     }
+  });
+
+  it('keeps a critical wording provisional when the lookup budget runs out', async () => {
+    let requests = 0;
+    const copies = Array.from({ length: 9 }, (_, i) => ({ ...copy, link: google + i }));
+    const result = await check(copies, async (_url, init) => {
+      requests++;
+      return { status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
+        : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', gallery])]]) };
+    });
+    assert.equal(requests, 16);
+    assert.equal(result.pendingRetrospectives, 1);
+    assert.equal(result.counts.alertable.lostCritical, 1);
+  });
+
+  it('does not require a retry if a second copy rules out exclusion', async () => {
+    const result = await check([copy, record('AP', title, 'kept')], async () => { throw new Error('timeout'); });
+    assert.equal(result.pendingRetrospectives, 0);
+    assert.equal(result.counts.alertable.lostCritical, 1);
   });
 
   it('preserves a new attack alongside a retrospective on the same subject', async () => {

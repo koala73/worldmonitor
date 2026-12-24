@@ -291,6 +291,7 @@ async function main() {
 
   console.log(`\nExcluded retrospective wordings: ${audit.retrospectives.length}`);
   for (const title of audit.retrospectives) console.log(`  ${title}`);
+  if (audit.pendingRetrospectives) console.log(`Provisional losses: ${audit.pendingRetrospectives} critical wordings need Google News verification (lookup failed or budget exhausted).`);
   console.log(`\nLost critical stories: ${audit.lostCritical.length}`);
   for (const s of audit.lostCritical) {
     console.log(`  ${iso(s.firstSeenAt)}  ${s.title}`);

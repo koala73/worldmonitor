@@ -79,6 +79,7 @@ const settlesOn = (day: string) =>
 /** Incomplete reasons that re-running `alert-preclassifier-audit` can fix. */
 export function dayReauditableReasons(s: PreclassifierSummary): string[] {
   const reasons: string[] = [];
+  if (s.pendingRetrospectives) reasons.push(`${s.pendingRetrospectives} critical headlines await Google News verification`);
   if (!s.settled) reasons.push("audited with --unsettled, before the day's late copies arrived");
   if (!s.classifier.llm) {
     reasons.push("run with --no-llm: severities are the keyword level only");
@@ -239,6 +240,7 @@ export function evaluateAlertPreclassifierLoss(
       dayCaptureGapReasons(r.summary).length > 0,
   );
   const redoRows = [...reauditableRows, ...captureGapOnlyRows];
+  const pendingVerification = reauditableRows.some((r) => r.summary?.pendingRetrospectives);
   const hasPending = state.rows.some((r) => r.status === "pending");
   const totalLostCritical = auditedRows.reduce((sum, r) => sum + (r.summary?.lost.critical ?? 0), 0);
 
@@ -307,7 +309,7 @@ export function evaluateAlertPreclassifierLoss(
       eventKey: `lost_critical_${latestLost.day}`,
       dedupeScope: "event",
       label: "Lost critical alerts before classifier",
-      subjectDetail: `Alert loss audit ${latestLost.day}: ${s.lost.critical} critical lost before classifier`,
+      subjectDetail: `Alert loss audit ${latestLost.day}: ${s.lost.critical} critical lost before classifier${s.pendingRetrospectives ? " (provisional)" : ""}`,
       summary: `${s.lost.critical} critical ${s.lost.critical === 1 ? "story" : "stories"} never reached the classifier on ${latestLost.day} (gates: ${gateList(s.gates)}).`,
       detailSlots: [
         {
@@ -358,7 +360,9 @@ export function evaluateAlertPreclassifierLoss(
         : "";
     cause = `${totalLostCritical} critical lost across ${lostRows.map((r) => r.day).join(", ")}.${other}`;
     nextAction =
-      (caps.length
+      (pendingVerification
+        ? "Verify unresolved Google News links before changing caps."
+        : caps.length
         ? `Change per-feed cap (#11492, now ${CURRENT_FEED_CAP}): ${caps.join("; ")}`
         : `Inspect non-cap lost critical gates (#11492): ${gateList(state.otherGates)}`) +
       redoNote +
@@ -499,7 +503,7 @@ export function evaluateAlertPreclassifierLoss(
     });
   }
 
-  if (state.capChanges.length > 0) {
+  if (state.capChanges.length > 0 && !pendingVerification) {
     detailSlots.push({
       kind: "facts",
       title: `Per-feed cap sizing (current cap ${CURRENT_FEED_CAP})`,

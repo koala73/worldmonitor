@@ -67,6 +67,7 @@ export interface PreclassifierSummary {
   }>;
   fuzzyCritical: number;
   excludedRetrospectives?: number;
+  pendingRetrospectives?: number;
   classifier: {
     llm: boolean;
     ready: boolean;
@@ -325,6 +326,7 @@ export function validatePreclassifierSummary(
   if (raw.v !== 1 || raw.day !== day) return null;
   if (!isFiniteNum(raw.generatedAt) || typeof raw.settled !== "boolean") return null;
   if (!isFiniteNum(raw.notAlertableLost) || !isFiniteNum(raw.fuzzyCritical)) return null;
+  if (raw.pendingRetrospectives !== undefined && (!isFiniteNum(raw.pendingRetrospectives) || !Number.isSafeInteger(raw.pendingRetrospectives) || raw.pendingRetrospectives < 0)) return null;
   if (raw.excludedRetrospectives !== undefined && (!isFiniteNum(raw.excludedRetrospectives) || !Number.isSafeInteger(raw.excludedRetrospectives) || raw.excludedRetrospectives < 0)) return null;
   if (!isCountMap(raw.gates) || !isCountMap(raw.notAlertGates)) return null;
 
