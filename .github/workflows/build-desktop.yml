@@ -338,7 +338,7 @@ jobs:
       # ── Build (signed) ──
       - name: Build Tauri app (signed)
         if: steps.apple-signing.outputs.available == 'true' && env.SKIP_SIGNING != 'true'
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # `vite build` in `build:desktop` outgrew Node's default ~1.7 GB heap
@@ -380,7 +380,7 @@ jobs:
       # ── Build (unsigned — no Apple certs) ──
       - name: Build Tauri app (unsigned)
         if: steps.apple-signing.outputs.available != 'true' || env.SKIP_SIGNING == 'true'
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # `vite build` in `build:desktop` outgrew Node's default ~1.7 GB heap
