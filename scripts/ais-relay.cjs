@@ -120,11 +120,14 @@ const {
   alertLatency,
   formatAlertLatency,
   resolveClassifyApiBase,
+  relayApiLoopSkipReason,
   fetchWarmPing,
 } = require('./lib/classify-digest-request.cjs');
 // Base for the cache warm-pings below: API_BASE_URL on self-host (compose points
 // it at the app container), production otherwise. Same resolver as Classify (#7437).
 const RELAY_API_BASE = resolveClassifyApiBase();
+// Non-null when every call to RELAY_API_BASE would 401; the loops that call it stay off.
+const RELAY_API_LOOP_SKIP_REASON = relayApiLoopSkipReason();
 const {
   DIGEST_WARM_ACTIVATION_KEY,
   DIGEST_WARM_HEARTBEAT_KEY,
@@ -6803,6 +6806,10 @@ async function checkDigestBuilds() {
 }
 
 async function startClassifySeedLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[Classify] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   if (!UPSTASH_ENABLED) {
     console.log('[Classify] Disabled (no Upstash Redis)');
     return;
@@ -6861,6 +6868,10 @@ async function seedDigestWarm() {
 }
 
 function startDigestWarmLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[DigestWarm] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   if (!UPSTASH_ENABLED) {
     console.log('[DigestWarm] Disabled (no Upstash Redis)');
     return;
@@ -7217,6 +7228,10 @@ async function seedServiceStatuses() {
 }
 
 function startServiceStatusesSeedLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[ServiceStatuses] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   console.log(`[ServiceStatuses] Seed loop starting (interval ${SERVICE_STATUSES_SEED_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('ServiceStatuses', 'seed-meta:infra:service-statuses', SERVICE_STATUSES_SEED_INTERVAL_MS, seedServiceStatuses, (e) => console.warn('[ServiceStatuses] Initial seed error:', e?.message || e), (e) => console.warn('[ServiceStatuses] Seed error:', e?.message || e));
 }
@@ -8310,7 +8325,7 @@ const RELAY_API_KEY = process.env.WORLDMONITOR_RELAY_KEY || '';
 // typo'd name, missing on a fresh Railway deploy) is visible in the first
 // log lines instead of waiting for the first 401. PR #3565 review P2.
 if (!RELAY_API_KEY) {
-  console.warn('[Relay] WORLDMONITOR_RELAY_KEY not set — warm-pings will 401 (no Origin-trust fallback since #3541). Set the same value on the Railway relay and the Vercel api project.');
+  console.warn(`[Relay] WORLDMONITOR_RELAY_KEY not set — warm-pings will 401 (no Origin-trust fallback since #3541)${RELAY_API_LOOP_SKIP_REASON ? ', so the warm-ping, Classify and DigestWarm loops stay off' : ''}. Set the same value on the Railway relay and the Vercel api project.`);
 } else {
   console.log('[Relay] WORLDMONITOR_RELAY_KEY configured — warm-pings will send X-WorldMonitor-Key');
 }
@@ -8359,6 +8374,10 @@ async function seedCiiWarmPing() {
 }
 
 function startCiiWarmPingLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[CII] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   console.log(`[CII] Warm-ping loop starting (interval ${CII_WARM_PING_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('CII', 'seed-meta:intelligence:risk-scores', CII_WARM_PING_INTERVAL_MS, seedCiiWarmPing, (e) => console.warn('[CII] Initial warm-ping error:', e?.message || e), (e) => console.warn('[CII] Warm-ping error:', e?.message || e));
 }
@@ -8418,6 +8437,10 @@ async function seedChokepointWarmPing() {
 }
 
 function startChokepointWarmPingLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[Chokepoints] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   console.log(`[Chokepoints] Warm-ping loop starting (interval ${CHOKEPOINT_WARM_PING_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('Chokepoints', 'seed-meta:supply_chain:chokepoints', CHOKEPOINT_WARM_PING_INTERVAL_MS, seedChokepointWarmPing, (e) => console.warn('[Chokepoints] Initial warm-ping error:', e?.message || e), (e) => console.warn('[Chokepoints] Warm-ping error:', e?.message || e));
 }
@@ -8465,6 +8488,10 @@ async function seedCableHealthWarmPing() {
 }
 
 function startCableHealthWarmPingLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[CableHealth] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   console.log(`[CableHealth] Warm-ping loop starting (interval ${CABLE_HEALTH_WARM_PING_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('CableHealth', 'seed-meta:cable-health', CABLE_HEALTH_WARM_PING_INTERVAL_MS, seedCableHealthWarmPing, (e) => console.warn('[CableHealth] Initial warm-ping error:', e?.message || e), (e) => console.warn('[CableHealth] Warm-ping error:', e?.message || e));
 }
