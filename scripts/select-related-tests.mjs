@@ -10,7 +10,11 @@
 // A test is selected when it changed, when its source names a changed path, or
 // when its static, dynamic, template-literal or tsconfig-aliased (`@/…`) imports
 // reach a changed file.
-// Changes to the install, TypeScript config or the runner select every file.
+// Changes to the install, TypeScript config or the runner select every file. A
+// package.json edit that only touches npm scripts (other than the data-test
+// ones) or the version installs nothing, so it selects the tests that name
+// package.json instead: 71% of main's package.json commits from 2026-10-15 to
+// 2026-12-24 were that kind, and each one cost a 54k-test full run locally.
 // The 2026-11-09 audit checked this against two sets of reverted fixes: both
 // times the selection failed exactly the files the full suite failed, in 22-60 s
 // instead of about 350 s.
@@ -94,8 +98,33 @@ function namesPath(text, needle) {
   return false;
 }
 
-export function selectRelatedTests({ root = ROOT, changed, inventory, readSource = (file) => readFileSync(join(root, file), 'utf8') }) {
-  if (changed.some((file) => SELECT_ALL.test(file))) return [...inventory];
+// Top-level package.json keys that change no installed package or module
+// resolution, and the scripts the data-test runner itself depends on.
+const INSTALL_FREE_KEYS = new Set(['scripts', 'version']);
+const RUNNER_SCRIPTS = ['test:data', 'pretest:data'];
+
+// True when two package.json texts differ only in installs-nothing fields. Any
+// text that does not parse to an object counts as an install change.
+export function manifestChangeIsInstallFree(before, after) {
+  let old;
+  let next;
+  try {
+    old = JSON.parse(before);
+    next = JSON.parse(after);
+  } catch {
+    return false;
+  }
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (!isObject(old) || !isObject(next)) return false;
+  for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
+    if (!INSTALL_FREE_KEYS.has(key) && JSON.stringify(old[key]) !== JSON.stringify(next[key])) return false;
+  }
+  return RUNNER_SCRIPTS.every((name) => old.scripts?.[name] === next.scripts?.[name]);
+}
+
+export function selectRelatedTests({ root = ROOT, changed, inventory, installFreeManifest = false, readSource = (file) => readFileSync(join(root, file), 'utf8') }) {
+  const selectsAll = (file) => SELECT_ALL.test(file) && !(installFreeManifest && file === 'package.json');
+  if (changed.some(selectsAll)) return [...inventory];
   const changedSet = new Set(changed);
   const needles = new Set();
   for (const file of changed) {
@@ -152,18 +181,36 @@ function git(root, args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', env });
 }
 
-// Committed, staged, unstaged and untracked changes since the merge base with `base`.
-// --no-renames lists both paths of a rename, so tests that import the old path run.
-export function changedFiles(root = ROOT, base = 'origin/main') {
-  let mergeBase;
+function mergeBaseWith(root, base) {
   try {
-    mergeBase = git(root, ['merge-base', base, 'HEAD']).trim();
+    return git(root, ['merge-base', base, 'HEAD']).trim();
   } catch {
     throw new Error(`Cannot find a merge base with "${base}". Fetch it or pass --base <ref>.`);
   }
+}
+
+// Committed, staged, unstaged and untracked changes since the merge base with `base`.
+// --no-renames lists both paths of a rename, so tests that import the old path run.
+export function changedFiles(root = ROOT, base = 'origin/main') {
+  const mergeBase = mergeBaseWith(root, base);
   const tracked = git(root, ['diff', '--name-only', '--no-renames', '-z', mergeBase]).split('\0');
   const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0');
   return [...new Set([...tracked, ...untracked].filter(Boolean))].sort();
+}
+
+// Compares the working-tree package.json with the merge base's copy. A file
+// missing on either side is an install change.
+export function packageJsonChangeIsInstallFree(root = ROOT, base = 'origin/main') {
+  const mergeBase = mergeBaseWith(root, base);
+  let before;
+  let after;
+  try {
+    before = git(root, ['show', `${mergeBase}:package.json`]);
+    after = readFileSync(join(root, 'package.json'), 'utf8');
+  } catch {
+    return false;
+  }
+  return manifestChangeIsInstallFree(before, after);
 }
 
 // --base <ref> and --list belong to this script; every other argument
@@ -188,7 +235,8 @@ function main(args) {
   const { base, list, runnerArgs } = parseCli(args);
   const changed = changedFiles(ROOT, base);
   const inventory = listInventory(ROOT);
-  const selected = selectRelatedTests({ root: ROOT, changed, inventory });
+  const installFreeManifest = changed.includes('package.json') && packageJsonChangeIsInstallFree(ROOT, base);
+  const selected = selectRelatedTests({ root: ROOT, changed, inventory, installFreeManifest });
   if (list) {
     if (selected.length) console.log(selected.join('\n'));
     return 0;

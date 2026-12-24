@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { changedFiles, listInventory, parseCli, selectRelatedTests, testDataPatterns } from '../scripts/select-related-tests.mjs';
+import { changedFiles, listInventory, manifestChangeIsInstallFree, packageJsonChangeIsInstallFree, parseCli, selectRelatedTests, testDataPatterns } from '../scripts/select-related-tests.mjs';
 
 const dirs = [];
 after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
@@ -71,6 +71,16 @@ describe('selectRelatedTests', () => {
     for (const file of ['package.json', 'package-lock.json', 'tsconfig.api.json', 'scripts/run-data-tests.mjs']) {
       assert.deepEqual(selectRelatedTests({ root, inventory, changed: [file] }), inventory, file);
     }
+  });
+
+  it('selects only the tests that name package.json when its change installs nothing', () => {
+    const scripts = fixture({
+      ...FILES,
+      'tests/reads-manifest.test.mjs': "readFileSync('package.json');\n",
+    });
+    const all = listInventory(scripts);
+    assert.deepEqual(selectRelatedTests({ root: scripts, inventory: all, changed: ['package.json'], installFreeManifest: true }), ['tests/reads-manifest.test.mjs']);
+    assert.deepEqual(selectRelatedTests({ root: scripts, inventory: all, changed: ['package.json', 'package-lock.json'], installFreeManifest: true }), all);
   });
 
   it('selects nothing for a change no test reaches', () => {
@@ -154,6 +164,48 @@ describe('selectRelatedTests', () => {
       'tests/cycle.test.mjs': "import '../src/a.ts';\n",
     });
     assert.deepEqual(selectRelatedTests({ root: cyclic, inventory: listInventory(cyclic), changed: ['src/c.ts'] }), []);
+  });
+});
+
+describe('manifestChangeIsInstallFree', () => {
+  const base = { name: 'wm', version: '1.0.0', scripts: { build: 'vite build', 'test:data': 'node r.mjs', 'pretest:data': 'node d.mjs' }, dependencies: { a: '1.0.0' } };
+  const edit = (change) => JSON.stringify({ ...base, ...change });
+
+  it('accepts edits to other npm scripts and the version', () => {
+    assert.equal(manifestChangeIsInstallFree(JSON.stringify(base), edit({ version: '1.0.1', scripts: { ...base.scripts, build: 'vite build --mode x', lint: 'biome lint' } })), true);
+  });
+
+  it('rejects dependency, override, type and imports edits', () => {
+    for (const change of [{ dependencies: { a: '1.0.1' } }, { devDependencies: { b: '1.0.0' } }, { overrides: { a: '1.0.2' } }, { type: 'module' }, { imports: { '#x': './x.mjs' } }]) {
+      assert.equal(manifestChangeIsInstallFree(JSON.stringify(base), edit(change)), false, JSON.stringify(change));
+    }
+  });
+
+  it('rejects edits to the data-test scripts the runner depends on', () => {
+    for (const name of ['test:data', 'pretest:data']) {
+      assert.equal(manifestChangeIsInstallFree(JSON.stringify(base), edit({ scripts: { ...base.scripts, [name]: 'changed' } })), false, name);
+    }
+  });
+
+  it('rejects text that does not parse to an object', () => {
+    assert.equal(manifestChangeIsInstallFree('{', JSON.stringify(base)), false);
+    assert.equal(manifestChangeIsInstallFree(JSON.stringify(base), '[]'), false);
+  });
+});
+
+describe('packageJsonChangeIsInstallFree', () => {
+  it('compares the working tree package.json with the merge base copy', () => {
+    const root = fixture({ 'package.json': JSON.stringify({ scripts: { build: 'a' }, dependencies: { a: '1.0.0' } }) });
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd: root, env, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    git('branch', 'base');
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { build: 'b' }, dependencies: { a: '1.0.0' } }));
+    assert.equal(packageJsonChangeIsInstallFree(root, 'base'), true);
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { build: 'b' }, dependencies: { a: '2.0.0' } }));
+    assert.equal(packageJsonChangeIsInstallFree(root, 'base'), false);
   });
 });
 
