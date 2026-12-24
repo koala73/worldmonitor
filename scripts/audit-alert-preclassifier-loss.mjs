@@ -41,7 +41,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { loadEnvFile } from './_env-file.mjs';
-import { auditableFrom, auditLoss, keywordRecall, withoutDigestDroppedPages } from './lib/alert-preclassifier-loss.mjs';
+import { auditableFrom, auditLoss, auditCriticalReferences, keywordRecall, withoutDigestDroppedPages } from './lib/alert-preclassifier-loss.mjs';
+import { createGoogleNewsTransport } from './lib/google-news-article-link.cjs';
 import {
   MAX_CAPTURE_GAP_MS,
   MAX_GOOGLE_GAP_MS,
@@ -253,7 +254,7 @@ async function main() {
   const { classifyTitles } = auditLoss(input);
   const llmReady = llm && llmConfigured();
   const llmLevels = llmReady ? await classifyFresh(classifyTitles) : new Map();
-  const audit = auditLoss({ ...input, llmLevels });
+  const audit = await auditCriticalReferences({ ...input, llmLevels }, createGoogleNewsTransport({ fetchImpl: fetch }));
   const fallbacks = llm ? classifyTitles.filter((title) => !llmLevels.has(title)).length : 0;
   const relayCritical = [...new Set(pipelineTitles.dayRows.filter((r) => r.severity === 'critical').map((r) => r.title))];
   const recallSample = relayCritical.slice(0, RECALL_SAMPLE);
@@ -288,6 +289,8 @@ async function main() {
   console.log(`\nLost stories by gate: ${Object.entries(audit.gates).map(([gate, n]) => `${gate}=${n}`).join(', ') || 'none'}`);
   console.log(`Lost stories the relay could not alert on: ${Object.entries(audit.notAlertGates).map(([gate, n]) => `${gate}=${n}`).join(', ') || 'none'}`);
 
+  console.log(`\nExcluded retrospective wordings: ${audit.retrospectives.length}`);
+  for (const title of audit.retrospectives) console.log(`  ${title}`);
   console.log(`\nLost critical stories: ${audit.lostCritical.length}`);
   for (const s of audit.lostCritical) {
     console.log(`  ${iso(s.firstSeenAt)}  ${s.title}`);

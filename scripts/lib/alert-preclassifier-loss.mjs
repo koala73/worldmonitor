@@ -5,12 +5,59 @@
 // tracked, served or scored, and names the gate behind each story it never
 // saw. Pure: scripts/audit-alert-preclassifier-loss.mjs does the reads.
 import { ALERT_POOL_WINDOW_MS } from '../../server/worldmonitor/news/v1/list-feed-digest.ts';
+import { hasRetrospectivePrefix } from '../../shared/non-event-alert.js';
+import googleNews from './google-news-article-link.cjs';
 import { jaccardSimilarity } from './brief-dedup-jaccard.mjs';
 import { BREAKING_WIRES, STORY_MATCH_MIN, groupStories, stems } from './alert-miss-audit.mjs';
 import { DIGEST_STATES, REFERENCE_WINDOW_MS, normalizeTitle, titleHash } from './alert-reference-capture.mjs';
 import { MAX_CAPTURE_GAP_MS } from './alert-preclassifier-summary.mts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_GOOGLE_LOOKUPS = 8;
+
+// Google can date an individual photo caption to the release of a year-end
+// collection. Never infer a retrospective from age, "aftermath", or /pictures/ alone.
+function isAnnualGallery(link) {
+  const url = URL.parse(link);
+  return url?.protocol === 'https:' && ['www.reuters.com', 'reuters.com'].includes(url.hostname)
+    && /^\/pictures\/one-photo-every-week-20\d{2}-20\d{2}-\d{2}-\d{2}(?:\/|$)/.test(url.pathname);
+}
+
+/** Check only unseen critical wordings. Keep uncertain copies and recompute
+ * grouping, severity and cap recommendations if any wording was excluded. */
+export async function auditCriticalReferences(input, transport) {
+  const initial = auditLoss(input);
+  const resolved = new Map();
+  const allowedHosts = new Set(['reuters.com']);
+  const excluded = new Set();
+  const retrospectives = [];
+  async function retrospective(copy) {
+    if (hasRetrospectivePrefix(copy.title)) return true;
+    const id = googleNews.googleNewsArticleId(copy.link);
+    if (!id) return isAnnualGallery(copy.link);
+    if (!/^Reuters\b/i.test(copy.originPublisher || copy.feed)) return false;
+    if (!resolved.has(id)) {
+      if (resolved.size >= MAX_GOOGLE_LOOKUPS) return false;
+      const result = await googleNews.resolveGoogleNewsArticleLink(copy.link, { transport, allowedHosts });
+      resolved.set(id, isAnnualGallery(result.link));
+    }
+    return resolved.get(id);
+  }
+  for (const copies of initial.criticalWordings) {
+    let confirmed = true;
+    for (const copy of copies) {
+      if (!await retrospective(copy)) {
+        confirmed = false;
+        break;
+      }
+    }
+    if (!confirmed) continue;
+    retrospectives.push(copies[0].title);
+    for (const copy of copies) excluded.add(copy);
+  }
+  const audit = excluded.size ? auditLoss({ ...input, records: input.records.filter((r) => !excluded.has(r)) }) : initial;
+  return { ...audit, retrospectives };
+}
 // Match MAX_CAPTURE_GAP_MS (60 min): GitHub Actions midnight cron congestion
 // routinely delays the first post-00:00 UTC tick to 00:34-00:56 UTC even when
 // the previous day's 23:47 tick ran normally, so a tighter cutoff falsely
@@ -209,6 +256,7 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
   const groupVerdict = (group) => group.map(verdictOf).reduce((a, b) => (LEVELS.indexOf(b.level) > LEVELS.indexOf(a.level) ? b : a));
 
   const fuzzyCritical = [];
+  const criticalWordings = [];
   const unseen = [];
   for (const w of wordings) {
     bump(w.eligible, 'wordings');
@@ -225,6 +273,7 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
       continue;
     }
     bump(w.eligible, 'unseen');
+    if (w.eligible && verdictOf(w).level === 'critical') criticalWordings.push(w.copies);
     unseen.push(w);
   }
 
@@ -295,6 +344,7 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
     notAlertGates,
     lostCritical: lostCritical.sort((a, b) => a.firstSeenAt - b.firstSeenAt),
     lostCriticalBySource,
+    criticalWordings,
     classifyTitles,
     largestLost,
     fuzzyCritical,

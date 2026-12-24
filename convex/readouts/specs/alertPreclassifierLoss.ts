@@ -440,6 +440,7 @@ export function evaluateAlertPreclassifierLoss(
         },
         { label: "Lost", value: `${s.lost.stories} total` },
         { label: "Critical / High", value: `${s.lost.critical} lost critical · ${s.lost.high} lost high` },
+        ...(s.excludedRetrospectives ? [{ label: "Excluded retrospective headlines", value: String(s.excludedRetrospectives) }] : []),
         { label: "By gate", value: gateList(s.gates) },
         { label: "Not alertable", value: `${s.notAlertableLost} lost (${gateList(s.notAlertGates)})` },
       ],

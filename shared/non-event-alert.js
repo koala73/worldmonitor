@@ -241,6 +241,11 @@ function hasOpinionUrlSegment(link) {
   }
 }
 
+// Explicit editorial framing only. Anniversary coverage can include a new attack.
+export function hasRetrospectivePrefix(title) {
+  return typeof title === 'string' && HISTORICAL_ALWAYS_RE.some((re) => re.test(title.slice(0, MAX_TITLE_CHARS)));
+}
+
 export function isNonEventAlertHeadline(title, link, publisher) {
   if (typeof title !== 'string') return false;
   const text = title.slice(0, MAX_TITLE_CHARS);
@@ -253,7 +258,7 @@ export function isNonEventAlertHeadline(title, link, publisher) {
   if (ARCHIVE_OR_SLUG_RE.some((re) => re.test(text))) return true;
   if (OPINION_PREFIX_RE.test(text)) return true;
   if (isQuestionHeadline(text, publisher)) return true;
-  if (HISTORICAL_ALWAYS_RE.some((re) => re.test(text))) return true;
+  if (hasRetrospectivePrefix(text)) return true;
   if (HISTORICAL_CONTEXTUAL_RE.some((re) => re.test(text)) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
   if (hasOpinionUrlSegment(link)) return true;
   // The toll rule reads the whole claim, so it skips a title it cannot see the end of.

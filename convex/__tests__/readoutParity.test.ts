@@ -687,6 +687,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
 
     // 1. All 7 days clean -> PASS / final / close #11492
     const allCleanSummaries = Object.fromEntries(days.map((d) => [d, makeCleanPreclassifierDay(d)]));
+    allCleanSummaries["2026-12-12"] = makeCleanPreclassifierDay("2026-12-12", { excludedRetrospectives: 1 });
     const noSentinels = Object.fromEntries(days.map((d) => [d, null]));
     const closeEval = evaluateAlertPreclassifierLoss(
       okAdapterResult("redis-shadow", {
@@ -699,6 +700,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(closeEval.verdict).toBe("PASS");
     expect(closeEval.phase).toBe("final");
     expect(closeEval.nextAction).toContain("Close #11492");
+    expect(JSON.stringify(closeEval.detailSlots)).toContain("Excluded retrospective headlines");
 
     // 2. Day 2 lost critical while Days 3-7 pending -> KILL / phase: "running" (keeps cap sizing alive!)
     const day2Lost = makeCleanPreclassifierDay("2026-12-07", {

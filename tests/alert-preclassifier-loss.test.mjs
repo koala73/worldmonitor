@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-import { auditableFrom, auditLoss, keywordRecall, representativeCopy, storyVerdict } from '../scripts/lib/alert-preclassifier-loss.mjs';
+import { auditableFrom, auditLoss, auditCriticalReferences, keywordRecall, representativeCopy, storyVerdict } from '../scripts/lib/alert-preclassifier-loss.mjs';
 import { titleHash } from '../scripts/lib/alert-reference-capture.mjs';
 
 const { isOtherLanguageCandidate } = createRequire(import.meta.url)('../scripts/lib/digest-stale-gate.cjs');
@@ -116,6 +116,50 @@ describe('fuzzy match boundary', () => {
     assert.equal(seenBy('!!! — ???').unseen, 1);
     const empty = record('Reuters World', '?!', 'notListed');
     assert.equal(audit([empty], { titles: [{ title: '!!!', origin: 'served' }] }).counts.all.unseen, 1);
+  });
+});
+
+describe('critical reference verification', () => {
+  const title = 'Aftermath of an Israel-U.S. strike on a police station in Tehran - Reuters';
+  const gallery = 'https://www.reuters.com/pictures/one-photo-every-week-2026-2026-12-21/EXAMPLE/';
+  const google = 'https://news.google.com/rss/articles/ABCDEFGHIJKLMNOP';
+  const copy = { ...record('Reuters — Kuwait', title, 'kept', { rank: 3 }), link: google, publishedAt: at('00:00') };
+  const check = (records, transport) => auditCriticalReferences({
+    records, day: DAY, runs: fullDay, pipeline: { trackedHashes: new Set(), titles: [] },
+    labels: () => ({ cached: 'critical', keyword: 'low' }),
+  }, transport);
+
+  it('resolves a repeated Google link once and removes the annual gallery from the loss and reference totals', async () => {
+    const calls = [];
+    const result = await check([copy, { ...copy, feed: 'Reuters — Congo', digest: { state: 'notListed', rank: null } }], async (url, init) => {
+      calls.push(new URL(url).hostname);
+      return { status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
+        : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', gallery])]]) };
+    });
+    assert.deepEqual(calls, ['news.google.com', 'news.google.com']);
+    assert.deepEqual(result.retrospectives, [title]);
+    assert.equal(result.referenceStories.alertable, 0);
+    assert.equal(result.counts.alertable.lost, 0);
+    assert.equal(result.counts.alertable.lostCritical, 0);
+    assert.deepEqual(result.gates, {});
+  });
+
+  it('keeps unresolved links, regular photo reports and mixed evidence critical', async () => {
+    for (const link of [google, gallery.replace('reuters.com', 'reuters.com.example'), gallery.replace('one-photo-every-week', 'tehran-strike')]) {
+      const result = await check([{ ...copy, link: gallery }, { ...copy, link }], async () => { throw new Error('timeout'); });
+      assert.equal(result.lostCritical[0].gate, 'late_reference');
+    }
+  });
+
+  it('preserves a new attack alongside a retrospective on the same subject', async () => {
+    const live = 'Missile attack hits Tehran police station on anniversary of strike';
+    const result = await check([
+      record('AP News', 'Flashback: Missile attack hits Tehran police station', 'kept'),
+      record('AP News', live, 'beyondCap', { rank: 8 }),
+    ]);
+    assert.equal(result.retrospectives.length, 1);
+    assert.equal(result.lostCritical[0].title, live);
+    assert.equal(result.capNeed[0].cap, 9);
   });
 });
 

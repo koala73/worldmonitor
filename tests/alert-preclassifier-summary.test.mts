@@ -32,6 +32,7 @@ const sampleAudit = {
     },
   ],
   fuzzyCritical: [{ title: 'Fuzzy match' }],
+  retrospectives: ['Flashback: example'],
   coverage: {
     runs: 72,
     largestGapMs: 25 * 60_000,
@@ -58,6 +59,8 @@ test('auditSummary builds v1 ReadoutSummary and exports pinned gap thresholds', 
   assert.equal(summary.settled, true);
   assert.equal(summary.lost.critical, 1);
   assert.equal(summary.fuzzyCritical, 1);
+  assert.equal(summary.excludedRetrospectives, 1);
+  assert.equal(validateSummaryForDay({ ...summary, excludedRetrospectives: -1 }, summary.day), null);
   assert.deepEqual(validateSummaryForDay(summary, '2026-11-30'), summary);
   assert.equal(validateSummaryForDay(summary, '2026-12-01'), null);
 });
