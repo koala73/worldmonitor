@@ -660,7 +660,7 @@ describe("internal MCP Convex HTTP bridges, admin reads, and zero-PII audit log"
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async () =>
         new Response(
-          JSON.stringify([{ result: [null, null] }, { result: [null, null] }]),
+          JSON.stringify(Array(3).fill({ result: [null, null] })),
           { status: 200 },
         ),
     );

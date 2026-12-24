@@ -74,7 +74,7 @@ describe("Proof #6: fresh agent using ONLY /api/internal/mcp matches delivered d
           UPSTASH_REDIS_REST_TOKEN: "rtok",
         },
         fetchImpl: async () =>
-          new Response(JSON.stringify([{ result: summariesJson }, { result: nullSentinels }]), {
+          new Response(JSON.stringify([{ result: summariesJson }, { result: nullSentinels }, { result: summariesJson.map(() => null) }]), {
             status: 200,
           }),
         sendEmail: async (_ctx, input) => {
