@@ -11,7 +11,7 @@ import { promisify } from 'util';
 import pkg from './package.json';
 import { getSentryBuildMetadata } from './shared/sentry-build-metadata';
 import { closeExternalProxyRules, installE2eOutboundFetchGuard } from './shared/e2e-dev-network-guard';
-import { removeSourceMaps, shouldEmitPublicSourceMaps, viteSourcemapSetting } from './shared/source-map-policy';
+import { removeSourceMaps, shouldEmitPublicSourceMaps, shouldUploadSourceMapsToSentry, viteSourcemapSetting } from './shared/source-map-policy';
 import { isAnalyticsBuildEnabled, stripUmamiScriptTagsInDir } from './shared/analytics-static-pages';
 import { appendChunkOwnership, chunkHasFirstPartyModule } from './shared/chunk-ownership';
 import {
@@ -1126,10 +1126,10 @@ export default defineConfig(({ mode, command }) => {
   const activeMeta = VARIANT_META[activeVariant] || VARIANT_META.full;
   // Production deploys never publish maps; see shared/source-map-policy.ts.
   const emitPublicSourceMaps = shouldEmitPublicSourceMaps(process.env);
-  // Sentry source-map upload. Gated on the token so a build without it (local,
-  // fork, CI) behaves exactly as before rather than failing. Matching is by
-  // debug ID — the plugin stamps the same id into the bundle and its map.
-  const uploadSourceMapsToSentry = Boolean(process.env.SENTRY_AUTH_TOKEN);
+  // Sentry source-map upload, on Vercel builds that carry the token only; local,
+  // fork and CI builds skip it. Matching is by debug ID — the plugin stamps the
+  // same id into the bundle and its map.
+  const uploadSourceMapsToSentry = shouldUploadSourceMapsToSentry(process.env);
   const sentryBuild = getSentryBuildMetadata(pkg.version, process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev');
   const publishSentryRelease = process.env.VERCEL_ENV === 'production' && Boolean(sentryBuild.dist);
   const skewDeploymentId = isDesktopBuild ? null : resolveVercelSkewDeploymentId(process.env);

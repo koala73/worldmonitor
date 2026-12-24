@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import {
   removeSourceMaps,
   shouldEmitPublicSourceMaps,
+  shouldUploadSourceMapsToSentry,
   viteSourcemapSetting,
 } from '../shared/source-map-policy.ts';
 import { findPublicSourceMapLeaks } from '../scripts/check-no-public-source-maps.mjs';
@@ -36,11 +37,18 @@ describe('source map policy', () => {
   });
 
   it('builds hidden maps for the Sentry upload only, so bundles carry no sourceMappingURL', () => {
-    assert.equal(viteSourcemapSetting({ VERCEL_ENV: 'production', SENTRY_AUTH_TOKEN: 't' }), 'hidden');
-    assert.equal(viteSourcemapSetting({ VERCEL_ENV: 'production', SENTRY_AUTH_TOKEN: 't', WM_EMIT_SOURCEMAPS: '1' }), 'hidden');
-    assert.equal(viteSourcemapSetting({ VERCEL_ENV: 'production' }), false);
-    assert.equal(viteSourcemapSetting({ VERCEL_ENV: 'preview', SENTRY_AUTH_TOKEN: 't' }), true);
+    assert.equal(viteSourcemapSetting({ VERCEL: '1', VERCEL_ENV: 'production', SENTRY_AUTH_TOKEN: 't' }), 'hidden');
+    assert.equal(viteSourcemapSetting({ VERCEL: '1', VERCEL_ENV: 'production', SENTRY_AUTH_TOKEN: 't', WM_EMIT_SOURCEMAPS: '1' }), 'hidden');
+    assert.equal(viteSourcemapSetting({ VERCEL: '1', VERCEL_ENV: 'production' }), false);
+    assert.equal(viteSourcemapSetting({ VERCEL: '1', VERCEL_ENV: 'preview', SENTRY_AUTH_TOKEN: 't' }), true);
     assert.equal(viteSourcemapSetting({}), false);
+  });
+
+  it('uploads to Sentry from a Vercel build only, never from a local build that has the token', () => {
+    assert.equal(shouldUploadSourceMapsToSentry({ VERCEL: '1', SENTRY_AUTH_TOKEN: 't' }), true);
+    assert.equal(shouldUploadSourceMapsToSentry({ VERCEL: '1' }), false);
+    assert.equal(shouldUploadSourceMapsToSentry({ SENTRY_AUTH_TOKEN: 't' }), false);
+    assert.equal(viteSourcemapSetting({ SENTRY_AUTH_TOKEN: 't' }), false);
   });
 
   it('removes every map left in the output tree and keeps everything else', async () => {

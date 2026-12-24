@@ -127,6 +127,7 @@ describe('Sentry build and event release contract', () => {
   for (const target of ['production', 'preview', 'development']) {
     it(`aligns both bundles and source-map uploads in ${target}`, async () => {
       process.env.SENTRY_AUTH_TOKEN = 'test-only-never-sent';
+      process.env.VERCEL = '1';
       process.env.VERCEL_GIT_COMMIT_SHA = sha;
       process.env.VERCEL_ENV = target;
       const configs = [
@@ -193,8 +194,25 @@ describe('Sentry build and event release contract', () => {
     });
   }
 
+  it('does not upload from a local build, even when the shell exports the token', async () => {
+    process.env.SENTRY_AUTH_TOKEN = 'test-only-never-sent';
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    delete process.env.VERCEL_GIT_COMMIT_SHA;
+    const configs = [
+      await loadDashboard({ mode: 'production', command: 'build' }),
+      (await import(`${marketingConfigUrl}?target=local`)).default({ mode: 'production', command: 'build' }),
+    ];
+    for (const config of configs) {
+      const plugins: unknown[] = config.plugins ?? [];
+      assert.equal(plugins.flat(Infinity).some(p => p && typeof p === 'object' && 'name' in p && p.name === 'sentry-upload'), false);
+      assert.equal(config.build?.sourcemap, false);
+    }
+  });
+
   it('does not publish a production release with a missing deployment SHA', async () => {
     process.env.SENTRY_AUTH_TOKEN = 'test-only-never-sent';
+    process.env.VERCEL = '1';
     process.env.VERCEL_ENV = 'production';
     delete process.env.VERCEL_GIT_COMMIT_SHA;
     const config = await loadDashboard({ mode: 'production', command: 'build' });
