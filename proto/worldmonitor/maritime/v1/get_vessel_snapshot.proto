@@ -20,10 +20,8 @@ message GetVesselSnapshotRequest {
   // false to keep responses small.
   bool include_candidates = 5 [(sebuf.http.query) = { name: "include_candidates" }];
   // When true, populate VesselSnapshot.tanker_reports with per-vessel
-  // position reports for AIS ship-type 80-89 (tanker class). Used by the
-  // Energy Atlas live-tanker map layer. Stored separately from
-  // candidate_reports (which is military-only) so consumers self-select
-  // via this flag rather than the response field changing meaning.
+  // position reports for AIS ship types 80-89 (tankers). Kept apart from
+  // candidate_reports, which is military-only.
   bool include_tankers = 6 [(sebuf.http.query) = { name: "include_tankers" }];
 }
 
@@ -38,6 +36,6 @@ message GetVesselSnapshotResponse {
   int64 fetched_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
 
   // True when snapshot is populated. False means an absent snapshot is
-  // graceful degradation because the relay snapshot is unavailable.
+  // graceful degradation because current AIS data is unavailable.
   bool data_available = 3;
 }

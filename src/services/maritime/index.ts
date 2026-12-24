@@ -140,6 +140,7 @@ let latestStatus: SnapshotStatus = {
 
 const SNAPSHOT_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const SNAPSHOT_STALE_MS = 6 * 60 * 1000;
+const SNAPSHOT_MAX_SERVE_AGE_MS = 15 * 60 * 1000;
 const CALLBACK_RETENTION_MS = 2 * 60 * 60 * 1000; // 2 hours
 const MAX_CALLBACK_TRACKED_VESSELS = 20000;
 
@@ -179,6 +180,8 @@ async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSi
       cacheKey: includeCandidates ? 'candidates' : 'density',
       shouldCache: (result) => result.dataAvailable && result.snapshot !== undefined,
       evictOnRefreshFailure: includeCandidates,
+      // Otherwise a lost AIS feed leaves the last density zones on the map for good.
+      maxServeAgeMs: SNAPSHOT_MAX_SERVE_AGE_MS,
     },
   );
 
@@ -413,6 +416,9 @@ export async function fetchAisSignals(): Promise<{ disruptions: AisDisruptionEve
   if (shouldRefresh) {
     await pollSnapshot(true);
   }
+  // The last arrays outlive a lost feed. Past the staleness budget they are
+  // history, and the caller would stamp them as a fresh update.
+  if (Date.now() - lastPollAt > SNAPSHOT_STALE_MS) return { disruptions: [], density: [] };
 
   return {
     disruptions: latestDisruptions,
