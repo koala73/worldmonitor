@@ -8,7 +8,8 @@ export const MAX_CAPTURE_GAP_MS = 60 * 60_000;
 export const MAX_GOOGLE_GAP_MS = 90 * 60_000;
 export const SUMMARY_TTL_SECONDS = 30 * 24 * 60 * 60;
 
-export const summaryKey = (day: string): string => `shadow:alert-preclassifier-audit:v1:${day}`;
+export const summaryKey = (day: string): string => `shadow:alert-preclassifier-audit:v2:${day}`;
+export const legacySummaryKey = (day: string): string => `shadow:alert-preclassifier-audit:v1:${day}`;
 export const failureStatusKey = (day: string): string => `shadow:alert-preclassifier-audit-status:v1:${day}`;
 
 export interface ReadoutSummary {
@@ -22,8 +23,12 @@ export interface ReadoutSummary {
   notAlertGates: Record<string, number>;
   lostCritical: Array<{ title: string; gate: string; feeds: string[]; rank: number | null; firstSeenAt: number }>;
   fuzzyCritical: number;
+  excludedRetrospectives?: number;
+  pendingRetrospectives?: number;
   classifier: { llm: boolean; ready: boolean; verdicts: number; wanted: number; fallbacks: number };
-  /** False when run with --unsettled before the day's late copies arrived. */
+  galleryChecksV1?: Record<string, boolean>;
+  galleryCursor?: string;
+  /** Legacy readers also require settled=false while verification is pending. */
   settled: boolean;
   coverage: {
     runs: number;
@@ -52,6 +57,10 @@ export interface AuditResultLike {
   notAlertGates: Record<string, number>;
   lostCritical: Array<{ title: string; gate: string; feeds: string[]; rank: number | null; firstSeenAt: number }>;
   fuzzyCritical: unknown[];
+  retrospectives?: string[];
+  galleryChecksV1?: Record<string, boolean>;
+  galleryCursor?: string;
+  pendingRetrospectives?: number;
   coverage: {
     runs: number;
     largestGapMs: number;
@@ -88,8 +97,12 @@ export function auditSummary(
       firstSeenAt,
     })),
     fuzzyCritical: audit.fuzzyCritical.length,
+    excludedRetrospectives: audit.retrospectives?.length ?? 0,
+    pendingRetrospectives: audit.pendingRetrospectives ?? 0,
     classifier: { ...classifier },
-    settled,
+    galleryChecksV1: audit.galleryChecksV1 ?? {},
+    ...(audit.galleryCursor ? { galleryCursor: audit.galleryCursor } : {}),
+    settled: settled && !audit.pendingRetrospectives,
     coverage: {
       runs: coverage.runs,
       largestGapMs: coverage.largestGapMs,
@@ -98,7 +111,7 @@ export function auditSummary(
       googleLargestGapMs: coverage.googleLargestGapMs,
       feedFailures: coverage.feedFailures.length,
     },
-    capNeed: audit.capNeed.map((n) => ({ ...n })),
+    capNeed: audit.pendingRetrospectives ? [] : audit.capNeed.map((n) => ({ ...n })),
   };
 }
 
@@ -113,7 +126,12 @@ export function validateSummaryForDay(raw: unknown, day: string): ReadoutSummary
   if (raw.v !== 1 || raw.day !== day) return null;
   if (!isFiniteNum(raw.generatedAt)) return null;
   if (typeof raw.settled !== 'boolean') return null;
+  if (raw.galleryCursor !== undefined && (typeof raw.galleryCursor !== 'string' || !/^[a-f0-9]{64}$/.test(raw.galleryCursor))) return null;
+  if (raw.galleryChecksV1 !== undefined && (!isPlainObj(raw.galleryChecksV1)
+    || !Object.entries(raw.galleryChecksV1).every(([key, value]) => /^[a-f0-9]{64}$/.test(key) && typeof value === 'boolean'))) return null;
   if (!isFiniteNum(raw.notAlertableLost) || !isFiniteNum(raw.fuzzyCritical)) return null;
+  if (raw.pendingRetrospectives !== undefined && (!isFiniteNum(raw.pendingRetrospectives) || !Number.isSafeInteger(raw.pendingRetrospectives) || raw.pendingRetrospectives < 0)) return null;
+  if (raw.excludedRetrospectives !== undefined && (!isFiniteNum(raw.excludedRetrospectives) || !Number.isSafeInteger(raw.excludedRetrospectives) || raw.excludedRetrospectives < 0)) return null;
   if (!isCountMap(raw.gates) || !isCountMap(raw.notAlertGates)) return null;
 
   if (!isPlainObj(raw.referenceStories)) return null;

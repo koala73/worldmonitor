@@ -2,8 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-import { auditableFrom, auditLoss, keywordRecall, representativeCopy, storyVerdict } from '../scripts/lib/alert-preclassifier-loss.mjs';
+import { auditableFrom, auditLoss, auditCriticalReferences, keywordRecall, representativeCopy, storyVerdict } from '../scripts/lib/alert-preclassifier-loss.mjs';
 import { titleHash } from '../scripts/lib/alert-reference-capture.mjs';
+import { auditSummary, validateSummaryForDay } from '../scripts/lib/alert-preclassifier-summary.mts';
 
 const { isOtherLanguageCandidate } = createRequire(import.meta.url)('../scripts/lib/digest-stale-gate.cjs');
 
@@ -119,7 +120,156 @@ describe('fuzzy match boundary', () => {
   });
 });
 
+describe('critical reference verification', () => {
+  const title = 'Aftermath of an Israel-U.S. strike on a police station in Tehran - Reuters';
+  const gallery = 'https://www.reuters.com/pictures/one-photo-every-week-2026-2026-12-21/EXAMPLE/';
+  const google = 'https://news.google.com/rss/articles/ABCDEFGHIJKLMNOP';
+  const copy = { ...record('Reuters — Kuwait', title, 'kept', { rank: 3 }), link: google,
+    url: 'https://news.google.com/rss/search?q=site%3Areuters.com+Kuwait', publishedAt: at('00:00') };
+  const check = (records, transport, previous) => auditCriticalReferences({
+    records, day: DAY, runs: fullDay, pipeline: { trackedHashes: new Set(), titles: [] },
+    labels: () => ({ cached: 'critical', keyword: 'low' }),
+  }, transport, previous);
+
+  it('resolves a repeated Google link once and removes the annual gallery from the loss and reference totals', async () => {
+    const calls = [];
+    const result = await check([copy, { ...copy, feed: 'Reuters — Congo', digest: { state: 'notListed', rank: null } }], async (url, init) => {
+      calls.push(new URL(url).hostname);
+      return { status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
+        : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', gallery])]]) };
+    });
+    assert.deepEqual(calls, ['news.google.com', 'news.google.com']);
+    assert.deepEqual(result.retrospectives, [title]);
+    assert.equal(result.pendingRetrospectives, 0);
+    assert.equal(result.referenceStories.alertable, 0);
+    assert.equal(result.counts.alertable.lost, 0);
+    assert.equal(result.counts.alertable.lostCritical, 0);
+    assert.deepEqual(result.gates, {});
+  });
+
+  it('does not trust a publisher label or a gallery link from an unrelated feed', async () => {
+    let calls = 0;
+    for (const link of [google, gallery]) {
+      const result = await check([{ ...copy, url: 'https://example.org/rss', originPublisher: 'Reuters', link }], async () => { calls++; });
+      assert.equal(result.counts.alertable.lostCritical, 1);
+    }
+    assert.equal(calls, 0);
+  });
+
+  it('keeps unresolved links, regular photo reports and mixed evidence critical', async () => {
+    const direct = { ...copy, url: 'https://www.reuters.com/rss', link: gallery };
+    assert.equal((await check([direct])).retrospectives.length, 1);
+    for (const link of [google, gallery.replace('reuters.com', 'reuters.com.example'), gallery.replace('one-photo-every-week', 'tehran-strike')]) {
+      const result = await check([direct, { ...direct, link, url: link === google ? copy.url : direct.url }], async () => { throw new Error('timeout'); });
+      assert.equal(result.lostCritical[0].gate, 'late_reference');
+      assert.equal(result.pendingRetrospectives, link === google ? 1 : 0);
+    }
+  });
+
+  it('skips links in a disqualified wording but checks a link shared with another candidate', async () => {
+    const mixed = Array.from({ length: 9 }, (_, i) => ({ ...copy, link: google + i }));
+    const other = { ...mixed[8], title: 'Missile attack damages port facilities in a coastal city' };
+    let requests = 0;
+    const result = await check([...mixed, { ...copy, url: 'https://example.org/feed' }, other], async (_url, init) => {
+      requests++;
+      return { status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
+        : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', gallery])]]) };
+    });
+    assert.equal(requests, 2);
+    assert.deepEqual(result.retrospectives, [other.title]);
+    assert.equal(result.pendingRetrospectives, 0);
+  });
+
+  it('finishes nine verifications over two runs using the persisted daily summary', async () => {
+    let requests = 0;
+    const copies = Array.from({ length: 9 }, (_, i) => ({ ...copy, link: google + i }));
+    const transport = async (_url, init) => {
+      requests++;
+      return { status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
+        : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', gallery])]]) };
+    };
+    const result = await check(copies, transport);
+    assert.equal(requests, 16);
+    assert.equal(result.pendingRetrospectives, 1);
+    assert.equal(result.counts.alertable.lostCritical, 1);
+    const classifier = { llm: true, ready: true, verdicts: 1, wanted: 1, fallbacks: 0 };
+    const stored = JSON.stringify(auditSummary(DAY, result, classifier, true));
+    assert.equal(stored.includes('ABCDEFGHIJKLMNOP'), false);
+    const previous = validateSummaryForDay(JSON.parse(stored), DAY);
+    assert.equal(previous.settled, false);
+    const retry = await check(copies, transport, previous);
+    assert.equal(requests, 18);
+    assert.equal(retry.pendingRetrospectives, 0);
+    assert.equal(retry.counts.alertable.lostCritical, 0);
+    assert.equal(auditSummary(DAY, retry, classifier, true).settled, true);
+  });
+
+  it('reaches a healthy ninth link even when the first eight keep failing', async () => {
+    const copies = Array.from({ length: 9 }, (_, i) => ({ ...copy, link: google + i }));
+    const transport = async (url, init) => {
+      if (init.method === 'GET' && !String(url).includes('8?') && !String(url).endsWith('8')) throw new Error('timeout');
+      return { status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
+        : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', gallery])]]) };
+    };
+    const first = await check(copies, transport);
+    assert.deepEqual(first.galleryChecksV1, {});
+    const previous = auditSummary(DAY, first, { llm: true, ready: true, verdicts: 1, wanted: 1, fallbacks: 0 }, true);
+    const second = await check(copies, transport, validateSummaryForDay(previous, DAY));
+    assert.deepEqual(Object.values(second.galleryChecksV1), [true]);
+    assert.equal(second.pendingRetrospectives, 1);
+  });
+
+  it('retries failures and reuses confirmed non-gallery decisions', async () => {
+    const failed = await check([copy], async () => { throw new Error('timeout'); });
+    assert.deepEqual(failed.galleryChecksV1, {});
+    const copies = [copy, { ...copy, link: google + '2' }];
+    const retry = await check(copies, async (_url, init) => ({
+      status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
+        : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', 'https://www.reuters.com/world/news/'])]]),
+    }), { day: DAY, galleryChecksV1: failed.galleryChecksV1 });
+    assert.deepEqual(Object.values(retry.galleryChecksV1), [false]);
+    const cached = await check(copies, async () => assert.fail('cached negative rules out this wording'),
+      { day: DAY, galleryChecksV1: retry.galleryChecksV1 });
+    assert.equal(cached.pendingRetrospectives, 0);
+    assert.equal(cached.counts.alertable.lostCritical, 1);
+  });
+
+  it('does not require a retry if a second copy rules out exclusion', async () => {
+    const result = await check([copy, record('AP', title, 'kept')], async () => { throw new Error('timeout'); });
+    assert.equal(result.pendingRetrospectives, 0);
+    assert.equal(result.counts.alertable.lostCritical, 1);
+  });
+
+  it('preserves a new attack alongside a retrospective on the same subject', async () => {
+    const live = 'Missile attack hits Tehran police station on anniversary of strike';
+    const result = await check([
+      record('AP News', 'Flashback: Missile attack hits Tehran police station', 'kept'),
+      record('AP News', live, 'beyondCap', { rank: 8 }),
+    ]);
+    assert.equal(result.retrospectives.length, 1);
+    assert.equal(result.lostCritical[0].title, live);
+    assert.equal(result.capNeed[0].cap, 9);
+  });
+});
+
 describe('gate mapping', () => {
+  it('keeps a critical loss when every reference arrived after pool expiry, without blaming the category cap', () => {
+    const title = 'Missile attack on a police station';
+    const first = { ...record('Wire A', title, 'notListed', { seen: '11:00' }), publishedAt: at('00:00') };
+    const kept = { ...record('Wire B', title, 'kept', { seen: '19:00', rank: 3 }), publishedAt: at('00:00') };
+    const result = audit([kept, first]);
+    assert.equal(result.counts.alertable.lostCritical, 1);
+    assert.deepEqual(result.gates, { late_reference: 1 });
+    assert.equal(result.lostCritical[0].gate, 'late_reference');
+    assert.equal(result.lostCritical[0].firstSeenAt, first.firstSeenAt);
+    assert.deepEqual(result.capNeed, []);
+
+    // A single copy at the inclusive six-hour boundary or without a date prevents that inference.
+    for (const publishedAt of [at('05:00'), null]) {
+      assert.equal(audit([kept, { ...first, publishedAt }]).lostCritical[0].gate, 'category_cap_no_pool');
+    }
+  });
+
   const cases = [
     ['kept', 'category_cap_no_pool'],
     ['beyondCap', 'feed_cap'],

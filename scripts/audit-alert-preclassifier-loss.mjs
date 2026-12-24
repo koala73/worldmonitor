@@ -41,11 +41,14 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { loadEnvFile } from './_env-file.mjs';
-import { auditableFrom, auditLoss, keywordRecall, withoutDigestDroppedPages } from './lib/alert-preclassifier-loss.mjs';
+import { auditableFrom, auditLoss, auditCriticalReferences, keywordRecall, withoutDigestDroppedPages } from './lib/alert-preclassifier-loss.mjs';
+import { createGoogleNewsTransport } from './lib/google-news-article-link.cjs';
 import {
   MAX_CAPTURE_GAP_MS,
   MAX_GOOGLE_GAP_MS,
   auditSummary,
+  summaryKey,
+  validateSummaryForDay,
 } from './lib/alert-preclassifier-summary.mts';
 import { REFERENCE_RUNS_KEY, referenceDayKey, titleHash } from './lib/alert-reference-capture.mjs';
 import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier.ts';
@@ -253,7 +256,9 @@ async function main() {
   const { classifyTitles } = auditLoss(input);
   const llmReady = llm && llmConfigured();
   const llmLevels = llmReady ? await classifyFresh(classifyTitles) : new Map();
-  const audit = auditLoss({ ...input, llmLevels });
+  const [prior] = await redis([['GET', summaryKey(day)]]);
+  const audit = await auditCriticalReferences({ ...input, llmLevels }, createGoogleNewsTransport({ fetchImpl: fetch }),
+    validateSummaryForDay(parseJson(prior), day));
   const fallbacks = llm ? classifyTitles.filter((title) => !llmLevels.has(title)).length : 0;
   const relayCritical = [...new Set(pipelineTitles.dayRows.filter((r) => r.severity === 'critical').map((r) => r.title))];
   const recallSample = relayCritical.slice(0, RECALL_SAMPLE);
@@ -288,6 +293,12 @@ async function main() {
   console.log(`\nLost stories by gate: ${Object.entries(audit.gates).map(([gate, n]) => `${gate}=${n}`).join(', ') || 'none'}`);
   console.log(`Lost stories the relay could not alert on: ${Object.entries(audit.notAlertGates).map(([gate, n]) => `${gate}=${n}`).join(', ') || 'none'}`);
 
+  console.log(`\nExcluded retrospective wordings: ${audit.retrospectives.length}`);
+  for (const title of audit.retrospectives) console.log(`  ${title}`);
+  if (audit.pendingRetrospectives) {
+    console.log(`Provisional losses: ${audit.pendingRetrospectives} critical wordings need Google News verification (lookup failed or budget exhausted).`);
+    console.log('Hold cap changes for the entire window. Older digests may show this day as missing and still suggest caps from other days.');
+  }
   console.log(`\nLost critical stories: ${audit.lostCritical.length}`);
   for (const s of audit.lostCritical) {
     console.log(`  ${iso(s.firstSeenAt)}  ${s.title}`);
@@ -308,10 +319,14 @@ async function main() {
   console.log(`  ${coverage.empty.fetches} fetches from ${coverage.empty.feeds} feeds returned no item (a search with no result that day, or a page that changed)`);
   for (const f of coverage.feedFailures.slice(0, 15)) console.log(`  recorder fetch failed: ${f.feed} in ${f.runs} of ${coverage.runs} runs`);
 
-  console.log('\nPer-feed cap that would have kept every critical story the feed cap lost (current 5):');
-  console.log('  A lower bound: digest ranks come from country rows, which leave out items a parse gate dropped.');
-  if (audit.capNeed.length === 0) console.log('  none needed');
-  for (const n of audit.capNeed) console.log(`  ${n.feed}: ${n.cap === null ? 'unknown' : `at least ${n.cap}`} (${n.stories} stories${n.unranked ? `, ${n.unranked} with no digest rank` : ''})`);
+  if (audit.pendingRetrospectives) {
+    console.log(`Cap estimates withheld. Rerun alert-preclassifier-audit via workflow_dispatch for ${day} to resume Google News verification.`);
+  } else {
+    console.log('\nPer-feed cap that would have kept every critical story the feed cap lost (current 5):');
+    console.log('  A lower bound: digest ranks come from country rows, which leave out items a parse gate dropped.');
+    if (audit.capNeed.length === 0) console.log('  none needed');
+    for (const n of audit.capNeed) console.log(`  ${n.feed}: ${n.cap === null ? 'unknown' : `at least ${n.cap}`} (${n.stories} stories${n.unranked ? `, ${n.unranked} with no digest rank` : ''})`);
+  }
 
   if (summary) {
     const classifier = { llm, ready: llmReady, verdicts: llmLevels.size, wanted: classifyTitles.length, fallbacks };

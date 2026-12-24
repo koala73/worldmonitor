@@ -62,7 +62,11 @@ export interface PreclassifierWindowState {
 }
 
 const minutes = (ms: number) => `${Math.round(ms / 60_000)} min`;
-const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+function lossMeta(item: PreclassifierSummary["lostCritical"][number]): string {
+  const seen = new Date(item.firstSeenAt).toISOString().slice(0, 16).replace("T", " ");
+  const gate = item.gate === "late_reference" ? "late_reference (outside alert pool window)" : item.gate;
+  return `first reference ${seen} UTC · gate ${gate} · best digest evidence: ${item.feeds.join(", ")} · rank ${item.rank ?? "unknown"}`;
+}
 const gateList = (gates: Record<string, number>) =>
   Object.entries(gates)
     .map(([gate, n]) => `${gate}=${n}`)
@@ -75,7 +79,8 @@ const settlesOn = (day: string) =>
 /** Incomplete reasons that re-running `alert-preclassifier-audit` can fix. */
 export function dayReauditableReasons(s: PreclassifierSummary): string[] {
   const reasons: string[] = [];
-  if (!s.settled) reasons.push("audited with --unsettled, before the day's late copies arrived");
+  if (s.pendingRetrospectives) reasons.push(`${s.pendingRetrospectives} critical headlines await Google News verification`);
+  if (!s.settled && !s.pendingRetrospectives) reasons.push("audited with --unsettled, before the day's late copies arrived");
   if (!s.classifier.llm) {
     reasons.push("run with --no-llm: severities are the keyword level only");
   } else if (!s.classifier.ready) {
@@ -235,8 +240,10 @@ export function evaluateAlertPreclassifierLoss(
       dayCaptureGapReasons(r.summary).length > 0,
   );
   const redoRows = [...reauditableRows, ...captureGapOnlyRows];
+  const pendingVerification = reauditableRows.some((r) => r.summary?.pendingRetrospectives);
   const hasPending = state.rows.some((r) => r.status === "pending");
   const totalLostCritical = auditedRows.reduce((sum, r) => sum + (r.summary?.lost.critical ?? 0), 0);
+  const excluded = auditedRows.reduce((sum, r) => sum + (r.summary?.excludedRetrospectives ?? 0), 0);
 
   const incompleteSummaryParts: string[] = [];
   if (reauditableRows.length > 0) {
@@ -299,20 +306,27 @@ export function evaluateAlertPreclassifierLoss(
   if (lostRows.length > 0) {
     const latestLost = lostRows[lostRows.length - 1]!;
     const s = latestLost.summary!;
+    // Page only the latest affected day. The digest lists all days. A retry
+    // can deliver an older snapshot, so date it and reserve the confirmed key.
+    const pending = !!s.pendingRetrospectives;
+    const count = `${s.lost.critical} critical ${s.lost.critical === 1 ? "story" : "stories"}`;
+    const gates = gateList(s.gates);
     immediateAlerts.push({
-      eventKey: `lost_critical_${latestLost.day}`,
+      eventKey: `${pending ? "verification_pending" : "lost_critical"}_${latestLost.day}`,
       dedupeScope: "event",
-      label: "Lost critical alerts before classifier",
-      subjectDetail: `Alert loss audit ${latestLost.day}: ${s.lost.critical} critical lost before classifier`,
-      summary: `${s.lost.critical} critical ${s.lost.critical === 1 ? "story" : "stories"} never reached the classifier on ${latestLost.day} (gates: ${gateList(s.gates)}).`,
+      label: pending ? "Critical alert verification pending" : "Lost critical alerts before classifier",
+      subjectDetail: `Alert loss audit ${latestLost.day}: ${pending ? "provisional result" : `${s.lost.critical} critical lost before classifier`}`,
+      summary: pending
+        ? `The ${opts.period} readout flagged ${count} as possible losses on ${latestLost.day} (gates: ${gates}). Google News verification was incomplete. Check the latest daily digest. If still pending, rerun alert-preclassifier-audit via workflow_dispatch for ${latestLost.day} before ${redoBy(latestLost.day)}.`
+        : `${count} never reached the classifier on ${latestLost.day} (gates: ${gates}).`,
       detailSlots: [
         {
           kind: "list",
-          title: `Lost critical stories (${latestLost.day})`,
+          title: `${pending ? "Provisional critical losses" : "Lost critical stories"} (${latestLost.day})`,
           accent: "red",
           items: s.lostCritical.slice(0, MAX_LISTED_STORIES).map((item) => ({
             headline: item.title,
-            meta: `${hhmm(item.firstSeenAt)} UTC · gate ${item.gate} · ${item.feeds.join(", ")} · rank ${item.rank ?? "unknown"}`,
+            meta: lossMeta(item),
           })),
         },
       ],
@@ -354,7 +368,9 @@ export function evaluateAlertPreclassifierLoss(
         : "";
     cause = `${totalLostCritical} critical lost across ${lostRows.map((r) => r.day).join(", ")}.${other}`;
     nextAction =
-      (caps.length
+      (pendingVerification
+        ? "Resume Google News verification via alert-preclassifier-audit workflow_dispatch before changing caps."
+        : caps.length
         ? `Change per-feed cap (#11492, now ${CURRENT_FEED_CAP}): ${caps.join("; ")}`
         : `Inspect non-cap lost critical gates (#11492): ${gateList(state.otherGates)}`) +
       redoNote +
@@ -457,8 +473,9 @@ export function evaluateAlertPreclassifierLoss(
     headers: ["Day", "Reference", "Lost", "Critical", "Capture gap", "Google gap", "Status"],
     rows: state.rows.map((r) => {
       const x = r.summary;
-      const statusText =
-        r.status === "pending" ? `settles ${settlesOn(r.day)} 12:00 UTC` : STATUS_LABEL[r.status];
+      const statusText = x?.pendingRetrospectives
+        ? "PROVISIONAL · Google News verification pending"
+        : r.status === "pending" ? `settles ${settlesOn(r.day)} 12:00 UTC` : STATUS_LABEL[r.status];
       return [
         r.day,
         x ? String(x.referenceStories.alertable) : "—",
@@ -471,7 +488,8 @@ export function evaluateAlertPreclassifierLoss(
         statusText,
       ];
     }),
-    note: `A day is complete when its largest capture gap is at most ${minutes(MAX_CAPTURE_GAP_MS)} and its largest Google gap at most ${minutes(MAX_GOOGLE_GAP_MS)}. Each UTC day settles 36h after the day ends and is audited at 12:15 UTC (D+2), so 02:00 UTC digests reflect through D−3.`,
+    note: (excluded ? `Excluded retrospective headlines across audited days: ${excluded}. ` : "") +
+      `A day is complete when its largest capture gap is at most ${minutes(MAX_CAPTURE_GAP_MS)} and its largest Google gap at most ${minutes(MAX_GOOGLE_GAP_MS)}. Each UTC day settles 36h after the day ends and is audited at 12:15 UTC (D+2), so 02:00 UTC digests reflect through D−3.`,
   });
 
   const allLostCritical = auditedRows.flatMap((r) =>
@@ -485,7 +503,7 @@ export function evaluateAlertPreclassifierLoss(
       accent: "red",
       items: listed.map((x) => ({
         headline: x.title,
-        meta: `${x.day} ${hhmm(x.firstSeenAt)} UTC · gate ${x.gate} · ${x.feeds.join(", ")} · rank ${x.rank ?? "unknown"}`,
+        meta: `audit ${x.day} · ${lossMeta(x)}`,
       })),
       note:
         allLostCritical.length > listed.length
@@ -494,7 +512,7 @@ export function evaluateAlertPreclassifierLoss(
     });
   }
 
-  if (state.capChanges.length > 0) {
+  if (state.capChanges.length > 0 && !pendingVerification) {
     detailSlots.push({
       kind: "facts",
       title: `Per-feed cap sizing (current cap ${CURRENT_FEED_CAP})`,

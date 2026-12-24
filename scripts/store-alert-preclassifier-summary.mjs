@@ -13,6 +13,7 @@ import { loadEnvFile } from './_env-file.mjs';
 import {
   SUMMARY_TTL_SECONDS,
   failureStatusKey,
+  legacySummaryKey,
   summaryKey,
   validateSummaryForDay,
 } from './lib/alert-preclassifier-summary.mts';
@@ -52,6 +53,10 @@ export function readValidatedSummary(summaryPath, day) {
     const parsed = JSON.parse(readFileSync(summaryPath, 'utf8'));
     const validated = validateSummaryForDay(parsed, day);
     if (!validated) return { summary: null, reason: `summary file invalid or day mismatch for ${day}` };
+    if (validated.galleryChecksV1 === undefined || validated.pendingRetrospectives === undefined ||
+        validated.excludedRetrospectives === undefined) {
+      return { summary: null, reason: 'summary lacks retrospective verification fields; rerun the current audit' };
+    }
     return { summary: validated, reason: null };
   } catch {
     return { summary: null, reason: 'summary file unreadable JSON' };
@@ -75,6 +80,11 @@ export async function persistPreclassifierSummary({
   const commands = summary
     ? [
         ['SET', summaryKey(day), JSON.stringify(summary), 'EX', ttl],
+        // Older readers page all losses as confirmed. Only mirror verified
+        // days during rollout, removing stale legacy results on a pending day.
+        summary.pendingRetrospectives
+          ? ['DEL', legacySummaryKey(day)]
+          : ['SET', legacySummaryKey(day), JSON.stringify(summary), 'EX', ttl],
         ['DEL', failureStatusKey(day)],
       ]
     : [

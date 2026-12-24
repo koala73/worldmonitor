@@ -4,12 +4,95 @@
 // (scripts/record-alert-reference-feeds.mjs) with everything the pipeline
 // tracked, served or scored, and names the gate behind each story it never
 // saw. Pure: scripts/audit-alert-preclassifier-loss.mjs does the reads.
+import { ALERT_POOL_WINDOW_MS } from '../../server/worldmonitor/news/v1/list-feed-digest.ts';
+import { hasRetrospectivePrefix } from '../../shared/non-event-alert.js';
+import googleNews from './google-news-article-link.cjs';
 import { jaccardSimilarity } from './brief-dedup-jaccard.mjs';
 import { BREAKING_WIRES, STORY_MATCH_MIN, groupStories, stems } from './alert-miss-audit.mjs';
-import { DIGEST_STATES, REFERENCE_WINDOW_MS, normalizeTitle, titleHash } from './alert-reference-capture.mjs';
+import { DIGEST_STATES, REFERENCE_WINDOW_MS, normalizeTitle, sha256Hex, titleHash } from './alert-reference-capture.mjs';
 import { MAX_CAPTURE_GAP_MS } from './alert-preclassifier-summary.mts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_GOOGLE_LOOKUPS = 8;
+
+// Google can date an individual photo caption to the release of a year-end
+// collection. Never infer a retrospective from age, "aftermath", or /pictures/ alone.
+function isAnnualGallery(link) {
+  const url = URL.parse(link);
+  return url?.protocol === 'https:' && ['www.reuters.com', 'reuters.com'].includes(url.hostname)
+    && /^\/pictures\/one-photo-every-week-20\d{2}-20\d{2}-\d{2}-\d{2}(?:\/|$)/.test(url.pathname);
+}
+
+/** Check only unseen critical wordings. Keep uncertain copies and recompute
+ * grouping, severity and cap recommendations if any wording was excluded. */
+export async function auditCriticalReferences(input, transport, previous) {
+  const initial = auditLoss(input);
+  // Recheck catalog eligibility on every run. Only reuse definitive decisions
+  // for the same immutable Google article ID in this day's validated summary.
+  const galleryChecksV1 = previous?.day === input.day ? { ...previous.galleryChecksV1 } : {};
+  const links = new Map();
+  const allowedHosts = new Set(['reuters.com']);
+  const excluded = new Set();
+  const retrospectives = [];
+  let pendingRetrospectives = 0;
+  // A copy is either definitive or needs a Google article lookup.
+  function evidence(copy) {
+    if (hasRetrospectivePrefix(copy.title)) return true;
+    // The recorder gets url from the feed catalog. Both link and
+    // originPublisher come from the item and cannot establish provenance.
+    const source = URL.parse(copy.url);
+    if (source?.protocol !== 'https:') return false;
+    if (['reuters.com', 'www.reuters.com'].includes(source.hostname)) return isAnnualGallery(copy.link);
+    const id = googleNews.googleNewsArticleId(copy.link);
+    if (!id || !googleNews.googleNewsSiteHosts({ feeds: [copy] }).has('reuters.com')) return false;
+    const key = sha256Hex(id);
+    links.set(key, copy.link);
+    return key;
+  }
+  // Rotate past the last attempt even on failure. Keep the cursor in the
+  // full eligible order so resolving the last attempt cannot reset it.
+  const wordings = initial.criticalWordings.map((copies) => ({ copies, checks: copies.map(evidence) }));
+  const candidates = new Map();
+  const ruledOut = new Set();
+  for (const { checks } of wordings) {
+    if (checks.includes(false)) continue;
+    for (const id of checks) {
+      if (typeof id !== 'string') continue;
+      if (galleryChecksV1[id] === false) ruledOut.add(checks);
+      if (!candidates.has(id)) candidates.set(id, []);
+      candidates.get(id).push(checks);
+    }
+  }
+  const keys = [...links.keys()];
+  const start = previous?.day === input.day ? keys.indexOf(previous.galleryCursor) + 1 : 0;
+  let galleryCursor;
+  let attempts = 0;
+  for (const key of [...keys.slice(start), ...keys.slice(0, start)]) {
+    if (attempts === MAX_GOOGLE_LOOKUPS) break;
+    if (Object.hasOwn(galleryChecksV1, key)) continue;
+    // A negative result, including one found this run, rules out the whole
+    // wording. Another wording can still need the same article.
+    const affected = candidates.get(key);
+    if (!affected?.some((checks) => !ruledOut.has(checks))) continue;
+    attempts++;
+    galleryCursor = key;
+    const result = await googleNews.resolveGoogleNewsArticleLink(links.get(key), { transport, allowedHosts });
+    if (result.outcome === 'resolved' || result.outcome === 'off-catalog') galleryChecksV1[key] = isAnnualGallery(result.link);
+    if (galleryChecksV1[key] === false) for (const checks of affected) ruledOut.add(checks);
+  }
+  for (const { copies, checks } of wordings) {
+    const results = checks.map((check) => typeof check === 'string' ? galleryChecksV1[check] : check);
+    if (results.includes(false)) continue;
+    if (results.includes(undefined)) {
+      pendingRetrospectives++;
+      continue;
+    }
+    retrospectives.push(copies[0].title);
+    for (const copy of copies) excluded.add(copy);
+  }
+  const audit = excluded.size ? auditLoss({ ...input, records: input.records.filter((r) => !excluded.has(r)) }) : initial;
+  return { ...audit, retrospectives, pendingRetrospectives, galleryChecksV1, galleryCursor };
+}
 // Match MAX_CAPTURE_GAP_MS (60 min): GitHub Actions midnight cron congestion
 // routinely delays the first post-00:00 UTC tick to 00:34-00:56 UTC even when
 // the previous day's 23:47 tick ran normally, so a tighter cutoff falsely
@@ -208,6 +291,7 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
   const groupVerdict = (group) => group.map(verdictOf).reduce((a, b) => (LEVELS.indexOf(b.level) > LEVELS.indexOf(a.level) ? b : a));
 
   const fuzzyCritical = [];
+  const criticalWordings = [];
   const unseen = [];
   for (const w of wordings) {
     bump(w.eligible, 'wordings');
@@ -224,6 +308,7 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
       continue;
     }
     bump(w.eligible, 'unseen');
+    if (w.eligible && verdictOf(w).level === 'critical') criticalWordings.push(w.copies);
     unseen.push(w);
   }
 
@@ -248,7 +333,12 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
     const gateCopies = copies.filter(alertable);
     const bestRank = Math.min(...gateCopies.map((c) => stateOrder(c.digest.state)));
     const bestState = DIGEST_STATES[bestRank] ?? gateCopies.find((c) => stateOrder(c.digest.state) === bestRank).digest.state;
-    const gate = GATES[bestState] ?? UNKNOWN_GATE;
+    // A kept rank can come from a much later cache snapshot. If every
+    // alertable copy was already too old for the pool at first capture,
+    // we cannot infer a category cap loss or when the upstream listed it.
+    const lateReference = bestState === 'kept' && gateCopies.every((c) =>
+      Number.isFinite(c.publishedAt) && c.firstSeenAt - c.publishedAt > ALERT_POOL_WINDOW_MS);
+    const gate = lateReference ? 'late_reference' : GATES[bestState] ?? UNKNOWN_GATE;
     gates[gate] = (gates[gate] ?? 0) + 1;
     const verdict = groupVerdict(eligible);
     if (verdict.level !== 'critical') {
@@ -289,6 +379,7 @@ export function auditLoss({ records, runs, day, pipeline, labels: labelsFor, llm
     notAlertGates,
     lostCritical: lostCritical.sort((a, b) => a.firstSeenAt - b.firstSeenAt),
     lostCriticalBySource,
+    criticalWordings,
     classifyTitles,
     largestLost,
     fuzzyCritical,

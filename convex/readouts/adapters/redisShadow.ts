@@ -10,7 +10,8 @@ import {
 } from "./index";
 
 export const SCORE_LOG_KEY = "shadow:score-log:v5";
-export const PRECLASSIFIER_SUMMARY_PREFIX = "shadow:alert-preclassifier-audit:v1:";
+export const PRECLASSIFIER_SUMMARY_PREFIX = "shadow:alert-preclassifier-audit:v2:";
+const LEGACY_SUMMARY_PREFIX = "shadow:alert-preclassifier-audit:v1:";
 export const PRECLASSIFIER_STATUS_PREFIX = "shadow:alert-preclassifier-audit-status:v1:";
 export const DEFAULT_MAX_ROWS_PER_DAY = 5000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,6 +67,8 @@ export interface PreclassifierSummary {
     firstSeenAt: number;
   }>;
   fuzzyCritical: number;
+  excludedRetrospectives?: number;
+  pendingRetrospectives?: number;
   classifier: {
     llm: boolean;
     ready: boolean;
@@ -324,6 +327,8 @@ export function validatePreclassifierSummary(
   if (raw.v !== 1 || raw.day !== day) return null;
   if (!isFiniteNum(raw.generatedAt) || typeof raw.settled !== "boolean") return null;
   if (!isFiniteNum(raw.notAlertableLost) || !isFiniteNum(raw.fuzzyCritical)) return null;
+  if (raw.pendingRetrospectives !== undefined && (!isFiniteNum(raw.pendingRetrospectives) || !Number.isSafeInteger(raw.pendingRetrospectives) || raw.pendingRetrospectives < 0)) return null;
+  if (raw.excludedRetrospectives !== undefined && (!isFiniteNum(raw.excludedRetrospectives) || !Number.isSafeInteger(raw.excludedRetrospectives) || raw.excludedRetrospectives < 0)) return null;
   if (!isCountMap(raw.gates) || !isCountMap(raw.notAlertGates)) return null;
 
   if (!isPlainObj(raw.referenceStories)) return null;
@@ -428,10 +433,11 @@ export async function fetchPreclassifierWindow(params: {
   const statusKeys = params.days.map((d) => `${PRECLASSIFIER_STATUS_PREFIX}${d}`);
 
   try {
-    const [rawSummaries, rawSentinels] = await runRedisPipeline({
+    const [rawSummaries, rawSentinels, legacySummaries] = await runRedisPipeline({
       commands: [
         ["MGET", ...summaryKeys],
         ["MGET", ...statusKeys],
+        ["MGET", ...params.days.map((d) => LEGACY_SUMMARY_PREFIX + d)],
       ],
       label: "redis preclassifier window",
       redisUrl,
@@ -452,7 +458,8 @@ export async function fetchPreclassifierWindow(params: {
       summariesByDay[day] = null;
       failureSentinelsByDay[day] = null;
 
-      const rawSummary = summaryList[i];
+      // A rolled-back writer can replace v1 but cannot supersede a v2 day.
+      const rawSummary = summaryList[i] ?? (Array.isArray(legacySummaries) ? legacySummaries[i] : null);
       if (typeof rawSummary === "string") {
         try {
           const parsed = validatePreclassifierSummary(JSON.parse(rawSummary), day);
