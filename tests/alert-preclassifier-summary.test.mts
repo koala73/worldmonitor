@@ -87,7 +87,7 @@ test('persistPreclassifierSummary writes summary key and clears failure sentinel
     const file = join(dir, 'summary.json');
     const summary = auditSummary(
       '2026-11-30',
-      sampleAudit,
+      { ...sampleAudit, pendingRetrospectives: 0 },
       { llm: true, ready: true, verdicts: 10, wanted: 10, fallbacks: 0 },
       true,
       1_796_120_000_000,
@@ -103,16 +103,27 @@ test('persistPreclassifierSummary writes summary key and clears failure sentinel
       redisToken: 'tok',
       fetchImpl: async (_url, init) => {
         sentCommands = JSON.parse(String(init.body));
-        return new Response(JSON.stringify([{ result: 'OK' }, { result: 1 }]), { status: 200 });
+        return new Response(JSON.stringify([{ result: 'OK' }, { result: 'OK' }, { result: 1 }]), { status: 200 });
       },
     });
 
     assert.equal(result.stored, 'summary');
     assert.equal(result.key, summaryKey('2026-11-30'));
-    assert.equal(sentCommands.length, 2);
+    assert.equal(sentCommands.length, 3);
     assert.deepEqual(sentCommands[0].slice(0, 2), ['SET', summaryKey('2026-11-30')]);
     assert.deepEqual(sentCommands[0].slice(3), ['EX', String(SUMMARY_TTL_SECONDS)]);
-    assert.deepEqual(sentCommands[1], ['DEL', failureStatusKey('2026-11-30')]);
+    assert.deepEqual(sentCommands[1].slice(0, 2), ['SET', 'shadow:alert-preclassifier-audit:v1:2026-11-30']);
+    assert.deepEqual(sentCommands[2], ['DEL', failureStatusKey('2026-11-30')]);
+    writeFileSync(file, JSON.stringify({ ...summary, pendingRetrospectives: 1, settled: false }));
+    await persistPreclassifierSummary({
+      day: summary.day, summaryPath: file, redisUrl: 'https://redis.example.test', redisToken: 'tok',
+      fetchImpl: async (_url, init) => {
+        const commands = JSON.parse(String(init.body));
+        assert.deepEqual(commands[0].slice(0, 2), ['SET', 'shadow:alert-preclassifier-audit:v2:2026-11-30']);
+        assert.deepEqual(commands[1], ['DEL', 'shadow:alert-preclassifier-audit:v1:2026-11-30']);
+        return new Response(JSON.stringify(commands.map(() => ({ result: 1 }))));
+      },
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

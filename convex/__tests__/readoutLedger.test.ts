@@ -260,6 +260,23 @@ describe("readoutRuns unified ledger", () => {
     expect(boundedNote.payload.html).toContain("</html>");
   });
 
+  test("a delayed final digest cannot retire a reevaluated running period", async () => {
+    const t = convexTest(schema, modules);
+    const spec = { experimentId: "alert-preclassifier-loss", period: "2026-12-24" };
+    for (const phase of ["final", "running"] as const) {
+      await t.mutation(internal.readouts.ledger.recordEvaluation, {
+        ...spec, evaluatedAt: BASE_NOW + Number(phase === "running"), verdict: "KILL",
+        phase, needsAction: true, evaluation: { ...spec, phase },
+      });
+    }
+    expect(await t.mutation(internal.readouts.ledger.markSpecsFinalDelivered, {
+      digestDate: spec.period, specs: [spec],
+    })).toBe(0);
+    expect(await t.query(internal.readouts.ledger.getFinalDeliveredRow, {
+      experimentId: spec.experimentId,
+    })).toBeNull();
+  });
+
   test("markSpecsFinalDelivered stamps finalDeliveredDate and pruneOldReadoutBlobs strips only >90d raw payloads", async () => {
     const t = convexTest(schema, modules);
 

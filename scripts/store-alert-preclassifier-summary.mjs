@@ -13,6 +13,7 @@ import { loadEnvFile } from './_env-file.mjs';
 import {
   SUMMARY_TTL_SECONDS,
   failureStatusKey,
+  legacySummaryKey,
   summaryKey,
   validateSummaryForDay,
 } from './lib/alert-preclassifier-summary.mts';
@@ -75,6 +76,11 @@ export async function persistPreclassifierSummary({
   const commands = summary
     ? [
         ['SET', summaryKey(day), JSON.stringify(summary), 'EX', ttl],
+        // Older readers page all losses as confirmed. Only mirror verified
+        // days during rollout, removing stale legacy results on a pending day.
+        summary.pendingRetrospectives
+          ? ['DEL', legacySummaryKey(day)]
+          : ['SET', legacySummaryKey(day), JSON.stringify(summary), 'EX', ttl],
         ['DEL', failureStatusKey(day)],
       ]
     : [

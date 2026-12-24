@@ -305,26 +305,23 @@ export function evaluateAlertPreclassifierLoss(
   if (lostRows.length > 0) {
     const latestLost = lostRows[lostRows.length - 1]!;
     const s = latestLost.summary!;
-    // A retry can deliver the stored notice after a newer audit. Keep it
-    // dated and separate from the confirmed story list and its delivery key.
-    if (s.pendingRetrospectives) {
-      immediateAlerts.push({
-        eventKey: `verification_pending_${latestLost.day}`,
-        dedupeScope: "event",
-        label: "Critical alert verification pending",
-        subjectDetail: `Alert loss audit ${latestLost.day}: provisional result`,
-        summary: `The ${opts.period} readout could not verify all Google News links for ${latestLost.day}. Check the latest daily digest for the outcome. If still pending, rerun alert-preclassifier-audit via workflow_dispatch for ${latestLost.day} before ${redoBy(latestLost.day)}.`,
-      });
-    } else immediateAlerts.push({
-      eventKey: `lost_critical_${latestLost.day}`,
+    // Page only the latest affected day. The digest lists all days. A retry
+    // can deliver an older snapshot, so date it and reserve the confirmed key.
+    const pending = !!s.pendingRetrospectives;
+    const count = `${s.lost.critical} critical ${s.lost.critical === 1 ? "story" : "stories"}`;
+    const gates = gateList(s.gates);
+    immediateAlerts.push({
+      eventKey: `${pending ? "verification_pending" : "lost_critical"}_${latestLost.day}`,
       dedupeScope: "event",
-      label: "Lost critical alerts before classifier",
-      subjectDetail: `Alert loss audit ${latestLost.day}: ${s.lost.critical} critical lost before classifier`,
-      summary: `${s.lost.critical} critical ${s.lost.critical === 1 ? "story" : "stories"} never reached the classifier on ${latestLost.day} (gates: ${gateList(s.gates)}).`,
+      label: pending ? "Critical alert verification pending" : "Lost critical alerts before classifier",
+      subjectDetail: `Alert loss audit ${latestLost.day}: ${pending ? "provisional result" : `${s.lost.critical} critical lost before classifier`}`,
+      summary: pending
+        ? `The ${opts.period} readout flagged ${count} as possible losses on ${latestLost.day} (gates: ${gates}). Google News verification was incomplete. Check the latest daily digest. If still pending, rerun alert-preclassifier-audit via workflow_dispatch for ${latestLost.day} before ${redoBy(latestLost.day)}.`
+        : `${count} never reached the classifier on ${latestLost.day} (gates: ${gates}).`,
       detailSlots: [
         {
           kind: "list",
-          title: `Lost critical stories (${latestLost.day})`,
+          title: `${pending ? "Provisional critical losses" : "Lost critical stories"} (${latestLost.day})`,
           accent: "red",
           items: s.lostCritical.slice(0, MAX_LISTED_STORIES).map((item) => ({
             headline: item.title,

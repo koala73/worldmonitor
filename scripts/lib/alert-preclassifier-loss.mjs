@@ -30,14 +30,13 @@ export async function auditCriticalReferences(input, transport, previous) {
   // Recheck catalog eligibility on every run. Only reuse definitive decisions
   // for the same immutable Google article ID in this day's validated summary.
   const galleryChecksV1 = previous?.day === input.day ? { ...previous.galleryChecksV1 } : {};
-  const resolved = new Map();
+  const links = new Map();
   const allowedHosts = new Set(['reuters.com']);
   const excluded = new Set();
   const retrospectives = [];
   let pendingRetrospectives = 0;
-  // null means a retry could change the verdict. A definite false on
-  // any copy keeps the wording regardless of the other lookups.
-  async function retrospective(copy) {
+  // A copy is either definitive or needs a Google article lookup.
+  function evidence(copy) {
     if (hasRetrospectivePrefix(copy.title)) return true;
     // The recorder gets url from the feed catalog. Both link and
     // originPublisher come from the item and cannot establish provenance.
@@ -47,33 +46,33 @@ export async function auditCriticalReferences(input, transport, previous) {
     const id = googleNews.googleNewsArticleId(copy.link);
     if (!id || !googleNews.googleNewsSiteHosts({ feeds: [copy] }).has('reuters.com')) return false;
     const key = sha256Hex(id);
-    if (Object.hasOwn(galleryChecksV1, key)) return galleryChecksV1[key];
-    if (!resolved.has(id)) {
-      if (resolved.size >= MAX_GOOGLE_LOOKUPS) return null;
-      const result = await googleNews.resolveGoogleNewsArticleLink(copy.link, { transport, allowedHosts });
-      const checked = result.outcome === 'resolved' || result.outcome === 'off-catalog';
-      if (checked) galleryChecksV1[key] = isAnnualGallery(result.link);
-      resolved.set(id, checked ? galleryChecksV1[key] : null);
-    }
-    return resolved.get(id);
+    links.set(key, copy.link);
+    return key;
   }
-  for (const copies of initial.criticalWordings) {
-    let confirmed = true;
-    for (const copy of copies) {
-      const status = await retrospective(copy);
-      if (status === false) {
-        confirmed = false;
-        break;
-      }
-      if (status === null) confirmed = null;
+  // Rotate past the last attempt even on failure. Keep the cursor in the
+  // full eligible order so resolving the last attempt cannot reset it.
+  const wordings = initial.criticalWordings.map((copies) => ({ copies, checks: copies.map(evidence) }));
+  const keys = [...links.keys()];
+  const start = previous?.day === input.day ? keys.indexOf(previous.galleryCursor) + 1 : 0;
+  let galleryCursor;
+  const unchecked = [...keys.slice(start), ...keys.slice(0, start)].filter((key) => !Object.hasOwn(galleryChecksV1, key));
+  for (const key of unchecked.slice(0, MAX_GOOGLE_LOOKUPS)) {
+    galleryCursor = key;
+    const result = await googleNews.resolveGoogleNewsArticleLink(links.get(key), { transport, allowedHosts });
+    if (result.outcome === 'resolved' || result.outcome === 'off-catalog') galleryChecksV1[key] = isAnnualGallery(result.link);
+  }
+  for (const { copies, checks } of wordings) {
+    const results = checks.map((check) => typeof check === 'string' ? galleryChecksV1[check] : check);
+    if (results.includes(false)) continue;
+    if (results.includes(undefined)) {
+      pendingRetrospectives++;
+      continue;
     }
-    if (confirmed === null) pendingRetrospectives++;
-    if (!confirmed) continue;
     retrospectives.push(copies[0].title);
     for (const copy of copies) excluded.add(copy);
   }
   const audit = excluded.size ? auditLoss({ ...input, records: input.records.filter((r) => !excluded.has(r)) }) : initial;
-  return { ...audit, retrospectives, pendingRetrospectives, galleryChecksV1 };
+  return { ...audit, retrospectives, pendingRetrospectives, galleryChecksV1, galleryCursor };
 }
 // Match MAX_CAPTURE_GAP_MS (60 min): GitHub Actions midnight cron congestion
 // routinely delays the first post-00:00 UTC tick to 00:34-00:56 UTC even when

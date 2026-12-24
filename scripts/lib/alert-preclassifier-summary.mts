@@ -8,7 +8,8 @@ export const MAX_CAPTURE_GAP_MS = 60 * 60_000;
 export const MAX_GOOGLE_GAP_MS = 90 * 60_000;
 export const SUMMARY_TTL_SECONDS = 30 * 24 * 60 * 60;
 
-export const summaryKey = (day: string): string => `shadow:alert-preclassifier-audit:v1:${day}`;
+export const summaryKey = (day: string): string => `shadow:alert-preclassifier-audit:v2:${day}`;
+export const legacySummaryKey = (day: string): string => `shadow:alert-preclassifier-audit:v1:${day}`;
 export const failureStatusKey = (day: string): string => `shadow:alert-preclassifier-audit-status:v1:${day}`;
 
 export interface ReadoutSummary {
@@ -26,6 +27,7 @@ export interface ReadoutSummary {
   pendingRetrospectives?: number;
   classifier: { llm: boolean; ready: boolean; verdicts: number; wanted: number; fallbacks: number };
   galleryChecksV1?: Record<string, boolean>;
+  galleryCursor?: string;
   /** Legacy readers also require settled=false while verification is pending. */
   settled: boolean;
   coverage: {
@@ -57,6 +59,7 @@ export interface AuditResultLike {
   fuzzyCritical: unknown[];
   retrospectives?: string[];
   galleryChecksV1?: Record<string, boolean>;
+  galleryCursor?: string;
   pendingRetrospectives?: number;
   coverage: {
     runs: number;
@@ -98,6 +101,7 @@ export function auditSummary(
     pendingRetrospectives: audit.pendingRetrospectives ?? 0,
     classifier: { ...classifier },
     galleryChecksV1: audit.galleryChecksV1 ?? {},
+    ...(audit.galleryCursor ? { galleryCursor: audit.galleryCursor } : {}),
     settled: settled && !audit.pendingRetrospectives,
     coverage: {
       runs: coverage.runs,
@@ -122,6 +126,7 @@ export function validateSummaryForDay(raw: unknown, day: string): ReadoutSummary
   if (raw.v !== 1 || raw.day !== day) return null;
   if (!isFiniteNum(raw.generatedAt)) return null;
   if (typeof raw.settled !== 'boolean') return null;
+  if (raw.galleryCursor !== undefined && (typeof raw.galleryCursor !== 'string' || !/^[a-f0-9]{64}$/.test(raw.galleryCursor))) return null;
   if (raw.galleryChecksV1 !== undefined && (!isPlainObj(raw.galleryChecksV1)
     || !Object.entries(raw.galleryChecksV1).every(([key, value]) => /^[a-f0-9]{64}$/.test(key) && typeof value === 'boolean'))) return null;
   if (!isFiniteNum(raw.notAlertableLost) || !isFiniteNum(raw.fuzzyCritical)) return null;

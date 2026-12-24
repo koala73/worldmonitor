@@ -190,6 +190,21 @@ describe('critical reference verification', () => {
     assert.equal(auditSummary(DAY, retry, classifier, true).settled, true);
   });
 
+  it('reaches a healthy ninth link even when the first eight keep failing', async () => {
+    const copies = Array.from({ length: 9 }, (_, i) => ({ ...copy, link: google + i }));
+    const transport = async (url, init) => {
+      if (init.method === 'GET' && !String(url).includes('8?') && !String(url).endsWith('8')) throw new Error('timeout');
+      return { status: 200, text: init.method === 'GET' ? 'data-n-a-ts="123" data-n-a-sg="test"'
+        : JSON.stringify([['wrb.fr', 'Fbv4je', JSON.stringify(['garturlres', gallery])]]) };
+    };
+    const first = await check(copies, transport);
+    assert.deepEqual(first.galleryChecksV1, {});
+    const previous = auditSummary(DAY, first, { llm: true, ready: true, verdicts: 1, wanted: 1, fallbacks: 0 }, true);
+    const second = await check(copies, transport, validateSummaryForDay(previous, DAY));
+    assert.deepEqual(Object.values(second.galleryChecksV1), [true]);
+    assert.equal(second.pendingRetrospectives, 1);
+  });
+
   it('retries failures and reuses confirmed non-gallery decisions', async () => {
     const failed = await check([copy], async () => { throw new Error('timeout'); });
     assert.deepEqual(failed.galleryChecksV1, {});

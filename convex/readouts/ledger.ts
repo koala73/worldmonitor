@@ -686,7 +686,9 @@ export const markSpecsFinalDelivered = internalMutation({
           q.eq("experimentId", item.experimentId).eq("period", item.period),
         )
         .first();
-      if (row && !row.finalDeliveredDate) {
+      // A retry delivers its original payload even if this period was
+      // re-evaluated in the meantime. Only retire a still-final evaluation.
+      if (row?.phase === "final" && !row.finalDeliveredDate) {
         await ctx.db.patch(row._id, { finalDeliveredDate: args.digestDate });
         stamped++;
       }

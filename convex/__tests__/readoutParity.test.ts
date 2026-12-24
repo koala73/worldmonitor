@@ -621,9 +621,16 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         env: { UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "rtok" },
         fetchImpl: async (_url, init) => {
           requestBodies.push(String(init?.body));
-          const summaries = days.map((d) => (cleanDays.includes(d) ? JSON.stringify(makeCleanPreclassifierDay(d)) : null));
+          const summaries = days.map((d) => cleanDays.includes(d) ? JSON.stringify(makeCleanPreclassifierDay(d)) : null);
+          const legacy = days.map(() => null as string | null);
+          // A legacy rerun cannot replace v2. Still read days predating v2.
+          if (summaries[0]) legacy[0] = JSON.stringify(makeCleanPreclassifierDay(days[0]!, { settled: false }));
+          if (summaries[1]) {
+            legacy[1] = summaries[1];
+            summaries[1] = null;
+          }
           return new Response(
-            JSON.stringify([{ result: summaries }, { result: days.map(() => null) }]),
+            JSON.stringify([{ result: summaries }, { result: days.map(() => null) }, { result: legacy }]),
             { status: 200 },
           );
         },
@@ -651,6 +658,9 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(dayOne.shown.phase).toBe("running");
     expect(dayOne.shown.needsAction).toBe(false);
     expect(dayOne.shown.windowProgress).toBe("day 1 of 7 audited");
+    const dayTwo = await delivered(Date.parse("2026-12-18T14:35:00Z"), "2026-12-18", days.slice(0, 2));
+    expect(dayTwo.raw.verdict).toBe("PASS");
+    expect(dayTwo.shown.windowProgress).toBe("day 2 of 7 audited");
   });
 
   test("#11625 alert-preclassifier-loss parity: gap boundaries, failure sentinel -> BROKEN, Days 1-6 KILL stays running then Day 7 final, 7/7 clean -> close #11492", () => {
@@ -704,6 +714,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
 
     // 2. Day 2 lost critical while Days 3-7 pending -> KILL / phase: "running" (keeps cap sizing alive!)
     const day2Lost = makeCleanPreclassifierDay("2026-12-07", {
+      gates: { feed_cap: 1 },
       lost: { stories: 4, critical: 1, high: 0 },
       lostCritical: [
         {
@@ -763,7 +774,9 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(pendingLookup.immediateAlerts[0]?.subjectDetail).toContain("provisional");
     expect(pendingLookup.immediateAlerts[0]?.eventKey).not.toBe(finalKill.immediateAlerts[0]?.eventKey);
     expect(pendingLookup.immediateAlerts[0]?.summary).toContain("workflow_dispatch");
-    expect(pendingLookup.immediateAlerts[0]?.detailSlots).toBeUndefined();
+    expect(pendingLookup.immediateAlerts[0]?.summary).toContain("1 critical");
+    expect(pendingLookup.immediateAlerts[0]?.summary).toContain("feed_cap=1");
+    expect(JSON.stringify(pendingLookup.immediateAlerts[0]?.detailSlots)).toContain("first reference 2026-12-08 01:50 UTC");
     expect(JSON.stringify(pendingLookup.detailSlots)).toContain("Google News verification pending");
     expect(pendingLookup.nextAction).toContain("2026-12-07");
     expect(pendingLookup.nextAction).not.toContain("Change per-feed cap");
