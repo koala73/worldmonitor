@@ -636,6 +636,9 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     assert.match(help, /cancel before it takes effect \(World Monitor gives at least 30 days' notice/);
     assert.doesNotMatch(help, /after 30 days' notice/);
     assert.match(help, /Enterprise seats are set by the signed agreement/);
+    // Monthly and annual API Business owners share one Business Seats manager (#8016).
+    assert.match(help, /Seats: .*monthly and annual API Business owners .*Business Seats/);
+    assert.doesNotMatch(help, /go(?:es)? through support/);
     assert.match(help, /https:\/\/www\.worldmonitor\.app\/docs\/terms/);
   });
 
