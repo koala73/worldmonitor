@@ -7738,15 +7738,20 @@ function recentMilitaryVesselNames() {
  * a ship AIS now places in another theater counts there, not at its stale USNI
  * position. The level comes from the shared rule
  * (scripts/shared/theater-posture.js), which caps the vessel contribution.
+ *
+ * `byTheater` feeds the ship-threshold calibration. Without live AIS it holds the
+ * whole roster and no `ais`, because a zero from a dead feed would pull it down.
  */
-function theaterVesselCounts(usniVessels) {
+function theaterVesselCounts(usniVessels, aisAvailable) {
   const byTheater = {};
   const totals = new Map();
   const aisNames = recentMilitaryVesselNames();
   for (const theater of POSTURE_THEATERS) {
     const ais = militaryVesselsInBounds(theater.bounds);
     const usni = countUsniVesselsInBounds(usniVessels, theater.bounds, aisNames);
-    byTheater[theater.id] = { ais: ais.count, usni };
+    byTheater[theater.id] = aisAvailable
+      ? { ais: ais.count, usni }
+      : { usni: countUsniVesselsInBounds(usniVessels, theater.bounds) };
     totals.set(theater.id, ais.count + usni);
   }
   return { byTheater, totals };
@@ -7773,13 +7778,8 @@ let theaterPostureLastRun = null;
  * A failed read skips the write, because writing then would replace the stored
  * history with a single entry.
  */
-async function recordTheaterVesselHistory(at, byTheater, aisAvailable) {
+async function recordTheaterVesselHistory(at, theaters) {
   try {
-    // Without live AIS, leave `ais` out and keep the roster count. A zero from a
-    // dead feed would pull the ship-threshold calibration down.
-    const theaters = aisAvailable
-      ? byTheater
-      : Object.fromEntries(Object.entries(byTheater).map(([id, { usni }]) => [id, { usni }]));
     let readFailure = null;
     const stored = await upstashGet(VESSEL_HISTORY_KEY, (reason) => { readFailure = reason; });
     if (readFailure) {
@@ -7830,7 +7830,9 @@ async function seedTheaterPosture() {
   // The relay seeds the USNI roster itself (seedUsniFleet); a missing or stale
   // roster only means the AIS count stands alone.
   const usniReport = await envelopeRead(USNI_REDIS_KEY);
-  const vesselCounts = theaterVesselCounts(Array.isArray(usniReport?.vessels) ? usniReport.vessels : []);
+  // Without a live AIS feed the vessel counts are a floor, not an observation.
+  const aisAvailable = getAisPositionFreshness().currentPositionReady;
+  const vesselCounts = theaterVesselCounts(Array.isArray(usniReport?.vessels) ? usniReport.vessels : [], aisAvailable);
   const theaters = scoreTheaterPostures(flights, vesselCounts.totals);
   const totalVessels = theaters.reduce((sum, t) => sum + t.trackedVessels, 0);
   const inputRecordCount = flights.length + totalVessels;
@@ -7848,8 +7850,6 @@ async function seedTheaterPosture() {
     console.warn(`[TheaterPosture] Rejected empty publication: no military flights or vessels; preserving last-known-good data [${elapsed}s]`);
     return;
   }
-  // Without a live AIS feed the vessel counts are a floor, not an observation.
-  const aisAvailable = getAisPositionFreshness().currentPositionReady;
   const payload = { theaters, provider: flightSource, aisAvailable, aisSources: getAisSources() };
   const publicationId = `ais-relay:${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const lockResult = await upstashSetNx(THEATER_POSTURE_LOCK_KEY, publicationId, THEATER_POSTURE_LOCK_TTL_SECONDS);
@@ -7879,7 +7879,7 @@ async function seedTheaterPosture() {
     const seedMetaOk = ok1 && await upstashSet('seed-meta:theater-posture', { fetchedAt: publishedAt, recordCount: inputRecordCount, sourceVersion: flightSource, producer: 'ais-relay', publicationId }, 604800);
     const redisOk = ok1 && ok2 && ok3;
     const published = ok1 && seedMetaOk;
-    if (published) await recordTheaterVesselHistory(publishedAt, vesselCounts.byTheater, aisAvailable);
+    if (published) await recordTheaterVesselHistory(publishedAt, vesselCounts.byTheater);
     if (published) theaterPostureSourceCounts[THEATER_POSTURE_SOURCE_COUNT_KEYS[flightSource]] += 1;
     const completedAt = new Date().toISOString();
     theaterPostureLastRun = {
@@ -11791,6 +11791,12 @@ function processAisStatic(record, feed) {
   return true;
 }
 
+/** How long a feed has gone without positions, or 0 while it counts as watching. */
+function feedBlindMs(feed) {
+  const ms = feed?.lastObservedMono ? monoNow() - feed.lastObservedMono : 0;
+  return ms > AIS_POSITION_FRESHNESS_MS ? ms : 0;
+}
+
 function processAisPosition(record, feed) {
   const { lat, lon, heading, speed, course } = record;
   if (lat === null || lon === null) return false;
@@ -11803,8 +11809,8 @@ function processAisPosition(record, feed) {
   // A blind feed cannot tell a silent ship from its own outage. Leave the outage
   // out of the silence of the ships it was following, so they do not all count as
   // dark-ship returns. Ships last seen by the other feed keep their clocks.
-  const blindMs = feed.lastObservedMono ? monoNow() - feed.lastObservedMono : 0;
-  if (blindMs > AIS_POSITION_FRESHNESS_MS) {
+  const blindMs = feedBlindMs(feed);
+  if (blindMs) {
     for (const fix of vesselLastFixSeen.values()) {
       if (fix.source === source) fix.at = Math.min(fix.at + blindMs, now);
     }
@@ -11832,8 +11838,12 @@ function processAisPosition(record, feed) {
   // 30-min DENSITY_WINDOW and caps it at 10 entries, so by the time a >1h
   // silence ends the old fix is long gone from that structure and a
   // history-diffing form of this check can never fire.
-  const lastFixAt = vesselLastFixSeen.get(mmsi)?.at;
-  if (lastFixAt && now - lastFixAt > GAP_THRESHOLD) {
+  const lastFix = vesselLastFixSeen.get(mmsi);
+  // The feed that last saw the ship can still be down when the other one reports it.
+  const ownerBlindMs = lastFix && lastFix.source !== source
+    ? feedBlindMs(aisFeeds.find((f) => f.id === lastFix.source))
+    : 0;
+  if (lastFix && now - lastFix.at - ownerBlindMs > GAP_THRESHOLD) {
     darkShipReturns.set(mmsi, now);
   }
   vesselLastFixSeen.set(mmsi, { at: now, source });

@@ -275,6 +275,21 @@ describe('dark-ship returns across a feed outage', () => {
     assert.deepEqual([...h.darkShipReturns.keys()], ['211123443']);
   });
 
+  it('leaves an outage out of the silence when the other feed reports the ship first', () => {
+    for (const [watchedHours, expected] of [[0, 0], [2, 1]]) {
+      const primary = { id: 'aisstream', lastObservedMono: 0 };
+      const secondary = { id: 'openwaters', lastObservedMono: 0 };
+      const h = harness({ feeds: [primary, secondary] });
+      const report = (feed) => h.processAisPosition(buildAisRecord({ mmsi: 211123445, lat: 25, lon: 55 }), feed);
+      report(primary);
+      h.clock.now += watchedHours * HOURS;
+      primary.lastObservedMono = secondary.lastObservedMono = h.clock.now;
+      h.clock.now += 1.5 * HOURS;
+      report(secondary);
+      assert.equal(h.darkShipReturns.size, expected, `${watchedHours} h of watched silence`);
+    }
+  });
+
   it('still counts a ship that was silent for long enough before a short outage', () => {
     const h = harness();
     h.position(positionFrame('211123442'));
