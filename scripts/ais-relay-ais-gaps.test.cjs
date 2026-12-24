@@ -55,11 +55,11 @@ assert.ok(relaySource.includes('const AIS_GAPS_TTL = 3600'),
 // vesselHistory to the 30-min DENSITY_WINDOW and caps it at 10 entries, so
 // neither a history-diffing form of this check nor a vesselHistory-sourced
 // last fix can ever observe a >1h silence.
-assert.ok(relaySource.includes('const lastFixAt = vesselLastFixSeen.get(mmsi);'),
+assert.ok(relaySource.includes('const lastFixAt = vesselLastFixSeen.get(mmsi)?.at;'),
   'the dark-ship return check must read the prior fix from vesselLastFixSeen');
 assert.ok(relaySource.includes('darkShipReturns.set(mmsi, now)'),
   'dark-ship returns must be recorded at ingestion time in processAisPosition');
-assert.ok(relaySource.includes('vesselLastFixSeen.set(mmsi, now)'),
+assert.ok(relaySource.includes('vesselLastFixSeen.set(mmsi, { at: now, source })'),
   'the last-fix map must be updated on every position report');
 assert.ok(relaySource.includes('const lastFixCutoff = now - LAST_FIX_RETENTION_MS;'),
   'vesselLastFixSeen must be retention-pruned in cleanupAggregates');

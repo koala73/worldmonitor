@@ -220,6 +220,28 @@ describe('two feeds side by side', () => {
     assert.equal(h.tankerReports.get(String(MMSI)).source, 'openwaters');
     assert.equal(h.tankerReports.get(String(MMSI)).name, 'VOLUNTEER NAME');
   });
+
+  it('drops a tanker or military report once the other feed has a newer position', () => {
+    const h = harness({ feeds: [PRIMARY, SECONDARY] });
+    for (const [shipType, reports] of [[85, h.tankerReports], [35, h.candidateReports]]) {
+      type(h, PRIMARY, shipType, 'KNOWN SHIP');
+      fix(h, PRIMARY, 55.1);
+      assert.equal(reports.get(String(MMSI)).lon, 55.1);
+      h.clock.now += 1_000;
+      fix(h, SECONDARY, 55.9);
+      assert.equal(reports.has(String(MMSI)), false, 'the old position must not be served');
+      h.clock.now += 1_000;
+    }
+  });
+
+  it('ignores a delayed older fix from the feed that already owns the row', () => {
+    const h = harness({ feeds: [PRIMARY, SECONDARY] });
+    const now = h.clock.now;
+    fix(h, PRIMARY, 55.1, now - 3_000);
+    fix(h, SECONDARY, 55.2, now - 1_000);
+    assert.equal(fix(h, SECONDARY, 55.3, now - 2_000), true);
+    assert.equal(h.vessels.get(String(MMSI)).lon, 55.2);
+  });
 });
 
 describe('dark-ship returns across a feed outage', () => {
@@ -241,6 +263,16 @@ describe('dark-ship returns across a feed outage', () => {
     h.clock.now += 2 * HOURS;
     h.processAisPosition(buildAisRecord({ mmsi: 211123441, lat: 25, lon: 55 }), feed);
     assert.equal(h.darkShipReturns.size, 0);
+  });
+
+  it('keeps the silence the primary observed when the secondary comes back', () => {
+    const h = harness();
+    h.position(positionFrame('211123443'));
+    const secondary = { id: 'openwaters', lastObservedMono: h.clock.now };
+    h.clock.now += 1.5 * HOURS;
+    h.processAisPosition(buildAisRecord({ mmsi: 211123444, lat: 26, lon: 56 }), secondary);
+    h.position(positionFrame('211123443'));
+    assert.deepEqual([...h.darkShipReturns.keys()], ['211123443']);
   });
 
   it('still counts a ship that was silent for long enough before a short outage', () => {

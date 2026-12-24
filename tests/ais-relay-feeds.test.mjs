@@ -137,6 +137,7 @@ describe('ais-relay on the Pelyr feed', { concurrency: 3 }, () => {
       feed.send(frame({ mmsi: 230000000 + i, msg_type: 1, lat: 1, lon: 1, sog: 1, cog: 1, heading: 1 }));
     }
     await until(async () => (await relay.snapshot()).status?.vessels === 200, 'all frames to be processed');
+    await flushFrames(client);
     assert.equal(forwarded, 0);
   });
 
@@ -187,6 +188,12 @@ const aisstreamStatic = (mmsi, type, name) => JSON.stringify({
   Message: { ShipStaticData: { Type: type, Name: name, UserID: mmsi } },
 });
 
+/** Frames arrive in order, so a pong proves everything sent before it was received. */
+async function flushFrames(client) {
+  client.ping();
+  await once(client, 'pong');
+}
+
 /** Count raw frames a WebSocket client gets while the provider sends 200 positions. */
 async function countForwardedFrames(t, relay, feedSocket) {
   const client = new WebSocket(`ws://127.0.0.1:${relay.port}`, { headers: auth });
@@ -197,6 +204,7 @@ async function countForwardedFrames(t, relay, feedSocket) {
   const socket = await until(feedSocket, 'the subscription');
   for (let i = 0; i < 200; i++) socket.send(aisstreamPosition(230100000 + i, 1, 1));
   await until(async () => (await relay.snapshot()).status?.vessels === 200, 'all frames to be processed');
+  await flushFrames(client);
   return forwarded;
 }
 
