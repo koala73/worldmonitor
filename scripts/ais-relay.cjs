@@ -7773,8 +7773,13 @@ let theaterPostureLastRun = null;
  * A failed read skips the write, because writing then would replace the stored
  * history with a single entry.
  */
-async function recordTheaterVesselHistory(at, byTheater) {
+async function recordTheaterVesselHistory(at, byTheater, aisAvailable) {
   try {
+    // Without live AIS, leave `ais` out and keep the roster count. A zero from a
+    // dead feed would pull the ship-threshold calibration down.
+    const theaters = aisAvailable
+      ? byTheater
+      : Object.fromEntries(Object.entries(byTheater).map(([id, { usni }]) => [id, { usni }]));
     let readFailure = null;
     const stored = await upstashGet(VESSEL_HISTORY_KEY, (reason) => { readFailure = reason; });
     if (readFailure) {
@@ -7782,7 +7787,7 @@ async function recordTheaterVesselHistory(at, byTheater) {
       return;
     }
     const prior = Array.isArray(stored?.history) ? stored.history : [];
-    const history = appendVesselHistory(prior, { at, theaters: byTheater });
+    const history = appendVesselHistory(prior, { at, theaters });
     if (history[history.length - 1]?.at !== at) return; // under an hour since the last entry
     // Logged either way: nothing else watches this series, and the ship-threshold
     // calibration needs about 30 days of it.
@@ -7874,8 +7879,7 @@ async function seedTheaterPosture() {
     const seedMetaOk = ok1 && await upstashSet('seed-meta:theater-posture', { fetchedAt: publishedAt, recordCount: inputRecordCount, sourceVersion: flightSource, producer: 'ais-relay', publicationId }, 604800);
     const redisOk = ok1 && ok2 && ok3;
     const published = ok1 && seedMetaOk;
-    // A zero from a dead feed would pull the ship-threshold calibration down.
-    if (published && aisAvailable) await recordTheaterVesselHistory(publishedAt, vesselCounts.byTheater);
+    if (published) await recordTheaterVesselHistory(publishedAt, vesselCounts.byTheater, aisAvailable);
     if (published) theaterPostureSourceCounts[THEATER_POSTURE_SOURCE_COUNT_KEYS[flightSource]] += 1;
     const completedAt = new Date().toISOString();
     theaterPostureLastRun = {
@@ -11510,7 +11514,7 @@ const MAX_VESSEL_META = 50000;
 
 const vessels = new Map();
 const vesselHistory = new Map();
-// mmsi → timestamp of the vessel's most recent position fix. Retention must
+// mmsi → { at, source } of the vessel's most recent position fix. Retention must
 // exceed GAP_THRESHOLD: the dark-ship return check compares the CURRENT fix
 // against this value, and the vesselHistory equivalent loses the prior fix
 // to its 30-minute DENSITY_WINDOW prune and 10-entry cap long before a >1h
@@ -11797,18 +11801,20 @@ function processAisPosition(record, feed) {
   const source = feed.id;
 
   // A blind feed cannot tell a silent ship from its own outage. Leave the outage
-  // out of every ship's silence, so the ships it sees again do not all count as
-  // dark-ship returns.
+  // out of the silence of the ships it was following, so they do not all count as
+  // dark-ship returns. Ships last seen by the other feed keep their clocks.
   const blindMs = feed.lastObservedMono ? monoNow() - feed.lastObservedMono : 0;
   if (blindMs > AIS_POSITION_FRESHNESS_MS) {
-    for (const [id, seenAt] of vesselLastFixSeen) vesselLastFixSeen.set(id, Math.min(seenAt + blindMs, now));
+    for (const fix of vesselLastFixSeen.values()) {
+      if (fix.source === source) fix.at = Math.min(fix.at + blindMs, now);
+    }
   }
 
-  // Two feeds can report one ship. The newest fix wins; an older one from the
-  // other feed still proves that feed is alive.
+  // Two feeds can report one ship. The newest fix wins, and an older one still
+  // proves its feed is alive. A single feed keeps its own delivery order.
   const fixAt = Math.min(record.ts ?? now, now);
   const current = vessels.get(mmsi);
-  if (current && current.source !== source && fixAt < current.fixAt) return true;
+  if (current && aisFeeds.length > 1 && fixAt < current.fixAt) return true;
 
   // Position frames rarely carry a ship type or name, so both resolve through the
   // static-data cache once, and every consumer below shares the result.
@@ -11826,11 +11832,11 @@ function processAisPosition(record, feed) {
   // 30-min DENSITY_WINDOW and caps it at 10 entries, so by the time a >1h
   // silence ends the old fix is long gone from that structure and a
   // history-diffing form of this check can never fire.
-  const lastFixAt = vesselLastFixSeen.get(mmsi);
+  const lastFixAt = vesselLastFixSeen.get(mmsi)?.at;
   if (lastFixAt && now - lastFixAt > GAP_THRESHOLD) {
     darkShipReturns.set(mmsi, now);
   }
-  vesselLastFixSeen.set(mmsi, now);
+  vesselLastFixSeen.set(mmsi, { at: now, source });
   history.push(now);
   if (history.length > 10) history.shift();
   vesselHistory.set(mmsi, history);
@@ -11853,6 +11859,12 @@ function processAisPosition(record, feed) {
   // Maintain exact chokepoint membership so moving vessels don't get "stuck" in old buckets.
   updateVesselChokepoints(mmsi, lat, lon);
   transitTracker.observe(mmsi, lat, lon, classifyVesselType(shipType), now);
+
+  // This fix may come from a feed that has not typed the ship yet. The other feed's
+  // report is then an older position, so drop it instead of serving it.
+  for (const reports of [candidateReports, tankerReports]) {
+    if ((reports.get(mmsi)?.source ?? source) !== source) reports.delete(mmsi);
+  }
 
   if (isLikelyMilitaryCandidate({ mmsi, name: record.name, shipType })) {
     candidateReports.set(mmsi, { mmsi, name, lat, lon, shipType, heading, speed, course, timestamp: now, source });
@@ -11901,10 +11913,10 @@ function cleanupAggregates() {
   // older than the retention window can never be part of a live >1h silence
   // comparison again, and the cap bounds memory against vessel churn.
   const lastFixCutoff = now - LAST_FIX_RETENTION_MS;
-  for (const [mmsi, ts] of vesselLastFixSeen) {
-    if (ts < lastFixCutoff) vesselLastFixSeen.delete(mmsi);
+  for (const [mmsi, fix] of vesselLastFixSeen) {
+    if (fix.at < lastFixCutoff) vesselLastFixSeen.delete(mmsi);
   }
-  evictMapByTimestamp(vesselLastFixSeen, MAX_VESSEL_HISTORY, (ts) => ts);
+  evictMapByTimestamp(vesselLastFixSeen, MAX_VESSEL_HISTORY, (fix) => fix.at);
   // Hard cap: keep the most recent vessel histories.
   evictMapByTimestamp(vesselHistory, MAX_VESSEL_HISTORY, (history) => history[history.length - 1] || 0);
 

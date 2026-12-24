@@ -185,7 +185,7 @@ describe('relay vessel history', () => {
   it('appends to the stored history', async () => {
     const writes = [];
     const fns = relayVesselFunctions(relayDeps({ upstashGet: async () => stored, upstashSet: async (_k, v) => { writes.push(v); return true; } }));
-    await fns.recordTheaterVesselHistory(60 * 3_600_000, {});
+    await fns.recordTheaterVesselHistory(60 * 3_600_000, {}, true);
     assert.equal(writes[0].history.length, 51);
   });
 
@@ -195,14 +195,21 @@ describe('relay vessel history', () => {
       upstashGet: async (_key, onFailure) => { onFailure?.('HTTP 503'); return null; },
       upstashSet: async (_k, v) => { writes.push(v); return true; },
     }));
-    await fns.recordTheaterVesselHistory(60 * 3_600_000, {});
+    await fns.recordTheaterVesselHistory(60 * 3_600_000, {}, true);
     assert.equal(writes.length, 0, 'a failed read overwrote the history with one entry');
+  });
+
+  it('keeps the roster count and leaves the AIS count out while AIS is down', async () => {
+    const writes = [];
+    const fns = relayVesselFunctions(relayDeps({ upstashSet: async (_k, v) => { writes.push(v); return true; } }));
+    await fns.recordTheaterVesselHistory(60 * 3_600_000, { 'iran-theater': { ais: 0, usni: 2 } }, false);
+    assert.deepEqual(writes[0].history[0].theaters, { 'iran-theater': { usni: 2 } });
   });
 
   it('starts a new history when the key does not exist yet', async () => {
     const writes = [];
     const fns = relayVesselFunctions(relayDeps({ upstashSet: async (_k, v) => { writes.push(v); return true; } }));
-    await fns.recordTheaterVesselHistory(60 * 3_600_000, {});
+    await fns.recordTheaterVesselHistory(60 * 3_600_000, {}, true);
     assert.equal(writes[0].history.length, 1);
   });
 });
