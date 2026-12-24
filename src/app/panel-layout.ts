@@ -5970,7 +5970,9 @@ export class PanelLayoutManager implements AppModule {
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
       if (el.classList.contains('analyst-panel-docked')) return;
-      const target = e.target as HTMLElement;
+      // A script can dispatch on a Text node, which has no closest().
+      const target = e.target instanceof Element ? e.target : (e.target instanceof Node ? e.target.parentElement : null);
+      if (!target) return;
       if (el.dataset.resizing === 'true') return;
       if (
         target.classList?.contains('panel-resize-handle') ||
