@@ -236,6 +236,7 @@ export async function createChatAnalystPanelHarness() {
     restoreGlobal('Element', originalGlobals.Element);
     restoreGlobal('HTMLElement', originalGlobals.HTMLElement);
     restoreGlobal('HTMLButtonElement', originalGlobals.HTMLButtonElement);
+    restoreGlobal('Node', originalGlobals.Node);
     throw error;
   }
 
