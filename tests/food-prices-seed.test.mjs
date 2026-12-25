@@ -153,6 +153,21 @@ test('NSCKG goes through the proxy: stat.gov.kg stopped accepting Railway connec
   assert.deepEqual(calls.map(call => call.url), ['https://stat.gov.kg/ru/daily-prices/']);
 });
 
+test('STATKZ goes through the proxy: stat.gov.kz stopped accepting Railway connections', async () => {
+  // Railway runs timed out connecting to stat.gov.kz; the proxy and other networks get 200.
+  const calls = [];
+  const proxyFetchFn = async (url, _config, options) => {
+    calls.push({ url, options });
+    return { ok: true, status: 200, buffer: Buffer.from('<html>no reports</html>'), contentType: 'text/html', headers: {} };
+  };
+  await assert.rejects(collectFoodSource('statkz', {
+    now: new Date('2026-12-25T08:00:00Z'), pause: async () => {},
+    proxyAuth: 'user:secret@gate.decodo.com:10001', proxyFetchFn, firstProxyExit: 0,
+    fetchFn: async url => { throw new Error(`direct fetch must not run for ${url}`); },
+  }), /statkz has no weekly food price reports/);
+  assert.deepEqual(calls.map(call => call.url), ['https://stat.gov.kz/en/industries/economy/prices/spreadsheets/']);
+});
+
 test('TWMOA routes through a Taiwan-geolocated Decodo proxy exit', async () => {
   const calls = [];
   const payload = JSON.stringify([

@@ -306,7 +306,7 @@ const EXCLUDED_FROM_MCP = new Map([
   ['economic:food-prices:odepa:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#11153).'],
   ['economic:food-prices:statcan:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10837).'],
   ['economic:food-prices:ibge:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10837).'],
-  ['economic:food-prices:gastat:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#11558).'],
+  // economic:food-prices:gastat:v1 parked while stats.gov.sa gates workbook downloads behind F5 Bot Defense (#12913).
   ['economic:food-prices:insee:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#12060).'],
   ['economic:food-prices:mic:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#12568).'],
   ['seed-meta:trade:monthly-sitc-my',
