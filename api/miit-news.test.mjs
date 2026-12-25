@@ -298,7 +298,7 @@ test('expired cooldown retries the live listing and recovers when dated articles
 test('cooldown read or write failure still serves last-good and retries live on the next miss', async () => {
   const lastGood = parseMiitNews(listing, NOW);
   {
-    const { redis } = redisWithLastGood(lastGood, { failCooldownRead: 1 === 1 });
+    const { redis } = redisWithLastGood(lastGood, { failCooldownRead: Boolean(1) });
     let liveFetches = 0;
     globalThis.fetch = async (url, options) => {
       const cached = redis(url, options);
@@ -312,7 +312,7 @@ test('cooldown read or write failure still serves last-good and retries live on 
     assert.match(await response.text(), /<rss/);
   }
   {
-    const { redis } = redisWithLastGood(lastGood, { failCooldownWrite: 1 === 1 });
+    const { redis } = redisWithLastGood(lastGood, { failCooldownWrite: Boolean(1) });
     globalThis.fetch = async (url, options) => redis(url, options) ?? new Response('<html></html>');
     const response = await handler(new Request('https://example.test/api/miit-news'));
     assert.equal(response.status, 200);
