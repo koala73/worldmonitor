@@ -154,7 +154,7 @@ describe('check-sentry-resolve-markers CLI', () => {
 describe('wiring', () => {
   it('runs on pushes and on PR title and body edits', () => {
     assert.match(prePush, /check-sentry-resolve-markers\.mjs --push-stdin/);
-    assert.deepEqual(workflow.on.pull_request.types, ['opened', 'edited', 'reopened', 'synchronize']);
+    assert.deepEqual(workflow.on.pull_request.types, ['opened', 'edited', 'reopened']);
     const steps = workflow.jobs.scan.steps;
     const scan = steps.find((step) => typeof step.run === 'string' && step.run.includes('check-sentry-resolve-markers.mjs'));
     assert.ok(scan, 'scan step');

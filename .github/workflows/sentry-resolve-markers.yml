@@ -1,8 +1,12 @@
 name: Sentry Resolve Markers
 
+# Only the title and body are scanned, and a push changes neither, so the scan
+# runs when they can change. `synchronize` added about 3,100 runs a month that
+# re-read unchanged text (2026-12 CI audit). The check is not required by the
+# gate or branch protection; pushed commit messages are scanned by pre-push.
 on:
   pull_request:
-    types: [opened, edited, reopened, synchronize]
+    types: [opened, edited, reopened]
 
 concurrency:
   group: sentry-resolve-markers-${{ github.event.pull_request.number }}
