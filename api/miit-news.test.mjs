@@ -134,8 +134,8 @@ test('empty official listing never publishes a cache record', async () => {
   };
   const response = await handler(new Request('https://api.worldmonitor.app/api/miit-news'));
   assert.equal(response.status, 502);
-  // Short-cache read, then the last-good read; never a write.
-  assert.deepEqual(commands.map((c) => c.method), ['GET', 'GET']);
+  // Short-cache read, cooldown read, then last-good; never a write.
+  assert.deepEqual(commands.map((c) => c.method), ['GET', 'GET', 'GET']);
 });
 
 test('listing TimeoutError with no last-good copy fails closed with 502 and does not mint RSS', async () => {
@@ -149,23 +149,56 @@ test('listing TimeoutError with no last-good copy fails closed with 502 and does
   assert.doesNotMatch(await response.text(), /<rss|pubDate/);
 });
 
-function redisWithLastGood(lastGood) {
+function redisKey(url) {
+  return decodeURIComponent(url.slice('https://redis.example/get/'.length)).replace(/^.*?(miit:)/, '$1');
+}
+
+function redisWithLastGood(lastGood, options = {}) {
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
   const commands = [];
-  const redis = (url, options) => {
+  const store = new Map();
+  if (lastGood) store.set('miit:news-listing:last-good:v1', lastGood);
+  if (options.cooldown) store.set('miit:news-listing:failure-cooldown:v1', options.cooldown);
+  const redis = (url, fetchOptions) => {
     if (url.startsWith('https://redis.example/get/')) {
-      const key = decodeURIComponent(url.slice('https://redis.example/get/'.length));
+      const key = redisKey(url);
       commands.push({ op: 'GET', key });
-      return Response.json({ result: key.endsWith('miit:news-listing:last-good:v1') && lastGood ? JSON.stringify(lastGood) : null });
+      if (options.failReads) throw new Error('Upstash GET failed');
+      if (options.failCooldownRead && key === 'miit:news-listing:failure-cooldown:v1') {
+        throw new Error('Upstash cooldown GET failed');
+      }
+      const value = store.get(key);
+      return Response.json({ result: value === undefined ? null : JSON.stringify(value) });
     }
     if (url === 'https://redis.example/pipeline') {
-      for (const command of JSON.parse(options.body)) commands.push({ op: command[0], key: command[1], ttl: command[4] });
-      return Response.json([{ result: 'OK' }]);
+      const body = JSON.parse(fetchOptions.body);
+      for (const command of body) {
+        commands.push({
+          op: command[0],
+          key: String(command[1] ?? '').replace(/^.*?(miit:)/, '$1'),
+          ttl: command[4],
+          value: command[2],
+        });
+        if (options.failWrites) return Response.json(body.map(() => ({ error: 'ERR' })), { status: 500 });
+        if (options.failCooldownWrite && command[0] === 'SET' && String(command[1]).includes('failure-cooldown')) {
+          return Response.json(body.map(() => ({ error: 'ERR' })), { status: 500 });
+        }
+      }
+      return Response.json(body.map((command) => {
+        const key = String(command[1] ?? '').replace(/^.*?(miit:)/, '$1');
+        if (command[0] === 'SET') {
+          if (command.includes('NX') && store.has(key)) return { result: null };
+          store.set(key, JSON.parse(command[2]));
+          return { result: 'OK' };
+        }
+        if (command[0] === 'DEL') store.delete(key);
+        return { result: 'OK' };
+      }));
     }
     return null;
   };
-  return { commands, redis };
+  return { commands, redis, store };
 }
 
 test('listing timeout serves the last-good official listing instead of a 502', async () => {
@@ -178,9 +211,13 @@ test('listing timeout serves the last-good official listing instead of a 502', a
   const response = await handler(new Request('https://api.worldmonitor.app/api/miit-news'));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Content-Type'), 'application/rss+xml; charset=utf-8');
-  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=60, s-maxage=60');
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300, s-maxage=300');
   assert.match(await response.text(), /Tue, 29 Sep 2026 16:00:00 GMT/);
-  assert.deepEqual(commands.filter((c) => c.op !== 'GET'), [], 'stale fallback must not rewrite either cache key');
+  assert.deepEqual(
+    commands.filter((c) => c.op === 'SET').map((c) => [c.key, c.ttl]),
+    [['miit:news-listing:failure-cooldown:v1', '300']],
+    'fallback may write only the short failure cooldown',
+  );
 });
 
 test('empty parse and upstream HTTP errors also fall back to the last-good listing', async () => {
@@ -211,6 +248,7 @@ test('fresh official listing refreshes both the short cache and the last-good co
   assert.equal(response.status, 200);
   const writes = commands.filter((c) => c.op === 'SET').map((c) => [c.key.replace(/^.*?(miit:)/, '$1'), c.ttl]);
   assert.deepEqual(writes.sort(), [['miit:news-listing:last-good:v1', '1209600'], ['miit:news-listing:v1', '300']]);
+  assert.ok(commands.some((c) => c.op === 'DEL' && c.key === 'miit:news-listing:failure-cooldown:v1'));
 });
 
 test('listing TimeoutError / AbortError capture is downgraded to warning', () => {
@@ -220,4 +258,97 @@ test('listing TimeoutError / AbortError capture is downgraded to warning', () =>
   const src = readFileSync(new URL('./miit-news.js', import.meta.url), 'utf8');
   assert.match(src, /errName === 'AbortError' \|\| errName === 'TimeoutError'/);
   assert.match(src, /isTransientTimeout \? \{ level: 'warning' \} : \{\}/);
+  assert.match(src, /claim !== 'lost'/);
+  assert.match(src, /FAILURE_COOLDOWN_TTL_SECONDS = CACHE_TTL_SECONDS/);
+});
+
+test('empty live listing with last-good serves fallback and writes the failure cooldown', async () => {
+  const { commands, redis, store } = redisWithLastGood(parseMiitNews(listing, NOW));
+  globalThis.fetch = async (url, options) => redis(url, options) ?? new Response('<html></html>');
+  const response = await handler(new Request('https://example.test/api/miit-news'));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300, s-maxage=300');
+  assert.match(await response.text(), /Tue, 29 Sep 2026 16:00:00 GMT/);
+  assert.equal(store.get('miit:news-listing:failure-cooldown:v1').expiresAt, NOW + 300_000);
+  assert.deepEqual(
+    commands.filter((c) => c.op === 'SET').map((c) => [c.key, c.ttl]),
+    [['miit:news-listing:failure-cooldown:v1', '300']],
+  );
+});
+
+test('active failure cooldown serves last-good without refetching MIIT', async () => {
+  const { commands, redis } = redisWithLastGood(parseMiitNews(listing, NOW), {
+    cooldown: { expiresAt: NOW + 120_000 },
+  });
+  let liveFetches = 0;
+  globalThis.fetch = async (url, options) => {
+    const cached = redis(url, options);
+    if (cached) return cached;
+    liveFetches += 1;
+    throw new Error('cooldown must not refetch the official listing');
+  };
+  const response = await handler(new Request('https://example.test/api/miit-news'));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=120, s-maxage=120');
+  assert.match(await response.text(), /<rss/);
+  assert.equal(liveFetches, 0);
+  assert.deepEqual(commands.filter((c) => c.op !== 'GET'), []);
+});
+
+test('expired cooldown retries the live listing and recovers when dated articles return', async () => {
+  const { commands, redis, store } = redisWithLastGood(parseMiitNews(listing, NOW), {
+    cooldown: { expiresAt: NOW - 1_000 },
+  });
+  globalThis.fetch = async (url, options) => redis(url, options) ?? new Response(listing);
+  const response = await handler(new Request('https://example.test/api/miit-news'));
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /Tue, 29 Sep 2026 16:00:00 GMT/);
+  assert.equal(store.has('miit:news-listing:failure-cooldown:v1'), 0 === 1);
+  const writes = commands.filter((c) => c.op === 'SET').map((c) => [c.key, c.ttl]);
+  assert.deepEqual(writes.sort(), [['miit:news-listing:last-good:v1', '1209600'], ['miit:news-listing:v1', '300']]);
+});
+
+test('cooldown read or write failure still serves last-good and retries live on the next miss', async () => {
+  const lastGood = parseMiitNews(listing, NOW);
+  {
+    const { redis } = redisWithLastGood(lastGood, { failCooldownRead: Boolean(1) });
+    let liveFetches = 0;
+    globalThis.fetch = async (url, options) => {
+      const cached = redis(url, options);
+      if (cached) return cached;
+      liveFetches += 1;
+      return new Response('<html></html>');
+    };
+    const response = await handler(new Request('https://example.test/api/miit-news'));
+    assert.equal(response.status, 200);
+    assert.equal(liveFetches, 1);
+    assert.match(await response.text(), /<rss/);
+  }
+  {
+    const { redis } = redisWithLastGood(lastGood, { failCooldownWrite: Boolean(1) });
+    let liveFetches = 0;
+    globalThis.fetch = async (url, options) => {
+      const cached = redis(url, options);
+      if (cached) return cached;
+      liveFetches += 1;
+      return new Response('<html></html>');
+    };
+    const first = await handler(new Request('https://example.test/api/miit-news'));
+    assert.equal(first.status, 200);
+    assert.match(await first.text(), /Tue, 29 Sep 2026 16:00:00 GMT/);
+    const second = await handler(new Request('https://example.test/api/miit-news'));
+    assert.equal(second.status, 200);
+    assert.equal(liveFetches, 2);
+    assert.match(await second.text(), /<rss/);
+  }
+});
+
+test('empty live listing with no last-good still returns 502', async () => {
+  const { commands, redis } = redisWithLastGood(null);
+  globalThis.fetch = async (url, options) => redis(url, options) ?? new Response('<html></html>');
+  const response = await handler(new Request('https://example.test/api/miit-news'));
+  assert.equal(response.status, 502);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  assert.doesNotMatch(await response.text(), /<rss|pubDate/);
+  assert.deepEqual(commands.filter((c) => c.op !== 'GET'), []);
 });
