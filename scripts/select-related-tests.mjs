@@ -123,14 +123,15 @@ export function installFreeManifestScripts(before, after) {
   }
   const names = new Set([...Object.keys(old.scripts ?? {}), ...Object.keys(next.scripts ?? {})]);
   // A changed script also changes every script that runs it through `npm run`,
-  // directly or through others, in either version.
+  // directly or through others, in either version, and the script npm runs a
+  // changed `pre<name>` or `post<name>` hook with.
   const affected = new Set([...names].filter((name) => old.scripts?.[name] !== next.scripts?.[name]));
   const invokes = (command, name) => typeof command === 'string' && new RegExp(`\\bnpm run(?:\\s+-\\S+)*\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w:-])`).test(command);
   for (let grew = true; grew;) {
     grew = false;
     for (const caller of names) {
       if (affected.has(caller)) continue;
-      if ([...affected].some((name) => invokes(old.scripts?.[caller], name) || invokes(next.scripts?.[caller], name))) {
+      if (affected.has(`pre${caller}`) || affected.has(`post${caller}`) || [...affected].some((name) => invokes(old.scripts?.[caller], name) || invokes(next.scripts?.[caller], name))) {
         affected.add(caller);
         grew = true;
       }

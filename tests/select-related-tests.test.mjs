@@ -208,6 +208,16 @@ describe('installFreeManifestScripts', () => {
     assert.deepEqual(installFreeManifestScripts(before, JSON.stringify({ ...base, scripts: { ...scripts, 'build:ai': 'node ai2.mjs', facts: 'node f.mjs' } })), ['all', 'build:ai', 'facts']);
   });
 
+  it('treats a changed pre or post hook as a change to the script npm runs it with', () => {
+    const scripts = { ...base.scripts, facts: 'node f.mjs', all: 'npm run facts' };
+    const before = JSON.stringify({ ...base, scripts });
+    for (const hook of ['prefacts', 'postfacts']) {
+      assert.deepEqual(installFreeManifestScripts(before, JSON.stringify({ ...base, scripts: { ...scripts, [hook]: 'node -e "process.exit(7)"' } })), ['all', 'facts', hook].sort(), hook);
+    }
+    // A hook added to a runner script reaches the data-test runner.
+    assert.equal(installFreeManifestScripts(before, JSON.stringify({ ...base, scripts: { ...scripts, posttest: 'x', 'posttest:data': 'x' } })), null);
+  });
+
   it('rejects text that does not parse to an object', () => {
     assert.equal(installFreeManifestScripts('{', JSON.stringify(base)), null);
     assert.equal(installFreeManifestScripts(JSON.stringify(base), '[]'), null);
