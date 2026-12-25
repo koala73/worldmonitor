@@ -89,4 +89,52 @@ describe('correlation signal dedupe marks only returned signals', () => {
     assert.deepEqual(second.signals, []);
     assert.equal(d.seen.has('flow_drop:c1:1'), false);
   });
+
+  it('does not let a weak flow drop take the slot of a stronger one', () => {
+    const d = dedup();
+    const events = [flowDropCluster('weak', 1), flowDropCluster('strong', 3)]; // 0.5, then 0.7
+    let snapshot: StreamSnapshot | null = analyzeCorrelationsCore([], [], [], null, sourceType, d.isRecentDuplicate, d.markSignalSeen).snapshot;
+
+    const flowDrops: string[] = [];
+    for (let pass = 0; pass < 2; pass++) {
+      const result = analyzeCorrelationsCore(events as never, [], [], snapshot, sourceType, d.isRecentDuplicate, d.markSignalSeen);
+      snapshot = result.snapshot;
+      flowDrops.push(...result.signals.filter(s => s.type === 'flow_drop').map(s => String(s.confidence)));
+    }
+
+    assert.deepEqual(flowDrops, ['0.7']);
+    assert.deepEqual([...d.seen], ['flow_drop:strong:3']);
+  });
+
+  it('lets a later flow/price divergence through when the earlier candidate is too weak', () => {
+    const d = dedup();
+    // WTI +1.5% scores 0.5875 and is evaluated first; natural gas +1.8% scores 0.625.
+    const markets = [market('CL=F', 'Crude Oil', 1.5), market('NG=F', 'Natural Gas', 1.8)];
+    const first = analyzeCorrelationsCore([], [], markets, null, sourceType, d.isRecentDuplicate, d.markSignalSeen);
+    const second = analyzeCorrelationsCore([], [], markets, first.snapshot, sourceType, d.isRecentDuplicate, d.markSignalSeen);
+
+    const divergences = second.signals.filter(s => s.type === 'flow_price_divergence');
+    assert.deepEqual(divergences.map(s => s.data.correlatedEntities?.[0]), ['NG=F']);
+  });
+
+  it('does not let an unreturned flow drop block flow/price divergence', () => {
+    const markets = [market('NG=F', 'Natural Gas', 3)];
+    const divergenceByPass = (events: unknown[]) => {
+      const d = dedup();
+      let snapshot: StreamSnapshot | null = analyzeCorrelationsCore([], [], markets, null, sourceType, d.isRecentDuplicate, d.markSignalSeen).snapshot;
+      const seen: boolean[] = [];
+      for (let pass = 0; pass < 3; pass++) {
+        const result = analyzeCorrelationsCore(events as never, [], markets, snapshot, sourceType, d.isRecentDuplicate, d.markSignalSeen);
+        snapshot = result.snapshot;
+        seen.push(result.signals.some(s => s.type === 'flow_price_divergence'));
+        d.seen.forEach(key => { if (key.startsWith('flow_price_divergence:')) d.seen.delete(key); }); // as if its cooldown expired
+      }
+      return seen;
+    };
+
+    // A single-source drop (0.5) is never returned, so it is not flow news.
+    assert.deepEqual(divergenceByPass([flowDropCluster('weak', 1)]), [true, true, true]);
+    // A returned drop holds divergence back on its pass only; the weak one stays unreturned.
+    assert.deepEqual(divergenceByPass([flowDropCluster('weak', 1), flowDropCluster('strong', 3)]), [false, true, true]);
+  });
 });
