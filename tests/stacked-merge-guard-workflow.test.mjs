@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, posix, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -68,7 +68,7 @@ describe('stacked merge guard workflow', () => {
       seen.add(file);
       const source = readFileSync(resolve(repoRoot, file), 'utf8');
       for (const [, spec] of source.matchAll(/^\s*import\b[^'"]*['"](\.{1,2}\/[^'"]+)['"]/gm)) {
-        queue.push(resolve('/', dirname(file), spec).slice(1));
+        queue.push(posix.join(posix.dirname(file), spec));
       }
     }
     assert.deepEqual(sparse.sort(), [...seen].sort(), 'a local import missing from the sparse list fails the required check');
