@@ -194,6 +194,20 @@ describe('installFreeManifestScripts', () => {
     }
   });
 
+  it('rejects edits to a script the data-test runner reaches through npm run', () => {
+    const chained = { ...base, scripts: { ...base.scripts, 'pretest:data': 'npm run docs:dates', 'docs:dates': 'node --silent d.mjs' } };
+    const changed = JSON.stringify({ ...chained, scripts: { ...chained.scripts, 'docs:dates': 'node d.mjs --all' } });
+    assert.equal(installFreeManifestScripts(JSON.stringify(chained), changed), null);
+  });
+
+  it('lists the scripts that invoke a changed script, in either version', () => {
+    const scripts = { ...base.scripts, 'build:ai': 'node ai.mjs', facts: 'node f.mjs && npm run -s build:ai', all: 'npm run --silent facts', other: 'node o.mjs' };
+    const before = JSON.stringify({ ...base, scripts });
+    assert.deepEqual(installFreeManifestScripts(before, JSON.stringify({ ...base, scripts: { ...scripts, 'build:ai': 'node ai2.mjs' } })), ['all', 'build:ai', 'facts']);
+    // A caller that stops invoking the changed script still ran it before.
+    assert.deepEqual(installFreeManifestScripts(before, JSON.stringify({ ...base, scripts: { ...scripts, 'build:ai': 'node ai2.mjs', facts: 'node f.mjs' } })), ['all', 'build:ai', 'facts']);
+  });
+
   it('rejects text that does not parse to an object', () => {
     assert.equal(installFreeManifestScripts('{', JSON.stringify(base)), null);
     assert.equal(installFreeManifestScripts(JSON.stringify(base), '[]'), null);

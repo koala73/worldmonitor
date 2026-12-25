@@ -121,9 +121,23 @@ export function installFreeManifestScripts(before, after) {
   for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
     if (!INSTALL_FREE_KEYS.has(key) && JSON.stringify(old[key]) !== JSON.stringify(next[key])) return null;
   }
-  if (!RUNNER_SCRIPTS.every((name) => old.scripts?.[name] === next.scripts?.[name])) return null;
   const names = new Set([...Object.keys(old.scripts ?? {}), ...Object.keys(next.scripts ?? {})]);
-  return [...names].filter((name) => old.scripts?.[name] !== next.scripts?.[name]).sort();
+  // A changed script also changes every script that runs it through `npm run`,
+  // directly or through others, in either version.
+  const affected = new Set([...names].filter((name) => old.scripts?.[name] !== next.scripts?.[name]));
+  const invokes = (command, name) => typeof command === 'string' && new RegExp(`\\bnpm run(?:\\s+-\\S+)*\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w:-])`).test(command);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const caller of names) {
+      if (affected.has(caller)) continue;
+      if ([...affected].some((name) => invokes(old.scripts?.[caller], name) || invokes(next.scripts?.[caller], name))) {
+        affected.add(caller);
+        grew = true;
+      }
+    }
+  }
+  if (RUNNER_SCRIPTS.some((name) => affected.has(name))) return null;
+  return [...affected].sort();
 }
 
 // `manifestScripts` is installFreeManifestScripts' answer for package.json: an
