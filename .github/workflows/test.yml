@@ -239,6 +239,10 @@ jobs:
             /^scripts\/(audit-railway-watch-paths|run-railway-registry-sync|railway-services)\.(mjs|json)$/ { next }
             /^\.github\/workflows\/(railway-registry-sync|seed-freshness)\.yml$/ { next }
             /^\.husky\// { next }
+            # The OSS Scanner image is built only by the Anthropic OSS scanner, never
+            # by a browser job. Dependabot bumps its base images about weekly;
+            # unit still checks the Dockerfile (digest pins).
+            /^\.oss-scanner\// { next }
             /\.md$/ || /^LICENSE$/ { next }
             /^src-tauri\// { next }
             { count++ }

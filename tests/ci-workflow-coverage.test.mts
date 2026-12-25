@@ -2404,6 +2404,13 @@ describe('CI workflow coverage', () => {
     );
   });
 
+  it('runs unit but no browser job for an OSS Scanner Dockerfile bump', () => {
+    const scannerBump = ['.oss-scanner/Dockerfile'];
+    assert.equal(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('BROWSER'), scannerBump), 0, 'browser jobs cannot build or load the scanner image');
+    assert.ok(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('CODE'), scannerBump) > 0, 'unit still checks the Dockerfile digest pins');
+    assert.ok(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('BROWSER'), ['.oss-scanner/Dockerfile', 'src/main.ts']) > 0);
+  });
+
   it('does not rebuild Umami images for an unrelated Test workflow edit', () => {
     const umamiFilter = shellAwkAssignmentBlock('UMAMI');
     assert.equal(
