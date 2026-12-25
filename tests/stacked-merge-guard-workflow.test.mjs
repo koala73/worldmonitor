@@ -54,6 +54,25 @@ describe('stacked merge guard workflow', () => {
     pin(setupNode.uses);
     assert.equal(setupNode.with['node-version'], '24');
   });
+
+  it('sparse-checks out exactly the checker and every local module it imports', () => {
+    const checkout = guard.jobs['stacked-merge-guard'].steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+    assert.equal(checkout.with.filter, 'blob:none');
+    assert.equal(checkout.with['sparse-checkout-cone-mode'], false);
+    const sparse = checkout.with['sparse-checkout'].trim().split('\n');
+    const seen = new Set();
+    const queue = ['scripts/check-stacked-merge.mjs'];
+    while (queue.length) {
+      const file = queue.shift();
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const source = readFileSync(resolve(repoRoot, file), 'utf8');
+      for (const [, spec] of source.matchAll(/^\s*import\b[^'"]*['"](\.{1,2}\/[^'"]+)['"]/gm)) {
+        queue.push(resolve('/', dirname(file), spec).slice(1));
+      }
+    }
+    assert.deepEqual(sparse.sort(), [...seen].sort(), 'a local import missing from the sparse list fails the required check');
+  });
 });
 
 describe('orphaned stacked merge monitor workflow', () => {
