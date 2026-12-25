@@ -102,6 +102,9 @@ function namesPath(text, needle) {
 // resolution, and the scripts the data-test runner itself depends on.
 const INSTALL_FREE_KEYS = new Set(['scripts', 'version']);
 const RUNNER_SCRIPTS = ['test:data', 'pretest:data'];
+// Scripts npm ci runs while installing (npm lib/commands/ci.js): editing one
+// can change what is installed.
+const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepublish', 'prepare', 'preprepare', 'postprepare', 'dependencies'];
 
 // The npm scripts two package.json texts add, remove or change, when they
 // differ only in installs-nothing fields. Null when the edit can change an
@@ -137,7 +140,7 @@ export function installFreeManifestScripts(before, after) {
       }
     }
   }
-  if (RUNNER_SCRIPTS.some((name) => affected.has(name))) return null;
+  if ([...RUNNER_SCRIPTS, ...INSTALL_SCRIPTS].some((name) => affected.has(name))) return null;
   return [...affected].sort();
 }
 

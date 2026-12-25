@@ -218,6 +218,12 @@ describe('installFreeManifestScripts', () => {
     assert.equal(installFreeManifestScripts(before, JSON.stringify({ ...base, scripts: { ...scripts, posttest: 'x', 'posttest:data': 'x' } })), null);
   });
 
+  it('rejects edits to scripts npm runs during an install', () => {
+    for (const name of ['preinstall', 'install', 'postinstall', 'prepublish', 'prepare', 'preprepare', 'postprepare', 'dependencies']) {
+      assert.equal(installFreeManifestScripts(JSON.stringify(base), edit({ scripts: { ...base.scripts, [name]: 'node setup.mjs' } })), null, name);
+    }
+  });
+
   it('rejects text that does not parse to an object', () => {
     assert.equal(installFreeManifestScripts('{', JSON.stringify(base)), null);
     assert.equal(installFreeManifestScripts(JSON.stringify(base), '[]'), null);
