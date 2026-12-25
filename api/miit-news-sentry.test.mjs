@@ -41,7 +41,7 @@ function parseEnvelope(body) {
   return JSON.parse(lines[2]);
 }
 
-function redisMock({ lastGood = null, cooldown = null } = {}) {
+function redisMock({ lastGood = null, cooldown = null, claim = 'auto', failClaim = Boolean(0) } = {}) {
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
   const store = new Map();
@@ -54,20 +54,29 @@ function redisMock({ lastGood = null, cooldown = null } = {}) {
       return Response.json({ result: value === undefined ? null : JSON.stringify(value) });
     }
     if (url === 'https://redis.example/pipeline') {
-      for (const command of JSON.parse(options.body)) {
+      const body = JSON.parse(options.body);
+      if (failClaim && body.some((command) => command[0] === 'SET' && String(command[1]).includes('failure-cooldown'))) {
+        return Response.json(body.map(() => ({ error: 'ERR' })), { status: 500 });
+      }
+      return Response.json(body.map((command) => {
         const key = String(command[1] ?? '').replace(/^.*?(miit:)/, '$1');
+        if (command[0] === 'SET' && command.includes('NX')) {
+          if (claim === 'lost' || store.has(key)) return { result: null };
+          store.set(key, JSON.parse(command[2]));
+          return { result: 'OK' };
+        }
         if (command[0] === 'SET') store.set(key, JSON.parse(command[2]));
         if (command[0] === 'DEL') store.delete(key);
-      }
-      return Response.json([{ result: 'OK' }]);
+        return { result: 'OK' };
+      }));
     }
     return null;
   };
 }
 
-async function runHandler({ lastGood = null, cooldown = null, live }) {
+async function runHandler({ lastGood = null, cooldown = null, claim = 'auto', failClaim = Boolean(0), live }) {
   const envelopes = [];
-  const redis = redisMock({ lastGood, cooldown });
+  const redis = redisMock({ lastGood, cooldown, claim, failClaim });
   let liveFetches = 0;
   globalThis.fetch = async (url, options) => {
     if (String(url).startsWith(ENVELOPE_URL)) {
@@ -126,6 +135,41 @@ test('listing TimeoutError with no last-good stays a warning', async () => {
     live: () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); },
   });
   assert.equal(response.status, 502);
+  assert.equal(envelopes.length, 1);
+  assert.equal(parseEnvelope(envelopes[0]).level, 'warning');
+});
+
+test('won cooldown claim captures a warning once while serving last-good', async () => {
+  const { response, envelopes } = await runHandler({
+    lastGood: LAST_GOOD,
+    claim: 'auto',
+    live: () => new Response('<html></html>'),
+  });
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /<rss/);
+  assert.equal(envelopes.length, 1);
+  assert.equal(parseEnvelope(envelopes[0]).level, 'warning');
+});
+
+test('lost cooldown claim serves last-good without capturing Sentry', async () => {
+  const { response, envelopes } = await runHandler({
+    lastGood: LAST_GOOD,
+    claim: 'lost',
+    live: () => new Response('<html></html>'),
+  });
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /<rss/);
+  assert.deepEqual(envelopes, []);
+});
+
+test('cooldown claim Redis error fails open, serves last-good, and captures a warning', async () => {
+  const { response, envelopes } = await runHandler({
+    lastGood: LAST_GOOD,
+    failClaim: Boolean(1),
+    live: () => new Response('<html></html>'),
+  });
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /<rss/);
   assert.equal(envelopes.length, 1);
   assert.equal(parseEnvelope(envelopes[0]).level, 'warning');
 });

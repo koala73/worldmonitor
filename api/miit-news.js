@@ -109,19 +109,39 @@ async function readLastGood() {
   }
 }
 
+function cooldownRemainingSeconds(stored, nowMs) {
+  if (stored == null) return 0;
+  const expiresAt = stored && typeof stored === 'object' ? Number(stored.expiresAt) : NaN;
+  if (!Number.isFinite(expiresAt)) return FAILURE_COOLDOWN_TTL_SECONDS;
+  if (expiresAt <= nowMs) return 0;
+  return Math.max(1, Math.min(FAILURE_COOLDOWN_TTL_SECONDS, Math.ceil((expiresAt - nowMs) / 1000)));
+}
+
 async function readFailureCooldown() {
   try {
-    return (await readRawJsonFromUpstash(FAILURE_COOLDOWN_KEY)) != null;
+    const remaining = cooldownRemainingSeconds(await readRawJsonFromUpstash(FAILURE_COOLDOWN_KEY), Date.now());
+    return remaining > 0 ? remaining : false; // pragma: allowlist secret
   } catch {
     // Fail open: a cooldown read error must not block last-good or a live retry.
-    return 0 === 1;
+    return false; // pragma: allowlist secret
   }
 }
 
-async function writeFailureCooldown() {
+async function claimFailureCooldown() {
   try {
-    await setCachedData(FAILURE_COOLDOWN_KEY, 1, FAILURE_COOLDOWN_TTL_SECONDS);
-  } catch { /* Fail open so last-good serving never depends on the cooldown write. */ }
+    const expiresAt = Date.now() + FAILURE_COOLDOWN_TTL_SECONDS * 1000;
+    const results = await redisPipeline([[
+      'SET', FAILURE_COOLDOWN_KEY, JSON.stringify({ expiresAt }), 'EX', String(FAILURE_COOLDOWN_TTL_SECONDS), 'NX',
+    ]]);
+    if (results == null) return 'error';
+    const entry = results[0];
+    if (!entry || entry.error) return 'error';
+    if (entry.result === 'OK') return 'won';
+    if (entry.result == null) return 'lost';
+    return 'error';
+  } catch {
+    return 'error';
+  }
 }
 
 async function clearFailureCooldown() {
@@ -159,11 +179,12 @@ export default async function handler(req, ctx) {
       const cached = await readRawJsonFromUpstash(CACHE_KEY);
       if (Array.isArray(cached) && cached.length > 0) items = cached;
     } catch { /* The source remains readable when Redis is unavailable. */ }
-    if (!items && await readFailureCooldown()) {
+    const cooldownRemaining = !items ? await readFailureCooldown() : false; // pragma: allowlist secret
+    if (cooldownRemaining) {
       const cooledLastGood = await readLastGood();
       // Serve last-good without touching miit.gov.cn or Sentry. If last-good
       // has aged out, fail open and retry the live listing.
-      if (cooledLastGood.length > 0) return rssResponse(cooledLastGood, FAILURE_COOLDOWN_TTL_SECONDS);
+      if (cooledLastGood.length > 0) return rssResponse(cooledLastGood, cooldownRemaining);
     }
     if (!items) {
       const response = await fetch(SOURCE_URL, {
@@ -196,18 +217,29 @@ export default async function handler(req, ctx) {
     const isTransientTimeout = errName === 'AbortError' || errName === 'TimeoutError';
     const lastGood = await readLastGood();
     const servedFallback = lastGood.length > 0;
-    captureSilentError(error, {
-      tags: { route: 'api/miit-news', step: 'listing' },
-      fingerprint: ['api/miit-news', 'listing', error instanceof Error ? error.name : 'Error'],
-      ctx,
-      ...(isTransientTimeout || servedFallback ? { level: 'warning' } : {}),
-    });
     if (servedFallback) {
-      await writeFailureCooldown();
+      // Claim the cooldown before capturing so concurrent first failures
+      // emit one warning. A lost NX claim means another request already
+      // reported it. Redis claim errors fail open and still capture.
+      const claim = await claimFailureCooldown();
+      if (claim !== 'lost') {
+        captureSilentError(error, {
+          tags: { route: 'api/miit-news', step: 'listing' },
+          fingerprint: ['api/miit-news', 'listing', error instanceof Error ? error.name : 'Error'],
+          ctx,
+          level: 'warning',
+        });
+      }
       // Match the cooldown TTL so POPs hold the fallback for the same window
       // instead of missing every 60s. A missing last-good still 502s no-store.
       return rssResponse(lastGood, FAILURE_COOLDOWN_TTL_SECONDS);
     }
+    captureSilentError(error, {
+      tags: { route: 'api/miit-news', step: 'listing' },
+      fingerprint: ['api/miit-news', 'listing', error instanceof Error ? error.name : 'Error'],
+      ctx,
+      ...(isTransientTimeout ? { level: 'warning' } : {}),
+    });
     return jsonResponse({ error: 'MIIT official news unavailable' }, 502, {
       ...cors, 'Cache-Control': 'no-store',
     });

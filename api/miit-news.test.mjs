@@ -184,10 +184,17 @@ function redisWithLastGood(lastGood, options = {}) {
         if (options.failCooldownWrite && command[0] === 'SET' && String(command[1]).includes('failure-cooldown')) {
           return Response.json(body.map(() => ({ error: 'ERR' })), { status: 500 });
         }
-        if (command[0] === 'SET') store.set(String(command[1]).replace(/^.*?(miit:)/, '$1'), JSON.parse(command[2]));
-        if (command[0] === 'DEL') store.delete(String(command[1]).replace(/^.*?(miit:)/, '$1'));
       }
-      return Response.json(body.map(() => ({ result: 'OK' })));
+      return Response.json(body.map((command) => {
+        const key = String(command[1] ?? '').replace(/^.*?(miit:)/, '$1');
+        if (command[0] === 'SET') {
+          if (command.includes('NX') && store.has(key)) return { result: null };
+          store.set(key, JSON.parse(command[2]));
+          return { result: 'OK' };
+        }
+        if (command[0] === 'DEL') store.delete(key);
+        return { result: 'OK' };
+      }));
     }
     return null;
   };
@@ -250,7 +257,8 @@ test('listing TimeoutError / AbortError capture is downgraded to warning', () =>
   // envelope delivery stays covered by api/_sentry-common.test.mjs.
   const src = readFileSync(new URL('./miit-news.js', import.meta.url), 'utf8');
   assert.match(src, /errName === 'AbortError' \|\| errName === 'TimeoutError'/);
-  assert.match(src, /isTransientTimeout \|\| servedFallback \? \{ level: 'warning' \} : \{\}/);
+  assert.match(src, /isTransientTimeout \? \{ level: 'warning' \} : \{\}/);
+  assert.match(src, /claim !== 'lost'/);
   assert.match(src, /FAILURE_COOLDOWN_TTL_SECONDS = CACHE_TTL_SECONDS/);
 });
 
@@ -261,7 +269,7 @@ test('empty live listing with last-good serves fallback and writes the failure c
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300, s-maxage=300');
   assert.match(await response.text(), /Tue, 29 Sep 2026 16:00:00 GMT/);
-  assert.equal(store.get('miit:news-listing:failure-cooldown:v1'), 1);
+  assert.equal(store.get('miit:news-listing:failure-cooldown:v1').expiresAt, NOW + 300_000);
   assert.deepEqual(
     commands.filter((c) => c.op === 'SET').map((c) => [c.key, c.ttl]),
     [['miit:news-listing:failure-cooldown:v1', '300']],
@@ -269,7 +277,9 @@ test('empty live listing with last-good serves fallback and writes the failure c
 });
 
 test('active failure cooldown serves last-good without refetching MIIT', async () => {
-  const { commands, redis } = redisWithLastGood(parseMiitNews(listing, NOW), { cooldown: 1 });
+  const { commands, redis } = redisWithLastGood(parseMiitNews(listing, NOW), {
+    cooldown: { expiresAt: NOW + 120_000 },
+  });
   let liveFetches = 0;
   globalThis.fetch = async (url, options) => {
     const cached = redis(url, options);
@@ -279,13 +289,16 @@ test('active failure cooldown serves last-good without refetching MIIT', async (
   };
   const response = await handler(new Request('https://example.test/api/miit-news'));
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=120, s-maxage=120');
   assert.match(await response.text(), /<rss/);
   assert.equal(liveFetches, 0);
   assert.deepEqual(commands.filter((c) => c.op !== 'GET'), []);
 });
 
 test('expired cooldown retries the live listing and recovers when dated articles return', async () => {
-  const { commands, redis, store } = redisWithLastGood(parseMiitNews(listing, NOW));
+  const { commands, redis, store } = redisWithLastGood(parseMiitNews(listing, NOW), {
+    cooldown: { expiresAt: NOW - 1_000 },
+  });
   globalThis.fetch = async (url, options) => redis(url, options) ?? new Response(listing);
   const response = await handler(new Request('https://example.test/api/miit-news'));
   assert.equal(response.status, 200);
@@ -313,10 +326,20 @@ test('cooldown read or write failure still serves last-good and retries live on 
   }
   {
     const { redis } = redisWithLastGood(lastGood, { failCooldownWrite: Boolean(1) });
-    globalThis.fetch = async (url, options) => redis(url, options) ?? new Response('<html></html>');
-    const response = await handler(new Request('https://example.test/api/miit-news'));
-    assert.equal(response.status, 200);
-    assert.match(await response.text(), /Tue, 29 Sep 2026 16:00:00 GMT/);
+    let liveFetches = 0;
+    globalThis.fetch = async (url, options) => {
+      const cached = redis(url, options);
+      if (cached) return cached;
+      liveFetches += 1;
+      return new Response('<html></html>');
+    };
+    const first = await handler(new Request('https://example.test/api/miit-news'));
+    assert.equal(first.status, 200);
+    assert.match(await first.text(), /Tue, 29 Sep 2026 16:00:00 GMT/);
+    const second = await handler(new Request('https://example.test/api/miit-news'));
+    assert.equal(second.status, 200);
+    assert.equal(liveFetches, 2);
+    assert.match(await second.text(), /<rss/);
   }
 });
 
