@@ -1675,7 +1675,7 @@ describe('CI workflow coverage', () => {
   // fail loudly, and it must not wait on the Ubuntu mirror: a slow mirror put
   // 24-58s on the slowest unit shard in 9 of 12 runs (run 39922207309: 29s for
   // 1.5 MB at 51 kB/s).
-  it('installs Redis in every unit shard from a package cache with dpkg, and fails without the binaries', () => {
+  it('installs Redis in every unit shard from a package cache, and fails without the binaries', () => {
     const unitSteps = YAML.parse(testWorkflow).jobs['unit-shards'].steps
       .flatMap((step: { parallel?: unknown[] }) => step.parallel ?? [step]);
     const redis = unitSteps.find((step: { uses?: string }) => step.uses === './.github/actions/install-redis');
@@ -1696,10 +1696,14 @@ describe('CI workflow coverage', () => {
     // ...and a failed download refreshes the stale index, then retries once.
     assert.match(download.run, /\ndownload \|\| \{ sudo apt-get update -qq && download; \}\n/);
     const install = steps.find((step: { name?: string }) => step.name === 'Install Redis packages');
+    // The fast path unpacks the cached packages and puts exec wrappers on
+    // PATH only after both binaries start; dpkg stays as the fallback.
+    assert.match(install.run, /for deb in "\$\{debs\[@\]\}"; do dpkg-deb -x "\$deb" "\$root"; done/);
+    assert.match(install.run, /exec "%s" "\$@"/, 'the wrappers must exec so a spawned server PID is Redis itself');
+    assert.match(install.run, /if "\$bin\/redis-server" --version && "\$bin\/redis-cli" --version; then\n\s+echo "\$bin" >> "\$GITHUB_PATH"\n\s+exit 0\n\s*fi\n/);
     assert.match(install.run, /sudo dpkg -i "\$\{debs\[@\]\}"/);
     assert.doesNotMatch(install.run, /apt-get install[^\n]*\.deb/, 'apt-get must not install the cached .deb paths');
-    assert.match(install.run, /redis-server --version/);
-    assert.match(install.run, /redis-cli --version/);
+    assert.match(install.run, /\n\s*redis-server --version\n\s*redis-cli --version\s*$/, 'the dpkg fallback must still fail the job without the binaries');
     assert.equal(install['continue-on-error'], undefined);
     const save = steps.find((step: { uses?: string }) => step.uses?.startsWith('actions/cache/save@'));
     assert.equal(save.if, download.if);
