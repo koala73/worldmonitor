@@ -141,9 +141,12 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     };
     Object.assign(treatment.firstDay[0]!, {
       signupUnknown: 7, mature: 900, enrolledAfterDayOne: 9, checkout: 30, shownBeforeCheckout: 6, paid: 18, monthly: 12,
+      initiated: 45, attempted: 27, allPlansMinor: { USD: 54000, EUR: 9000 },
       monthlyMinor: { USD: 36000, EUR: 9000 },
     });
-    Object.assign(holdout.firstDay[0]!, { mature: 240, paid: 1, monthly: 1, amountUnknown: 1 });
+    Object.assign(holdout.firstDay[0]!, {
+      mature: 240, initiated: 3, attempted: 2, paid: 2, monthly: 1, allPlansAmountUnknown: 1, monthlyMinor: { USD: 2400 },
+    });
     const ev = evaluateLifecycleReadout(okAdapterResult("convex-table", readout), { period: "2026-12-17", now });
 
     const tables = ev.detailSlots.flatMap((s) =>
@@ -159,11 +162,14 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       ["Enrolled", "1,000", "250"],
       ["Excluded from 24h · signup time unknown", "7", "0"],
       ["Included · enrolled at least 24h after signup", "9/900 (1.00%)", "0/240 (0.00%)"],
+      ["24h checkout initiated · server", "45/900 (5.00%)", "3/240 (1.25%)"],
       ["24h hosted checkout", "30/900 (3.33%)", "0/240 (0.00%)"],
       ["  ↳ D0 recorded before checkout", "6/30 (20.0%)", "0/0 (n/a)"],
-      ["24h first paid · all plans", "18/900 (2.00%)", "1/240 (0.42%)"],
+      ["24h payment attempted", "27/900 (3.00%)", "2/240 (0.83%)"],
+      ["24h first paid · all plans", "18/900 (2.00%)", "2/240 (0.83%)"],
       ["24h first paid · monthly Pro", "12/900 (1.33%)", "1/240 (0.42%)"],
-      ["24h monthly Pro receipts / signup", "EUR 0.100 + USD 0.400", "incomplete"],
+      ["24h all-plan receipts / signup", "EUR 0.100 + USD 0.600", "incomplete"],
+      ["24h monthly Pro receipts / signup", "EUR 0.100 + USD 0.400", "USD 0.100"],
       ["D0 shown", "740 (74.0%)", "0 (0.0%)"],
       ["Followed country", "140 (14.0%)", "10 (4.0%)"],
       ["Started trial", "80 (8.0%)", "0 (0.0%)"],
