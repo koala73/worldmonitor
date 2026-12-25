@@ -295,6 +295,8 @@ const UNMONITORED = new Set([
   'seed-meta:economic:china-macro',
   // Parked: TCB daily reports since 2026-12-07 are scanned-image PDFs with no text layer (#12290).
   'seed-meta:economic:food-prices-tcb',
+  // Parked: stats.gov.sa gates workbook downloads behind F5 Bot Defense TSPD_101 (#12913).
+  'seed-meta:economic:food-prices-gastat',
   // Parked: the script has no bundle section while its host is unreachable (#11154).
   'seed-meta:energy:regional-searg',
   'seed-meta:military:arms-suppliers',

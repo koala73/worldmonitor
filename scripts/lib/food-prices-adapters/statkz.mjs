@@ -1,5 +1,8 @@
 import { isoDate } from '../food-prices.mjs';
 
+// stat.gov.kz times out on direct Railway egress; route through the shared proxy.
+export const proxy = true;
+
 const INDEX = 'https://stat.gov.kz/en/industries/economy/prices/spreadsheets/';
 const SERIES = 'price index and average prices for socially important food products in the republic of kazakhstan';
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];

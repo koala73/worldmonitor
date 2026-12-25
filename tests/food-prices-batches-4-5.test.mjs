@@ -175,6 +175,18 @@ test('Malaysia accepts a lookup unit that only changes its spacing', () => {
   }
 });
 
+test('Malaysia accepts a lookup product name that only changes its spacing', () => {
+  // From 24 December 2026 item 1870 collapsed its double space (`CAP  FAIZA` -> `CAP FAIZA`).
+  const window = { before: '2026-11-05', since: '2026-11-01' };
+  const quotes = Array.from({ length: 10 }, (_, index) => ({ date: '2026-11-04', premise_code: index + 1, item_code: 1870, price: 3.1 }));
+  const withItem = item => { const lookup = pricecatcherLookup(); lookup.set('1870', { ...lookup.get('1870'), item }); return lookup; };
+  assert.equal(aggregatePrices(quotes, withItem('TEPUNG GANDUM NGP (BERBUNGKUS, CAP FAIZA)'), window)[0].item, 'Wheat flour (Faiza)');
+  assert.equal(aggregatePrices(quotes, withItem('TEPUNG GANDUM NGP (BERBUNGKUS, CAP  FAIZA)'), window)[0].item, 'Wheat flour (Faiza)');
+  for (const item of ['TEPUNG GANDUM NGP (BERBUNGKUS, CAP SAUH)', 'TEPUNG GANDUM NGP (BERBUNGKUS, CAPFAIZA)', '', undefined]) {
+    assert.throws(() => aggregatePrices(quotes, withItem(item), window), /unit or product changed/, String(item));
+  }
+});
+
 test('Malaysia keeps one quote per premise, rejects conflicts, requires ten premises and bounds stored quotes', () => {
   const lookup = pricecatcherLookup();
   const window = { before: '2026-11-05', since: '2026-11-01' };

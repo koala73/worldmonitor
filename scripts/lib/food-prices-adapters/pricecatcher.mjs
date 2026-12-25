@@ -62,7 +62,7 @@ const ITEMS = {
   '1589': ['White sugar, coarse', 'GULA PUTIH BERTAPIS KASAR (PELBAGAI JENAMA)', KG, 'basket'],
   '1590': ['White sugar, fine', 'GULA PUTIH BERTAPIS HALUS (PELBAGAI JENAMA)', KG, 'basket'],
   '917': ['Wheat flour (Sauh)', 'TEPUNG GANDUM NGP (BERBUNGKUS, CAP SAUH)', KG, 'basket'],
-  '1870': ['Wheat flour (Faiza)', 'TEPUNG GANDUM NGP (BERBUNGKUS, CAP  FAIZA)', KG, 'basket'],
+  '1870': ['Wheat flour (Faiza)', 'TEPUNG GANDUM NGP (BERBUNGKUS, CAP FAIZA)', KG, 'basket'],
   '101': ['Coconut, whole', 'KELAPA BIJI', EACH, 'basket'],
   '102': ['Coconut, grated', 'KELAPA PARUT (BIASA)', KG, 'basket'],
   '14': ['Buffalo meat, imported India (topside)', 'DAGING KERBAU IMPORT (INDIA) * (TOP SIDE)', KG, 'basket'],
@@ -122,6 +122,8 @@ function addPriceQuote(acc, itemCode, rawDate, premiseCode, rawPrice) {
 
 // The publisher switches between `10 kg` and `10kg`, so spacing is not a unit change.
 const unitKey = unit => String(unit ?? '').replace(/\s+/g, '');
+// Collapse repeated spaces so spacing typo fixes (e.g. `CAP  FAIZA` -> `CAP FAIZA`) do not fail as product renames.
+const itemKey = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 
 /** Compute staple medians for dates with at least ten distinct premises per item. */
 export function summarizePrices(acc, lookup) {
@@ -131,7 +133,7 @@ export function summarizePrices(acc, lookup) {
     const [name, expected, unit] = ITEMS[code];
     if (!checked.has(code)) {
       const item = lookup.get(code);
-      if (!item || unitKey(item.unit) !== unitKey(unit) || item.item !== expected) throw new Error('PriceCatcher staple lookup unit or product changed');
+      if (!item || unitKey(item.unit) !== unitKey(unit) || itemKey(item.item) !== itemKey(expected)) throw new Error('PriceCatcher staple lookup unit or product changed');
       checked.add(code);
     }
     if (shops.size < 10) return [];

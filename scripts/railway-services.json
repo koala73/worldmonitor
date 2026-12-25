@@ -1235,7 +1235,6 @@
       "scripts/seed-food-prices-odepa.mjs",
       "scripts/seed-food-prices-statcan.mjs",
       "scripts/seed-food-prices-ibge.mjs",
-      "scripts/seed-food-prices-gastat.mjs",
       "scripts/seed-food-prices-insee.mjs",
       "scripts/seed-food-prices-mic.mjs",
       "scripts/seed-food-prices-fewssd.mjs",
