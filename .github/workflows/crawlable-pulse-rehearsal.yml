@@ -62,8 +62,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          cache: 'npm'
-      - run: npm ci --ignore-scripts
+      # Most runs exit in the script's --base check, which already needs `yaml`.
+      # The shared node_modules cache restores in about 10 s; the uncached
+      # `npm ci --ignore-scripts` it replaces took 20-23 s on every run, on
+      # 5,200 runs a month across this and the other rehearsal (2026-12 audit).
+      - uses: ./.github/actions/install-root-deps
       - name: Rehearse the refresh against a drifted capture
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
