@@ -117,13 +117,14 @@ function cooldownRemainingSeconds(stored, nowMs) {
   return Math.max(1, Math.min(FAILURE_COOLDOWN_TTL_SECONDS, Math.ceil((expiresAt - nowMs) / 1000)));
 }
 
+const COOLDOWN_READ_ERROR = Symbol('cooldown-read-error');
+
 async function readFailureCooldown() {
   try {
-    const remaining = cooldownRemainingSeconds(await readRawJsonFromUpstash(FAILURE_COOLDOWN_KEY), Date.now());
-    return remaining > 0 ? remaining : false; // pragma: allowlist secret
+    return await readRawJsonFromUpstash(FAILURE_COOLDOWN_KEY);
   } catch {
     // Fail open: a cooldown read error must not block last-good or a live retry.
-    return false; // pragma: allowlist secret
+    return COOLDOWN_READ_ERROR;
   }
 }
 
@@ -155,7 +156,9 @@ function rssResponse(items, maxAgeSeconds) {
     headers: {
       ...getPublicCorsHeaders(),
       'Content-Type': 'application/rss+xml; charset=utf-8',
-      'Cache-Control': `public, max-age=${maxAgeSeconds}, s-maxage=${maxAgeSeconds}`,
+      'Cache-Control': maxAgeSeconds > 0
+        ? `public, max-age=${maxAgeSeconds}, s-maxage=${maxAgeSeconds}`
+        : 'no-store',
     },
   });
 }
@@ -179,12 +182,14 @@ export default async function handler(req, ctx) {
       const cached = await readRawJsonFromUpstash(CACHE_KEY);
       if (Array.isArray(cached) && cached.length > 0) items = cached;
     } catch { /* The source remains readable when Redis is unavailable. */ }
-    const cooldownRemaining = !items ? await readFailureCooldown() : false; // pragma: allowlist secret
-    if (cooldownRemaining) {
+    const storedCooldown = !items ? await readFailureCooldown() : null;
+    if (storedCooldown !== COOLDOWN_READ_ERROR && cooldownRemainingSeconds(storedCooldown, Date.now()) > 0) {
       const cooledLastGood = await readLastGood();
       // Serve last-good without touching miit.gov.cn or Sentry. If last-good
       // has aged out, fail open and retry the live listing.
-      if (cooledLastGood.length > 0) return rssResponse(cooledLastGood, cooldownRemaining);
+      if (cooledLastGood.length > 0) {
+        return rssResponse(cooledLastGood, cooldownRemainingSeconds(storedCooldown, Date.now()));
+      }
     }
     if (!items) {
       const response = await fetch(SOURCE_URL, {
@@ -231,8 +236,16 @@ export default async function handler(req, ctx) {
         });
       }
       // Match the cooldown TTL so POPs hold the fallback for the same window
-      // instead of missing every 60s. A missing last-good still 502s no-store.
-      return rssResponse(lastGood, FAILURE_COOLDOWN_TTL_SECONDS);
+      // instead of missing every 60s. A lost claim reuses the existing
+      // remaining window; a missing last-good still 502s no-store.
+      let maxAgeSeconds = FAILURE_COOLDOWN_TTL_SECONDS;
+      if (claim === 'lost') {
+        const storedCooldown = await readFailureCooldown();
+        maxAgeSeconds = storedCooldown === COOLDOWN_READ_ERROR
+          ? FAILURE_COOLDOWN_TTL_SECONDS
+          : cooldownRemainingSeconds(storedCooldown, Date.now());
+      }
+      return rssResponse(lastGood, maxAgeSeconds);
     }
     captureSilentError(error, {
       tags: { route: 'api/miit-news', step: 'listing' },

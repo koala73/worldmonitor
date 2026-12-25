@@ -41,7 +41,7 @@ function parseEnvelope(body) {
   return JSON.parse(lines[2]);
 }
 
-function redisMock({ lastGood = null, cooldown = null, claim = 'auto', failClaim = Boolean(0) } = {}) {
+function redisMock({ lastGood = null, cooldown = null, claim = 'auto', failClaim = Boolean(0), lostClaimCooldown = null } = {}) {
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
   const store = new Map();
@@ -61,7 +61,10 @@ function redisMock({ lastGood = null, cooldown = null, claim = 'auto', failClaim
       return Response.json(body.map((command) => {
         const key = String(command[1] ?? '').replace(/^.*?(miit:)/, '$1');
         if (command[0] === 'SET' && command.includes('NX')) {
-          if (claim === 'lost' || store.has(key)) return { result: null };
+          if (claim === 'lost' || store.has(key)) {
+            if (lostClaimCooldown) store.set('miit:news-listing:failure-cooldown:v1', lostClaimCooldown);
+            return { result: null };
+          }
           store.set(key, JSON.parse(command[2]));
           return { result: 'OK' };
         }
@@ -74,9 +77,9 @@ function redisMock({ lastGood = null, cooldown = null, claim = 'auto', failClaim
   };
 }
 
-async function runHandler({ lastGood = null, cooldown = null, claim = 'auto', failClaim = Boolean(0), live }) {
+async function runHandler({ lastGood = null, cooldown = null, claim = 'auto', failClaim = Boolean(0), lostClaimCooldown = null, live }) {
   const envelopes = [];
-  const redis = redisMock({ lastGood, cooldown, claim, failClaim });
+  const redis = redisMock({ lastGood, cooldown, claim, failClaim, lostClaimCooldown });
   let liveFetches = 0;
   globalThis.fetch = async (url, options) => {
     if (String(url).startsWith(ENVELOPE_URL)) {
@@ -158,6 +161,19 @@ test('lost cooldown claim serves last-good without capturing Sentry', async () =
     live: () => new Response('<html></html>'),
   });
   assert.equal(response.status, 200);
+  assert.match(await response.text(), /<rss/);
+  assert.deepEqual(envelopes, []);
+});
+
+test('lost cooldown claim serves last-good with the remaining cache lifetime', async () => {
+  const { response, envelopes } = await runHandler({
+    lastGood: LAST_GOOD,
+    claim: 'lost',
+    lostClaimCooldown: { expiresAt: NOW + 45_000 },
+    live: () => new Response('<html></html>'),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=45, s-maxage=45');
   assert.match(await response.text(), /<rss/);
   assert.deepEqual(envelopes, []);
 });
