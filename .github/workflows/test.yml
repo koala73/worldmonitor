@@ -401,19 +401,18 @@ jobs:
     # Docs date generation uses the existing YAML parser for OpenAPI pages.
     runs-on: ubuntu-latest
     steps:
+      # Docs page dates derive from git history; a shallow checkout would
+      # resolve every file to HEAD instead of its last content change. The
+      # checkout is depth 1 and fetch-full-history completes it, blobless (git
+      # log --name-only reads commits and trees, not historical blobs), beside
+      # the dependency restore. Same in unit-shards and unit-built-output.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          # Docs page dates derive from git history; a shallow checkout would
-          # resolve every file to HEAD instead of its last content change.
-          # Blobless: git log --name-only reads commits and trees, not
-          # historical blobs (matching unit-shards, unit-built-output, and
-          # scripts/generate-docs-page-dates.mjs --fetch-history).
-          fetch-depth: 0
-          filter: blob:none
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - uses: ./.github/actions/install-root-deps
+      - parallel:
+          - uses: ./.github/actions/fetch-full-history
+          - uses: ./.github/actions/install-root-deps
       - name: Generate and validate build-owned inventory facts
         run: |
           node scripts/generate-inventory-facts.mjs
@@ -468,14 +467,12 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
+      # Suites such as crawlable-corpus and docs-page-dates read commit
+      # history (last-modified dates, base drift), so the graph stays
+      # complete: fetch-full-history below completes this depth-1 checkout
+      # without blobs (contents outside the checked-out tree are fetched only
+      # if a suite asks for one) beside the dependency restore.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          # Suites such as crawlable-corpus and docs-page-dates read commit
-          # history (last-modified dates, base drift), so the graph stays
-          # complete. Blobless: file contents outside the checked-out tree are
-          # fetched only if a suite asks for one, which cuts the clone ~3x.
-          fetch-depth: 0
-          filter: blob:none
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -499,7 +496,9 @@ jobs:
       # sequential anyway.
       - name: Install Redis for the archive Lua suite
         uses: ./.github/actions/install-redis
-      - uses: ./.github/actions/install-root-deps
+      - parallel:
+          - uses: ./.github/actions/fetch-full-history
+          - uses: ./.github/actions/install-root-deps
       # The two nested trees are restored whole, like the root tree. Restoring
       # setup-node's npm download cache for them cost 4-9s per shard, and the
       # two installs another 7-10s. The key hashes every file that decides
@@ -620,18 +619,18 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
+      # The health-probe cutover gate compares the exact PR base with the
+      # candidate tree. A shallow checkout would make that gate vacuous, so
+      # fetch-full-history completes this depth-1 checkout, blobless like the
+      # unit shards: the gate reads one blob (api/health.js at the base),
+      # fetched on demand.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          # The health-probe cutover gate compares the exact PR base with the
-          # candidate tree. A shallow checkout would make that gate vacuous.
-          # Blobless like the unit shards: the gate reads one blob
-          # (api/health.js at the base), fetched on demand.
-          fetch-depth: 0
-          filter: blob:none
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - uses: ./.github/actions/install-root-deps
+      - parallel:
+          - uses: ./.github/actions/fetch-full-history
+          - uses: ./.github/actions/install-root-deps
       # Like the unit shards' nested-deps cache: the two nested trees are
       # restored whole. Before, setup-node restored the npm download cache for
       # all three lockfiles (6-9s, most of it the root's), and the two installs

@@ -1675,6 +1675,39 @@ describe('CI workflow coverage', () => {
   // fail loudly, and it must not wait on the Ubuntu mirror: a slow mirror put
   // 24-58s on the slowest unit shard in 9 of 12 runs (run 39922207309: 29s for
   // 1.5 MB at 51 kB/s).
+  // A blobless fetch-depth 0 checkout spent 11.8s fetching the checked-out
+  // blobs lazily (run 51690160751). These jobs check out at depth 1 and
+  // complete the history beside the dependency restore, which reads none.
+  it('completes the history of every history-reading Test job before any step reads it', () => {
+    const jobs = YAML.parse(testWorkflow).jobs;
+    for (const name of ['docs-stats', 'unit-shards', 'unit-built-output']) {
+      const top = jobs[name].steps;
+      const checkout = top.find((step: { uses?: string }) => step.uses?.startsWith('actions/checkout@'));
+      assert.equal(checkout.with?.['fetch-depth'], undefined, `${name}: fetch-full-history must unshallow a depth-1 checkout`);
+      const group = top.findIndex((step: { parallel?: { uses?: string }[] }) =>
+        step.parallel?.some((s) => s.uses === './.github/actions/fetch-full-history'));
+      assert.ok(group > top.indexOf(checkout), `${name}: the history fetch must run in a parallel group after checkout`);
+      const siblings = top[group].parallel.map((s: { uses?: string; run?: string }) => s.uses ?? s.run);
+      assert.deepEqual(siblings, ['./.github/actions/fetch-full-history', './.github/actions/install-root-deps'],
+        `${name}: only the dependency restore, which reads no history, may run beside the fetch`);
+      const fetch = top[group].parallel[0];
+      assert.equal(fetch.if, undefined, `${name}: the history fetch must not be conditional`);
+      assert.equal(fetch['continue-on-error'], undefined, `${name}: a failed history fetch must fail the job`);
+      const before = top.slice(0, group);
+      assert.deepEqual(before.filter((step: { run?: string }) => step.run), [], `${name}: no run step may precede the history fetch`);
+      for (const step of before.filter((s: { uses?: string }) => s.uses?.startsWith('./'))) {
+        const scripts = YAML.parse(read(resolve(root, step.uses, 'action.yml'))).runs.steps
+          .map((s: { run?: string }) => s.run ?? '').join('\n');
+        assert.doesNotMatch(scripts, /\bgit\b/, `${name}: ${step.uses} runs before the history fetch, so it must not call git`);
+      }
+    }
+    const action = YAML.parse(read(resolve(root, '.github/actions/fetch-full-history/action.yml'))).runs.steps;
+    assert.equal(action.length, 1);
+    assert.equal(action[0].uses, undefined, 'a nested action here would be downloaded twice beside install-root-deps (run 39936254975)');
+    assert.match(action[0].run, /--filter=blob:none --unshallow origin \\\n\s+'\+refs\/heads\/\*:refs\/remotes\/origin\/\*' '\+refs\/tags\/\*:refs\/tags\/\*'/);
+    assert.match(action[0].run, /--is-shallow-repository\)" != "false" \]; then[\s\S]*exit 1/);
+  });
+
   it('installs Redis in every unit shard from a package cache, and fails without the binaries', () => {
     const unitSteps = YAML.parse(testWorkflow).jobs['unit-shards'].steps
       .flatMap((step: { parallel?: unknown[] }) => step.parallel ?? [step]);
