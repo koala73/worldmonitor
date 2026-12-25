@@ -2520,18 +2520,22 @@ describe('security header guardrails', () => {
     }
   });
 
-  it('sends no COOP/COEP report-only headers', () => {
+  it('sends no COOP/COEP report-only headers on any route', () => {
     // The report-only rollout (#3912) ran from 2026-05 without enforcement and
     // cost about 3,200 Vercel invocations per 25 minutes to /api/security/report
     // (2026-12-24 sample). Re-adding it should be a decision, not a default.
-    for (const name of [
-      'Reporting-Endpoints',
-      'Cross-Origin-Opener-Policy-Report-Only',
-      'Cross-Origin-Embedder-Policy-Report-Only',
-      'Cross-Origin-Opener-Policy',
-      'Cross-Origin-Embedder-Policy',
-    ]) {
-      assert.equal(getHeaderValue(name), null, name);
+    const prohibited = new Set([
+      'reporting-endpoints',
+      'cross-origin-opener-policy-report-only',
+      'cross-origin-embedder-policy-report-only',
+      'cross-origin-opener-policy',
+      'cross-origin-embedder-policy',
+    ]);
+    assert.ok(vercelConfig.headers.length > 1);
+    for (const rule of vercelConfig.headers) {
+      for (const { key } of rule.headers ?? []) {
+        assert.ok(!prohibited.has(key.toLowerCase()), `${rule.source} sets ${key}`);
+      }
     }
   });
 
