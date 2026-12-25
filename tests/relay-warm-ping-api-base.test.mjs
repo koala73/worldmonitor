@@ -58,15 +58,25 @@ describe('relay API loops that can only 401', () => {
     assert.equal(relayApiLoopSkipReason({ API_BASE_URL: 'https://api.worldmonitor.app/' }) === null, false);
   });
 
-  for (const fn of ['startClassifySeedLoop', 'startDigestWarmLoop', 'startServiceStatusesSeedLoop', 'startCiiWarmPingLoop', 'startChokepointWarmPingLoop', 'startCableHealthWarmPingLoop']) {
+  const functionBody = (fn) => {
+    const start = relaySrc.search(new RegExp(`(?:async )?function ${fn}\\([^)]*\\) \\{`));
+    assert.ok(start >= 0, `${fn} not found`);
+    return relaySrc.slice(start, relaySrc.indexOf('\n}\n', start));
+  };
+
+  for (const fn of ['startDigestWarmLoop', 'startServiceStatusesSeedLoop', 'startCiiWarmPingLoop', 'startChokepointWarmPingLoop', 'startCableHealthWarmPingLoop', 'startDigestBuildWatch']) {
     it(`${fn} returns before starting when the relay would only 401`, () => {
-      const start = relaySrc.search(new RegExp(`(?:async )?function ${fn}\\(\\) \\{`));
-      assert.ok(start >= 0, `${fn} not found`);
-      const body = relaySrc.slice(start, relaySrc.indexOf('\n}\n', start));
-      assert.match(body.split('\n').slice(1, 3).join('\n'), /if \(RELAY_API_LOOP_SKIP_REASON\) \{/);
-      assert.match(body, /return;/);
+      assert.match(functionBody(fn).split('\n').slice(1, 6).join('\n'), /if \(RELAY_API_LOOP_SKIP_REASON\) \{\n[^\n]*\n\s+return;/);
     });
   }
+
+  it('keeps the Classify cycle (Saudi Civil Defense alerts need only Redis) and skips its digest reads', () => {
+    assert.doesNotMatch(functionBody('startClassifySeedLoop'), /if \(RELAY_API_LOOP_SKIP_REASON\) \{/);
+    assert.match(functionBody('seedClassify'), /publishSaudiCivilDefenseAlerts/);
+    const perVariant = functionBody('seedClassifyForVariant').split('\n');
+    assert.match(perVariant.slice(1, 4).join('\n'), /if \(RELAY_API_LOOP_SKIP_REASON\) return \{[^}]*fetchFailed: true \};/);
+    assert.ok(perVariant.findIndex((line) => line.includes('RELAY_API_LOOP_SKIP_REASON')) < perVariant.findIndex((line) => line.includes('buildClassifyDigestUrl')));
+  });
 });
 
 // Compose starts ais-relay before worldmonitor, so the first ping can be refused

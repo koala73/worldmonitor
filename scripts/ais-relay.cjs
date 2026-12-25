@@ -6164,6 +6164,8 @@ async function crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPu
 }
 
 async function seedClassifyForVariant(variant, seenTitles) {
+  // Every digest read would 401; startClassifySeedLoop logs why once.
+  if (RELAY_API_LOOP_SKIP_REASON) return { total: 0, classified: 0, skipped: 0, fetchFailed: true };
   const digestUrl = buildClassifyDigestUrl(variant);
   const transport = classifyDigestTransport(digestUrl) === 'http' ? http : https;
   let digest;
@@ -6806,16 +6808,15 @@ async function checkDigestBuilds() {
 }
 
 async function startClassifySeedLoop() {
-  if (RELAY_API_LOOP_SKIP_REASON) {
-    console.warn(`[Classify] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
-    return;
-  }
   if (!UPSTASH_ENABLED) {
     console.log('[Classify] Disabled (no Upstash Redis)');
     return;
   }
   const activeProviders = CLASSIFY_LLM_PROVIDERS.filter((p) => !!process.env[p.envKey]).map((p) => p.name);
   console.log(`[Classify] Seed loop starting (interval ${CLASSIFY_SEED_INTERVAL_MS / 1000 / 60}min, providers:${activeProviders.length ? activeProviders.join(',') : 'none'})`);
+  // The cycle still runs its Redis-only work (Saudi Civil Defense alerts);
+  // seedClassifyForVariant skips the digest reads.
+  if (RELAY_API_LOOP_SKIP_REASON) console.warn(`[Classify] Digest classification disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
   startBootSeedLoop('Classify', 'seed-meta:classify', CLASSIFY_SEED_INTERVAL_MS, seedClassify, (e) => console.warn('[Classify] Initial seed error:', e?.message || e), (e) => console.warn('[Classify] Seed error:', e?.message || e));
 }
 
@@ -6824,6 +6825,11 @@ async function startClassifySeedLoop() {
 // so a restart has nothing to re-buy and no seed-meta to gate on.
 function startDigestBuildWatch() {
   if (!UPSTASH_ENABLED) return;
+  // A pass only classifies digests, which would 401 here.
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[Classify] Build watch disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   console.log(`[Classify] Build watch starting (every ${DIGEST_BUILD_WATCH_INTERVAL_MS / 1000}s)`);
   setInterval(() => {
     checkDigestBuilds().catch((e) => console.warn('[Classify] Build watch error:', e?.message || e));
@@ -8325,7 +8331,7 @@ const RELAY_API_KEY = process.env.WORLDMONITOR_RELAY_KEY || '';
 // typo'd name, missing on a fresh Railway deploy) is visible in the first
 // log lines instead of waiting for the first 401. PR #3565 review P2.
 if (!RELAY_API_KEY) {
-  console.warn(`[Relay] WORLDMONITOR_RELAY_KEY not set — warm-pings will 401 (no Origin-trust fallback since #3541)${RELAY_API_LOOP_SKIP_REASON ? ', so the warm-ping, Classify and DigestWarm loops stay off' : ''}. Set the same value on the Railway relay and the Vercel api project.`);
+  console.warn(`[Relay] WORLDMONITOR_RELAY_KEY not set — warm-pings will 401 (no Origin-trust fallback since #3541)${RELAY_API_LOOP_SKIP_REASON ? ', so the warm-ping, DigestWarm and digest classification loops stay off' : ''}. Set the same value on the Railway relay and the Vercel api project.`);
 } else {
   console.log('[Relay] WORLDMONITOR_RELAY_KEY configured — warm-pings will send X-WorldMonitor-Key');
 }
