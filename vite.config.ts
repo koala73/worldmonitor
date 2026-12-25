@@ -11,7 +11,7 @@ import { promisify } from 'util';
 import pkg from './package.json';
 import { getSentryBuildMetadata } from './shared/sentry-build-metadata';
 import { closeExternalProxyRules, installE2eOutboundFetchGuard } from './shared/e2e-dev-network-guard';
-import { removeSourceMaps, shouldEmitPublicSourceMaps, viteSourcemapSetting } from './shared/source-map-policy';
+import { removeSourceMaps, shouldEmitPublicSourceMaps, shouldUploadSourceMapsToSentry, viteSourcemapSetting } from './shared/source-map-policy';
 import { isAnalyticsBuildEnabled, stripUmamiScriptTagsInDir } from './shared/analytics-static-pages';
 import { appendChunkOwnership, chunkHasFirstPartyModule } from './shared/chunk-ownership';
 import {
@@ -217,6 +217,14 @@ function panelChunkForComponentId(id: string): PanelManualChunkName | null {
   const chunkName = PANEL_SUPPORT_CLUSTER[panelKey] ?? PANEL_CLUSTER[panelKey];
   if (chunkName) return chunkName;
   throw new Error(`[manualChunks] Unassigned panel component ${panelKey}. Add it to PANEL_CLUSTER or PANEL_SUPPORT_CLUSTER in vite.config.ts.`);
+}
+
+// Brotli at quality 11 over every emitted asset took 14 s and 56 CPU-s of a
+// local dashboard build (576 files, 29 MB) on 2026-12-25. Only deploy and CI
+// builds ship or test those .br files: Docker's nginx serves gzip_static only,
+// and no local check reads them. WM_PRECOMPRESS=1 turns it on for a local build.
+function shouldPrecompressBuild(env: NodeJS.ProcessEnv): boolean {
+  return env.VERCEL === '1' || Boolean(env.CI) || env.WM_PRECOMPRESS === '1';
 }
 
 function brotliPrecompressPlugin(): Plugin {
@@ -1126,10 +1134,10 @@ export default defineConfig(({ mode, command }) => {
   const activeMeta = VARIANT_META[activeVariant] || VARIANT_META.full;
   // Production deploys never publish maps; see shared/source-map-policy.ts.
   const emitPublicSourceMaps = shouldEmitPublicSourceMaps(process.env);
-  // Sentry source-map upload. Gated on the token so a build without it (local,
-  // fork, CI) behaves exactly as before rather than failing. Matching is by
-  // debug ID — the plugin stamps the same id into the bundle and its map.
-  const uploadSourceMapsToSentry = Boolean(process.env.SENTRY_AUTH_TOKEN);
+  // Sentry source-map upload, on Vercel builds that carry the token only; local,
+  // fork and CI builds skip it. Matching is by debug ID — the plugin stamps the
+  // same id into the bundle and its map.
+  const uploadSourceMapsToSentry = shouldUploadSourceMapsToSentry(process.env);
   const sentryBuild = getSentryBuildMetadata(pkg.version, process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev');
   const publishSentryRelease = process.env.VERCEL_ENV === 'production' && Boolean(sentryBuild.dist);
   const skewDeploymentId = isDesktopBuild ? null : resolveVercelSkewDeploymentId(process.env);
@@ -1239,7 +1247,7 @@ export default defineConfig(({ mode, command }) => {
       sebufApiPlugin(),
       // Must stay after every plugin that serves /api/* in dev.
       devApiSourceGuardPlugin(),
-      brotliPrecompressPlugin(),
+      ...(shouldPrecompressBuild(process.env) ? [brotliPrecompressPlugin()] : []),
       ...(emitPublicSourceMaps ? [] : [stripPrivateSourceMapsPlugin()]),
       ...(isAnalyticsBuildEnabled(process.env) ? [] : [stripStaticUmamiTagsPlugin()]),
       VitePWA({

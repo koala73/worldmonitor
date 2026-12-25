@@ -14,7 +14,7 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { generateWhyMatters } from '../scripts/lib/brief-llm.mjs';
+import { generateWhyMatters, memoizeSuccessfulCalls } from '../scripts/lib/brief-llm.mjs';
 import {
   hashBriefStory,
   parseWhyMatters,
@@ -1279,5 +1279,55 @@ describe('Gemini path prompt parity', () => {
       ].join('\n'),
     );
     assert.ok(user.endsWith('One editorial sentence on why this matters:'));
+  });
+});
+
+// One digest run used to POST the same story once per recipient (5,001 calls
+// for 61 story hashes on 2026-12-24).
+describe('memoizeSuccessfulCalls (cron why-matters dedupe)', () => {
+  function counted(results) {
+    const calls = [];
+    const fn = async (payload) => {
+      calls.push(payload);
+      const next = results.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    };
+    return { calls, fn };
+  }
+  const key = (payload) => JSON.stringify(payload);
+
+  it('makes one call per distinct payload, concurrent or later', async () => {
+    const { calls, fn } = counted(['a', 'b']);
+    const call = memoizeSuccessfulCalls(fn, key);
+    const out = await Promise.all([call({ h: 1 }), call({ h: 1 }), call({ h: 2 })]);
+    assert.deepEqual(out, ['a', 'a', 'b']);
+    assert.equal(await call({ h: 1 }), 'a');
+    assert.equal(calls.length, 2);
+  });
+
+  it('calls again after a null result or a throw', async () => {
+    const { calls, fn } = counted([null, new Error('boom'), 'ok']);
+    const call = memoizeSuccessfulCalls(fn, key);
+    assert.equal(await call({ h: 1 }), null);
+    await assert.rejects(call({ h: 1 }), /boom/);
+    assert.equal(await call({ h: 1 }), 'ok');
+    assert.equal(await call({ h: 1 }), 'ok');
+    assert.equal(calls.length, 3);
+  });
+
+  it('wraps the cron endpoint call, keyed by the whole request payload', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
+    assert.match(src, /memoizeSuccessfulCalls\(\s*postAnalystWhyMatters,\s*\(payload\) => JSON\.stringify\(payload\),\s*\)/);
+    assert.match(src, /body: JSON\.stringify\(\{ story: payload \}\)/);
+    assert.match(src, /return postAnalystWhyMattersOncePerPayload\(analystWhyMattersPayload\(story\)\);/);
+  });
+
+  it('does not share a call when the key is null', async () => {
+    const { calls, fn } = counted(['a', 'b']);
+    const call = memoizeSuccessfulCalls(fn, () => null);
+    assert.deepEqual([await call({}), await call({})], ['a', 'b']);
+    assert.equal(calls.length, 2);
   });
 });

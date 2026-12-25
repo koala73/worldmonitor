@@ -239,6 +239,10 @@ jobs:
             /^scripts\/(audit-railway-watch-paths|run-railway-registry-sync|railway-services)\.(mjs|json)$/ { next }
             /^\.github\/workflows\/(railway-registry-sync|seed-freshness)\.yml$/ { next }
             /^\.husky\// { next }
+            # The OSS Scanner image is built only by the Anthropic OSS scanner, never
+            # by a browser job. Dependabot bumps its base images about weekly;
+            # unit still checks the Dockerfile (digest pins).
+            /^\.oss-scanner\// { next }
             /\.md$/ || /^LICENSE$/ { next }
             /^src-tauri\// { next }
             { count++ }
@@ -479,7 +483,7 @@ jobs:
       # capacity refusal, newest-capture-wins compare, EXPIREAT and atomic
       # seed-meta update were verified by nothing in CI. ubuntu-latest does not
       # ship redis-server, so every shard installs it. The action installs
-      # from a package cache with dpkg (a slow mirror used to put 24-58s on
+      # from a package cache (a slow mirror used to put 24-58s on
       # the slowest shard), refreshes the stale index only on a miss, and
       # fails the shard if the binaries are missing.
       #

@@ -189,6 +189,43 @@ function normalizeAnalystWhyMatters(value) {
  *   callAnalystWhyMatters?: (story: object) => Promise<string|null>;
  * }} deps
  */
+/**
+ * One digest run asks for the same story's whyMatters once per recipient:
+ * on 2026-12-24 a single run made 5,001 endpoint calls for 61 distinct story
+ * hashes, 4,992 of them cache hits that still cost a Vercel invocation each.
+ * This wrapper shares one in-flight or settled call per key for the life of
+ * the process (one cron run). A null result or a throw is dropped, so the next
+ * caller with that key calls again, as it did before. A null key opts out.
+ *
+ * @template A, R
+ * @param {(arg: A) => Promise<R | null>} fn
+ * @param {(arg: A) => string | null} keyOf
+ * @returns {(arg: A) => Promise<R | null>}
+ */
+export function memoizeSuccessfulCalls(fn, keyOf) {
+  const memo = new Map();
+  return (arg) => {
+    const key = keyOf(arg);
+    if (key == null) return fn(arg);
+    const known = memo.get(key);
+    if (known) return known;
+    const call = Promise.resolve()
+      .then(() => fn(arg))
+      .then(
+        (value) => {
+          if (value == null) memo.delete(key);
+          return value;
+        },
+        (err) => {
+          memo.delete(key);
+          throw err;
+        },
+      );
+    memo.set(key, call);
+    return call;
+  };
+}
+
 export async function generateWhyMatters(story, deps) {
   // Priority path: analyst endpoint. It owns its own cache and has
   // ALREADY validated the output via parseWhyMatters (gemini path) or

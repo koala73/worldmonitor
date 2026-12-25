@@ -7,6 +7,7 @@ import pkg from '../package.json';
 import proPkg from './package.json';
 import { getSentryBuildMetadata } from '../shared/sentry-build-metadata';
 import { isAnalyticsBuildEnabled, stripUmamiScriptTags } from '../shared/analytics-static-pages';
+import { shouldUploadSourceMapsToSentry } from '../shared/source-map-policy';
 
 // @clerk/clerk-js is loaded as a UMD bundle from the Clerk Frontend API at
 // runtime (src/services/clerk.ts), not bundled. Resolve the exact version from
@@ -25,7 +26,7 @@ if (CLERK_JS_VERSION.split('.')[0] !== '6') {
 // Mirrors the root config's gate. WORLDMONITOR-11Y and -107 are marketing-bundle
 // events that arrived with zero usable frames, so covering only the dashboard
 // would leave this half of the surface unreadable.
-const uploadSourceMapsToSentry = Boolean(process.env.SENTRY_AUTH_TOKEN);
+const uploadSourceMapsToSentry = shouldUploadSourceMapsToSentry(process.env);
 const sentryBuild = getSentryBuildMetadata(pkg.version, process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev');
 
 const STATIC_SCRIPT_NONCE = 'wm-static-bootstrap';

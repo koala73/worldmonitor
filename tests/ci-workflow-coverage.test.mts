@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { describe, it } from 'node:test';
@@ -1708,7 +1708,7 @@ describe('CI workflow coverage', () => {
     assert.match(action[0].run, /--is-shallow-repository\)" != "false" \]; then[\s\S]*exit 1/);
   });
 
-  it('installs Redis in every unit shard from a package cache with dpkg, and fails without the binaries', () => {
+  it('installs Redis in every unit shard from a package cache, and fails without the binaries', () => {
     const unitSteps = YAML.parse(testWorkflow).jobs['unit-shards'].steps
       .flatMap((step: { parallel?: unknown[] }) => step.parallel ?? [step]);
     const redis = unitSteps.find((step: { uses?: string }) => step.uses === './.github/actions/install-redis');
@@ -1729,13 +1729,89 @@ describe('CI workflow coverage', () => {
     // ...and a failed download refreshes the stale index, then retries once.
     assert.match(download.run, /\ndownload \|\| \{ sudo apt-get update -qq && download; \}\n/);
     const install = steps.find((step: { name?: string }) => step.name === 'Install Redis packages');
+    // The fast path unpacks the cached packages and puts exec wrappers on
+    // PATH only after both binaries start; dpkg stays as the fallback.
+    assert.match(install.run, /for deb in "\$\{debs\[@\]\}"; do dpkg-deb -x "\$deb" "\$root"; done/);
+    assert.match(install.run, /exec "%s" "\$@"/, 'the wrappers must exec so a spawned server PID is Redis itself');
+    assert.match(install.run, /if "\$bin\/redis-server" --version && "\$bin\/redis-cli" --version; then\n\s+echo "\$bin" >> "\$GITHUB_PATH"\n\s+exit 0\n\s*fi\n/);
     assert.match(install.run, /sudo dpkg -i "\$\{debs\[@\]\}"/);
     assert.doesNotMatch(install.run, /apt-get install[^\n]*\.deb/, 'apt-get must not install the cached .deb paths');
-    assert.match(install.run, /redis-server --version/);
-    assert.match(install.run, /redis-cli --version/);
+    assert.match(install.run, /\n\s*redis-server --version\n\s*redis-cli --version\s*$/, 'the dpkg fallback must still fail the job without the binaries');
     assert.equal(install['continue-on-error'], undefined);
     const save = steps.find((step: { uses?: string }) => step.uses?.startsWith('actions/cache/save@'));
     assert.equal(save.if, download.if);
+  });
+
+  // Runs the step's own script against fake dpkg-deb, sudo, dpkg and apt-get
+  // on a PATH holding nothing else but the coreutils it calls (GNU find's
+  // -printf, so Linux only: CI's unit shards run there).
+  it('falls back to dpkg only when the unpacked Redis cannot start, and fails if dpkg leaves no Redis', { skip: process.platform !== 'linux' }, () => {
+    const steps = YAML.parse(read(resolve(root, '.github/actions/install-redis/action.yml'))).runs.steps;
+    const script: string = steps.find((step: { name?: string }) => step.name === 'Install Redis packages').run;
+    const run = (unpackedStarts: boolean, dpkgInstalls: boolean) => {
+      const dir = mkdtempSync(resolve(tmpdir(), 'wm-redis-step-'));
+      try {
+        const fakes = resolve(dir, 'fakes');
+        const tools = resolve(dir, 'tools');
+        mkdirSync(resolve(dir, 'home/.cache/wm-redis-debs'), { recursive: true });
+        mkdirSync(fakes);
+        mkdirSync(tools);
+        for (const deb of ['redis-server.deb', 'redis-tools.deb', 'liblzf1.deb']) {
+          writeFileSync(resolve(dir, 'home/.cache/wm-redis-debs', deb), '');
+        }
+        for (const tool of ['find', 'sort', 'paste', 'mkdir', 'chmod', 'cat']) {
+          execFileSync('ln', ['-s', execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim(), resolve(tools, tool)]);
+        }
+        const fake = (name: string, body: string) => {
+          writeFileSync(resolve(fakes, name), `#!/bin/sh\necho "${name} $*" >> "$CALLS"\n${body}\n`);
+          chmodSync(resolve(fakes, name), 0o755);
+        };
+        fake('dpkg-deb', [
+          'mkdir -p "$3/usr/bin" "$3/usr/lib/x86_64-linux-gnu"',
+          ': > "$3/usr/lib/x86_64-linux-gnu/liblzf.so.1"',
+          `for t in redis-server redis-cli; do printf '#!/bin/sh\\nexit ${unpackedStarts ? 0 : 1}\\n' > "$3/usr/bin/$t"; chmod +x "$3/usr/bin/$t"; done`,
+        ].join('\n'));
+        fake('sudo', '"$@"');
+        fake('dpkg', dpkgInstalls
+          ? `for t in redis-server redis-cli; do printf '#!/bin/sh\\nexit 0\\n' > "${fakes}/$t"; chmod +x "${fakes}/$t"; done`
+          : 'exit 1');
+        fake('apt-get', 'exit 0');
+        const env = {
+          HOME: resolve(dir, 'home'),
+          RUNNER_TEMP: resolve(dir, 'runner-temp'),
+          GITHUB_PATH: resolve(dir, 'github-path'),
+          CALLS: resolve(dir, 'calls'),
+          PATH: `${fakes}:${tools}`,
+        };
+        writeFileSync(env.GITHUB_PATH, '');
+        writeFileSync(env.CALLS, '');
+        const result = spawnSync('/bin/bash', ['-e', '-c', script], { env, encoding: 'utf8' });
+        return {
+          status: result.status,
+          githubPath: readFileSync(env.GITHUB_PATH, 'utf8'),
+          calls: readFileSync(env.CALLS, 'utf8').split('\n').filter(Boolean),
+          bin: resolve(env.RUNNER_TEMP, 'wm-redis/bin'),
+        };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    const fast = run(true, true);
+    assert.equal(fast.status, 0);
+    assert.equal(fast.githubPath, `${fast.bin}\n`, 'the wrappers go on PATH when the unpacked binaries start');
+    assert.deepEqual(fast.calls.filter((c) => !c.startsWith('dpkg-deb ')), [], 'the fast path must not run dpkg or apt-get');
+    assert.equal(fast.calls.length, 3, 'every cached package is unpacked');
+
+    const fallback = run(false, true);
+    assert.equal(fallback.status, 0);
+    assert.equal(fallback.githubPath, '', 'wrappers that cannot start must stay off PATH');
+    assert.ok(fallback.calls.some((c) => /^dpkg -i .*redis-server\.deb/.test(c)), 'the fallback installs the cached packages with dpkg');
+
+    const broken = run(false, false);
+    assert.notEqual(broken.status, 0, 'the step must fail when neither path leaves a working Redis');
+    assert.equal(broken.githubPath, '');
+    assert.ok(broken.calls.includes('apt-get install -y -f --no-install-recommends'), 'a failed dpkg -i asks apt for the missing dependencies');
   });
 
   it('requires real Redis before the consumer-prices publisher regressions', () => {
@@ -2435,6 +2511,13 @@ describe('CI workflow coverage', () => {
       pushGate.indexOf('compare/${BEFORE}') < pushGate.lastIndexOf('emit_all_true'),
       'the compare must run; fail-open is only the truncated/error path',
     );
+  });
+
+  it('runs unit but no browser job for an OSS Scanner Dockerfile bump', () => {
+    const scannerBump = ['.oss-scanner/Dockerfile'];
+    assert.equal(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('BROWSER'), scannerBump), 0, 'browser jobs cannot build or load the scanner image');
+    assert.ok(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('CODE'), scannerBump) > 0, 'unit still checks the Dockerfile digest pins');
+    assert.ok(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('BROWSER'), ['.oss-scanner/Dockerfile', 'src/main.ts']) > 0);
   });
 
   it('does not rebuild Umami images for an unrelated Test workflow edit', () => {

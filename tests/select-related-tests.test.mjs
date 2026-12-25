@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { changedFiles, listInventory, parseCli, selectRelatedTests, testDataPatterns } from '../scripts/select-related-tests.mjs';
+import { changedFiles, installFreeManifestScripts, listInventory, packageJsonInstallFreeScripts, parseCli, selectRelatedTests, testDataPatterns } from '../scripts/select-related-tests.mjs';
 
 const dirs = [];
 after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
@@ -71,6 +71,20 @@ describe('selectRelatedTests', () => {
     for (const file of ['package.json', 'package-lock.json', 'tsconfig.api.json', 'scripts/run-data-tests.mjs']) {
       assert.deepEqual(selectRelatedTests({ root, inventory, changed: [file] }), inventory, file);
     }
+  });
+
+  it('selects only the tests that name package.json when its change installs nothing', () => {
+    const scripts = fixture({
+      ...FILES,
+      'tests/reads-manifest.test.mjs': "readFileSync('package.json');\n",
+      // Runs a script without naming package.json, like product-catalog-freshness.
+      'tests/runs-facts.test.mjs': "execFileSync('npm', ['run', 'product:facts']);\n",
+    });
+    const all = listInventory(scripts);
+    assert.deepEqual(selectRelatedTests({ root: scripts, inventory: all, changed: ['package.json'], manifestScripts: [] }), ['tests/reads-manifest.test.mjs']);
+    assert.deepEqual(selectRelatedTests({ root: scripts, inventory: all, changed: ['package.json'], manifestScripts: ['product:facts'] }), ['tests/reads-manifest.test.mjs', 'tests/runs-facts.test.mjs']);
+    assert.deepEqual(selectRelatedTests({ root: scripts, inventory: all, changed: ['package.json'], manifestScripts: null }), all);
+    assert.deepEqual(selectRelatedTests({ root: scripts, inventory: all, changed: ['package.json', 'package-lock.json'], manifestScripts: [] }), all);
   });
 
   it('selects nothing for a change no test reaches', () => {
@@ -154,6 +168,94 @@ describe('selectRelatedTests', () => {
       'tests/cycle.test.mjs': "import '../src/a.ts';\n",
     });
     assert.deepEqual(selectRelatedTests({ root: cyclic, inventory: listInventory(cyclic), changed: ['src/c.ts'] }), []);
+  });
+});
+
+describe('installFreeManifestScripts', () => {
+  const base = { name: 'wm', version: '1.0.0', scripts: { build: 'vite build', 'test:data': 'node r.mjs', 'pretest:data': 'node d.mjs' }, dependencies: { a: '1.0.0' } };
+  const edit = (change) => JSON.stringify({ ...base, ...change });
+
+  it('lists the added, removed and changed npm scripts of an edit to scripts and the version', () => {
+    const { build, ...withoutBuild } = base.scripts;
+    assert.equal(build, 'vite build');
+    assert.deepEqual(installFreeManifestScripts(JSON.stringify(base), edit({ version: '1.0.1', scripts: { ...withoutBuild, lint: 'biome lint' } })), ['build', 'lint']);
+    assert.deepEqual(installFreeManifestScripts(JSON.stringify(base), edit({ version: '1.0.1' })), []);
+  });
+
+  it('rejects dependency, override, type and imports edits', () => {
+    for (const change of [{ dependencies: { a: '1.0.1' } }, { devDependencies: { b: '1.0.0' } }, { overrides: { a: '1.0.2' } }, { type: 'module' }, { imports: { '#x': './x.mjs' } }]) {
+      assert.equal(installFreeManifestScripts(JSON.stringify(base), edit(change)), null, JSON.stringify(change));
+    }
+  });
+
+  it('rejects edits to the data-test scripts the runner depends on', () => {
+    for (const name of ['test:data', 'pretest:data']) {
+      assert.equal(installFreeManifestScripts(JSON.stringify(base), edit({ scripts: { ...base.scripts, [name]: 'changed' } })), null, name);
+    }
+  });
+
+  it('rejects edits to a script the data-test runner reaches through npm run', () => {
+    const chained = { ...base, scripts: { ...base.scripts, 'pretest:data': 'npm run docs:dates', 'docs:dates': 'node --silent d.mjs' } };
+    const changed = JSON.stringify({ ...chained, scripts: { ...chained.scripts, 'docs:dates': 'node d.mjs --all' } });
+    assert.equal(installFreeManifestScripts(JSON.stringify(chained), changed), null);
+  });
+
+  it('lists the scripts that invoke a changed script, in either version', () => {
+    const scripts = { ...base.scripts, 'build:ai': 'node ai.mjs', facts: 'node f.mjs && npm run -s build:ai', all: 'npm run --silent facts', other: 'node o.mjs' };
+    const before = JSON.stringify({ ...base, scripts });
+    assert.deepEqual(installFreeManifestScripts(before, JSON.stringify({ ...base, scripts: { ...scripts, 'build:ai': 'node ai2.mjs' } })), ['all', 'build:ai', 'facts']);
+    // A caller that stops invoking the changed script still ran it before.
+    assert.deepEqual(installFreeManifestScripts(before, JSON.stringify({ ...base, scripts: { ...scripts, 'build:ai': 'node ai2.mjs', facts: 'node f.mjs' } })), ['all', 'build:ai', 'facts']);
+  });
+
+  it('treats a changed pre or post hook as a change to the script npm runs it with', () => {
+    const scripts = { ...base.scripts, facts: 'node f.mjs', all: 'npm run facts' };
+    const before = JSON.stringify({ ...base, scripts });
+    for (const hook of ['prefacts', 'postfacts']) {
+      assert.deepEqual(installFreeManifestScripts(before, JSON.stringify({ ...base, scripts: { ...scripts, [hook]: 'node -e "process.exit(7)"' } })), ['all', 'facts', hook].sort(), hook);
+    }
+    // A hook added to a runner script reaches the data-test runner.
+    assert.equal(installFreeManifestScripts(before, JSON.stringify({ ...base, scripts: { ...scripts, posttest: 'x', 'posttest:data': 'x' } })), null);
+  });
+
+  it('rejects edits to scripts npm runs during an install', () => {
+    for (const name of ['preinstall', 'install', 'postinstall', 'prepublish', 'prepare', 'preprepare', 'postprepare', 'dependencies']) {
+      assert.equal(installFreeManifestScripts(JSON.stringify(base), edit({ scripts: { ...base.scripts, [name]: 'node setup.mjs' } })), null, name);
+    }
+  });
+
+  it('rejects text that does not parse to an object', () => {
+    assert.equal(installFreeManifestScripts('{', JSON.stringify(base)), null);
+    assert.equal(installFreeManifestScripts(JSON.stringify(base), '[]'), null);
+  });
+});
+
+describe('packageJsonInstallFreeScripts', () => {
+  function repo() {
+    const root = fixture({ 'package.json': JSON.stringify({ scripts: { build: 'a' }, dependencies: { a: '1.0.0' } }) });
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd: root, env, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    git('branch', 'base');
+    return { root, git };
+  }
+
+  it('compares the working tree package.json with the merge base copy', () => {
+    const { root } = repo();
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { build: 'b' }, dependencies: { a: '1.0.0' } }));
+    assert.deepEqual(packageJsonInstallFreeScripts(root, 'base'), ['build']);
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { build: 'b' }, dependencies: { a: '2.0.0' } }));
+    assert.equal(packageJsonInstallFreeScripts(root, 'base'), null);
+  });
+
+  it('still sees a dependency edit committed on the branch under a later scripts-only edit', () => {
+    const { root, git } = repo();
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { build: 'a' }, dependencies: { a: '2.0.0' } }));
+    git('commit', '-qam', 'bump a');
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { build: 'b' }, dependencies: { a: '2.0.0' } }));
+    assert.equal(packageJsonInstallFreeScripts(root, 'base'), null);
   });
 });
 

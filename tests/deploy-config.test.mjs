@@ -2511,9 +2511,6 @@ describe('security header guardrails', () => {
       'X-Content-Type-Options',
       'Strict-Transport-Security',
       'Referrer-Policy',
-      'Reporting-Endpoints',
-      'Cross-Origin-Opener-Policy-Report-Only',
-      'Cross-Origin-Embedder-Policy-Report-Only',
       'Permissions-Policy',
       'Content-Security-Policy',
     ];
@@ -2523,45 +2520,31 @@ describe('security header guardrails', () => {
     }
   });
 
-  it('keeps COOP/COEP in report-only mode during rollout', () => {
-    // Relative URL so the apex + every variant subdomain (tech/finance/
-    // commodity/happy, all on the same Vercel deployment) reports
-    // same-origin. An absolute apex URL would force cross-origin POSTs
-    // on subdomain hosts with stripped credentials and inconsistent
-    // browser sampling.
-    assert.equal(
-      getHeaderValue('Reporting-Endpoints'),
-      'wm-coop-coep="/api/security/report"',
-    );
-    assert.equal(
-      getHeaderValue('Cross-Origin-Opener-Policy-Report-Only'),
-      'same-origin; report-to="wm-coop-coep"',
-    );
-    assert.equal(
-      getHeaderValue('Cross-Origin-Embedder-Policy-Report-Only'),
-      'require-corp; report-to="wm-coop-coep"',
-    );
-    assert.equal(getHeaderValue('Cross-Origin-Opener-Policy'), null);
-    assert.equal(getHeaderValue('Cross-Origin-Embedder-Policy'), null);
+  it('sends no COOP/COEP report-only headers on any route', () => {
+    // The report-only rollout (#3912) ran from 2026-05 without enforcement and
+    // cost about 3,200 Vercel invocations per 25 minutes to /api/security/report
+    // (2026-12-24 sample). Re-adding it should be a decision, not a default.
+    const prohibited = new Set([
+      'reporting-endpoints',
+      'cross-origin-opener-policy-report-only',
+      'cross-origin-embedder-policy-report-only',
+      'cross-origin-opener-policy',
+      'cross-origin-embedder-policy',
+    ]);
+    assert.ok(vercelConfig.headers.length > 1);
+    for (const rule of vercelConfig.headers) {
+      for (const { key } of rule.headers ?? []) {
+        assert.ok(!prohibited.has(key.toLowerCase()), `${rule.source} sets ${key}`);
+      }
+    }
   });
 
-  it('keeps self-hosted nginx security headers aligned for COOP/COEP reporting', () => {
+  it('keeps self-hosted nginx security headers aligned: no COOP/COEP reporting', () => {
     const nginxHeaders = readFileSync(
       resolve(__dirname, '../docker/nginx-security-headers.conf'),
       'utf-8',
     );
-    assert.match(
-      nginxHeaders,
-      /add_header Reporting-Endpoints "wm-coop-coep=\\"\/api\/security\/report\\"" always;/,
-    );
-    assert.match(
-      nginxHeaders,
-      /add_header Cross-Origin-Opener-Policy-Report-Only "same-origin; report-to=\\"wm-coop-coep\\"" always;/,
-    );
-    assert.match(
-      nginxHeaders,
-      /add_header Cross-Origin-Embedder-Policy-Report-Only "require-corp; report-to=\\"wm-coop-coep\\"" always;/,
-    );
+    assert.doesNotMatch(nginxHeaders, /Reporting-Endpoints|Cross-Origin-(Opener|Embedder)-Policy/);
   });
 
   it('Permissions-Policy disables all expected browser APIs', () => {

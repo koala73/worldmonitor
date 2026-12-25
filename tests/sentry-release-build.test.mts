@@ -127,6 +127,7 @@ describe('Sentry build and event release contract', () => {
   for (const target of ['production', 'preview', 'development']) {
     it(`aligns both bundles and source-map uploads in ${target}`, async () => {
       process.env.SENTRY_AUTH_TOKEN = 'test-only-never-sent';
+      process.env.VERCEL = '1';
       process.env.VERCEL_GIT_COMMIT_SHA = sha;
       process.env.VERCEL_ENV = target;
       const configs = [
@@ -193,8 +194,27 @@ describe('Sentry build and event release contract', () => {
     });
   }
 
+  it('does not upload from a local build, even when the shell exports the token', async () => {
+    process.env.SENTRY_AUTH_TOKEN = 'test-only-never-sent';
+    // A developer's opt-in for public maps would make sourcemap true.
+    process.env.WM_EMIT_SOURCEMAPS = '0';
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    delete process.env.VERCEL_GIT_COMMIT_SHA;
+    const configs = [
+      await loadDashboard({ mode: 'production', command: 'build' }),
+      (await import(`${marketingConfigUrl}?target=local`)).default({ mode: 'production', command: 'build' }),
+    ];
+    for (const config of configs) {
+      const plugins: unknown[] = config.plugins ?? [];
+      assert.equal(plugins.flat(Infinity).some(p => p && typeof p === 'object' && 'name' in p && p.name === 'sentry-upload'), false);
+      assert.equal(config.build?.sourcemap, false);
+    }
+  });
+
   it('does not publish a production release with a missing deployment SHA', async () => {
     process.env.SENTRY_AUTH_TOKEN = 'test-only-never-sent';
+    process.env.VERCEL = '1';
     process.env.VERCEL_ENV = 'production';
     delete process.env.VERCEL_GIT_COMMIT_SHA;
     const config = await loadDashboard({ mode: 'production', command: 'build' });
@@ -202,6 +222,21 @@ describe('Sentry build and event release contract', () => {
     assert.equal(upload.create, false);
     assert.equal(upload.finalize, false);
     assert.equal(upload.setCommits, false);
+  });
+});
+
+describe('dashboard brotli precompression', () => {
+  const hasBrotli = (config: UserConfig) => (config.plugins ?? []).flat(Infinity)
+    .some(p => p && typeof p === 'object' && 'name' in p && p.name === 'brotli-precompress');
+
+  it('runs on Vercel, in CI and on request, and is skipped by a plain local build', async () => {
+    for (const key of ['VERCEL', 'CI', 'WM_PRECOMPRESS', 'SENTRY_AUTH_TOKEN']) delete process.env[key];
+    assert.equal(hasBrotli(await loadDashboard({ mode: 'production', command: 'build' })), false);
+    for (const [key, value] of [['VERCEL', '1'], ['CI', 'true'], ['WM_PRECOMPRESS', '1']] as const) {
+      for (const k of ['VERCEL', 'CI', 'WM_PRECOMPRESS']) delete process.env[k];
+      process.env[key] = value;
+      assert.equal(hasBrotli(await loadDashboard({ mode: 'production', command: 'build' })), true, key);
+    }
   });
 });
 
