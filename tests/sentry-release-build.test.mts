@@ -196,6 +196,8 @@ describe('Sentry build and event release contract', () => {
 
   it('does not upload from a local build, even when the shell exports the token', async () => {
     process.env.SENTRY_AUTH_TOKEN = 'test-only-never-sent';
+    // A developer's opt-in for public maps would make sourcemap true.
+    process.env.WM_EMIT_SOURCEMAPS = '0';
     delete process.env.VERCEL;
     delete process.env.VERCEL_ENV;
     delete process.env.VERCEL_GIT_COMMIT_SHA;
