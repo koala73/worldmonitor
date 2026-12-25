@@ -225,6 +225,21 @@ describe('Sentry build and event release contract', () => {
   });
 });
 
+describe('dashboard brotli precompression', () => {
+  const hasBrotli = (config: UserConfig) => (config.plugins ?? []).flat(Infinity)
+    .some(p => p && typeof p === 'object' && 'name' in p && p.name === 'brotli-precompress');
+
+  it('runs on Vercel, in CI and on request, and is skipped by a plain local build', async () => {
+    for (const key of ['VERCEL', 'CI', 'WM_PRECOMPRESS', 'SENTRY_AUTH_TOKEN']) delete process.env[key];
+    assert.equal(hasBrotli(await loadDashboard({ mode: 'production', command: 'build' })), false);
+    for (const [key, value] of [['VERCEL', '1'], ['CI', 'true'], ['WM_PRECOMPRESS', '1']] as const) {
+      for (const k of ['VERCEL', 'CI', 'WM_PRECOMPRESS']) delete process.env[k];
+      process.env[key] = value;
+      assert.equal(hasBrotli(await loadDashboard({ mode: 'production', command: 'build' })), true, key);
+    }
+  });
+});
+
 describe('dashboard @sentry/browser tree-shaking (#11671)', () => {
   // A namespace import (`import * as`, or a value `import('@sentry/browser')`)
   // keeps every export alive, which pulled Session Replay, Feedback and

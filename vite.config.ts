@@ -219,6 +219,14 @@ function panelChunkForComponentId(id: string): PanelManualChunkName | null {
   throw new Error(`[manualChunks] Unassigned panel component ${panelKey}. Add it to PANEL_CLUSTER or PANEL_SUPPORT_CLUSTER in vite.config.ts.`);
 }
 
+// Brotli at quality 11 over every emitted asset took 14 s and 56 CPU-s of a
+// local dashboard build (576 files, 29 MB) on 2026-12-25. Only deploy and CI
+// builds ship or test those .br files: Docker's nginx serves gzip_static only,
+// and no local check reads them. WM_PRECOMPRESS=1 turns it on for a local build.
+function shouldPrecompressBuild(env: NodeJS.ProcessEnv): boolean {
+  return env.VERCEL === '1' || Boolean(env.CI) || env.WM_PRECOMPRESS === '1';
+}
+
 function brotliPrecompressPlugin(): Plugin {
   return {
     name: 'brotli-precompress',
@@ -1239,7 +1247,7 @@ export default defineConfig(({ mode, command }) => {
       sebufApiPlugin(),
       // Must stay after every plugin that serves /api/* in dev.
       devApiSourceGuardPlugin(),
-      brotliPrecompressPlugin(),
+      ...(shouldPrecompressBuild(process.env) ? [brotliPrecompressPlugin()] : []),
       ...(emitPublicSourceMaps ? [] : [stripPrivateSourceMapsPlugin()]),
       ...(isAnalyticsBuildEnabled(process.env) ? [] : [stripStaticUmamiTagsPlugin()]),
       VitePWA({
