@@ -32,6 +32,8 @@ http {
 
   server {
     listen 80;
+    # The entrypoint fills this in when the kernel offers IPv6.
+    ${NGINX_IPV6_LISTEN}
     server_name _;
 
     root /usr/share/nginx/html;
