@@ -1690,8 +1690,16 @@ describe('CI workflow coverage', () => {
       const siblings = top[group].parallel.map((s: { uses?: string; run?: string }) => s.uses ?? s.run);
       assert.deepEqual(siblings, ['./.github/actions/fetch-full-history', './.github/actions/install-root-deps'],
         `${name}: only the dependency restore, which reads no history, may run beside the fetch`);
-      const before = top.slice(0, group).filter((step: { run?: string }) => step.run);
-      assert.deepEqual(before, [], `${name}: no run step may precede the history fetch`);
+      const fetch = top[group].parallel[0];
+      assert.equal(fetch.if, undefined, `${name}: the history fetch must not be conditional`);
+      assert.equal(fetch['continue-on-error'], undefined, `${name}: a failed history fetch must fail the job`);
+      const before = top.slice(0, group);
+      assert.deepEqual(before.filter((step: { run?: string }) => step.run), [], `${name}: no run step may precede the history fetch`);
+      for (const step of before.filter((s: { uses?: string }) => s.uses?.startsWith('./'))) {
+        const scripts = YAML.parse(read(resolve(root, step.uses, 'action.yml'))).runs.steps
+          .map((s: { run?: string }) => s.run ?? '').join('\n');
+        assert.doesNotMatch(scripts, /\bgit\b/, `${name}: ${step.uses} runs before the history fetch, so it must not call git`);
+      }
     }
     const action = YAML.parse(read(resolve(root, '.github/actions/fetch-full-history/action.yml'))).runs.steps;
     assert.equal(action.length, 1);
