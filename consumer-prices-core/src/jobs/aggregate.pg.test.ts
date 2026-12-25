@@ -48,8 +48,10 @@ describe.skipIf(!serverUrl && !process.env.CI)('chained basket index (real Postg
 
   // An offset under a day stays on today's date: baselines average an item's
   // first observed day, so "1 hour ago" at 00:30 must not land on yesterday.
-  // It is scaled by the share of today already elapsed, which keeps distinct
-  // offsets distinct and in order.
+  // It is scaled by the share of today already elapsed, so offsets taken at
+  // the same moment stay distinct and in order, and "0 seconds" is still NOW()
+  // (later than any earlier aggregate run). The job truncates days in the same
+  // session time zone, so both sides agree on "today".
   async function observe(product: string, price: number, ago: string, inStock = true) {
     await sql(
       `INSERT INTO price_observations (retailer_product_id, scrape_run_id, observed_at, price, currency_code, in_stock, raw_hash)
