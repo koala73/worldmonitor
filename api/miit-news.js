@@ -1,6 +1,6 @@
 import { getCorsHeaders, getPublicCorsHeaders, isDisallowedOrigin } from './_cors.js';
 import { jsonResponse } from './_json-response.js';
-import { readRawJsonFromUpstash, setCachedData } from './_upstash-json.js';
+import { readRawJsonFromUpstash, redisPipeline, setCachedData } from './_upstash-json.js';
 import { captureSilentError } from './_sentry-edge.js';
 
 export const config = { runtime: 'edge' };
@@ -20,6 +20,12 @@ const LAST_GOOD_KEY = 'miit:news-listing:last-good:v1';
 // allow two weeks so holiday gaps do not 502 the adapter.
 const MAX_LISTING_AGE_DAYS = 14;
 const LAST_GOOD_TTL_SECONDS = MAX_LISTING_AGE_DAYS * 86400;
+// After a live listing failure that last-good can cushion, skip miit.gov.cn
+// for one successful-cache window. Five minutes matches CACHE_TTL_SECONDS:
+// long enough to stop the 60s edge retry storm, short enough that the next
+// probe happens as soon as a normal listing cache would have expired.
+const FAILURE_COOLDOWN_KEY = 'miit:news-listing:failure-cooldown:v1';
+const FAILURE_COOLDOWN_TTL_SECONDS = CACHE_TTL_SECONDS;
 const XML_CONTROLS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 
 function chinaCalendarDaysBetween(day, nowMs) {
@@ -103,6 +109,27 @@ async function readLastGood() {
   }
 }
 
+async function readFailureCooldown() {
+  try {
+    return (await readRawJsonFromUpstash(FAILURE_COOLDOWN_KEY)) != null;
+  } catch {
+    // Fail open: a cooldown read error must not block last-good or a live retry.
+    return 0 === 1;
+  }
+}
+
+async function writeFailureCooldown() {
+  try {
+    await setCachedData(FAILURE_COOLDOWN_KEY, 1, FAILURE_COOLDOWN_TTL_SECONDS);
+  } catch { /* Fail open so last-good serving never depends on the cooldown write. */ }
+}
+
+async function clearFailureCooldown() {
+  try {
+    await redisPipeline([['DEL', FAILURE_COOLDOWN_KEY]]);
+  } catch { /* A leftover cooldown expires on its own TTL. */ }
+}
+
 function rssResponse(items, maxAgeSeconds) {
   return new Response(renderMiitRss(items), {
     headers: {
@@ -132,6 +159,12 @@ export default async function handler(req, ctx) {
       const cached = await readRawJsonFromUpstash(CACHE_KEY);
       if (Array.isArray(cached) && cached.length > 0) items = cached;
     } catch { /* The source remains readable when Redis is unavailable. */ }
+    if (!items && await readFailureCooldown()) {
+      const cooledLastGood = await readLastGood();
+      // Serve last-good without touching miit.gov.cn or Sentry. If last-good
+      // has aged out, fail open and retry the live listing.
+      if (cooledLastGood.length > 0) return rssResponse(cooledLastGood, FAILURE_COOLDOWN_TTL_SECONDS);
+    }
     if (!items) {
       const response = await fetch(SOURCE_URL, {
         headers: { 'User-Agent': 'WorldMonitor/1.0 (+https://worldmonitor.app)', Accept: 'text/html' },
@@ -147,6 +180,7 @@ export default async function handler(req, ctx) {
         await Promise.all([
           setCachedData(CACHE_KEY, items, CACHE_TTL_SECONDS),
           setCachedData(LAST_GOOD_KEY, items, LAST_GOOD_TTL_SECONDS),
+          clearFailureCooldown(),
         ]);
       } catch { /* Cache is a load shield. */ }
     }
@@ -154,21 +188,26 @@ export default async function handler(req, ctx) {
   } catch (error) {
     // AbortSignal.timeout(10000) on the official listing fetch surfaces as
     // TimeoutError / AbortError when www.miit.gov.cn is slow or unreachable
-    // from the edge. The handler falls back to last-good; downgrade the Sentry
-    // capture to warning so one-shot upstream timeouts stay queryable without
-    // drowning real listing bugs (empty parse, HTTP non-ok, size limit).
-    // Same gate as api/brief/carousel and api/_relay (WORLDMONITOR-17C).
+    // from the edge. Timeouts stay warning even on 502 (WORLDMONITOR-17C).
+    // Any listing failure that last-good can cushion is also a warning, and
+    // only the first failure in a cooldown window is captured: later hits
+    // return above without fetching or reporting again.
     const errName = error instanceof Error ? error.name : '';
     const isTransientTimeout = errName === 'AbortError' || errName === 'TimeoutError';
+    const lastGood = await readLastGood();
+    const servedFallback = lastGood.length > 0;
     captureSilentError(error, {
       tags: { route: 'api/miit-news', step: 'listing' },
       fingerprint: ['api/miit-news', 'listing', error instanceof Error ? error.name : 'Error'],
       ctx,
-      ...(isTransientTimeout ? { level: 'warning' } : {}),
+      ...(isTransientTimeout || servedFallback ? { level: 'warning' } : {}),
     });
-    // Short CDN lifetime so the edge retries the live listing soon.
-    const lastGood = await readLastGood();
-    if (lastGood.length > 0) return rssResponse(lastGood, 60);
+    if (servedFallback) {
+      await writeFailureCooldown();
+      // Match the cooldown TTL so POPs hold the fallback for the same window
+      // instead of missing every 60s. A missing last-good still 502s no-store.
+      return rssResponse(lastGood, FAILURE_COOLDOWN_TTL_SECONDS);
+    }
     return jsonResponse({ error: 'MIIT official news unavailable' }, 502, {
       ...cors, 'Cache-Control': 'no-store',
     });
