@@ -33,7 +33,7 @@ function loadVariant(url, observedErrors, { timeoutMs, digests = [], pools = [],
     buildClassifyDigestUrl: () => url,
     CLASSIFY_DIGEST_RETRY_DELAYS_MS: [],
     classifyDigestRetryDecision: () => ({ retry: false }),
-    CHROME_UA: 'fixture', RELAY_API_KEY: '', console: { log() {}, warn() {} },
+    CHROME_UA: 'fixture', RELAY_API_KEY: '', RELAY_API_LOOP_SKIP_REASON: null, console: { log() {}, warn() {} },
     AbortSignal, setTimeout, clearTimeout,
     isStaleDigestReplay: () => false,
     xNewsAccounts: { collectXAlertCandidates: () => [] }, xState: { items: [] },
@@ -64,6 +64,14 @@ async function bounded(promise) {
     })]);
   } finally { clearTimeout(timer); }
 }
+
+test('a keyless relay that targets the production API skips the digest fetch', async () => {
+  const requested = [];
+  const transport = { get(url) { requested.push(url); throw new Error('no request expected'); } };
+  const seed = loadVariant('https://api.worldmonitor.app/digest', [], { extra: { http: transport, https: transport, RELAY_API_LOOP_SKIP_REASON: 'no WORLDMONITOR_RELAY_KEY' } });
+  assert.deepEqual({ ...(await bounded(seed('full'))) }, { total: 0, classified: 0, skipped: 0, fetchFailed: true });
+  assert.deepEqual(requested, []);
+});
 
 test('a truncated digest body settles as failure and a later invocation can succeed', async t => {
   let requests = 0;
