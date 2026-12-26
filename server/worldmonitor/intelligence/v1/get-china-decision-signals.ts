@@ -38,18 +38,36 @@ export interface ChinaDecisionSignalDependencies {
   getNowcast: (ctx: ServerContext) => Promise<unknown>;
 }
 
-function createDefaultDependencies(onReadError?: () => void): ChinaDecisionSignalDependencies {
-  // One reader for every input, so the corridor and nowcast lanes still share
-  // an in-flight corridor resolution.
-  const readBatch: BatchReader = (keys, raw) => getCachedJsonBatch(keys, raw, onReadError);
+/**
+ * `onUnprovenRead` fires for every read that is not known to have succeeded: a
+ * failed one, or a corridor or nowcast result that was not already cached. A
+ * result computed now may be shared with a caller whose failed reads are
+ * invisible here.
+ */
+function createDefaultDependencies(onUnprovenRead?: () => void): ChinaDecisionSignalDependencies {
+  const readBatch: BatchReader = (keys, raw) => getCachedJsonBatch(keys, raw, onUnprovenRead);
+  const readComputed = async <T extends object>(
+    key: string,
+    ttlSeconds: number,
+    fetcher: () => Promise<T | null>,
+  ) => {
+    const cached = (await readBatch([key])).get(key) as T | undefined;
+    if (cached != null) return { data: cached, source: 'cache' as const, leader: false };
+    onUnprovenRead?.();
+    return cachedFetchJsonWithMeta<T>(key, ttlSeconds, fetcher);
+  };
   return {
     now: () => new Date().toISOString(),
     readBatch,
     getMacro: (ctx) => getChinaMacroSnapshot(ctx, {}, readBatch),
-    getCorridors: (generatedAt) =>
-      resolveChinaCorridorSnapshot(generatedAt, undefined, undefined, readBatch),
+    getCorridors: (generatedAt) => resolveChinaCorridorSnapshot(
+      generatedAt,
+      async (...args) => (await readComputed(...args)).data,
+      undefined,
+      readBatch,
+    ),
     getNowcast: async (ctx) => {
-      const response = await getChinaActivityNowcast(ctx, {}, readBatch, onReadError);
+      const response = await getChinaActivityNowcast(ctx, {}, readComputed);
       try {
         return JSON.parse(response.payloadJson) as unknown;
       } catch {
@@ -62,10 +80,10 @@ function createDefaultDependencies(onReadError?: () => void): ChinaDecisionSigna
 export async function resolveChinaDecisionSignalSnapshot(
   ctx: ServerContext,
   dependencies: ChinaDecisionSignalDependencies = createDefaultDependencies(),
-  onReadError?: () => void,
+  onUnprovenRead?: () => void,
 ): Promise<ChinaDecisionSignalSnapshot> {
   const settledValue = <T>(promise: Promise<T>): Promise<T | null> => promise.catch(() => {
-    onReadError?.();
+    onUnprovenRead?.();
     return null;
   });
   const generatedAt = dependencies.now();
@@ -89,10 +107,10 @@ export async function resolveChinaDecisionSignalSnapshot(
   });
 }
 
-/** A group with no data for any reason but a quiet market must be retried, not held. */
-function hasFailedGroup(snapshot: ChinaDecisionSignalSnapshot): boolean {
-  return snapshot.groups.some((group) => group.state === 'unavailable'
-    && group.metadata.unavailableCause !== 'healthy_quiet_window');
+/** A stale group, or one with no data except in a quiet market, must be retried, not held. */
+function hasDegradedGroup(snapshot: ChinaDecisionSignalSnapshot): boolean {
+  return snapshot.groups.some((group) => group.state === 'stale'
+    || (group.state === 'unavailable' && group.metadata.unavailableCause !== 'healthy_quiet_window'));
 }
 
 function writeInBackground(snapshot: ChinaDecisionSignalSnapshot): void {
@@ -107,18 +125,18 @@ function writeInBackground(snapshot: ChinaDecisionSignalSnapshot): void {
 /**
  * Composing reads about 2 MB of source snapshots, so a complete answer is kept
  * briefly. `generatedAt` stays the compose time: a cached answer reports its
- * real age. An answer built with a failed read or a failed group is returned
- * but never stored.
+ * real age. It is stored only when every read is known to have succeeded and no
+ * group is degraded.
  */
 async function resolveCachedChinaDecisionSignalSnapshot(
   ctx: ServerContext,
 ): Promise<ChinaDecisionSignalSnapshot> {
-  let readFailed = false;
-  const onReadError = () => { readFailed = true; };
+  let allReadsProven = true;
+  const onUnprovenRead = () => { allReadsProven = false; };
   const compose = () => resolveChinaDecisionSignalSnapshot(
     ctx,
-    createDefaultDependencies(onReadError),
-    onReadError,
+    createDefaultDependencies(onUnprovenRead),
+    onUnprovenRead,
   );
   const { data, source } = await cachedFetchJsonWithMeta<ChinaDecisionSignalSnapshot>(
     CHINA_DECISION_SIGNALS_RPC_KEY,
@@ -129,7 +147,7 @@ async function resolveCachedChinaDecisionSignalSnapshot(
       cacheFailures: false,
       cachePositiveResult: false,
       onPositiveResult: async (snapshot) => {
-        if (!readFailed && !hasFailedGroup(snapshot)) writeInBackground(snapshot);
+        if (allReadsProven && !hasDegradedGroup(snapshot)) writeInBackground(snapshot);
       },
     },
   );

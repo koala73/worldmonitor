@@ -873,16 +873,11 @@ function insufficientChinaActivityNowcast(
 const defaultDependencies = (
   evaluatedAt: string,
   ctx: ServerContext,
-  readBatch: typeof getCachedJsonBatch,
-  onReadError?: () => void,
 ): ChinaActivityNowcastDependencies => ({
-  getMacro: () => getChinaMacroSnapshot(ctx, {}, readBatch),
-  getCorridors: () => resolveChinaCorridorSnapshot(evaluatedAt, undefined, undefined, readBatch),
-  readMarketBatch: readBatch,
-  readCorridorHistory: () => readChinaCorridorDirectionalHistory().catch((error: unknown) => {
-    onReadError?.();
-    throw error;
-  }),
+  getMacro: () => getChinaMacroSnapshot(ctx, {}),
+  getCorridors: () => resolveChinaCorridorSnapshot(evaluatedAt),
+  readMarketBatch: getCachedJsonBatch,
+  readCorridorHistory: readChinaCorridorDirectionalHistory,
   persistCorridorSnapshot: persistChinaCorridorDirectionalSnapshot,
 });
 
@@ -934,15 +929,15 @@ export function projectChinaActivityNowcastWireResponse(
 export async function getChinaActivityNowcast(
   ctx: ServerContext,
   _req: GetChinaActivityNowcastRequest,
-  readBatch: typeof getCachedJsonBatch = getCachedJsonBatch,
-  onReadError?: () => void,
+  cache?: ChinaActivityNowcastCache,
 ): Promise<GetChinaActivityNowcastResponse> {
   const evaluatedAt = new Date().toISOString();
   try {
     return projectChinaActivityNowcastWireResponse(
       await resolveChinaActivityNowcastSnapshot(
         evaluatedAt,
-        defaultDependencies(evaluatedAt, ctx, readBatch, onReadError),
+        defaultDependencies(evaluatedAt, ctx),
+        cache,
       ),
     );
   } catch {

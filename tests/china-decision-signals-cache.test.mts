@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { nextChinaDecisionCoverageFailure } from '../scripts/seed-china-decision-signals.mjs';
-import { getCachedJsonBatch } from '../server/_shared/redis';
-import { getChinaActivityNowcast } from '../server/worldmonitor/economic/v1/get-china-activity-nowcast';
+import { cachedFetchJson } from '../server/_shared/redis';
 import {
   CHINA_DECISION_SIGNALS_RPC_TTL_SECONDS,
   getChinaDecisionSignals,
@@ -16,15 +14,15 @@ const POLICY_KEY = 'china:policy-events:v1';
 const CROSS_STRAIT_KEY = 'military:cross-strait-activity:v1';
 const CORRIDOR_KEY = 'supply_chain:china-corridor-control-towers:v1';
 const NOWCAST_KEY = 'economic:china:activity-nowcast:v2';
-const HISTORY_KEY = 'economic:china:corridor-directional-history:v1';
-const NO2_KEY = 'economic:no2-activity:v1';
 
-const provenance = (
+const staleProvenance = (
   JSON.parse(readFileSync(
     new URL('./fixtures/decision-signal-provenance/positive.json', import.meta.url),
     'utf8',
-  )) as Array<{ id: string; provenance: Record<string, unknown> }>
+  )) as Array<{ id: string; provenance: { claims: Record<string, unknown> } }>
 ).find((fixture) => fixture.id === 'corridor-stale-content')!.provenance;
+const provenance = structuredClone(staleProvenance);
+(provenance.claims.content_freshness as { value: { state: string } }).value.state = 'current';
 
 function sourceStore(macro: unknown): Map<string, string> {
   return new Map(Object.entries({
@@ -128,6 +126,8 @@ afterEach(() => {
 });
 
 const call = () => getChinaDecisionSignals(ctx, {});
+// Corporate is unavailable only because the market is quiet, which may be stored.
+const healthyStates = ['partial', 'available', 'available', 'unavailable', 'available', 'available'];
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 const policyReads = () => reads.filter((key) => key === POLICY_KEY).length;
 
@@ -153,22 +153,7 @@ describe('China decision-signal answer cache', () => {
     const gateway = readFileSync(new URL('../server/gateway.ts', import.meta.url), 'utf8');
     assert.match(gateway, /'\/api\/intelligence\/v1\/get-china-decision-signals': 'fast'/);
     const cdnSeconds = Number(/TIER_CDN_CACHE[\s\S]*?fast: 'public, s-maxage=(\d+)/.exec(gateway)?.[1]);
-    const ageMs = (cdnSeconds + CHINA_DECISION_SIGNALS_RPC_TTL_SECONDS) * 1_000;
-    assert.ok(ageMs < 15 * 60_000);
-
-    // A partial answer older than the previous seed write loses the seeder's
-    // last-success clock, and with it the health grace period.
-    const now = Date.now();
-    const previousRun = now - 15 * 60_000;
-    const partial = { generatedAt: new Date(now - ageMs).toISOString(), groups: [{ state: 'stale' }] };
-    assert.deepEqual(
-      nextChinaDecisionCoverageFailure(
-        partial,
-        { fetchedAt: previousRun, lastDecisionCoverageSuccessAt: previousRun },
-        now,
-      ),
-      { lastDecisionCoverageSuccessAt: previousRun },
-    );
+    assert.ok(cdnSeconds + CHINA_DECISION_SIGNALS_RPC_TTL_SECONDS < 15 * 60);
   });
 
   it('shares one compose between concurrent callers', async () => {
@@ -194,32 +179,43 @@ describe('China decision-signal answer cache', () => {
     assert.equal(store.has(ANSWER_KEY), true, 'the next clean answer is stored');
   });
 
-  for (const [name, key] of [
-    ['macro', 'economic:china:macro:v2'],
-    ['corridor', 'aviation:delays-bootstrap:v2'],
-    ['market', NO2_KEY],
-    ['corridor history', HISTORY_KEY],
-  ] as const) {
-    it(`the nowcast reports a failed ${name} read to its caller`, async () => {
-      store.delete(CORRIDOR_KEY);
-      store.delete(NOWCAST_KEY);
-      const failures = async () => {
-        let count = 0;
-        const onReadError = () => { count += 1; };
-        await getChinaActivityNowcast(
-          ctx,
-          {},
-          (keys, raw) => getCachedJsonBatch(keys, raw, onReadError),
-          onReadError,
-        );
-        store.delete(CORRIDOR_KEY);
-        store.delete(NOWCAST_KEY);
-        return count;
-      };
-      assert.equal(await failures(), 0);
-      failKeys = new Set([key]);
-      assert.ok(await failures() > 0);
-    });
+  it('does not store an answer with a stale group', async () => {
+    const policy = JSON.parse(store.get(POLICY_KEY)!);
+    policy.events[0].provenance = staleProvenance;
+    store.set(POLICY_KEY, JSON.stringify(policy));
+    const answer = JSON.parse((await call()).payloadJson);
+    await settle();
+    assert.equal(answer.groups[1].state, 'stale');
+    assert.equal(store.has(ANSWER_KEY), false);
+  });
+
+  for (const [name, key] of [['corridor', CORRIDOR_KEY], ['nowcast', NOWCAST_KEY]] as const) {
+    for (const lookup of ['missing', 'unreadable'] as const) {
+      it(`does not store an answer built on another caller's ${name} when the cached one is ${lookup}`, async () => {
+        // The other caller may have hit failed reads this request cannot see.
+        const value = store.get(key)!;
+        store.delete(key);
+        if (lookup === 'unreadable') failKeys = new Set([key]);
+        let finish = (_: unknown) => {};
+        const shared = cachedFetchJson(key, 300, () => new Promise<object>((resolve) => {
+          finish = resolve as typeof finish;
+        }));
+        const pending = call();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        finish(JSON.parse(value));
+        const answer = JSON.parse((await pending).payloadJson);
+        await shared;
+        await settle();
+        assert.deepEqual(answer.groups.map((group: { state: string }) => group.state), healthyStates);
+        assert.equal(store.has(ANSWER_KEY), false);
+
+        failKeys = new Set();
+        store.set(key, value);
+        await call();
+        await settle();
+        assert.equal(store.has(ANSWER_KEY), true, 'stored once the nested cache is readable');
+      });
+    }
   }
 
   it('does not store an answer whose source snapshot is missing, then recovers at once', async () => {
