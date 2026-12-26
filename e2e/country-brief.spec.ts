@@ -374,7 +374,7 @@ test('country brief honors an authoritative empty index over bootstrap fallback'
 });
 
 test('country brief marks an unavailable index without bootstrap matches as unavailable', async ({ page, countryBrief }, testInfo) => {
-  countryBrief.response = { markets: [], dataAvailable: false };
+  countryBrief.response = { markets: [], dataAvailable: false, fetchedAt: 0 };
   await page.goto('/dashboard?country=UA');
   await expectCountry(page);
   await expect(marketsCard(page).locator('.cdp-empty')).toHaveText('This section could not be loaded. Retry to refresh it.');
