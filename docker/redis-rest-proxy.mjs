@@ -97,6 +97,9 @@ const ALLOWED_COMMANDS = new Set([
   'PUBLISH',
   'SETNX', 'SETEX', 'PSETEX', 'GETSET',
   'APPEND', 'STRLEN',
+  // GETRANGE returns part of what GET already returns. The bundle runner reads
+  // only the envelope header with it.
+  'GETRANGE',
 ]);
 
 // EVAL stays blocked as a class — arbitrary server-side Lua is exactly what

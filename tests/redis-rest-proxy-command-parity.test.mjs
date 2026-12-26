@@ -137,6 +137,14 @@ it('accepts the emitted history-cost command and rejects a modified script', asy
   assert.equal(checked, true);
 });
 
+it('accepts the header read the bundle freshness gate emits', () => {
+  const gate = buildGate();
+  assert.deepEqual(
+    gate.commandForExecution(['GETRANGE', 'fixture:data:v1', 0, 1023]),
+    ['GETRANGE', 'fixture:data:v1', '0', '1023'],
+  );
+});
+
 it('accepts the exact compare-and-delete script emitted by the Redis client', () => {
   const source = readFileSync(resolve(repoRoot, 'server/_shared/redis.ts'), 'utf8');
   assert.match(source, /from '\.\.\/\.\.\/shared\/compare-and-delete-script\.cjs'/);
