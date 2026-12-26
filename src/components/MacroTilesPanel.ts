@@ -15,6 +15,7 @@ import {
   isChinaLaunchReady,
   normalizeHydratedChina,
 } from './macro-tiles-china';
+import { closestEventTarget } from '@/utils/event-element';
 
 const getEconomicClient = createLazyClient(() => new EconomicServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -157,7 +158,7 @@ export class MacroTilesPanel extends Panel {
     super({ id: 'macro-tiles', title: 'Macro Indicators', showCount: false, infoTooltip: t('components.macroTiles.infoTooltip') });
 
     this.content.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]');
+      const btn = closestEventTarget<HTMLElement>(e.target, '[data-tab]');
       if (btn?.dataset.tab === 'us' || btn?.dataset.tab === 'eu' || btn?.dataset.tab === 'cn') {
         this._tab = btn.dataset.tab as Tab;
         this._render();
@@ -165,7 +166,7 @@ export class MacroTilesPanel extends Panel {
     });
     this.content.addEventListener('keydown', (e) => {
       if (!(e instanceof KeyboardEvent)) return;
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('[role="tab"][data-tab]');
+      const btn = closestEventTarget<HTMLElement>(e.target, '[role="tab"][data-tab]');
       if (!btn || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
       const tabs = this._availableTabs();
       const current = tabs.indexOf(btn.dataset.tab as Tab);

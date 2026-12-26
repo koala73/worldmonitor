@@ -4,6 +4,7 @@ import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { t } from '@/services/i18n';
 import { getCSSColor } from '@/utils';
 import { bindActivationKeys } from '@/utils/activation';
+import { getEventElement } from '@/utils/event-element';
 
 const COUNTRY_FLAGS: Record<string, string> = {
   'USA': '🇺🇸', 'Russia': '🇷🇺', 'China': '🇨🇳', 'UK': '🇬🇧', 'Belgium': '🇧🇪',
@@ -116,7 +117,8 @@ export class GeoHubsPanel extends Panel {
    */
   private setupDelegatedListeners(): void {
     this.content.addEventListener('click', (e: Event) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       const item = target.closest<HTMLDivElement>('.geo-hub-item');
       if (!item) return;
       const hubId = item.dataset.hubId;

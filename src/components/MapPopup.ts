@@ -68,6 +68,7 @@ import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { loadReservoirLevelsById, loadReservoirNextPasses } from '@/services/climate/reservoir-context-loader';
 import { STRATEGIC_RESERVOIR_SITES, reservoirAtSite } from '@/services/climate/reservoir-context';
 import { aptSectorLabel, aptTacticLabel, countryLabel, datacenterSectorLabel, isSameLocation, localizeRelativePlace, lookupLabel, parseGdeltReportTitle, severityLabel, statusLabel, storageFacilityTypeLabel, weatherEventLabel } from './map-popup-i18n';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 
 // ── Static HS2 sector breakdown per chokepoint ────────────────────────────────
@@ -564,7 +565,8 @@ export class MapPopup {
     // Close button handler via event delegation on the popup element.
     // This avoids re-querying and re-attaching listeners after innerHTML.
     this.popup.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       const member = target.closest<HTMLButtonElement>('[data-vessel-index], [data-weather-index]');
       if (member && !groupView && (data.type === 'militaryVesselCluster' || data.type === 'weatherGroup')) {
         e.stopPropagation();
@@ -708,7 +710,7 @@ export class MapPopup {
     document.body.appendChild(this.popup);
 
     this.popup.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('.popup-close')) this.hide();
+      if (closestEventTarget(e.target, '.popup-close')) this.hide();
     });
 
     this.listenForOutsideDismiss(200);
@@ -918,7 +920,7 @@ export class MapPopup {
   private handleSheetTouchStart = (e: TouchEvent): void => {
     if (!this.popup || !this.isMobileSheet || e.touches.length !== 1) return;
 
-    const target = e.target as HTMLElement | null;
+    const target = getEventElement(e.target);
     if (target?.closest('.popup-body') && this.popup.scrollTop > 0) {
       this.sheetTouchStartY = null;
       return;

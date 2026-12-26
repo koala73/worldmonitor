@@ -26,6 +26,7 @@ import type { ResolvedScope } from '@/services/tab-focus';
 import { airportCountry, headlineCountries, withoutOwnSourceSuffix } from '@/services/scope-attribution';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeCountries } from './panel-scope-filter';
 import { semanticText } from '@/utils/theme-colors';
+import { getEventElement } from '@/utils/event-element';
 
 
 // ---- Helpers ----
@@ -159,7 +160,8 @@ export class AirlineIntelPanel extends Panel {
 
         // Event delegation on stable content element (survives innerHTML replacements)
         this.content.addEventListener('click', (e) => {
-            const target = e.target as HTMLElement;
+            const target = getEventElement(e.target);
+            if (!target) return;
             const modeBtn = target.closest('[data-price-mode]') as HTMLElement | null;
             if (modeBtn) {
                 this.pricesMode = modeBtn.dataset.priceMode as 'search' | 'dates';

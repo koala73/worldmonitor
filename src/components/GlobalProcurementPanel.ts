@@ -12,6 +12,7 @@ import { isMobileDevice } from '@/utils';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
 import { getLocale } from '@/services/i18n';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 type RequestHandler = (
   filters: GlobalTenderFilters,
@@ -174,7 +175,7 @@ export class GlobalProcurementPanel extends Panel {
     }
 
     this.content.addEventListener('submit', (event) => {
-      const form = (event.target as HTMLElement).closest<HTMLFormElement>('[data-procurement-filters]');
+      const form = closestEventTarget<HTMLFormElement>(event.target, '[data-procurement-filters]');
       if (!form) return;
       event.preventDefault();
       const submitEvent = event as DeclarativeSubmitEvent;
@@ -242,7 +243,8 @@ export class GlobalProcurementPanel extends Panel {
     });
 
     this.content.addEventListener('click', (event) => {
-      const target = event.target as HTMLElement;
+      const target = getEventElement(event.target);
+      if (!target) return;
       if (target.closest('[data-procurement-load-more]')) {
         if (this.loading || this.pendingAgentInvocation !== null || this.settlingAgentForm !== null) return;
         const cursor = this.data?.nextCursor;
@@ -263,7 +265,7 @@ export class GlobalProcurementPanel extends Panel {
     });
 
     this.content.addEventListener('reset', (event) => {
-      const form = (event.target as HTMLElement).closest<HTMLFormElement>('[data-procurement-filters]');
+      const form = closestEventTarget<HTMLFormElement>(event.target, '[data-procurement-filters]');
       if (!form) return;
       this.cancelAgentOperation();
     });

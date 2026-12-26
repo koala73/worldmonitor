@@ -3,6 +3,7 @@ import { t } from '@/services/i18n';
 import { fetchWsbTickers, type WsbTicker } from '@/services/wsb-tickers';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { semanticText } from '@/utils/theme-colors';
+import { getEventElement } from '@/utils/event-element';
 
 export type { WsbTicker } from '@/services/wsb-tickers';
 
@@ -45,7 +46,8 @@ export class WsbTickerScannerPanel extends Panel {
     });
 
     this.content.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       const sortBtn = target.closest<HTMLElement>('[data-sort]');
       if (!sortBtn) return;
       const field = sortBtn.dataset.sort as SortField;

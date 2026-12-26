@@ -10,6 +10,7 @@ import type {
 } from '@/services/sanctions-pressure';
 import { SANCTIONS_AUTHORITIES, authoritiesForSourceLists } from '../../shared/sanctions-attribution';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
+import { closestEventTarget } from '@/utils/event-element';
 
 /** Summary card tones, as .panel-stat tone modifiers. */
 const SUMMARY_TONES = { highlight: 'caution' } as const;
@@ -28,7 +29,7 @@ export class SanctionsPressurePanel extends Panel {
     });
     this.showLoading(t('components.sanctionsPressure.loading'));
     this.content?.addEventListener?.('click', (event) => {
-      const target = (event.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-sanctions-authority]');
+      const target = closestEventTarget<HTMLElement>(event.target, '[data-sanctions-authority]');
       if (!target) return;
       const value = target.dataset.sanctionsAuthority;
       if (value === 'ALL' || (SANCTIONS_AUTHORITIES as readonly string[]).includes(value ?? '')) {

@@ -11,6 +11,7 @@ import { getCSSColor } from '@/utils';
 import { sparkline } from '@/utils/sparkline';
 import type { GetEconomicStressResponse, EconomicStressComponent } from '@/generated/client/worldmonitor/economic/v1/service_client';
 import { semanticText } from '@/utils/theme-colors';
+import { closestEventTarget } from '@/utils/event-element';
 
 type TabId = 'indicators' | 'spending' | 'centralBanks' | 'labor' | 'stress';
 
@@ -158,7 +159,7 @@ export class EconomicPanel extends Panel {
       infoTooltip: t('components.economic.infoTooltip'),
     });
     this.content.addEventListener('click', (e) => {
-      const tab = (e.target as HTMLElement).closest('.panel-tab') as HTMLElement | null;
+      const tab = closestEventTarget(e.target, '.panel-tab') as HTMLElement | null;
       if (tab?.dataset.tab) {
         this.activeTab = tab.dataset.tab as TabId;
         this.render();

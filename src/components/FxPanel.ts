@@ -5,6 +5,7 @@ import type { SafeHtml } from '@/utils/sanitize';
 
 import { FX_STRESS_THRESHOLD_PCT } from '@/services/economic/fx-rates';
 import type { FxEurSpotRow, FxPanelRows, FxRubQuoteRow, FxSourceId, FxStressRow, FxUsdSpotRow } from '@/services/economic/fx-rates';
+import { closestEventTarget } from '@/utils/event-element';
 
 /**
  * FX panel — issue #6199 (#6231).
@@ -177,7 +178,7 @@ export class FxPanel extends Panel {
   }
 
   private handleClick(e: Event): void {
-    const tab = (e.target as HTMLElement).closest('.panel-tab') as HTMLElement | null;
+    const tab = closestEventTarget(e.target, '.panel-tab') as HTMLElement | null;
     if (!tab?.dataset.tab) return;
     this.tab = tab.dataset.tab as FxTabId;
     // An explicit choice — never override it on a later refresh.

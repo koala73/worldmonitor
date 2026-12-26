@@ -8,6 +8,7 @@ import { toIso2 } from '@/utils/country-codes';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import type { ResolvedScope } from '@/services/tab-focus';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeRow } from './panel-scope-filter';
+import { closestEventTarget } from '@/utils/event-element';
 
 
 function alertTone(level: string): 'critical' | 'high' | 'elevated' {
@@ -54,7 +55,7 @@ export class DiseaseOutbreaksPanel extends Panel {
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this._render() });
     this.content.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-filter]');
+      const btn = closestEventTarget<HTMLElement>(e.target, '[data-filter]');
       if (btn) {
         this._filter = btn.dataset.filter === this._filter ? '' : (btn.dataset.filter ?? '');
         this._render();

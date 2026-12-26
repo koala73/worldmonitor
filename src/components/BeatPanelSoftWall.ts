@@ -26,6 +26,7 @@ import {
 } from '@/services/soft-wall';
 import { openSoftWallClerkAuth } from './soft-wall-auth';
 import { buildFollowPrompt } from './follow-prompt';
+import { getEventElement } from '@/utils/event-element';
 
 export interface BeatPanelSoftWallOptions {
   panelId: string;
@@ -357,7 +358,7 @@ export function createBeatPanelSoftWall(
   };
 
   const onContentClick = (event: Event): void => {
-    const target = event.target as HTMLElement | null;
+    const target = getEventElement(event.target);
     if (target?.closest('[data-panel-retry]')) return;
     handleEngagement('click');
   };

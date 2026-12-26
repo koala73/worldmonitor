@@ -6,6 +6,7 @@ import type { GetEnergyCrisisPoliciesResponse, EnergyCrisisPolicy } from '@/gene
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { EconomicServiceClient } from '@/services/generated-rpc-clients';
 import { getLocale } from '@/services/i18n';
+import { closestEventTarget } from '@/utils/event-element';
 
 type PolicyData = GetEnergyCrisisPoliciesResponse;
 
@@ -45,7 +46,7 @@ export class EnergyCrisisPanel extends Panel {
     });
     this.showLoading('Loading energy crisis policies...');
     this.content.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.ecp-filter-btn');
+      const btn = closestEventTarget<HTMLButtonElement>(e.target, '.ecp-filter-btn');
       if (!btn) return;
       const filter = btn.dataset.filter || 'all';
       if (filter === this.activeFilter) return;

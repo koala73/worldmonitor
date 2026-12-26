@@ -26,6 +26,7 @@ import { ISO2_TO_ISO3 } from '@/utils/country-codes';
 import { captureQueuedOpenRequest, isQueuedOpenStale, type QueuedOpenRequest } from '@/utils/queued-open';
 import COUNTRY_PORT_CLUSTERS from '../../scripts/shared/country-port-clusters.json';
 import { semanticText } from '@/utils/theme-colors';
+import { closestEventTarget } from '@/utils/event-element';
 
 
 type TabId = 'chokepoints' | 'shipping' | 'indicators' | 'minerals' | 'stress';
@@ -145,10 +146,10 @@ export class SupplyChainPanel extends Panel {
     // typed-but-uncommitted severity is silently reverted by any data-driven re-render
     // (the hourly supply-chain refresh, or showScenarioSummary landing mid-poll).
     this.content.addEventListener('input', (e) => {
-      this.captureScenarioControls(e.target as HTMLElement);
+      this.captureScenarioControls(e.target);
     });
     this.content.addEventListener('change', (e) => {
-      const trigger = this.captureScenarioControls(e.target as HTMLElement);
+      const trigger = this.captureScenarioControls(e.target);
       if (!trigger) return;
       // Changing a control invalidates any in-flight run. Clear the run state as well as
       // aborting, so the button returns to "Simulate Closure" now rather than sitting at
@@ -160,7 +161,7 @@ export class SupplyChainPanel extends Panel {
       this.renderFromUser();
     });
     this.content.addEventListener('click', (e) => {
-      const stageBtn = (e.target as HTMLElement).closest('[data-mineral-stage]') as HTMLElement | null;
+      const stageBtn = closestEventTarget(e.target, '[data-mineral-stage]') as HTMLElement | null;
       if (stageBtn?.dataset.mineralStage === 'mine' || stageBtn?.dataset.mineralStage === 'refinery') {
         const next = stageBtn.dataset.mineralStage as 'mine' | 'refinery';
         if (next !== this.mineralsStage) {
@@ -169,7 +170,7 @@ export class SupplyChainPanel extends Panel {
         }
         return;
       }
-      const tab = (e.target as HTMLElement).closest('.panel-tab') as HTMLElement | null;
+      const tab = closestEventTarget(e.target, '.panel-tab') as HTMLElement | null;
       if (tab?.dataset.tab) {
         const tabId = tab.dataset.tab as TabId;
         if (tabId !== this.activeTab) {
@@ -182,14 +183,14 @@ export class SupplyChainPanel extends Panel {
         }
         return;
       }
-      const scenarioTrigger = (e.target as HTMLElement).closest('.sc-scenario-trigger') as HTMLElement | null;
+      const scenarioTrigger = closestEventTarget(e.target, '.sc-scenario-trigger') as HTMLElement | null;
       if (scenarioTrigger) {
         e.stopPropagation();
-        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.sc-scenario-btn');
+        const btn = closestEventTarget<HTMLButtonElement>(e.target, '.sc-scenario-btn');
         if (btn && !btn.disabled) void this.runScenario(scenarioTrigger, btn);
         return;
       }
-      const card = (e.target as HTMLElement).closest('.trade-restriction-card') as HTMLElement | null;
+      const card = closestEventTarget(e.target, '.trade-restriction-card') as HTMLElement | null;
       if (card?.dataset.cpId) {
         const newId = this.expandedChokepoint === card.dataset.cpId ? null : card.dataset.cpId;
         if (!newId) this.clearTransitChart();
@@ -206,8 +207,8 @@ export class SupplyChainPanel extends Panel {
    * Commit the country/severity controls for whichever scenario trigger `target` sits in.
    * Returns the trigger element, or null when the event came from elsewhere in the panel.
    */
-  private captureScenarioControls(target: HTMLElement | null): HTMLElement | null {
-    const trigger = target?.closest<HTMLElement>('.sc-scenario-trigger') ?? null;
+  private captureScenarioControls(target: EventTarget | null): HTMLElement | null {
+    const trigger = closestEventTarget(target, '.sc-scenario-trigger');
     if (!trigger) return null;
     const scenarioId = trigger.dataset.scenarioId;
     if (!scenarioId) return null;

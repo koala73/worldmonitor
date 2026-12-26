@@ -28,6 +28,7 @@ import { bindActivationKeys } from '@/utils/activation';
 import { t } from '@/services/i18n';
 import type { ResolvedScope } from '@/services/tab-focus';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeRow } from './panel-scope-filter';
+import { getEventElement } from '@/utils/event-element';
 
 const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient(getRpcBaseUrl(), {
   fetch: rpcFetch,
@@ -211,7 +212,7 @@ export class FuelShortagePanel extends Panel {
   }
 
   private handleContentClick = (e: Event): void => {
-    const target = e.target as HTMLElement | null;
+    const target = getEventElement(e.target);
     if (!target) return;
     if (target.closest('.fs-drawer-close')) {
       this.closeDetail();

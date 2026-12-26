@@ -26,6 +26,7 @@ import type { PointContextState } from './OrbitalTimeline';
 import '../styles/orbital-watch.css';
 import type { ViewableImage } from './OrbitalImageViewer';
 import { placeTimeZone, placeTimeZoneLabel, zoneAbbreviation, type PlaceTimeZone } from '@/utils/place-time-zone';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 export type ArchiveState =
   | { kind: 'checking'; total: number; progress: EvidenceProgress | null }
@@ -1219,7 +1220,8 @@ export class OrbitalWatchPage {
   };
 
   private readonly onSheetClick = (event: MouseEvent): void => {
-    const target = event.target as HTMLElement;
+    const target = getEventElement(event.target);
+    if (!target) return;
     const actionEl = target.closest<HTMLElement>('[data-action]');
     switch (actionEl?.dataset.action) {
       case 'retry': this.callbacks.onRetry(); return;
@@ -1279,7 +1281,7 @@ export class OrbitalWatchPage {
   }
 
   private readonly onSheetKeydown = (event: KeyboardEvent): void => {
-    const row = (event.target as HTMLElement).closest<HTMLElement>('.ies-row');
+    const row = closestEventTarget<HTMLElement>(event.target, '.ies-row');
     if (!row) return;
     if ((event.key === 'Enter' || event.key === ' ') && event.target === row) {
       event.preventDefault();

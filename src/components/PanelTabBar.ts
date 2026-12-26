@@ -4,6 +4,7 @@ import { PanelGateReason } from '@/services/panel-gating';
 import { lockSvg, upgradeSvg } from '@/components/gate-icons';
 import { isImeEnter, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { billingAwareGateCopy, type GateCopy } from '@/components/ExportGateControl';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 export interface PanelTabBarCallbacks {
   onSelect(tabId: string): void;
@@ -184,7 +185,8 @@ export class PanelTabBar {
     // their common ancestor (this container) rather than the new label.
     // Resolving the tab from the DOM here makes rename work on any tab.
     this.tablistEl.addEventListener('dblclick', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       if (target.closest('.dashboard-tab-close')) return; // don't rename on delete dblclick
       const tabEl = (target.closest('.dashboard-tab') ??
         document.elementFromPoint(e.clientX, e.clientY)?.closest('.dashboard-tab')) as HTMLElement | null;
@@ -571,7 +573,7 @@ export class PanelTabBar {
     if (!(e.target instanceof HTMLElement)) return;
     if (e.target.classList.contains('dashboard-tab-rename')) return;
     const tabs = this.getTabButtons();
-    const currentIndex = tabs.indexOf(e.target.closest('[role="tab"]') as HTMLButtonElement);
+    const currentIndex = tabs.indexOf(closestEventTarget(e.target, '[role="tab"]') as HTMLButtonElement);
     if (currentIndex === -1) return;
 
     let nextIndex: number | null = null;

@@ -13,6 +13,7 @@ import {
   type OverlayId,
 } from '@/utils/overlay-history';
 import { overlayTab, reconcileOverlayForTab } from '@/app/mobile-overlay-reconcile';
+import { closestEventTarget } from '@/utils/event-element';
 
 type MobilePrimaryNavCallbacks = {
   openSearch(options: { replaceOverlayId?: OverlayId; historyPending: true }): void;
@@ -125,7 +126,7 @@ export class MobilePrimaryNav {
     const tabBar = document.getElementById('mobileTabBar');
     if (!tabBar) return;
     tabBar.addEventListener('click', (event) => {
-      const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-mobile-tab]');
+      const button = closestEventTarget<HTMLButtonElement>(event.target, '[data-mobile-tab]');
       const tab = button?.dataset.mobileTab;
       if (!tab) return;
       if (this.alertScrollFrame !== null) {

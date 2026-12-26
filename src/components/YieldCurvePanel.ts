@@ -4,6 +4,7 @@ import { EconomicServiceClient } from '@/services/generated-rpc-clients';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { semanticText } from '@/utils/theme-colors';
+import { closestEventTarget } from '@/utils/event-element';
 
 const getEconomicClient = createLazyClient(() => new EconomicServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -242,7 +243,7 @@ export class YieldCurvePanel extends Panel {
     super({ id: 'yield-curve', title: 'Yield Curve & Rates', showCount: false, infoTooltip: t('components.yieldCurve.infoTooltip') });
 
     this.content.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]');
+      const btn = closestEventTarget<HTMLElement>(e.target, '[data-tab]');
       if (btn?.dataset.tab === 'curve' || btn?.dataset.tab === 'rates') {
         this._tab = btn.dataset.tab as Tab;
         this._render();
