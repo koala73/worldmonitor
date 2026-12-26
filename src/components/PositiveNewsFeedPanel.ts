@@ -7,6 +7,7 @@ import { formatTime } from '@/utils';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
 import { t } from '@/services/i18n';
 import { trustedHtml } from '@/utils/dom-utils';
+import { getEventElement } from '@/utils/event-element';
 
 
 /**
@@ -125,7 +126,8 @@ export class PositiveNewsFeedPanel extends Panel {
    * Delegated click handler for .positive-card-share buttons.
    */
   private handleShareClick = (e: Event): void => {
-    const target = e.target as HTMLElement;
+    const target = getEventElement(e.target);
+    if (!target) return;
     const shareBtn = target.closest('.positive-card-share') as HTMLButtonElement | null;
     if (!shareBtn) return;
 

@@ -7,6 +7,7 @@ import { chokepointStatusColor } from '@/services/supply-chain/chokepoint-status
 import { attributionFooterHtml, ATTRIBUTION_FOOTER_CSS } from '@/utils/attribution-footer';
 import { aisCreditsForSources } from '../../shared/ais-source-notices';
 import type { GetChokepointStatusResponse, ChokepointInfo } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
+import { closestEventTarget } from '@/utils/event-element';
 
 // Ordering for the atlas strip: highest-volume chokepoints first.
 // Matches scripts/seed-chokepoint-baselines.mjs ordering.
@@ -69,7 +70,7 @@ export class ChokepointStripPanel extends Panel {
     // A re-render replaces the chips, which drops a keyboard user's focus to <body>.
     // Remember the focused chip so render() can put focus back on its replacement.
     this.content.addEventListener('focusin', (e) => {
-      this.focusedChipId = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]')?.dataset.cp ?? null;
+      this.focusedChipId = closestEventTarget<HTMLButtonElement>(e.target, 'button.cp-chip[data-cp]')?.dataset.cp ?? null;
     });
     this.content.addEventListener('focusout', (e) => {
       const next = e.relatedTarget as Node | null;
@@ -82,7 +83,7 @@ export class ChokepointStripPanel extends Panel {
       });
     });
     this.content.addEventListener('click', (e) => {
-      const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]');
+      const chip = closestEventTarget<HTMLButtonElement>(e.target, 'button.cp-chip[data-cp]');
       const chokepointId = chip?.dataset.cp;
       if (!chokepointId) return;
       window.dispatchEvent(new CustomEvent('wm:open-supply-chain-chokepoint', {

@@ -3,6 +3,7 @@ import { getCSSColor } from '@/utils';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml } from '@/utils/sanitize';
 import { getLocale } from '@/utils/ui-locale';
+import { closestEventTarget } from '@/utils/event-element';
 
 
 type ZoomWindow = 30 | 90 | 180;
@@ -147,7 +148,7 @@ export class TransitChart {
     setTrustedHtml(tabs, trustedHtml(`<button data-tab="calls" style="${btnStyle(this.tab === 'calls')}">Transit Calls</button>` +
       `<button data-tab="dwt" style="${btnStyle(this.tab === 'dwt')}">Trade Volume</button>`, "legacy direct innerHTML migration"));
     tabs.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('[data-tab]') as HTMLElement | null;
+      const btn = closestEventTarget(e.target, '[data-tab]') as HTMLElement | null;
       if (!btn) return;
       this.tab = btn.dataset['tab'] as Tab;
       this.buildControls(); this.buildLegend(); this.draw();

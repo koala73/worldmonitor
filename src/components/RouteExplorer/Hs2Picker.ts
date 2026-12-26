@@ -4,6 +4,7 @@
 
 import { filterHs2, getAllHs2, type Hs2Entry } from './RouteExplorer.utils';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { getEventElement } from '@/utils/event-element';
 
 
 export interface Hs2PickerOptions {
@@ -139,7 +140,8 @@ export class Hs2Picker {
   };
 
   private handleClick = (e: MouseEvent): void => {
-    const target = e.target as HTMLElement;
+    const target = getEventElement(e.target);
+    if (!target) return;
     const item = target.closest('.re-picker__item') as HTMLElement | null;
     if (!item || item.dataset.idx === undefined) return;
     const idx = Number.parseInt(item.dataset.idx, 10);

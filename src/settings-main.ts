@@ -39,6 +39,7 @@ import { applyStoredTheme } from '@/utils/theme-manager';
 import { applyFont } from '@/services/font-settings';
 import { trackFeatureToggle } from '@/services/analytics';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { closestEventTarget } from '@/utils/event-element';
 
 
 let activeSection = 'overview';
@@ -404,7 +405,7 @@ function renderSecretInput(key: RuntimeSecretKey, _featureId: RuntimeFeatureId):
 function initFeatureSectionListeners(area: HTMLElement): void {
   area.querySelectorAll<HTMLElement>('[data-feat-toggle-expand]').forEach(header => {
     header.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('[data-click-stop]')) return;
+      if (closestEventTarget(e.target, '[data-click-stop]')) return;
       const card = header.closest('.settings-feat');
       card?.classList.toggle('expanded');
     });
@@ -902,7 +903,7 @@ async function initSettingsWindow(): Promise<void> {
   renderSection('overview');
 
   document.getElementById('sidebarNav')?.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-section]');
+    const btn = closestEventTarget<HTMLButtonElement>(e.target, '[data-section]');
     if (btn?.dataset.section) {
       renderSection(btn.dataset.section);
     }

@@ -36,6 +36,7 @@ import {
 } from '@/services/followed-countries';
 import { escapeHtml } from '@/utils/sanitize';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { getEventElement } from '@/utils/event-element';
 
 
 // ---------------------------------------------------------------------------
@@ -232,7 +233,8 @@ export function renderFollowedOnlyChip(
 
       const clickHandler = (ev: Event): void => {
         if (tornDown) return;
-        const target = ev.target as Element | null;
+        const target = getEventElement(ev.target);
+        if (!target) return;
         const btn =
           target && typeof (target as Element).closest === 'function'
             ? (target as Element).closest<HTMLElement>('.wm-followed-only-chip')

@@ -9,6 +9,7 @@ import type { NewsItem, DeductContextDetail } from '@/types';
 import { buildNewsContext } from '@/utils/news-context';
 import { bindActivationKeys } from '@/utils/activation';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
+import { getEventElement } from '@/utils/event-element';
 
 /** A target nation's instability score at or above this is shown beside its theater. */
 const INSTABILITY_NOTE_MIN_SCORE = 70;
@@ -448,7 +449,7 @@ export class StrategicPosturePanel extends Panel {
   }
 
   private handleContentClick = (e: Event): void => {
-    const target = e.target as HTMLElement | null;
+    const target = getEventElement(e.target);
     if (!target) return;
 
     if (target.closest('.posture-refresh-btn')) {

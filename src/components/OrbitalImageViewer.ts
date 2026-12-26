@@ -29,6 +29,7 @@ import { zoneAbbreviation } from '@/utils/place-time-zone';
 import { ARCHIVE_NAME, archiveHost, getOrbitalDisplayZone, loadLookupImage } from './OrbitalWatchPage';
 import { closeButton, formatPoint, reticle, trapTab } from './orbital-dialog';
 import '../styles/orbital-image-viewer.css';
+import { closestEventTarget } from '@/utils/event-element';
 
 export interface ViewerScene extends DatedScene {
   /** Scenes compare only within one collection: a mission, or one mosaic or frame layer. */
@@ -640,7 +641,7 @@ export class OrbitalImageViewer {
   }
 
   private readonly onClick = (event: MouseEvent): void => {
-    const action = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
+    const action = closestEventTarget<HTMLElement>(event.target, '[data-action]');
     switch (action?.dataset.action) {
       case 'close':
         this.close();

@@ -3,6 +3,7 @@ import { findReloadBlockingModal } from '@/utils/open-modal';
 import { reloadBypassingEdgeCache } from '@/bootstrap/chunk-reload';
 import { markPageUnloading } from '@/bootstrap/page-unload-signal';
 import { SOFT_RELOAD_MIN_PAGE_AGE_MS, currentSoftReloadHold, type SoftReloadHold } from '@/bootstrap/soft-reload-policy';
+import { closestEventTarget } from '@/utils/event-element';
 
 /**
  * How long a dismissed "Update Available" toast stays away. Deploys land about
@@ -266,7 +267,7 @@ export function installSwUpdateHandler(options: SwUpdateHandlerOptions = {}): vo
     };
 
     toast.addEventListener('click', (e) => {
-      const action = (e.target as HTMLElement).closest<HTMLElement>('[data-action]')?.dataset.action;
+      const action = closestEventTarget<HTMLElement>(e.target, '[data-action]')?.dataset.action;
       if (action === 'reload') {
         clearTimer(dwellTimerId);
         dwellTimerId = null;

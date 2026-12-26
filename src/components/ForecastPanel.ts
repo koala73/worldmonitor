@@ -10,6 +10,7 @@ import { accuracyAuditOverride, type ForecastAccuracyAudit } from '../../shared/
 import { panelAccuracyAudit, projectFamilyHistory, projectForecastRecord, projectReliability, renderForecastRecord, renderReliabilityBadge, renderResolutionChips, type FamilyHistory, type ForecastRecord, type ReliabilityTable } from './forecast-record';
 import { bindActivationKeys } from '@/utils/activation';
 import { semanticText } from '@/utils/theme-colors';
+import { getEventElement } from '@/utils/event-element';
 
 const DOMAINS = ['all', 'conflict', 'market', 'supply_chain', 'political', 'military', 'cyber', 'infrastructure'] as const;
 const PANEL_MIN_PROBABILITY = 0.1;
@@ -374,7 +375,8 @@ export class ForecastPanel extends Panel {
     bindActivationKeys(this.content, '[data-fc-toggle]');
     // `toggle` does not bubble, so listen in the capture phase.
     this.content.addEventListener('toggle', (e) => {
-      const details = e.target;
+      const details = getEventElement(e.target);
+      if (!details) return;
       if (!(details instanceof HTMLDetailsElement) || !details.classList.contains('fc-res-void')) return;
       const forecastId = details.closest<HTMLElement>('[data-fc-forecast]')?.dataset.fcForecast;
       if (!forecastId) return;
@@ -383,7 +385,8 @@ export class ForecastPanel extends Panel {
     }, true);
 
     this.content.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       if (target.closest('a.fc-reliability, .fc-res-void, .fc-horizons')) return;
 
       const filterBtn = target.closest('[data-fc-domain]') as HTMLElement | null;

@@ -3,6 +3,7 @@ import { getLocale, t } from '@/services/i18n';
 import type { ThermalEscalationCluster, ThermalEscalationWatch } from '@/services/thermal-escalation';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { bindActivationKeys } from '@/utils/activation';
+import { closestEventTarget } from '@/utils/event-element';
 
 // P1: allowlists prevent unescaped API values from injecting into class attribute context
 const STATUS_CLASS: Record<string, string> = {
@@ -33,7 +34,7 @@ export class ThermalEscalationPanel extends Panel {
     this.showLoading(t('components.thermalEscalation.loading'));
 
     this.content.addEventListener('click', (e) => {
-      const row = (e.target as HTMLElement).closest<HTMLElement>('.te-card');
+      const row = closestEventTarget<HTMLElement>(e.target, '.te-card');
       if (!row) return;
       const lat = Number(row.dataset.lat);
       const lon = Number(row.dataset.lon);

@@ -21,6 +21,7 @@ import {
   type MarketWatchlistEntry,
 } from '@/services/market-watchlist';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { closestEventTarget } from '@/utils/event-element';
 
 
 const SEARCH_DEBOUNCE_MS = 280;
@@ -309,7 +310,7 @@ export class WatchlistEditor {
 
   // mousedown (not click) so it fires before the input's blur hides the list.
   private onDropdownMouseDown = (e: MouseEvent): void => {
-    const item = (e.target as HTMLElement).closest('[data-idx]') as HTMLElement | null;
+    const item = closestEventTarget(e.target, '[data-idx]') as HTMLElement | null;
     if (!item) return;
     e.preventDefault();
     const idx = Number.parseInt(item.dataset.idx ?? '', 10);
@@ -318,7 +319,7 @@ export class WatchlistEditor {
   };
 
   private onChipsClick = (e: MouseEvent): void => {
-    const btn = (e.target as HTMLElement).closest('[data-remove]') as HTMLElement | null;
+    const btn = closestEventTarget(e.target, '[data-remove]') as HTMLElement | null;
     if (!btn) return;
     const symbol = btn.dataset.remove;
     if (symbol) this.removeEntry(symbol);

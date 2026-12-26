@@ -15,6 +15,7 @@
 
 import { toFlagEmoji } from '@/utils/country-flag';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { getEventElement } from '@/utils/event-element';
 
 
 // Curated short-list of countries that show up on the picker by default.
@@ -145,7 +146,8 @@ export function mountCountryChipPicker(
   }
 
   function onClick(e: Event): void {
-    const target = e.target as HTMLElement;
+    const target = getEventElement(e.target);
+    if (!target) return;
     const chip = target.closest<HTMLElement>('.us-notif-country-chip');
     if (chip) {
       const code = chip.dataset.code;

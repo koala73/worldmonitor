@@ -45,6 +45,7 @@ import { isModalOpen } from '@/utils/open-modal';
 import { showToast } from '@/utils';
 import { CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
 import type { CloudPrefsSignInTerminalDetail } from '@/utils/cloud-prefs-sync';
+import { getEventElement } from '@/utils/event-element';
 
 export interface CloudPrefsSyncModule {
   isCloudSyncEnabled(): boolean;
@@ -265,7 +266,7 @@ export class SoftWallController {
         };
 
         const onFirstClick = (event: Event): void => {
-          const target = event.target as HTMLElement | null;
+          const target = getEventElement(event.target);
           if (target?.closest('[data-panel-retry]')) return;
           engage();
         };

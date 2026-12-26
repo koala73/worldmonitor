@@ -14,6 +14,7 @@ import { rawHtml, trustedHtml } from '@/utils/dom-utils';
 import { sanitizeUrl } from '@/utils/sanitize';
 import { corroborationFlag } from '@/utils/corroboration-flag';
 import { renderPrimarySourceProvenance } from './news/source-provenance';
+import { getEventElement } from '@/utils/event-element';
 
 const MAX_ALERTS = 3;
 const CRITICAL_DISMISS_MS = 60_000;
@@ -76,7 +77,8 @@ export class BreakingNewsBanner {
     window.addEventListener('resize', this.boundOnResize);
 
     this.container.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       const alertEl = target.closest('.breaking-alert') as HTMLElement | null;
       if (!alertEl) return;
 

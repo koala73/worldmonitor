@@ -1,3 +1,4 @@
+import { getEventElement } from '@/utils/event-element';
 /**
  * Keyboard activation for click-target rows/cards built from template strings.
  *
@@ -28,7 +29,7 @@ export function bindActivationKeys(root: HTMLElement, selector: string): void {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     // Held keys repeat; Space would otherwise keep synthesizing clicks.
     if (event.repeat) return;
-    const target = event.target as HTMLElement | null;
+    const target = getEventElement(event.target);
     const el = target?.closest<HTMLElement>(selector);
     if (!el || !root.contains(el)) return;
     // Focus can only sit on the row itself or on a nested native control
