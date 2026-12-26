@@ -1,4 +1,5 @@
 import type { SearchableSource } from '@/components/search-types';
+import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import type { HistoryHeadline } from '@/services/headline-history';
 import { headlineTitleKey } from '@/shared/headline-title-key';
 import { decodeHtmlEntities } from '@/utils/html-entities';
@@ -24,7 +25,8 @@ export interface HeadlineHistoryResultData {
 
 export interface HeadlineHistorySearchDeps {
   /** Ask the server. Rejects when the search did not run. */
-  fetchHeadlines(query: string, signal: AbortSignal): Promise<HistoryHeadline[]>;
+  fetchHeadlines(query: string, signal: AbortSignal, onLimited: (hours: number) => void): Promise<HistoryHeadline[]>;
+  setCoverage?: (coverage: 'unavailable' | number | null) => void;
   /** Replace the `headline` source. `refresh` asks the modal to re-run the visible query. */
   publish(items: SearchableSource['items'], refresh: boolean): void;
   /**
@@ -69,6 +71,7 @@ export class HeadlineHistorySearch {
   private listedLinks = '';
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: AbortController | null = null;
+  private reported = new Set<'unavailable' | 'limited'>();
   /** Answers by query, so backspacing to an earlier query needs no second request. */
   private readonly answers = new Map<string, { at: number; headlines: HistoryHeadline[] }>();
 
@@ -84,6 +87,7 @@ export class HeadlineHistorySearch {
     if (query === this.activeQuery) return;
     this.stopPending();
     this.activeQuery = query;
+    this.deps.setCoverage?.(null);
 
     // "flight <callsign>" is the live flight lookup, not a headline search.
     if (query.startsWith('flight ') || headlineTitleKey(query).length < HEADLINE_HISTORY_MIN_QUERY_CHARS) {
@@ -127,6 +131,7 @@ export class HeadlineHistorySearch {
   public reset(): void {
     this.stopPending();
     this.answers.clear();
+    this.deps.setCoverage?.(null);
     this.activeQuery = '';
     this.clear();
     this.deps.setPending(false);
@@ -148,18 +153,28 @@ export class HeadlineHistorySearch {
     this.deps.publish([], false);
   }
 
+  private reportCoverage(coverage: 'unavailable' | number): void {
+    this.deps.setCoverage?.(coverage);
+    const reason = coverage === 'unavailable' ? coverage : 'limited';
+    if (this.reported.has(reason)) return;
+    this.reported.add(reason);
+    enqueueSentryCall(s => s.captureMessage('Incomplete headline search', { level: 'warning', tags: { reason } }));
+  }
+
   private async fetch(query: string): Promise<void> {
     const controller = new AbortController();
     this.inFlight = controller;
     let headlines: HistoryHeadline[];
+    let limited: number | null = null;
     try {
-      headlines = await this.deps.fetchHeadlines(query, controller.signal);
+      headlines = await this.deps.fetchHeadlines(query, controller.signal, hours => { limited = hours; });
     } catch {
       // Optional enrichment: the loaded-news results stand on their own. The
       // failure is not remembered, so typing the query again retries it.
       if (this.inFlight === controller) {
         this.inFlight = null;
         if (this.activeQuery === query) this.activeQuery = '';
+        this.reportCoverage('unavailable');
         this.deps.setPending(false);
       }
       return;
@@ -167,7 +182,8 @@ export class HeadlineHistorySearch {
     if (controller.signal.aborted || this.activeQuery !== query) return;
     this.inFlight = null;
     this.answers.delete(query);
-    this.answers.set(query, { at: this.deps.now(), headlines });
+    if (limited === null) this.answers.set(query, { at: this.deps.now(), headlines });
+    else this.reportCoverage(limited);
     while (this.answers.size > MAX_REMEMBERED_ANSWERS) {
       this.answers.delete(this.answers.keys().next().value as string);
     }

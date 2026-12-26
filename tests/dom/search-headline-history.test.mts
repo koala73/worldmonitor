@@ -6,6 +6,12 @@ import { i18nEngine } from '@/services/i18n';
 import en from '@/locales/en.json';
 
 vi.mock('@/config/commands', () => ({ getAllCommands: () => [] }));
+const rpc = vi.hoisted(() => ({ archive: vi.fn(), free: vi.fn() }));
+vi.mock('@/services/generated-rpc-clients', () => ({
+  NewsServiceClient: class { searchHeadlineArchive = rpc.archive; searchHeadlines = rpc.free; },
+}));
+vi.mock('@/services/rpc-client', () => ({ getRpcBaseUrl: () => '' }));
+vi.mock('@/services/premium-fetch', () => ({ premiumFetch: vi.fn() }));
 vi.mock('@/services/analytics', () => ({ trackSearchUsed: vi.fn() }));
 vi.mock('@/utils/focus-trap', () => ({
   createFocusTrap: () => ({ activate: vi.fn(), deactivate: vi.fn() }),
@@ -21,7 +27,7 @@ import {
   HeadlineHistorySearch,
   type HeadlineHistoryResultData,
 } from '@/app/headline-history-search';
-import type { HistoryHeadline } from '@/services/headline-history';
+import { searchHeadlineHistory, resetHeadlineHistoryAccess, type HistoryHeadline } from '@/services/headline-history';
 import { headlineTitleKey } from '@/shared/headline-title-key';
 
 const SEARCH_DEBOUNCE_MS = 180;
@@ -76,13 +82,14 @@ afterEach(async () => {
 });
 
 /** Wires the modal to the provider the way SearchManager does. */
-function openModal(viewport: 'desktop' | 'mobile' = 'desktop'): void {
+function openModal(viewport: 'desktop' | 'mobile' = 'desktop', premiumLang?: string): void {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: viewport === 'mobile' ? 600 : 1200 });
   modal = new SearchModal(document.body, { placeholder: 'Search' });
   const current = modal;
   registerLoadedNews();
   provider = new HeadlineHistorySearch({
-    fetchHeadlines: async (query) => {
+    fetchHeadlines: async (query, signal, onLimited) => {
+      if (premiumLang) return searchHeadlineHistory(query, { signal, onLimited, lang: premiumLang, premium: true, variant: 'full' });
       requests.push(query);
       if (failNextRequest) {
         failNextRequest = false;
@@ -99,6 +106,7 @@ function openModal(viewport: 'desktop' | 'mobile' = 'desktop'): void {
     isOpenable: (link) => link.startsWith('https://'),
     formatAge: (date) => `${Math.round((NOW - date.getTime()) / HOUR)}h ago`,
     setPending: (pending) => current.setResultsPending(pending),
+    setCoverage: coverage => current.setHistoryCoverage(coverage),
     setTimeout: (callback, delay) => setTimeout(callback, delay),
     clearTimeout: (timer) => clearTimeout(timer),
     now: () => Date.now(),
@@ -265,7 +273,7 @@ describe('Cmd+K headline history', () => {
     expect(requests).toEqual(['hormuz']);
   });
 
-  it('says there are no results once the server has answered with none, or failed', async () => {
+  it('distinguishes a complete empty answer from failed history and clears the warning', async () => {
     openModal();
     type('zzzqqq');
     await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
@@ -277,7 +285,32 @@ describe('Cmd+K headline history', () => {
     failNextRequest = true;
     await search('yyywww');
     expect(document.querySelector('[data-search-pending]')).toBeNull();
-    expect(document.querySelector('.search-empty')?.textContent).toContain('No results');
+    expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('Headline history is unavailable');
+    expect(document.querySelector('.search-empty')?.textContent).not.toContain('No results');
+    await search('zzzqqq');
+    expect(document.querySelector('[data-search-coverage]')).toBeNull();
+  });
+
+  it('labels a refused archive on subsequent queries, including with loaded matches', async () => {
+    resetHeadlineHistoryAccess();
+    rpc.archive.mockRejectedValueOnce({ statusCode: 403 });
+    rpc.free.mockResolvedValue({ state: 'complete', headlines: [], windowHours: 24 });
+    loadedNews = ['Hormuz shipping insurance rises'];
+    openModal('desktop', 'en');
+    await search('hormuz');
+    expect(rows()).toHaveLength(1);
+    expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('24 hours');
+    await search('yyywww');
+    expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('24 hours');
+    expect(rpc.archive).toHaveBeenCalledTimes(1);
+    resetHeadlineHistoryAccess();
+  });
+
+  it('does not warn for a complete one-day language', async () => {
+    rpc.archive.mockResolvedValueOnce({ state: 'complete', headlines: [], windowHours: 24 });
+    openModal('desktop', 'uk');
+    await search('hormuz');
+    expect(document.querySelector('[data-search-coverage]')).toBeNull();
   });
 
   it('leaves a live flight lookup alone', async () => {

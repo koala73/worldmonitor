@@ -257,7 +257,8 @@ export class SearchManager implements AppModule {
     this.headlineHistory = new HeadlineHistorySearch({
       // Plan, edition and language are read per request, so a sign-in or a
       // language switch mid-session asks the right route the next time.
-      fetchHeadlines: (query, signal) => searchHeadlineHistory(query, {
+      fetchHeadlines: (query, signal, onLimited) => searchHeadlineHistory(query, {
+        onLimited,
         variant: SITE_VARIANT || 'full',
         lang: getCurrentLanguage(),
         premium: hasPremiumAccess(getAuthState()),
@@ -279,6 +280,9 @@ export class SearchManager implements AppModule {
       formatAge: formatTime,
       setPending: (pending) => {
         if (!this.destroyed) this.ctx.searchModal?.setResultsPending(pending);
+      },
+      setCoverage: coverage => {
+        if (!this.destroyed) this.ctx.searchModal?.setHistoryCoverage?.(coverage);
       },
       setTimeout: (callback, delay) => setTimeout(callback, delay),
       clearTimeout: (timer) => clearTimeout(timer),
