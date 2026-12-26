@@ -111,9 +111,12 @@ export class CountryBriefController {
     }, reading => this.panel.updateNo2Activity?.(reading));
     void this.read('markets', async signal => {
       if (this.source.mode === 'website') {
-        let fetchedAt: number | undefined;
-        const markets = await fetchCountryMarkets(countryName, code, metadata => { fetchedAt = metadata.fetchedAt; });
-        return { markets, fetchedAt };
+        // Only the country index can confirm an empty list. The bootstrap
+        // pools can supply matches but cannot establish their absence.
+        let index: { fetchedAt?: number } | undefined;
+        const markets = await fetchCountryMarkets(countryName, code, metadata => { index = metadata; });
+        if (!index && !markets.length) throw new CountrySectionError('unavailable', 'Country markets unavailable');
+        return { markets, fetchedAt: index?.fetchedAt };
       }
       const response = await this.source.prediction.listPredictionMarkets({ category: `country:${code}`, query: '', pageSize: 5, cursor: '', minLiquidity: 0 }, { signal });
       if (!response.dataAvailable) throw new Error('Country markets unavailable');

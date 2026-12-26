@@ -62,9 +62,8 @@ The cases assert:
   preserved. The test does not restore the country parameter before reload.
 - An exact bootstrap record when the country index is unavailable.
 - An authoritative empty index suppresses bootstrap fallback.
-- A 503 response reaches the current empty UI, then a user reload with a successful
-  response restores the exact records. This proves reload recovery; the product
-  currently does not distinguish a failed index from an empty index in its message.
+- A 503 or unavailable index with no bootstrap matches shows a retry message.
+  A reload with a successful response restores the exact records.
 
 Every case retains a Playwright trace, screenshots, and a `country-brief-evidence`
 JSON attachment under `test-results/`. The JSON records the mode, scenario, commit,

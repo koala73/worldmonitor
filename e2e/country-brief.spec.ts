@@ -373,11 +373,19 @@ test('country brief honors an authoritative empty index over bootstrap fallback'
   await screenshot(page, testInfo, 'website-clock-empty-mobile', true);
 });
 
+test('country brief marks an unavailable index without bootstrap matches as unavailable', async ({ page, countryBrief }, testInfo) => {
+  countryBrief.response = { markets: [], dataAvailable: false, fetchedAt: 0 };
+  await page.goto('/dashboard?country=UA');
+  await expectCountry(page);
+  await expect(marketsCard(page).locator('.cdp-empty')).toHaveText('This section could not be loaded. Retry to refresh it.');
+  await screenshot(page, testInfo, 'index-unavailable-mobile', true);
+});
+
 test('country brief recovers from a failed RPC when the user reloads', async ({ page, countryBrief }, testInfo) => {
   countryBrief.status = 503;
   await page.goto('/dashboard?country=UA');
   await expectCountry(page);
-  await expect(marketsCard(page).locator('.cdp-empty')).toHaveText('No active markets for this country.');
+  await expect(marketsCard(page).locator('.cdp-empty')).toHaveText('This section could not be loaded. Retry to refresh it.');
   await expect(marketsCard(page).locator('.cdp-market-item, .cdp-loading-inline')).toHaveCount(0);
   expect(countryBrief.requests).toContainEqual({ method: 'GET', category: 'country:UA', pageSize: '5', status: 503 });
   await screenshot(page, testInfo, 'rpc-failure');
