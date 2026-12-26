@@ -663,9 +663,13 @@ function hasUsableAuthForm(): boolean {
 let currentSurfaceAttempt: AbortController | undefined;
 
 function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: SignupIntent): Promise<void> {
-  currentSurfaceAttempt?.abort();
-  const attempt = currentSurfaceAttempt = new AbortController();
+  const attempt = new AbortController();
   const { signal } = attempt;
+  const activateAttempt = (): void => {
+    if (currentSurfaceAttempt === attempt) return;
+    currentSurfaceAttempt?.abort();
+    currentSurfaceAttempt = attempt;
+  };
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
     if (typeof document !== 'undefined') showToast('Sign-in is not available in this build.', 6000);
@@ -687,17 +691,19 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   };
   const openClerk = async (): Promise<void> => {
     if (signal.aborted) return;
-    let threw = false;
+    let failure: { reason: string; error: unknown } | undefined;
     const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
       signal,
       isOpen: hasUsableAuthForm,
-      onOpenError: err => { threw = true; onFail('ui-components-not-ready')(err); },
+      onOpenError: error => { failure = { reason: 'ui-components-not-ready', error }; },
     }).catch(() => false);
-    if (signal.aborted || visible || threw) return;
+    if (signal.aborted || visible) return;
     const reportIfStillMissing = (): void => {
       if (document.hidden) return;
       document.removeEventListener('visibilitychange', reportIfStillMissing);
-      if (!hasUsableAuthForm()) onFail('auth-form-not-visible')(new Error('Clerk did not display an interactive sign-in form'));
+      if (signal.aborted || hasUsableAuthForm()) return;
+      if (failure) onFail(failure.reason)(failure.error);
+      else onFail('auth-form-not-visible')(new Error('Clerk did not display an interactive sign-in form'));
     };
     if (document.hidden) document.addEventListener('visibilitychange', reportIfStillMissing, { signal });
     else reportIfStillMissing();
@@ -718,9 +724,12 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   const openForRuntime = async (): Promise<void> => {
     if (signal.aborted) return;
     if (PUBLISHABLE_KEY && usesDesktopBrowserSignIn(desktopRelayActive, clerkFapiHost(PUBLISHABLE_KEY))) {
-      void startDesktopBrowserSignIn(openSurface).catch(onFail('desktop-browser-sign-in'));
+      // A duplicate click rejected by the desktop guard must leave the
+      // admitted run's in-app fallback and error reporting intact.
+      void startDesktopBrowserSignIn(openSurface, activateAttempt).catch(onFail('desktop-browser-sign-in'));
       return;
     }
+    activateAttempt();
     return openSurface();
   };
   if (clerkInstance) {
@@ -732,6 +741,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   // session cookie is visible (#12481); if the load reveals a session anyway,
   // there is nothing to sign in to, and on desktop opening would start a
   // browser sign-in for an account that is already signed in.
+  activateAttempt();
   return initClerk()
     .then(() => {
       if (clerkInstance?.user) return;
@@ -742,7 +752,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
 
 let desktopBrowserSignIn: ((deps: import('@/services/desktop-browser-sign-in').BrowserSignInDeps) => Promise<unknown>) | null = null;
 
-async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
+async function startDesktopBrowserSignIn(openInApp: () => void, onAdmitted: () => void): Promise<void> {
   const clerk = clerkInstance;
   if (!clerk || !PUBLISHABLE_KEY) return;
   const [{ createSingleFlightSignIn }, { invokeTauri }, { showDesktopSignInWaiting }] = await Promise.all([
@@ -753,7 +763,10 @@ async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
   desktopBrowserSignIn ??= createSingleFlightSignIn(() => showToast('Finish signing in in your browser.', 6000));
   await desktopBrowserSignIn({
     fapiHost: clerkFapiHost(PUBLISHABLE_KEY),
-    start: (fapiHost) => invokeTauri('start_desktop_browser_sign_in', { fapiHost }),
+    start: (fapiHost) => {
+      onAdmitted();
+      return invokeTauri('start_desktop_browser_sign_in', { fapiHost });
+    },
     finish: () => invokeTauri('finish_desktop_browser_sign_in'),
     cancel: () => invokeTauri('cancel_desktop_browser_sign_in'),
     reloadClient: async () => {

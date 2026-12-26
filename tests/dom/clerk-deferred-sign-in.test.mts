@@ -218,6 +218,74 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
+  it.each(['missing', 'recovered', 'superseded'])('defers a thrown retry failure while hidden (%s)', async (result) => {
+    const fake = installFakeClerk(null);
+    const fail = () => { throw new Error('components not ready'); };
+    fake.openSignIn.mockImplementationOnce(fail).mockImplementationOnce(fail);
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const failure = vi.fn();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    window.addEventListener('wm:auth-unavailable', failure);
+    try {
+      const opened = clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(100);
+      await opened;
+      expect(fake.openSignIn).toHaveBeenCalledTimes(2);
+      expect(failure).not.toHaveBeenCalled();
+      if (result === 'recovered') fake.user = { id: 'signed-in' };
+      if (result === 'superseded') {
+        await clerk.openSignUp();
+        document.querySelector('.cl-modal')?.remove();
+      }
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(failure).toHaveBeenCalledTimes(result === 'missing' ? 1 : 0);
+    } finally {
+      hidden.mockRestore();
+      window.removeEventListener('wm:auth-unavailable', failure);
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the in-app fallback of a running desktop sign-in after a duplicate click', async () => {
+    const fake = installFakeClerk(null);
+    const previousKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_' + btoa('clerk.worldmonitor.app$'));
+    const waiting = vi.fn<(actions: { onInApp(): void }) => () => void>(() => () => {});
+    let cancel!: () => void;
+    const start = new Promise<void>((_, reject) => { cancel = () => reject('cancelled'); });
+    const invoke = vi.fn(async (name: string) => {
+      if (name === 'start_desktop_browser_sign_in') return start;
+      if (name === 'cancel_desktop_browser_sign_in') cancel();
+    });
+    const toast = vi.fn();
+    vi.doMock('@/config/desktop-runtime', () => ({ isDesktopRuntime: () => true }));
+    vi.doMock('@/services/clerk-desktop-relay', () => ({ installClerkDesktopRelay: () => true }));
+    vi.doMock('@/services/tauri-bridge', () => ({ invokeTauri: invoke }));
+    vi.doMock('@/utils/desktop-sign-in-waiting', () => ({ showDesktopSignInWaiting: waiting }));
+    vi.doMock('@/utils/toast', () => ({ showToast: toast }));
+    try {
+      const clerk = await import('@/services/clerk');
+      await clerk.openSignIn();
+      await vi.waitFor(() => expect(waiting).toHaveBeenCalledOnce());
+      await clerk.openSignIn();
+      await vi.waitFor(() => expect(toast).toHaveBeenCalledWith('Finish signing in in your browser.', 6000));
+      expect(waiting).toHaveBeenCalledOnce();
+      waiting.mock.calls[0]![0].onInApp();
+      expect(fake.openSignIn).toHaveBeenCalledOnce();
+    } finally {
+      vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', previousKey);
+      vi.doUnmock('@/config/desktop-runtime');
+      vi.doUnmock('@/services/clerk-desktop-relay');
+      vi.doUnmock('@/services/tauri-bridge');
+      vi.doUnmock('@/utils/desktop-sign-in-waiting');
+      vi.doUnmock('@/utils/toast');
+    }
+  });
+
   it('loads Clerk, opens the sign-in modal once, and settles', async () => {
     const fake = installFakeClerk(null);
     const clerk = await import('@/services/clerk');
