@@ -1,4 +1,5 @@
 import { getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
+import type { Earthquake } from '@/services/earthquakes';
 import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
 import { combineAbortSignals, createTimeoutSignal } from '@/services/timeout-signal';
 import { adoptPrimedBootstrapTier, primedBootstrapTierBudgetUsedMs, resetPrimedBootstrapTierForTests } from '@/services/bootstrap-prefetch';
@@ -56,13 +57,8 @@ export const BOOTSTRAP_TIER_TIMEOUT_MS = {
   desktop: { fast: 5_000, slow: 8_000 },
 } as const;
 
-let lastHydrationState: BootstrapHydrationState = {
-  source: 'none',
-  tiers: {
-    fast: { ...EMPTY_TIER_STATE },
-    slow: { ...EMPTY_TIER_STATE },
-  },
-};
+let fastTier = EMPTY_TIER_STATE;
+let slowTier = EMPTY_TIER_STATE;
 let bootstrapGeneration = 0;
 let activeSlowCtrl: AbortController | null = null;
 let slowTierSettled: Promise<void> | null = null;
@@ -92,12 +88,7 @@ function maybeReportBootstrapTransferRum(
   encodedBytes = -1,
   shouldCommit: CommitGuard,
 ): void {
-  if (
-    !shouldCommit()
-    || bootstrapTransferRumReported
-    || !bootstrapTransferRumEnabled()
-    || selectedBootstrapTransferRumTier() !== tier
-  ) return;
+  if (!shouldMeasureBootstrapTransferRum(tier, shouldCommit)) return;
   const result = buildBootstrapTransferRumSample({
     tier,
     outcome,
@@ -269,30 +260,17 @@ export async function ensureHydrated(key: string, signal?: AbortSignal): Promise
 }
 
 export function markBootstrapAsLive(): void {
-  if (lastHydrationState.source === 'cached' || lastHydrationState.source === 'mixed') {
-    const now = Date.now();
-    lastHydrationState = {
-      source: 'live',
-      tiers: {
-        fast: lastHydrationState.tiers.fast.source !== 'none'
-          ? { source: 'live', updatedAt: now }
-          : { ...lastHydrationState.tiers.fast },
-        slow: lastHydrationState.tiers.slow.source !== 'none'
-          ? { source: 'live', updatedAt: now }
-          : { ...lastHydrationState.tiers.slow },
-      },
-    };
-  }
+  if (fastTier.source !== 'cached' && slowTier.source !== 'cached') return;
+  const live = { source: 'live', updatedAt: Date.now() } as const;
+  if (fastTier.source !== 'none') fastTier = live;
+  if (slowTier.source !== 'none') slowTier = live;
 }
 
 export function getBootstrapHydrationState(): BootstrapHydrationState {
-  return {
-    source: lastHydrationState.source,
-    tiers: {
-      fast: { ...lastHydrationState.tiers.fast },
-      slow: { ...lastHydrationState.tiers.slow },
-    },
-  };
+  const fast = fastTier.source;
+  const slow = slowTier.source;
+  const source = fast === 'none' ? slow : slow === 'none' || fast === slow ? fast : 'mixed';
+  return { source, tiers: { fast: { ...fastTier }, slow: { ...slowTier } } };
 }
 
 function populateCache(data: Record<string, unknown>, shouldCommit: CommitGuard): void {
@@ -308,11 +286,13 @@ function getTierCacheKey(tier: 'fast' | 'slow'): string {
   return `${BOOTSTRAP_CACHE_PREFIX}${tier}`;
 }
 
-export async function readCachedTier(tier: 'fast' | 'slow', allowStale = false): Promise<{
+// A miss (null) lets a partial response start a new snapshot. A read
+// failure (undefined) must leave the existing snapshot alone.
+async function readCachedTier(tier: 'fast' | 'slow', mode: 'online' | 'offline' | 'merge'): Promise<{
   data: Record<string, unknown>; updatedAt: number; timestamps: Record<string, number>;
-} | null> {
+} | null | undefined> {
   try {
-    const cached = await getPersistentCache<Record<string, unknown>>(getTierCacheKey(tier));
+    const cached = await getPersistentCache<Record<string, unknown>>(getTierCacheKey(tier), { forUpdate: mode === 'merge' });
     if (!cached?.data) return null;
     // A snapshot saved before a key left this tier still holds it. Restoring
     // that copy would let ensureHydrated serve it as an on-demand read, so
@@ -325,23 +305,27 @@ export async function readCachedTier(tier: 'fast' | 'slow', allowStale = false):
       if (cached.data[key] === undefined) continue;
       const saved = times?.[key];
       const time = typeof saved === 'number' && saved >= 0 && saved <= now ? saved : cached.updatedAt;
-      if (!allowStale && now - time > BOOTSTRAP_CACHE_MAX_AGE_MS) continue;
+      if (mode === 'online' && now - time > BOOTSTRAP_CACHE_MAX_AGE_MS) continue;
       data[key] = cached.data[key];
       timestamps[key] = time;
     }
     if (Object.keys(data).length === 0) return null;
     return { data, updatedAt: Math.min(...Object.values(timestamps)), timestamps };
   } catch {
-    return null;
+    if (mode === 'merge') console.warn('[Bootstrap] Skipping partial cache write after failed read:', tier);
+    return undefined;
   }
 }
 
-function combineHydrationSources(states: BootstrapTierHydrationState[]): BootstrapDataSource {
-  const nonEmpty = states.filter((state) => state.source !== 'none');
-  if (nonEmpty.length === 0) return 'none';
-  if (nonEmpty.every((state) => state.source === 'live')) return 'live';
-  if (nonEmpty.every((state) => state.source === 'cached')) return 'cached';
-  return 'mixed';
+// The persistent reader treats a write pending for 500 ms as a miss. Keep
+// only the omitted seismic data available during our own write.
+let pendingQuakes: { data: unknown; updatedAt: number } | undefined;
+
+export async function readSavedEarthquakes(): Promise<Earthquake[] | undefined> {
+  if (pendingQuakes && Date.now() - pendingQuakes.updatedAt > BOOTSTRAP_CACHE_MAX_AGE_MS) return;
+  const data = pendingQuakes ? pendingQuakes.data : (await readCachedTier('fast', 'online'))?.data.earthquakes;
+  const list = (data as { earthquakes?: Earthquake[] } | undefined)?.earthquakes;
+  return Array.isArray(list) ? list : undefined;
 }
 
 interface BootstrapTierPayload {
@@ -383,7 +367,7 @@ async function fetchTier(
   const requestUrl = toApiUrl(`/api/bootstrap?tier=${tier}&public=1`);
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const restore = async (failure: BootstrapTransferRumOutcome | null): Promise<BootstrapTierHydrationState> => {
-    const cached = await readCachedTier(tier, offline);
+    const cached = await readCachedTier(tier, offline ? 'offline' : 'online');
     if (cached) populateCache(cached.data, shouldCommit);
     // An empty but valid response already reported its measured transfer.
     if (failure) {
@@ -445,10 +429,15 @@ async function fetchTier(
 
   const mergedData = { ...liveData };
   let saveUpdatedAt: number | undefined;
+  let quakes: typeof pendingQuakes;
 
   if (missingKeys.length > 0) {
     // Keep offline-only keys even after their online fallback budget expires.
-    const cached = await readCachedTier(tier, true);
+    const cached = await readCachedTier(tier, 'merge');
+    if (cached === undefined) {
+      populateCache(liveData, shouldCommit);
+      return { source: 'live', updatedAt: null };
+    }
     if (cached) {
       const now = Date.now();
       const timestamps = Object.fromEntries(Object.keys(liveData).map(key => [key, now]));
@@ -456,6 +445,7 @@ async function fetchTier(
         if (!(key in mergedData) && cached.data[key] !== undefined) {
           mergedData[key] = cached.data[key];
           timestamps[key] = cached.timestamps[key] ?? cached.updatedAt;
+          if (key === 'earthquakes') quakes = { data: mergedData[key], updatedAt: timestamps[key] };
           saveUpdatedAt = Math.min(saveUpdatedAt ?? now, timestamps[key]);
         }
       }
@@ -469,23 +459,28 @@ async function fetchTier(
   // keys absent so their normal RPC recovery runs instead of caching old data.
   populateCache(liveData, shouldCommit);
   if (shouldCommit()) {
-    void setPersistentCache(getTierCacheKey(tier), mergedData, saveUpdatedAt).catch(() => {});
+    if (quakes) pendingQuakes = quakes;
+    void setPersistentCache(getTierCacheKey(tier), mergedData, saveUpdatedAt).catch(() => {}).finally(() => {
+      if (pendingQuakes === quakes) pendingQuakes = undefined;
+    });
   }
   return { source: 'live', updatedAt: null };
 }
 
 function scheduleAfterNextPaint(fn: () => void): () => void {
-  let cancelled = false;
-  let started = false;
+  let done = false;
   let rafId: number | null = null;
   let postPaintTimeoutId: ReturnType<typeof setTimeout> | null = null;
   let fallbackTimeoutId: ReturnType<typeof setTimeout> | null = null;
-  const run = (): void => {
-    if (cancelled || started) return;
-    started = true;
+  const cancel = (): void => {
+    done = true;
     if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
     if (postPaintTimeoutId !== null) clearTimeout(postPaintTimeoutId);
     if (fallbackTimeoutId !== null) clearTimeout(fallbackTimeoutId);
+  };
+  const run = (): void => {
+    if (done) return;
+    cancel();
     fn();
   };
 
@@ -494,19 +489,10 @@ function scheduleAfterNextPaint(fn: () => void): () => void {
       postPaintTimeoutId = setTimeout(run, 0);
     });
     fallbackTimeoutId = setTimeout(run, 250);
-    return () => {
-      cancelled = true;
-      if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
-      if (postPaintTimeoutId !== null) clearTimeout(postPaintTimeoutId);
-      if (fallbackTimeoutId !== null) clearTimeout(fallbackTimeoutId);
-    };
+  } else {
+    postPaintTimeoutId = setTimeout(run, 0);
   }
-
-  postPaintTimeoutId = setTimeout(run, 0);
-  return () => {
-    cancelled = true;
-    if (postPaintTimeoutId !== null) clearTimeout(postPaintTimeoutId);
-  };
+  return cancel;
 }
 
 function shouldAbortSlowTierOnTimeout(): boolean {
@@ -541,10 +527,7 @@ function scheduleSlowTierFetch(generation: number, onSlowSettled?: () => void): 
       void fetchTier('slow', slowCtrl.signal, isCurrentGeneration)
         .then((slowState) => {
           if (!isCurrentGeneration()) return;
-          lastHydrationState = {
-            source: combineHydrationSources([lastHydrationState.tiers.fast, slowState]),
-            tiers: { fast: lastHydrationState.tiers.fast, slow: slowState },
-          };
+          slowTier = slowState;
         })
         .catch(() => {
           // Background failure: leave the slow keys un-hydrated; consumers refetch on demand.
@@ -644,14 +627,9 @@ export async function fetchBootstrapData(onSlowSettled?: () => void): Promise<vo
     reservation?.();
   };
   let handedOffToSlowFetch = false;
+  pendingQuakes = undefined;
   hydrationCache.clear();
-  lastHydrationState = {
-    source: 'none',
-    tiers: {
-      fast: { ...EMPTY_TIER_STATE },
-      slow: { ...EMPTY_TIER_STATE },
-    },
-  };
+  fastTier = slowTier = EMPTY_TIER_STATE;
 
   const fastCtrl = new AbortController();
   const desktop = isDesktopRuntime();
@@ -674,10 +652,7 @@ export async function fetchBootstrapData(onSlowSettled?: () => void): Promise<vo
     try {
       const fastState = await fetchTier('fast', fastCtrl.signal, isCurrentGeneration);
       if (!isCurrentGeneration()) return;
-      lastHydrationState = {
-        source: combineHydrationSources([fastState, lastHydrationState.tiers.slow]),
-        tiers: { fast: fastState, slow: lastHydrationState.tiers.slow },
-      };
+      fastTier = fastState;
     } finally {
       clearTimeout(fastTimeout);
     }
@@ -700,19 +675,14 @@ export const __testing__ = {
   resetBootstrapForTests(): void {
     resetPrimedBootstrapTierForTests();
     cancelBootstrapSlowTier();
+    pendingQuakes = undefined;
     hydrationCache.clear();
     bootstrapTransferRumTier = null;
     bootstrapTransferRumReported = false;
     bootstrapTransferRumReporter = reportBootstrapTransferRum;
     bootstrapTransferRumEnabled = isDebugBearRumActive;
     encodedBodySizeResolver = readBootstrapEncodedBodySize;
-    lastHydrationState = {
-      source: 'none',
-      tiers: {
-        fast: { ...EMPTY_TIER_STATE },
-        slow: { ...EMPTY_TIER_STATE },
-      },
-    };
+    fastTier = slowTier = EMPTY_TIER_STATE;
   },
   /** Test-only: drop values into the consume-once hydration cache. */
   seedHydrationCacheForTests(data: Record<string, unknown>): void {

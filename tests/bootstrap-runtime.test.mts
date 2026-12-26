@@ -5,6 +5,7 @@ import {
   fetchBootstrapData,
   getBootstrapHydrationState,
   getHydratedData,
+  markBootstrapAsLive,
   waitForBootstrapSlowTier,
 } from '../src/services/bootstrap';
 import { bootstrapTierKeyNames } from '../shared/bootstrap-tier-keys.js';
@@ -357,6 +358,26 @@ describe('Frontend bootstrap runtime behavior', () => {
     assert.ok(getBootstrapHydrationState().tiers.fast.updatedAt);
   });
 
+  it('keeps the prior snapshot when a partial response cannot read it for merging', async (t) => {
+    const key = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
+    const original = JSON.stringify({ updatedAt: Date.now(), data: { earthquakes: { earthquakes: [{ id: 'saved' }] } } });
+    localStorage.setItem(key, original);
+    const read = t.mock.method(localStorage, 'getItem', () => { throw new Error('storage temporarily blocked'); });
+    const requests = installFetchStub();
+    const boot = fetchBootstrapData();
+    await tick();
+    tierRequests(requests, 'fast')[0]!.deferred.resolve(Response.json({
+      data: { outages: { items: [] } }, missing: ['earthquakes'],
+    }));
+    await boot;
+    await tick();
+    read.mock.restore();
+    assert.deepEqual(getHydratedData('outages'), { items: [] });
+    assert.equal(localStorage.getItem(key), original);
+    tierRequests(requests, 'slow')[0]!.deferred.resolve(jsonResponse({}));
+    await waitForBootstrapSlowTier(100);
+  });
+
   it('preserves each borrowed clock across repeated partial refreshes and a network failure', async () => {
     const key = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
     const updatedAt = Date.now() - 25 * 3600_000;
@@ -464,13 +485,18 @@ describe('Frontend bootstrap runtime behavior', () => {
 
     const boot = fetchBootstrapData(() => {});
     await tick();
-    tierRequests(requests, 'fast')[0]!.deferred.resolve(jsonResponse({}));
+    tierRequests(requests, 'fast')[0]!.deferred.resolve(jsonResponse({ outages: { items: [] } }));
     await boot;
     await tick();
     tierRequests(requests, 'slow')[0]!.deferred.reject(new Error('network down'));
     assert.equal(await waitForBootstrapSlowTier(100), true);
 
-    assert.equal(getBootstrapHydrationState().tiers.slow.source, 'cached');
+    const snapshot = getBootstrapHydrationState();
+    assert.equal(snapshot.source, 'mixed');
+    assert.equal(snapshot.tiers.slow.source, 'cached');
+    markBootstrapAsLive();
+    assert.equal(getBootstrapHydrationState().source, 'live');
+    assert.equal(snapshot.tiers.slow.source, 'cached', 'a prior snapshot stays unchanged');
     assert.equal(getHydratedData(slowKey), 'cached-slow');
     assert.equal(getHydratedData('giving'), undefined, 'a key that left the tier is not restored from it');
   });

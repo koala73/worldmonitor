@@ -98,7 +98,7 @@ import { isDesktopRuntime } from '@/services/runtime';
 import { filterFeedsByLanguage } from '@/services/feed-language';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { t, getCurrentLanguage } from '@/services/i18n';
-import { ensureHydrated, getHydratedData, readCachedTier } from '@/services/bootstrap';
+import { ensureHydrated, getHydratedData, readSavedEarthquakes } from '@/services/bootstrap';
 import { isDegradedRateLimit, retryDegradedDigest } from '@/services/digest-retry';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
@@ -417,6 +417,7 @@ export class DataLoaderManager implements AppModule {
   private ddosMapTargetCount = 0;
   private cyberThreatsInFlight: Promise<void> | null = null;
   private geoEarthquakeGeneration = 0;
+  private receivedEarthquakes = false;
   private geoProtestGeneration = 0;
   private geoMilitaryGeneration = 0;
   // Panels fill one by one, and a map update rescans every headline, so wait for the batch.
@@ -4022,29 +4023,30 @@ export class DataLoaderManager implements AppModule {
     ]);
 
     if (this.ctx.isDestroyed || geoGeneration !== this.geoEarthquakeGeneration) return;
+    let earthquakes: Earthquake[];
     if (earthquakeResult.status === 'fulfilled') {
-      this.ctx.intelligenceCache.earthquakes = earthquakeResult.value;
-      this.ctx.map?.setEarthquakes(earthquakeResult.value);
+      this.receivedEarthquakes = true;
+      earthquakes = earthquakeResult.value;
       this.ctx.statusPanel?.updateApi('USGS', { status: 'ok', errorMessage: undefined });
-      dataFreshness.recordUpdate('usgs', earthquakeResult.value.length);
-      const geoMod = await tryLoadGeoConvergenceModule();
-      if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoEarthquakeGeneration) {
-        geoMod.ingestEarthquakes(earthquakeResult.value);
-      }
+      dataFreshness.recordUpdate('usgs', earthquakes.length);
     } else {
       // Use a saved partial-tier entry only after Seismology has exhausted
       // its own cache. Never seed the breaker or advance the live clock here.
-      const cached = (await readCachedTier('fast'))?.data.earthquakes as { earthquakes?: Earthquake[] } | undefined;
+      // Even a successful empty poll supersedes the startup snapshot.
+      const cached = this.receivedEarthquakes ? undefined : await readSavedEarthquakes();
       if (this.ctx.isDestroyed || geoGeneration !== this.geoEarthquakeGeneration) return;
-      const saved = Array.isArray(cached?.earthquakes) ? cached.earthquakes : [];
-      console.warn('[Seismology] Live refresh unavailable, saved earthquakes shown:', saved.length);
-      this.ctx.intelligenceCache.earthquakes = saved;
-      this.ctx.map?.setEarthquakes(saved);
-      this.ctx.statusPanel?.updateApi('USGS', saved.length
+      earthquakes = cached ?? [];
+      console.warn('[Seismology] Live refresh unavailable, saved earthquakes shown:', earthquakes.length);
+      this.ctx.statusPanel?.updateApi('USGS', earthquakes.length
         ? { status: 'warning', errorMessage: 'Showing saved earthquakes' }
         : { status: 'error', errorMessage: 'Seismology unavailable' });
       dataFreshness.recordError('usgs', String(earthquakeResult.reason));
     }
+    this.ctx.intelligenceCache.earthquakes = earthquakes;
+    this.ctx.map?.setEarthquakes(earthquakes);
+    const geoMod = await tryLoadGeoConvergenceModule();
+    if (this.ctx.isDestroyed || geoGeneration !== this.geoEarthquakeGeneration) return;
+    geoMod?.ingestEarthquakes(earthquakes);
     this.callbacks.refreshOpenCountryTimeline?.();
 
     const imdEvents = imdResult.status === 'fulfilled' ? imdResult.value.cycloneEvents : [];

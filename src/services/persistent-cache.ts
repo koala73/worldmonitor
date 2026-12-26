@@ -146,14 +146,17 @@ function readFrom<T>(backend: 'desktop' | 'idb', read: Promise<T>): Promise<T> {
   );
 }
 
-export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<T> | null> {
+// A read-modify-write must not replace a temporarily unreadable entry with
+// data merged against a miss or a lower-priority backend.
+export async function getPersistentCache<T>(key: string, options?: { forUpdate: boolean }): Promise<CacheEnvelope<T> | null> {
   const pending = pendingForKey(key);
   if (pending.length > 0) {
     try {
       await withTimeout(Promise.all(pending), READ_WAIT_MS, 'persistent-cache-read-wait');
-    } catch {
+    } catch (error) {
       // Pending operations never reject, so this is the timeout. Reading storage
       // now could return an entry that is being deleted, so it is a miss.
+      if (options?.forUpdate) throw error;
       return null;
     }
   }
@@ -163,6 +166,7 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
       const value = await readFrom('desktop', invokeTauri<CacheEnvelope<T> | null>('read_cache_entry', { key }));
       return value ?? null;
     } catch (error) {
+      if (options?.forUpdate) throw error;
       console.warn('[persistent-cache] Desktop read failed; falling back to browser storage', error);
     }
   }
@@ -171,15 +175,17 @@ export async function getPersistentCache<T>(key: string): Promise<CacheEnvelope<
     try {
       return await readFrom('idb', getFromIndexedDb<T>(key));
     } catch (error) {
-      console.warn('[persistent-cache] IndexedDB read failed; falling back to localStorage', error);
       cacheDbPromise = null;
+      if (options?.forUpdate) throw error;
+      console.warn('[persistent-cache] IndexedDB read failed; falling back to localStorage', error);
     }
   }
 
   try {
     const raw = localStorage.getItem(`${CACHE_PREFIX}${key}`);
     return raw ? JSON.parse(raw) as CacheEnvelope<T> : null;
-  } catch {
+  } catch (error) {
+    if (options?.forUpdate) throw error;
     return null;
   }
 }

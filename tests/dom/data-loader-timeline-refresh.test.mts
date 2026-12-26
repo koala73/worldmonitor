@@ -274,6 +274,30 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
     vi.unstubAllGlobals();
   });
 
+  it('can recover omitted earthquakes while the partial bootstrap write is still pending', async () => {
+    const { loader, ctx } = await makeLoader();
+    const bootstrap = await import('@/services/bootstrap');
+    const ingest = vi.spyOn(await import('@/services/geo-convergence'), 'ingestEarthquakes');
+    const storage = await import('@/services/persistent-cache');
+    const saved = { ...earthquake, id: 'pending' };
+    const read = vi.spyOn(storage, 'getPersistentCache').mockResolvedValue(null).mockResolvedValueOnce({
+      key: 'bootstrap:tier:fast', updatedAt: Date.now(), data: { earthquakes: { earthquakes: [saved] } },
+    });
+    let finish!: () => void;
+    vi.spyOn(storage, 'setPersistentCache').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ data: { outages: { items: [] } }, missing: ['earthquakes'] }));
+    try {
+      await bootstrap.fetchBootstrapData();
+      await loader.loadNatural();
+      expect(ctx.map!.setEarthquakes).toHaveBeenCalledWith([saved]);
+      expect(ingest).toHaveBeenCalledWith([saved]);
+      expect(read.mock.calls.filter(([key]) => key === 'bootstrap:tier:fast')).toHaveLength(1);
+    } finally {
+      finish?.();
+      bootstrap.__testing__.resetBootstrapForTests();
+    }
+  });
+
   it.each([1, 25])('checks the saved earthquake clock (%i hours old) only after RPC failure', async (hours) => {
     const { loader, ctx } = await makeLoader();
     const key = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
@@ -301,6 +325,8 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
       expect(ctx.map!.setEarthquakes).toHaveBeenLastCalledWith([]);
       expect(ctx.statusPanel!.updateApi).toHaveBeenCalledWith('USGS', expect.objectContaining({ status: 'ok' }));
       expect(update).toHaveBeenCalledWith('usgs', 0);
+      await loader.loadNatural();
+      expect(ctx.map!.setEarthquakes).toHaveBeenLastCalledWith([]);
     } finally {
       localStorage.removeItem(key);
     }
