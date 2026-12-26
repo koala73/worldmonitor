@@ -241,7 +241,7 @@ describe('Sign In clicked before Clerk loads', () => {
       button.click();
       expect(undo).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(300);
-      expect(document.querySelector('.toast-notification')?.textContent).toContain('Sign in could not open');
+      expect(document.querySelector('.toast-notification--raised')?.textContent).toContain('Sign in could not open');
     } finally {
       vi.useRealTimers();
     }

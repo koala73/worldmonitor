@@ -9,11 +9,12 @@ export interface ToastAction {
  * one of each, and clear both when a new action takes precedence.
  */
 export function showToast(msg: string, durationMs = 4000, action?: ToastAction): void {
+  const el = document.createElement('div');
+  el.className = 'toast-notification';
   document.querySelectorAll('.toast-notification').forEach(toast => {
     if (action || !toast.classList.contains('toast-notification--action')) toast.remove();
+    else el.classList.add('toast-notification--raised');
   });
-  const el = document.createElement('div');
-  el.className = action ? 'toast-notification toast-notification--action' : 'toast-notification';
   el.setAttribute('role', 'status');
 
   const dismiss = () => {
@@ -28,6 +29,7 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction):
   };
 
   if (action) {
+    el.classList.add('toast-notification--action');
     const text = document.createElement('span');
     text.textContent = msg;
     el.appendChild(text);
