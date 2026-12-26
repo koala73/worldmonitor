@@ -23,6 +23,7 @@ function harness() {
   const loads: Array<{ userId: string; settle: ReturnType<typeof deferred<TeamDashboards | null>> }> = [];
   const timers: Array<{ ms: number; run: () => void; cancelled: boolean }> = [];
   let changes = 0;
+  const clock = { ms: 1_000_000 };
   const store = new TeamDashboardsStore({
     load: (userId) => {
       const settle = deferred<TeamDashboards | null>();
@@ -30,6 +31,7 @@ function harness() {
       return settle.promise;
     },
     onChange: () => { changes += 1; },
+    now: () => clock.ms,
     schedule: (run, ms) => {
       const timer = { ms, run, cancelled: false };
       timers.push(timer);
@@ -37,7 +39,7 @@ function harness() {
     },
   });
   const pending = () => timers.filter((t) => !t.cancelled);
-  return { store, loads, timers, pending, changes: () => changes };
+  return { store, loads, timers, pending, clock, changes: () => changes };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -85,16 +87,95 @@ describe('TeamDashboardsStore', () => {
     assert.equal(loads.length, 2);
   });
 
-  it('asks again on the next access pass for a user who had no team, since they may have just joined one', async () => {
-    const { store, loads } = harness();
+  it('asks a user with no team again at most every five minutes, however many passes run', async () => {
+    const { store, loads, clock } = harness();
     store.setPrincipal('alice');
     loads[0]!.settle.resolve(null);
     await flush();
-    assert.equal(store.dashboards, null);
 
+    // One hour of access passes at Clerk's token-refresh cadence.
+    for (let elapsed = 0; elapsed < 3_600_000; elapsed += 43_000) {
+      clock.ms += 43_000;
+      store.setPrincipal('alice');
+      loads.at(-1)!.settle.resolve(null);
+      await flush();
+    }
+    assert.equal(loads.length - 1, 12);
+  });
+
+  it('shows a team joined elsewhere on the first pass after five minutes', async () => {
+    const { store, loads, clock } = harness();
+    store.setPrincipal('alice');
+    loads[0]!.settle.resolve(null);
+    await flush();
+
+    clock.ms += 299_999;
+    store.setPrincipal('alice');
+    assert.equal(loads.length, 1);
+    clock.ms += 1;
     store.setPrincipal('alice');
     assert.equal(loads.length, 2);
     loads[1]!.settle.resolve(team('Gulf watch'));
+    await flush();
+    assert.equal(store.dashboards?.dashboards.length, 1);
+  });
+
+  it('does not hold the next question back when the clock jumps backwards', async () => {
+    const { store, loads, clock } = harness();
+    store.setPrincipal('alice');
+    loads[0]!.settle.resolve(null);
+    await flush();
+
+    clock.ms -= 60_000;
+    store.setPrincipal('alice');
+    assert.equal(loads.length, 2);
+  });
+
+  it('asks at once when the plan changes, over a load that started before the change', async () => {
+    const { store, loads } = harness();
+    store.setPrincipal('alice', null);
+    // The first plan this tab learns is not a change.
+    store.setPrincipal('alice', 'pro_monthly');
+    loads[0]!.settle.resolve(null);
+    await flush();
+    store.setPrincipal('alice', 'pro_monthly');
+    store.setPrincipal('alice', null);
+    assert.equal(loads.length, 1);
+
+    store.setPrincipal('alice', 'api_business');
+    assert.equal(loads.length, 2);
+    store.setPrincipal('alice', 'enterprise');
+    assert.equal(loads.length, 3);
+    loads[2]!.settle.resolve(team('Gulf watch'));
+    loads[1]!.settle.resolve(null);
+    await flush();
+    assert.equal(store.dashboards?.dashboards.length, 1);
+
+    // A user with a team is not asked again, whatever the plan does.
+    store.setPrincipal('alice', 'api_business');
+    assert.equal(loads.length, 3);
+  });
+
+  it('treats the plan known at sign-in as the one a later plan is compared with', async () => {
+    const { store, loads } = harness();
+    store.setPrincipal('alice', 'pro_monthly');
+    loads[0]!.settle.resolve(null);
+    await flush();
+
+    store.setPrincipal('alice', 'api_business');
+    assert.equal(loads.length, 2);
+  });
+
+  it("does not carry one user's plan or wait over to the next", async () => {
+    const { store, loads } = harness();
+    store.setPrincipal('alice', 'api_business');
+    loads[0]!.settle.resolve(null);
+    await flush();
+    store.setPrincipal(null);
+    store.setPrincipal('bob');
+    store.setPrincipal('bob', 'free');
+    assert.deepEqual(loads.map((l) => l.userId), ['alice', 'bob']);
+    loads[1]!.settle.resolve(team('Bob team'));
     await flush();
     assert.equal(store.dashboards?.dashboards.length, 1);
   });

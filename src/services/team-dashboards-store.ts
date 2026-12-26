@@ -9,12 +9,20 @@ export interface TeamDashboardsStoreDeps {
   load(userId: string): Promise<TeamDashboards | null>;
   /** Called when the list shown to the user may have changed. */
   onChange(): void;
+  /** Clock in milliseconds. Defaults to Date.now. */
+  now?(): number;
   /** Run `run` after `ms`; returns a cancel function. Defaults to setTimeout. */
   schedule?(run: () => void, ms: number): () => void;
 }
 
 /** Waits before each automatic retry of a failed load. */
 const RETRY_DELAYS_MS = [10_000, 60_000, 300_000] as const;
+
+/**
+ * How long a "no team" answer stands before an access pass asks again. Passes
+ * run on every Clerk token refresh, about one every 43 seconds per tab.
+ */
+const NO_TEAM_RECHECK_MS = 5 * 60_000;
 
 function defaultSchedule(run: () => void, ms: number): () => void {
   const id = setTimeout(run, ms);
@@ -28,9 +36,11 @@ function defaultSchedule(run: () => void, ms: number): () => void {
  *   and its result is dropped once someone else is signed in.
  * - `reload({ fresh: true })` after a write starts a new load, and an older
  *   load that finishes later cannot overwrite it.
- * - The Team button stays hidden until a load finds a team, so a user with no
- *   team, or whose last load failed, is asked again on each access pass
- *   (`setPrincipal` with the same user): they may have just joined a team.
+ * - The Team button stays hidden until a load finds a team. A user whose last
+ *   load failed is asked again on each access pass (`setPrincipal` with the
+ *   same user). A user with no team may have just joined one: they are asked
+ *   again when their plan changes, and otherwise on the first pass after
+ *   NO_TEAM_RECHECK_MS.
  * - A failed load also retries on its own a few times, backing off.
  */
 export class TeamDashboardsStore {
@@ -40,6 +50,8 @@ export class TeamDashboardsStore {
   private generation = 0;
   private settled: 'none' | 'loaded' | 'failed' = 'none';
   private retries = 0;
+  private answeredAt = 0;
+  private plan: string | null = null;
   private cancelRetry: (() => void) | null = null;
   private readonly schedule: (run: () => void, ms: number) => () => void;
 
@@ -55,12 +67,19 @@ export class TeamDashboardsStore {
     return this.data;
   }
 
-  setPrincipal(userId: string | null): void {
+  /** `plan` is the signed-in user's plan key, or null while it is unknown. */
+  setPrincipal(userId: string | null, plan: string | null = null): void {
     if (userId === this.principal) {
-      const askAgain = this.settled === 'failed' || (this.settled === 'loaded' && this.data === null);
-      if (userId && askAgain && !this.inflight) {
+      const planChanged = plan !== null && this.plan !== null && plan !== this.plan;
+      this.plan = plan ?? this.plan;
+      if (!userId || (this.settled === 'loaded' && this.data !== null)) return;
+      const age = (this.deps.now ?? Date.now)() - this.answeredAt;
+      const due = this.settled === 'failed'
+        || (this.settled === 'loaded' && (age >= NO_TEAM_RECHECK_MS || age < 0));
+      // A load that started before the plan changed may answer for the old one.
+      if (planChanged || (due && !this.inflight)) {
         this.retries = 0;
-        void this.reload();
+        void this.reload({ fresh: planChanged });
       }
       return;
     }
@@ -69,6 +88,7 @@ export class TeamDashboardsStore {
     this.data = null;
     this.settled = 'none';
     this.retries = 0;
+    this.plan = plan;
     this.inflight = null;
     this.generation += 1;
     this.deps.onChange();
@@ -88,6 +108,7 @@ export class TeamDashboardsStore {
         if (!current()) return;
         this.data = result;
         this.settled = 'loaded';
+        this.answeredAt = (this.deps.now ?? Date.now)();
         this.retries = 0;
         this.deps.onChange();
       })
