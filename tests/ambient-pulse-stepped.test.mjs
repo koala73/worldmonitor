@@ -115,7 +115,8 @@ const SMOOTH = new Map(Object.entries({
 
 /** Why an ambient rule's declarations would still animate smoothly, or null. */
 function smoothReason(body) {
-  if (/(?:^|;)\s*animation-timing-function\s*:/.test(body)) return 'animation-timing-function can override the shared easing';
+  const longhand = /(?:^|;)\s*(animation-(?:timing-function|iteration-count))\s*:/.exec(body);
+  if (longhand) return `${longhand[1]} can override the animation shorthand checked here`;
   for (const [, value] of body.matchAll(/(?:^|;)\s*animation\s*:\s*([^;]*)/g)) {
     // Commas inside functions do not separate animations.
     const smooth = value.split(/,(?![^(]*\))/).find((one) => one.includes('infinite') && !one.includes(TOKEN));
@@ -161,6 +162,7 @@ describe('ambient pulses are stepped', () => {
     assert.equal(smoothReason(`${stepped}, b 1s steps(2, end);`), null);
     assert.match(smoothReason(`${stepped}, b 2s ease-in-out infinite;`), /ease-in-out/);
     assert.match(smoothReason(`${stepped}; animation-timing-function: ease-in-out;`), /override/);
+    assert.match(smoothReason('animation: a 2s ease-in-out; animation-iteration-count: infinite;'), /override/);
   });
 
   it('classifies every other infinite animation', () => {
