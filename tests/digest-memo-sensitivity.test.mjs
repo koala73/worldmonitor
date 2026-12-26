@@ -137,6 +137,19 @@ describe('createDigestMemo', () => {
     );
   });
 
+  it('gives concurrent callers what a sequential run gives: one build at a time, and a retry after an uncacheable one', async () => {
+    const events = [];
+    const memo = createDigestMemo(async (r) => {
+      events.push(`start ${r.sensitivity}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      events.push(`end ${r.sensitivity}`);
+      return events.length === 2 ? uncacheableDigestResult(null) : [{ hash: r.sensitivity }];
+    }, { nowMs: NOW, lookbackMs: DAY });
+    const pools = await Promise.all(['high', 'high', 'all', 'high'].map((sensitivity) => memo({ rule: rule({ sensitivity }), lastSentAt: null })));
+    assert.deepEqual(pools, [[], [{ hash: 'high' }], [{ hash: 'all' }], [{ hash: 'high' }]]);
+    assert.deepEqual(events, ['start high', 'end high', 'start high', 'end high', 'start all', 'end all']);
+  });
+
   it('is what the cron shares across compose and send without an inline memo map', () => {
     const cron = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
     assert.match(cron, /createDigestMemo\(buildDigest, \{ nowMs, lookbackMs: DIGEST_LOOKBACK_MS \}\)/);
