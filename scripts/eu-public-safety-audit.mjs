@@ -16,7 +16,7 @@ import {
   listFeedDigest,
   toProtoItem,
 } from '../server/worldmonitor/news/v1/list-feed-digest';
-import { listCountryHeadlines } from '../server/worldmonitor/news/v1/list-country-headlines';
+import { __resetCountryHeadlinePoolForTests, listCountryHeadlines } from '../server/worldmonitor/news/v1/list-country-headlines';
 import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
 import { listUnrestEvents } from '../server/worldmonitor/unrest/v1/list-unrest-events';
 import { getIntelTimeline } from '../server/worldmonitor/intelligence/v1/get-intel-timeline';
@@ -52,6 +52,7 @@ async function main() {
     searchIntelHistory,
     resetRedisPrefixCache: __resetKeyPrefixCacheForTests,
     resetRevocationMemo: __resetRevocationMemoForTest,
+    resetCountryHeadlinePool: __resetCountryHeadlinePoolForTests,
     embedDims: EMBED_DIMS,
   });
 

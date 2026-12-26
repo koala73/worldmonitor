@@ -249,6 +249,7 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
     searchIntelHistory,
     resetRedisPrefixCache,
     resetRevocationMemo,
+    resetCountryHeadlinePool,
     embedDims = 1536,
   } = deps;
 
@@ -285,6 +286,7 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
     for (const scenario of fixtureData.scenarios) {
       resetRedisPrefixCache();
       resetRevocationMemo();
+      resetCountryHeadlinePool();
       const pinRules = fixtureData.syntheticIntegrationProfile.clientPinRules[scenario.pinRuleProfile];
       const ctx = {
         request: new Request(`${STUB_API_ORIGIN}${scenario.endpoint.split(' ')[1]}`),
@@ -458,6 +460,7 @@ export async function runSyntheticReplayAudit(fixtureData, deps) {
             if (returned.has(link) && links.indexOf(link) === index) continue;
             const probe = async (title) => {
               redisMap.set(feedKey, { items: [{ ...row, title }] });
+              resetCountryHeadlinePool();
               const control = await listCountryHeadlines(ctx, scenario.request);
               return Object.keys(control.countries).filter((code) =>
                 control.countries[code].items.some((item) => item.link === link));

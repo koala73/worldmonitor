@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { newsHandler } from '../server/worldmonitor/news/v1/handler';
+import { __resetCountryHeadlinePoolForTests } from '../server/worldmonitor/news/v1/list-country-headlines';
 import { __testing__ as digest, fetchAndParseRss } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
 import { REVOKED_URLS_KEY, __resetRevocationMemoForTest } from '../server/_shared/digest-revocations';
@@ -26,6 +28,8 @@ let cache: Map<string, unknown>;
 let commands: string[][];
 let revoked: string[];
 let failRevocations: boolean;
+let failCommand: ((command: string[]) => boolean) | null;
+const POOL_KEY = 'news:country-headline-pool:v1';
 
 function feed(name: string) {
   const found = entries.find(entry => entry.feed.name === name)?.feed;
@@ -41,7 +45,14 @@ function put(source: string, items: unknown[]) {
   cache.set(rssFeedCacheKey('full', feed(source).url), { items });
 }
 
+/** A request with no pool held anywhere, so it reads the feed caches as they are now. */
 async function request(codes = ['PW']) {
+  __resetCountryHeadlinePoolForTests();
+  cache.delete(POOL_KEY);
+  return pooledRequest(codes);
+}
+
+async function pooledRequest(codes = ['PW']) {
   const query = new URLSearchParams();
   codes.forEach(code => query.append('country_codes', code));
   const req = new Request(`https://example.test/api/news/v1/list-country-headlines?${query}`);
@@ -60,6 +71,8 @@ beforeEach(() => {
   commands = [];
   revoked = [];
   failRevocations = false;
+  failCommand = null;
+  __resetCountryHeadlinePoolForTests();
   globalThis.fetch = async (url, init) => {
     assert.equal(String(url), 'https://redis.example.test/pipeline', 'never fetch a publisher or call a generator');
     const batch = JSON.parse(String(init?.body)) as string[][];
@@ -69,8 +82,17 @@ beforeEach(() => {
         assert.equal(command[1], REVOKED_URLS_KEY);
         return failRevocations ? { error: 'fixture read failure' } : { result: revoked };
       }
+      if (failCommand?.(command)) return { error: 'fixture failure' };
+      if (command[0] === 'SET') {
+        assert.equal(command[1], POOL_KEY, 'the handler writes only its own pool');
+        assert.deepEqual(command.slice(3), ['EX', 180]);
+        cache.set(command[1], command[2]);
+        return { result: 'OK' };
+      }
       assert.equal(command[0], 'GET', 'RSS acquisition is read-only');
-      return { result: cache.has(command[1]) ? JSON.stringify(cache.get(command[1])) : null };
+      const value = cache.get(command[1]);
+      // The pool is stored as a string; feed entries as JSON.
+      return { result: value === undefined ? null : command[1] === POOL_KEY ? value : JSON.stringify(value) };
     }));
   };
 });
@@ -395,5 +417,167 @@ describe('country headlines from existing curated RSS caches', () => {
       assert.equal((await request(codes)).res.status, 400);
     }
     assert.deepEqual(commands, []);
+  });
+});
+
+describe('the shared headline pool', () => {
+  const feedReads = () => commands.filter(command => command[1]?.startsWith('rss:')).length;
+  const poolWrites = () => commands.filter(command => command[0] === 'SET').length;
+
+  it('serves later countries from one read of the feeds, on this instance and another', async () => {
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    const first = await pooledRequest(['PW']);
+    assert.equal(first.payload.state, 'complete');
+    assert.ok(feedReads() > 900, `${feedReads()} feed reads to build the pool`);
+
+    commands = [];
+    const sameInstance = await pooledRequest(['PW']);
+    // The revocation read is memoized too, so nothing is left to ask Redis.
+    assert.deepEqual(commands.filter(command => command[0] !== 'SMEMBERS'), []);
+    assert.deepEqual(sameInstance.payload, first.payload, 'including readAt, the time the feeds were read');
+
+    commands = [];
+    __resetCountryHeadlinePoolForTests();
+    const otherInstance = await pooledRequest(['PW', 'AU']);
+    assert.deepEqual(commands.filter(command => command[0] !== 'SMEMBERS'), [['GET', POOL_KEY]]);
+    assert.deepEqual(otherInstance.payload, first.payload);
+    assert.equal(drainResponseHeaders(otherInstance.req)?.['X-No-Cache'], undefined);
+  });
+
+  it('applies revocations, the age cutoff and future tolerance when it serves, not when it reads', async () => {
+    const now = Date.now();
+    const palau = (source: string, path: string, publishedAt: number) =>
+      article(source, { title: `Palau story ${path}`, link: `https://islandtimes.org/${path}`, publishedAt });
+    put('Island Times (Palau)', [
+      palau('Island Times (Palau)', 'newest', now - 60_000),
+      palau('Island Times (Palau)', 'second', now - 120_000),
+      palau('Island Times (Palau)', 'ageing', now - 96 * 3600_000 + 30_000),
+      palau('Island Times (Palau)', 'ahead', now + 3600_000 + 30_000),
+    ]);
+    // One link spelled two ways: the raw spelling is revocable on its own, and
+    // the other feed's copy of the same article then takes its place.
+    put('Guardian World', [article('Guardian World', { title: 'Palau raw spelling', link: 'https://WWW.theguardian.com/palau', publishedAt: now - 30_000 })]);
+    put('Guardian Pacific', [article('Guardian Pacific', { title: 'Palau second copy', link: 'https://www.theguardian.com/palau', publishedAt: now - 30_000 })]);
+    const titles = (result: Awaited<ReturnType<typeof pooledRequest>>) => result.payload.countries.PW.items.map(row => row.title);
+    assert.deepEqual(titles(await pooledRequest()), ['Palau raw spelling', 'Palau story newest', 'Palau story second', 'Palau story ageing']);
+
+    commands = [];
+    revoked = ['https://WWW.theguardian.com/palau', 'https://islandtimes.org/newest'];
+    __resetRevocationMemoForTest();
+    const realNow = Date.now;
+    Date.now = () => now + 60_000;
+    try {
+      assert.deepEqual(titles(await pooledRequest()), ['Palau story ahead', 'Palau second copy', 'Palau story second']);
+    } finally {
+      Date.now = realNow;
+    }
+    assert.equal(feedReads(), 0);
+
+    failRevocations = true;
+    __resetRevocationMemoForTest();
+    const closed = await pooledRequest();
+    assert.deepEqual([closed.payload.countries, closed.payload.state, closed.payload.feedCached], [{}, 'unavailable', 0]);
+    assert.equal(closed.payload.feedTotal, entries.length);
+    assert.equal(drainResponseHeaders(closed.req)?.['X-No-Cache'], '1');
+  });
+
+  it('reads the feeds again once the pool is three minutes old', async () => {
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    const first = await pooledRequest();
+    const realNow = Date.now;
+    Date.now = () => realNow() + 180_000;
+    try {
+      commands = [];
+      const later = await pooledRequest();
+      assert.ok(feedReads() > 900, 'neither the held pool nor the stored one is used past its age');
+      assert.notEqual(later.payload.readAt, first.payload.readAt);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  it('never reuses a partial, failed or empty read', async () => {
+    const countryKey = rssFeedCountryCacheKey('full', feed('Guardian Africa').url);
+    const cases: [string, () => void, () => void][] = [
+      ['a missing feed', () => cache.delete(rssFeedCacheKey('full', feed('Guardian Pacific').url)), () => put('Guardian Pacific', [])],
+      ['a failed country-row read', () => { failCommand = command => command[1] === countryKey; }, () => { failCommand = null; }],
+      ['no rows at all', () => put('Island Times (Palau)', []), () => {}],
+    ];
+    for (const [label, breakIt, repair] of cases) {
+      put('Island Times (Palau)', [article('Island Times (Palau)')]);
+      breakIt();
+      commands = [];
+      await pooledRequest();
+      await pooledRequest();
+      assert.equal(poolWrites(), 0, label);
+      assert.ok(feedReads() > 1800, `${label}: both requests read the feeds`);
+      repair();
+    }
+  });
+
+  it('reads the feeds again when the stored pool cannot be read or decoded', async () => {
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    const first = await pooledRequest();
+    for (const damage of [
+      () => cache.set(POOL_KEY, 'not a pool'),
+      () => { failCommand = command => command[1] === POOL_KEY; },
+    ]) {
+      damage();
+      __resetCountryHeadlinePoolForTests();
+      commands = [];
+      const again = await pooledRequest();
+      assert.deepEqual(again.payload.countries, first.payload.countries);
+      assert.equal(again.payload.state, 'complete');
+      assert.ok(feedReads() > 900);
+    }
+  });
+
+  it('reads the feeds again when the pool was not stored or counts another feed list', async () => {
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    failCommand = command => command[0] === 'SET';
+    assert.equal((await pooledRequest()).payload.state, 'complete');
+    commands = [];
+    await pooledRequest();
+    assert.ok(feedReads() > 900, 'a failed write holds nothing');
+
+    failCommand = null;
+    await pooledRequest();
+    const stored = gunzipSync(Buffer.from(cache.get(POOL_KEY) as string, 'base64')).toString();
+    cache.set(POOL_KEY, gzipSync(JSON.stringify({ ...JSON.parse(stored), feedTotal: 1 })).toString('base64'));
+    __resetCountryHeadlinePoolForTests();
+    commands = [];
+    assert.equal((await pooledRequest()).payload.feedTotal, entries.length);
+    assert.ok(feedReads() > 900);
+  });
+
+  it('keeps a preview deployment on its own pool key', async () => {
+    process.env.VERCEL_ENV = 'preview';
+    process.env.VERCEL_GIT_COMMIT_SHA = 'abcdef1234';
+    __resetKeyPrefixCacheForTests();
+    const prefix = 'preview:abcdef12:';
+    cache = new Map([...cache].map(([key, value]) => [prefix + key, value]));
+    cache.set(prefix + rssFeedCacheKey('full', feed('Island Times (Palau)').url), { items: [article('Island Times (Palau)')] });
+    const answer = globalThis.fetch;
+    const poolCommands: string[] = [];
+    globalThis.fetch = async (url, init) => {
+      const batch = JSON.parse(String(init?.body)) as string[][];
+      poolCommands.push(...batch.filter(command => command[1]?.endsWith(POOL_KEY)).map(command => `${command[0]} ${command[1]}`));
+      return answer(url, { ...init, body: JSON.stringify(batch.map(([verb, key, ...rest]) => [verb, key === prefix + POOL_KEY || verb === 'SMEMBERS' ? key.slice(prefix.length) : key, ...rest])) });
+    };
+    try {
+      assert.equal((await pooledRequest()).payload.state, 'complete');
+    } finally {
+      delete process.env.VERCEL_GIT_COMMIT_SHA;
+    }
+    assert.deepEqual(poolCommands, [`GET ${prefix}${POOL_KEY}`, `SET ${prefix}${POOL_KEY}`]);
+  });
+
+  it('shares one read between concurrent callers', async () => {
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    const results = await Promise.all(Array.from({ length: 8 }, () => pooledRequest()));
+    assert.equal(commands.filter(command => command[1] === POOL_KEY && command[0] === 'GET').length, 1);
+    assert.equal(feedReads(), new Set(commands.map(command => command[1]).filter(key => key?.startsWith('rss:'))).size);
+    assert.equal(poolWrites(), 1);
+    for (const result of results) assert.equal(result.payload.countries.PW.items.length, 1);
   });
 });
