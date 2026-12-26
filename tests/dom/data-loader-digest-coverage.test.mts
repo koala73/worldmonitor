@@ -928,6 +928,25 @@ describe('digest coverage follows the selected browser response', () => {
       expect(captured()[0]!.ctx.tags).toMatchObject({ 'digest.failure': 'network', 'digest.fallback': 'none', 'digest.retry': 'failed' });
     });
 
+    it('keeps partial feed counts even when nothing is eligible for display', async () => {
+      const { internal, updateDigestCoverage } = await makeLoader();
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(digest('partial', 0)));
+      expect(await internal.tryFetchDigest()).toBeNull();
+      expect(updateDigestCoverage).toHaveBeenCalledWith(expect.objectContaining({ state: 'partial' }));
+      expect(internal.persistDigest).not.toHaveBeenCalled();
+    });
+
+    it('retires the older copy after a no-store fresh response during a revocation', async () => {
+      const { internal } = await makeLoader();
+      internal.lastGoodDigest = { key: internal.digestCacheKey(), data: digest('complete') };
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(digest('partial'), {
+        headers: { 'Cache-Control': 'no-store' },
+      }));
+      expect(await internal.tryFetchDigest()).not.toBeNull();
+      expect(internal.lastGoodDigest).toBeNull();
+      expect(internal.persistDigest).not.toHaveBeenCalled();
+    });
+
     it('reports an empty first response even when category keys remain', async () => {
       const { internal } = await makeLoader();
       internal.digestCacheKey = () => 'digest:current';

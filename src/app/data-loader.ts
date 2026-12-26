@@ -148,7 +148,7 @@ import { filterBySentiment } from '@/services/sentiment-gate';
 import { dedupeHappyItems, isBreakthroughStory, isHeroStory, selectCuratedHappyItems } from '@/services/happy-selection';
 import type { PositiveGeoEvent } from '@/services/positive-events-geo';
 import type { HappyContentCategory } from '@/services/positive-classifier';
-import { getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
+import { deletePersistentCache, getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
 import { getActiveFrameworkForPanel, subscribeFrameworkChange } from '@/services/analysis-framework-store';
 import type {
   RegimeMacroContext,
@@ -778,10 +778,12 @@ export class DataLoaderManager implements AppModule {
         const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
         const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== language);
         const data = await resp.json() as ListFeedDigestResponse;
+        const restricted = !isCrossLanguageFallback && isRestrictedFreshDigest(resp, data);
+        if (restricted) await this.invalidateDigest(digestCacheKey(edition, language));
         if (!digestHasItems(data)) return null;
         if (isCrossLanguageFallback) this.crossLanguageFallbackDigests.add(data);
         // As for the home digest (#7084), a stale or cross-language replay must not restart the saved copy's clock.
-        if (data.coverage?.servedStale !== true && !isCrossLanguageFallback) {
+        if (!restricted && data.coverage?.servedStale !== true && !isCrossLanguageFallback) {
           this.persistDigest(digestCacheKey(edition, language), data);
         }
         return data;
@@ -964,10 +966,12 @@ export class DataLoaderManager implements AppModule {
       const data = await resp.json() as ListFeedDigestResponse;
       phase = 'response';
       const catCount = countPopulatedCategories(data);
+      const restricted = !isCrossLanguageFallback && isRestrictedFreshDigest(resp, data);
+      if (restricted) await this.invalidateDigest(requestKey);
       // A 200 with no populated categories leaves every preset panel without news. Use the
       // browser fallback and protect the saved digest (#5877). An explicit
       // unavailable state makes the request eligible for the existing retry.
-      if (catCount === 0) throw new EmptyDigestError(data?.coverage?.state === 'unavailable');
+      if (catCount === 0) throw new EmptyDigestError(data, isCrossLanguageFallback);
       markLcpDebug('wm:data:feed-digest-ready', { categories: catCount });
       console.info(`[News] Digest fetched: ${catCount} populated categories`);
       // #7084: do NOT reset the client's own six-hour clock with content the
@@ -984,7 +988,7 @@ export class DataLoaderManager implements AppModule {
           `[News] Digest served stale (${data.coverage?.staleReason || 'unknown'}, ` +
             `${data.coverage?.staleAgeSeconds ?? 0}s) — rendering without re-persisting`,
         );
-      } else {
+      } else if (!restricted) {
         this.persistDigest(requestKey, data);
       }
       this.digestBreaker = { state: 'closed', failures: 0, cooldownUntil: 0 };
@@ -1010,7 +1014,7 @@ export class DataLoaderManager implements AppModule {
         this.reportDigestCoverage(data, undefined, 'device', generation);
         return { digest: data, servedStale: true };
       }
-      this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
+      if (!restricted) this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
       this.lastGoodDigestWriteSeq += 1;
       // A retry that answered with no stories left the panels as empty as the
       // failure did, so it is not a recovery.
@@ -1064,6 +1068,13 @@ export class DataLoaderManager implements AppModule {
         firstFailure ? 'failed' : 'none',
         firstFailure ? failure : undefined,
       );
+      if (!fallback && currentKey === requestKey && e instanceof EmptyDigestError && e.partial) {
+        // The feed counts still describe this attempt, even with no stories
+        // eligible for display. Keep the partial coverage row and boot mark.
+        markLcpDebug('wm:data:feed-digest-ready', { categories: 0 });
+        this.reportDigestCoverage(e.partial, undefined, 'device', generation);
+        return null;
+      }
       this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'device', generation);
       return fallback ? { digest: fallback, servedStale: true } : null;
     }
@@ -1151,6 +1162,12 @@ export class DataLoaderManager implements AppModule {
    * the fallback at the cost of the load it is protecting. A read failure is
    * treated as "nothing cached" and the write proceeds — the previous behaviour.
    */
+  private async invalidateDigest(key: string): Promise<void> {
+    if (this.lastGoodDigest?.key === key) this.lastGoodDigest = null;
+    this.lastGoodDigestWriteSeq++;
+    await this.digestPersistenceQueue.invalidate(() => deletePersistentCache(key));
+  }
+
   private persistDigest(key: string, data: ListFeedDigestResponse): void {
     this.digestPersistenceQueue.enqueue(key, data);
   }
@@ -6434,7 +6451,7 @@ export function classifyDigestFetchFailure(error: unknown, deadlineExpired = fal
   if (name === 'AbortError' && deadlineExpired) return 'timeout';
   const status = /^HTTP (\d{3})$/.exec(message)?.[1];
   if (status) return status.startsWith('5') ? 'http-5xx' : 'http-4xx';
-  if (message === 'digest returned 0 categories') return 'empty-body';
+  if (message === 'digest returned 0 categories' || message === 'digest returned no stories') return 'empty-body';
   if (error instanceof TypeError) return 'network';
   return 'other';
 }
@@ -6465,9 +6482,20 @@ function isRetryableDigestFailure(error: unknown, deadlineExpired: boolean): boo
   return kind === 'timeout' || kind === 'network' || kind === 'http-5xx';
 }
 
+// The gateway marks fresh replies no-store while URL revocations are
+// active. Never revive a previously cached story after such a refresh.
+function isRestrictedFreshDigest(response: Response, data: ListFeedDigestResponse): boolean {
+  return (data?.coverage?.state === 'complete' || data?.coverage?.state === 'partial')
+    && !data.coverage.servedStale && /\bno-store\b/i.test(response.headers?.get?.('Cache-Control') ?? '');
+}
+
 class EmptyDigestError extends Error {
-  constructor(readonly unavailable: boolean) {
-    super('digest returned 0 categories');
+  readonly unavailable: boolean;
+  readonly partial?: ListFeedDigestResponse;
+  constructor(data: ListFeedDigestResponse, crossLanguage: boolean) {
+    super('digest returned no stories');
+    this.unavailable = data?.coverage?.state === 'unavailable';
+    if (!crossLanguage && data?.coverage?.state === 'partial') this.partial = data;
   }
 }
 

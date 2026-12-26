@@ -224,6 +224,12 @@ export class DigestPersistenceQueue<T extends DigestCategoryCarrier> {
       .catch(() => {});
   }
 
+  /** Serialize removal after any pending writes for the same browser. */
+  invalidate(remove: () => Promise<void>): Promise<void> {
+    this.chain = this.chain.then(remove).catch(() => {});
+    return this.chain;
+  }
+
   whenIdle(): Promise<void> {
     return this.chain;
   }
