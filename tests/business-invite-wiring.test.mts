@@ -52,7 +52,7 @@ describe('App.ts accept-business-invite URL flow wiring', () => {
     );
     assert.match(
       src,
-      /assertAccountStillCurrent\(userId, operation\);\s*\n\s*showToast\(isEnterpriseInvite \? 'You have joined the Enterprise account' : 'Pro seat activated'\)/,
+      /assertAccountStillCurrent\(userId, operation\);\s*\n\s*this\.panelLayout\.reloadTeamDashboards\(\);\s*\n\s*showToast\(isEnterpriseInvite \? 'You have joined the Enterprise account' : 'Pro seat activated'\)/,
       'a late A mutation must not show its success toast after Clerk selects B',
     );
     assert.match(
@@ -60,6 +60,18 @@ describe('App.ts accept-business-invite URL flow wiring', () => {
       /\} catch \(err\) \{\s*\n\s*const kind = businessInviteErrorKind\(err\);\s*\n\s*failureKind = kind;\s*\n\s*if \(!isAccountStillCurrent\(userId\)\) return;/,
       'errors from a departed account must stay silent in the new account UI',
     );
+  });
+
+  it('reloads team dashboards once an accepted invite put this tab on a team', async () => {
+    const src = await read('src/App.ts');
+    assert.match(
+      src,
+      /assertAccountStillCurrent\(userId, operation\);\s*\n\s*this\.panelLayout\.reloadTeamDashboards\(\);/,
+      'a "no team" answer otherwise stands for minutes after joining',
+    );
+    const layout = await read('src/app/panel-layout.ts');
+    assert.match(layout, /reloadTeamDashboards\(\): void \{\s*\n\s*void this\.team\.reload\(\{ fresh: true \}\);/);
+    assert.match(layout, /this\.team\.setPrincipal\(state\.user\?\.id \?\? null, getEntitlementState\(\)\?\.planKey \?\? null\);/);
   });
 
   it('bails silently when the Convex client/api failed to load', async () => {
