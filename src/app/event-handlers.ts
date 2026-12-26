@@ -1,4 +1,5 @@
 import { observeDashboardFirstInteraction } from '@/components/dashboard-interaction-analytics';
+import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import type {
   AppContext,
   AppModule,
@@ -2364,6 +2365,8 @@ export class EventHandlerManager implements AppModule {
     this.writeUrlState();
   }
 
+  private layerStorageFailed = false;
+
   applyMapLayerChange(layer: keyof MapLayers, enabled: boolean, source: 'user' | 'programmatic'): void {
     console.log(`[App.onLayerChange] ${layer}: ${enabled} (${source})`);
     if (!isAgentAnalyticsSuppressed()) {
@@ -2373,7 +2376,17 @@ export class EventHandlerManager implements AppModule {
       }
     }
     this.ctx.mapLayers[layer] = enabled;
-    saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
+    const saved = saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
+    if (source === 'user') {
+      const persisted = saved && loadFromStorage<Partial<MapLayers>>(STORAGE_KEYS.mapLayers, {})[layer] === enabled;
+      if (!persisted && !this.layerStorageFailed) {
+        showToast(t('components.intelligenceFindings.breakingAlertsNotSaved'));
+        enqueueSentryCall(s => s.captureMessage('Map layer preference not saved', {
+          level: 'warning', tags: { stage: saved ? 'readback' : 'write' },
+        }));
+      }
+      this.layerStorageFailed = !persisted;
+    }
     this.syncUrlState();
 
     const sourceIds = LAYER_TO_SOURCE[layer];

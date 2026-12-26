@@ -47,6 +47,29 @@ describe('applyMapLayerChange persists map layers', () => {
     localStorage.clear();
   });
 
+  it.each(['QuotaExceededError', 'SecurityError', 'ignored'])('warns on a %s write and keeps the current view', (failure) => {
+    const layers = { hotspots: false };
+    const manager = createManager(layers);
+    saveToStorage(STORAGE_KEYS.mapLayers, layers);
+    const storage = localStorage;
+    vi.stubGlobal('localStorage', {
+      getItem: storage.getItem.bind(storage),
+      setItem(key: string, value: string) {
+        if (key !== STORAGE_KEYS.mapLayers) return storage.setItem(key, value);
+        if (failure !== 'ignored') throw new DOMException('blocked', failure);
+      },
+    });
+    try {
+      manager.applyMapLayerChange('hotspots', true, 'user');
+      expect(layers.hotspots).toBe(true);
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.mapLayers)!)).toEqual({ hotspots: false });
+      expect(document.querySelector('.toast-notification[role="status"]')).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      manager.destroy();
+    }
+  });
+
   it('writes the updated layer set to STORAGE_KEYS.mapLayers', () => {
     const mapLayers = { conflicts: false };
     const manager = createManager(mapLayers);
