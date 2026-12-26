@@ -140,7 +140,7 @@ describe('processEvent — an alert delivered to a channel', () => {
       if (url.includes('/LRANGE/')) return Response.json({ result: held });
       if (url.startsWith('https://api.telegram.org/')) {
         sends.push(JSON.parse(String(init?.body)).text);
-        return Response.json({ ok: true });
+        return Response.json({ ok: true, result: { message_id: 1 } });
       }
       return Response.json({ result: 'OK' });
     };

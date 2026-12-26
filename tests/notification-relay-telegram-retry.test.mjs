@@ -81,17 +81,28 @@ describe('notification-relay sendTelegram retry discipline', () => {
     let callCount = 0;
     globalThis.fetch = async () => {
       callCount++;
-      return makeRes(200, { ok: true });
+      return makeRes(200, { ok: true, result: { message_id: 123 } });
     };
     const ok = await sendTelegram('user-1', 'chat-1', 'hello');
     assert.equal(ok, true, 'sendTelegram should return true on 200');
     assert.equal(callCount, 1, 'fetch should be called exactly once on 200');
   });
 
+  it('does not count or retry an unconfirmed 200', async () => {
+    for (const body of ['<html>gateway</html>', '{"ok":false,"result":{"message_id":1}}', '{"ok":true}', '{"ok":true,"result":{"message_id":0}}']) {
+      let calls = 0;
+      globalThis.fetch = async () => { calls++; return new Response(body); };
+      let uncertain = false;
+      assert.equal(await sendTelegram('test', 'test', 'hello', 0, () => { uncertain = true; }), false);
+      assert.equal(uncertain, !body.includes('"ok":false'));
+      assert.equal(calls, 1);
+    }
+  });
+
   it('retries once on 429 then succeeds (returns true, fetch called twice)', async () => {
     const responses = [
       makeRes(429, { parameters: { retry_after: 0 } }),
-      makeRes(200, { ok: true }),
+      makeRes(200, { ok: true, result: { message_id: 234 } }),
     ];
     let callCount = 0;
     globalThis.fetch = async () => {

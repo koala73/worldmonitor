@@ -95,7 +95,7 @@ async function drive(rules, event, { channelsFor = () => [TELEGRAM], onSend = as
     if (parsed.hostname === 'api.telegram.org') {
       await onSend(rowsNow());
       sentAt.push(Date.now());
-      return { status: 200, ok: true, json: async () => ({ ok: true }) };
+      return { status: 200, ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
     }
     if (parsed.pathname === '/pipeline' || parsed.pathname === '/multi-exec') {
       const results = JSON.parse(opts.body).map(([cmd, key, ...args]) => {
