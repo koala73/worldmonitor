@@ -376,8 +376,8 @@ describe('runner dispatch', () => {
     };
   }
 
-  // The DOM half runs the whole vitest project, not the changed files, under
-  // the hook's 2-worker cap. Measured 2026-10-20 at 269 files: 129s on an idle
+  // Broad DOM runs still use the hook's 2-worker cap.
+  // Measured 2026-10-20 at 269 files: 129s on an idle
   // machine, so the 120s budget the node half uses killed every push that
   // touched tests/dom/ with no test having failed.
   test('the DOM suite gets its own budget, sized for the whole project', () => {
@@ -422,10 +422,23 @@ describe('runner dispatch', () => {
     assert.equal(padded.budget, '0600');
   });
 
-  test('a changed DOM test runs the vitest project', () => {
-    const { status, invocations } = runDispatch('run-dom', ['tests/dom/gate-action.test.mts']);
+  test('forwards all changed DOM tests to the vitest project in one run', () => {
+    const files = ['tests/dom/gate-action.test.mts', 'tests/dom/nested/deep-panel.test.mjs'];
+    const { status, invocations } = runDispatch('run-dom', files);
     assert.equal(status, 0);
-    assert.equal(invocations, 'npm run test:dom');
+    assert.equal(invocations, `npm run test:dom -- ${files.join(' ')}`);
+  });
+
+  test('shared changes and ambiguous filters keep the full DOM suite', () => {
+    const files = ['tests/dom/gate-action.test.mts'];
+    for (const result of [
+      runDispatch('run-dom', files, { env: { WM_PREPUSH_DOM_FULL: 'true' } }),
+      runDispatch('run-dom', [...files, 'tests/dom/panel:42.test.mjs']),
+      runDispatch('run-dom', [...files, 'tests/dom/panel with spaces.test.mts']),
+    ]) {
+      assert.equal(result.status, 0);
+      assert.equal(result.invocations, 'npm run test:dom');
+    }
   });
 
   test('an empty DOM list runs nothing and does not fail the push', () => {
