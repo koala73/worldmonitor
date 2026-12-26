@@ -535,15 +535,19 @@ describe('topic history storage', () => {
 
   it('does not fetch the plain copy when this build wrote it last, however slow that run was', async () => {
     const gets = [];
-    const { redis, clock } = withSurge([[COMPACT, encodeTopicHistory(busy())], [PLAIN, plainJson(busy())]], NOW - TICK + 90_000);
+    const { redis, store, writes, clock } = withSurge([[COMPACT, encodeTopicHistory(busy())], [PLAIN, plainJson(busy())]], NOW - TICK + 90_000);
     const watched = async (command) => {
-      if (command[0] === 'GET' && command[1] === PLAIN) gets.push(command[1]);
+      if (command[0] === 'GET' && command[1] === PLAIN) gets.push(new Date(clock.nowMs).toISOString());
+      if (command[0] === 'SET' && command[1] === PLAIN) clock.nowMs += 90_000; // the copy lands late in its run
       return redis(command);
     };
     for (const nowMs of [NOW, NOW + TICK, NOW + 14 * HOUR, NOW + 14 * HOUR + TICK]) {
       clock.nowMs = nowMs;
-      await runTick(watched, { nowMs, editions: ['full'] });
+      store.set(DIGEST, JSON.stringify(digestWith([...STORY, ...surge], nowMs)));
+      const tick = await runTick(watched, { nowMs, editions: ['full'] });
+      assert.equal(tick.editionsEvaluated, 1);
     }
+    assert.deepEqual(writes, [COMPACT, COMPACT, PLAIN, COMPACT, COMPACT], 'the third tick writes the daily copy');
     assert.deepEqual(gets, []);
   });
 
