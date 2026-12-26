@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { cleanLintCache } from '../scripts/lib/clean-lint-cache.mjs';
 
 import {
   checkEdgeNodeImports,
@@ -445,6 +450,36 @@ describe('enforce-agent-invariants', () => {
       );
       assert.equal(checkNoStrayBundleFixtures(['scripts/seed-foo.mjs']).length, 0);
     });
+  });
+
+  it('invalidates clean files when health keys, leaf panels or local sources change', (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'wm-invariants-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    for (const dir of ['api', 'src/components', 'src/app', 'server/worldmonitor']) {
+      mkdirSync(join(root, dir), { recursive: true });
+    }
+    const write = (file, code) => writeFileSync(join(root, file), code);
+    const checker = new URL('../scripts/enforce-agent-invariants.mjs', import.meta.url);
+    const scan = () => runAllChecks(root, { cache: cleanLintCache(root, checker) });
+    write('server/worldmonitor/a.ts', "getCachedJson('test:seed')");
+    write('src/components/Base.ts', 'export class BasePanel extends Panel {}');
+    write('src/components/Child.ts', 'export class ChildPanel extends BasePanel {}');
+    write('src/app/panel-layout.ts', 'new ChildPanel()');
+    assert.deepEqual(scan(), []);
+    const cache = cleanLintCache(root, checker);
+    const key = cache.key('src/app/panel-layout.ts', 'new ChildPanel()');
+    assert.equal(cache.get(key), 0, 'the clean run must produce a usable cache entry');
+    assert.deepEqual(scan(), []);
+    write('api/health.js', "const key = 'test:seed'");
+    write('src/components/Child.ts', '');
+    write('src/new.ts', 'globalThis.fetch.bind(globalThis)');
+    const expected = runAllChecks(root);
+    assert.deepEqual(expected.map(v => v.rule).sort(), [
+      'no-fetch-bind', 'panel-layout-registration', 'seed-owned-redis-raw-read',
+    ]);
+    assert.deepEqual(scan(), expected);
+    assert.deepEqual(scan(), expected, 'a failing run cannot publish clean results');
   });
 
   it('passes cleanly on the current repository (isolated from parallel bundle-runner fixtures)', () => {
