@@ -26,5 +26,14 @@ if [ -z "${LOCAL_API_TOKEN:-}" ]; then
 fi
 
 node /app/render-nginx-realip.mjs
-envsubst '$LOCAL_API_PORT $LOCAL_API_TOKEN' < /etc/nginx/nginx.conf.template > /tmp/nginx.conf
+
+# nginx refuses to start on an IPv6 listener when the kernel has IPv6 turned off,
+# so add it only where the kernel offers IPv6.
+NGINX_IPV6_LISTEN=""
+if [ -f /proc/net/if_inet6 ]; then
+  NGINX_IPV6_LISTEN="listen [::]:8080;"
+fi
+export NGINX_IPV6_LISTEN
+
+envsubst '$LOCAL_API_PORT $LOCAL_API_TOKEN $NGINX_IPV6_LISTEN' < /etc/nginx/nginx.conf.template > /tmp/nginx.conf
 exec /usr/bin/supervisord -c /etc/supervisor/conf.d/worldmonitor.conf

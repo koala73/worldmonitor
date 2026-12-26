@@ -152,7 +152,7 @@ USER appuser
 EXPOSE 8080
 
 # Healthcheck via nginx. Use 127.0.0.1 (not localhost - that resolves to ::1
-# first, where nginx does not listen). Probe /api/sidecar-health, a dedicated
+# first, where nginx may not listen). Probe /api/sidecar-health, a dedicated
 # auth-exempt liveness route in the sidecar (local-api-server.mjs): reaching it
 # through nginx's /api/ proxy verifies BOTH nginx and the node sidecar are up,
 # unlike a static "/" probe which only proves nginx is serving. Keep this off
