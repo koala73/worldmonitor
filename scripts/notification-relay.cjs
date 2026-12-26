@@ -113,6 +113,83 @@ if (!RELAY_SECRET) { console.error('[relay] CONVEX_NOTIFICATION_RELAY_SECRET not
 
 const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
 
+// Users are served at the same time (DELIVERY_USER_CONCURRENCY), so providers
+// with one limit for all our sends get a minimum gap between requests, retries
+// included. A send that stays rate limited is lost, because its dedup claim is
+// kept. Resend allows 10 requests/s, shared with Convex and the digest worker:
+// 200 ms uses at most half. Telegram allows about 30/s per bot: 50 ms is 20/s.
+// Discord allows 50/s per IP address: 40 ms is 25/s.
+const RESEND_MIN_GAP_MS = 200;
+const TELEGRAM_MIN_GAP_MS = 50;
+const DISCORD_MIN_GAP_MS = 40;
+
+// Runs one provider's requests in turn, their starts at least minGapMs apart.
+// The gap runs from when a request was let through, so requests held up by a
+// stalled event loop do not go out together. `refusedForMs(result)` is how long
+// a 429 asks us to wait, 0 for any other answer. After a 429 nothing starts
+// until that wait ends, and then one request at a time until one is not refused.
+function createSendGate(minGapMs) {
+  let nextAt = 0;
+  let refusedAt = null;
+  let queue = Promise.resolve();
+  return async (request, refusedForMs) => {
+    const turn = queue;
+    let letNextThrough;
+    queue = new Promise(r => { letNextThrough = r; });
+    await turn;
+    try {
+      for (let waitMs; (waitMs = nextAt - performance.now()) > 0;) await new Promise(r => setTimeout(r, waitMs));
+      const startedAt = performance.now();
+      nextAt = startedAt + minGapMs;
+      if (refusedAt === null) letNextThrough();
+      const result = await request();
+      const waitMs = refusedForMs(result);
+      if (waitMs > 0) {
+        refusedAt = performance.now();
+        nextAt = Math.max(nextAt, refusedAt + waitMs);
+      } else if (startedAt >= refusedAt) {
+        refusedAt = null; // A request already in flight at the 429 proves nothing.
+      }
+      return result;
+    } finally {
+      letNextThrough();
+    }
+  };
+}
+
+const telegramGate = createSendGate(TELEGRAM_MIN_GAP_MS);
+const discordGate = createSendGate(DISCORD_MIN_GAP_MS);
+const resendGate = createSendGate(RESEND_MIN_GAP_MS);
+
+// Slack, Discord and Telegram each accept about one message a second at one
+// webhook or chat, and two users can share one.
+const DESTINATION_GAP_MS = 1000;
+
+// `take(key)` resolves when no send to that destination is running and the last
+// one, retries included, ended at least DESTINATION_GAP_MS ago. Call what it
+// returns when done.
+function createDestinationTurns() {
+  const turns = new Map();
+  return async (key) => {
+    const previous = turns.get(key);
+    let release;
+    turns.set(key, new Promise(r => { release = r; }));
+    const waitMs = previous ? (await previous) - performance.now() : 0;
+    if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
+    return () => release(performance.now() + DESTINATION_GAP_MS);
+  };
+}
+
+function destinationKey(channel) {
+  let destination = channel.chatId ?? channel.email ?? channel.endpoint ?? channel.notionTargetId;
+  if (channel.webhookEnvelope) {
+    // Two envelopes of one URL differ, so compare the URL. The send itself
+    // reports an envelope that cannot be read.
+    try { destination = decrypt(channel.webhookEnvelope); } catch { destination = channel.webhookEnvelope; }
+  }
+  return `${channel.channelType}:${destination}`.toLowerCase();
+}
+
 // Fetch alertRules via the shared-secret /relay/enabled-rules
 // action. The underlying queries are internal
 // (GHSA-r649-4cqj-w93h) — unreachable via ConvexHttpClient — so we go through
@@ -1070,12 +1147,20 @@ async function sendTelegram(userId, chatId, text, _retryCount = 0) {
     console.warn('[relay] Telegram: TELEGRAM_BOT_TOKEN not set — skipping');
     return false;
   }
-  const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
-    body: JSON.stringify({ chat_id: chatId, text }),
-    signal: AbortSignal.timeout(10000),
-  });
+  let wait = 0;
+  const res = await telegramGate(async () => {
+    const response = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
+      body: JSON.stringify({ chat_id: chatId, text }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (response.status === 429) {
+      const body = await response.json().catch(() => ({}));
+      wait = ((body.parameters?.retry_after ?? 5) + 1) * 1000;
+    }
+    return response;
+  }, () => wait);
   if (res.status === 403 || res.status === 400) {
     const body = await res.json().catch(() => ({}));
     console.warn(`[relay] Telegram ${res.status} for ${userId}: ${body.description ?? '(no description)'}`);
@@ -1087,12 +1172,9 @@ async function sendTelegram(userId, chatId, text, _retryCount = 0) {
   }
   if (res.status === 429) {
     if (_retryCount >= 1) {
-      res.body?.cancel();
       console.warn(`[relay] Telegram 429 retry limit reached for ${userId} — bailing`);
       return false;
     }
-    const body = await res.json().catch(() => ({}));
-    const wait = ((body.parameters?.retry_after ?? 5) + 1) * 1000;
     await new Promise(r => setTimeout(r, wait));
     return sendTelegram(userId, chatId, text, _retryCount + 1); // single retry
   }
@@ -1203,14 +1285,22 @@ async function sendDiscord(userId, webhookEnvelope, text, retryCount = 0, channe
   } catch (err) {
     return recordDelivery(userId, 'discord', channel, deliveryErrorClass(err, 'URL rejected'));
   }
+  let wait = 0;
   let res;
   try {
-    res = await postJsonWithPinnedAddress(
-      safeUrl,
-      JSON.stringify(buildDiscordMessagePayload(text)),
-      { 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
-      resolvedAddresses,
-    );
+    res = await discordGate(async () => {
+      const response = await postJsonWithPinnedAddress(
+        safeUrl,
+        JSON.stringify(buildDiscordMessagePayload(text)),
+        { 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
+        resolvedAddresses,
+      );
+      if (response.status === 429) {
+        const body = await response.json().catch(() => ({}));
+        wait = ((body.retry_after ?? 1) + 0.5) * 1000;
+      }
+      return response;
+    }, () => wait);
   } catch (err) {
     return recordDelivery(userId, 'discord', channel, deliveryErrorClass(err));
   }
@@ -1218,8 +1308,6 @@ async function sendDiscord(userId, webhookEnvelope, text, retryCount = 0, channe
     if (retryCount >= 1) {
       return recordDelivery(userId, 'discord', channel, 'HTTP 429');
     }
-    const body = await res.json().catch(() => ({}));
-    const wait = ((body.retry_after ?? 1) + 0.5) * 1000;
     await new Promise(r => setTimeout(r, wait));
     return sendDiscord(userId, webhookEnvelope, text, retryCount + 1, channel);
   }
@@ -1439,7 +1527,7 @@ async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, h
     payload.html = injectUnsubscribeFooterHtml(html, unsubscribeUrl, 'Unsubscribe from alert emails');
   }
   if (tags) payload.tags = tags;
-  const result = await sendResendEmail(resend, payload, { logPrefix: '[relay]', idempotencyKey });
+  const result = await sendResendEmail(resend, payload, { logPrefix: '[relay]', idempotencyKey, gate: resendGate });
   return result.ok;
 }
 
@@ -2519,6 +2607,17 @@ async function generateEventImpact(event, rule) {
   const aiRouting = await resolveAiRoutingPolicy(rule.userId);
   const cacheKey = `impact:ai:v1:${eventHash.slice(0, 16)}:${ctxHash}${aiRoutingCacheSuffix(aiRouting)}`;
 
+  // Users served at once can share a key before the first answer is cached.
+  if (!impactsInFlight.has(cacheKey)) {
+    impactsInFlight.set(cacheKey, readOrGenerateImpact(event, rule, { ctx, variant, aiRouting, cacheKey })
+      .finally(() => impactsInFlight.delete(cacheKey)));
+  }
+  return impactsInFlight.get(cacheKey);
+}
+
+const impactsInFlight = new Map();
+
+async function readOrGenerateImpact(event, rule, { ctx, variant, aiRouting, cacheKey }) {
   try {
     const cached = await upstashRest('GET', cacheKey);
     if (cached) return cached;
@@ -3254,6 +3353,44 @@ async function processEventDelivery(event) {
   }
 }
 
+// Users served at once for one event. This is also the most users a kill
+// mid-event can leave with a dedup claim and an unfinished send.
+const DELIVERY_USER_CONCURRENCY = 5;
+
+/**
+ * Run `deliverRule` for every rule: different users at the same time, one
+ * user's rules one by one in list order.
+ *
+ * A throw ends the event, as in a plain loop over `rules`: every rule listed
+ * before the failing one still runs, and once it has thrown no rule listed
+ * after it is started. Other users may have been served while the failing rule
+ * was still running. The error is rethrown when the rules already running have
+ * settled, so nothing is sent after the event has ended.
+ */
+async function deliverRulesByUser(rules, deliverRule) {
+  const byUser = new Map();
+  rules.forEach((rule, index) => {
+    if (!byUser.has(rule.userId)) byUser.set(rule.userId, []);
+    byUser.get(rule.userId).push({ rule, index });
+  });
+  let failure = null;
+  const waiting = byUser.values(); // One iterator, shared by every worker.
+  const worker = async () => {
+    for (const userRules of waiting) {
+      for (const { rule, index } of userRules) {
+        if (failure && index > failure.index) break;
+        try {
+          await deliverRule(rule);
+        } catch (error) {
+          if (!failure || index < failure.index) failure = { index, error };
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(DELIVERY_USER_CONCURRENCY, byUser.size) }, worker));
+  if (failure) throw failure.error;
+}
+
 /**
  * Deliver one event to every matching realtime rule. `outcome` gets where the
  * event stopped (`stopped`), or `matched` and one count per rule under the
@@ -3350,12 +3487,13 @@ async function deliverToRules(event, outcome) {
   const eventSeverity = event.severity ?? 'high';
   let channelsFailedUsers = 0;
   let channelsFetchError = null;
+  const takeDestinationTurn = createDestinationTurns();
 
-  for (const rule of matching) {
+  const deliverRule = async (rule) => {
     const userTier = tierByUser.get(rule.userId) ?? 0;
     if (!freeTierAllowsEvent(userTier, eventSeverity)) {
       bump('freeSeverity');
-      continue;
+      return;
     }
     // Orbital watched-site alerts are Pro-only outright, whatever the ladder
     // admits (convex/alertRules.ts assertOrbitalAlertEntitlement). That gate
@@ -3363,7 +3501,7 @@ async function deliverToRules(event, outcome) {
     // downgraded account keeps the paid stream on its leftover rule.
     if (!freeTierAllowsEventType(userTier, event.eventType)) {
       bump('freeEventType');
-      continue;
+      return;
     }
     // Free rules must carry an explicit country scope; a legacy worldwide
     // free row delivers nothing, and an over-cap one delivers only within
@@ -3374,7 +3512,7 @@ async function deliverToRules(event, outcome) {
     const scopeOk = scope.ok || beatScope.ok;
     if (!scopeOk || (userTier < 1 && !eventMatchesDeliveryScope(event, { ...rule, countries: scope.countries, followedBeats: beatScope.beats }))) {
       bump('freeScope');
-      continue;
+      return;
     }
 
     if (rewrite.repeatAlerted?.has(rule.userId)) {
@@ -3390,11 +3528,11 @@ async function deliverToRules(event, outcome) {
       } else if (!rewrite.decision?.compound) {
         recordDedupedUser(splitPrimarySkipped, rule.userId, rewrite.primaryRepeatAlerted?.get(rule.userId) ?? Date.now());
       }
-      continue;
+      return;
     }
     if (rewrite.pacedAlerted?.has(rule.userId)) {
       bump('paced');
-      continue;
+      return;
     }
 
     const quietAction = resolveQuietAction(rule, eventSeverity);
@@ -3402,7 +3540,7 @@ async function deliverToRules(event, outcome) {
     if (quietAction === 'suppress') {
       console.log(`[relay] Quiet hours suppress for ${rule.userId} (severity=${eventSeverity}, override=${rule.quietHoursOverride ?? 'critical_only'})`);
       bump('quietHours');
-      continue;
+      return;
     }
 
     // event.payload.coalesceKey (Slot B) — when set, dedup keys on the family
@@ -3430,18 +3568,18 @@ async function deliverToRules(event, outcome) {
           }
         }
         bump('dedup');
-        continue;
+        return;
       }
       console.log(`[relay] Quiet hours hold for ${rule.userId} — queuing for batch_on_wake`);
       if (!(await holdEvent(rule.userId, rule.variant ?? 'full', JSON.stringify(event)))) {
         console.warn(`[relay] Quiet hours hold failed for ${rule.userId}: the held queue refused the event`);
         bump('holdFailed');
-        continue;
+        return;
       }
       if (rewrite.applies && dedupResult === 'new') await markDedupDelivered(heldDedupKey);
       reachedUsers.add(rule.userId);
       bump('held');
-      continue;
+      return;
     }
 
     const claim = {
@@ -3467,7 +3605,7 @@ async function deliverToRules(event, outcome) {
         }
       }
       bump('dedup');
-      continue;
+      return;
     }
 
     let channels = [];
@@ -3496,7 +3634,7 @@ async function deliverToRules(event, outcome) {
         console.warn(`[relay] Could not release the dedup claim for ${rule.userId}; this event stays suppressed for them until it expires`);
         bump('channelsFailed');
       }
-      continue;
+      return;
     }
 
     const verifiedChannels = channels.filter(c =>
@@ -3507,7 +3645,7 @@ async function deliverToRules(event, outcome) {
       rule.channels.includes(c.channelType));
     if (verifiedChannels.length === 0) {
       bump(rule.channels.length === 0 ? 'noChannelListed' : 'noChannelVerified');
-      continue;
+      return;
     }
 
     let impactText = '';
@@ -3528,6 +3666,7 @@ async function deliverToRules(event, outcome) {
     let webhookCapReached = false;
     let nonCappedChannelAttempted = false;
     for (const ch of verifiedChannels) {
+      const endDestinationTurn = await takeDestinationTurn(destinationKey(ch));
       try {
         let sent = false;
         if (ch.channelType === 'telegram' && ch.chatId) {
@@ -3580,6 +3719,8 @@ async function deliverToRules(event, outcome) {
       } catch (err) {
         nonCappedChannelAttempted = true;
         console.warn(`[relay] Delivery error for ${rule.userId}/${ch.channelType}:`, err instanceof Error ? err.message : String(err));
+      } finally {
+        endDestinationTurn();
       }
     }
     if (deliveredChannels.length > 0) {
@@ -3592,7 +3733,8 @@ async function deliverToRules(event, outcome) {
     } else {
       bump('sendFailed');
     }
-  }
+  };
+  await deliverRulesByUser(matching, deliverRule);
   if (reachedUsers.size > 0) {
     for (const [uid, ts] of splitPrimarySkipped) recordDedupedUser(dedupedUsers, uid, ts);
   }
