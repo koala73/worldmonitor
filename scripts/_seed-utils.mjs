@@ -1274,6 +1274,23 @@ export async function verifySeedKey(key) {
 }
 
 /**
+ * True when Redis holds exactly `expectedBytes` at `key`. Same timeout and
+ * retry ladder as verifySeedKey, without downloading the value.
+ */
+async function storedLengthMatches(key, expectedBytes) {
+  const { url, token } = getRedisCredentials();
+  const reply = await withRetry(
+    () => redisCommand(url, token, ['STRLEN', key], {
+      label: `Redis STRLEN ${key}`,
+      timeoutMs: SEED_VERIFY_COMMAND_TIMEOUT_MS,
+    }),
+    SEED_REDIS_RETRY_ATTEMPTS - 1,
+    SEED_REDIS_RETRY_BASE_MS,
+  );
+  return reply.result === expectedBytes;
+}
+
+/**
  * Invariant: `seed-meta:*` keys MUST be bare-shape `{fetchedAt, recordCount, ...}`.
  * Health + bundle runner + every legacy reader parses them as top-level.
  * Enveloping them turns every downstream read into `{_seed, data}` which breaks
@@ -3658,10 +3675,19 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
     });
 
     // Verify (best-effort: write already succeeded, don't fail the job on transient read issues)
+    // The first attempt compares the stored length with the bytes just published.
+    // Anything but an exact match (missing key, changed value, STRLEN refused)
+    // leaves the verdict to the full read. It proves length, not content. Only a
+    // plain object or array qualifies: null, Infinity or a toJSON result can store
+    // a matching length that readers unwrap to nothing.
+    const lengthProvesPublish = publishData !== null && typeof publishData === 'object'
+      && typeof publishData.toJSON !== 'function';
     let verified = false;
     for (let attempt = 0; attempt < SEED_VERIFY_ATTEMPTS; attempt++) {
       try {
-        verified = !!(await verifySeedKey(canonicalKey));
+        verified = attempt === 0 && lengthProvesPublish
+          ? await storedLengthMatches(canonicalKey, payloadBytes)
+          : !!(await verifySeedKey(canonicalKey));
         if (verified) break;
         if (attempt < SEED_VERIFY_ATTEMPTS - 1) {
           await new Promise(r => setTimeout(r, SEED_VERIFY_RETRY_DELAY_MS));

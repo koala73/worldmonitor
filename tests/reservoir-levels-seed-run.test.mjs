@@ -47,6 +47,7 @@ const evalScript = ([script, numKeys, ...rest]) => {
 const command = ([verb, key, value, ...args]) => {
   if (verb === 'EVAL') return evalScript([key, value, ...args]);
   if (verb === 'GET') return values.get(key) ?? null;
+  if (verb === 'STRLEN') return Buffer.byteLength(values.get(key) ?? '');
   if (verb === 'EXISTS') return values.has(key) ? 1 : 0;
   if (verb === 'SET') {
     if (args.includes('NX') && values.has(key)) return null;

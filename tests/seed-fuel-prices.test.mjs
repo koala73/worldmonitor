@@ -35,6 +35,7 @@ function runFuelDateSeed({ now, bulletin, spain, previous = null, previousWeek =
     const { now, bulletin, spain, previous, previousWeek, regular, diesel, fx, lockBusy, priorReadFails, previousWeekReadFails } = JSON.parse(process.env.FUEL_DATE_FIXTURE);
     mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
     const key = 'economic:fuel-prices:v1';
+    let storedBytes = 0;
     globalThis.fetch = async (input, init) => {
       const url = new URL(String(input));
       switch (url.hostname) {
@@ -56,10 +57,14 @@ function runFuelDateSeed({ now, bulletin, spain, previous = null, previousWeek =
           }
           if (op === 'DEL' || (op === 'EVAL' && script.includes("redis.call('DEL'"))) return Response.json({ result: 1 });
           if (op === 'EVAL' && script.includes('PEXPIRE')) {
-            if (keys === 2 && target === key) console.log('FUEL_SNAPSHOT=' + payload);
+            if (keys === 2 && target === key) {
+              storedBytes = Buffer.byteLength(payload);
+              console.log('FUEL_SNAPSHOT=' + payload);
+            }
             if (keys === 2 && target === key + ':prev') console.log('FUEL_WOW_BASELINE=' + payload);
             return Response.json({ result: [1, ''] });
           }
+          if (op === 'STRLEN' && script === key) return Response.json({ result: storedBytes });
           throw new Error('Unexpected Redis command ' + op);
         }
         case 'api.data.gov.my': return Response.json([{ ron95: 2, date: '2026-11-24' }]);
