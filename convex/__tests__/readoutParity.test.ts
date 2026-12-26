@@ -1048,7 +1048,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
   });
 
   test("registry validation rejects duplicate or __-prefixed IDs, and adding an extra synthetic spec renders with zero cron/schema edits", async () => {
-    expect(READOUT_SPECS).toHaveLength(12);
+    expect(READOUT_SPECS).toHaveLength(13);
 
     const syntheticSpec: ReadoutSpecDefinition = {
       id: "pricing-banner-test",

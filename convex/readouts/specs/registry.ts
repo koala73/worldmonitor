@@ -12,6 +12,7 @@ import { liveNewsBloombergHlsSpec } from "./liveNewsBloombergHls";
 import { livingInvestigationsShadowSpec } from "./livingInvestigationsShadow";
 import { mcpHostHealthSpec } from "./mcpHostHealth";
 import { proCheckoutChooserSpec } from "./proCheckoutChooser";
+import { rssCountryCompressionSpec } from "./rssCountryCompression";
 import { seoAnswerPagesSpec } from "./seoAnswerPages";
 import { signUpEscapeSpec } from "./signUpEscape";
 import { signupToTrialRateSpec } from "./signupToTrialRate";
@@ -59,6 +60,7 @@ export const READOUT_SPECS: readonly ReadoutSpecDefinition[] = validateSpecRegis
   wmAnalystAdoptionSpec,
   liveNewsBloombergHlsSpec,
   mcpHostHealthSpec,
+  rssCountryCompressionSpec,
 ]);
 
 export const REGISTERED_SPEC_IDS: ReadonlySet<string> = new Set(READOUT_SPECS.map((s) => s.id));
