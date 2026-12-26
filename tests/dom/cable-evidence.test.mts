@@ -145,3 +145,37 @@ it('clears map colors at the original deadline even if the next refresh has not 
     fetchHealth.mockRestore();
   }
 });
+
+const ngaWarning = (n: number, text: string) => ({ id: `XII-2026-${n}`, area: 'XII 19', text, issuedAt: now - 3_600_000, authority: 'NGA' });
+
+it('places an NGA cable notice that straddles the antimeridian near 180, not at longitude 0', async () => {
+  vi.useFakeTimers({ now });
+  feeds.nga.mockResolvedValue({
+    dataAvailable: true,
+    warnings: [
+      ngaWarning(1, 'CABLE OPERATIONS IN PROGRESS BY C/S RESPONDER IN AREA BOUND BY 10-00N 179-00E, 12-00N 179-00W.'),
+      ngaWarning(2, 'CABLE OPERATIONS IN PROGRESS BY C/S RESPONDER IN AREA BOUND BY 26-30N 056-30E, 26-40N 056-50E.'),
+    ],
+  });
+  const { advisories } = await fetchCableActivity();
+  expect(advisories[0]?.lat).toBeCloseTo(11, 9);
+  expect(Math.abs(advisories[0]!.lon)).toBeCloseTo(180, 9);
+  expect(advisories[1]?.lat).toBeCloseTo((26.5 + 26 + 40 / 60) / 2, 9);
+  expect(advisories[1]?.lon).toBeCloseTo((56.5 + 56 + 50 / 60) / 2, 9);
+});
+
+it('rates an NGA cable notice as a fault only on a whole fault word', async () => {
+  vi.useFakeTimers({ now });
+  feeds.nga.mockResolvedValue({
+    dataAvailable: true,
+    warnings: [
+      ngaWarning(1, 'CABLE OPERATIONS EXECUTED BY C/S RESPONDER IN 26-30N 056-30E.'),
+      ngaWarning(2, 'CABLE CUTTER TRIALS BY C/S RESPONDER IN 26-30N 056-30E.'),
+      ngaWarning(3, 'SUBMARINE CABLE CUT IN 26-30N 056-30E.'),
+      ngaWarning(4, 'SUBMARINE CABLE DAMAGED IN 26-30N 056-30E.'),
+      ngaWarning(5, 'SUBMARINE CABLE FAULTS AND BREAKS REPORTED IN 26-30N 056-30E.'),
+    ],
+  });
+  const { advisories } = await fetchCableActivity();
+  expect(advisories.map(a => a.severity)).toEqual(['degraded', 'degraded', 'fault', 'fault', 'fault']);
+});
