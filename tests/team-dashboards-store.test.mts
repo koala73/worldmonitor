@@ -156,6 +156,16 @@ describe('TeamDashboardsStore', () => {
     assert.equal(loads.length, 3);
   });
 
+  it('treats the plan known at sign-in as the one a later plan is compared with', async () => {
+    const { store, loads } = harness();
+    store.setPrincipal('alice', 'pro_monthly');
+    loads[0]!.settle.resolve(null);
+    await flush();
+
+    store.setPrincipal('alice', 'api_business');
+    assert.equal(loads.length, 2);
+  });
+
   it("does not carry one user's plan or wait over to the next", async () => {
     const { store, loads } = harness();
     store.setPrincipal('alice', 'api_business');

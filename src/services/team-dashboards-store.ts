@@ -88,7 +88,7 @@ export class TeamDashboardsStore {
     this.data = null;
     this.settled = 'none';
     this.retries = 0;
-    this.plan = null;
+    this.plan = plan;
     this.inflight = null;
     this.generation += 1;
     this.deps.onChange();
