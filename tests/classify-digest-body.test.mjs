@@ -42,7 +42,7 @@ function loadVariant(url, observedErrors, { timeoutMs, digests = [], pools = [],
     readObservedPublishers: async () => new Map(), crossWordingFamilies: async () => new Map(),
     // #10976: a cached critical label goes through the publish path; by
     // default it scores 0 and publishes nothing.
-    reachesRealtimeRules, reachesLocalRules, isRunningTally, isLiveBlogTopicHeader, isNonEventAlertHeadline, upstashSetNx: async () => true,
+    reachesRealtimeRules, reachesLocalRules, isRunningTally, isLiveBlogTopicHeader, isNonEventAlertHeadline,
     POOL_CLASSIFIED_TTL_SECONDS, poolClassifiedDayKey, poolClassifiedField,
     shouldDropRelaySourceForTier: () => false, RELAY_GATES_READY: false, RELAY_TIER4_SOURCES: new Set(),
     relayComputeImportanceScore: () => 0, newsAlertClaimKey: () => '', NEWS_STORY_DEDUP_TTL_SECONDS: 86_400,
@@ -119,6 +119,65 @@ test('the alert pool drops operator-revoked URLs and is skipped when the set is 
   assert.equal(pools[1].length, 0);
 });
 
+test('one write per classifier chunk, with no replay or lost alerts on partial and missing replies', async t => {
+  const server = http.createServer((_req, response) => response.end('{"categories":{}}'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const url = `http://127.0.0.1:${server.address().port}/digest`;
+  const titles = Array.from({ length: 102 }, (_, i) => `Story ${i}`);
+  const batches = [];
+  const events = [];
+  const answer = (i, l) => ({ i, l, c: 'conflict' });
+  const replies = [
+    [answer(1, 'bad'), answer(1, 'critical'), answer(1, 'high'), answer(0, 'high'), answer(2.5, 'high'), answer(50, 'high')],
+    [answer(0, 'high')],
+    null,
+  ];
+  const stats = await bounded(loadVariant(url, [], {
+    upstashPipeline: async commands => {
+      batches.push(structuredClone(commands));
+      await Promise.resolve();
+      events.push('write');
+      if (batches.length === 1) return commands.map((_, i) => i === 0 ? { error: 'ERR' } : { result: 'OK' });
+      return null;
+    },
+    extra: {
+      buildClassifyCandidateMap: () => new Map(titles.map(title => [title, {}])),
+      classifyCacheKey: title => `label:${title}`,
+      upstashMGet: async keys => keys.map(() => null),
+      classifyFetchLlm: async () => replies.shift(),
+      crossWordingFamilies: async () => new Map([['Story 1', { families: ['Reuters'] }]]),
+      threatSummaryCountries: () => ['US'],
+      publishNotificationEvent: async event => events.push(event.payload.title),
+      observeJevShadow: async (_variant, rows) => { events.push('shadow ' + rows.map(r => r.title).join(',')); },
+      CLASSIFY_VALID_LEVELS: ['critical', 'high'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
+      CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
+    },
+  })('full', new Set()));
+  assert.deepEqual(batches.map(batch => batch.length), [50, 50, 2]);
+  const commands = batches.flat();
+  assert.deepEqual(commands.map(c => c[1]).sort(), titles.map(title => `label:${title}`).sort());
+  for (const [op, key, value, ...options] of commands) {
+    assert.equal(op, 'SET');
+    const { timestamp, ...row } = JSON.parse(value);
+    assert.ok(Number.isFinite(timestamp));
+    if (key === 'label:Story 1') assert.deepEqual(row, { level: 'critical', category: 'conflict', corroboratedBy: ['Reuters'] });
+    else if (key === 'label:Story 0' || key === 'label:Story 50') assert.deepEqual(row, { level: 'high', category: 'conflict' });
+    else assert.deepEqual(row, { level: '_skip' });
+    assert.deepEqual(options, row.level === '_skip' ? ['NX', 'EX', '1800'] : ['EX', '86400']);
+  }
+  assert.deepEqual(events, ['write', 'Story 1', 'Story 0', 'shadow Story 1,Story 0', 'write', 'Story 50', 'shadow Story 50', 'write']);
+  assert.deepEqual([stats.classified, stats.skipped, stats.unlabelled, stats.byCountry.US.critical, stats.byCountry.US.high], [3, 99, 99, 1, 2]);
+});
+
+function recordLabelWrites(written) {
+  return async commands => commands.map(([op, key]) => {
+    if (op === 'SET' && key.startsWith('label:')) written.push(key);
+    return { result: 'OK' };
+  });
+}
+
 test('a pool headline keeps its own label per edition and stays out of the country threat summary (#10978)', async t => {
   const server = http.createServer((_req, response) => response.end('{"categories":{}}'));
   server.listen(0, '127.0.0.1');
@@ -137,12 +196,10 @@ test('a pool headline keeps its own label per edition and stays out of the count
   };
   const read = [];
   const written = [];
-  const run = (stored) => loadVariant(url, [], { upstashPipeline: async commands => commands.map(() => ({ result: 'OK' })), extra: {
+  const run = (stored) => loadVariant(url, [], { upstashPipeline: recordLabelWrites(written), extra: {
     buildClassifyCandidateMap: candidates,
     classifyCacheKey: title => `label:${title}`,
     upstashMGet: async keys => { read.push(...keys); return keys.map(key => stored[key] ?? null); },
-    upstashSet: async key => { written.push(key); },
-    upstashSetNx: async key => { written.push(key); },
     classifyFetchLlm: async () => null,
     threatSummaryCountries: title => [title.split(' ').at(-1)],
     CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'],
@@ -171,10 +228,12 @@ test('the first read of an edition\'s pool is a backlog that never alerts, and h
     const published = [];
     await bounded(loadVariant(url, [], {
       upstashGet: async () => ({ items: titles.map(title => ({ title })) }),
-      upstashPipeline: async commands => commands.map(([command, key, value]) => {
+      upstashPipeline: async commands => commands.map(([command, key, value, option]) => {
         if (command === 'SMEMBERS') return { result: [] };
         if (command === 'GET') return { result: store.get(key) ?? null };
-        if (!markerWrites) return { error: 'ERR write refused' };
+        if (command !== 'SET') return { result: 1 };
+        if (!(key === warmKey ? markerWrites : labelWrites)) return { error: 'ERR write refused' };
+        if (option === 'NX' && store.has(key)) return { result: null };
         store.set(key, value);
         return { result: 'OK' };
       }),
@@ -182,8 +241,6 @@ test('the first read of an edition\'s pool is a backlog that never alerts, and h
         buildClassifyCandidateMap: () => new Map(titles.map(title => [title, { source: 'Reuters', publishedAt: Date.now(), corroborationCount: 1, link: '', fromPool: true }])),
         classifyCacheKey: title => `label:${title}`,
         upstashMGet: async keys => keys.map(key => store.get(key) ?? null),
-        upstashSet: async (key, value) => { if (labelWrites) store.set(key, JSON.stringify(value)); return labelWrites; },
-        upstashSetNx: async (key, value) => { if (!labelWrites || store.has(key)) return false; store.set(key, JSON.stringify(value)); return true; },
         classifyFetchLlm,
         publishNotificationEvent: async event => { published.push(event.payload.title); },
         threatSummaryCountries: () => [], matchCountryNamesInText: () => [], countriesNamedInHeadline: () => [],
@@ -237,11 +294,10 @@ test('a critical headline from a feed in another language is labelled but not al
   const published = [];
   const written = [];
   const meta = { source: 'Reuters', publishedAt: Date.now(), corroborationCount: 1, link: '' };
-  await bounded(loadVariant(url, [], { upstashPipeline: async commands => commands.map(() => ({ result: 'OK' })), extra: {
+  await bounded(loadVariant(url, [], { upstashPipeline: recordLabelWrites(written), extra: {
     buildClassifyCandidateMap: () => new Map([['Strike closes strait', meta], ['Serangan menutup selat', { ...meta, source: 'ANTARA News', otherLanguage: true }]]),
     classifyCacheKey: title => `label:${title}`,
     upstashMGet: async keys => keys.map(() => null),
-    upstashSet: async key => { written.push(key); return true; },
     classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'critical', c: 'conflict' })),
     publishNotificationEvent: async event => { published.push(event.payload.title); },
     threatSummaryCountries: () => [],
@@ -271,7 +327,6 @@ test('a running total labelled critical alerts as high, fresh or cached, and a n
     buildClassifyCandidateMap: () => new Map([[tally, meta], [periodicRate, meta], [multiDayRecap, meta], [cachedTally, meta], [attack, meta]]),
     classifyCacheKey: title => `label:${title}`,
     upstashMGet: async keys => keys.map(key => (key === `label:${cachedTally}` ? JSON.stringify({ level: 'critical', category: 'conflict' }) : null)),
-    upstashSet: async () => true,
     classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'critical', c: 'conflict' })),
     publishNotificationEvent: async event => { published.set(event.payload.title, event.severity); },
     threatSummaryCountries: () => [],
@@ -301,7 +356,6 @@ test('a live-blog header that names no event alerts as high, and a live update w
     buildClassifyCandidateMap: () => new Map([[header, meta], [update, meta]]),
     classifyCacheKey: title => `label:${title}`,
     upstashMGet: async keys => keys.map(() => null),
-    upstashSet: async () => true,
     classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'critical', c: 'conflict' })),
     publishNotificationEvent: async event => { published.set(event.payload.title, event.severity); },
     threatSummaryCountries: () => [],
@@ -339,7 +393,6 @@ test('non-event wrappers (recaps, video clips, archive slugs, opinion URLs) aler
     ]),
     classifyCacheKey: title => `label:${title}`,
     upstashMGet: async keys => keys.map(() => null),
-    upstashSet: async () => true,
     classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'critical', c: 'conflict' })),
     publishNotificationEvent: async event => { published.set(event.payload.title, event.severity); },
     threatSummaryCountries: () => [],
@@ -377,7 +430,7 @@ test('the revocation read keeps a multi-byte URL whole when the network splits i
   assert.equal(rows[0].result[0], revokedUrl);
 });
 
-test('a label write settles when Redis breaks off mid-response (#10978)', async t => {
+test('single and pipelined writes settle when Redis breaks off mid-response (#10978)', async t => {
   const server = http.createServer((_req, response) => {
     response.writeHead(200, { 'Content-Length': 64 });
     response.write('{"result":');
@@ -386,13 +439,17 @@ test('a label write settles when Redis breaks off mid-response (#10978)', async 
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
-  const from = source.indexOf('function upstashSet(key, value, ttlSeconds)');
   const context = vm.createContext({
-    URL, UPSTASH_ENABLED: true, UPSTASH_HTTP_MODULE: http, UPSTASH_REDIS_REST_TOKEN: 'fixture',
+    URL, setTimeout, clearTimeout, UPSTASH_ENABLED: true, UPSTASH_HTTP_MODULE: http, UPSTASH_REDIS_REST_TOKEN: 'fixture',
     UPSTASH_REDIS_REST_URL: `http://127.0.0.1:${server.address().port}`,
   });
-  vm.runInContext(source.slice(from, source.indexOf('\n}\n', from) + 2), context);
-  assert.equal(await bounded(context.upstashSet('classify:sebuf:v6:fixture', { level: 'high' }, 60)), false);
+  for (const name of ['upstashSet', 'upstashPipeline']) {
+    const from = source.indexOf(`function ${name}(`);
+    vm.runInContext(source.slice(from, source.indexOf('\n}\n', from) + 2), context);
+  }
+  const key = 'classify:sebuf:v6:fixture';
+  assert.equal(await bounded(context.upstashSet(key, { level: 'high' }, 60)), false);
+  assert.equal(await bounded(context.upstashPipeline([['SET', key, '{"level":"high"}', 'EX', '60']])), null);
 });
 
 test('an idle body settles when the existing request timeout destroys the stream', async t => {
@@ -439,7 +496,6 @@ test('records classified English alert-pool headlines in the 7-day pre-classifie
       ]),
       classifyCacheKey: title => `label:${title}`,
       upstashMGet: async keys => keys.map(() => null),
-      upstashSet: async () => true,
       classifyFetchLlm: async chunk => chunk.map((t, i) => ({ i, l: t === servedHigh ? 'high' : 'medium', c: 'economic' })),
       threatSummaryCountries: () => [],
       observeJevShadow: async () => null,
@@ -473,7 +529,6 @@ test('records classified English alert-pool headlines in the 7-day pre-classifie
       buildClassifyCandidateMap: () => new Map([[poolMedium, { ...meta, fromPool: true }]]),
       classifyCacheKey: title => `label:${title}`,
       upstashMGet: async keys => keys.map(() => null),
-      upstashSet: async () => true,
       classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'medium', c: 'economic' })),
       threatSummaryCountries: () => [],
       observeJevShadow: async () => null,

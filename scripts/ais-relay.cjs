@@ -6504,43 +6504,41 @@ async function seedClassifyForVariant(variant, seenTitles) {
     const chunk = askTitles.slice(b, b + CLASSIFY_BATCH_SIZE);
     const llmResult = await classifyFetchLlm(chunk);
 
-    if (!Array.isArray(llmResult)) {
-      for (const title of chunk) {
-        await upstashSetNx(classifyKeyFor(title), { level: '_skip', timestamp: Date.now() }, CLASSIFY_SKIP_TTL);
-        skipped++;
-        copiesOf(title).forEach(countUnlabelled);
-      }
-      continue;
-    }
-
-    // Only titles that can alert: labelled critical or high, from a digest feed.
+    // Keep the first valid answer per index, in the model's response order.
     const acceptedLevels = new Map();
-    for (const entry of llmResult) {
-      if (typeof entry?.i === 'number' && !acceptedLevels.has(entry.i)
-        && CLASSIFY_VALID_LEVELS.includes(entry.l) && CLASSIFY_VALID_CATEGORIES.includes(entry.c)) acceptedLevels.set(entry.i, entry.l);
+    const accepted = [];
+    for (const entry of Array.isArray(llmResult) ? llmResult : []) {
+      const idx = entry?.i;
+      if (!Number.isInteger(idx) || idx < 0 || idx >= chunk.length || acceptedLevels.has(idx)) continue;
+      if (!CLASSIFY_VALID_LEVELS.includes(entry.l) || !CLASSIFY_VALID_CATEGORIES.includes(entry.c)) continue;
+      acceptedLevels.set(idx, entry.l);
+      accepted.push({ title: chunk[idx], level: entry.l, category: entry.c });
     }
     // Every copy of an alertable story, each on its own coverage.
     const observedPublishers = await readObservedPublishers(chunk.flatMap((title, i) =>
       ['critical', 'high'].includes(acceptedLevels.get(i)) ? copiesOf(title).filter((t) => !allTitles.get(t)?.fromX) : []));
-    const crossWording = await crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPublishers);
-    const classifiedSet = new Set();
+    const crossWording = accepted.length ? await crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPublishers) : new Map();
+    const labelWrites = accepted.map(({ title, level, category }) => {
+      // Keep the judged families for cached republish without asking the judge again.
+      const corroboratedBy = level === 'critical' ? crossWording.get(title)?.families : undefined;
+      const value = { level, category, timestamp: Date.now(), ...(corroboratedBy ? { corroboratedBy } : {}) };
+      return ['SET', classifyKeyFor(title), JSON.stringify(value), 'EX', String(CLASSIFY_CACHE_TTL)];
+    });
+    const unanswered = chunk.filter((_, i) => !acceptedLevels.has(i));
+    for (const title of unanswered) {
+      // NX: a skip marker never replaces a real label another writer stored.
+      labelWrites.push(['SET', classifyKeyFor(title), JSON.stringify({ level: '_skip', timestamp: Date.now() }), 'NX', 'EX', String(CLASSIFY_SKIP_TTL)]);
+    }
+    // Wait before publishing. Cache writes are best effort: a partial or lost
+    // reply must neither suppress alerts nor replay SETs over newer labels.
+    await upstashPipeline(labelWrites, { timeoutMs: 5000 }).catch(() => null);
+
     const labelled = [];
     const poolClassifiedFields = [];
-    for (const entry of llmResult) {
-      const idx = entry?.i;
-      if (typeof idx !== 'number' || idx < 0 || idx >= chunk.length) continue;
-      if (classifiedSet.has(idx)) continue;
-      const level = CLASSIFY_VALID_LEVELS.includes(entry?.l) ? entry.l : null;
-      const category = CLASSIFY_VALID_CATEGORIES.includes(entry?.c) ? entry.c : null;
-      if (!level || !category) continue;
-      classifiedSet.add(idx);
-      // The judged families ride on the label, so its cached republish scores
-      // as this one does without asking the judge again.
-      const corroboratedBy = level === 'critical' ? crossWording.get(chunk[idx])?.families : undefined;
-      await upstashSet(classifyKeyFor(chunk[idx]), { level, category, timestamp: Date.now(), ...(corroboratedBy ? { corroboratedBy } : {}) }, CLASSIFY_CACHE_TTL);
+    for (const { title: asked, level, category } of accepted) {
       classified++;
-      labelled.push({ title: chunk[idx], level });
-      for (const title of copiesOf(chunk[idx])) {
+      labelled.push({ title: asked, level });
+      for (const title of copiesOf(asked)) {
         const copyMeta = allTitles.get(title);
         if (copyMeta?.fromPool && !copyMeta.otherLanguage) {
           poolClassifiedFields.push(poolClassifiedField(title), JSON.stringify({ t: title, l: level }));
@@ -6557,7 +6555,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
         // independently, protected by the variant-scoped Redis scan-dedup key.
         // The wordings matched for the asked copy are the story's.
         if (level === 'critical' || level === 'high') {
-          publishAlert(title, level, category, { observed: observedPublishers.get(title), crossWording: crossWording.get(chunk[idx]) });
+          publishAlert(title, level, category, { observed: observedPublishers.get(title), crossWording: crossWording.get(asked) });
         }
       }
     }
@@ -6577,16 +6575,13 @@ async function seedClassifyForVariant(variant, seenTitles) {
       }
     }
 
-    for (let i = 0; i < chunk.length; i++) {
-      if (!classifiedSet.has(i)) {
-        // NX: a skip marker never replaces a real label another writer stored.
-        await upstashSetNx(classifyKeyFor(chunk[i]), { level: '_skip', timestamp: Date.now() }, CLASSIFY_SKIP_TTL);
-        skipped++;
-        copiesOf(chunk[i]).forEach(countUnlabelled);
-      }
+    for (const title of unanswered) {
+      skipped++;
+      copiesOf(title).forEach(countUnlabelled);
     }
 
-    // Last, and read-only: every label above is already cached and published.
+    if (!Array.isArray(llmResult)) continue;
+    // Last, and read-only: the cache and alert attempts have already run.
     const observed = await observeJevShadow(variant, labelled).catch(() => null);
     if (observed) {
       for (const k of Object.keys(shadow)) shadow[k] += observed[k];

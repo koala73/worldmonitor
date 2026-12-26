@@ -75,12 +75,16 @@ async function startUpstash(t, stamps, { dedupHit = false, lpushFails = false } 
         return res.end(JSON.stringify(rows.map(([op, ...args]) => {
           if (op === 'MGET') return { result: args.map(storedValue) };
           if (op === 'GET') return { result: storedValue(args[0]) };
+          if (op === 'SET' && args[0].startsWith('classify:')) {
+            if (args[2] === 'NX' && classifyCache.has(args[0])) return { result: null };
+            classifyCache.set(args[0], args[1]);
+            return { result: 'OK' };
+          }
           return { result: 1 };
         })));
       }
       if (!Array.isArray(command)) return res.end(JSON.stringify({ result: null }));
       commands.push(command);
-      if (command[0] === 'SET' && String(command[1]).startsWith('classify:')) classifyCache.set(command[1], command[2]);
       // SET NX on the scan-dedup key answers null when the key already exists.
       if (dedupHit && command[0] === 'SET' && String(command[1]).startsWith('wm:notif:scan-dedup:')) {
         return res.end(JSON.stringify({ result: null }));
