@@ -152,7 +152,7 @@ export class InvestmentsPanel extends Panel {
     const list = this.content.querySelector<HTMLElement>('.fdi-list');
     if (resultsOnly && list) {
       setTrustedHtml(list, trustedHtml(rows || `<div class="fdi-empty">${t('components.investments.noMatch')}</div>`, 'Escaped investment rows'));
-      if (this.countEl) this.countEl.textContent = String(filtered.length);
+      this.setCountText(filtered.length);
       return;
     }
 
@@ -201,7 +201,7 @@ export class InvestmentsPanel extends Panel {
       </div>`;
 
     this.setTrustedContent(trustedHtml(html, 'Escaped investment rows and filters'));
-    if (this.countEl) this.countEl.textContent = String(filtered.length);
+    this.setCountText(filtered.length);
   }
 
   private setupEventDelegation(): void {

@@ -2,7 +2,7 @@ import { Panel } from './Panel';
 import { getLocale, t } from '@/services/i18n';
 import { sparklineSpanHtml } from './_sparkline-span';
 import type { MarketData, CryptoData, TokenData } from '@/types';
-import { formatCommodityPrice, formatPrice, formatQuotePrice, formatChange, getChangeClass, getHeatmapClass } from '@/utils';
+import { formatCommodityPrice, formatDecimal, formatPrice, formatQuotePrice, formatChange, getChangeClass, getHeatmapClass } from '@/utils';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { miniSparkline } from '@/utils/sparkline';
 import { COMMODITIES, SITE_VARIANT } from '@/config';
@@ -292,11 +292,10 @@ export class HeatmapPanel extends Panel {
           const pct = Math.min((Math.abs(s.change1d) / maxAbs) * 100, 100).toFixed(1);
           const isPos = s.change1d >= 0;
           const color = isPos ? 'var(--green)' : 'var(--red)';
-          const sign = isPos ? '+' : '';
           return `<div class="heatmap-bar-row">
   <span class="heatmap-bar-label">${escapeHtml(s.symbol)}</span>
   <div class="heatmap-bar-track"><div class="heatmap-bar-fill" style="width:${pct}%;background:${color}"></div></div>
-  <span class="heatmap-bar-value ${isPos ? 'positive' : 'negative'}">${sign}${s.change1d.toFixed(2)}%</span>
+  <span class="heatmap-bar-value ${isPos ? 'positive' : 'negative'}">${formatChange(s.change1d)}</span>
 </div>`;
         })
         .join('') +
@@ -320,13 +319,13 @@ export class HeatmapPanel extends Panel {
     const maxPE = Math.max(...peValues, 30);
 
     const nameMap = new Map(this._heatmapData.map((s) => [s.symbol, s.name]));
-    const fmtPE = (v: number | null) => v !== null ? v.toFixed(1) : '--';
+    const fmtPE = (v: number | null) => v !== null ? formatDecimal(v, 1) : '--';
     const fmtPct = (v: number | null) => {
       if (v === null) return '--';
       const pct = v * 100;
-      return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+      return `${pct >= 0 ? '+' : ''}${formatDecimal(pct, 1)}%`;
     };
-    const fmtBeta = (v: number | null) => v !== null ? v.toFixed(2) : '--';
+    const fmtBeta = (v: number | null) => v !== null ? formatDecimal(v, 2) : '--';
 
     const peColor = (v: number | null): string => {
       if (v === null) return 'var(--text-dim)';
@@ -346,7 +345,7 @@ export class HeatmapPanel extends Panel {
           return `<div class="heatmap-bar-row">
   <span class="heatmap-bar-label" title="${escapeHtml(e.symbol)}">${escapeHtml(label)}</span>
   <div class="heatmap-bar-track"><div class="heatmap-bar-fill" style="width:${pct}%;background:${color}"></div></div>
-  <span class="heatmap-bar-value" style="color:${semanticText(color)}">${pe > 0 ? pe.toFixed(1) + 'x' : '--'}</span>
+  <span class="heatmap-bar-value" style="color:${semanticText(color)}">${pe > 0 ? formatDecimal(pe, 1) + 'x' : '--'}</span>
 </div>`;
         })
         .join('') +
@@ -643,8 +642,8 @@ export class CommoditiesPanel extends Panel {
       const unit = premium.physical.unit === 'kilogram' ? 'kg' : 'g';
       const physicalPrice = premium.physical.price.toLocaleString(getLocale(), { maximumFractionDigits: 2 });
       const paperPrice = premium.paper.price.toLocaleString(getLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const premiumUsd = `${premium.premiumUsdPerOz >= 0 ? '+' : '-'}$${Math.abs(premium.premiumUsdPerOz).toFixed(2)}`;
-      const premiumPct = `${premium.premiumPct >= 0 ? '+' : ''}${premium.premiumPct.toFixed(2)}%`;
+      const premiumUsd = `${premium.premiumUsdPerOz >= 0 ? '+' : '-'}$${formatDecimal(Math.abs(premium.premiumUsdPerOz), 2)}`;
+      const premiumPct = formatChange(premium.premiumPct);
       const divergence = this._physicalDivergence?.readings.find((reading) => reading.metal === premium.metal);
       const cohortMatches = divergence
         ? this._physicalDivergenceCohortMatches(divergence, premium)
@@ -705,7 +704,7 @@ export class CommoditiesPanel extends Panel {
       label = physicalDivergenceStateCopy('PHYSICAL_DIVERGENCE_STATE_MISSING_INPUT', 0);
     } else if (composite.state === 'PHYSICAL_DIVERGENCE_STATE_OK') {
       if (composite.index == null) throw new Error('Ok physical divergence composite has no index');
-      label = t('components.commodities.divergence.compositeValue', { value: composite.index.toFixed(1) });
+      label = t('components.commodities.divergence.compositeValue', { value: formatDecimal(composite.index, 1) });
     } else {
       const nonOkMember = this._physicalDivergence?.readings.find((reading) => reading.state === composite.state)
         ?? this._physicalDivergence?.readings.find((reading) => reading.state !== 'PHYSICAL_DIVERGENCE_STATE_OK');
@@ -779,11 +778,11 @@ export class CommoditiesPanel extends Panel {
         // (scripts/seed-ecb-fx-rates.mjs), so a green "+0.0000" claims a gain
         // that may not even be a measurement. These two surfaces render the
         // same seeded field and must not disagree about it.
-        const changeStr = change !== null ? `${change > 0 ? '+' : ''}${change.toFixed(4)}` : '';
+        const changeStr = change !== null ? `${change > 0 ? '+' : ''}${formatDecimal(change, 4)}` : '';
         const changeClass = change === null || change === 0 ? '' : change > 0 ? 'change-positive' : 'change-negative';
         return `<div class="commodity-item">
           <div class="commodity-name">EUR/${escapeHtml(r.currency)}</div>
-          <div class="commodity-price">${escapeHtml(r.rate.toFixed(4))}</div>
+          <div class="commodity-price">${escapeHtml(formatDecimal(r.rate, 4))}</div>
           ${changeStr ? `<div class="commodity-change ${escapeHtml(changeClass)}">${escapeHtml(changeStr)}</div>` : ''}
         </div>`;
       }).join('');
