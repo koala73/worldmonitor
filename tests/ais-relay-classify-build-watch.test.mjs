@@ -75,6 +75,11 @@ async function startUpstash(t, stamps, { dedupHit = false, lpushFails = false } 
         return res.end(JSON.stringify(rows.map(([op, ...args]) => {
           if (op === 'MGET') return { result: args.map(storedValue) };
           if (op === 'GET') return { result: storedValue(args[0]) };
+          if (op === 'SET' && args[0].startsWith('classify:')) {
+            if (args[2] === 'NX' && classifyCache.has(args[0])) return { result: null };
+            classifyCache.set(args[0], args[1]);
+            return { result: 'OK' };
+          }
           return { result: 1 };
         })));
       }
