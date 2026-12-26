@@ -698,7 +698,10 @@
       "searchAllIntel": "ابحث في كل المعلومات",
       "countryBrief": "ملخص البلد",
       "oilEnergy": "النفط والطاقة",
-      "popularSearches": "عمليات البحث الشائعة"
+      "popularSearches": "عمليات البحث الشائعة",
+      "historyUnavailable": "سجل العناوين غير متاح. لا تزال النتائج الأخرى معروضة.",
+      "historyLimited": "يقتصر سجل العناوين على آخر {{hours}} ساعة.",
+      "noPartialMatches": "لا توجد نتائج مطابقة ضمن النتائج المتاحة"
     },
     "signal": {
       "title": "نتيجة استخباراتية",

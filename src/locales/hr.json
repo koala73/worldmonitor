@@ -758,7 +758,10 @@
       "searchAllIntel": "Pretraži sve podatke",
       "countryBrief": "Sažetak zemlje",
       "oilEnergy": "Nafta i energija",
-      "popularSearches": "Popularne pretrage"
+      "popularSearches": "Popularne pretrage",
+      "historyUnavailable": "Povijest naslova nije dostupna. Ostali rezultati i dalje su vidljivi.",
+      "historyLimited": "Povijest naslova ograničena je na zadnjih {{hours}} sati.",
+      "noPartialMatches": "Nema podudaranja u dostupnim rezultatima"
     },
     "signal": {
       "title": "OBAVJEŠTAJNI NALAZ",

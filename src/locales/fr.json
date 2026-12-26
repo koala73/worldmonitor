@@ -689,7 +689,10 @@
       "searchAllIntel": "Rechercher dans tout",
       "countryBrief": "Fiche pays",
       "oilEnergy": "Pétrole et énergie",
-      "popularSearches": "Recherches populaires"
+      "popularSearches": "Recherches populaires",
+      "historyUnavailable": "L’historique des titres est indisponible. Les autres résultats restent visibles.",
+      "historyLimited": "L’historique des titres se limite aux {{hours}} dernières heures.",
+      "noPartialMatches": "Aucune correspondance parmi les résultats disponibles"
     },
     "signal": {
       "title": "DÉCOUVERTE RENSEIGNEMENT",

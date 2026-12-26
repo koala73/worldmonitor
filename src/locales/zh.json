@@ -683,7 +683,10 @@
       "searchAllIntel": "搜索全部情报",
       "countryBrief": "国家简报",
       "oilEnergy": "石油与能源",
-      "popularSearches": "热门搜索"
+      "popularSearches": "热门搜索",
+      "historyUnavailable": "暂时无法获取新闻标题历史记录。其他结果仍会显示。",
+      "historyLimited": "仅可查看过去 {{hours}} 小时的新闻标题。",
+      "noPartialMatches": "可用结果中没有匹配项"
     },
     "signal": {
       "title": "情报发现",

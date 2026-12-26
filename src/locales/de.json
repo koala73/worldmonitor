@@ -686,7 +686,10 @@
       "searchAllIntel": "Alle Daten durchsuchen",
       "countryBrief": "Länderübersicht",
       "oilEnergy": "Öl und Energie",
-      "popularSearches": "Beliebte Suchanfragen"
+      "popularSearches": "Beliebte Suchanfragen",
+      "historyUnavailable": "Der Schlagzeilenverlauf ist nicht verfügbar. Andere Ergebnisse bleiben sichtbar.",
+      "historyLimited": "Der Schlagzeilenverlauf ist auf die letzten {{hours}} Stunden begrenzt.",
+      "noPartialMatches": "Keine Treffer in den verfügbaren Ergebnissen"
     },
     "signal": {
       "title": "NACHRICHTENDIENSTLICHE ERKENNTNIS",

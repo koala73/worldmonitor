@@ -755,7 +755,10 @@
       "searchAllIntel": "सभी इंटेल में खोजें",
       "countryBrief": "देश संक्षिप्त विवरण",
       "oilEnergy": "तेल और ऊर्जा",
-      "popularSearches": "लोकप्रिय खोजें"
+      "popularSearches": "लोकप्रिय खोजें",
+      "historyUnavailable": "सुर्खियों का इतिहास उपलब्ध नहीं है। अन्य परिणाम अभी भी दिख रहे हैं।",
+      "historyLimited": "सुर्खियों का इतिहास केवल पिछले {{hours}} घंटों तक सीमित है।",
+      "noPartialMatches": "उपलब्ध परिणामों में कोई मिलान नहीं मिला"
     },
     "signal": {
       "title": "इंटेलिजेंस खोज",
