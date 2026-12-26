@@ -39,7 +39,7 @@ async function hasMxRecords(domain: string): Promise<boolean> {
   try {
     const res = await fetch(
       `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`,
-      { headers: { Accept: 'application/dns-json' }, signal: AbortSignal.timeout(3000) },
+      { headers: { Accept: 'application/dns-json', 'User-Agent': 'worldmonitor-edge/1.0' }, signal: AbortSignal.timeout(3000) },
     );
     if (!res.ok) return true;
     const data = (await res.json()) as { Answer?: Array<{ type?: number; data?: string }> };

@@ -156,7 +156,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   // Exchange code for token
   const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'worldmonitor-edge/1.0' },
     body: new URLSearchParams({
       client_id: DISCORD_CLIENT_ID,
       client_secret: DISCORD_CLIENT_SECRET,
