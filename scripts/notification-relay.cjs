@@ -166,7 +166,8 @@ const resendGate = createSendGate(RESEND_MIN_GAP_MS);
 const DESTINATION_GAP_MS = 1000;
 
 // `take(key)` resolves when no send to that destination is running and the last
-// one started at least DESTINATION_GAP_MS ago. Call what it returns when done.
+// one, retries included, ended at least DESTINATION_GAP_MS ago. Call what it
+// returns when done.
 function createDestinationTurns() {
   const turns = new Map();
   return async (key) => {
@@ -175,8 +176,7 @@ function createDestinationTurns() {
     turns.set(key, new Promise(r => { release = r; }));
     const waitMs = previous ? (await previous) - performance.now() : 0;
     if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
-    const freeAt = performance.now() + DESTINATION_GAP_MS;
-    return () => release(freeAt);
+    return () => release(performance.now() + DESTINATION_GAP_MS);
   };
 }
 

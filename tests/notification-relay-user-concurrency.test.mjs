@@ -286,3 +286,13 @@ test('users who share a chat or webhook are sent to one after the other', async 
     });
   }
 });
+
+test('a retry after a 429 does not use up the gap before the next send to a shared chat', async () => {
+  world.rules = Array.from({ length: 2 }, (_, i) => rule(`u${i}`));
+  world.chatIdFor = () => 'team-chat';
+  world.telegramRefuses = () => world.telegramAt.length === 1;
+  await relay.processEvent(event('shared chat, refused once'));
+  assert.deepEqual(await outcome(), { matched: 2, sent: 2 });
+  assert.equal(world.visits.length, 3);
+  assert.ok(world.visits[2].start - world.visits[1].start >= 990, 'at most one a second');
+});
