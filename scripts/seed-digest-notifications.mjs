@@ -2812,8 +2812,9 @@ async function main() {
         continue;
       }
 
-      let channels = [];
-      try {
+      const ruleChannelSet = new Set(rule.channels ?? []);
+      if (ruleChannelSet.size === 0) continue;
+      const readChannels = async (startDelivery) => {
         const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
           method: 'POST',
           headers: {
@@ -2821,20 +2822,34 @@ async function main() {
             Authorization: `Bearer ${RELAY_SECRET}`,
             'User-Agent': 'worldmonitor-digest/1.0',
           },
-          body: JSON.stringify({ userId: rule.userId, deliveryChannels: rule.channels ?? [] }),
+          // Omitting deliveryChannels reads the inventory without beginning
+          // another delivery attempt. Both reads enforce suppression.
+          body: JSON.stringify({ userId: rule.userId, deliveryChannels: startDelivery ? rule.channels : undefined }),
           signal: AbortSignal.timeout(10000),
         });
-        if (chRes.ok) channels = await chRes.json();
-      } catch (err) {
-        console.warn(`[digest] Channel fetch failed for ${rule.userId}:`, err.message);
-      }
-
-      const ruleChannelSet = new Set(rule.channels ?? []);
-      const deliverableChannels = channels.filter(ch =>
-        ruleChannelSet.has(ch.channelType) && ch.verified &&
+        if (!chRes.ok) throw new Error(`Channel lookup HTTP ${chRes.status}`);
+        const channels = await chRes.json();
+        if (!Array.isArray(channels)) throw new Error('Invalid channel list');
+        return channels;
+      };
+      const lookupStarted = Date.now();
+      const channels = await readChannels(true);
+      const eligible = ch => ruleChannelSet.has(ch.channelType) && ch.verified;
+      const owned = ch => eligible(ch) &&
         (ch.channelType !== 'email' || ch.emailOwnership === 'verified_account') &&
-        (ch.channelType !== 'telegram' || ch.telegramOwnership === 'verified_callback'));
+        (ch.channelType !== 'telegram' || ch.telegramOwnership === 'verified_callback');
+      const deliverableChannels = channels.filter(owned);
+      if (channels.some(ch => ruleChannelSet.has(ch.channelType) && (ch.ownershipMissing || (eligible(ch) && !owned(ch))))) {
+        console.warn('[digest] Verified channel missing ownership proof');
+        sendFailed++;
+      }
       if (deliverableChannels.length === 0) {
+        // A channel linked after the first read belongs to the next tick.
+        // Never start a second delivery attempt during this comparison.
+        if (channels.length === 0 && (await readChannels(false)).some(ch =>
+          owned(ch) && !(ch.linkedAt >= lookupStarted))) {
+          throw new Error('Channel lookup omitted a verified destination');
+        }
         console.log(`[digest] No deliverable channels for ${rule.userId} — skipping`);
         continue;
       }
