@@ -58,13 +58,13 @@ before(() => {
 });
 
 function makeRes(status, body = {}) {
-  let cancelled = false;
+  let released = false;
   return {
     status,
     ok: status >= 200 && status < 300,
-    json: async () => body,
-    body: { cancel() { cancelled = true; } },
-    get _cancelled() { return cancelled; },
+    json: async () => { released = true; return body; },
+    body: { cancel() { released = true; } },
+    get _released() { return released; },
   };
 }
 
@@ -114,7 +114,7 @@ describe('notification-relay sendTelegram retry discipline', () => {
     assert.equal(callCount, 2, 'fetch must be called exactly 2 times (initial + 1 retry, then bail)');
   });
 
-  it('cancels the response body on the bail path (no socket leak)', async () => {
+  it('reads or cancels the response body on the bail path (no socket leak)', async () => {
     const responses = [];
     globalThis.fetch = async () => {
       const res = makeRes(429, { parameters: { retry_after: 0 } });
@@ -123,9 +123,9 @@ describe('notification-relay sendTelegram retry discipline', () => {
     };
     await sendTelegram('user-1', 'chat-1', 'hello');
     // The 2nd 429 response is the one that hits the bail branch — its
-    // body must be cancelled to free the underlying socket.
+    // body must be read or cancelled to free the underlying socket.
     assert.equal(responses.length, 2, 'expected 2 responses (initial + 1 retry)');
-    assert.equal(responses[1]._cancelled, true, 'bail-path response body must be cancelled');
+    assert.equal(responses[1]._released, true, 'bail-path response body must be read or cancelled');
   });
 
   it('returns false on 403 without retry', async () => {

@@ -233,6 +233,17 @@ describe('AI routing policy on Railway jobs', () => {
       assert.ok(redisPaths.filter((p) => p.includes('impact:ai:')).every((p) => !p.includes(':ai=')));
     });
 
+    it('makes one call when users with the same profile are served at once', async () => {
+      const { llmHosts } = stubFetch();
+      const impacts = await Promise.all(['a', 'b', 'c'].map((id) => (
+        generateEventImpact(EVENT, { userId: `user-same-${id}`, variant: 'full' }))));
+      assert.deepEqual(impacts, Array(3).fill('Direct impact on your NVDA position.'));
+      assert.deepEqual(llmHosts, ['openrouter.ai']);
+      // Nothing is kept once it settles: the next event asks the cache again.
+      await generateEventImpact(EVENT, { userId: 'user-same-a', variant: 'full' });
+      assert.equal(llmHosts.length, 2);
+    });
+
     it('sends nothing when the policy cannot be verified', async () => {
       const { llmHosts } = stubFetch({ policies: { 'user-unknown': { status: 500 } } });
       assert.equal(await generateEventImpact(EVENT, { userId: 'user-unknown', variant: 'full' }), null);

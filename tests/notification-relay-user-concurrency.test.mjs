@@ -38,11 +38,18 @@ Module._load = function (request, ...rest) {
 const ssrf = require('../scripts/lib/notification-webhook-ssrf.cjs');
 const { assertNotificationWebhookDeliveryUrlSafe, postJsonWithPinnedAddress } = ssrf;
 ssrf.assertNotificationWebhookDeliveryUrlSafe = async (url) => ({ url, resolvedAddresses: ['93.184.216.34'] });
-ssrf.postJsonWithPinnedAddress = async () => {
+ssrf.postJsonWithPinnedAddress = async (url) => {
   world.discordAt.push(performance.now());
-  await wait(LATENCY_MS);
-  return { ok: true, status: 200 };
+  return atDestination(String(url), async () => {
+    await wait(LATENCY_MS);
+    return { ok: true, status: 200 };
+  });
 };
+async function atDestination(destination, send) {
+  const visit = { destination, start: performance.now(), end: Infinity };
+  world.visits.push(visit);
+  try { return await send(); } finally { visit.end = performance.now(); }
+}
 const relay = require('../scripts/notification-relay.cjs');
 const { encrypt } = require('../scripts/lib/crypto.cjs');
 
@@ -78,15 +85,21 @@ beforeEach(() => {
   world = {
     rules: [], keys: new Map(), redis: [], sent: [], emailAt: [], telegramAt: [], discordAt: [], emailRejections: 0,
     channelCalls: [], inFlight: new Map(), peakUsers: 0, peakPerUser: 0, channelsDown: false, brokenUser: null,
+    visits: [], telegramRefuses: () => false, chatIdFor: (userId) => userId, discordIdFor: (userId) => userId.replace(/\D/g, '') || '1',
   };
   relay.__resetBlockedLinkCacheForTests();
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
     if (url.hostname === 'api.telegram.org') {
+      const chatId = JSON.parse(init.body).chat_id;
       world.telegramAt.push(performance.now());
-      await wait(LATENCY_MS);
-      world.sent.push(JSON.parse(init.body).chat_id);
-      return Response.json({ ok: true });
+      return atDestination(chatId, async () => {
+        const refused = world.telegramRefuses();
+        await wait(world.telegramMs ?? LATENCY_MS);
+        if (refused) return Response.json({ ok: false, parameters: { retry_after: 0 } }, { status: 429 });
+        world.sent.push(chatId);
+        return Response.json({ ok: true, result: { message_id: 1 } });
+      });
     }
     if (url.hostname === 'redis.test') {
       const body = init?.body ? JSON.parse(init.body) : url.pathname.slice(1).split('/').map(decodeURIComponent);
@@ -107,9 +120,9 @@ beforeEach(() => {
       if (world.channelsDown) return new Response('down', { status: 503 });
       if (userId === world.brokenUser) return Response.json({ not: 'a list' });
       return Response.json([
-        { channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: userId },
+        { channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: world.chatIdFor(userId) },
         { channelType: 'email', verified: true, emailOwnership: 'verified_account', email: userId },
-        { channelType: 'discord', verified: true, webhookEnvelope: encrypt('https://discord.com/api/webhooks/1/token') },
+        { channelType: 'discord', verified: true, webhookEnvelope: encrypt(`https://discord.com/api/webhooks/${world.discordIdFor(userId)}/token`) },
       ]);
     }
     return Response.json({ ok: true });
@@ -129,10 +142,10 @@ async function outcome() {
   return JSON.parse(commands('ZADD').at(-1)[3]).outcome;
 }
 
-test('users are served at the same time, at most ten, and each is sent the alert once', async () => {
+test('users are served at the same time, at most five, and each is sent the alert once', async () => {
   world.rules = Array.from({ length: 25 }, (_, i) => rule(`u${i}`));
   await relay.processEvent(event('fan-out'));
-  assert.equal(world.peakUsers, 10);
+  assert.equal(world.peakUsers, 5);
   assert.deepEqual([...world.sent].sort(), world.rules.map((r) => r.userId).sort());
   assert.deepEqual(await outcome(), { matched: 25, sent: 25 });
   await relay.processEvent(event('fan-out'));
@@ -190,7 +203,7 @@ test('a throw ends the event after the rules listed before it, without a requeue
   assert.equal(claimAttempts('u3'), 1, "the failing user's next rule did not");
   const extra = world.sent.length - 3;
   // Every rule takes equally long here, so only users started before the throw finish.
-  assert.ok(extra <= 9, `no later user may start after the throw, got ${extra}`);
+  assert.ok(extra <= 4, `no later user may start after the throw, got ${extra}`);
   assert.equal(commands('LPUSH').length, 0);
   assert.equal((await outcome()).stopped, 'error');
   const settled = world.redis.length + world.sent.length;
@@ -234,4 +247,42 @@ test('sends that waited through a stalled event loop are still spaced', async ()
   assert.equal(world.telegramAt.length, 10);
   const gaps = world.telegramAt.slice(1).map((at, i) => at - world.telegramAt[i]);
   assert.ok(Math.min(...gaps) >= 45, `gaps: ${gaps.map(Math.round)}`);
+});
+
+test('a Telegram 429 holds every send until its wait ends, then lets one through at a time', async () => {
+  // Telegram refuses for longer than the one second it asks for each time.
+  world.rules = Array.from({ length: 12 }, (_, i) => rule(`u${i}`));
+  world.telegramMs = 120;
+  let blockedUntil = null;
+  world.telegramRefuses = () => {
+    if (world.telegramAt.length <= 2) return false;
+    blockedUntil ??= performance.now() + 1500;
+    return performance.now() < blockedUntil;
+  };
+  await relay.processEvent(event('outlasting refusal'));
+  const starts = world.visits.map((visit) => visit.start);
+  const firstRefusalAnswered = world.visits[2].end;
+  const inHold = starts.filter((at) => at > firstRefusalAnswered + 5 && at < firstRefusalAnswered + 990);
+  assert.equal(inHold.length, 0, 'nothing is sent before the stated wait ends');
+  const [probe, next] = world.visits.filter((visit) => visit.start > firstRefusalAnswered + 5);
+  assert.ok(next.start >= probe.end + 990, 'the probe was refused, so the next send waits again');
+  const { sent, sendFailed = 0 } = await outcome();
+  assert.equal(sent + sendFailed, 12);
+  assert.ok(sendFailed <= 1, `a plain loop loses one here, got ${sendFailed}`);
+});
+
+test('users who share a chat or webhook are sent to one after the other', async () => {
+  world.rules = Array.from({ length: 6 }, (_, i) => rule(`u${i}`, { channels: [i % 2 ? 'telegram' : 'discord'] }));
+  world.chatIdFor = () => 'team-chat';
+  world.discordIdFor = () => '7';
+  await relay.processEvent(event('shared destinations'));
+  assert.deepEqual(await outcome(), { matched: 6, sent: 6 });
+  const byDestination = Map.groupBy(world.visits, (visit) => visit.destination);
+  assert.deepEqual([...byDestination.values()].map((visits) => visits.length), [3, 3]);
+  for (const visits of byDestination.values()) {
+    visits.slice(1).forEach((visit, i) => {
+      assert.ok(visit.start >= visits[i].end, 'never two at once');
+      assert.ok(visit.start - visits[i].start >= 990, 'at most one a second');
+    });
+  }
 });

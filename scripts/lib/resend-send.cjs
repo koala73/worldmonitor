@@ -85,9 +85,9 @@ function isRateLimited(error) {
 /**
  * @param {{ emails: { send: (payload: object, options?: object) => Promise<any> } } | null} client
  * @param {Parameters<typeof buildResendEmailPayload>[0]} input
- * @param {{ logPrefix?: string, idempotencyKey?: string, beforeAttempt?: () => Promise<void> }} [options]
- *   `beforeAttempt` is awaited before every request, retries included, so a
- *   caller that sends concurrently can space them.
+ * @param {{ logPrefix?: string, idempotencyKey?: string, gate?: <T>(request: () => Promise<T>, refusedForMs: (result: T) => number) => Promise<T> }} [options]
+ *   `gate` runs every request, retries included, so a caller that sends
+ *   concurrently can space them and hold them all after a 429.
  * @returns {Promise<{ ok: true, id: string | null } | { ok: false, reason: string }>}
  */
 async function sendResendEmail(client, input, options = {}) {
@@ -100,20 +100,22 @@ async function sendResendEmail(client, input, options = {}) {
     const payload = buildResendEmailPayload(input);
     let result;
     for (let attempt = 1; ; attempt++) {
-      await options.beforeAttempt?.();
       // resend@4 forwards options to fetch; keep cancellation through JSON/body
       // reading and never automatically replay a possibly accepted email. A
       // fresh timeout per attempt, so a retry is not born already aborted.
-      result = await client.emails.send(payload, {
+      const request = () => client.emails.send(payload, {
         signal: AbortSignal.timeout(10_000),
         ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
       });
+      const base = RESEND_RATE_LIMIT_RETRY_DELAYS_MS[attempt - 1] ?? RESEND_RATE_LIMIT_RETRY_DELAYS_MS.at(-1);
+      result = options.gate
+        ? await options.gate(request, (answer) => (isRateLimited(answer?.error) ? base : 0))
+        : await request();
       if (!(result && isRateLimited(result.error))) break;
       if (attempt >= RESEND_MAX_ATTEMPTS) {
         console.warn(`${prefix} Resend rate limit (429) persisted after ${RESEND_MAX_ATTEMPTS} attempts — giving up`);
         return { ok: false, reason: 'rate_limited' };
       }
-      const base = RESEND_RATE_LIMIT_RETRY_DELAYS_MS[attempt - 1];
       await retrySleep(base + base * 0.2 * Math.random());
     }
     if (result && result.error) {
