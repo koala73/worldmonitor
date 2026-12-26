@@ -138,7 +138,8 @@ import { writeReplayLog } from './lib/brief-dedup-replay-log.mjs';
 import { readStoryTracksChunked } from './lib/story-track-batch-reader.mjs';
 import {
   aggregateResults as aggregateDeliveredResults,
-  writeDeliveredEntry,
+  buildDeliveredCommand,
+  writeDeliveredCommands,
 } from './lib/digest-delivered-log.mjs';
 import { readCooldownConfig } from './lib/digest-cooldown-config.mjs';
 import { evaluateCooldown } from './lib/digest-cooldown-decision.mjs';
@@ -3208,31 +3209,10 @@ async function main() {
           }
           if (ok) {
             anyDelivered = true;
-            // Sprint 1 / U4 — record one delivered-log entry per cluster
-            // surfaced in this channel's body. The brief envelope's stories
-            // are the canonical source set (post-cap, post-filter, ⊆ U7
-            // invariant); the formatter shim above maps them into the
-            // raw-shape used by formatDigest, which means the SAME stories
-            // were surfaced to the user.
-            //
-            // Order of operations: send first, write second. If the writer
-            // fails AFTER the channel succeeded, the story is eligible to
-            // re-air on the next tick. We accept that trade-off (extra
-            // edition beats silent suppression of a real delivery
-            // problem) — see digest-delivered-log.mjs's "Failure-mode
-            // trade-off" docblock for the canonical rationale.
-            //
-            // Per-cluster writer is awaited sequentially: under option (a)
-            // we ship ≤12 clusters × ≤5 channels per user, so the
-            // sequential cost is ~bounded at 60 SET commands per user.
-            // Parallelising via Promise.all would add bursty load to the
-            // same Upstash account that's serving the rest of the cron;
-            // sequential is simpler and the latency budget already
-            // tolerates it.
-            // Codex PR #3617 round-4 P2 — iterate cooldownIterableStories
-            // (unified across brief-success + compose-miss). See the
-            // cooldownIterableStories construction above for rationale.
+            // The delivery plan is bounded by the digest pool (DIGEST_MAX_ITEMS).
+            // Flush only this successful channel, including compose-miss stories.
             if (Array.isArray(cooldownIterableStories) && cooldownIterableStories.length > 0) {
+              const commands = [];
               for (const briefStory of cooldownIterableStories) {
                 const clusterId = typeof briefStory?.clusterId === 'string'
                   ? briefStory.clusterId
@@ -3251,64 +3231,37 @@ async function main() {
                   continue;
                 }
                 try {
-                  const writeResult = await writeDeliveredEntry({
+                  commands.push(buildDeliveredCommand({
                     userId: rule.userId,
                     channel: ch.channelType,
-                    ruleId: `${rule.variant ?? 'full'}:${rule.lang ?? 'en'}:${rule.sensitivity ?? 'high'}`,
+                    ruleId: ruleIdComposite,
                     clusterId,
                     sentAt: nowMs,
-                    // Codex PR #3617 P1 — real source count, not the
-                    // 0/1 collapse from BriefStory.source. See the
-                    // sourceCountByClusterId Map construction above the
-                    // U5 cooldown loop for the full rationale.
                     sourceCount: sourceCountByClusterId.get(clusterId) ?? 0,
-                    severity: typeof briefStory?.threatLevel === 'string' ? briefStory.threatLevel : 'unknown',
-                    // Greptile PR #3617 P2 — persist headline so the next
-                    // tick's cooldown evaluator can drive the
-                    // EVOLUTION_NEW_FACT bypass via string-equality
-                    // compare. cooldownIterableStories carries the
-                    // canonical headline in both branches (BriefStory
-                    // shape under brief-success; synthesized from raw
-                    // story.title under compose-miss).
-                    headline: typeof briefStory?.headline === 'string' ? briefStory.headline : '',
-                  });
-                  deliveredLogResults.push(writeResult);
+                    severity: briefStory.threatLevel,
+                    headline: briefStory.headline,
+                  }));
                 } catch (err) {
-                  // writeDeliveredEntry only throws on programmer error
-                  // (empty key components). Network/Upstash failures map
-                  // to {errors: 1} in the tri-state result. A throw here
-                  // means a v4 envelope leaked through with bad fields;
-                  // record as error in the aggregate so it surfaces in
-                  // the summary line below.
                   console.warn(
-                    `[digest] U4 delivered-log: writeDeliveredEntry threw for ` +
+                    `[digest] U4 delivered-log: invalid entry for ` +
                       `user=${rule.userId} channel=${ch.channelType} clusterId=${clusterId}: ${err?.message ?? err}`,
                   );
                   deliveredLogResults.push({ written: 0, conflicts: 0, errors: 1 });
                 }
               }
+              const results = await writeDeliveredCommands(commands);
+              deliveredLogResults.push(...results);
             }
           }
         }
       });
-      // Sprint 1 / U4 summary — one line per user-rule send, not per
-      // (channel, cluster) write. Operators can tail this as a single
-      // line per user. Tri-state counters distinguish:
-      //   - written  = first-time delivered-log entries (cooldown table starts here)
-      //   - conflicts = NX-collide on existing keys (idempotent re-write,
-      //                 happens when the same (channel, rule, cluster)
-      //                 ships twice within the 30d±jitter TTL window —
-      //                 expected for sustained-narrative re-airs)
-      //   - errors   = Upstash transport failure or invariant break —
-      //                next tick re-airs the story to the affected
-      //                channel (see digest-delivered-log.mjs failure-mode
-      //                docblock).
+      // Report all attempted cooldown writes for this user and rule.
       if (deliveredLogResults.length > 0) {
         const aggregate = aggregateDeliveredResults(deliveredLogResults);
         const logFn = aggregate.errors > 0 ? console.warn : console.log;
         logFn(
           `[digest] U4 delivered-log user=${rule.userId} ` +
-            `rule=${rule.variant ?? 'full'}:${rule.lang ?? 'en'}:${rule.sensitivity ?? 'high'} ` +
+            `rule=${ruleIdComposite} ` +
             `written=${aggregate.written} conflicts=${aggregate.conflicts} errors=${aggregate.errors} ` +
             `total=${deliveredLogResults.length}`,
         );
