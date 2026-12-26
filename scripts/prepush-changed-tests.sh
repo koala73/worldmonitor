@@ -48,8 +48,7 @@
 # the runner fails. An empty list is a no-op, not a failure.
 
 TEST_TIMEOUT="${WM_PREPUSH_TEST_TIMEOUT:-120}"
-# The DOM half runs the whole vitest project under the hook's worker cap, not
-# just the changed files, so it gets its own budget. At 269 files and 2 workers
+# Keep a separate budget for broad DOM runs. At 269 files and 2 workers
 # the suite took 129s on an idle machine (2026-10-20) — the shared 120s budget
 # killed every push touching tests/dom/ with no test having failed.
 DOM_TEST_TIMEOUT="${WM_PREPUSH_DOM_TEST_TIMEOUT:-600}"
@@ -144,13 +143,18 @@ case "$mode" in
     if [ "${#selected[@]}" -eq 0 ]; then
       exit 0
     fi
+    # Vitest matches positional filters as path substrings. Keep the full
+    # project for shared inputs and unusual paths (e.g. ':' can denote a
+    # line filter). CI always runs the full project.
+    filters=(-- "${selected[@]}")
+    for file in "${selected[@]}"; do
+      if [ "${WM_PREPUSH_DOM_FULL:-}" = true ] || [[ ! "$file" =~ ^tests/dom/[a-zA-Z0-9_./-]+\.test\.(mjs|mts)$ ]]; then
+        filters=()
+        break
+      fi
+    done
     echo "Running DOM tests (tests/dom/ changed)..."
-    # The whole project rather than the changed files: vitest treats positional
-    # args as regex filters over paths, so a literal filename carrying a regex
-    # metacharacter can match nothing and fail the push as "No test files
-    # found". The cost is the full suite on every DOM change, which is why
-    # this runner has its own DOM_TEST_TIMEOUT above.
-    timeout "$DOM_TEST_TIMEOUT" npm run test:dom || exit 1
+    timeout "$DOM_TEST_TIMEOUT" npm run test:dom "${filters[@]}" || exit 1
     ;;
 esac
 

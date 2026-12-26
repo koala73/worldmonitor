@@ -924,7 +924,10 @@ fi
 # this file's source — and a source grep stays green when `-n` is flipped to
 # `-z` or `|| exit 1` is dropped, which is a silent skip of the whole suite.
 nul_list "${TESTS_CHANGED[@]}" | bash scripts/prepush-changed-tests.sh run-node || exit 1
-nul_list "${DOM_TESTS_CHANGED[@]}" | bash scripts/prepush-changed-tests.sh run-dom || exit 1
+# A shared fixture or runner change can affect every DOM test.
+DOM_FULL=false
+if changed '^(vitest\.dom\.config\.mts$|package-lock\.json$|tests/dom/helpers/)'; then DOM_FULL=true; fi
+nul_list "${DOM_TESTS_CHANGED[@]}" | WM_PREPUSH_DOM_FULL="$DOM_FULL" bash scripts/prepush-changed-tests.sh run-dom || exit 1
 
 echo "Running edge function tests..."
 if [ "$RUN_FRONTEND" = true ] || [ "$RUN_ALL" = true ]; then
