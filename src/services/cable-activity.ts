@@ -131,6 +131,14 @@ export function findNearestCable(
   return nearest;
 }
 
+// Averages longitudes as offsets from the first one so points either side of
+// the antimeridian (179E, 179W) average near 180 rather than 0.
+function meanLongitude(lons: number[]): number {
+  const first = lons[0] ?? 0;
+  const meanOffset = lons.reduce((sum, lon) => sum + (((lon - first + 540) % 360) - 180), 0) / lons.length;
+  return ((first + meanOffset + 540) % 360) - 180;
+}
+
 function parseIssueDate(dateStr: string): Date | null {
   // Format: "081653Z MAY 2024" or "101200Z JAN 2025"
   const match = dateStr.match(/(\d{2})(\d{4})Z\s+([A-Z]{3})\s+(\d{4})/i);
@@ -156,7 +164,7 @@ function parseIssueDate(dateStr: string): Date | null {
 }
 
 function determineSeverity(text: string): 'fault' | 'degraded' {
-  const faultKeywords = /FAULT|BREAK|CUT|DAMAGE|SEVERED|RUPTURE|OUTAGE|FAILURE/i;
+  const faultKeywords = /\b(?:FAULT|BREAK|DAMAGE|SEVERED|RUPTURE|OUTAGE|FAILURE|CUTS?\b)/i;
   return faultKeywords.test(text) ? 'fault' : 'degraded';
 }
 
@@ -195,7 +203,7 @@ function processWarnings(warnings: NgaWarning[], nowMs: number = Date.now()): Ca
     if (coords.length > 0) {
       // Use centroid of all coordinates
       lat = coords.reduce((sum, c) => sum + c.lat, 0) / coords.length;
-      lon = coords.reduce((sum, c) => sum + c.lon, 0) / coords.length;
+      lon = meanLongitude(coords.map(c => c.lon));
       matchedCable = findNearestCable(lat, lon);
     }
 
