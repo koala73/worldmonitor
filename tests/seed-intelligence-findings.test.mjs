@@ -2,8 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+import { encodeGzipPayload } from '../scripts/_seed-payload-codec.mjs';
 import {
   ACTIVATION_KEY,
+  encodeTopicHistory,
   EVENTS_QUEUE_KEY,
   findingIdFor,
   MILITARY_FLIGHTS_KEY,
@@ -267,7 +269,9 @@ describe('seed-intelligence-findings', () => {
     for (let t = start; t <= start + 7 * HOUR; t += HOUR) {
       clock.nowMs = t;
       store.set('news:digest:v1:full:en', JSON.stringify(digestWith(surge(t), t)));
-      store.delete('correlation:findings:topic-history:v1:full'); // keep it a spike every tick
+      // keep it a spike every tick
+      store.delete('correlation:findings:topic-history:v1:full');
+      store.delete('correlation:findings:topic-history:v2:full');
       await runTick(redis, { nowMs: t, editions: ['full'] });
     }
     assert.equal(queue.filter((e) => e.payload.findingType === 'velocity_spike').length, 1);
@@ -337,6 +341,176 @@ describe('seed-intelligence-findings', () => {
     assert.equal(severityForConfidence(0.95), 'critical');
     assert.equal(severityForConfidence(0.8), 'high');
     assert.equal(severityForConfidence(0.6), 'medium');
+  });
+});
+
+describe('topic history storage', () => {
+  const PLAIN = 'correlation:findings:topic-history:v1:full';
+  const COMPACT = 'correlation:findings:topic-history:v2:full';
+  const DIGEST = 'news:digest:v1:full:en';
+  const TICK = 5 * 60_000;
+  const surge = Object.keys(SOURCE_TYPES).slice(0, 8).map((source, i) => ({
+    source, title: TITLE, link: `https://example.com/surge-${i}`, published_at: new Date(NOW - (5 + i) * 60_000).toISOString(),
+  }));
+  // Ticks land a few hundred ms apart from the five-minute mark, as the cron's do.
+  const series = (count, velocityAt, endMs = NOW - TICK) => Array.from({ length: count }, (_, i) => {
+    const back = count - 1 - i;
+    return { timestamp: endMs - back * TICK + (back === 0 ? 0 : (back * 7919) % 900), velocity: velocityAt(i) };
+  });
+  const plainJson = (history) => JSON.stringify(serializeTopicHistory(history));
+  // Topics the surge raises, at a level that makes it no spike.
+  const busy = (endMs) => new Map(['iran', 'missile', 'strike', 'gulf', 'shipping'].map((t) => [t, series(300, () => 50, endMs)]));
+  const spikes = (tick) => tick.findings.filter((f) => f.findingType === 'velocity_spike');
+  const withSurge = (entries) => {
+    const writes = [];
+    const fake = fakeRedis(new Map([[DIGEST, JSON.stringify(digestWith([...STORY, ...surge]))], ...entries]));
+    const redis = async (command) => {
+      if (command[0] === 'SET' && command[1].includes('topic-history')) writes.push(command[1]);
+      return fake.redis(command);
+    };
+    return { ...fake, redis, writes };
+  };
+
+  it('round-trips full, late, irregular and gapped topics exactly', () => {
+    const full = series(300, (i) => (i % 7) * 1.25);
+    const history = new Map([
+      ['full', full],
+      ['late', full.slice(120)],
+      ['gapped', full.filter((_, i) => i % 5 !== 2)],
+      ['one point', [full[40]]],
+      ['off the shared ticks', [{ timestamp: full[3].timestamp + 17, velocity: 2 }]],
+      ['times', full.slice(10, 20)],
+      ['quiet', full.map((p) => ({ ...p, velocity: 0 }))],
+      ['empty', []],
+    ]);
+    assert.deepEqual(parseTopicHistory(encodeTopicHistory(history)), parseTopicHistory(plainJson(history)));
+    assert.deepEqual([...parseTopicHistory(encodeTopicHistory(history)).keys()], ['full', 'late', 'gapped', 'one point', 'off the shared ticks', 'times']);
+    assert.equal(parseTopicHistory(encodeTopicHistory(new Map())).size, 0);
+  });
+
+  it('a normal tick moves at least 20x fewer history bytes than the plain format', async () => {
+    const history = new Map(Array.from({ length: 20 }, (_, t) => [`topic ${t}`, series(2016, (i) => ((i >> 5) * (t + 3)) % 11)]));
+    const plainBytes = plainJson(history).length;
+    const { redis } = withSurge([[PLAIN, plainJson(history)], [COMPACT, encodeTopicHistory(history)]]);
+    const moved = { GET: 0, SET: 0 };
+    const metered = async (command) => {
+      const reply = await redis(command);
+      if (command[1].includes('topic-history')) moved[command[0]] += command[0] === 'GET' ? (reply?.length ?? 0) : command[2].length;
+      return reply;
+    };
+    await runTick(metered, { nowMs: NOW, editions: ['full'] });
+    assert.ok(moved.GET > 0 && moved.GET * 20 < plainBytes, `read ${moved.GET} of ${plainBytes}`);
+    assert.ok(moved.SET > 0 && moved.SET * 20 < plainBytes, `wrote ${moved.SET} of ${plainBytes}`);
+  });
+
+  it('raises the same findings and stores the same history from either format', async () => {
+    // A quarter of the surge's score, so it spikes against a real baseline.
+    const history = new Map([['iran', series(2016, (i) => i % 2)], ['tariff', series(90, () => 3)]]);
+    const results = [];
+    for (const entries of [[[PLAIN, plainJson(history)]], [[COMPACT, encodeTopicHistory(history)]]]) {
+      const { redis, store } = withSurge(entries);
+      const tick = await runTick(redis, { nowMs: NOW, editions: ['full'] });
+      results.push({ findings: tick.findings, published: tick.published, history: parseTopicHistory(store.get(COMPACT)) });
+    }
+    assert.ok(spikes({ findings: results[0].findings }).some((f) => /baseline \(/.test(f.description)));
+    assert.deepEqual(results[1], results[0]);
+    assert.equal(results[0].history.get('tariff').length, 91);
+  });
+
+  it('refreshes the plain copy an older build reads once per UTC day', async () => {
+    const { redis, store, writes, clock } = withSurge([[PLAIN, plainJson(busy())]]);
+    const midnight = Date.parse('2026-12-03T00:00:00.000Z');
+    const at = async (nowMs) => {
+      writes.length = 0;
+      clock.nowMs = nowMs;
+      store.set(DIGEST, JSON.stringify(digestWith([...STORY, ...surge], nowMs)));
+      await runTick(redis, { nowMs, editions: ['full'] });
+      return [...writes];
+    };
+    assert.deepEqual(await at(NOW), [COMPACT]);
+    assert.deepEqual(await at(NOW + TICK), [COMPACT]);
+    assert.deepEqual(await at(midnight + TICK), [PLAIN, COMPACT]);
+    assert.equal(JSON.parse(store.get(PLAIN)).iran.length, 303);
+    assert.deepEqual(parseTopicHistory(store.get(PLAIN)), parseTopicHistory(store.get(COMPACT)));
+    assert.deepEqual(await at(midnight + 2 * TICK), [COMPACT]);
+  });
+
+  it('retries the daily copy when writing it failed', async () => {
+    const yesterday = NOW - 24 * HOUR;
+    const { redis, writes } = withSurge([[COMPACT, encodeTopicHistory(busy(yesterday + HOUR))]]);
+    await assert.rejects(runTick(async (command) => {
+      if (command[0] === 'SET' && command[1] === PLAIN) throw new Error('timeout');
+      return redis(command);
+    }, { nowMs: NOW, editions: ['full'] }), /timeout/);
+    assert.deepEqual(writes, []);
+    await runTick(redis, { nowMs: NOW + TICK, editions: ['full'] });
+    assert.deepEqual(writes, [PLAIN, COMPACT]);
+  });
+
+  const good = encodeTopicHistory(busy());
+  const damaged = {
+    truncated: good.slice(0, good.length / 2),
+    'last bytes lost': good.slice(0, -8),
+    'one byte changed': `${good.slice(0, 200)}${good[200] === 'A' ? 'B' : 'A'}${good.slice(201)}`,
+    'empty string': '',
+    'prefix only': 'gz64:',
+    'wrong shape': encodeGzipPayload('{"a":1}'),
+    'points past the timestamps': encodeGzipPayload(JSON.stringify({ gaps: [NOW], topics: [['iran', 0, [1, 2]]] })),
+  };
+  for (const [name, value] of Object.entries(damaged)) {
+    it(`a damaged compact value (${name}) is replaced from the plain copy`, async () => {
+      const copy = busy(NOW - 20 * HOUR);
+      const { redis, store } = withSurge([[COMPACT, value], [PLAIN, plainJson(copy)]]);
+      const tick = await runTick(redis, { nowMs: NOW, editions: ['full'] });
+      assert.equal(spikes(tick).length, 0);
+      assert.equal(parseTopicHistory(store.get(COMPACT)).get('iran').length, 301);
+    });
+
+    it(`a damaged compact value (${name}) with no copy raises no false spike and is left alone`, async () => {
+      const { redis, writes } = withSurge([[COMPACT, value]]);
+      const tick = await runTick(redis, { nowMs: NOW, editions: ['full'] });
+      assert.deepEqual(writes, []);
+      assert.equal(spikes(tick).length, 0);
+      assert.ok(tick.findings.some((f) => f.findingType === 'convergence'), 'the other detectors still run');
+    });
+  }
+
+  it('a damaged plain value with no compact one is left alone', async () => {
+    const plain = plainJson(busy());
+    for (const value of [plain.slice(0, plain.length / 2), '[]', 'null']) {
+      const { redis, writes } = withSurge([[PLAIN, value]]);
+      const tick = await runTick(redis, { nowMs: NOW, editions: ['full'] });
+      assert.deepEqual(writes, []);
+      assert.equal(spikes(tick).length, 0);
+    }
+  });
+
+  it('starts a history when neither key exists, in the shape the live client reports a missing key', async () => {
+    const { redis, writes } = withSurge([]);
+    await runTick(async (command) => (await redis(command)) ?? { result: null }, { nowMs: NOW, editions: ['full'] });
+    assert.deepEqual(writes, [PLAIN, COMPACT]);
+  });
+
+  it('a history read that fails writes nothing, whichever key it was', async () => {
+    for (const [down, entries] of [[COMPACT, [[COMPACT, good], [PLAIN, plainJson(busy())]]], [PLAIN, [[COMPACT, damaged.truncated], [PLAIN, plainJson(busy())]]]]) {
+      const { redis, writes, queue } = withSurge(entries);
+      await assert.rejects(runTick(async (command) => {
+        if (command[0] === 'GET' && command[1] === down) throw new Error('timed out');
+        return redis(command);
+      }, { nowMs: NOW, editions: ['full'] }), /timed out/);
+      assert.deepEqual(writes, []);
+      assert.equal(queue.length, 0);
+    }
+  });
+
+  it('after a rollback longer than a day, takes the plain history the older build kept', async () => {
+    const { redis, store } = withSurge([
+      [COMPACT, encodeTopicHistory(busy(NOW - 7.5 * 24 * HOUR))],
+      [PLAIN, plainJson(busy())],
+    ]);
+    const tick = await runTick(redis, { nowMs: NOW, editions: ['full'] });
+    assert.equal(spikes(tick).length, 0);
+    assert.equal(parseTopicHistory(store.get(COMPACT)).get('iran').length, 301);
   });
 });
 
