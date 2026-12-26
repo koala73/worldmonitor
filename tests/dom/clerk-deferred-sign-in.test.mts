@@ -158,10 +158,19 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
-  it.each(['missing', 'hidden'])('reports a %s form once without opening a second modal', async (state) => {
+  it.each(['missing', 'hidden', 'legal links only'])('reports a %s form once without opening a second modal', async (state) => {
     const fake = installFakeClerk(null);
     fake.openSignIn.mockImplementation(() => {
       if (state === 'hidden') document.body.insertAdjacentHTML('beforeend', '<div class="cl-modal" hidden><input></div>');
+      if (state === 'legal links only') {
+        const link = document.createElement('a');
+        link.href = '/terms';
+        Object.defineProperty(link, 'getClientRects', { value: () => [{}] });
+        const modal = document.createElement('div');
+        modal.className = 'cl-modal';
+        modal.append(link);
+        document.body.append(modal);
+      }
     });
     const clerk = await import('@/services/clerk');
     await clerk.initClerk();
@@ -180,6 +189,32 @@ describe('Sign In clicked before Clerk loads', () => {
     } finally {
       vi.useRealTimers();
       window.removeEventListener('wm:auth-unavailable', failure);
+    }
+  });
+
+  it('only reports the most recent missing form when the tab becomes visible again', async () => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementation(() => {});
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const failure = vi.fn();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    window.addEventListener('wm:auth-unavailable', failure);
+    try {
+      const first = clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(5000);
+      const second = clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(10000);
+      await Promise.all([first, second]);
+      expect(failure).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(failure).toHaveBeenCalledTimes(1);
+    } finally {
+      hidden.mockRestore();
+      window.removeEventListener('wm:auth-unavailable', failure);
+      vi.useRealTimers();
     }
   });
 

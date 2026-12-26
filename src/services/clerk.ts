@@ -650,7 +650,7 @@ function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
 function hasUsableAuthForm(): boolean {
   if (clerkInstance?.user) return true;
   for (const control of document.querySelectorAll<HTMLElement>(
-    ':is(.cl-modal, .cl-modalBackdrop, [data-clerk-component="SignIn"], [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton), a[href])',
+    ':is(.cl-modal, .cl-modalBackdrop, [data-clerk-component="SignIn"], [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton))',
   )) {
     if (control.matches(':disabled') || control.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
     if (!control.getClientRects().length) continue;
@@ -660,7 +660,12 @@ function hasUsableAuthForm(): boolean {
   return false;
 }
 
+let currentSurfaceAttempt: AbortController | undefined;
+
 function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: SignupIntent): Promise<void> {
+  currentSurfaceAttempt?.abort();
+  const attempt = currentSurfaceAttempt = new AbortController();
+  const { signal } = attempt;
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
     if (typeof document !== 'undefined') showToast('Sign-in is not available in this build.', 6000);
@@ -677,17 +682,25 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   // (initClerk rejected: dynamic-import 4xx/5xx, transient network) — querying
   // by `reason` must not mix the two or it dilutes the race alert signal.
   const onFail = (reason: string) => (err: unknown): void => {
+    if (signal.aborted) return;
     reportClerkSurfaceFailure(action, reason, err);
   };
   const openClerk = async (): Promise<void> => {
+    if (signal.aborted) return;
     let threw = false;
     const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
+      signal,
       isOpen: hasUsableAuthForm,
       onOpenError: err => { threw = true; onFail('ui-components-not-ready')(err); },
-    });
-    if (!visible && !threw && !document.hidden && !hasUsableAuthForm()) {
-      onFail('auth-form-not-visible')(new Error('Clerk did not display an interactive sign-in form'));
-    }
+    }).catch(() => false);
+    if (signal.aborted || visible || threw) return;
+    const reportIfStillMissing = (): void => {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', reportIfStillMissing);
+      if (!hasUsableAuthForm()) onFail('auth-form-not-visible')(new Error('Clerk did not display an interactive sign-in form'));
+    };
+    if (document.hidden) document.addEventListener('visibilitychange', reportIfStillMissing, { signal });
+    else reportIfStillMissing();
   };
   // The resume hook needs the loaded client, so it runs after the force-load too.
   const openSurface = async (): Promise<void> => {
@@ -703,6 +716,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   // sign-up happen on www.worldmonitor.app in the default browser, with the
   // in-app card as the fallback.
   const openForRuntime = async (): Promise<void> => {
+    if (signal.aborted) return;
     if (PUBLISHABLE_KEY && usesDesktopBrowserSignIn(desktopRelayActive, clerkFapiHost(PUBLISHABLE_KEY))) {
       void startDesktopBrowserSignIn(openSurface).catch(onFail('desktop-browser-sign-in'));
       return;
