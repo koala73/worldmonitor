@@ -1148,4 +1148,61 @@ describe('laggard warmup aggregate budget (#6562 item 3)', () => {
     });
     assert.equal(warmed, 2);
   });
+
+  // Runs one pass over the full roster. `respond(n)` answers the nth request
+  // (0-based) with a status, or throws to simulate a dropped request.
+  async function runPass(t, respond, count = 196) {
+    const warnings = [];
+    t.mock.method(console, 'log', () => {});
+    t.mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
+    let calls = 0;
+    const warmed = await warmLaggardCountries(Array.from({ length: count }, (_, i) => `C${i}`), {
+      apiKey: 'wm_secret_test_key',
+      apiBase: 'https://api.example.test',
+      batchSize: 5,
+      fetchImpl: async () => {
+        const status = respond(calls++);
+        return new Response('{}', { status });
+      },
+    });
+    return { calls, warmed, warnings };
+  }
+
+  for (const status of [401, 403]) {
+    it(`stops after one batch when every request in it gets HTTP ${status}`, async (t) => {
+      const { calls, warmed, warnings } = await runPass(t, () => status);
+      assert.equal(calls, 5);
+      assert.equal(warmed, 0);
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /WORLDMONITOR_API_KEY/);
+      assert.match(warnings[0], /WORLDMONITOR_VALID_KEYS/);
+      assert.match(warnings[0], /API_BASE_URL/);
+      assert.match(warnings[0], /https:\/\/api\.example\.test/);
+      assert.doesNotMatch(warnings[0], /wm_secret_test_key/);
+    });
+  }
+
+  it('keeps the warmed count when the key starts being rejected mid-pass', async (t) => {
+    const { calls, warmed } = await runPass(t, (n) => (n < 10 ? 200 : 401));
+    assert.equal(calls, 15);
+    assert.equal(warmed, 10);
+  });
+
+  const dropped = () => { throw new DOMException('timed out', 'TimeoutError'); };
+  for (const [name, respond, expectedWarmed] of [
+    ['a good key', () => 200, 196],
+    ['four 401s and one success per batch', (n) => (n % 5 === 0 ? 200 : 401), 40],
+    ['four 401s and one 503 per batch', (n) => (n % 5 === 0 ? 503 : 401), 0],
+    ['four 401s and one timeout per batch', (n) => (n % 5 === 0 ? dropped() : 401), 0],
+    ['HTTP 429 throughout', () => 429, 0],
+    ['HTTP 503 throughout', () => 503, 0],
+    ['timeouts throughout', dropped, 0],
+  ]) {
+    it(`still asks for every country with ${name}`, async (t) => {
+      const { calls, warmed, warnings } = await runPass(t, respond, 196);
+      assert.equal(calls, 196);
+      assert.equal(warmed, expectedWarmed);
+      assert.deepEqual(warnings, []);
+    });
+  }
 });
