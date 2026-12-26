@@ -7,12 +7,30 @@
  * fails to fetch.
  */
 
+import { deriveActivationAccountKey } from '../../shared/activation-account-key';
+import { getAuthState } from '@/services/auth-state';
+
+// Keep the catalog off ordinary dashboard loads. A missing banner chunk
+// or a different signed-in account must not disable a later buyer reload.
+export function createCheckoutAccessCheck(productId: string, buyerKey: string, onActive: (userId: string) => void): () => boolean {
+  let check: ((userId?: string) => boolean) | undefined;
+  void import('@/services/checkout-access').then(({ isPurchaseActive }) => {
+    check = userId => deriveActivationAccountKey(userId) === buyerKey && isPurchaseActive(productId);
+    // Replay a paid snapshot that arrived before the catalog loaded.
+    const userId = getAuthState().user?.id;
+    if (userId && check(userId)) onActive(userId);
+  }).catch(error => console.warn('[Checkout] Could not check activation', error));
+  return () => check?.(getAuthState().user?.id) ?? false;
+}
+
 export type CheckoutModuleLike = Pick<
   typeof import('@/services/checkout'),
   'resumePendingCheckout' | 'showCheckoutSuccess'
 >;
 
 export type CheckoutSuccessArgs = Parameters<CheckoutModuleLike['showCheckoutSuccess']>[0];
+
+const loadCheckoutModule = () => import('@/services/checkout');
 
 export interface CheckoutLoadRetryDeps {
   loadCheckoutModule?: () => Promise<Pick<CheckoutModuleLike, 'resumePendingCheckout'>>;
@@ -74,7 +92,7 @@ export class CheckoutLoadRetryController {
     this.dismiss();
     let resumePendingCheckout: CheckoutModuleLike['resumePendingCheckout'];
     try {
-      const mod = await (this.deps.loadCheckoutModule ?? (() => import('@/services/checkout')))();
+      const mod = await (this.deps.loadCheckoutModule ?? loadCheckoutModule)();
       resumePendingCheckout = mod.resumePendingCheckout;
     } catch (err) {
       console.error('[Checkout] Failed to load checkout module:', err);
@@ -103,9 +121,7 @@ export async function showCheckoutSuccessSafely(options: {
   loadCheckoutModule?: () => Promise<Pick<CheckoutModuleLike, 'showCheckoutSuccess'>>;
 }): Promise<void> {
   try {
-    const { showCheckoutSuccess } = await (
-      options.loadCheckoutModule ?? (() => import('@/services/checkout'))
-    )();
+    const { showCheckoutSuccess } = await (options.loadCheckoutModule ?? loadCheckoutModule)();
     if (options.isDestroyed()) return;
     showCheckoutSuccess(options.checkoutSuccess);
   } catch (err) {

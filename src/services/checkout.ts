@@ -1082,8 +1082,6 @@ export function showCheckoutSuccess(
     waitForEntitlement?: boolean;
     productId?: string;
     buyerKey?: string;
-    /** Let the reload guard recheck a snapshot that predated this lazy module. */
-    onPurchaseCheckReady?: (check: () => boolean) => void;
     email?: string | null;
     accountAgnostic?: boolean;
     /** Telemetry only: what opened the banner, and whether this tab had started a checkout. */
@@ -1134,7 +1132,6 @@ export function showCheckoutSuccess(
   let observedKey = accountAgnostic ? null : currentAccountKey();
   const buyerKey = options?.buyerKey;
   if (buyerKey && observedKey && observedKey !== buyerKey) return;
-  if (buyerKey) options.onPurchaseCheckReady?.(() => currentAccountKey() === buyerKey && isPurchaseActive(options.productId));
   let currentMaskedEmail = accountAgnostic ? null : maskEmail(options?.email);
   let unsubscribeAuth: (() => void) | null = null;
   let emailPollInterval: ReturnType<typeof setInterval> | null = null;

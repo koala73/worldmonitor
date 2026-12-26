@@ -98,7 +98,7 @@ import {
   resolveCheckoutReturnRouting,
 } from '@/services/checkout-return';
 import { consumePostCheckoutFlag } from '@/services/checkout-boot-state';
-import { showCheckoutSuccessSafely } from '@/app/checkout-load-retry';
+import { createCheckoutAccessCheck, showCheckoutSuccessSafely } from '@/app/checkout-load-retry';
 import { clearCheckoutAttempt, loadCheckoutAttempt } from '@/services/checkout-attempt';
 import {
   markProActivationPending,
@@ -654,7 +654,12 @@ export class PanelLayoutManager implements AppModule {
     let checkoutAccountKey: string | undefined;
     if (returnedFromCheckout) {
       const attempt = loadCheckoutAttempt();
-      if (returnedFromAccountCheckout) checkoutAccountKey = attempt?.buyerKey;
+      if (returnedFromAccountCheckout && attempt?.buyerKey) {
+        checkoutAccountKey = attempt.buyerKey;
+        purchaseActive = createCheckoutAccessCheck(attempt.productId, checkoutAccountKey, userId => {
+          if (!this.ctx.isDestroyed) entitlementReloadController.handleSnapshot(true, userId);
+        });
+      }
       const pendingAttribution = peekPendingMissionAttribution();
       const checkoutContext: CheckoutContext | null = attempt?.context ?? (
         pendingAttribution
@@ -721,10 +726,6 @@ export class PanelLayoutManager implements AppModule {
           waitForEntitlement: !returnedFromDesktopBrowser,
           productId: returnedFromDesktopBrowser ? undefined : attempt?.productId,
           buyerKey: checkoutAccountKey,
-          onPurchaseCheckReady: (check) => {
-            purchaseActive = check;
-            if (check()) entitlementReloadController.handleSnapshot(true, getAuthState().user?.id);
-          },
           accountAgnostic: returnedFromDesktopBrowser,
           email: returnedFromDesktopBrowser ? null : currentEmail,
           returnTrigger: returnResult.kind === 'success' ? returnResult.trigger : 'overlay-flag',
@@ -827,7 +828,7 @@ export class PanelLayoutManager implements AppModule {
     const entitlementReloadController = createEntitlementReloadController({
       returnedFromCheckout: returnedFromAccountCheckout,
       checkoutAccountKey,
-      purchaseActive: checkoutAccountKey ? () => purchaseActive?.() ?? false : undefined,
+      purchaseActive,
       onSnapshot: () => this.updatePanelGating(getAuthState()),
       reload: () => {
         console.log('[entitlements] Subscription activated — reloading once to unlock panels');

@@ -448,15 +448,12 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     });
 
     try {
-      let check: (() => boolean) | undefined;
       checkout.showCheckoutSuccess({
         waitForEntitlement: true,
         buyerKey: deriveActivationAccountKey('user_1')!,
         productId: changingAccount ? DODO_PRODUCTS.PRO_MONTHLY : DODO_PRODUCTS.API_STARTER_MONTHLY,
         email: 'pro@example.com',
-        onPurchaseCheckReady: (fn) => { check = fn; },
       });
-      assert.equal(check?.(), false);
       const timeoutTimer = timers.find((t) => t.ms === 30_000);
       assert.ok(timeoutTimer, '30s entitlement timeout timer must be registered');
       if (changingAccount) {
@@ -464,7 +461,6 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
         harness.userId = 'user_2';
         harness.existingPro = true;
         harness.notifyAuth!();
-        assert.equal(check?.(), false);
         assert.equal(removed, true);
         assert.equal(harness.activationPending, false);
         assert.equal(harness.notifyAuth, undefined);
