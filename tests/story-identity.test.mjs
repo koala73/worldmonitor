@@ -650,7 +650,8 @@ describe('list-feed-digest story-identity wiring (#4924 review)', () => {
   });
 
   it('canonical adoption requires persisted anchor eligibility', () => {
-    assert.match(digestSrc, /'anchorEligible', anchorEligible \? '1' : '0'/);
+    assert.match(digestSrc, /anchorEligible \? \['anchorEligible', '1'\] : \[\]/);
+    assert.match(digestSrc, /if \(!anchorEligible\) commands\.push\(\['HSETNX', trackKey, 'anchorEligible', '0'\]\)/);
     assert.match(
       digestSrc,
       /isIdentityAnchorEligible\(item, identity\.corroborationCount\)/,
