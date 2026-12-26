@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { scanned } = vi.hoisted(() => ({ scanned: vi.fn(async (_input: { satellites: { name: string }[] }) => new Map()) }));
+vi.mock('@/services/orbital/pass-client', () => ({ getOrbitalPassClient: () => ({ reservoirNextPasses: scanned }) }));
+
 const fetchMock = vi.fn<typeof fetch>();
 let catalog: typeof import('@/services/orbital/catalog');
 
@@ -29,6 +32,13 @@ describe('imaging catalog cache', () => {
     expect(a.satellites.map((s) => s.name)).toEqual(['ICESAT-2']);
     expect((await catalog.loadOrbitalCatalog()).satellites).toHaveLength(2);
     expect(urls()).toEqual([SLIM, FULL]);
+  });
+
+  it('is what the reservoir next-pass scan downloads', async () => {
+    const { loadReservoirNextPasses } = await import('@/services/climate/reservoir-context-loader');
+    await loadReservoirNextPasses([]);
+    expect(scanned.mock.calls[0]![0].satellites.map((s) => s.name)).toEqual(['ICESAT-2']);
+    expect(urls()).toEqual([SLIM]);
   });
 
   it('reuses the whole catalog when it is loaded or loading', async () => {
