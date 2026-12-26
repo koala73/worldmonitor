@@ -2014,13 +2014,11 @@ http.route({
     if (unauthorized) return unauthorized;
     const params = new URL(request.url).searchParams;
     const enabled = params.get("enabled") !== "false";
-    const batchRules = enabled && params.get("mode") === "batch_on_wake"
-      ? await collectPages((cursor) => ctx.runQuery(internal.alertRules.getBatchOnWakeRules, { cursor }))
-      : null;
-    if (batchRules?.length === 0) return Response.json([]);
-
+    // Keep both scans concurrent within the relay's ten-second deadline.
     const [rules, beatRows] = await Promise.all([
-      batchRules ?? collectPages((cursor) => ctx.runQuery(internal.alertRules.getByEnabled, { enabled, cursor })),
+      enabled && params.get("mode") === "batch_on_wake"
+        ? collectPages((cursor) => ctx.runQuery(internal.alertRules.getBatchOnWakeRules, { cursor }))
+        : collectPages((cursor) => ctx.runQuery(internal.alertRules.getByEnabled, { enabled, cursor })),
       collectPages((cursor) => ctx.runQuery(internal.followedBeats.listAllFollowedBeats, { cursor })),
     ]);
     const beatsByUser = new Map<string, string[]>();

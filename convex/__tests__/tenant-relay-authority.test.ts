@@ -135,7 +135,8 @@ test('batch_on_wake selects only enabled batch rules, preserving order, scope an
   const beats = vi.spyOn(listAllFollowedBeats as unknown as { _handler: () => unknown }, '_handler');
   try {
     expect(await (await t.fetch(path, delivery)).json()).toEqual([]);
-    expect(beats).not.toHaveBeenCalled();
+    expect(beats).toHaveBeenCalledTimes(1);
+    beats.mockClear();
     await t.run(async ({ db }) => {
       await db.insert('alertRules', rule);
       for (let i = 0; i < 256; i++) await db.insert('alertRules', { ...rule, userId: `other-${i}` });
