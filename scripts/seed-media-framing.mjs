@@ -159,12 +159,10 @@ export function selectFramingCandidates({ feedRows, subjects, revoked = new Set(
     }
   }
   const rows = [...headlines.values()].sort((a, b) => b.publishedAt - a.publishedAt || a.link.localeCompare(b.link));
-  const out = {};
-  for (const subject of subjects) {
-    const terms = countryMentionTerms(subject);
-    const localized = new Map();
-    const matches = [];
-    for (const row of rows) {
+  const states = subjects.map(subject => ({ subject, terms: countryMentionTerms(subject), localized: new Map(), matches: [] }));
+  // Headlines outside, subjects inside: the matcher normalizes each title once.
+  for (const row of rows) {
+    for (const { subject, terms, localized, matches } of states) {
       let hit = mentionsCountry(row.title, terms);
       if (!hit && row.language !== 'en') {
         if (!localized.has(row.language)) localized.set(row.language, localizedCountryNames(subject, row.language));
@@ -172,6 +170,9 @@ export function selectFramingCandidates({ feedRows, subjects, revoked = new Set(
       }
       if (hit) matches.push({ hash: framingUrlHash(row.link), link: row.link, title: row.title, language: row.language, publishedAt: row.publishedAt });
     }
+  }
+  const out = {};
+  for (const { subject, matches } of states) {
     if (matches.length) out[subject] = matches;
   }
   return out;

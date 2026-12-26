@@ -193,6 +193,13 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// Callers test one headline against many countries in a row, so each normalizer
+// keeps its last answer. One entry: a long-lived caller retains nothing more.
+let lastMentionText = '';
+let lastNormalizedText = '';
+let lastLocalizedText = '';
+let lastNormalizedLocalized = '';
+
 /**
  * Mirrors normalizeCountryToken in shared/country-code-resolve.ts so a
  * headline and an alias land in the same token space: NFKD, diacritics
@@ -200,7 +207,10 @@ function escapeRegExp(value) {
  * (apostrophes, hyphens, dots, parentheses, slashes) turned into spaces.
  */
 export function normalizeMentionText(text) {
-  return String(text || '')
+  const value = String(text || '');
+  if (value === lastMentionText) return lastNormalizedText;
+  lastMentionText = value;
+  lastNormalizedText = value
     .normalize('NFKD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
@@ -208,6 +218,7 @@ export function normalizeMentionText(text) {
     .replace(/[''‘’`.(),/-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  return lastNormalizedText;
 }
 
 /** English display name for an ISO-3166 alpha-2 code, or '' when ICU only echoes the code. */
@@ -234,8 +245,12 @@ const KATAKANA_RUN = /[\p{Script=Katakana}ー]/u;
  */
 function normalizeLocalizedText(text) {
   const value = String(text || '');
-  if (CJK_SCRIPT.test(value)) return value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-  return normalizeMentionText(value);
+  if (value === lastLocalizedText) return lastNormalizedLocalized;
+  lastLocalizedText = value;
+  lastNormalizedLocalized = CJK_SCRIPT.test(value)
+    ? value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
+    : normalizeMentionText(value);
+  return lastNormalizedLocalized;
 }
 
 function icuRegionNames(code, lang) {
@@ -295,6 +310,7 @@ export function mentionsLocalizedCountry(rawText, names, language) {
   if (!names || names.length === 0) return false;
   const lang = String(language || '').trim().toLowerCase();
   const text = normalizeLocalizedText(rawText);
+  if (!names.some((name) => text.includes(name))) return false;
   const unspaced = ['zh', 'ja'].includes(lang);
   const wordChar = /[\p{L}\p{N}]/u;
   const longer = allRegionNames(lang)
@@ -348,12 +364,14 @@ export function countryMentionTerms(code) {
   };
 }
 
+// Both word tests look for the term as a substring first: compiling a pattern
+// is the costly part, and nearly every term is absent from a given headline.
 function matchesNormalizedWord(normalizedText, term) {
-  return new RegExp(`(^|[^a-z0-9])${escapeRegExp(term)}(?=$|[^a-z0-9])`).test(normalizedText);
+  return normalizedText.includes(term) && new RegExp(`(^|[^a-z0-9])${escapeRegExp(term)}(?=$|[^a-z0-9])`).test(normalizedText);
 }
 
 function matchesCasedToken(rawText, token) {
-  return new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(token)}(?=$|[^A-Za-z0-9])`).test(rawText);
+  return rawText.includes(token) && new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(token)}(?=$|[^A-Za-z0-9])`).test(rawText);
 }
 
 // Exclusion phrases are stored normalized, so the name path scrubs them from
