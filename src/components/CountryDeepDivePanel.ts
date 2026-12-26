@@ -1597,8 +1597,9 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     this.renderReservoirContext();
     this.rerenderWaterEvidence();
     // Asked on every update: the loader reuses its predictions for an hour and recomputes once one has elapsed.
-    // Skipped in hosted plugin mode, where direct orbital RPC fetches are unmanaged.
-    if (this.source?.mode !== 'host' && !this.reservoirNextPassesInFlight) {
+    // Skipped in hosted plugin mode, where direct orbital RPC fetches are unmanaged, and for a country
+    // with no reservoirs, which has nowhere to show a pass.
+    if (this.source?.mode !== 'host' && this.currentReservoirs() && !this.reservoirNextPassesInFlight) {
       this.reservoirNextPassesInFlight = true;
       // Lazy: keeps orbit code out of the brief's chunk.
       const signal = this.signal;

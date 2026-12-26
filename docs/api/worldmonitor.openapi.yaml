@@ -30928,6 +30928,15 @@ paths:
             description: ListImagingSatellites returns the published sensor-profile inventory, current orbit elements for every profiled imaging satellite, and a daily ring of prior elements for computing past passes.
             operationId: ListImagingSatellites
             parameters:
+                - name: profile_id
+                  in: query
+                  description: |-
+                    SensorProfile id to keep, e.g. "icesat-2": profiles, satellites and ring elements of that family only.
+                     Empty returns the whole catalog; an unknown id returns empty lists.
+                  required: false
+                  example: "example-id"
+                  schema:
+                    type: string
                 - name: jmespath
                   in: query
                   description: |-
@@ -63576,7 +63585,13 @@ components:
             description: One realtime alert delivered to the caller.
         worldmonitor_orbital_v1_ListImagingSatellitesRequest:
             type: object
-            description: 'ListImagingSatellitesRequest takes no filters: the catalog is one small shared document.'
+            properties:
+                profileId:
+                    type: string
+                    description: |-
+                        SensorProfile id to keep, e.g. "icesat-2": profiles, satellites and ring elements of that family only.
+                         Empty returns the whole catalog; an unknown id returns empty lists.
+            description: ListImagingSatellitesRequest asks for the whole catalog, or one sensor family of it.
         worldmonitor_orbital_v1_ListImagingSatellitesResponse:
             type: object
             properties:

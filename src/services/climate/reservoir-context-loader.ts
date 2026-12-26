@@ -27,7 +27,7 @@ interface NextPassEntry {
 let pending: NextPassEntry | null = null;
 
 /**
- * Orbital pass geometry, so dark unless Orbital Watch is enabled. Null when dark or unavailable.
+ * Orbital pass geometry. Null when unavailable.
  * The scan runs off the main thread and is shared by callers for an hour. A caller whose signal aborts
  * gets null at once, and the scan stops when no caller is left waiting for it.
  */
@@ -45,8 +45,8 @@ function startNextPassScan(sites: readonly ReservoirPassSite[]): NextPassEntry {
   // The catalog and pass client load on the first scan: the map popup and the reservoir panel import
   // this module on every dashboard visit, and the pass engine behind them is only needed for a scan.
   entry.passes = Promise.all([import('@/services/orbital/catalog'), import('@/services/orbital/pass-client')])
-    .then(async ([{ loadOrbitalCatalog }, { getOrbitalPassClient }]) => {
-      const catalog = await loadOrbitalCatalog();
+    .then(async ([{ loadIcesat2Catalog }, { getOrbitalPassClient }]) => {
+      const catalog = await loadIcesat2Catalog();
       const satellites = catalog.satellites.filter(sat => sat.profileId === ICESAT2_PROFILE_ID);
       return getOrbitalPassClient().reservoirNextPasses({ satellites, sites: [...sites], nowMs: Date.now() }, { signal: entry.work.signal });
     })

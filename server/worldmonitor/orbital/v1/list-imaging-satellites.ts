@@ -29,7 +29,7 @@ export const ORBITAL_CATALOG_MAX_STALE_MINUTES = 540;
 const MAX_AGE_MS = ORBITAL_CATALOG_MAX_STALE_MINUTES * 60_000;
 const CATALOG_L1_TTL_MS = 60_000;
 
-// This RPC has no parameters. Only the public catalog is shared, never the request or its headers.
+// Only the whole public catalog is shared; profile_id narrows each caller's copy. Never cache the request or its headers.
 let catalogL1: { response: ListImagingSatellitesResponse; expiresAt: number } | undefined;
 let inFlight: Promise<ListImagingSatellitesResponse> | undefined;
 
@@ -169,21 +169,35 @@ function getCatalog(): Promise<ListImagingSatellitesResponse> {
   return inFlight;
 }
 
+/** One sensor family of the catalog: its profile, its satellites and their ring elements. */
+function narrowToProfile(catalog: ListImagingSatellitesResponse, profileId: string): ListImagingSatellitesResponse {
+  const satellites = catalog.satellites.filter((s) => s.profileId === profileId);
+  const noradIds = new Set(satellites.map((s) => s.noradId));
+  return {
+    ...catalog,
+    profiles: catalog.profiles.filter((p) => p.id === profileId),
+    satellites,
+    ring: satellites.length === 0 ? []
+      : catalog.ring.map((day) => ({ ...day, elements: day.elements.filter((e) => noradIds.has(e.noradCatId)) })),
+  };
+}
+
 /** Serves the seeded imaging catalog; a missing or unreadable key yields an uncached empty stale catalog. */
 export async function listImagingSatellites(
   ctx: ServerContext,
-  _req: ListImagingSatellitesRequest,
+  req: ListImagingSatellitesRequest,
 ): Promise<ListImagingSatellitesResponse> {
   const catalog = await getCatalog();
+  const only = req.profileId ? narrowToProfile(catalog, req.profileId) : catalog;
   // Copy mutable fields for each caller, including callers awaiting the same read.
   const response = {
-    ...catalog,
-    profiles: catalog.profiles.map((p) => ({ ...p, sources: [...p.sources] })),
-    satellites: catalog.satellites.map((s) => ({ ...s, elements: s.elements && { ...s.elements } })),
-    ring: catalog.ring.map((day) => ({ ...day, elements: day.elements.map((e) => ({ ...e })) })),
+    ...only,
+    profiles: only.profiles.map((p) => ({ ...p, sources: [...p.sources] })),
+    satellites: only.satellites.map((s) => ({ ...s, elements: s.elements && { ...s.elements } })),
+    ring: only.ring.map((day) => ({ ...day, elements: day.elements.map((e) => ({ ...e })) })),
     // A read can cross the freshness limit while this caller waits.
     stale: catalog.stale || Date.now() - catalog.fetchedAt > MAX_AGE_MS,
   };
   // An empty catalog must not sit in the CDN for the slow tier's hour after the seeder recovers.
-  return response.satellites.length === 0 ? markNoStoreFallbackResponse(ctx.request, response) : response;
+  return catalog.satellites.length === 0 ? markNoStoreFallbackResponse(ctx.request, response) : response;
 }
