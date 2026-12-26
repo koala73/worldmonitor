@@ -11,6 +11,8 @@ import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared
 import { truncateForDisplay } from '../shared/brief-text.js';
 import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
 import { claimDigestDelivery } from '../scripts/lib/digest-redis-batch.mjs';
+import { buildDigestDeliveryPlan } from '../scripts/lib/digest-delivery-plan.mjs';
+import { aggregateResults, buildDeliveredCommand, writeDeliveredCommands } from '../scripts/lib/digest-delivered-log.mjs';
 
 // A transient Upstash timeout in one user's send path used to reach
 // main().catch and end the whole cron tick, so every user after it in the
@@ -351,10 +353,67 @@ test('the parity block compares briefLead, not channelLead', () => {
   assert.equal(mainSource.slice(parityStart, parityStart + 600).includes('channelLead'), false);
 });
 
-test('the delivered-log loop iterates cooldownIterableStories', () => {
-  const sendIdx = mainSource.indexOf('ok = await sendWebhook(');
-  const loopIdx = mainSource.indexOf('of cooldownIterableStories', sendIdx);
-  assert.ok(sendIdx > 0 && loopIdx > sendIdx);
+test('each successful channel writes the canonical stories in one ordered pipeline', async () => {
+  const start = mainSource.indexOf('await withDeliveryReports(');
+  const end = mainSource.indexOf('emitCooldownShadowLog(', start);
+  assert.ok(start > 0 && end > start);
+  const batches: unknown[][][] = [];
+  const warnings: string[] = [];
+  const nowMs = 1_800_000_000_000;
+  const briefStories = [
+    { clusterId: 'b', headline: 'First', threatLevel: 'high' },
+    { clusterId: '', headline: 'Missing ID' },
+    { clusterId: 'a', headline: 'Second', threatLevel: 'critical' },
+  ];
+  const samples = [0, 0.5, 0.25, 0.75];
+  await runInNewContext(`(async () => { ${mainSource.slice(start, end)} })()`, {
+    ...buildDigestDeliveryPlan({
+      rawStories: [{ hash: 'b', sources: ['BBC World', 'BBC Africa', 'Reuters'] }],
+      briefStories,
+      localizedBriefStories: briefStories.map(story => ({ ...story, headline: 'Localized' })),
+    }),
+    rule: { userId: 'test' }, ruleIdComposite: 'full:en:high', nowMs,
+    deliverableChannels: ['slack', 'discord', 'webhook'].map(channelType => ({ channelType, webhookEnvelope: 'test' })),
+    withDeliveryReports: (deliver: () => Promise<void>) => deliver(),
+    anyDelivered: false, slackText: '', discordText: '', briefLead: null,
+    sendSlack: async () => true, sendDiscord: async () => false, sendWebhook: async () => true,
+    deliveredLogResults: [], aggregateDeliveredResults: aggregateResults,
+    buildDeliveredCommand: (args: Parameters<typeof buildDeliveredCommand>[0]) => buildDeliveredCommand(args, () => samples.shift()!),
+    writeDeliveredCommands: (commands: string[][]) => writeDeliveredCommands(commands, async batch => {
+      batches.push(Array.from(batch));
+      return [{ result: 'OK' }, { error: 'ERR', result: null }];
+    }),
+    console: { warn: (line: string) => warnings.push(line) },
+  });
+  const expected = (channel: string, firstTtl: string, secondTtl: string) => [
+    ['SET', `digest:sent:v1:test:${channel}:full:en:high:b`, JSON.stringify({ sentAt: nowMs, sourceCount: 2, severity: 'high', headline: 'First' }), 'EX', firstTtl],
+    ['SET', `digest:sent:v1:test:${channel}:full:en:high:a`, JSON.stringify({ sentAt: nowMs, sourceCount: 0, severity: 'critical', headline: 'Second' }), 'EX', secondTtl],
+  ];
+  assert.deepEqual(batches, [
+    expected('slack', '2592000', '2721600'),
+    expected('webhook', '2656800', '2786400'),
+  ]);
+  assert.match(warnings.at(-1)!, /written=2 conflicts=0 errors=2 total=4/);
+});
+
+test('delivered-log failures count each submitted key once, including missing replies', async () => {
+  const commands = ['a', 'b', 'c', 'd', 'e', 'f'].map(clusterId => buildDeliveredCommand({
+    userId: 'test', channel: 'email', ruleId: 'full:en:high', clusterId, sentAt: 123,
+    severity: 'high', sourceCount: 1,
+  }));
+  const partial = await writeDeliveredCommands(commands, async () => [
+    { result: 'OK' }, { result: 'OK', error: 'ERR' }, null, { result: null }, { result: 'OK' },
+  ]);
+  assert.deepEqual(partial.map(row => row.key), commands.map(command => command[1]));
+  assert.deepEqual(partial.map(row => row.errors), [0, 1, 1, 1, 0, 1]);
+  assert.deepEqual(aggregateResults(partial), { written: 2, conflicts: 0, errors: 4 });
+  for (const pipeline of [async () => null, async () => ({ result: 'OK' }), async () => { throw new Error('timeout'); }]) {
+    assert.deepEqual(aggregateResults(await writeDeliveredCommands(commands, pipeline)),
+      { written: 0, conflicts: 0, errors: 6 });
+  }
+  let calls = 0;
+  assert.deepEqual(await writeDeliveredCommands([], async () => { calls++; return []; }), []);
+  assert.equal(calls, 0);
 });
 
 test('the l10n call site sits after deriveThreadsFromOrderedStories and before the brief is stored', () => {
