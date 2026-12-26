@@ -308,7 +308,7 @@ function getTierCacheKey(tier: 'fast' | 'slow'): string {
   return `${BOOTSTRAP_CACHE_PREFIX}${tier}`;
 }
 
-async function readCachedTier(tier: 'fast' | 'slow', allowStale = false): Promise<{
+export async function readCachedTier(tier: 'fast' | 'slow', allowStale = false): Promise<{
   data: Record<string, unknown>; updatedAt: number; timestamps: Record<string, number>;
 } | null> {
   try {

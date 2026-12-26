@@ -36,5 +36,7 @@ export async function fetchEarthquakes(): Promise<Earthquake[]> {
       { signal: AbortSignal.timeout(EARTHQUAKE_REQUEST_TIMEOUT_MS) },
     );
   }, emptyFallback, { shouldCache: (r) => r.earthquakes.length > 0, staleRefreshMode: 'await' });
+  // Only the breaker's sentinel means no response. A live empty list is valid.
+  if (response === emptyFallback) throw new Error('Seismology unavailable');
   return response.earthquakes as Earthquake[];
 }

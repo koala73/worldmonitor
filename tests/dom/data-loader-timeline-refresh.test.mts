@@ -274,6 +274,52 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([1, 25])('checks the saved earthquake clock (%i hours old) only after RPC failure', async (hours) => {
+    const { loader, ctx } = await makeLoader();
+    const key = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
+    const now = Date.now();
+    const saved = { ...earthquake, id: 'cached' };
+    const update = vi.spyOn(dataFreshness, 'recordUpdate');
+    const error = vi.spyOn(dataFreshness, 'recordError');
+    vi.stubGlobal('indexedDB', undefined);
+    localStorage.setItem(key, JSON.stringify({
+      key: 'bootstrap:tier:fast', updatedAt: now - 26 * 3600_000,
+      data: { earthquakes: { earthquakes: [saved] }, __wmKeyUpdatedAt: { earthquakes: now - hours * 3600_000 } },
+    }));
+    try {
+      await loader.loadNatural();
+      const expected = hours === 1 ? [saved] : [];
+      expect(ctx.map!.setEarthquakes).toHaveBeenLastCalledWith(expected);
+      expect(ctx.intelligenceCache.earthquakes).toEqual(expected);
+      expect(ctx.statusPanel!.updateApi).toHaveBeenCalledWith('USGS', expect.objectContaining({
+        status: hours === 1 ? 'warning' : 'error',
+      }));
+      expect(error).toHaveBeenCalledWith('usgs', expect.any(String));
+      expect(update).not.toHaveBeenCalledWith('usgs', expect.any(Number));
+      mocks.fetchEarthquakes.mockResolvedValueOnce([]);
+      await loader.loadNatural();
+      expect(ctx.map!.setEarthquakes).toHaveBeenLastCalledWith([]);
+      expect(ctx.statusPanel!.updateApi).toHaveBeenCalledWith('USGS', expect.objectContaining({ status: 'ok' }));
+      expect(update).toHaveBeenCalledWith('usgs', 0);
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
+  it('does not let a late earthquake outage replace a newer live result', async () => {
+    const { loader, ctx } = await makeLoader();
+    let fail!: (reason: Error) => void;
+    mocks.fetchEarthquakes.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    const earlier = loader.loadNatural();
+    await vi.waitFor(() => expect(mocks.fetchEarthquakes).toHaveBeenCalledOnce());
+    mocks.fetchEarthquakes.mockResolvedValueOnce([earthquake]);
+    await loader.loadNatural();
+    fail(new Error('late outage'));
+    await earlier;
+    expect(ctx.intelligenceCache.earthquakes).toEqual([earthquake]);
+    expect(ctx.map!.setEarthquakes).toHaveBeenCalledOnce();
+  });
+
   it('invokes refreshOpenCountryTimeline after loadNatural assigns earthquakes', async () => {
     mocks.fetchEarthquakes.mockResolvedValueOnce([earthquake]);
     const { loader, ctx, refreshOpenCountryTimeline } = await makeLoader();

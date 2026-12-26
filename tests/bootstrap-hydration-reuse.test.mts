@@ -360,6 +360,13 @@ describe('bootstrap hydration reuse (#7048)', () => {
     assert.equal(rpcUrlCount(requests), 0, 'accepted hydration must not be followed by an RPC refetch');
   });
 
+  it('distinguishes an unavailable earthquake RPC from a live empty list', async () => {
+    bootstrapStub({}, () => ({ earthquakes: [] }));
+    assert.deepEqual(await harness.fetchEarthquakes(), []);
+    bootstrapStub({}, () => { throw new Error('seismology unavailable'); });
+    await assert.rejects(harness.fetchEarthquakes(), /Seismology unavailable/);
+  });
+
   it('concurrent first reads of accepted hydration make zero RPC requests', async () => {
     const requests = bootstrapStub({ earthquakes: { earthquakes: [EARTHQUAKE] } });
     await harness.fetchBootstrapData();
