@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppContext } from '@/app/app-context';
+import { DisplacementServiceClient } from '@/generated/client/worldmonitor/displacement/v1/service_client';
 import type { ConflictEvent } from '@/services/conflict';
 import { dataFreshness } from '@/services/data-freshness';
 import type { Earthquake } from '@/services/earthquakes';
@@ -323,6 +324,26 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
 
     expect(refreshOpenCountryTimeline).toHaveBeenCalledOnce();
     expect(ctx.intelligenceCache.conflicts).toEqual(conflictData.events);
+  });
+
+  it.each([
+    { panel: false, layer: false, requests: 0 },
+    { panel: true, layer: false, requests: 1 },
+    { panel: false, layer: true, requests: 1 },
+    { panel: true, layer: true, requests: 1 },
+  ])('loads UNHCR for country data and DTM on demand (panel=$panel, layer=$layer)', async ({ panel, layer, requests }) => {
+    const { loader, ctx } = await makeLoader();
+    // Empty responses stay uncached, so each case observes its own RPC.
+    const dtm = vi.spyOn(DisplacementServiceClient.prototype, 'getInternalDisplacement')
+      .mockResolvedValue({ dataAvailable: false, operations: [], fetchedAt: 0 });
+    // An enabled panel can still be waiting for its lazy mount.
+    ctx.panelSettings.displacement = { name: 'Displacement', enabled: panel };
+    ctx.mapLayers.displacement = layer;
+
+    await loader.loadIntelligenceSignals();
+
+    expect(mocks.fetchUnhcrPopulation).toHaveBeenCalledOnce();
+    expect(dtm).toHaveBeenCalledTimes(requests);
   });
 
   it('limits only eligible locations and keeps UCDP estimates after a failed refresh', async () => {
