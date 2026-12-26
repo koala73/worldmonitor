@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { hash, randomUUID } from 'node:crypto';
-import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { constants, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -14,13 +14,17 @@ export function cleanLintCache(root, checker) {
   let version;
   try {
     const dir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: root, encoding: 'utf8' }).trimEnd();
-    path = join(dir, `wm-${basename(fileURLToPath(checker))}.json`);
-    version = [process.version, ts.version, digest(readFileSync(checker)), digest(readFileSync(import.meta.filename))].join(':');
-    // Node may have loaded older code before a checkout replaced either
-    // module. Check after reading both fingerprints. A later edit leaves
-    // this process with the old fingerprint, which the next run rejects.
-    if (statSync(checker).ctimeMs >= performance.timeOrigin
-      || statSync(import.meta.filename).ctimeMs >= performance.timeOrigin) return null;
+    const modules = [fileURLToPath(checker), import.meta.filename];
+    path = join(dir, `wm-${basename(modules[0])}.json`);
+    // Node resolves module paths at load time. A replacement link can point
+    // at an older file, so its target's change time alone cannot detect it.
+    const fingerprints = modules.map(file => digest(readFileSync(file, {
+      flag: constants.O_RDONLY | constants.O_NOFOLLOW,
+    })));
+    // Also reject redirected parent directories and in-place edits since startup.
+    if (modules.some(file => realpathSync.native(file) !== file
+      || statSync(file).ctimeMs >= performance.timeOrigin)) return null;
+    version = [process.version, ts.version, ...fingerprints].join(':');
   } catch {
     return null;
   }

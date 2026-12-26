@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -30,8 +30,16 @@ function check(dir) {
 describe('audit-outbound-calls --check', () => {
   it('declines cache reuse and publication when the checker changed during this process', () => {
     const root = repoWith({ 'lint.mjs': '// original' });
-    const checker = join(root, 'lint.mjs');
+    const checker = join(realpathSync(root), 'lint.mjs');
     writeFileSync(checker, '// replacement');
+    assert.equal(cleanLintCache(root, pathToFileURL(checker)), null);
+  });
+
+  it('declines a checker path redirected to an older module after startup', () => {
+    const root = realpathSync(repoWith({ 'audit-outbound-calls.mjs': '// original' }));
+    const checker = join(root, 'audit-outbound-calls.mjs');
+    rmSync(checker);
+    symlinkSync(script, checker);
     assert.equal(cleanLintCache(root, pathToFileURL(checker)), null);
   });
 
