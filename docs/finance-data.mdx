@@ -127,7 +127,7 @@ The catalog subset is stored as `wm-market-catalog-selection-v1`; searchable add
 4. Quotes are merged in requested order.
 5. Every requested symbol that produced no quote is returned in `unavailable` with a reason (`NOT_FOUND`, `PROVIDER_ERROR`, `PROVIDER_RATE_LIMITED`, `PROVIDER_NOT_CONFIGURED`, `REQUEST_LIMIT_EXCEEDED`, `UPSTREAM_BUDGET_EXHAUSTED`, `SEED_UNAVAILABLE`) and surfaced in the panel. Nothing is silently dropped.
 
-Transient provider failures are never cached — only a definitive "no such symbol" is. If the seed snapshot is missing or unreadable, the request reports `SEED_UNAVAILABLE` rather than falling through to the provider, so one degraded snapshot cannot amplify into a per-caller upstream fan-out. The endpoint carries an explicit fail-closed rate policy because it is provider-backed.
+Transient provider failures are never cached — only a definitive "no such symbol" or a Finnhub HTTP 403 (a symbol outside the plan) is, for 15 minutes. If the seed snapshot is missing or unreadable, the request reports `SEED_UNAVAILABLE` rather than falling through to the provider, so one degraded snapshot cannot amplify into a per-caller upstream fan-out. The endpoint carries an explicit fail-closed rate policy because it is provider-backed.
 
 #### Client parity
 
