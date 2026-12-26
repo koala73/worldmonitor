@@ -12,10 +12,12 @@ import {
   mediaFramingSubjects,
   parseFramingReply,
   prepareFramingCycle,
+  publishFraming,
   resolveRunDeadlineAt,
   runFramingCycle,
   selectFramingCandidates,
 } from '../scripts/seed-media-framing.mjs';
+import { SeedLockLostError } from '../scripts/_seed-utils.mjs';
 import { framingTitleHash, framingUrlHash, MEDIA_FRAMING_PROMPT_VERSION, mediaFramingKey } from '../scripts/shared/media-framing.js';
 import { INTEL_SOURCES, VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds.ts';
 import { rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/news/v1/_rss-cache.ts';
@@ -59,6 +61,117 @@ function fakeRedis(store) {
   };
   return { command, sets };
 }
+
+describe('framing label publication', () => {
+  const url = 'https://redis.example.org';
+  const ok = { result: 'OK' };
+  const labelSet = ([subject, value]) => ['SET', mediaFramingKey(subject), JSON.stringify(value), 'EX', String(FRAMING_TTL_SECONDS)];
+  const emptyStores = count => Object.fromEntries(mediaFramingSubjects().slice(0, count).map(subject => [subject, { labels: {} }]));
+
+  it('writes 199 subjects in order, including empty labels, and skips an empty store', async t => {
+    const stores = emptyStores(199);
+    const requests = [];
+    const events = [];
+    const lockFence = { renew: async () => events.push('renew') };
+    t.mock.method(globalThis, 'fetch', async (target, { headers, body }) => {
+      const batch = JSON.parse(body);
+      requests.push({ target, headers, batch });
+      events.push(batch.length);
+      return Response.json(batch.map(() => ok));
+    });
+    const { options } = buildFramingSeedOptions({ url, token: 'fixture', feeds: [] });
+    await options.beforePublish({ stores: {} }, { lockFence });
+    await options.beforePublish({ stores }, { lockFence });
+    assert.deepEqual(events, ['renew', 50, 'renew', 50, 'renew', 50, 'renew', 49]);
+    for (const { target, headers } of requests) {
+      assert.equal(target, url + '/pipeline');
+      assert.equal(headers.Authorization, 'Bearer fixture');
+    }
+    assert.deepEqual(requests.flatMap(request => request.batch), Object.entries(stores).map(labelSet));
+  });
+
+  it('splits one byte over the encoded limit and sends oversized single SETs directly', async t => {
+    const limit = 4 * 1024 * 1024;
+    const stores = { FR: { link: '界"'.repeat(300_000) }, DE: { link: '' } };
+    const size = Buffer.byteLength(JSON.stringify(Object.entries(stores).map(labelSet)));
+    stores.DE.link = 'x'.repeat(limit + 1 - size);
+    stores.SA = { link: 'x'.repeat(limit) };
+    stores.IR = { labels: {} };
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async (target, { body }) => {
+      requests.push({ target, body });
+      return Response.json(target === url ? ok : [ok]);
+    });
+    await publishFraming(url, 'fixture', stores);
+    assert.deepEqual(requests.map(r => r.target), [url + '/pipeline', url + '/pipeline', url, url + '/pipeline']);
+    assert.deepEqual(requests.flatMap(r => r.target === url ? [JSON.parse(r.body)] : JSON.parse(r.body)), Object.entries(stores).map(labelSet));
+  });
+
+  it('blocks index publication on missing, extra, failed or malformed SET replies', async t => {
+    const previous = process.env.WM_SEED_RETRY_DELAY_MS;
+    process.env.WM_SEED_RETRY_DELAY_MS = '0';
+    t.after(() => {
+      if (previous === undefined) delete process.env.WM_SEED_RETRY_DELAY_MS;
+      else process.env.WM_SEED_RETRY_DELAY_MS = previous;
+    });
+    const { options } = buildFramingSeedOptions({ url, token: 'fixture', feeds: [] });
+    let reply;
+    t.mock.method(globalThis, 'fetch', async () => Response.json(reply));
+    for (reply of [ok, [ok], [ok, ok, ok], [ok, null], [ok, { result: 1 }], [ok, { ...ok, error: 'failed' }]]) {
+      await assert.rejects(options.beforePublish({ stores: emptyStores(2) }), /not all acknowledged/);
+    }
+  });
+
+  it('renews and retries only the failed batch without repeating classification', async t => {
+    const source = byName('Al Arabiya');
+    const prior = emptyStores(50);
+    const { command } = fakeRedis(new Map([
+      [source.keys[0], { items: [row('Al Arabiya', 'Saudi Arabia hosts talks')], parsedAt: NOW }],
+      ...Object.entries(prior).map(([subject, value]) => [mediaFramingKey(subject), value]),
+    ]));
+    const { llm, calls } = stubLlm(() => 'neutral');
+    const events = [];
+    const bodies = [];
+    t.mock.method(globalThis, 'fetch', async (target, { body }) => {
+      const batch = JSON.parse(body);
+      if (target === url) return Response.json(await command(url, 'fixture', batch));
+      bodies.push(body);
+      events.push(batch.length);
+      if (bodies.length === 2) return new Response('', { status: 503 });
+      if (bodies.length === 3) return Response.json([{ error: 'transient write error' }]);
+      return Response.json(batch.map(() => ok));
+    });
+    const subjects = ['SA', ...Object.keys(prior)];
+    const seed = buildFramingSeedOptions({ url, token: 'fixture', llm, now: () => NOW, subjects, feeds: [source] });
+    const data = await seed.fetchFn();
+    await seed.options.beforePublish(data, { lockFence: { renew: async () => events.push('renew') } });
+    assert.deepEqual(events, ['renew', 50, 'renew', 1, 'renew', 1, 'renew', 1]);
+    assert.equal(bodies[1], bodies[2]);
+    assert.equal(bodies[2], bodies[3]);
+    assert.equal(calls.length, 1);
+  });
+
+  it('stops immediately when the fence is lost between batches', async t => {
+    const lost = new SeedLockLostError('fixture', 'other');
+    let renewals = 0;
+    const lockFence = { renew: async () => { if (++renewals === 2) throw lost; } };
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(Array(50).fill(ok)));
+    await assert.rejects(publishFraming(url, 'fixture', emptyStores(101), undefined, { lockFence }), error => error === lost);
+    assert.equal(renewals, 2);
+    assert.equal(fetch.mock.callCount(), 1);
+  });
+
+  it('keeps permanent HTTP errors and long Retry-After hints non-retryable', async t => {
+    let status;
+    const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('', { status, headers: { 'Retry-After': '90' } }));
+    for (status of [403, 429]) {
+      await assert.rejects(publishFraming(url, 'fixture', emptyStores(2)), {
+        httpStatus: status, nonRetryable: true, ...(status === 429 ? { retryAfterMs: 90_000 } : {}),
+      });
+    }
+    assert.equal(fetch.mock.callCount(), 2);
+  });
+});
 
 describe('seed-media-framing', () => {
   it('reads the feed keys ListMediaPerspective reads, in its order', () => {

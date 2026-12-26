@@ -3,7 +3,10 @@ import { decodeFeedEntry } from './shared/rss-feed-codec.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { allSettledWithConcurrency, getRedisCredentials, loadEnvFile, redisCommand, runSeed, withRetry, SEED_REDIS_RETRY_ATTEMPTS } from './_seed-utils.mjs';
+import {
+  allSettledWithConcurrency, getRedisCredentials, loadEnvFile, parseRedisCommandResponse, redisCommand,
+  runSeed, withRetry, SEED_REDIS_COMMAND_TIMEOUT_MS, SEED_REDIS_RETRY_ATTEMPTS,
+} from './_seed-utils.mjs';
 import { extractFirstJsonObject } from './_llm-json.mjs';
 import { listRankableCountries } from './shared/rankable-universe.mjs';
 import { countryMentionTerms, localizedCountryNames, mentionsCountry, mentionsLocalizedCountry } from './shared/country-mention.js';
@@ -44,7 +47,8 @@ export const HEADLINES_PER_CALL = 25;
 const LLM_CONCURRENCY = 4;
 const RUN_BUDGET_MS = (CRON_MINUTES - 5) * 60_000;
 const PUBLISH_HEADROOM_MS = 60_000;
-const PUBLISH_LOCK_RENEW_INTERVAL = 50;
+const LABEL_WRITE_BATCH = 50;
+const LABEL_PIPELINE_BYTES = 4 * 1024 * 1024;
 // UN observer states and Kosovo are outside the rankable universe (UN members + HK/MO/TW)
 // but are valid ListMediaPerspective subjects with explicit terms in country-mention.js.
 const EXTRA_SUBJECT_COUNTRIES = ['PS', 'VA', 'XK'];
@@ -332,13 +336,57 @@ export async function readStoredFraming(url, token, subjects, command = redisCom
   return stored;
 }
 
+async function writeLabelPipeline(url, token, body) {
+  const response = await fetch(`${url}/pipeline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-media-framing/1.0' },
+    body,
+    signal: AbortSignal.timeout(SEED_REDIS_COMMAND_TIMEOUT_MS),
+  });
+  if (!response.ok) return parseRedisCommandResponse(response, 'Redis framing pipeline');
+  return response.json();
+}
+
 export async function publishFraming(url, token, stores, command = redisCommand, { lockFence } = {}) {
-  const entries = Object.entries(stores);
-  for (let index = 0; index < entries.length; index++) {
-    if (lockFence && index % PUBLISH_LOCK_RENEW_INTERVAL === 0) await lockFence.renew();
-    const [subject, value] = entries[index];
-    await withRetry(() => command(url, token, ['SET', mediaFramingKey(subject), JSON.stringify(value), 'EX', String(FRAMING_TTL_SECONDS)]), SEED_REDIS_RETRY_ATTEMPTS - 1);
+  async function write(count, send) {
+    await withRetry(async () => {
+      // Renewal already retries Redis faults. Never retry a failed fence.
+      try {
+        await lockFence?.renew();
+      } catch (error) {
+        throw Object.assign(error, { nonRetryable: true });
+      }
+      const rows = await send();
+      if (!Array.isArray(rows) || rows.length !== count || rows.some(row => row?.error != null || row?.result !== 'OK')) {
+        throw new Error('Framing label SETs were not all acknowledged');
+      }
+    }, SEED_REDIS_RETRY_ATTEMPTS - 1);
   }
+
+  // Count the exact wire bytes, including JSON escaping, brackets and commas.
+  const batch = [];
+  let bytes = 2;
+  async function flush() {
+    if (!batch.length) return;
+    const body = `[${batch.join(',')}]`;
+    await write(batch.length, () => writeLabelPipeline(url, token, body));
+    batch.length = 0;
+    bytes = 2;
+  }
+  for (const [subject, value] of Object.entries(stores)) {
+    const set = ['SET', mediaFramingKey(subject), JSON.stringify(value), 'EX', String(FRAMING_TTL_SECONDS)];
+    const encoded = JSON.stringify(set);
+    const size = Buffer.byteLength(encoded);
+    if (batch.length && (batch.length === LABEL_WRITE_BATCH || bytes + 1 + size > LABEL_PIPELINE_BYTES)) await flush();
+    // Keep oversized values and injected single-command transports on their original path.
+    if (command !== redisCommand || size + 2 > LABEL_PIPELINE_BYTES) {
+      await write(1, async () => [await command(url, token, set)]);
+      continue;
+    }
+    bytes += size + (batch.length ? 1 : 0);
+    batch.push(encoded);
+  }
+  await flush();
 }
 
 export function resolveRunDeadlineAt(now, fetchDeadlineAtMs) {
