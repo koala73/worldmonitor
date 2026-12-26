@@ -82,13 +82,18 @@ const STILL_LIFESTYLE = [
   'Best protein recipes for dating couples',
   'Video games festival opens',
   'Company strikes deal with union',
-  // Each carries a threat keyword, so only the exclusion keeps it at info.
-  'Celebrities join war of words over diets',
+  // One exclusion each, beside a threat keyword, so only that exclusion (and
+  // its plural rule) keeps the headline at info.
+  'Celebrities trade war of words',
+  'Diets debated as war drags on',
   'Movies about the war top weekend box office',
-  'Royal weddings hit by flood',
-  'Sports ban after riot at stadium',
-  'Concerts cancelled after bomb threat hoax',
-  'Self-care tips for surviving war news',
+  'Weddings postponed as war continues',
+  'Video games sales rise despite war',
+  'Concerts go ahead despite war',
+  'Festivals return after the war',
+  'Recipes from a war kitchen',
+  'Sports calendar reshuffled by war',
+  'Self-care advice for following war news',
 ];
 
 describe('keyword classifier: lifestyle exclusions match whole words', () => {
