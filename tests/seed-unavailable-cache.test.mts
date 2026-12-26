@@ -248,6 +248,40 @@ for (const [path, key, payload, field] of requiredCases) {
   itRejectsRequiredSeedFailures(path, key, payload, body => assert.deepEqual((body as Record<string, unknown>)[field], payload[field]));
 }
 
+it('list-security-advisories shares one public body for at most 15 minutes and keeps the session read private', async () => {
+  const path = 'intelligence/v1/list-security-advisories';
+  const send = (search: string, headers: Record<string, string>) => gateway(new Request(`https://api.worldmonitor.app/api/${path}${search}`, { headers }));
+  const browser = { Origin: 'https://www.worldmonitor.app' };
+  mode = 'hit';
+  cache.set('intelligence:advisories:v1', { advisories: [], byCountry: {} });
+
+  const session = await send('', { ...browser, 'X-WorldMonitor-Key': token });
+  const shared = await send('?public=1', browser);
+  assert.equal(session.status, 200);
+  assert.equal(shared.status, 200);
+  assert.equal(await shared.text(), await session.text());
+  assert.match(session.headers.get('Cache-Control') ?? '', /^private, /);
+  assert.equal(session.headers.get('CDN-Cache-Control'), null);
+
+  // The seed is hourly, so a shared copy must stay short-lived: fresh plus stale time.
+  const sharedSeconds = (value: string | null) => ['s-maxage', 'stale-while-revalidate']
+    .reduce((sum, name) => sum + Number(new RegExp(`${name}=(\\d+)`).exec(value ?? '')?.[1] ?? NaN), 0);
+  assert.ok(sharedSeconds(shared.headers.get('CDN-Cache-Control')) <= 900, shared.headers.get('CDN-Cache-Control') ?? 'missing');
+  // The /tools/travel-advisory-map/ middleware sends no Origin and has only Cache-Control.
+  const middleware = await send('?public=1', {});
+  assert.equal(middleware.headers.get('CDN-Cache-Control'), null);
+  assert.ok(sharedSeconds(middleware.headers.get('Cache-Control')) <= 900, middleware.headers.get('Cache-Control') ?? 'missing');
+
+  assert.equal((await send('', browser)).status, 401);
+  assert.equal((await send('?public=1&country=MX', browser)).status, 401);
+
+  mode = 'miss';
+  const failed = await send('?public=1', browser);
+  assert.equal(failed.status, 503);
+  assert.equal(failed.headers.get('Cache-Control'), 'no-store');
+  assert.equal(failed.headers.get('CDN-Cache-Control'), null);
+});
+
 // #8424: get-bls-series reads the canonical key api/health.js vouches for. The
 // per-series keys it used to read were overwritten by their own seed-meta record
 // on every run from 2026-03-23, and health never looked at them.

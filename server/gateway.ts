@@ -482,7 +482,9 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/news/v1/search-headlines': 'no-store',
   '/api/news/v1/search-headline-archive': 'no-store',
   '/api/intelligence/v1/get-country-facts': 'daily',
-  '/api/intelligence/v1/list-security-advisories': 'slow',
+  // The dashboard reads this through its shared public URL and the seed is hourly,
+  // so 'fast' keeps a CDN copy to 15 minutes; 'slow' would allow 75.
+  '/api/intelligence/v1/list-security-advisories': 'fast',
   '/api/intelligence/v1/list-satellites': 'static',
   '/api/intelligence/v1/list-gps-interference': 'slow',
   '/api/intelligence/v1/list-cross-source-signals': 'medium',
