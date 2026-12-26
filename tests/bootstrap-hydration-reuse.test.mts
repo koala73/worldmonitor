@@ -367,6 +367,22 @@ describe('bootstrap hydration reuse (#7048)', () => {
     await assert.rejects(harness.fetchEarthquakes(), /Seismology unavailable/);
   });
 
+  it('retires expired earthquakes after a live empty poll, even if the next poll fails', async (t) => {
+    const now = Date.now();
+    const clock = t.mock.method(Date, 'now', () => now);
+    harness.bootstrapTesting.seedHydrationCacheForTests({ earthquakes: { earthquakes: [EARTHQUAKE] } });
+    assert.deepEqual(await harness.fetchEarthquakes(), [EARTHQUAKE]);
+
+    clock.mock.mockImplementation(() => now + 10 * 60_000);
+    const requests = bootstrapStub({}, () => ({ earthquakes: [] }));
+    assert.deepEqual(await harness.fetchEarthquakes(), []);
+    assert.equal(rpcUrlCount(requests), 1);
+
+    clock.mock.mockImplementation(() => now + 20 * 60_000);
+    bootstrapStub({}, () => { throw new Error('seismology unavailable'); });
+    await assert.rejects(harness.fetchEarthquakes(), /Seismology unavailable/);
+  });
+
   it('concurrent first reads of accepted hydration make zero RPC requests', async () => {
     const requests = bootstrapStub({ earthquakes: { earthquakes: [EARTHQUAKE] } });
     await harness.fetchBootstrapData();

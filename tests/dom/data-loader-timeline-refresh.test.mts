@@ -298,25 +298,34 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
     }
   });
 
-  it.each([1, 25])('checks the saved earthquake clock (%i hours old) only after RPC failure', async (hours) => {
+  it.each([
+    { hours: 1, desktop: false, suffix: '', usable: true },
+    { hours: 25, desktop: false, suffix: '', usable: false },
+    // The desktop bridge is unavailable in this fixture. Browser storage can
+    // supply the current tier but cannot prove a legacy copy is safe to use.
+    { hours: 1, desktop: true, suffix: ':v2', usable: true },
+    { hours: 1, desktop: true, suffix: '', usable: false },
+  ])('checks saved earthquakes after RPC failure ($hours hours, desktop=$desktop, tier=fast$suffix)', async ({ hours, desktop, suffix, usable }) => {
+    mocks.isDesktopRuntime.mockReturnValue(desktop);
     const { loader, ctx } = await makeLoader();
-    const key = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
+    const tier = 'bootstrap:tier:fast' + suffix;
+    const key = 'worldmonitor-persistent-cache:' + tier;
     const now = Date.now();
     const saved = { ...earthquake, id: 'cached' };
     const update = vi.spyOn(dataFreshness, 'recordUpdate');
     const error = vi.spyOn(dataFreshness, 'recordError');
     vi.stubGlobal('indexedDB', undefined);
     localStorage.setItem(key, JSON.stringify({
-      key: 'bootstrap:tier:fast', updatedAt: now - 26 * 3600_000,
+      key: tier, updatedAt: now - 26 * 3600_000,
       data: { earthquakes: { earthquakes: [saved] }, __wmKeyUpdatedAt: { earthquakes: now - hours * 3600_000 } },
     }));
     try {
       await loader.loadNatural();
-      const expected = hours === 1 ? [saved] : [];
+      const expected = usable ? [saved] : [];
       expect(ctx.map!.setEarthquakes).toHaveBeenLastCalledWith(expected);
       expect(ctx.intelligenceCache.earthquakes).toEqual(expected);
       expect(ctx.statusPanel!.updateApi).toHaveBeenCalledWith('USGS', expect.objectContaining({
-        status: hours === 1 ? 'warning' : 'error',
+        status: usable ? 'warning' : 'error',
       }));
       expect(error).toHaveBeenCalledWith('usgs', expect.any(String));
       expect(update).not.toHaveBeenCalledWith('usgs', expect.any(Number));

@@ -293,9 +293,14 @@ async function readCachedTier(tier: 'fast' | 'slow', mode: 'online' | 'offline' 
   data: Record<string, unknown>; updatedAt: number; timestamps: Record<string, number>;
 } | null | undefined> {
   try {
-    const read = (key: string) => getPersistentCache<Record<string, unknown>>(key, { forUpdate: mode === 'merge' });
-    // Recover pre-upgrade snapshots only until this tier has its own v2 copy.
-    const cached = await read(getTierCacheKey(tier)) ?? await read(BOOTSTRAP_CACHE_PREFIX + tier);
+    let failed = false;
+    const read = (key: string) => getPersistentCache<Record<string, unknown>>(key, error => {
+      if (mode === 'merge') throw error;
+      failed = true;
+    });
+    // Only a confirmed miss permits migration. Older tabs can re-date borrowed
+    // rows, so their snapshots cannot safely supplement an existing v2 tier.
+    const cached = await read(getTierCacheKey(tier)) ?? (failed ? null : await read(BOOTSTRAP_CACHE_PREFIX + tier));
     if (!cached?.data) return null;
     // A snapshot saved before a key left this tier still holds it. Restoring
     // that copy would let ensureHydrated serve it as an on-demand read, so

@@ -378,6 +378,28 @@ describe('Frontend bootstrap runtime behavior', () => {
     await waitForBootstrapSlowTier(100);
   });
 
+  it('does not revive a legacy tier when the current snapshot is temporarily unreadable', async (t) => {
+    const legacy = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
+    for (const [key, id] of [[legacy, 'old'], [legacy + ':v2', 'current']] as const) {
+      localStorage.setItem(key, JSON.stringify({ updatedAt: Date.now(), data: { outages: { items: [id] } } }));
+    }
+    const get = localStorage.getItem.bind(localStorage);
+    const read = t.mock.method(localStorage, 'getItem', (key: string) => {
+      if (key === legacy + ':v2') throw new Error('storage temporarily blocked');
+      return get(key);
+    });
+    const requests = installFetchStub();
+    const boot = fetchBootstrapData();
+    await tick();
+    tierRequests(requests, 'fast')[0]!.deferred.resolve(jsonResponse({}));
+    await boot;
+    read.mock.restore();
+    assert.equal(getHydratedData('outages'), undefined);
+    await tick();
+    tierRequests(requests, 'slow')[0]!.deferred.resolve(jsonResponse({}));
+    await waitForBootstrapSlowTier(100);
+  });
+
   it('keeps fresh outages available after an older dashboard replaces its saved tier', async () => {
     const legacy = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
     localStorage.setItem(legacy, JSON.stringify({
