@@ -156,6 +156,14 @@ describe('China decision-signal answer cache', () => {
     assert.ok(cdnSeconds + CHINA_DECISION_SIGNALS_RPC_TTL_SECONDS < 15 * 60);
   });
 
+  it('adds one Redis request, the answer lookup, to a compose', async () => {
+    let requests = 0;
+    onRequest = (keys) => { if (keys[0] !== ANSWER_KEY) requests += 1; };
+    await call();
+    await settle();
+    assert.equal(requests, 4, 'sources, macro, corridor and nowcast, one request each');
+  });
+
   it('shares one compose between concurrent callers', async () => {
     onRequest = () => new Promise((resolve) => setTimeout(resolve, 5));
     const answers = await Promise.all(Array.from({ length: 20 }, call));
@@ -210,6 +218,13 @@ describe('China decision-signal answer cache', () => {
         assert.equal(store.has(ANSWER_KEY), false);
 
         failKeys = new Set();
+        if (lookup === 'unreadable') {
+          // The process still holds the other caller's result for 30 seconds.
+          store.delete(key);
+          await call();
+          await settle();
+          assert.equal(store.has(ANSWER_KEY), false, 'a local copy is not a proven read');
+        }
         store.set(key, value);
         await call();
         await settle();

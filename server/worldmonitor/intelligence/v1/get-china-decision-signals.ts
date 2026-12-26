@@ -40,7 +40,7 @@ export interface ChinaDecisionSignalDependencies {
 
 /**
  * `onUnprovenRead` fires for every read that is not known to have succeeded: a
- * failed one, or a corridor or nowcast result that was not already cached. A
+ * failed one, or a corridor or nowcast result that did not come from Redis. A
  * result computed now may be shared with a caller whose failed reads are
  * invisible here.
  */
@@ -51,10 +51,9 @@ function createDefaultDependencies(onUnprovenRead?: () => void): ChinaDecisionSi
     ttlSeconds: number,
     fetcher: () => Promise<T | null>,
   ) => {
-    const cached = (await readBatch([key])).get(key) as T | undefined;
-    if (cached != null) return { data: cached, source: 'cache' as const, leader: false };
-    onUnprovenRead?.();
-    return cachedFetchJsonWithMeta<T>(key, ttlSeconds, fetcher);
+    const result = await cachedFetchJsonWithMeta<T>(key, ttlSeconds, fetcher);
+    if (result.source !== 'cache' || result.localFallback || result.data === null) onUnprovenRead?.();
+    return result;
   };
   return {
     now: () => new Date().toISOString(),
