@@ -411,7 +411,10 @@ describe('settings save feedback', () => {
       value: {
         body: { appendChild: () => { appended = true; } },
         createElement: () => toast,
-        querySelector: () => ({ remove: () => { replacedExistingToast = true; } }),
+        querySelectorAll: () => [{
+          classList: { contains: () => false },
+          remove: () => { replacedExistingToast = true; },
+        }],
       },
       writable: true,
     });
