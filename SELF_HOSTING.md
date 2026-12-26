@@ -72,6 +72,8 @@ Native administration routes under `/api/local-` return `403` in Docker mode, in
 If another reverse proxy sits in front of the World Monitor container, set
 `WM_TRUSTED_PROXY_CIDRS` to that proxy's IP address or network. Separate multiple
 values with commas, for example `WM_TRUSTED_PROXY_CIDRS=172.20.0.0/16,2001:db8::/32`.
+The container also listens on IPv6 where the kernel offers it, so on a Docker
+network with IPv6 list the proxy's IPv4 and IPv6 ranges.
 World Monitor then uses `X-Forwarded-For` only when it comes through those trusted
 peers, and nginx resolves the original client address recursively. Invalid values
 stop the container at startup. Leave this variable unset for direct connections;

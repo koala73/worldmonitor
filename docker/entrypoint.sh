@@ -26,5 +26,10 @@ if [ -z "${LOCAL_API_TOKEN:-}" ]; then
 fi
 
 node /app/render-nginx-realip.mjs
+# nginx refuses to start on an address family the kernel does not offer.
+: > /tmp/nginx-listen-ipv6.conf
+if [ -e /proc/net/if_inet6 ]; then
+  echo 'listen [::]:8080;' > /tmp/nginx-listen-ipv6.conf
+fi
 envsubst '$LOCAL_API_PORT $LOCAL_API_TOKEN' < /etc/nginx/nginx.conf.template > /tmp/nginx.conf
 exec /usr/bin/supervisord -c /etc/supervisor/conf.d/worldmonitor.conf

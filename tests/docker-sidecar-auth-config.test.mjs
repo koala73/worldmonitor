@@ -173,6 +173,7 @@ test('shipped nginx configurations separate native management from Docker data A
         .replaceAll('/tmp/nginx', join(tempDir, 'nginx'));
       if (topology === 'static') config = `pid ${tempDir}/nginx.pid;\n${config}`;
       writeFileSync(join(tempDir, 'nginx-realip.conf'), '');
+      writeFileSync(join(tempDir, 'nginx-listen-ipv6.conf'), '');
       const configPath = join(tempDir, 'nginx.conf');
       writeFileSync(configPath, config);
       const check = spawnSync(process.env.WM_TEST_NGINX, ['-t', '-p', `${tempDir}/`, '-c', configPath], { encoding: 'utf8' });
@@ -236,6 +237,27 @@ test('Docker nginx overwrites X-Real-IP from the TCP peer on /api/', () => {
   assert.match(dockerfile, /COPY (?:--\S+ )*docker\/render-nginx-realip\.mjs \/app\/render-nginx-realip\.mjs/);
   assert.match(entrypoint, /node \/app\/render-nginx-realip\.mjs/);
 });
+
+for (const { image, config, script, port, start } of [
+  { image: 'sidecar', config: 'docker/nginx.conf', script: 'docker/entrypoint.sh', port: 8080, start: 'exec /usr/bin/supervisord' },
+  { image: 'frontend', config: 'docker/nginx.conf.template', script: 'docker/docker-entrypoint.sh', port: 80, start: 'exec nginx' },
+]) {
+  test(`${image} nginx listens on IPv6 only where the kernel offers it`, () => {
+    const nginx = readProjectFile(config);
+    const entrypoint = readProjectFile(script);
+
+    assert.match(nginx, new RegExp(`listen ${port};[\\s\\S]*?include /tmp/nginx-listen-ipv6\\.conf;[\\s\\S]*?location `));
+    assert.doesNotMatch(nginx, /listen \[::\]/, 'a static [::] listener stops nginx on a kernel without IPv6');
+
+    const empty = entrypoint.indexOf(': > /tmp/nginx-listen-ipv6.conf\n');
+    const guarded = entrypoint.indexOf(
+      `if [ -e /proc/net/if_inet6 ]; then\n  echo 'listen [::]:${port};' > /tmp/nginx-listen-ipv6.conf\nfi\n`,
+    );
+    assert.ok(empty !== -1, 'the include must exist on a kernel without IPv6');
+    assert.ok(guarded > empty, 'the IPv6 listener must be written after the empty default');
+    assert.ok(entrypoint.indexOf(start) > guarded, 'the listener must be written before nginx starts');
+  });
+}
 
 test('trusted proxy configuration is opt-in and preserves the direct peer by default', () => {
   const result = runRealIpRenderer(undefined);
