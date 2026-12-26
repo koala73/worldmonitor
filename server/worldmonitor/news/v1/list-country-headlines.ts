@@ -126,6 +126,8 @@ async function loadPool(): Promise<Pool> {
       // A failed write keeps nothing on this instance either.
       if (written?.result === 'OK') pooled = pool;
     } catch (error) {
+      // sentry-coverage-ok: the pool is an optional cache; this request still
+      // serves the rows it read, and the next request reads the feeds again.
       console.warn('[country-headlines] pool not stored:', error instanceof Error ? error.message : error);
     }
   }
