@@ -68,3 +68,54 @@ describe('keyword classifier: idioms that only look like invasion, coup or genoc
     assert.ok(performance.now() - started < 250, 'a quadratic idiom or context pattern took 350-700 ms here');
   });
 });
+
+// Threat headlines that a substring exclusion match ("dating" in
+// "consolidating", "sports" in "transports") used to force to info.
+const NOT_LIFESTYLE = [
+  'Airstrike on Kharkiv as Russian forces keep consolidating gains',
+  'Airstrike hits military transports near Kherson',
+  'Hostage crisis: gunmen seize passports of aid workers',
+  'Missile hits base, updating death toll',
+];
+
+const STILL_LIFESTYLE = [
+  'Best protein recipes for dating couples',
+  'Video games festival opens',
+  'Company strikes deal with union',
+  // One exclusion each, beside a threat keyword, so only that exclusion (and
+  // its plural rule) keeps the headline at info.
+  'Celebrities trade war of words',
+  'Diets debated as war drags on',
+  'Movies about the war top weekend box office',
+  'Weddings postponed as war continues',
+  'Video games sales rise despite war',
+  'Concerts go ahead despite war',
+  'Festivals return after the war',
+  'Recipes from a war kitchen',
+  'Sports calendar reshuffled by war',
+  'Self-care advice for following war news',
+];
+
+describe('keyword classifier: lifestyle exclusions match whole words', () => {
+  for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+    it(`${name}: an exclusion term inside a longer word does not hide a threat headline`, () => {
+      for (const title of NOT_LIFESTYLE) {
+        assert.ok(['high', 'critical'].includes(classify(title).level), `${title} -> ${classify(title).level}`);
+      }
+    });
+
+    it(`${name}: lifestyle headlines, including plurals, stay excluded`, () => {
+      for (const title of STILL_LIFESTYLE) {
+        assert.deepEqual(
+          classify(title),
+          { level: 'info', category: 'general', confidence: 0.3, source: 'keyword' },
+          title,
+        );
+      }
+    });
+  }
+
+  it('browser: "shelling", a browser-only keyword, survives "consolidating"', () => {
+    assert.equal(classifyInBrowser('Russian forces shelling Kharkiv, consolidating gains in the east').level, 'high');
+  });
+});

@@ -149,15 +149,17 @@ historical marker, it is downgraded to `info` and tagged
 `keyword-historical-downgrade`.
 
 Before severity keywords run, the classifier applies a consumer/lifestyle
-exclusion list. If the lower-cased title contains any of these substrings,
-the story is forced to `info` / `general` with low confidence:
+exclusion list. If the lower-cased title contains any of these terms as a
+whole word, the story is forced to `info` / `general` with low confidence:
 `protein`, `couples`, `relationship`, `dating`, `diet`, `fitness`, `recipe`,
 `cooking`, `shopping`, `fashion`, `celebrity`, `movie`, `tv show`, `sports`,
 `game`, `concert`, `festival`, `wedding`, `vacation`, `travel tips`,
-`life hack`, `self-care`, and `wellness`. These are substring matches, not
-word-boundary keyword matches, because the goal is to suppress broad lifestyle
-and entertainment false positives before words such as "war", "ban", or
-"virus" can promote them.
+`life hack`, `self-care`, and `wellness`. These are whole-word matches that
+also accept a plural (`games`, `recipes`, `celebrities`), so a term inside a
+longer word ("sports" in "transports", "dating" in "consolidating") does not
+hide a threat headline. The goal is to suppress broad lifestyle and
+entertainment false positives before words such as "war", "ban", or "virus"
+can promote them.
 
 The digest can enrich items from the LLM classify cache. Cached LLM results
 are bounded by three controls:
