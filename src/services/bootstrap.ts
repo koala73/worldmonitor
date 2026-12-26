@@ -283,7 +283,8 @@ function populateCache(data: Record<string, unknown>, shouldCommit: CommitGuard)
 }
 
 function getTierCacheKey(tier: 'fast' | 'slow'): string {
-  return `${BOOTSTRAP_CACHE_PREFIX}${tier}`;
+  // Older tabs replace the entire tier and discard per-dataset timestamps.
+  return `${BOOTSTRAP_CACHE_PREFIX}${tier}:v2`;
 }
 
 // A miss (null) lets a partial response start a new snapshot. A read
@@ -292,7 +293,9 @@ async function readCachedTier(tier: 'fast' | 'slow', mode: 'online' | 'offline' 
   data: Record<string, unknown>; updatedAt: number; timestamps: Record<string, number>;
 } | null | undefined> {
   try {
-    const cached = await getPersistentCache<Record<string, unknown>>(getTierCacheKey(tier), { forUpdate: mode === 'merge' });
+    const read = (key: string) => getPersistentCache<Record<string, unknown>>(key, { forUpdate: mode === 'merge' });
+    // Recover pre-upgrade snapshots only until this tier has its own v2 copy.
+    const cached = await read(getTierCacheKey(tier)) ?? await read(BOOTSTRAP_CACHE_PREFIX + tier);
     if (!cached?.data) return null;
     // A snapshot saved before a key left this tier still holds it. Restoring
     // that copy would let ensureHydrated serve it as an on-demand read, so
@@ -449,8 +452,7 @@ async function fetchTier(
           saveUpdatedAt = Math.min(saveUpdatedAt ?? now, timestamps[key]);
         }
       }
-      // Old clients read the conservative envelope date. New readers filter
-      // each key independently and never hydrate this metadata as a dataset.
+      // Keep the envelope date conservative and filter each key independently.
       if (saveUpdatedAt !== undefined) mergedData.__wmKeyUpdatedAt = timestamps;
     }
   }

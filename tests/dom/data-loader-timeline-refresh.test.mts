@@ -281,7 +281,7 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
     const storage = await import('@/services/persistent-cache');
     const saved = { ...earthquake, id: 'pending' };
     const read = vi.spyOn(storage, 'getPersistentCache').mockResolvedValue(null).mockResolvedValueOnce({
-      key: 'bootstrap:tier:fast', updatedAt: Date.now(), data: { earthquakes: { earthquakes: [saved] } },
+      key: 'bootstrap:tier:fast:v2', updatedAt: Date.now(), data: { earthquakes: { earthquakes: [saved] } },
     });
     let finish!: () => void;
     vi.spyOn(storage, 'setPersistentCache').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -291,7 +291,7 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
       await loader.loadNatural();
       expect(ctx.map!.setEarthquakes).toHaveBeenCalledWith([saved]);
       expect(ingest).toHaveBeenCalledWith([saved]);
-      expect(read.mock.calls.filter(([key]) => key === 'bootstrap:tier:fast')).toHaveLength(1);
+      expect(read.mock.calls.filter(([key]) => key.startsWith('bootstrap:tier:fast'))).toHaveLength(1);
     } finally {
       finish?.();
       bootstrap.__testing__.resetBootstrapForTests();

@@ -359,7 +359,7 @@ describe('Frontend bootstrap runtime behavior', () => {
   });
 
   it('keeps the prior snapshot when a partial response cannot read it for merging', async (t) => {
-    const key = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
+    const key = 'worldmonitor-persistent-cache:bootstrap:tier:fast:v2';
     const original = JSON.stringify({ updatedAt: Date.now(), data: { earthquakes: { earthquakes: [{ id: 'saved' }] } } });
     localStorage.setItem(key, original);
     const read = t.mock.method(localStorage, 'getItem', () => { throw new Error('storage temporarily blocked'); });
@@ -378,10 +378,43 @@ describe('Frontend bootstrap runtime behavior', () => {
     await waitForBootstrapSlowTier(100);
   });
 
+  it('keeps fresh outages available after an older dashboard replaces its saved tier', async () => {
+    const legacy = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
+    localStorage.setItem(legacy, JSON.stringify({
+      updatedAt: Date.now() - 25 * 3600_000, data: { earthquakes: { earthquakes: [{ id: 'old' }] } },
+    }));
+    const requests = installFetchStub();
+    const boot = fetchBootstrapData();
+    await tick();
+    tierRequests(requests, 'fast')[0]!.deferred.resolve(Response.json({
+      data: { outages: { items: ['recent'] } }, missing: ['earthquakes'],
+    }));
+    await boot;
+    await tick();
+    tierRequests(requests, 'slow')[0]!.deferred.resolve(jsonResponse({}));
+    await waitForBootstrapSlowTier(100);
+
+    // A legacy tab rejects a tier over 24h old and saves only its partial reply.
+    localStorage.setItem(legacy, JSON.stringify({
+      updatedAt: Date.now(), data: { serviceStatuses: { services: [] } },
+    }));
+    const retry = fetchBootstrapData();
+    await tick();
+    tierRequests(requests, 'fast')[1]!.deferred.reject(new Error('network down'));
+    await retry;
+    assert.deepEqual(getHydratedData('outages'), { items: ['recent'] });
+    assert.equal(getHydratedData('earthquakes'), undefined);
+    assert.equal(getHydratedData('serviceStatuses'), undefined);
+    await tick();
+    tierRequests(requests, 'slow')[1]!.deferred.resolve(jsonResponse({}));
+    await waitForBootstrapSlowTier(100);
+  });
+
   it('preserves each borrowed clock across repeated partial refreshes and a network failure', async () => {
-    const key = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
+    const legacy = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
+    const key = legacy + ':v2';
     const updatedAt = Date.now() - 25 * 3600_000;
-    localStorage.setItem(key, JSON.stringify({
+    localStorage.setItem(legacy, JSON.stringify({
       key: 'bootstrap:tier:fast', updatedAt, data: { earthquakes: { earthquakes: [{ id: 'old' }] } },
     }));
     const requests = installFetchStub();
@@ -395,6 +428,7 @@ describe('Frontend bootstrap runtime behavior', () => {
     assert.equal(getHydratedData('earthquakes'), undefined);
     assert.deepEqual(getHydratedData('outages'), { items: [] });
     const stored = JSON.parse(localStorage.getItem(key)!);
+    assert.equal(JSON.parse(localStorage.getItem(legacy)!).data.outages, undefined);
     assert.equal(stored.updatedAt, updatedAt);
     assert.equal(stored.data.earthquakes.earthquakes[0].id, 'old');
     assert.deepEqual(stored.data.outages, { items: [] });
