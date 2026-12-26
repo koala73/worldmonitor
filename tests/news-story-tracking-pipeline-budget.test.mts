@@ -79,10 +79,13 @@ describe('news story tracking pipeline command budget', () => {
 
     const key = getKeyPrefix() + DIGEST_ACCUMULATOR_KEY('tech', 'en');
     const now = String(Date.now());
-    // Eight commands per eligible story, four per duplicate, plus one nonempty ZADD.
-    assert.deepEqual(batches.slice(0, 3).map(batch => batch.length), [80 * 8 + 1, 80 * 4, 8 + 1]);
+    // Keep each index write adjacent to its story, even if a pipeline stops partway.
+    assert.deepEqual(batches.slice(0, 3).map(batch => batch.length), [80 * 9, 80 * 4, 9]);
+    for (const [i, hash] of first.entries()) {
+      assert.deepEqual(batches[0]?.[i * 9 + 4], ['ZADD', key, now, hash]);
+    }
     assert.deepEqual(batches.slice(0, 3).map(batch => batch.filter(([, target]) => target === key)), [
-      [['ZADD', key, ...first.flatMap(hash => [now, hash])]],
+      first.map(hash => ['ZADD', key, now, hash]),
       [],
       [['ZADD', key, now, 'last']],
     ]);
@@ -106,7 +109,7 @@ describe('news story tracking pipeline command budget', () => {
     const aliases = new Map([['canonical-0', new Set(['member'])]]);
     await __testing__.writeStoryTracking(items, 'tech', 'en', hashes, aliases);
 
-    assert.equal(batches[0]?.length, 80 * 9 + 1);
+    assert.equal(batches[0]?.length, 80 * 10);
     assert.equal(batches[0]?.filter(([verb, , field, value]) =>
       verb === 'HSETNX' && field === 'anchorEligible' && value === '0').length, 80);
     assert.deepEqual(batches.slice(1), [[['EXPIRE', key, DIGEST_ACCUMULATOR_TTL]]]);

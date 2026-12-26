@@ -4404,7 +4404,6 @@ async function writeStoryTracking(
   for (let batchStart = 0; batchStart < items.length; batchStart += STORY_BATCH_SIZE) {
     const batch = items.slice(batchStart, batchStart + STORY_BATCH_SIZE);
     const commands: Array<Array<string | number>> = [];
-    const accumulatorPairs: string[] = [];
     const evidenceBatchCommands: Array<Array<string | number>> = [];
 
     for (let i = 0; i < batch.length; i++) {
@@ -4440,8 +4439,8 @@ async function writeStoryTracking(
         commands.push(
           ['HSETNX', trackKey, 'firstSeen', nowStr],
           ['EXPIRE', trackKey, ttl],
+          ['ZADD', accKey, nowStr, hash],
         );
-        accumulatorPairs.push(nowStr, hash);
         // #7082 dual publication: forecast judging needs this story for up
         // to 14 days, beyond the accumulator's retention contract. The
         // evidence archive member is self-contained (title/link/description
@@ -4501,9 +4500,6 @@ async function writeStoryTracking(
         ['EXPIRE', peakKey, ttl],
       );
     }
-
-    // A batch can consist entirely of hashes first written in earlier batches.
-    if (accumulatorPairs.length) commands.push(['ZADD', accKey, ...accumulatorPairs]);
 
     // Tracking and evidence touch disjoint keyspaces and neither reads the
     // other's result, so evidence stays in flight while tracking chunks are
