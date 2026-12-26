@@ -48,6 +48,7 @@ import {
   digestCacheKey,
   getScopedDigest,
   retainRicherScopedDigest,
+  type DigestPersistenceEnvelope,
   type ScopedDigest,
 } from '@/app/news-digest-acceptance';
 import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
@@ -530,7 +531,7 @@ export class DataLoaderManager implements AppModule {
   private lastGoodDigestWriteSeq = 0;
   // Storage deletion is best effort. For the rest of this page use only a
   // new in-memory copy for this scope, even if a backend still has old data.
-  private readonly digestRevocations = new Map<string, symbol>();
+  private readonly digestRevocations = new Map<string, { replacement?: DigestPersistenceEnvelope<ListFeedDigestResponse> }>();
   // A panel and a completed batch can still hold different arrays of the
   // same rows. Each batch shares one check against its original revisions.
   private readonly newsItemValidity = new WeakMap<NewsItem, () => boolean>();
@@ -538,7 +539,7 @@ export class DataLoaderManager implements AppModule {
   private newsLocationsInvalidated = false;
   private readonly digestPersistenceQueue = new DigestPersistenceQueue<ListFeedDigestResponse>({
     cacheMaxAgeMs: this.persistedDigestMaxAgeMs,
-    read: (key) => getPersistentCache<ListFeedDigestResponse>(key),
+    read: (key) => this.readDigestEnvelope(key),
     write: (key, data) => setPersistentCache(key, data),
     onSkipPersist: (fetchedCategoryCount, cachedCategoryCount) => {
       console.warn(
@@ -772,6 +773,8 @@ export class DataLoaderManager implements AppModule {
 
   private fetchEditionDigest(edition: string, language: string): Promise<ListFeedDigestResponse | null> {
     const key = `${edition}:${language}`;
+    const scope = digestCacheKey(edition, language);
+    const revision = this.digestRevocations.get(scope);
     const now = Date.now();
     const cached = this.crossEditionDigests.get(key);
     if (cached && now - cached.at < this.crossEditionDigestTtlMs) return cached.promise;
@@ -786,12 +789,13 @@ export class DataLoaderManager implements AppModule {
         const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== language);
         const data = await resp.json() as ListFeedDigestResponse;
         const restricted = !isCrossLanguageFallback && isRestrictedFreshDigest(resp, data);
-        if (restricted) await this.invalidateDigest(digestCacheKey(edition, language));
+        if (restricted) await this.invalidateDigest(scope);
+        else if (revision !== this.digestRevocations.get(scope)) return null;
         if (!digestHasItems(data)) return null;
         if (isCrossLanguageFallback) this.crossLanguageFallbackDigests.add(data);
         // As for the home digest (#7084), a stale or cross-language replay must not restart the saved copy's clock.
         if (!restricted && data.coverage?.servedStale !== true && !isCrossLanguageFallback) {
-          this.persistDigest(digestCacheKey(edition, language), data);
+          this.persistDigest(scope, data);
         }
         return data;
       } catch (e) {
@@ -917,6 +921,7 @@ export class DataLoaderManager implements AppModule {
     // language's cache when the user switches languages in flight.
     const requestLanguage = getCurrentLanguage();
     const requestKey = this.digestCacheKey(requestLanguage);
+    const requestRevision = this.digestRevocations.get(requestKey);
 
     if (this.digestBreaker.state === 'open') {
       if (now < this.digestBreaker.cooldownUntil) {
@@ -986,6 +991,7 @@ export class DataLoaderManager implements AppModule {
       const catCount = countPopulatedCategories(data);
       const restricted = !isCrossLanguageFallback && isRestrictedFreshDigest(resp, data);
       if (restricted) await this.invalidateDigest(requestKey);
+      else if (this.digestRevocations.get(requestKey) !== requestRevision) return null;
       // A 200 with no populated categories leaves every preset panel without news. Use the
       // browser fallback and protect the saved digest (#5877). An explicit
       // unavailable state makes the request eligible for the existing retry.
@@ -1177,7 +1183,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   private async invalidateDigest(key: string): Promise<void> {
-    this.digestRevocations.set(key, Symbol());
+    this.digestRevocations.set(key, {});
     if (this.lastGoodDigest?.key === key) this.lastGoodDigest = null;
     this.lastGoodDigestWriteSeq++;
     // Retire already painted rows before another batch can borrow them.
@@ -1213,6 +1219,16 @@ export class DataLoaderManager implements AppModule {
    * treated as "nothing cached" and the write proceeds — the previous behaviour.
    */
   private persistDigest(key: string, data: ListFeedDigestResponse): void {
+    // A silently failed delete must neither veto a clean replacement nor
+    // become visible if the new write also fails. Keep the revision identity.
+    const revision = this.digestRevocations.get(key);
+    if (revision) {
+      const prior = revision.replacement;
+      const now = Date.now();
+      if (prior && now - prior.updatedAt <= this.persistedDigestMaxAgeMs
+        && countPopulatedCategories(prior.data) > countPopulatedCategories(data)) return;
+      revision.replacement = { data, updatedAt: now };
+    }
     this.digestPersistenceQueue.enqueue(key, data);
   }
 
@@ -1317,21 +1333,29 @@ export class DataLoaderManager implements AppModule {
     });
   }
 
+  private async readDigestEnvelope(key: string): Promise<DigestPersistenceEnvelope<ListFeedDigestResponse> | null> {
+    const revision = this.digestRevocations.get(key);
+    if (revision) return revision.replacement ?? null;
+    return getPersistentCache<ListFeedDigestResponse>(key);
+  }
+
   private async readSavedDigest(key: string): Promise<ListFeedDigestResponse | null> {
+    const revision = this.digestRevocations.get(key);
     try {
-      const envelope = await getPersistentCache<ListFeedDigestResponse>(key);
-      if (this.digestRevocations.has(key) || !envelope || Date.now() - envelope.updatedAt > this.persistedDigestMaxAgeMs) return null;
+      const envelope = await this.readDigestEnvelope(key);
+      if (revision !== this.digestRevocations.get(key) || !envelope || Date.now() - envelope.updatedAt > this.persistedDigestMaxAgeMs) return null;
       return digestHasItems(envelope.data) ? envelope.data : null;
     } catch { return null; }
   }
 
   private async loadPersistedDigest(key = this.digestCacheKey()): Promise<ListFeedDigestResponse | null> {
+    const revision = this.digestRevocations.get(key);
     const writeSeqAtStart = this.lastGoodDigestWriteSeq;
     const data = await this.readSavedDigest(key);
     // Do not let an IndexedDB read started for a previous language complete
     // into the new language's in-memory fallback, or overwrite a fresher digest
     // that landed while the persisted read was in flight.
-    if (!data || this.digestRevocations.has(key) || key !== this.digestCacheKey()) return null;
+    if (!data || this.digestRevocations.get(key) !== revision || key !== this.digestCacheKey()) return null;
     if (this.lastGoodDigestWriteSeq === writeSeqAtStart) {
       this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, key, data);
     }
