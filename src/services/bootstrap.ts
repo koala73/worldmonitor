@@ -443,7 +443,7 @@ async function fetchTier(
           missingKeys = payload.missing;
           maybeReportBootstrapTransferRum(
             tier,
-            'complete',
+            Object.keys(liveData).length === 0 ? 'empty' : missingKeys.length > 0 ? 'partial' : 'complete',
             requestStartedAt,
             decodedBytes,
             measureTransfer ? encodedBodySizeResolver(requestUrl, decodedBytes) : -1,
@@ -489,7 +489,6 @@ async function fetchTier(
   }
 
   const mergedData = { ...liveData };
-  let tierState: BootstrapTierHydrationState = { source: 'live', updatedAt: null };
   let saveUpdatedAt: number | undefined;
 
   if (missingKeys.length > 0) {
@@ -503,16 +502,20 @@ async function fetchTier(
         }
       }
       if (filledAny) {
-        tierState = { source: 'mixed', updatedAt: Date.now() };
+        // One timestamp covers the whole offline snapshot. A partial refresh
+        // must never extend the life of keys borrowed from an earlier load.
+        saveUpdatedAt = cached.updatedAt;
       }
     }
   }
 
-  populateCache(mergedData, shouldCommit);
+  // Online consumers treat hydration as a successful read. Leave missing
+  // keys absent so their normal RPC recovery runs instead of caching old data.
+  populateCache(liveData, shouldCommit);
   if (shouldCommit()) {
     void setPersistentCache(getTierCacheKey(tier), mergedData, saveUpdatedAt).catch(() => {});
   }
-  return tierState;
+  return { source: 'live', updatedAt: null };
 }
 
 function scheduleAfterNextPaint(fn: () => void): () => void {

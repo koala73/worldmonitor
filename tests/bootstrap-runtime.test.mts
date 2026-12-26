@@ -357,6 +357,44 @@ describe('Frontend bootstrap runtime behavior', () => {
     assert.ok(getBootstrapHydrationState().tiers.fast.updatedAt);
   });
 
+  it('keeps borrowed keys out of online hydration and preserves the offline clock', async () => {
+    const key = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
+    const updatedAt = Date.now() - 23 * 3600_000;
+    localStorage.setItem(key, JSON.stringify({
+      key: 'bootstrap:tier:fast', updatedAt, data: { earthquakes: { earthquakes: [{ id: 'old' }] } },
+    }));
+    const requests = installFetchStub();
+    const boot = fetchBootstrapData(() => {});
+    await tick();
+    tierRequests(requests, 'fast')[0]!.deferred.resolve(Response.json({
+      data: { outages: { items: [] } }, missing: ['earthquakes'],
+    }));
+    await boot;
+    await tick();
+    assert.equal(getHydratedData('earthquakes'), undefined);
+    assert.deepEqual(getHydratedData('outages'), { items: [] });
+    const stored = JSON.parse(localStorage.getItem(key)!);
+    assert.equal(stored.updatedAt, updatedAt);
+    assert.equal(stored.data.earthquakes.earthquakes[0].id, 'old');
+    assert.deepEqual(stored.data.outages, { items: [] });
+    assert.equal(rumSamples[0]?.outcome, 'partial');
+    tierRequests(requests, 'slow')[0]!.deferred.resolve(jsonResponse({}));
+    await waitForBootstrapSlowTier(100);
+  });
+
+  it('does not report an empty 200 as complete', async () => {
+    const requests = installFetchStub();
+    const boot = fetchBootstrapData(() => {});
+    await tick();
+    tierRequests(requests, 'fast')[0]!.deferred.resolve(jsonResponse({}));
+    await boot;
+    assert.equal(rumSamples[0]?.outcome, 'empty');
+    assert.equal(getBootstrapHydrationState().tiers.fast.source, 'none');
+    await tick();
+    tierRequests(requests, 'slow')[0]!.deferred.resolve(jsonResponse({}));
+    await waitForBootstrapSlowTier(100);
+  });
+
   it('restores only keys still in the tier from a persisted snapshot', async () => {
     // A slow-tier snapshot saved before giving moved to on-demand still holds
     // it. Restoring it would let ensureHydrated hand back that stale copy as if
