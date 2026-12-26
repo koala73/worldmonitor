@@ -568,7 +568,7 @@ export interface ClerkSurfaceFailureEffects {
 
 const defaultSurfaceFailureEffects: ClerkSurfaceFailureEffects = {
   notify: (message) => {
-    if (typeof document !== 'undefined') showToast(message, 10_000);
+    if (typeof document !== 'undefined') showToast(message, 10_000, undefined, /* preserveAction */ true);
   },
   capture: captureClerkSurfaceFailure,
   log: (message, err) => console.error(message, err),

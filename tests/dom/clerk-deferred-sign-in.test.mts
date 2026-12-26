@@ -247,8 +247,20 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
-  it('only reports the most recent missing form when the tab becomes visible again', async () => {
+  it('retires preset Undo when a newer dashboard update takes over from the sign-in notice', async () => {
+    const { showToast } = await import('@/utils/toast');
+    const { reportClerkSurfaceFailure } = await import('@/services/clerk');
+    showToast('Preset applied', 8000, { label: 'Undo', onClick: vi.fn() });
+    reportClerkSurfaceFailure('open-sign-in', 'auth-form-not-visible', new Error('fixture'));
+    expect(document.querySelector('.toast-notification-action')).not.toBeNull();
+    showToast('Team dashboard updated');
+    expect(document.querySelector('.toast-notification-action')).toBeNull();
+    expect(document.querySelectorAll('.toast-notification')).toHaveLength(1);
+  });
+
+  it.each(['missing', 'session', 'form'])('rechecks a stalled form on tab return (%s)', async (state) => {
     const fake = installFakeClerk(null);
+    const mount = fake.openSignIn.getMockImplementation()!;
     fake.openSignIn.mockImplementation(() => {});
     const clerk = await import('@/services/clerk');
     await clerk.initClerk();
@@ -263,9 +275,12 @@ describe('Sign In clicked before Clerk loads', () => {
       await vi.advanceTimersByTimeAsync(10000);
       await Promise.all([first, second]);
       expect(failure).not.toHaveBeenCalled();
+      if (state === 'session') fake.user = { id: 'fixture' };
+      if (state === 'form') mount();
       hidden.mockReturnValue(false);
       document.dispatchEvent(new Event('visibilitychange'));
-      expect(failure).toHaveBeenCalledTimes(1);
+      expect(failure).toHaveBeenCalledTimes(state === 'missing' ? 1 : 0);
+      if (state !== 'missing') expect(document.querySelector('.toast-notification')).toBeNull();
     } finally {
       hidden.mockRestore();
       window.removeEventListener('wm:auth-unavailable', failure);

@@ -5,14 +5,14 @@ export interface ToastAction {
 
 /**
  * Minimal body-level transient toast shared across dashboard surfaces.
- * Passive updates must not discard a live action such as Undo. Keep at most
- * one of each, and clear both when a new action takes precedence.
+ * Dashboard changes replace prior actions such as Undo. An unrelated
+ * asynchronous warning can explicitly leave the current action available.
  */
-export function showToast(msg: string, durationMs = 4000, action?: ToastAction): void {
+export function showToast(msg: string, durationMs = 4000, action?: ToastAction, preserveAction = false): void {
   const el = document.createElement('div');
   el.className = 'toast-notification';
   document.querySelectorAll('.toast-notification').forEach(toast => {
-    if (action || !toast.classList.contains('toast-notification--action')) toast.remove();
+    if (!preserveAction || action || !toast.classList.contains('toast-notification--action')) toast.remove();
     else el.classList.add('toast-notification--raised');
   });
   el.setAttribute('role', 'status');
