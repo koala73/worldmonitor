@@ -162,14 +162,20 @@ async function startLlm(t) {
   return { calls, url: `http://127.0.0.1:${port}` };
 }
 
-async function startRelay(t, stamps, upstashOptions) {
+async function startRelay(t, stamps, upstashOptions, rssPort) {
   const built = { at: Date.now() - 60_000 };
   const down = new Set();
   const upstash = await startUpstash(t, stamps, upstashOptions);
   const digest = await startDigestApi(t, { builtAt: () => built.at, down });
   const llm = await startLlm(t);
-  const child = spawn(process.execPath, [relayScript], {
+  const preload = fileURLToPath(new URL('./_lib/ais-relay-rss-ssrf-preload.cjs', import.meta.url));
+  const child = spawn(process.execPath, rssPort ? ['--require', preload, relayScript] : [relayScript], {
     env: {
+      ...(rssPort && {
+        RSS_TEST_TARGET: 'feeds.bbci.co.uk',
+        RSS_TEST_LOCAL_PORT: String(rssPort),
+        RELAY_TEST_RSS_CACHE_TTL_MS: '1',
+      }),
       PATH: process.env.PATH,
       NODE_ENV: 'test',
       PORT: '0',
@@ -183,7 +189,7 @@ async function startRelay(t, stamps, upstashOptions) {
       API_BASE_URL: digest.url,
       OLLAMA_API_URL: llm.url,
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', ...(rssPort ? ['ipc'] : [])],
   });
   t.after(() => { if (child.exitCode == null) child.kill('SIGKILL'); });
   let output = '';
@@ -205,8 +211,35 @@ async function startRelay(t, stamps, upstashOptions) {
     const res = await get(port, '/__test/seed-classify');
     assert.equal(res.status, 200, `classify seam failed: ${res.body}\n${output}`);
   };
-  return { upstash, digest, llm, built, down, watch, cycle, output: () => output };
+  return { upstash, digest, llm, built, down, watch, cycle, output: () => output, child, port };
 }
+
+test('the relay reports duplicate alerts, feed misses and revalidations once per interval', async t => {
+  const upstream = http.createServer((req, res) => {
+    if (req.headers['if-none-match'] === '"v1"') return res.writeHead(304).end();
+    res.writeHead(200, { ETag: '"v1"', 'Content-Type': 'application/xml' }).end('<rss/>');
+  });
+  const rssPort = await listen(upstream);
+  t.after(() => upstream.close());
+  const { upstash, child, port, watch, output } = await startRelay(
+    t, { full: Date.now() - 60_000 }, { dedupHit: true }, rssPort,
+  );
+  await watch();
+  await until(() => upstash.commands.some(([op, key]) =>
+    op === 'SET' && key.startsWith('wm:notif:scan-dedup:')), output);
+  const path = '/rss?url=' + encodeURIComponent('http://feeds.bbci.co.uk/full.xml');
+  assert.equal((await get(port, path)).body, '<rss/>');
+  await new Promise(resolve => setTimeout(resolve, 10)); // Expire the 1 ms local feed cache.
+  assert.equal((await get(port, path)).body, '<rss/>');
+  const ticks = () => output().split('\n').filter(line => line.startsWith('[Monitor] rss='));
+  child.send('monitor');
+  await until(() => ticks().length === 1, output);
+  assert.match(ticks()[0], /notifyDedupHits=1 rssMisses=2 rss304s=1/);
+  child.send('monitor');
+  await until(() => ticks().length === 2, output);
+  assert.match(ticks()[1], /notifyDedupHits=0 rssMisses=0 rss304s=0/);
+  assert.doesNotMatch(output(), /Dedup hit|RSS request \(MISS\)|RSS 304 revalidated/);
+});
 
 test('a rebuilt edition is classified and its alert queued without waiting for the cycle', async (t) => {
   const builtAt = Date.now() - 60_000;
