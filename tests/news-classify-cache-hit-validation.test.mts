@@ -80,8 +80,10 @@ async function enrichWithCacheRow(row: unknown): Promise<DigestItem> {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     if (!url.includes('/pipeline')) throw new Error(`unexpected fetch ${url}`);
-    const commands = JSON.parse(String(init?.body)) as unknown[];
-    return new Response(JSON.stringify(commands.map(() => ({ result: JSON.stringify(row) }))), { status: 200 });
+    const commands = JSON.parse(String(init?.body)) as string[][];
+    return new Response(JSON.stringify(commands.map(([, ...keys]) => ({
+      result: keys.map(() => JSON.stringify(row)),
+    }))), { status: 200 });
   }) as typeof fetch;
   try {
     const item = keywordItem('Port strike halts container traffic in Rotterdam');

@@ -40,6 +40,13 @@ function redisResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), { status });
 }
 
+/** Answers each command: MGET gets one `alias` per key, HMGET gets `row`. */
+function redisReplies(commands: string[][], alias: (key: string) => string | null, row: unknown[]) {
+  return redisResponse(commands.map(([verb, ...keys]) => ({
+    result: verb === 'MGET' ? keys.map(alias) : row,
+  })));
+}
+
 describe('news digest adoption-state reader', () => {
   it('correlates member and target timings without logging Redis keys or responses', async t => {
     enableRedis();
@@ -47,7 +54,7 @@ describe('news digest adoption-state reader', () => {
     t.mock.method(console, 'info', (line: string) => logs.push(line));
     const ctx = new DigestLifecycle({ waitUntil() {} });
     const responses = [
-      [{ result: 'private-target' }, { result: ['1000', '2000', '1'] }],
+      [{ result: ['private-target'] }, { result: ['1000', '2000', '1'] }],
       [{ result: ['900', '2000', '1'] }],
     ];
     globalThis.fetch = async () => redisResponse(responses.shift());
@@ -98,7 +105,7 @@ describe('news digest adoption-state reader', () => {
     const requests: Array<{ url: string; commands: unknown }> = [];
     const responses: unknown[] = [
       [
-        { result: 'canonical-hash' },
+        { result: ['canonical-hash'] },
         { result: ['1000', '2000', '1'] },
       ],
       [
@@ -120,7 +127,7 @@ describe('news digest adoption-state reader', () => {
       'https://redis.test/multi-exec',
     ]);
     assert.deepEqual(requests[0]?.commands, [
-      ['GET', 'story:alias:v1:member-hash'],
+      ['MGET', 'story:alias:v1:member-hash'],
       ['HMGET', 'story:track:v1:member-hash', 'firstSeen', 'lastSeen', 'anchorEligible'],
     ]);
     assert.deepEqual(requests[1]?.commands, [
@@ -134,11 +141,10 @@ describe('news digest adoption-state reader', () => {
   it('rejects truncated and per-command-error responses before applying either map', async () => {
     enableRedis();
     const responses = [
-      [{ result: 'must-not-apply' }],
+      [{ result: ['must-not-apply'] }],
       // Full length and valid shapes, so only the per-command error check can reject it.
       [
-        { result: 'must-not-apply' },
-        { result: null },
+        { result: ['must-not-apply', null] },
         { result: ['1000', '2000', '1'] },
         { result: [null, null, null], error: 'WRONGTYPE' },
       ],
@@ -157,10 +163,7 @@ describe('news digest adoption-state reader', () => {
     enableRedis();
     const responses: unknown[] = [
       [
-        { result: 'alias-1' },
-        { result: 'alias-2' },
-        { result: 'alias-3' },
-        { result: 'alias-4' },
+        { result: ['alias-1', 'alias-2', 'alias-3', 'alias-4'] },
         { result: ['1000', null, '1'] },
         { result: [null, '2000', '1'] },
         { result: ['', '2000', '1'] },
@@ -191,8 +194,7 @@ describe('news digest adoption-state reader', () => {
     const now = Date.now();
     const responses: unknown[] = [
       [
-        { result: 'b-plus-reuters' },
-        { result: 'trusted-canonical' },
+        { result: ['b-plus-reuters', 'trusted-canonical'] },
         { result: ['1000', String(now), '0'] },
         { result: ['2000', String(now), '1'] },
       ],
@@ -231,7 +233,7 @@ describe('news digest adoption-state reader', () => {
     enableRedis();
     const responses: unknown[] = [
       [
-        { result: 'missing-target' },
+        { result: ['missing-target'] },
         { result: ['1000', '2000', '0'] },
       ],
       [],
@@ -251,9 +253,7 @@ describe('news digest adoption-state reader', () => {
   it('fails closed for legacy/ineligible tracks instead of trusting an old firstSeen', async () => {
     enableRedis();
     globalThis.fetch = (async () => redisResponse([
-      { result: 'hostile-member' },
-      { result: 'legacy-member' },
-      { result: 'trusted-member' },
+      { result: ['hostile-member', 'legacy-member', 'trusted-member'] },
       { result: ['1000', '2000', '0'] },
       { result: ['900', '2000', null] },
       { result: ['3000', '4000', '1'] },
@@ -279,7 +279,7 @@ describe('news digest adoption-state reader', () => {
   it('rejects stale self-aliases even when their eligibility stamp is still 1', async () => {
     enableRedis();
     globalThis.fetch = (async () => redisResponse([
-      { result: 'stale-member' },
+      { result: ['stale-member'] },
       { result: ['1000', '500', '1'] },
     ])) as typeof fetch;
 
@@ -298,18 +298,15 @@ describe('news digest adoption-state reader', () => {
     enableRedis();
     const calls: number[] = [];
     globalThis.fetch = (async (_input, init) => {
-      const commands = JSON.parse(String(init?.body)) as unknown[];
+      const commands = JSON.parse(String(init?.body)) as string[][];
       calls.push(commands.length);
-      return redisResponse(commands.map((command) => {
-        const [verb] = command as string[];
-        return { result: verb === 'HMGET' ? [null, null, null] : null };
-      }));
+      return redisReplies(commands, () => null, [null, null, null]);
     }) as typeof fetch;
 
     const hashes = Array.from({ length: 401 }, (_, i) => `h${i}`);
     const state = await __testing__.readAdoptionState(hashes, 0, Date.now() + 6_000);
 
-    assert.deepEqual(calls, [800, 2]);
+    assert.deepEqual(calls, [401, 2]);
     assert.equal(state.incompleteHashes.size, 0);
 
     const deadlineCalls: number[] = [];
@@ -334,10 +331,11 @@ describe('news digest adoption-state reader', () => {
       calls.push(key);
       if (key === 'h0') await first.promise;
       if (key === 'external') await target.promise;
-      return redisResponse(commands.map(([verb, redisKey]) => ({
-        result: verb === 'HMGET' ? ['1000', '2000', '1']
-          : redisKey === 'story:alias:v1:h0' ? 'external' : redisKey!.split(':').pop(),
-      })));
+      return redisReplies(
+        commands,
+        (redisKey) => (redisKey === 'story:alias:v1:h0' ? 'external' : redisKey.split(':').pop()!),
+        ['1000', '2000', '1'],
+      );
     };
 
     const pending = __testing__.readAdoptionState(hashes, 0, Date.now() + 6_000);
@@ -364,9 +362,11 @@ describe('news digest adoption-state reader', () => {
       if (++calls === 1) return redisResponse([]);
       await new Promise(resolve => setImmediate(resolve));
       const commands = JSON.parse(String(init?.body)) as string[][];
-      return redisResponse(commands.map(([verb], index) => ({
-        result: verb === 'GET' ? (index === 0 ? 'external' : null) : [null, null, null],
-      })));
+      return redisReplies(
+        commands,
+        (redisKey) => (redisKey === 'story:alias:v1:h400' ? 'external' : null),
+        [null, null, null],
+      );
     };
 
     const state = await __testing__.readAdoptionState(hashes, 0, Date.now() + 6_000);
@@ -390,9 +390,7 @@ describe('news digest adoption-state reader', () => {
         now = 2001;
       }
       const commands = JSON.parse(String(init?.body)) as string[][];
-      return redisResponse(commands.map(([verb]) => ({
-        result: verb === 'GET' ? null : ['1', '2', '1'],
-      })));
+      return redisReplies(commands, () => null, ['1', '2', '1']);
     };
     const hashes = Array.from({ length: 801 }, (_, i) => `h${i}`);
     const state = await __testing__.readAdoptionState(hashes, 0, 2000);
@@ -407,12 +405,9 @@ describe('news digest adoption-state reader', () => {
     enableRedis();
     const calls: number[] = [];
     globalThis.fetch = (async (_input, init) => {
-      const commands = JSON.parse(String(init?.body)) as unknown[];
+      const commands = JSON.parse(String(init?.body)) as string[][];
       calls.push(commands.length);
-      return redisResponse(commands.map((command) => {
-        const [verb] = command as string[];
-        return { result: verb === 'HMGET' ? [null, null, null] : null };
-      }));
+      return redisReplies(commands, () => null, [null, null, null]);
     }) as typeof fetch;
 
     // A slow cold fetch can leave less than REDIS_PIPELINE_TIMEOUT_MS. The
