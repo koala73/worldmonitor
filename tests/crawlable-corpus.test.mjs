@@ -2523,6 +2523,48 @@ describe('crawlable corpus generator', () => {
     assert.match(read(outDir, 'country-instability-index/index.html'), /<p class="byline">/);
   });
 
+  // The header draws this picture at 120x63 CSS pixels. Sending the 1200x630
+  // social card for it cost 68 KB on every first view.
+  it('serves the small brand image in every page header and the full card to social and JSON-LD', async () => {
+    const brandCard = 'https://www.worldmonitor.app/favico/og-image.png';
+    const small = 'https://www.worldmonitor.app/favico/brand-card-360.webp';
+    const { outDir } = await defaultCorpusBuild();
+    const pages = readdirSync(outDir, { recursive: true })
+      .map(String)
+      .filter((path) => path.endsWith('.html'));
+    assert.ok(pages.length > 200, `expected the full corpus, saw ${pages.length} pages`);
+    let pagesWithPrimaryImage = 0;
+    const pagesWithOwnCard = [];
+    for (const page of pages) {
+      const html = read(outDir, page);
+      // A research report shows and shares its own chart, not the brand card.
+      const ownCard = html.match(/<meta property="og:image" content="([^"]+\/research-assets\/[^"]+)">/)?.[1];
+      if (ownCard) pagesWithOwnCard.push(page);
+      const card = ownCard ?? brandCard;
+      const headerImage = ownCard ?? small;
+      const header = html.match(/<p class="brand-mark">\s*(<img [^>]*>)\s*<\/p>/)?.[1] ?? '';
+      assert.ok(header.includes(`src="${headerImage}"`), `${page} header must use ${headerImage}, got: ${header}`);
+      assert.match(header, /alt="[^"]+" width="120" height="63"/, `${page} header must reserve its box`);
+      assert.ok(html.includes(`<meta property="og:image" content="${card}">`), `${page} og:image`);
+      assert.ok(html.includes(`<meta name="twitter:image" content="${card}">`), `${page} twitter:image`);
+      for (const entry of jsonLdObjects(html)) {
+        if (!entry.primaryImageOfPage) continue;
+        pagesWithPrimaryImage += 1;
+        assert.equal(entry.primaryImageOfPage.contentUrl, card, `${page} primaryImageOfPage`);
+      }
+    }
+    assert.ok(pagesWithOwnCard.length > 0, 'expected at least one research report with its own card');
+    assert.ok(pagesWithOwnCard.every((page) => page.startsWith('research/')), pagesWithOwnCard.join(', '));
+    assert.ok(pagesWithPrimaryImage > 200, `expected primary images across the corpus, saw ${pagesWithPrimaryImage}`);
+
+    const file = readFileSync(join(repoRoot, 'public/favico/brand-card-360.webp'));
+    assert.ok(file.length <= 15_000, `header image is ${file.length} bytes; limit is 15000`);
+    assert.equal(file.toString('latin1', 12, 16), 'VP8L', 'header image must be lossless WebP');
+    // VP8L stores width-1 and height-1 as two 14-bit fields after its signature byte.
+    const size = file.readUInt32LE(21);
+    assert.deepEqual([(size & 0x3fff) + 1, ((size >> 14) & 0x3fff) + 1], [360, 189], 'three device pixels per CSS pixel');
+  });
+
   it('names tracker and reference sources in reader terms, keeping repo paths as provenance attributes', async () => {
     const { outDir } = await defaultCorpusBuild();
     const visibleText = (html) => html
@@ -3366,7 +3408,7 @@ describe('crawlable corpus generator', () => {
       assert.match(norway, /href="\/docs\/methodology\/country-resilience-index"/);
       assert.match(
         norway,
-        /<img src="https:\/\/www\.worldmonitor\.app\/favico\/og-image\.png" alt="[^"]+" width="120" height="63"/,
+        /<img src="https:\/\/www\.worldmonitor\.app\/favico\/brand-card-360\.webp" alt="[^"]+" width="120" height="63"/,
         'corpus pages must expose a real image for multimodal retrieval (#7382)',
       );
 
