@@ -287,6 +287,8 @@ describe('Cmd+K headline history', () => {
     expect(document.querySelector('[data-search-pending]')).toBeNull();
     expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('Headline history is unavailable');
     expect(document.querySelector('.search-empty')?.textContent).not.toContain('No results');
+    await search('');
+    expect(document.querySelector('[data-search-coverage]')).toBeNull();
     await search('zzzqqq');
     expect(document.querySelector('[data-search-coverage]')).toBeNull();
   });
@@ -296,10 +298,16 @@ describe('Cmd+K headline history', () => {
     rpc.archive.mockRejectedValueOnce({ statusCode: 403 });
     rpc.free.mockResolvedValue({ state: 'complete', headlines: [], windowHours: 24 });
     loadedNews = ['Hormuz shipping insurance rises'];
+    rpc.free.mockResolvedValueOnce({
+      state: 'complete', windowHours: 24,
+      headlines: [headline(loadedNews[0]!, 'https://www.reuters.com/hormuz')],
+    });
     openModal('desktop', 'en');
     await search('hormuz');
     expect(rows()).toHaveLength(1);
     expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('24 hours');
+    replaceLoadedNews([]);
+    expect(rows().map(row => row.title)).toEqual(['Hormuz shipping insurance rises']);
     await search('yyywww');
     expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('24 hours');
     expect(rpc.archive).toHaveBeenCalledTimes(1);

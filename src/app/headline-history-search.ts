@@ -66,6 +66,7 @@ const MAX_REMEMBERED_ANSWERS = 20;
 export class HeadlineHistorySearch {
   /** The query the source currently answers, or is being fetched for. */
   private activeQuery = '';
+  private limitedHeadlines: HistoryHeadline[] | null = null;
   private published = false;
   /** The links of the rows last published, to tell whether a re-listing changed them. */
   private listedLinks = '';
@@ -84,7 +85,8 @@ export class HeadlineHistorySearch {
    */
   public onQueryChange(rawInput: string): void {
     const query = rawInput.toLowerCase().trim();
-    if (query === this.activeQuery) return;
+    if (query && query === this.activeQuery) return;
+    this.limitedHeadlines = null;
     this.stopPending();
     this.activeQuery = query;
     this.deps.setCoverage?.(null);
@@ -123,14 +125,15 @@ export class HeadlineHistorySearch {
   public onLoadedNewsChange(): void {
     // Only while the source holds the answer for this query, not mid-fetch.
     if (this.timer !== null || this.inFlight !== null) return;
-    const remembered = this.answers.get(this.activeQuery);
-    if (remembered) this.publishHeadlines(this.activeQuery, remembered.headlines, 'if-changed');
+    const current = this.limitedHeadlines ?? this.answers.get(this.activeQuery)?.headlines;
+    if (current) this.publishHeadlines(this.activeQuery, current, 'if-changed');
   }
 
   /** Forget everything fetched: the caller's window changed (plan, edition or language). */
   public reset(): void {
     this.stopPending();
     this.answers.clear();
+    this.limitedHeadlines = null;
     this.deps.setCoverage?.(null);
     this.activeQuery = '';
     this.clear();
@@ -183,7 +186,10 @@ export class HeadlineHistorySearch {
     this.inFlight = null;
     this.answers.delete(query);
     if (limited === null) this.answers.set(query, { at: this.deps.now(), headlines });
-    else this.reportCoverage(limited);
+    else {
+      this.limitedHeadlines = headlines;
+      this.reportCoverage(limited);
+    }
     while (this.answers.size > MAX_REMEMBERED_ANSWERS) {
       this.answers.delete(this.answers.keys().next().value as string);
     }
