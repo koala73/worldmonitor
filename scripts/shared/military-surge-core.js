@@ -527,7 +527,15 @@ export class MilitarySurgeEngine {
         const surgeId = `fighter-${theaterId}`;
         const surgeMultiple = fighterCount / baseline.fighter;
 
-        if (!this.activeSurges.has(surgeId)) {
+        const existing = this.activeSurges.get(surgeId);
+        if (existing) {
+          existing.currentCount = fighterCount;
+          existing.baselineCount = Math.round(baseline.fighter);
+          existing.surgeMultiple = surgeMultiple;
+          existing.aircraftTypes = aircraftTypes;
+          existing.nearbyBases = Array.from(nearbyBasesSet);
+          existing.lastUpdated = new Date(now);
+        } else {
           const alert = {
             id: surgeId,
             theater,
