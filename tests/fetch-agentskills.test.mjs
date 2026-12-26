@@ -418,3 +418,16 @@ test('stays available when Upstash is unconfigured', async () => {
     `no limiter should have been constructed, so no runtime Redis error may fire: ${errorLogs.join(' | ')}`,
   );
 });
+
+test('answers 400 for a JSON body that is not an object', async () => {
+  for (const body of [null, ['https://agentskills.io/skills/demo'], 42]) {
+    const calls = spyFetch(() => upstashReply(29, 30));
+    const { ctx } = makeCtx();
+
+    const res = await handler(makeRequest(body, uniqueCallerIp()), ctx);
+
+    assert.equal(res.status, 400, `body ${JSON.stringify(body)}`);
+    assert.deepEqual(await res.json(), { error: 'Invalid JSON body' });
+    assert.deepEqual(skillCalls(calls).map((c) => c.url), []);
+  }
+});
