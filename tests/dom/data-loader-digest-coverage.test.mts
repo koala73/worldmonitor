@@ -967,7 +967,11 @@ describe('digest coverage follows the selected browser response', () => {
       expect(render.mock.calls[0]![2]).toEqual(restricted ? null : { digest: saved, servedStale: true });
     });
 
-    it.each([false, true])('removes withdrawn stories and pins when committing news (clustering fails %s)', async (failClustering) => {
+    it.each([
+      { finance: 'live', failClustering: false },
+      { finance: 'live', failClustering: true },
+      { finance: 'saved', failClustering: false },
+    ])('removes withdrawn $finance stories and pins when committing news (clustering fails $failClustering)', async ({ finance, failClustering }) => {
       const { loader, internal, ctx } = await makeLoader();
       const updateHotspotActivity = vi.fn();
       ctx.map = { updateHotspotActivity, setNewsLocations: vi.fn() } as unknown as AppContext['map'];
@@ -977,16 +981,23 @@ describe('digest coverage follows the selected browser response', () => {
         feeds: ['finance', 'commodity'].map(name => ({ name, url: 'https://fixture.test/rss' })),
       }];
       internal.tryFetchDigest = async () => null;
-      vi.mocked(globalThis.fetch).mockImplementation(async input => {
-        const source = new URL(String(input), 'https://fixture.test').searchParams.get('variant')!;
+      const markets = (source: string) => {
         const data = digest('complete', 1);
         data.categories = { markets: { items: data.categories.politics!.items.map(row => ({ ...row, source, link: 'https://fixture.test/' + source })) } };
-        return Response.json(data);
+        return data;
+      };
+      const saved = vi.spyOn(internal, 'readSavedDigest');
+      if (finance === 'saved') saved.mockResolvedValueOnce(markets('finance'));
+      vi.mocked(globalThis.fetch).mockImplementation(async input => {
+        const source = new URL(String(input), 'https://fixture.test').searchParams.get('variant')!;
+        if (source === 'finance' && finance === 'saved') return new Response(null, { status: 503 });
+        return Response.json(markets(source));
       });
       internal.loadIntelNews = async () => {
         expect(ctx.newsByCategory.markets).toHaveLength(2);
-        // A later batch refreshes the expired finance cache before the pass commits.
-        (loader as unknown as { crossEditionDigests: Map<string, unknown> }).crossEditionDigests.clear();
+        // A failed request is already retryable. Only the live case needs expiry.
+        if (finance === 'saved') expect(saved).toHaveBeenCalledWith('digest:last-good:finance:en');
+        else (loader as unknown as { crossEditionDigests: Map<string, unknown> }).crossEditionDigests.clear();
         vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(digest('complete', 0), {
           headers: { 'Cache-Control': 'no-store' },
         }));
@@ -999,11 +1010,12 @@ describe('digest coverage follows the selected browser response', () => {
       });
       internal.clusterNewsForGeneration = cluster;
       await loader.loadNews();
-      expect(ctx.map!.setNewsLocations).toHaveBeenCalledWith([]);
+      await vi.dynamicImportSettled();
       expect(ctx.newsByCategory.markets?.map(row => row.source)).toEqual(['commodity']);
       expect(ctx.allNews).toEqual(ctx.newsByCategory.markets);
       expect(updateHotspotActivity).toHaveBeenCalledWith(ctx.allNews);
       expect(cluster).toHaveBeenCalledWith(ctx.allNews, expect.any(Number));
+      expect(ctx.map!.setNewsLocations).toHaveBeenCalledWith([]);
     });
 
     it.each(['outage', 'restricted empty', 'late replacement', 'between panels'])('rechecks category and Intel copies on %s', async (scenario) => {
