@@ -33,7 +33,7 @@ import {
   openSignIn,
 } from './clerk';
 import { getAuthState, subscribeAuthState } from './auth-state';
-import { saveCheckoutAttempt, clearCheckoutAttempt } from './checkout-attempt';
+import { saveCheckoutAttempt, clearCheckoutAttempt, type CheckoutAttempt } from './checkout-attempt';
 import {
   clearPendingCheckoutIntent,
   consumePostCheckoutFlag,
@@ -443,6 +443,7 @@ export async function startCheckout(
     analyticsSurface?: CheckoutSurface;
     analyticsAttribution?: CheckoutAttribution;
     checkoutContext?: CheckoutContext;
+    onAttemptSaved?: (attempt: CheckoutAttempt) => void;
   },
 ): Promise<boolean> {
   if (_checkoutInFlight) return false;
@@ -584,7 +585,7 @@ export async function startCheckout(
   // banner has context even if every subsequent step fails (timeout,
   // user closes tab before Dodo redirects, SDK crashes, etc.).
   const returnId = desktopRuntime ? undefined : globalThis.crypto?.randomUUID?.();
-  saveCheckoutAttempt({
+  const attempt: CheckoutAttempt = {
     version: 2,
     productId,
     returnId,
@@ -593,8 +594,10 @@ export async function startCheckout(
     discountCode: options?.discountCode,
     startedAt: Date.now(),
     context: checkoutContext,
-  });
+  };
+  saveCheckoutAttempt(attempt);
   try {
+    behavior?.onAttemptSaved?.(attempt);
     let token = await getClerkToken();
     if (!token) {
       await new Promise((r) => setTimeout(r, 2000));

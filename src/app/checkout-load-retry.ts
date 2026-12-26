@@ -112,7 +112,7 @@ export class CheckoutLoadRetryController {
 }
 
 export const CHECKOUT_SUCCESS_FALLBACK_TOAST =
-  'Payment confirmed — refresh if Pro features do not appear shortly.';
+  'Could not verify access. Refresh the page and check billing before trying again.';
 
 export async function showCheckoutSuccessSafely(options: {
   checkoutSuccess: CheckoutSuccessArgs;

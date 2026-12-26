@@ -36,7 +36,7 @@ const PENDING_BANNER_ID = 'checkout-pending-banner';
  * carries diagnostic context. We never render the raw status to the
  * user — PR-3 will introduce a typed taxonomy for that.
  */
-export function showCheckoutFailureBanner(rawStatus: string, unmatchedAttempt = false): void {
+export function showCheckoutFailureBanner(rawStatus: string, attempt = loadCheckoutAttempt()): void {
   if (document.getElementById(BANNER_ID)) return;
 
   enqueueSentryCall((s) => s.captureMessage('Dodo checkout declined', {
@@ -47,10 +47,10 @@ export function showCheckoutFailureBanner(rawStatus: string, unmatchedAttempt = 
 
   mountRetryBanner({
     id: BANNER_ID,
-    attempt: unmatchedAttempt ? null : loadCheckoutAttempt(),
+    attempt,
     background: '#dc2626',
     message: t('components.checkoutFailureBanner.message', { defaultValue: "Payment couldn't be completed. No charge was made." }),
-    onDismiss: unmatchedAttempt ? undefined : () => clearCheckoutAttempt('dismissed'),
+    onDismiss: () => clearCheckoutAttempt('dismissed'),
   });
 }
 
@@ -60,8 +60,8 @@ export function showCheckoutFailureBanner(rawStatus: string, unmatchedAttempt = 
  * payment can still settle, so it does not say that no charge was made, and
  * dismissing it keeps the saved attempt.
  */
-export function showCheckoutPendingBanner(missingAttempt = false): void {
-  const attempt = missingAttempt ? null : loadCheckoutAttempt();
+export function showCheckoutPendingBanner(missingAttempt = false, saved = loadCheckoutAttempt()): void {
+  const attempt = missingAttempt ? null : saved;
   const productId = attempt?.productId;
   if (document.getElementById(PENDING_BANNER_ID) || (!missingAttempt && isPurchaseActive(productId))) return;
   if (missingAttempt) {
@@ -121,7 +121,14 @@ function mountRetryBanner(options: RetryBannerOptions): { element: HTMLElement; 
   });
 
   const { attempt } = options;
-  const hasRetryTarget = !!attempt?.productId;
+  let retryAttempt = attempt;
+  const stillCurrent = (expected: typeof attempt): boolean => {
+    const current = loadCheckoutAttempt();
+    return !!expected && !!current && current.returnId === expected.returnId
+      && current.buyerKey === expected.buyerKey && current.startedAt === expected.startedAt
+      && current.productId === expected.productId;
+  };
+  const hasRetryTarget = !!attempt?.productId && stillCurrent(attempt);
   // Retry button is omitted when we have no product context (stale
   // attempt cleared, private-browsing storage, cross-device flow).
   // User can still dismiss and use the /pro pricing page normally.
@@ -158,6 +165,7 @@ function mountRetryBanner(options: RetryBannerOptions): { element: HTMLElement; 
       let succeeded = false;
       try {
         const { parseDodoProductId } = await import('@/config/products');
+        if (!banner.isConnected || !stillCurrent(retryAttempt)) return close();
         const productId = parseDodoProductId(attempt.productId);
         if (productId === null) {
           clearCheckoutAttempt('dismissed');
@@ -175,6 +183,8 @@ function mountRetryBanner(options: RetryBannerOptions): { element: HTMLElement; 
             fallbackToPricingPage: false,
             analyticsSurface: attempt.context.eventSurface,
             checkoutContext: attempt.context,
+            // A failed network call can still have saved this button's new attempt.
+            onAttemptSaved: next => { retryAttempt = next; },
           },
         );
       } catch {
@@ -192,7 +202,7 @@ function mountRetryBanner(options: RetryBannerOptions): { element: HTMLElement; 
 
   const dismissBtn = document.getElementById('cf-dismiss-btn');
   dismissBtn?.addEventListener('click', () => {
-    options.onDismiss?.();
+    if (stillCurrent(attempt)) options.onDismiss?.();
     close();
   });
 

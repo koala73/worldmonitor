@@ -177,6 +177,8 @@ describe('showCheckoutSuccessSafely', () => {
     });
 
     expect(showFallbackToast).toHaveBeenCalledWith(CHECKOUT_SUCCESS_FALLBACK_TOAST);
+    expect(CHECKOUT_SUCCESS_FALLBACK_TOAST).not.toMatch(/payment confirmed/i);
+    expect(CHECKOUT_SUCCESS_FALLBACK_TOAST).toMatch(/refresh/i);
     expect(errorSpy).toHaveBeenCalledWith(
       '[Checkout] Failed to load checkout confirmation banner:',
       expect.any(Error),

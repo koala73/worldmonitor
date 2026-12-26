@@ -735,11 +735,13 @@ export class PanelLayoutManager implements AppModule {
         showFallbackToast: (message) => showToast(message),
       });
     } else if (returnResult.kind === 'failed' || returnResult.kind === 'pending') {
+      // A new checkout can start while the banner chunk is loading.
+      const attempt = returnResult.unmatchedAttempt ? null : loadCheckoutAttempt();
       if (returnResult.kind === 'failed') trackCheckoutFailed(returnResult.rawStatus);
       void import('@/components/checkout-failure-banner')
         .then(banners => {
-          if (returnResult.kind === 'failed') banners.showCheckoutFailureBanner(returnResult.rawStatus, returnResult.unmatchedAttempt);
-          else banners.showCheckoutPendingBanner(returnResult.missingAttempt || returnResult.unmatchedAttempt);
+          if (returnResult.kind === 'failed') banners.showCheckoutFailureBanner(returnResult.rawStatus, attempt);
+          else banners.showCheckoutPendingBanner(returnResult.missingAttempt || returnResult.unmatchedAttempt, attempt);
         })
         .catch(() => showToast(t('components.checkoutPendingBanner.message')));
     }
