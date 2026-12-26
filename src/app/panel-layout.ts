@@ -717,6 +717,7 @@ export class PanelLayoutManager implements AppModule {
           // account. Keep that path informational instead of waiting on (or
           // displaying) another browser identity's entitlement.
           waitForEntitlement: !returnedFromDesktopBrowser,
+          productId: returnedFromDesktopBrowser ? undefined : attempt?.productId,
           accountAgnostic: returnedFromDesktopBrowser,
           email: returnedFromDesktopBrowser ? null : currentEmail,
           returnTrigger: returnResult.kind === 'success' ? returnResult.trigger : 'overlay-flag',
@@ -732,8 +733,8 @@ export class PanelLayoutManager implements AppModule {
         .catch(() => {});
     } else if (returnResult.kind === 'pending') {
       void import('@/components/checkout-failure-banner')
-        .then(({ showCheckoutPendingBanner }) => showCheckoutPendingBanner())
-        .catch(() => {});
+        .then(({ showCheckoutPendingBanner }) => showCheckoutPendingBanner(returnResult.missingAttempt))
+        .catch(() => showToast(t('components.checkoutPendingBanner.message')));
     }
     if (!returnedFromCheckout) {
       // #4934 round-2 F2: the entitlement watcher reloads the page the

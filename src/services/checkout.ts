@@ -13,6 +13,7 @@
 
 import { welcomeExperiment } from '../../shared/welcome-experiment';
 import type { DodoProductId } from '@/config/products';
+import { isPurchaseActive } from './checkout-access';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import {
   openBillingPortal,
@@ -70,7 +71,6 @@ import {
 import {
   getEntitlementState,
   getEntitlementVerificationStatus,
-  isEntitled,
   onEntitlementChange,
 } from './entitlements';
 import {
@@ -1075,6 +1075,7 @@ let _currentBannerCleanup: (() => void) | null = null;
 export function showCheckoutSuccess(
   options?: {
     waitForEntitlement?: boolean;
+    productId?: string;
     email?: string | null;
     accountAgnostic?: boolean;
     /** Telemetry only: what opened the banner, and whether this tab had started a checkout. */
@@ -1191,7 +1192,8 @@ export function showCheckoutSuccess(
   // (PR-4 fix for the fast-path hang). PR-11 adds email-banner +
   // email-watcher cleanup so the stop callback doesn't leak into the
   // tab's lifetime when this fast-path fires with a backfill sub active.
-  if (isEntitled()) {
+  const purchaseActive = () => isPurchaseActive(options.productId);
+  if (purchaseActive()) {
     currentState = 'active';
     setBannerText(banner, 'active', currentMaskedEmail);
     setTimeout(() => {
@@ -1217,7 +1219,7 @@ export function showCheckoutSuccess(
       signInRequiredSettleMs: SIGN_IN_REQUIRED_SETTLE_MS,
     },
     {
-      isEntitled,
+      isEntitled: purchaseActive,
       onEntitlementChange,
       ensureAuth: isClerkAuthEnabled() ? () => initClerk() : undefined,
       getAuthDiagnostic: () => {

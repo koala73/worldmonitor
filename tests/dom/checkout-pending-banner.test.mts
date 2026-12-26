@@ -31,7 +31,13 @@ const entitlement = vi.hoisted(() => {
 
 vi.mock('@/services/entitlements', () => ({
   isEntitled: () => (entitlement.state.features?.length ?? 0) > 0,
-  hasFeature: (flag: string) => entitlement.state.features?.includes(flag) ?? false,
+  getEntitlementState: () => ({
+    planKey: 'pro_monthly',
+    features: {
+      ...Object.fromEntries((entitlement.state.features ?? []).map(flag => [flag, true])),
+      planLimits: { apiRequestsPerDay: entitlement.state.features?.includes('businessQuota') ? 10000 : 1000 },
+    },
+  }),
   onEntitlementChange: (listener: () => void) => {
     entitlement.listeners.add(listener);
     if (entitlement.state.features !== null) listener();
@@ -115,7 +121,9 @@ describe('checkout pending banner', () => {
   });
 
   it.each([
-    ['API Business beside Pro Business', DODO_PRODUCTS.API_BUSINESS, PRO_BUSINESS, [...PRO_BUSINESS, ...API_STARTER]],
+    ['API Starter beside Pro', DODO_PRODUCTS.API_STARTER_MONTHLY, PRO, [...PRO, ...API_STARTER]],
+    ['API Business beside Pro Business', DODO_PRODUCTS.API_BUSINESS, PRO_BUSINESS, [...PRO_BUSINESS, ...API_STARTER, 'businessQuota']],
+    ['API Business after Starter', DODO_PRODUCTS.API_BUSINESS, API_STARTER, [...API_STARTER, 'businessQuota']],
     ['Pro beside API Starter', DODO_PRODUCTS.PRO_ANNUAL, API_STARTER, [...API_STARTER, ...PRO]],
     ['Pro Business after a cancelled Pro', DODO_PRODUCTS.PRO_BUSINESS_MONTHLY, PRO, PRO_BUSINESS],
   ])('keeps the notice for %s until that plan is active', (_name, productId, held, unlocked) => {
@@ -127,6 +135,15 @@ describe('checkout pending banner', () => {
     expect(document.getElementById('checkout-pending-banner')).not.toBeNull();
     entitlement.publish(unlocked);
     expect(document.getElementById('checkout-pending-banner')).toBeNull();
+  });
+
+  it('keeps an unconfirmed return visible without a saved target even on a paid account', () => {
+    sessionStorage.clear();
+    entitlement.publish(PRO);
+    showCheckoutPendingBanner(true);
+    expect(document.getElementById('checkout-pending-banner')).not.toBeNull();
+    expect(document.getElementById('cf-retry-btn')).toBeNull();
+    expect(enqueueSentryCall).toHaveBeenCalledOnce();
   });
 
   it('goes away on any paid plan when the purchased product is unknown', () => {

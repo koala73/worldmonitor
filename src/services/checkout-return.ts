@@ -59,7 +59,7 @@ export type CheckoutReturnResult =
   | { kind: 'none' }
   | { kind: 'success'; source: CheckoutReturnSource; trigger?: undefined }
   | { kind: 'success'; source?: undefined; trigger: CheckoutReturnTrigger }
-  | { kind: 'pending' }
+  | { kind: 'pending'; missingAttempt?: true }
   | { kind: 'failed'; rawStatus: string };
 
 /**
@@ -90,7 +90,7 @@ export function resolveCheckoutReturnRouting(
   if (result.kind === 'success') {
     return result.source === DESKTOP_CHECKOUT_SOURCE ? { kind: 'desktop' } : { kind: 'account' };
   }
-  if (result.kind === 'none' && overlayFlag) {
+  if (overlayFlag && (result.kind === 'none' || (result.kind === 'pending' && result.missingAttempt))) {
     return { kind: 'overlay' };
   }
   return { kind: 'none' };
@@ -199,6 +199,7 @@ export function handleCheckoutReturn(): CheckoutReturnResult {
       markJustPaidProBannerHint();
       return { kind: 'success', trigger: 'saved-attempt' };
     }
+    if (!wmSource) return { kind: 'pending', missingAttempt: true };
   }
   if (hasDodoParams && status) return { kind: 'failed', rawStatus: status };
   return { kind: 'none' };

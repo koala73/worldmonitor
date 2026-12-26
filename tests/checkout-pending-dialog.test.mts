@@ -27,6 +27,7 @@ afterEach(() => {
 });
 
 import { build, type Plugin } from 'esbuild';
+import { DODO_PRODUCTS } from '../src/config/products.generated';
 
 interface PendingDialogOptions {
   planDisplayName: string;
@@ -41,6 +42,7 @@ interface HarnessState {
   dialogCalls: PendingDialogOptions[];
   clearAttemptReasons: string[];
   entitlementTimeoutCount: number;
+  existingPro?: boolean;
   openSignInCalls: number;
   sentryMessages: Array<{ message: string; options: Record<string, unknown> }>;
   signedIn: boolean;
@@ -257,9 +259,11 @@ const stubSources: Record<string, string> = {
     export const buildCheckoutReportFingerprint = (input) => ['checkout-error', input.surface, input.action, input.code];
   `,
   './entitlements': `
-    export const isEntitled = () => false;
+    export const isEntitled = () => Boolean(globalThis.__pendingDialogHarness.existingPro);
     export const onEntitlementChange = () => () => {};
-    export const getEntitlementState = () => null;
+    export const getEntitlementState = () => globalThis.__pendingDialogHarness.existingPro
+      ? { planKey: 'pro_monthly', features: { desktopKeyAccess: true, apiAccess: false } }
+      : null;
     export const getEntitlementVerificationStatus = () => 'pending';
   `,
   './checkout-banner-state': `
@@ -389,8 +393,9 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     assert.equal(harness.assignedUrls.length, 0, 'cancel does not navigate');
   });
 
-  it('calls trackCheckoutEntitlementTimeout once when showCheckoutSuccess wait times out', async () => {
+  for (const existingPro of [false, true]) it(`reports a missing API entitlement once (existing Pro: ${existingPro})`, async () => {
     resetHarness();
+    globalThis.__pendingDialogHarness.existingPro = existingPro;
     const checkout = await loadCheckoutModule();
 
     const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -432,7 +437,7 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     });
 
     try {
-      checkout.showCheckoutSuccess({ waitForEntitlement: true });
+      checkout.showCheckoutSuccess({ waitForEntitlement: true, productId: DODO_PRODUCTS.API_STARTER_MONTHLY });
       const timeoutTimer = timers.find((t) => t.ms === 30_000);
       assert.ok(timeoutTimer, '30s entitlement timeout timer must be registered');
       timeoutTimer.fn();

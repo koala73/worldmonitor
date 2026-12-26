@@ -248,7 +248,10 @@ describe('handleCheckoutReturn — /pro overlay-success marker (?wm_checkout=)',
 
   it('strips wm_checkout=return alone without a saved attempt but does not trigger success', () => {
     setUrl(`${BASE_URL}?wm_checkout=return`);
-    assert.deepEqual(handleCheckoutReturn(), { kind: 'none' });
+    const result = handleCheckoutReturn();
+    assert.deepEqual(result, { kind: 'pending', missingAttempt: true });
+    assert.deepEqual(resolveCheckoutReturnRouting(result, false), { kind: 'none' });
+    assert.deepEqual(resolveCheckoutReturnRouting(result, true), { kind: 'overlay' });
     assert.equal(_loc.href, BASE_URL);
   });
 
