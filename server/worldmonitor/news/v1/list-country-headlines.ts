@@ -18,6 +18,8 @@ const HEADLINE_LIMIT = 5;
 // them all. Its age bounds how far behind the feed caches a response can be.
 const POOL_CACHE_KEY = 'news:country-headline-pool:v1';
 const POOL_TTL_SECONDS = 180;
+// A stalled pool read or write must not add a whole pipeline timeout to a request.
+const POOL_IO_TIMEOUT_MS = 2_000;
 // Longer than a pool read, a full feed read and a pool write can take.
 const POOL_JOIN_MS = 20_000;
 
@@ -92,7 +94,7 @@ function countryFeeds() {
 async function loadPool(): Promise<Pool> {
   const { feeds, linkSharing } = countryFeeds();
   // A failed read returns no result, which falls through to a full read.
-  const [stored] = await runRedisPipeline([['GET', POOL_CACHE_KEY]]);
+  const [stored] = await runRedisPipeline([['GET', POOL_CACHE_KEY]], false, POOL_IO_TIMEOUT_MS);
   const shared = await decodePool(stored?.result);
   // A pool from a deployment with another feed list is read again.
   if (shared?.feedTotal === feeds.length) return (pooled = shared);
@@ -113,9 +115,12 @@ async function loadPool(): Promise<Pool> {
     }
   }
   // Only a whole read is reused; anything less is read again by the next request.
-  if (!readFailed && pool.feedCached === pool.feedTotal && pool.rows.length > 0) {
-    const [written] = await runRedisPipeline([['SET', POOL_CACHE_KEY, await encodePool(pool), 'EX', POOL_TTL_SECONDS]]);
-    // The desktop sidecar has no pipeline, so it and a failed write keep reading the feeds.
+  // The desktop sidecar has no pipeline, so it keeps reading the feeds.
+  if (process.env.LOCAL_API_MODE !== 'tauri-sidecar'
+    && !readFailed && pool.feedCached === pool.feedTotal && pool.rows.length > 0) {
+    const [written] = await runRedisPipeline(
+      [['SET', POOL_CACHE_KEY, await encodePool(pool), 'EX', POOL_TTL_SECONDS]], false, POOL_IO_TIMEOUT_MS);
+    // A failed write keeps nothing on this instance either.
     if (written?.result === 'OK') pooled = pool;
   }
   return pool;

@@ -550,6 +550,36 @@ describe('the shared headline pool', () => {
     assert.ok(feedReads() > 900);
   });
 
+  it('gives up on a hung or rejected pool read and write and still answers', async () => {
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    const answer = globalThis.fetch;
+    const timeouts: string[] = [];
+    let hang = true;
+    globalThis.fetch = async (url, init) => {
+      const [[verb, key]] = JSON.parse(String(init?.body)) as string[][];
+      if (key !== POOL_KEY) return answer(url, init);
+      if (!hang) throw new TypeError('fetch failed');
+      return new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => {
+        timeouts.push(verb!);
+        reject(init!.signal!.reason);
+      }));
+    };
+    // AbortSignal.timeout does not keep the process alive on its own.
+    const alive = setInterval(() => {}, 100);
+    try {
+      for (hang of [true, false]) {
+        const started = performance.now();
+        const { payload } = await request();
+        assert.equal(payload.state, 'complete');
+        assert.equal(payload.countries.PW.items.length, 1);
+        assert.ok(performance.now() - started < 4_900, 'each pool call is cut off before the 5 s pipeline timeout');
+      }
+    } finally {
+      clearInterval(alive);
+    }
+    assert.deepEqual(timeouts, ['GET', 'SET']);
+  });
+
   it('keeps a preview deployment on its own pool key', async () => {
     process.env.VERCEL_ENV = 'preview';
     process.env.VERCEL_GIT_COMMIT_SHA = 'abcdef1234';
