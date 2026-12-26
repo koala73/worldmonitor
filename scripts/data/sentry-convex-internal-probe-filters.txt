@@ -248,6 +248,7 @@
 *Could not find public function for 'enterpriseSeats:sendEnterpriseInviteEmail'*
 *Could not find public function for 'entitlements:clearAiRoutingPolicy'*
 *Could not find public function for 'entitlements:getAiRoutingPolicyByUserId'*
+*Could not find public function for 'entitlements:getDeliveryEntitlement'*
 *Could not find public function for 'entitlements:getEntitlementsByUserId'*
 *Could not find public function for 'entitlements:setAiRoutingPolicy'*
 *Could not find public function for 'followedBeats:getFollowedBeatsForUser'*

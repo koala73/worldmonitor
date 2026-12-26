@@ -1,12 +1,12 @@
 /**
  * Entitlement queries.
  *
- * Two versions:
  *   - getEntitlementsForUser (public query): for frontend ConvexClient subscription.
  *     Derives the subject from Convex auth and returns free-tier defaults when
  *     unauthenticated.
  *   - getEntitlementsByUserId (internal query): for the gateway ConvexHttpClient
  *     cache-miss fallback. Trusted server-to-server call with no auth gap.
+ *   - getDeliveryEntitlement (internal query): for the notification relay.
  */
 
 import type { QueryCtx } from "./_generated/server";
@@ -118,6 +118,28 @@ export const getEntitlementsByUserId = internalQuery({
     const entitlement = await getEntitlementsHandler(ctx, args.userId);
     const account = await liveAccountBlockForUser(ctx, args.userId, Date.now());
     return account ? { ...entitlement, account } : entitlement;
+  },
+});
+
+/** Delivery needs trial dates (including expired trials), but no pooled account limits. */
+export const getDeliveryEntitlement = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }) => {
+    const [entitlement, trial] = await Promise.all([
+      getEntitlementsHandler(ctx, userId),
+      ctx.db.query("digestTrials").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
+    ]);
+    const limits = entitlement.features.planLimits;
+    // Only a missing quota defaults to zero. An explicit null means unlimited.
+    const { webhookDeliveriesPerDay = 0 } = limits ?? {};
+    return {
+      tier: entitlement.features.tier ?? 0,
+      planKey: entitlement.planKey ?? "free",
+      webhookSubscriptionsMax: limits?.webhookSubscriptionsMax ?? 0,
+      webhookDeliveriesPerDay,
+      digestTrialStartedAt: trial?.startedAt ?? null,
+      digestTrialEndsAt: trial?.endsAt ?? null,
+    };
   },
 });
 
