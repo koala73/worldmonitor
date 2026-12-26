@@ -2830,18 +2830,20 @@ async function main() {
         if (!chRes.ok) throw new Error(`Channel lookup HTTP ${chRes.status}`);
         const channels = await chRes.json();
         if (!Array.isArray(channels)) throw new Error('Invalid channel list');
-        return channels.filter(ch => {
-          if (!ruleChannelSet.has(ch.channelType) || !ch.verified) return false;
-          if ((ch.channelType === 'email' && ch.emailOwnership !== 'verified_account') ||
-              (ch.channelType === 'telegram' && ch.telegramOwnership !== 'verified_callback')) {
-            throw new Error('Verified channel missing ownership proof');
-          }
-          return true;
-        });
+        return channels;
       };
-      const deliverableChannels = await readChannels(true);
+      const channels = await readChannels(true);
+      const eligible = ch => ruleChannelSet.has(ch.channelType) && ch.verified;
+      const owned = ch => eligible(ch) &&
+        (ch.channelType !== 'email' || ch.emailOwnership === 'verified_account') &&
+        (ch.channelType !== 'telegram' || ch.telegramOwnership === 'verified_callback');
+      const deliverableChannels = channels.filter(owned);
+      if (channels.some(ch => eligible(ch) && !owned(ch))) {
+        console.warn('[digest] Verified channel missing ownership proof');
+        sendFailed++;
+      }
       if (deliverableChannels.length === 0) {
-        if ((await readChannels(false)).length > 0) {
+        if (channels.length === 0 && (await readChannels(false)).some(owned)) {
           throw new Error('Channel lookup omitted a verified destination');
         }
         console.log(`[digest] No deliverable channels for ${rule.userId} — skipping`);
