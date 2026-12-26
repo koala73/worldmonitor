@@ -19,6 +19,7 @@ process.env.CONVEX_URL ??= 'https://stub.convex.cloud';
 process.env.CONVEX_NOTIFICATION_RELAY_SECRET ??= 'stub-secret';
 process.env.TELEGRAM_BOT_TOKEN ??= 'stub-bot-token';
 process.env.RESEND_API_KEY ??= 're_stub_key';
+process.env.QUIET_HOURS_BATCH_ENABLED = '1';
 
 const resendSent = [];
 const originalLoad = Module._load;
@@ -134,6 +135,31 @@ async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTe
 const safeJson = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const asHeld = (events) => events.map((e) => JSON.stringify(e));
 const countOf = (texts, title) => texts.filter((t) => t.includes(title)).length;
+
+it('only the scheduled drain requests batch rules and still filters an older server response in local time', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-01-01T20:00:00Z'));
+  const rule = { quietHoursEnabled: true, quietHoursOverride: 'batch_on_wake', variant: 'tech' };
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    const { pathname, search } = new URL(url);
+    requests.push(decodeURIComponent(pathname + search));
+    if (pathname === '/relay/enabled-rules') return Response.json([
+      { ...rule, userId: 'off', quietHoursEnabled: false, channels: ['telegram'] },
+      { ...rule, userId: 'other', quietHoursOverride: 'critical_only' },
+      { ...rule, userId: 'asleep', quietHoursTimezone: 'Asia/Dubai' },
+      { ...rule, userId: 'awake', quietHoursTimezone: 'UTC' },
+    ]);
+    return Response.json({ result: 0 });
+  };
+  await relay.drainBatchOnWake();
+  await relay.processEvent({ eventType: 'flush_quiet_held', userId: 'off', variant: 'tech' });
+  assert.deepEqual(requests, [
+    '/relay/enabled-rules?enabled=true&mode=batch_on_wake',
+    '/LLEN/digest:quiet-held:awake:tech',
+    '/relay/enabled-rules?enabled=true',
+    '/LLEN/digest:quiet-held:off:tech',
+  ]);
+});
 
 describe('quiet-hours drain with a long held batch', () => {
   it('splits 60 held reservoir alerts into Telegram messages of at most 4096 characters and delivers every alert once', async () => {
