@@ -2231,6 +2231,23 @@ describe('sign-in migration with the real feed catalog', () => {
     }
   });
 
+  it('syncs the other preferences when the disabled-feeds list holds a non-string', async () => {
+    let malformed = '';
+    const result = await runHarness(async (cloudPrefs, controls) => {
+      const legacy = cloudPrefs.catalog.computePreRegionalFeedRolloutDefaultDisabledSources('ru');
+      // Parses, but is too deep for JSON.stringify to write back.
+      const nested = '['.repeat(100_000) + ']'.repeat(100_000);
+      malformed = `${JSON.stringify(legacy).slice(0, -1)},${nested}]`;
+      controls.seedRow('test-token', { [DISABLED_FEEDS]: malformed, 'worldmonitor-theme': 'light' }, 1, 4);
+      cloudPrefs.install('full');
+      await cloudPrefs.onSignIn('user-1', 'full');
+      assert.equal(localStorage.getItem('worldmonitor-theme'), 'light');
+      assert.ok(localStorage.getItem(DISABLED_FEEDS) === malformed, 'the malformed list must be left alone');
+    }, { realCatalog: true });
+    assert.equal(result.state, 'synced');
+    assert.equal(result.localSchemaVersion, 13);
+  });
+
   it('accepts a cloud row without a disabled-feeds list', async () => {
     const result = await runHarness(async (cloudPrefs, controls) => {
       controls.seedRow('test-token', {}, 1, 1);

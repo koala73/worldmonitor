@@ -177,7 +177,8 @@ function getRegionalRolloutTargets(
   if (_regionalRolloutTargets?.disabledFeeds !== disabledFeeds) {
     let names: unknown;
     try { names = JSON.parse(disabledFeeds); } catch { return []; }
-    if (!Array.isArray(names)) return [];
+    // Step 5 leaves a list with a non-string entry alone, so it has no targets.
+    if (!Array.isArray(names) || names.some((name) => typeof name !== 'string')) return [];
     _regionalRolloutTargets = {
       disabledFeeds,
       targets: buildRegionalFeedRolloutMigrationTargets(FREE_MAX_SOURCES, undefined, new Set(names)),
