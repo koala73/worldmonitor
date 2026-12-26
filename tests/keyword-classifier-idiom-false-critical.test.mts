@@ -68,3 +68,49 @@ describe('keyword classifier: idioms that only look like invasion, coup or genoc
     assert.ok(performance.now() - started < 250, 'a quadratic idiom or context pattern took 350-700 ms here');
   });
 });
+
+// Threat headlines that a substring exclusion match ("dating" in
+// "consolidating", "sports" in "transports") used to force to info.
+const NOT_LIFESTYLE = [
+  'Airstrike on Kharkiv as Russian forces keep consolidating gains',
+  'Airstrike hits military transports near Kherson',
+  'Hostage crisis: gunmen seize passports of aid workers',
+  'Missile hits base, updating death toll',
+];
+
+const STILL_LIFESTYLE = [
+  'Best protein recipes for dating couples',
+  'Video games festival opens',
+  'Company strikes deal with union',
+  // Each carries a threat keyword, so only the exclusion keeps it at info.
+  'Celebrities join war of words over diets',
+  'Movies about the war top weekend box office',
+  'Royal weddings hit by flood',
+  'Sports ban after riot at stadium',
+  'Concerts cancelled after bomb threat hoax',
+  'Self-care tips for surviving war news',
+];
+
+describe('keyword classifier: lifestyle exclusions match whole words', () => {
+  for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+    it(`${name}: an exclusion term inside a longer word does not hide a threat headline`, () => {
+      for (const title of NOT_LIFESTYLE) {
+        assert.ok(['high', 'critical'].includes(classify(title).level), `${title} -> ${classify(title).level}`);
+      }
+    });
+
+    it(`${name}: lifestyle headlines, including plurals, stay excluded`, () => {
+      for (const title of STILL_LIFESTYLE) {
+        assert.deepEqual(
+          classify(title),
+          { level: 'info', category: 'general', confidence: 0.3, source: 'keyword' },
+          title,
+        );
+      }
+    });
+  }
+
+  it('browser: "shelling", a browser-only keyword, survives "consolidating"', () => {
+    assert.equal(classifyInBrowser('Russian forces shelling Kharkiv, consolidating gains in the east').level, 'high');
+  });
+});
