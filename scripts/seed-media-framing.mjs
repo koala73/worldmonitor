@@ -349,18 +349,18 @@ async function writeLabelPipeline(url, token, body) {
 
 export async function publishFraming(url, token, stores, command = redisCommand, { lockFence } = {}) {
   async function write(count, send) {
-    const rows = await withRetry(async () => {
+    await withRetry(async () => {
       // Renewal already retries Redis faults. Never retry a failed fence.
       try {
         await lockFence?.renew();
       } catch (error) {
         throw Object.assign(error, { nonRetryable: true });
       }
-      return send();
+      const rows = await send();
+      if (!Array.isArray(rows) || rows.length !== count || rows.some(row => row?.error != null || row?.result !== 'OK')) {
+        throw new Error('Framing label SETs were not all acknowledged');
+      }
     }, SEED_REDIS_RETRY_ATTEMPTS - 1);
-    if (!Array.isArray(rows) || rows.length !== count || rows.some(row => row?.error != null || row?.result !== 'OK')) {
-      throw new Error('Framing label SETs were not all acknowledged');
-    }
   }
 
   // Count the exact wire bytes, including JSON escaping, brackets and commas.

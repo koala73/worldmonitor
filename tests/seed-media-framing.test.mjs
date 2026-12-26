@@ -108,6 +108,12 @@ describe('framing label publication', () => {
   });
 
   it('blocks index publication on missing, extra, failed or malformed SET replies', async t => {
+    const previous = process.env.WM_SEED_RETRY_DELAY_MS;
+    process.env.WM_SEED_RETRY_DELAY_MS = '0';
+    t.after(() => {
+      if (previous === undefined) delete process.env.WM_SEED_RETRY_DELAY_MS;
+      else process.env.WM_SEED_RETRY_DELAY_MS = previous;
+    });
     const { options } = buildFramingSeedOptions({ url, token: 'fixture', feeds: [] });
     let reply;
     t.mock.method(globalThis, 'fetch', async () => Response.json(reply));
@@ -132,14 +138,16 @@ describe('framing label publication', () => {
       bodies.push(body);
       events.push(batch.length);
       if (bodies.length === 2) return new Response('', { status: 503 });
+      if (bodies.length === 3) return Response.json([{ error: 'transient write error' }]);
       return Response.json(batch.map(() => ok));
     });
     const subjects = ['SA', ...Object.keys(prior)];
     const seed = buildFramingSeedOptions({ url, token: 'fixture', llm, now: () => NOW, subjects, feeds: [source] });
     const data = await seed.fetchFn();
     await seed.options.beforePublish(data, { lockFence: { renew: async () => events.push('renew') } });
-    assert.deepEqual(events, ['renew', 50, 'renew', 1, 'renew', 1]);
+    assert.deepEqual(events, ['renew', 50, 'renew', 1, 'renew', 1, 'renew', 1]);
     assert.equal(bodies[1], bodies[2]);
+    assert.equal(bodies[2], bodies[3]);
     assert.equal(calls.length, 1);
   });
 
