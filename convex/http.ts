@@ -2189,37 +2189,11 @@ http.route({
         headers: { "Content-Type": "application/json" },
       });
     }
-    const [ent, trial] = await Promise.all([
-      ctx.runQuery(
-        internal.entitlements.getEntitlementsByUserId,
-        { userId: body.userId },
-      ),
-      ctx.runQuery(
-        internal.digestTrials.getDigestTrialByUserId,
-        { userId: body.userId },
-      ),
-    ]);
-    const tier = ent?.features?.tier ?? 0;
-    const webhookSubscriptionsMax =
-      ent?.features?.planLimits?.webhookSubscriptionsMax ?? 0;
-    const webhookDeliveriesPerDay =
-      ent?.features?.planLimits?.webhookDeliveriesPerDay !== undefined
-        ? ent.features.planLimits.webhookDeliveriesPerDay
-        : 0;
-    return new Response(
-      JSON.stringify({
-        tier,
-        planKey: ent?.planKey ?? "free",
-        webhookSubscriptionsMax,
-        webhookDeliveriesPerDay,
-        digestTrialStartedAt: trial?.startedAt ?? null,
-        digestTrialEndsAt: trial?.endsAt ?? null,
-      }),
-      {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      },
+    const entitlement = await ctx.runQuery(
+      internal.entitlements.getDeliveryEntitlement,
+      { userId: body.userId },
     );
+    return Response.json(entitlement);
   }),
 });
 
