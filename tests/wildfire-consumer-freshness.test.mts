@@ -99,6 +99,7 @@ it('fresh to expired to recovered clears every wildfire consumer before reportin
   assert.equal(mapCalls.at(-1)?.length, 1);
   assert.equal(ctx.intelligenceCache.satelliteFires.length, 1);
   assert.equal(harness.calls.signals.at(-1)?.length, 1);
+  assert.equal((harness.calls.signals.at(-1)?.[0] as { detected_at?: number }).detected_at, fire.detectedAt);
   assert.equal(harness.calls.updates.length, 1);
 
   Date.now = () => now + 6 * 60 * 60 * 1000 + 1;

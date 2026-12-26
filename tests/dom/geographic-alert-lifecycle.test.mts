@@ -70,6 +70,23 @@ it('preserves unknown sanctions and fire countries while using resolved fire nam
   expect(signalAggregator.getCountryClusters().map(c => c.country)).toEqual(['IL']);
 });
 
+it('ages a satellite fire from its detection instant and falls back to the acquisition day', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-06-10T15:00:00Z'));
+  const { signalAggregator } = await import('@/services/signal-aggregator');
+  const fire = { lon: 0, brightness: 370, frp: 10, region: 'Neverland' };
+  const hoursAgo = (hours: number) => Date.now() - hours * 60 * 60 * 1000;
+  signalAggregator.ingestSatelliteFires([
+    { ...fire, lat: 1, acq_date: '2026-06-09', detected_at: hoursAgo(20) },
+    { ...fire, lat: 2, acq_date: '2026-06-09', detected_at: hoursAgo(30) },
+    { ...fire, lat: 3, acq_date: '2026-06-10' },
+    { ...fire, lat: 4, acq_date: '2026-06-09' },
+  ]);
+  const kept = signalAggregator.getCountryClusters().flatMap(c => c.signals);
+  expect(kept.map(s => s.lat)).toEqual([1, 3]);
+  expect(kept.map(s => s.timestamp.toISOString())).toEqual(['2026-06-09T19:00:00.000Z', '2026-06-10T00:00:00.000Z']);
+});
+
 describe('unified alert lifecycle', () => {
   for (const loaded of [false, true]) {
     it(`keeps Berlin and Paris separate with geometry loaded=${loaded}`, async () => {
