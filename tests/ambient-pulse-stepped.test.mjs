@@ -34,15 +34,84 @@ const AMBIENT = [
   '.globe-beta-badge',
 ];
 
-// Matched against the selector. Spinners and loading indicators: smooth motion
-// is the message. Map markers: time-boxed by #4669 (marker-pulse-settle).
-const SMOOTH = [
-  [/spinner|spin\b|loading|skeleton|shimmer|radar|streaming|connecting|aria-busy|posture-|tech-indicator|tech-globe|insights-/, 'loading or acquiring-data state'],
-  [/marker|cable|hotspot|asset-highlight|breaking-tag|dark-vessel/, 'map marker, settled or hover-bounded'],
-  [/oref-pulse/, 'siren alert'],
-  [/ticker|tv-mode/, 'continuous scroll or drift, stepping would be visible'],
-  [/panel-severity-dot\.severity-|\.live-dot$/, 'dead rule: no code sets this class'],
-];
+// Exact selectors. Spinners and loading indicators: smooth motion is the
+// message. Map markers: time-boxed by #4669 (marker-pulse-settle).
+const SMOOTH = new Map(Object.entries({
+  'loading, spinner or acquiring-data state': [
+    '.cdp-loading-line',
+    '[data-variant="happy"] .panel-radar-sweep',
+    '[data-variant="happy"] .panel-radar-dot',
+    '[data-variant="happy"] .posture-radar-sweep',
+    '.panel-summarize-spinner',
+    '.live-channel-btn.loading::after',
+    '.story-spinner',
+    '.map-locate-btn[aria-busy=\'true\'] svg',
+    '.layer-toggles:not(.deckgl-layer-toggles) .layer-toggle.loading',
+    '.loading::after',
+    '.panel-radar-sweep',
+    '.tech-globe-ring::before',
+    '.tech-indicator-item',
+    '.tech-indicator-item::before',
+    '.tech-indicator-status',
+    '.deckgl-layer-toggles .layer-toggle.loading .toggle-label',
+    '.ml-loading-inline',
+    '.insights-spinner',
+    '.insights-status-text',
+    '.insights-progress-message',
+    '.posture-radar-sweep',
+    '.posture-stage.active .posture-stage-dot',
+    '.posture-no-data-icon.pulse',
+    '.posture-source-icon.connecting',
+    '.widget-chat-skeleton-line, .widget-chat-skeleton-card',
+    '.auth-signin-btn[aria-busy=\'true\']',
+    '.chat-streaming-dot',
+    '.wm-follow-btn-spinner',
+    '.oiv-skeleton',
+    '.ow-tile[data-state="loading"]',
+    '.deduction-loading-dots span',
+    '.defense-patents-loading .loading-spinner',
+  ],
+  'map marker, settled or hover-bounded': [
+    '.hotspot-marker.high',
+    '.hotspot-breaking',
+    '.cable-path:hover',
+    '.cable-path.cable-health-fault',
+    '.asset-highlight',
+    '.pipeline-path.asset-highlight',
+    '.cable-path.asset-highlight',
+    '.cable-advisory-marker.fault',
+    '.protest-marker.high',
+    '.outage-marker.total',
+    '.iran-event-marker',
+    '.earthquake-marker',
+    '.nuclear-marker.active',
+    '.nuclear-marker.contested',
+    '.breaking-tag',
+    '.weather-marker.extreme .weather-icon',
+    '.flight-delay-marker.major',
+    '.flight-delay-marker.severe',
+    '.military-vessel-marker.dark-vessel',
+    '.military-vessel-marker.interesting',
+    '.dark-vessel-indicator',
+    '.tech-event-marker.upcoming-soon::after',
+  ],
+  'siren alert': [
+    '.oref-pulse',
+    '.oref-pulse::after',
+  ],
+  'continuous scroll or drift': [
+    '[data-variant="happy"] .breakthroughs-ticker-track',
+    '[data-tv-mode]::before',
+    '[data-tv-mode]::after',
+  ],
+  'dead rule: no code sets this class': [
+    '.panel-severity-dot.severity-critical',
+    '.panel-severity-dot.severity-high',
+    '.panel-severity-dot.severity-medium',
+    '.panel-severity-dot.severity-low',
+    '.live-dot',
+  ],
+}).flatMap(([reason, selectors]) => selectors.map((selector) => [selector, reason])));
 
 function infiniteRules() {
   const rules = [];
@@ -75,7 +144,7 @@ describe('ambient pulses are stepped', () => {
 
   it('classifies every other infinite animation', () => {
     const unclassified = rules
-      .filter((rule) => !AMBIENT.includes(rule.selector) && !SMOOTH.some(([pattern]) => pattern.test(rule.selector)))
+      .filter((rule) => !AMBIENT.includes(rule.selector) && !SMOOTH.has(rule.selector))
       .map((rule) => `${rule.file}: ${rule.selector} { animation: ${rule.value} }`);
     assert.deepEqual(unclassified, []);
   });
