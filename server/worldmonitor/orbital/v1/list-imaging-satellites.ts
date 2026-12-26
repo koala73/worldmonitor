@@ -26,6 +26,12 @@ import { markNoStoreFallbackResponse } from '../../../_shared/response-headers';
 
 /** Must equal api/health.js SEED_META.orbitalCatalog.maxStaleMin; pinned by tests. */
 export const ORBITAL_CATALOG_MAX_STALE_MINUTES = 540;
+const MAX_AGE_MS = ORBITAL_CATALOG_MAX_STALE_MINUTES * 60_000;
+const CATALOG_L1_TTL_MS = 60_000;
+
+// This RPC has no parameters. Only the public catalog is shared, never the request or its headers.
+let catalogL1: { response: ListImagingSatellitesResponse; expiresAt: number } | undefined;
+let inFlight: Promise<ListImagingSatellitesResponse> | undefined;
 
 interface StoredSatellite {
   noradId: number;
@@ -137,8 +143,30 @@ export function toCatalogResponse(value: unknown, nowMs: number): ListImagingSat
     ring,
     fetchedAt: catalog.fetchedAt,
     source: catalog.source,
-    stale: satellites.length === 0 || nowMs - catalog.fetchedAt > ORBITAL_CATALOG_MAX_STALE_MINUTES * 60_000,
+    stale: satellites.length === 0 || nowMs - catalog.fetchedAt > MAX_AGE_MS,
   };
+}
+
+async function loadCatalog(): Promise<ListImagingSatellitesResponse> {
+  const read = await readCachedJson(ORBITAL_CATALOG_KEY, true);
+  if (read.status === 'error') {
+    const message = read.error instanceof Error ? read.error.message : String(read.error);
+    console.warn(`[orbital-catalog] ${ORBITAL_CATALOG_KEY} read failed: ${message}`);
+  }
+  if (read.status !== 'hit') return emptyCatalog();
+  const now = Date.now();
+  const response = toCatalogResponse(read.value, now);
+  if (!response.stale && response.fetchedAt <= now) {
+    catalogL1 = { response, expiresAt: Math.min(now + CATALOG_L1_TTL_MS, response.fetchedAt + MAX_AGE_MS) };
+  }
+  return response;
+}
+
+function getCatalog(): Promise<ListImagingSatellitesResponse> {
+  if (catalogL1 && Date.now() < catalogL1.expiresAt) return Promise.resolve(catalogL1.response);
+  catalogL1 = undefined;
+  inFlight ??= loadCatalog().finally(() => { inFlight = undefined; });
+  return inFlight;
 }
 
 /** Serves the seeded imaging catalog; a missing or unreadable key yields an uncached empty stale catalog. */
@@ -146,12 +174,16 @@ export async function listImagingSatellites(
   ctx: ServerContext,
   _req: ListImagingSatellitesRequest,
 ): Promise<ListImagingSatellitesResponse> {
-  const read = await readCachedJson(ORBITAL_CATALOG_KEY, true);
-  if (read.status === 'error') {
-    const message = read.error instanceof Error ? read.error.message : String(read.error);
-    console.warn(`[orbital-catalog] ${ORBITAL_CATALOG_KEY} read failed: ${message}`);
-  }
-  const response = read.status === 'hit' ? toCatalogResponse(read.value, Date.now()) : emptyCatalog();
+  const catalog = await getCatalog();
+  // Copy mutable fields for each caller, including callers awaiting the same read.
+  const response = {
+    ...catalog,
+    profiles: catalog.profiles.map((p) => ({ ...p, sources: [...p.sources] })),
+    satellites: catalog.satellites.map((s) => ({ ...s, elements: s.elements && { ...s.elements } })),
+    ring: catalog.ring.map((day) => ({ ...day, elements: day.elements.map((e) => ({ ...e })) })),
+    // A read can cross the freshness limit while this caller waits.
+    stale: catalog.stale || Date.now() - catalog.fetchedAt > MAX_AGE_MS,
+  };
   // An empty catalog must not sit in the CDN for the slow tier's hour after the seeder recovers.
   return response.satellites.length === 0 ? markNoStoreFallbackResponse(ctx.request, response) : response;
 }
