@@ -181,13 +181,13 @@ function createDestinationTurns() {
 }
 
 function destinationKey(channel) {
-  let destination = channel.chatId ?? channel.email?.toLowerCase() ?? channel.endpoint ?? channel.notionTargetId;
+  let destination = channel.chatId ?? channel.email ?? channel.endpoint ?? channel.notionTargetId;
   if (channel.webhookEnvelope) {
     // Two envelopes of one URL differ, so compare the URL. The send itself
     // reports an envelope that cannot be read.
     try { destination = decrypt(channel.webhookEnvelope); } catch { destination = channel.webhookEnvelope; }
   }
-  return `${channel.channelType}:${destination}`;
+  return `${channel.channelType}:${destination}`.toLowerCase();
 }
 
 // Fetch alertRules via the shared-secret /relay/enabled-rules
