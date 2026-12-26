@@ -248,7 +248,7 @@ for (const [path, key, payload, field] of requiredCases) {
   itRejectsRequiredSeedFailures(path, key, payload, body => assert.deepEqual((body as Record<string, unknown>)[field], payload[field]));
 }
 
-it('list-security-advisories shares one public body for at most 15 minutes and keeps the session read private', async () => {
+it('list-security-advisories shares one public body for 15 minutes, 30 while the origin fails, and keeps the session read private', async () => {
   const path = 'intelligence/v1/list-security-advisories';
   const send = (search: string, headers: Record<string, string>) => gateway(new Request(`https://api.worldmonitor.app/api/${path}${search}`, { headers }));
   const browser = { Origin: 'https://www.worldmonitor.app' };
@@ -263,14 +263,17 @@ it('list-security-advisories shares one public body for at most 15 minutes and k
   assert.match(session.headers.get('Cache-Control') ?? '', /^private, /);
   assert.equal(session.headers.get('CDN-Cache-Control'), null);
 
-  // The seed is hourly, so a shared copy must stay short-lived: fresh plus stale time.
-  const sharedSeconds = (value: string | null) => ['s-maxage', 'stale-while-revalidate']
-    .reduce((sum, name) => sum + Number(new RegExp(`${name}=(\\d+)`).exec(value ?? '')?.[1] ?? NaN), 0);
-  assert.ok(sharedSeconds(shared.headers.get('CDN-Cache-Control')) <= 900, shared.headers.get('CDN-Cache-Control') ?? 'missing');
+  // The seed is hourly, so a shared copy must stay short-lived. The two stale
+  // windows both start when the copy expires, so they overlap.
+  const maxAge = (header: string | null, staleWindow: 'stale-while-revalidate' | 'stale-if-error') => ['s-maxage', staleWindow]
+    .reduce((sum, name) => sum + Number(new RegExp(`${name}=(\\d+)`).exec(header ?? '')?.[1] ?? NaN), 0);
   // The /tools/travel-advisory-map/ middleware sends no Origin and has only Cache-Control.
   const middleware = await send('?public=1', {});
   assert.equal(middleware.headers.get('CDN-Cache-Control'), null);
-  assert.ok(sharedSeconds(middleware.headers.get('Cache-Control')) <= 900, middleware.headers.get('Cache-Control') ?? 'missing');
+  for (const header of [shared.headers.get('CDN-Cache-Control'), middleware.headers.get('Cache-Control')]) {
+    assert.ok(maxAge(header, 'stale-while-revalidate') <= 900, `healthy origin: ${header}`);
+    assert.ok(maxAge(header, 'stale-if-error') <= 1800, `failing origin: ${header}`);
+  }
 
   assert.equal((await send('', browser)).status, 401);
   assert.equal((await send('?public=1&country=MX', browser)).status, 401);
