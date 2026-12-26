@@ -3,6 +3,7 @@ import { afterEach, describe, test } from 'node:test';
 
 import {
   RESILIENCE_SCORE_CACHE_PREFIX,
+  RESILIENCE_SCORE_TRACE_CACHE_PREFIX,
   RESILIENCE_STATIC_META_KEY,
   ensureResilienceScoreCached,
   ensureResilienceScoreGenerationCached,
@@ -58,14 +59,14 @@ describe('static metadata during ranking warm', () => {
       return fetchImpl(input, init);
     };
     const scores = await warmMissingResilienceScores(['AF', 'DE', 'CA']);
-    assert.equal(scores.size, 3);
-    return { scores, reads };
+    return { scores, reads, redis };
   }
 
   const meta = { fetchedAt: Date.parse('2026-08-30T12:00:00Z'), failedDatasets: ['wgi'] };
 
   test('one raw GET supplies the date and failed datasets for every country', async () => {
     const { scores, reads } = await warm(meta);
+    assert.equal(scores.size, 3);
     assert.equal(reads, 1);
     for (const score of scores.values()) {
       assert.equal(score.dataVersion, '2026-08-30');
@@ -84,8 +85,18 @@ describe('static metadata during ranking warm', () => {
 
   test('a genuine miss uses today after only the initial and joined reads', async () => {
     const { scores, reads } = await warm(null);
+    assert.equal(scores.size, 3);
     assert.equal(reads, 2);
     for (const score of scores.values()) assert.equal(score.dataVersion, new Date().toISOString().slice(0, 10));
+  });
+
+  test('an invalid seed date cannot publish a score or trace dated today', async () => {
+    const { scores, reads, redis } = await warm({ ...meta, fetchedAt: 'invalid-date' });
+    assert.equal(reads, 1);
+    assert.equal(scores.size, 0);
+    assert.deepEqual(scores.failures.map(f => f.stage), ['compute', 'compute', 'compute']);
+    assert.deepEqual([...redis.keys()].filter(key =>
+      key.startsWith(RESILIENCE_SCORE_CACHE_PREFIX) || key.startsWith(RESILIENCE_SCORE_TRACE_CACHE_PREFIX)), []);
   });
 
   test('scoring starts while a custom metadata read is pending and survives its rejection', async () => {

@@ -680,8 +680,11 @@ async function buildResilienceScoreGeneration(
     (key) => key === RESILIENCE_STATIC_META_KEY ? staticMetaRead : seedReader(key),
     { trace: traceCollector },
   );
-  const staticMeta = await staticMetaRead as { fetchedAt?: unknown } | null;
-  const dataVersion = toResilienceDataVersion(staticMeta?.fetchedAt || null) || todayIsoDate();
+  const staticMeta = await staticMetaRead as { fetchedAt?: number } | null;
+  // Preserve the missing-date fallback, but never publish a malformed date as today.
+  const dataVersion = staticMeta?.fetchedAt
+    ? new Date(staticMeta.fetchedAt).toISOString().slice(0, 10)
+    : todayIsoDate();
   const dimensions = buildDimensionList(scoreMap);
   const domains = buildDomainList(dimensions);
   const pillars = buildPillarList(domains, true);
