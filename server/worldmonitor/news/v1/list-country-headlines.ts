@@ -102,8 +102,10 @@ async function loadPool(): Promise<Pool> {
   const pool: Pool = { readAt: Date.now(), feedTotal: feeds.length, feedCached: 0, rows: [] };
   const keys = [...new Set(feeds.flatMap(feed => [rssFeedCacheKey('full', feed.url), rssFeedCountryCacheKey('full', feed.url)]))];
   let readFailed = false;
-  const cached = await readFeedBatch(keys, () => { readFailed = true; });
-  const cutoff = pool.readAt - resolveMaxAgeMs();
+  const markFailed = () => { readFailed = true; };
+  const cached = await readFeedBatch(keys, markFailed, markFailed);
+  // Drops only rows too old for every caller: one that joined this read started up to POOL_JOIN_MS ago.
+  const cutoff = pool.readAt - resolveMaxAgeMs() - POOL_JOIN_MS;
   for (const feed of feeds) {
     const entry = cached.get(rssFeedCacheKey('full', feed.url));
     if (!entry || typeof entry !== 'object' || !('items' in entry) || !Array.isArray(entry.items)) continue;
@@ -118,10 +120,14 @@ async function loadPool(): Promise<Pool> {
   // The desktop sidecar has no pipeline, so it keeps reading the feeds.
   if (process.env.LOCAL_API_MODE !== 'tauri-sidecar'
     && !readFailed && pool.feedCached === pool.feedTotal && pool.rows.length > 0) {
-    const [written] = await runRedisPipeline(
-      [['SET', POOL_CACHE_KEY, await encodePool(pool), 'EX', POOL_TTL_SECONDS]], false, POOL_IO_TIMEOUT_MS);
-    // A failed write keeps nothing on this instance either.
-    if (written?.result === 'OK') pooled = pool;
+    try {
+      const [written] = await runRedisPipeline(
+        [['SET', POOL_CACHE_KEY, await encodePool(pool), 'EX', POOL_TTL_SECONDS]], false, POOL_IO_TIMEOUT_MS);
+      // A failed write keeps nothing on this instance either.
+      if (written?.result === 'OK') pooled = pool;
+    } catch (error) {
+      console.warn('[country-headlines] pool not stored:', error instanceof Error ? error.message : error);
+    }
   }
   return pool;
 }

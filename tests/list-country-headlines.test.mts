@@ -501,6 +501,7 @@ describe('the shared headline pool', () => {
     const cases: [string, () => void, () => void][] = [
       ['a missing feed', () => cache.delete(rssFeedCacheKey('full', feed('Guardian Pacific').url)), () => put('Guardian Pacific', [])],
       ['a failed country-row read', () => { failCommand = command => command[1] === countryKey; }, () => { failCommand = null; }],
+      ['a corrupt country-row entry', () => cache.set(countryKey, { parsedAt: 1, rssGzipV1: 'damaged' }), () => cache.delete(countryKey)],
       ['no rows at all', () => put('Island Times (Palau)', []), () => {}],
     ];
     for (const [label, breakIt, repair] of cases) {
@@ -548,6 +549,38 @@ describe('the shared headline pool', () => {
     commands = [];
     assert.equal((await pooledRequest()).payload.feedTotal, entries.length);
     assert.ok(feedReads() > 900);
+  });
+
+  it('answers from the feeds when the pool cannot be compressed', async () => {
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    const original = globalThis.CompressionStream;
+    globalThis.CompressionStream = class { constructor() { throw new TypeError('no compression'); } } as never;
+    try {
+      const { payload } = await pooledRequest();
+      assert.equal(payload.state, 'complete');
+      assert.equal(payload.countries.PW.items.length, 1);
+      assert.equal(poolWrites(), 0);
+    } finally {
+      globalThis.CompressionStream = original;
+    }
+  });
+
+  it('keeps a headline that ages out while the pool is being read', async () => {
+    const realNow = Date.now;
+    const start = realNow();
+    let clock = start;
+    put('Island Times (Palau)', [article('Island Times (Palau)', { publishedAt: start - 96 * 3600_000 + 500 })]);
+    const answer = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      clock = start + 1_000;
+      return answer(url, init);
+    };
+    Date.now = () => clock;
+    try {
+      assert.equal((await pooledRequest()).payload.countries.PW?.items.length, 1);
+    } finally {
+      Date.now = realNow;
+    }
   });
 
   it('gives up on a hung or rejected pool read and write and still answers', async () => {
