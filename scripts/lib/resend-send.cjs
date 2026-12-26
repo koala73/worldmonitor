@@ -85,7 +85,9 @@ function isRateLimited(error) {
 /**
  * @param {{ emails: { send: (payload: object, options?: object) => Promise<any> } } | null} client
  * @param {Parameters<typeof buildResendEmailPayload>[0]} input
- * @param {{ logPrefix?: string, idempotencyKey?: string }} [options]
+ * @param {{ logPrefix?: string, idempotencyKey?: string, beforeAttempt?: () => Promise<void> }} [options]
+ *   `beforeAttempt` is awaited before every request, retries included, so a
+ *   caller that sends concurrently can space them.
  * @returns {Promise<{ ok: true, id: string | null } | { ok: false, reason: string }>}
  */
 async function sendResendEmail(client, input, options = {}) {
@@ -98,6 +100,7 @@ async function sendResendEmail(client, input, options = {}) {
     const payload = buildResendEmailPayload(input);
     let result;
     for (let attempt = 1; ; attempt++) {
+      await options.beforeAttempt?.();
       // resend@4 forwards options to fetch; keep cancellation through JSON/body
       // reading and never automatically replay a possibly accepted email. A
       // fresh timeout per attempt, so a retry is not born already aborted.
