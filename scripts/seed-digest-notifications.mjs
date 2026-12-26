@@ -275,8 +275,8 @@ let briefL10nBudgetSkipped = 0;
 function briefL10nPassBudgetLeft() {
   return briefL10nSpentMs < briefL10nConfig.passBudgetMs;
 }
-// Translated story text is cached per language for every reader, so users of
-// one language translate in turn and only the first pays for a shared story.
+// Users translate in turn: they share the pass budget, and readers of one
+// language share cached story text, so only the first pays for a story.
 const briefL10nInTurn = createKeyedTurns();
 // One read of the Convex switch per run (the cron is one process per tick);
 // both compose passes share it.
@@ -2415,7 +2415,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
   // failure leaves the user on the English brief.
   let localizedEnvelope = null;
   let localizedSynthesis = null;
-  if (targetLang && BRIEF_LLM_ENABLED) await briefL10nInTurn(targetLang, async () => {
+  if (targetLang && BRIEF_LLM_ENABLED) await briefL10nInTurn('translate', async () => {
     if (briefL10nPassBudgetLeft()) {
       const l10nStarted = Date.now();
       // Neither the policy lookup nor the translation may outlive the pass budget.

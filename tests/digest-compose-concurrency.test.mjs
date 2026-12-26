@@ -137,6 +137,17 @@ test('a spent localization budget still ships every brief, in English', async ()
   assert.equal(Object.keys(spent.stats.briefs).length, 40);
 });
 
+test('readers of different languages do not spend the same remaining budget twice', async () => {
+  const users = ['fr', 'es', 'de'].map((briefLanguage) => ({ id: `user_${briefLanguage}`, briefOnly: true, tz: 'UTC', prior: 'reuse', briefLanguage }));
+  // A translation starts only with 3 s of budget left and takes about 0.6 s
+  // here, so in 4 s the first reader's fits and the third reader's does not.
+  const { out, stats } = await run({ users, frozen: false, latencyMs: { redis: 0, convex: 0, llm: 400 } }, { BRIEF_L10N_PASS_BUDGET_MS: '4000' });
+  const outcomes = [...out.matchAll(/brief l10n user=\S+ lang=\S+ outcome=(\w+)/g)].map((match) => match[1]);
+  const done = outcomes.filter((outcome) => outcome === 'ok').length;
+  assert.ok(done >= 1 && done < 3, `${done} of 3 translated`);
+  assert.equal(Object.keys(stats.briefs).length, 3);
+});
+
 test('createKeyedTurns runs one key in order, other keys freely, and survives a failure', async () => {
   const inTurn = createKeyedTurns();
   const log = [];

@@ -141,7 +141,7 @@ function convex(path, body) {
     })));
   }
   if (path === '/relay/brief-only-users') return F.users.filter((user) => user.briefOnly).map((user) => user.id);
-  if (path === '/relay/brief-l10n-config') return { enabled: true, langs: ['fr', 'es'] };
+  if (path === '/relay/brief-l10n-config') return { enabled: true, langs: ['fr', 'es', 'de'] };
   const user = users.get(body?.userId);
   if (path === '/relay/entitlement') return { tier: user.tier ?? 1 };
   if (path === '/relay/followed-countries') return { countries: user.countries ?? [] };
