@@ -25,6 +25,12 @@ import type { SearchMatch } from '@/components/search-types';
 import { STORAGE_KEYS } from '@/config';
 import { COMMANDS } from '@/config/commands';
 import { saveToStorage } from '@/utils';
+import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
+
+vi.mock('@/bootstrap/sentry-defer', async importOriginal => ({
+  ...await importOriginal<typeof import('@/bootstrap/sentry-defer')>(),
+  enqueueSentryCall: vi.fn(),
+}));
 
 function createManager(mapLayers: Record<string, boolean>) {
   const container = document.createElement('div');
@@ -52,10 +58,13 @@ describe('applyMapLayerChange persists map layers', () => {
     const manager = createManager(layers);
     saveToStorage(STORAGE_KEYS.mapLayers, layers);
     const storage = localStorage;
+    const report = vi.fn();
+    vi.mocked(enqueueSentryCall).mockImplementation(callback => callback({ captureMessage: report } as never));
+    let blocked = true;
     vi.stubGlobal('localStorage', {
       getItem: storage.getItem.bind(storage),
       setItem(key: string, value: string) {
-        if (key !== STORAGE_KEYS.mapLayers) return storage.setItem(key, value);
+        if (!blocked || key !== STORAGE_KEYS.mapLayers) return storage.setItem(key, value);
         if (failure !== 'ignored') throw new DOMException('blocked', failure);
       },
     });
@@ -64,7 +73,20 @@ describe('applyMapLayerChange persists map layers', () => {
       expect(layers.hotspots).toBe(true);
       expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.mapLayers)!)).toEqual({ hotspots: false });
       expect(document.querySelector('.toast-notification[role="status"]')).not.toBeNull();
+      document.querySelector('.toast-notification')?.remove();
+      manager.applyMapLayerChange('hotspots', true, 'user');
+      expect(document.querySelector('.toast-notification')).toBeNull();
+      expect(report).toHaveBeenCalledExactlyOnceWith('Map layer preference not saved', {
+        level: 'warning', tags: { stage: failure === 'ignored' ? 'readback' : 'write' },
+      });
+      blocked = false;
+      manager.applyMapLayerChange('hotspots', false, failure === 'ignored' ? 'programmatic' : 'user');
+      blocked = true;
+      manager.applyMapLayerChange('hotspots', true, 'user');
+      expect(document.querySelector('.toast-notification')).not.toBeNull();
+      expect(report).toHaveBeenCalledTimes(2);
     } finally {
+      vi.mocked(enqueueSentryCall).mockReset();
       vi.unstubAllGlobals();
       manager.destroy();
     }

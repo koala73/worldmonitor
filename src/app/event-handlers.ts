@@ -2377,10 +2377,12 @@ export class EventHandlerManager implements AppModule {
     }
     this.ctx.mapLayers[layer] = enabled;
     const saved = saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
-    if (source === 'user') {
+    if (source === 'user' || this.layerStorageFailed) {
       const persisted = saved && loadFromStorage<Partial<MapLayers>>(STORAGE_KEYS.mapLayers, {})[layer] === enabled;
-      if (!persisted && !this.layerStorageFailed) {
-        showToast(t('components.intelligenceFindings.breakingAlertsNotSaved'));
+      if (source === 'user' && !persisted && !this.layerStorageFailed) {
+        showToast(t('components.intelligenceFindings.breakingAlertsNotSaved', {
+          defaultValue: "Couldn't save. Allow site data for this site or free up browser storage, then try again.",
+        }));
         enqueueSentryCall(s => s.captureMessage('Map layer preference not saved', {
           level: 'warning', tags: { stage: saved ? 'readback' : 'write' },
         }));
