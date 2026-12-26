@@ -68,6 +68,8 @@ function run(users) {
     const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(stub)}`, script], {
       env: {
         PATH: process.env.PATH,
+        // Keeps loadEnvFile from reading this checkout's .env.local.
+        NODE_ENV: 'test',
         STUB_USERS: JSON.stringify(users),
         UPSTASH_REDIS_REST_URL: 'https://redis.invalid',
         UPSTASH_REDIS_REST_TOKEN: 'test',
