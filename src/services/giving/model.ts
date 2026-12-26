@@ -507,9 +507,9 @@ export function formatCurrency(n: number, rounding: 'nearest' | 'down' = 'neares
     const factor = 10 ** decimals;
     return (Math.floor(value * factor) / factor).toFixed(decimals);
   };
-  if (n >= 1_000_000_000) return `$${round(n / 1_000_000_000, 1)}B`;
-  if (n >= 1_000_000) return `$${round(n / 1_000_000, 1)}M`;
-  if (n >= 1_000) return `$${round(n / 1_000, 0)}K`;
+  if (n >= 1_000_000_000 || Number(round(n / 1_000_000, 1)) >= 1000) return `$${round(n / 1_000_000_000, 1)}B`;
+  if (n >= 1_000_000 || Number(round(n / 1_000, 0)) >= 1000) return `$${round(n / 1_000_000, 1)}M`;
+  if (n >= 1_000 || Number(round(n, 0)) >= 1000) return `$${round(n / 1_000, 0)}K`;
   return `$${round(n, 0)}`;
 }
 
