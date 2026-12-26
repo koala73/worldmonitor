@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -41,6 +41,26 @@ describe('audit-outbound-calls --check', () => {
     rmSync(checker);
     symlinkSync(script, checker);
     assert.equal(cleanLintCache(root, pathToFileURL(checker)), null);
+  });
+
+  it('declines a prepared directory swapped over a loaded checker after startup', () => {
+    const root = realpathSync(repoWith({}));
+    for (const dir of ['active', 'prepared']) {
+      mkdirSync(join(root, dir, 'lib'), { recursive: true });
+      writeFileSync(join(root, dir, 'lib/lint.mjs'), `export default '${dir}'`);
+    }
+    // Both files predate the child. Only their enclosing directories move.
+    const helper = new URL('../scripts/lib/clean-lint-cache.mjs', import.meta.url);
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import { renameSync } from 'node:fs';
+      import { cleanLintCache } from ${JSON.stringify(helper.href)};
+      import loaded from './active/lib/lint.mjs';
+      assert.equal(loaded, 'active');
+      renameSync('active', 'old');
+      renameSync('prepared', 'active');
+      assert.equal(cleanLintCache(process.cwd(), new URL('./active/lib/lint.mjs', import.meta.url)), null);
+    `], { cwd: root, stdio: 'pipe' });
   });
 
   it('uses cached counts and rejects an altered count with a stale checksum', () => {

@@ -1,11 +1,22 @@
 import { execFileSync } from 'node:child_process';
 import { hash, randomUUID } from 'node:crypto';
 import { constants, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const digest = value => hash('sha256', value);
+const checkout = dirname(dirname(import.meta.dirname));
+
+function moduleChanged(file) {
+  if (realpathSync.native(file) !== file) return true;
+  // Renaming a prepared directory can preserve every file timestamp inside
+  // it. Check the path up through the checkout, including scripts/lib.
+  for (let entry = file; ; entry = dirname(entry)) {
+    if (statSync(entry).ctimeMs >= performance.timeOrigin) return true;
+    if (entry === checkout || dirname(entry) === entry) return false;
+  }
+}
 
 // Local CLI runs only. Re-read every input, but reuse successful checks for
 // identical bytes. Keep one generation per worktree, outside the source tree.
@@ -21,9 +32,7 @@ export function cleanLintCache(root, checker) {
     const fingerprints = modules.map(file => digest(readFileSync(file, {
       flag: constants.O_RDONLY | constants.O_NOFOLLOW,
     })));
-    // Also reject redirected parent directories and in-place edits since startup.
-    if (modules.some(file => realpathSync.native(file) !== file
-      || statSync(file).ctimeMs >= performance.timeOrigin)) return null;
+    if (modules.some(moduleChanged)) return null;
     version = [process.version, ts.version, ...fingerprints].join(':');
   } catch {
     return null;
