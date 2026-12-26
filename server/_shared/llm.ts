@@ -563,8 +563,13 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
+      let deltaCount = 0;
       const emit = (obj: Record<string, unknown>) => {
         if (streamClosed) return;
+        if (stage === 'chat-analyst') {
+          if (typeof obj.delta === 'string') deltaCount++;
+          if (obj.done === true) obj.deltaCount = deltaCount;
+        }
         controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`));
       };
       const closeStream = () => {
@@ -706,8 +711,8 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
           let providerDone = false;
 
           const parseLine = (line: string): { delta?: string } => {
-            if (!line.startsWith('data: ')) return {};
-            const payload = line.slice(6).trim();
+            if (!line.startsWith('data:')) return {};
+            const payload = line.slice(5).trim();
             if (payload === '[DONE]') { providerDone = true; return {}; }
             try {
               const chunk = JSON.parse(payload) as {
@@ -722,8 +727,13 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
               const chunkFinishReason = normalizeFinishReason(chunk.choices?.[0]?.finish_reason ?? null);
               if (chunkFinishReason) finishReason = chunkFinishReason;
               const delta = chunk.choices?.[0]?.delta?.content;
+              if (delta != null && typeof delta !== 'string') throw new Error('Invalid content delta');
               return delta ? { delta } : {};
-            } catch { /* malformed chunk — skip */ }
+            } catch {
+              // Never splice the two sides of a damaged frame into one answer.
+              finishReason = 'error';
+              providerDone = true;
+            }
             return {};
           };
 
