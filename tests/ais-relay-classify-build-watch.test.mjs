@@ -325,12 +325,20 @@ test('an alert the publisher did not queue leaves no latency sample', async (t) 
     const { upstash, llm, watch, output } = await startRelay(t, { full: Date.now() - 60_000 }, upstashOptions);
     await watch();
     assert.equal(llm.calls.length, 1);
-    // The publish is not awaited by the pass; give it time to finish.
-    await until(
-      () => /Dedup hit|LPUSH failed/.test(output()),
-      () => `the publisher's verdict (${JSON.stringify(upstashOptions)})\n${output()}`,
-    );
+    // The pass does not await publication. Only after the story EVAL returns
+    // DUP does the publisher check the title claim for API subscribers.
+    if (upstashOptions.dedupHit) {
+      await until(
+        () => upstash.commands.some(([op, key, , flag]) =>
+          op === 'SET' && key.startsWith('wm:notif:scan-dedup:rss_alert:full:') && flag === 'NX'),
+        () => `the duplicate story's title claim\n${output()}`,
+      );
+      assert.equal(upstash.commands.filter((c) => c[0] === 'EVAL' && c[4] === QUEUE_KEY).length, 1, 'DUP ends the queue attempt');
+    } else {
+      await until(() => output().includes('[Notify] LPUSH failed for rss_alert'), () => `the failed push\n${output()}`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.doesNotMatch(output(), /\[Notify\] Dedup hit/);
     assert.equal(upstash.queued().length, upstashOptions.lpushFails ? 1 : 0, 'the stand-in records the attempt, not a success');
     assert.equal(upstash.wrote(LATENCY_KEY), false, `no sample for ${JSON.stringify(upstashOptions)}\n${output()}`);
     assert.doesNotMatch(output(), /\[Classify\] alert latency/);
