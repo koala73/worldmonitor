@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { hash, randomUUID } from 'node:crypto';
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -16,6 +16,11 @@ export function cleanLintCache(root, checker) {
     const dir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: root, encoding: 'utf8' }).trimEnd();
     path = join(dir, `wm-${basename(fileURLToPath(checker))}.json`);
     version = [process.version, ts.version, digest(readFileSync(checker)), digest(readFileSync(import.meta.filename))].join(':');
+    // Node may have loaded older code before a checkout replaced either
+    // module. Check after reading both fingerprints. A later edit leaves
+    // this process with the old fingerprint, which the next run rejects.
+    if (statSync(checker).ctimeMs >= performance.timeOrigin
+      || statSync(import.meta.filename).ctimeMs >= performance.timeOrigin) return null;
   } catch {
     return null;
   }
