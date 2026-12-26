@@ -80,6 +80,9 @@ const TRIANGULATION_RECENCY_MS = 60 * 60 * 1000;
 const EDITION_MIN_BUDGET_MS = 10_000;
 const TOPIC_HISTORY_TTL_SECONDS = 8 * 24 * 60 * 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// This build writes the plain copy within one run (90s at most) of a v2 sample.
+// A write later than this came from an older build during a rollback.
+const PLAIN_COPY_LAG_MS = 2 * 60 * 1000;
 const FINDINGS_TTL_SECONDS = 60 * 60;
 const DIGEST_MAX_AGE_MS = 60 * 60 * 1000;
 const FINDING_SOURCE = 'WorldMonitor correlation engine';
@@ -150,21 +153,17 @@ export function freshDigest(raw, nowMs) {
   return Number.isFinite(at) && nowMs - at <= DIGEST_MAX_AGE_MS ? data : null;
 }
 
-/** Reads either stored format. A missing key is an empty history; a value that cannot be read is null. */
+/** Reads either stored format: undefined when the key is missing, null when any part of the value cannot be read. */
 export function parseTopicHistory(raw) {
-  if (typeof raw !== 'string') return new Map();
+  if (typeof raw !== 'string') return undefined;
   try {
     const value = parseStoredSeedJson(raw);
-    if (raw.startsWith(GZIP_PAYLOAD_PREFIX)) return expandTopicHistory(value);
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    const history = new Map();
-    for (const [topic, points] of Object.entries(value)) {
-      if (!Array.isArray(points)) continue;
-      history.set(topic, points
-        .filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))
-        .map(([timestamp, velocity]) => ({ timestamp, velocity })));
-    }
-    return history;
+    const rows = raw.startsWith(GZIP_PAYLOAD_PREFIX) ? expandTopicHistory(value) : Object.entries(value);
+    return new Map(rows.map(([topic, points]) => [topic, points.map(([timestamp, velocity]) => {
+      if (!Number.isFinite(timestamp) || !Number.isFinite(velocity)) throw new Error(`bad point for ${topic}`);
+      return { timestamp, velocity };
+    })]));
   } catch {
     return null;
   }
@@ -173,11 +172,10 @@ export function parseTopicHistory(raw) {
 function expandTopicHistory({ gaps, topics }) {
   let at = 0;
   const times = gaps.map((gap) => (at += gap));
-  return new Map(topics.map(([topic, start, values]) => [topic, values.map((value, i) => {
-    const [timestamp, velocity] = start === null ? value : [times[start + i], value];
-    if (!Number.isFinite(timestamp) || !Number.isFinite(velocity)) throw new Error(`bad point for ${topic}`);
-    return { timestamp, velocity };
-  })]));
+  return topics.map(([topic, start, values]) => [
+    topic,
+    start === null ? values : values.map((velocity, i) => [times[start + i], velocity]),
+  ]);
 }
 
 /** A topic with no coverage in its window has a zero baseline either way, so it is not stored. */
@@ -215,18 +213,31 @@ function lastSampleMs(history) {
   return last;
 }
 
+/** Every sample in either history, in time order. */
+function mergeTopicHistories(a, b) {
+  const merged = new Map(a);
+  for (const [topic, points] of b) {
+    const byTime = new Map([...points, ...(a.get(topic) ?? [])].map((point) => [point.timestamp, point]));
+    merged.set(topic, [...byTime.values()].sort((x, y) => x.timestamp - y.timestamp));
+  }
+  return merged;
+}
+
 /**
  * The edition's stored history, or null when a stored value cannot be read and
- * nothing replaces it. The plain copy is only fetched when v2 is missing,
- * unreadable or over a day behind, as it is after a rollback is undone.
+ * nothing replaces it. The plain copy's remaining TTL gives the time it was
+ * written, so its value is only fetched when v2 is missing or unreadable, or
+ * when an older build has written it since v2 was. Each key then holds samples
+ * the other lacks, so both are kept.
  */
-async function loadTopicHistory(redis, edition, raw, nowMs) {
+async function loadTopicHistory(redis, edition, raw, plainTtlSeconds, nowMs) {
   const stored = parseTopicHistory(raw);
-  if (stored && nowMs - lastSampleMs(stored) < DAY_MS) return stored;
+  const plainWrittenMs = nowMs - (TOPIC_HISTORY_TTL_SECONDS - Number(plainTtlSeconds)) * 1000;
+  if (stored && plainWrittenMs - lastSampleMs(stored) < PLAIN_COPY_LAG_MS) return stored;
   const plain = parseTopicHistory(await redis(['GET', plainTopicHistoryKeyFor(edition)]));
-  if (stored && plain) return lastSampleMs(plain) > lastSampleMs(stored) ? plain : stored;
-  const readable = stored ?? plain;
-  return readable?.size ? readable : null;
+  if (stored && plain) return mergeTopicHistories(stored, plain);
+  if (stored === undefined && plain === undefined) return new Map();
+  return stored ?? plain ?? null;
 }
 
 function finding(signal, subject, edition, nowMs, link, memberLinks = [], topic = null) {
@@ -674,9 +685,10 @@ export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS, 
       console.warn(`  [Findings] fetch deadline near, ${edition} and later editions left for the next tick`);
       break;
     }
-    const [rawDigest, rawHistory] = await Promise.all([
+    const [rawDigest, rawHistory, plainTtlSeconds] = await Promise.all([
       redis(['GET', digestKeyFor(edition)]),
       redis(['GET', topicHistoryKeyFor(edition)]),
+      redis(['TTL', plainTopicHistoryKeyFor(edition)]),
     ]);
     let parsedDigest = rawDigest;
     if (typeof rawDigest === 'string') {
@@ -695,7 +707,7 @@ export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS, 
       continue;
     }
     editionsEvaluated += 1;
-    const previousHistory = await loadTopicHistory(redis, edition, rawHistory, nowMs);
+    const previousHistory = await loadTopicHistory(redis, edition, rawHistory, plainTtlSeconds, nowMs);
     if (!previousHistory) console.warn(`  [Findings] ${edition}: stored topic history is unreadable, left as is; velocity spikes not checked`);
     const { findings, history, clusters } = detectEditionFindings({ edition, items, previousHistory, nowMs });
     const failed = [];

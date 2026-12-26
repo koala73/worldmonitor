@@ -46,6 +46,7 @@ function fakeRedis(store = new Map(), clock = { nowMs: NOW }) {
   const redis = async ([cmd, key, ...rest]) => {
     commands.push(cmd);
     if (cmd === 'GET') return live(key) ? store.get(key) : null;
+    if (cmd === 'TTL') return !live(key) ? -2 : expiresAt.has(key) ? Math.round((expiresAt.get(key) - clock.nowMs) / 1000) : -1;
     if (cmd === 'MGET') return [key, ...rest].map((k) => (live(k) ? store.get(k) : null));
     if (cmd === 'SET') {
       if (rest.includes('NX') && live(key)) return null;
@@ -59,7 +60,7 @@ function fakeRedis(store = new Map(), clock = { nowMs: NOW }) {
     if (cmd === 'LPUSH') { queue.push(JSON.parse(rest[0])); return queue.length; }
     throw new Error(`unexpected ${cmd}`);
   };
-  return { redis, queue, store, commands, clock };
+  return { redis, queue, store, commands, clock, expiresAt };
 }
 
 const HOUR = 60 * 60_000;
@@ -306,11 +307,12 @@ describe('seed-intelligence-findings', () => {
     const big = Array.from({ length: 40 }, (_, i) => ({
       ...STORY[i % STORY.length], link: `https://example.com/big-${i}`, published_at: new Date(NOW - (5 + (i % 30)) * 60_000).toISOString(),
     }));
-    const { redis, commands } = fakeRedis(new Map([['news:digest:v1:full:en', JSON.stringify(digestWith(big))]]));
+    const { redis, commands, clock } = fakeRedis(new Map([['news:digest:v1:full:en', JSON.stringify(digestWith(big))]]));
     await runTick(redis, { nowMs: NOW, editions: ['full'] });
     commands.length = 0;
-    await runTick(redis, { nowMs: NOW + 5 * 60_000, editions: ['full'] });
-    assert.ok(commands.length <= 8, `rerun used ${commands.length} commands: ${commands.join(',')}`);
+    clock.nowMs = NOW + 5 * 60_000;
+    await runTick(redis, { nowMs: clock.nowMs, editions: ['full'] });
+    assert.ok(commands.length <= 9, `rerun used ${commands.length} commands: ${commands.join(',')}`);
   });
 
   it('starts no edition once the fetch deadline is too close to finish one', async () => {
@@ -361,9 +363,12 @@ describe('topic history storage', () => {
   // Topics the surge raises, at a level that makes it no spike.
   const busy = (endMs) => new Map(['iran', 'missile', 'strike', 'gulf', 'shipping'].map((t) => [t, series(300, () => 50, endMs)]));
   const spikes = (tick) => tick.findings.filter((f) => f.findingType === 'velocity_spike');
-  const withSurge = (entries) => {
+  const TTL_MS = 8 * 24 * HOUR;
+  // `plainWrittenAt` sets the plain copy's remaining life, as its last SET would have.
+  const withSurge = (entries, plainWrittenAt = NOW - TICK) => {
     const writes = [];
     const fake = fakeRedis(new Map([[DIGEST, JSON.stringify(digestWith([...STORY, ...surge]))], ...entries]));
+    fake.expiresAt.set(PLAIN, plainWrittenAt + TTL_MS);
     const redis = async (command) => {
       if (command[0] === 'SET' && command[1].includes('topic-history')) writes.push(command[1]);
       return fake.redis(command);
@@ -395,7 +400,7 @@ describe('topic history storage', () => {
     const moved = { GET: 0, SET: 0 };
     const metered = async (command) => {
       const reply = await redis(command);
-      if (command[1].includes('topic-history')) moved[command[0]] += command[0] === 'GET' ? (reply?.length ?? 0) : command[2].length;
+      if (command[0] in moved && command[1].includes('topic-history')) moved[command[0]] += command[0] === 'GET' ? (reply?.length ?? 0) : command[2].length;
       return reply;
     };
     await runTick(metered, { nowMs: NOW, editions: ['full'] });
@@ -500,6 +505,62 @@ describe('topic history storage', () => {
       }, { nowMs: NOW, editions: ['full'] }), /timed out/);
       assert.deepEqual(writes, []);
       assert.equal(queue.length, 0);
+    }
+  });
+
+  it('keeps every sample from both keys after a short rollback across midnight', async () => {
+    const now = Date.parse('2026-12-03T00:05:00.000Z');
+    const every = (stepMs, fromMs, toMs, velocity) => {
+      const points = [];
+      for (let t = fromMs; t <= toMs; t += stepMs) points.push({ timestamp: t, velocity });
+      return points;
+    };
+    const at = (time) => Date.parse(`2026-12-02T${time}:00.000Z`);
+    // The daily copy ends at 00:00, v2 ran on to 23:00 (quiet), and the older
+    // build then added busy samples to the plain copy until 23:55.
+    const quiet = every(HOUR, at('00:00') - 2 * HOUR, at('23:00'), 0.05);
+    const rolledBack = every(TICK, at('23:05'), at('23:55'), 50);
+    const topics = ['iran', 'missile', 'strike', 'gulf', 'shipping'];
+    const both = (points) => new Map(topics.map((t) => [t, points]));
+    const plain = plainJson(both([...quiet.filter((p) => p.timestamp <= at('00:00')), ...rolledBack]));
+    const { redis, store, clock } = withSurge([[COMPACT, encodeTopicHistory(both(quiet))], [PLAIN, plain]], at('23:55') + 8_000);
+    clock.nowMs = now;
+    store.set(DIGEST, JSON.stringify(digestWith([...STORY, ...surge], now)));
+    const tick = await runTick(redis, { nowMs: now, editions: ['full'] });
+    assert.deepEqual(spikes(tick).map((f) => f.description), []);
+    for (const key of [PLAIN, COMPACT]) {
+      assert.deepEqual(parseTopicHistory(store.get(key)).get('iran').slice(0, -1), [...quiet, ...rolledBack], key);
+    }
+  });
+
+  it('does not fetch the plain copy when this build wrote it last, however slow that run was', async () => {
+    const gets = [];
+    const { redis, clock } = withSurge([[COMPACT, encodeTopicHistory(busy())], [PLAIN, plainJson(busy())]], NOW - TICK + 90_000);
+    const watched = async (command) => {
+      if (command[0] === 'GET' && command[1] === PLAIN) gets.push(command[1]);
+      return redis(command);
+    };
+    for (const nowMs of [NOW, NOW + TICK, NOW + 14 * HOUR, NOW + 14 * HOUR + TICK]) {
+      clock.nowMs = nowMs;
+      await runTick(watched, { nowMs, editions: ['full'] });
+    }
+    assert.deepEqual(gets, []);
+  });
+
+  it('rejects a plain value with any invalid point rather than keeping part of it', () => {
+    for (const value of ['{"iran":[[null,3]]}', `{"iran":[[${NOW},3],[${NOW}]]}`, `{"iran":[[${NOW},3]],"gulf":7}`, `{"iran":[[${NOW},"3"]]}`]) {
+      assert.equal(parseTopicHistory(value), null, value);
+    }
+    assert.equal(parseTopicHistory('{}').size, 0);
+  });
+
+  it('starts again from a readable empty history when the other key is damaged', async () => {
+    const empty = new Map();
+    for (const entries of [[[COMPACT, damaged.truncated], [PLAIN, '{}']], [[COMPACT, encodeTopicHistory(empty)], [PLAIN, '{"iran":[[']]]) {
+      const { redis, store } = withSurge(entries);
+      await runTick(redis, { nowMs: NOW, editions: ['full'] });
+      assert.equal(parseTopicHistory(store.get(COMPACT)).get('iran').length, 1);
+      assert.equal(parseTopicHistory(store.get(PLAIN)).get('iran').length, 1);
     }
   });
 
