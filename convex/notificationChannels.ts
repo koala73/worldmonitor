@@ -300,9 +300,8 @@ export const setChannelForUser = internalMutation({
 // user B on that shared device, and vice versa. That's a cross-
 // account privacy leak.
 //
-// Fix: before writing the new row, delete any existing rows
-// anywhere in the table that match this endpoint. Effectively
-// transfers ownership of the subscription to the current caller.
+// Delete other users' rows for this endpoint to transfer
+// ownership of the subscription to the current caller.
 // The previous user will need to re-subscribe on that device if
 // they sign in again.
 export const setWebPushChannelForUser = internalMutation({
@@ -326,19 +325,14 @@ export const setWebPushChannelForUser = internalMutation({
       )
       .unique();
 
-    // Step 2: scan for rows with this endpoint across other users and delete
-    // them. notificationChannels has no
-    // endpoint-based index, so we filter at read time — acceptable
-    // at current scale (<10k rows) and well-bounded to a single
-    // write-path per user per connect.
-    const allWebPush = await ctx.db
+    // Step 2: legacy data can have multiple prior owners of this endpoint.
+    const subscriptions = await ctx.db
       .query("notificationChannels")
+      .withIndex("by_endpoint", (q) => q.eq("endpoint", args.endpoint))
       .collect();
-    for (const row of allWebPush) {
+    for (const row of subscriptions) {
       if (
         row.channelType === "web_push" &&
-        // Narrow through the channel-type literal so TS knows
-        // `endpoint` exists on this row.
         row.endpoint === args.endpoint &&
         row.userId !== args.userId
       ) {
