@@ -639,8 +639,13 @@ function upstashGet(key, onFailure, timeoutMs = 5000) {
   });
 }
 
-function upstashSet(key, value, ttlSeconds) {
-  return new Promise((resolve) => {
+function upstashSet(key, value, ttlSeconds, { deadlineMs } = {}) {
+  return new Promise((settle) => {
+    let deadline;
+    const resolve = (result) => {
+      if (deadline) clearTimeout(deadline);
+      settle(result);
+    };
     if (!UPSTASH_ENABLED) return resolve(false);
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
     const cmd = ttlSeconds != null
@@ -668,6 +673,7 @@ function upstashSet(key, value, ttlSeconds) {
     });
     req.on('error', () => resolve(false));
     req.on('timeout', () => { req.destroy(); resolve(false); });
+    if (deadlineMs) deadline = setTimeout(() => { req.destroy(); resolve(false); }, deadlineMs);
     req.end(body);
   });
 }
@@ -6526,7 +6532,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
       const value = { level, category, timestamp: Date.now(), ...(corroboratedBy ? { corroboratedBy } : {}) };
       const alertable = level === 'critical' || level === 'high';
       // Keep each time-sensitive alert adjacent to its own cache attempt.
-      if (alertable) await upstashSet(classifyKeyFor(asked), value, CLASSIFY_CACHE_TTL);
+      if (alertable) await upstashSet(classifyKeyFor(asked), value, CLASSIFY_CACHE_TTL, { deadlineMs: 5000 });
       else labelWrites.push(['SET', classifyKeyFor(asked), JSON.stringify(value), 'EX', String(CLASSIFY_CACHE_TTL)]);
       classified++;
       labelled.push({ title: asked, level });
@@ -6557,9 +6563,10 @@ async function seedClassifyForVariant(variant, seenTitles) {
       // NX: a skip marker never replaces a real label another writer stored.
       labelWrites.push(['SET', classifyKeyFor(title), JSON.stringify({ level: '_skip', timestamp: Date.now() }), 'NX', 'EX', String(CLASSIFY_SKIP_TTL)]);
     }
-    if (labelWrites.length) {
-      await upstashPipeline(labelWrites, { timeoutMs: 5000, deadlineMs: 5000 }).catch(() => null);
-    }
+    // Audit records classification even when the cache write fails.
+    const pendingLabels = labelWrites.length
+      ? upstashPipeline(labelWrites, { timeoutMs: 5000, deadlineMs: 5000 }).catch(() => null)
+      : null;
 
     if (poolClassifiedFields.length > 0) {
       const dayKey = poolClassifiedDayKey(classifyNow);
@@ -6576,6 +6583,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
       }
     }
 
+    await pendingLabels;
     for (const title of unanswered) {
       skipped++;
       copiesOf(title).forEach(countUnlabelled);

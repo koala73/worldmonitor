@@ -353,7 +353,7 @@ describe('relay wiring: shadow mode decides nothing', () => {
 
   it('the cached row and the alert rule carry no Jev field and no gate', () => {
     assert.match(relay, /const value = \{ level, category, timestamp: Date\.now\(\), \.\.\.\(corroboratedBy \? \{ corroboratedBy \} : \{\}\) \};/);
-    assert.match(relay, /upstashSet\(classifyKeyFor\(asked\), value, CLASSIFY_CACHE_TTL\)/);
+    assert.match(relay, /upstashSet\(classifyKeyFor\(asked\), value, CLASSIFY_CACHE_TTL, \{ deadlineMs: 5000 \}\)/);
     assert.doesNotMatch(relay, /pAlert|jevGateAllowsAlert|shouldPublishClassifiedAlert/);
   });
 

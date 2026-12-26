@@ -441,6 +441,25 @@ test('the revocation read keeps a multi-byte URL whole when the network splits i
   assert.equal(rows[0].result[0], revokedUrl);
 });
 
+test('an alert SET has a deadline even if Redis keeps sending bytes', async t => {
+  const server = http.createServer((_req, response) => {
+    response.writeHead(200);
+    response.write('{"result":');
+    const heartbeat = setInterval(() => response.write(' '), 5);
+    response.once('close', () => clearInterval(heartbeat));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const context = vm.createContext({
+    URL, setTimeout, clearTimeout, UPSTASH_ENABLED: true, UPSTASH_HTTP_MODULE: http, UPSTASH_REDIS_REST_TOKEN: 'fixture',
+    UPSTASH_REDIS_REST_URL: `http://127.0.0.1:${server.address().port}`,
+  });
+  const from = source.indexOf('function upstashSet(');
+  vm.runInContext(source.slice(from, source.indexOf('\n}\n', from) + 2), context);
+  assert.equal(await bounded(context.upstashSet('label', { level: 'high' }, 60, { deadlineMs: 100 })), false);
+});
+
 test('single and pipelined writes settle when Redis breaks off mid-response (#10978)', async t => {
   const server = http.createServer((_req, response) => {
     response.writeHead(200, { 'Content-Length': 64 });
@@ -484,6 +503,7 @@ test('records classified English alert-pool headlines in the 7-day pre-classifie
   t.after(() => { server.closeAllConnections(); server.close(); });
   const url = `http://127.0.0.1:${server.address().port}/digest`;
   const pipelineCalls = [];
+  const auditStarted = Promise.withResolvers();
   const warmKey = 'classify:alert-pool-warm:v3:full';
   const poolMedium = 'Central bank holds rates steady after inflation slows';
   const poolOtherLang = 'La banque centrale maintient ses taux';
@@ -493,6 +513,8 @@ test('records classified English alert-pool headlines in the 7-day pre-classifie
     upstashGet: async () => ({ items: [{ title: poolMedium }, { title: poolOtherLang }] }),
     upstashPipeline: async commands => {
       pipelineCalls.push(commands);
+      if (commands[0][0] === 'SET' && commands[0][1].startsWith('label:')) await auditStarted.promise;
+      if (commands[0][0] === 'HSET') auditStarted.resolve();
       return commands.map(([cmd, key]) => {
         if (cmd === 'SMEMBERS') return { result: [] };
         if (cmd === 'GET' && key === warmKey) return { result: JSON.stringify({ recordedAt: Date.now() - 8 * 3_600_000, backlog: [] }) };
@@ -500,6 +522,7 @@ test('records classified English alert-pool headlines in the 7-day pre-classifie
       });
     },
     extra: {
+      upstashSet: async () => true, // The urgent write settles before the independent batch starts.
       buildClassifyCandidateMap: () => new Map([
         [servedHigh, meta],
         [poolMedium, { ...meta, fromPool: true }],
