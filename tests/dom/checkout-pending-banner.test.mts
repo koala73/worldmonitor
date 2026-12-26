@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DODO_PRODUCTS } from '@/config/products';
+import passProducts from '../../pro-test/src/generated/pass-products.json';
 import { resolveCheckoutContext } from '../../shared/checkout-attribution';
 import { loadCheckoutAttempt, saveCheckoutAttempt } from '@/services/checkout-attempt';
 
@@ -121,6 +122,7 @@ describe('checkout pending banner', () => {
   });
 
   it.each([
+    ['Pro pass beside API Starter', passProducts.passes[0]!.dodoProductId, API_STARTER, PRO],
     ['API Starter beside Pro', DODO_PRODUCTS.API_STARTER_MONTHLY, PRO, [...PRO, ...API_STARTER]],
     ['API Business beside Pro Business', DODO_PRODUCTS.API_BUSINESS, PRO_BUSINESS, [...PRO_BUSINESS, ...API_STARTER, 'businessQuota']],
     ['API Business after Starter', DODO_PRODUCTS.API_BUSINESS, API_STARTER, [...API_STARTER, 'businessQuota']],

@@ -267,6 +267,28 @@ describe('entitlement reload controller', () => {
     assert.equal(reloads, 0, 'each account must establish its own first real entitlement snapshot');
   });
 
+  it('preserves the checkout wait until the purchased add-on arrives', () => {
+    let apiAccess = false;
+    let reloads = 0;
+    let gates = 0;
+    const controller = createEntitlementReloadController({
+      returnedFromCheckout: true,
+      purchaseActive: () => apiAccess,
+      storage: new MemoryStorage(),
+      reload: () => { reloads++; },
+      onSnapshot: () => { gates++; },
+    });
+    controller.handleSnapshot(true, 'buyer');
+    controller.handleSnapshot(null, 'buyer');
+    controller.handleSnapshot(true, 'buyer');
+    assert.equal(reloads, 0);
+    apiAccess = true;
+    controller.handleSnapshot(true, 'buyer');
+    controller.handleSnapshot(true, 'buyer');
+    assert.equal(reloads, 1);
+    assert.equal(gates, 5);
+  });
+
   it('wires the guarded controller into the live panel entitlement watcher', async () => {
     const panelLayout = await readFile(
       new URL('../src/app/panel-layout.ts', import.meta.url),

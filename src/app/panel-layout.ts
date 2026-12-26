@@ -87,6 +87,7 @@ import {
 } from '@/app/free-tier-gate';
 import { initEntitlementSubscription, destroyEntitlementSubscription, markEntitlementVerificationUnavailable, isEntitlementActive, hasTier, getEntitlementState, onEntitlementChange, hasTravelRiskAssessmentForAccount } from '@/services/entitlements';
 import { createEntitlementReloadController } from '@/services/entitlement-reload-controller';
+import { isPurchaseActive } from '@/services/checkout-access';
 import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, hasSubscriptionSnapshotForUser, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
 import {
   BILLING_BANNER_DISMISS_KEYS,
@@ -650,8 +651,10 @@ export class PanelLayoutManager implements AppModule {
     // Boot shim only — the controller, prompt, and passkey services load on
     // demand, keeping ~12 KB out of the first-paint chunk (see #7353 follow-up).
     this.passkeyOfferController = new PasskeyOfferBoot(ctx);
+    let checkoutProductId: string | undefined;
     if (returnedFromCheckout) {
       const attempt = loadCheckoutAttempt();
+      if (returnedFromAccountCheckout) checkoutProductId = attempt?.productId;
       const pendingAttribution = peekPendingMissionAttribution();
       const checkoutContext: CheckoutContext | null = attempt?.context ?? (
         pendingAttribution
@@ -717,7 +720,7 @@ export class PanelLayoutManager implements AppModule {
           // account. Keep that path informational instead of waiting on (or
           // displaying) another browser identity's entitlement.
           waitForEntitlement: !returnedFromDesktopBrowser,
-          productId: returnedFromDesktopBrowser ? undefined : attempt?.productId,
+          productId: checkoutProductId,
           accountAgnostic: returnedFromDesktopBrowser,
           email: returnedFromDesktopBrowser ? null : currentEmail,
           returnTrigger: returnResult.kind === 'success' ? returnResult.trigger : 'overlay-flag',
@@ -820,6 +823,7 @@ export class PanelLayoutManager implements AppModule {
     // one-navigation invariant from the daypesta customer recording.
     const entitlementReloadController = createEntitlementReloadController({
       returnedFromCheckout: returnedFromAccountCheckout,
+      purchaseActive: checkoutProductId ? () => isPurchaseActive(checkoutProductId) : undefined,
       onSnapshot: () => this.updatePanelGating(getAuthState()),
       reload: () => {
         console.log('[entitlements] Subscription activated — reloading once to unlock panels');

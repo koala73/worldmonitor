@@ -2,6 +2,7 @@
 // so a failed parser load still goes through intent recovery.
 import { DODO_PRODUCTS, PLAN_LIMITS } from '@/config/products.generated';
 import { getEntitlementState, isEntitled } from './entitlements';
+import passProducts from '../../pro-test/src/generated/pass-products.json' with { type: 'json' };
 
 // A second subscription can be an add-on. The primary plan key alone
 // does not describe the capabilities that are active on this account.
@@ -29,6 +30,9 @@ export function isPurchaseActive(productId?: string): boolean {
     case DODO_PRODUCTS.PRO_ANNUAL:
       return Boolean(features.desktopKeyAccess);
     default:
-      return false;
+      // The pricing page also sells a one-time pass. It grants Pro access
+      // without being a subscription the dashboard can start.
+      return passProducts.passes.some(pass => pass.dodoProductId === productId && pass.grantsPlanKey === 'pro_monthly')
+        && Boolean(features.desktopKeyAccess);
   }
 }
