@@ -233,6 +233,8 @@ export default async function handler(req, ctx) {
     }, 15000);
 
     const body = await response.text();
+    const retryAfter = response.headers.get('retry-after');
+    const relayHeaders = retryAfter ? { 'Retry-After': retryAfter } : {};
 
     // Availability now depends on a request credential, so a URL-keyed shared
     // entry would answer for the origin and hand an unauthenticated caller the
@@ -246,6 +248,7 @@ export default async function handler(req, ctx) {
     if (!response.ok) {
       return buildRelayResponse(response, body, {
         'Cache-Control': 'no-store',
+        ...relayHeaders,
         ...corsHeaders,
       });
     }
@@ -268,8 +271,12 @@ export default async function handler(req, ctx) {
       void captureSilentError(normalizeError, { tags: { route: 'api/x-feed', step: 'normalize' }, fingerprint: ['api/x-feed', 'normalize', normalizeError instanceof Error ? normalizeError.name : 'Error'] });
     }
 
+    // Reached only when JSON.parse or normalization threw, i.e. the handler has
+    // already reported this body to Sentry as un-normalizable. Hand it back for
+    // the client's own tolerant parse, but never let a shape we just flagged as
+    // invalid sit in a cache for 30s.
     return buildRelayResponse(response, body, {
-      'Cache-Control': cacheControl,
+      'Cache-Control': 'no-store',
       ...corsHeaders,
       'Vary': VARY_CREDENTIAL,
     });
