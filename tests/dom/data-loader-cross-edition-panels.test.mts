@@ -138,6 +138,70 @@ describe('cross-edition panels read the digests of every edition that carries th
     expect(setRefreshDegraded).toHaveBeenLastCalledWith(false);
   });
 
+  it('retires only the withdrawn edition from a merged panel during an outage', async () => {
+    vi.stubGlobal('fetch', digestFetch({
+      finance: editionDigest('markets', ['Finance Wire']),
+      commodity: editionDigest('markets', ['Commodity Desk']),
+    }));
+    const loader = await makeLoader();
+    const sources = feeds(['Finance Wire', 'Commodity Desk']);
+    await loader.loadNewsCategory('markets', sources, null, true, OPTIONS);
+    await vi.waitFor(() => expect(mocks.saved.size).toBe(2));
+    mocks.saved.clear();
+    (loader as unknown as { crossEditionDigests: Map<string, unknown> }).crossEditionDigests.clear();
+    vi.stubGlobal('fetch', async (input: string) => new URL(input, 'https://fixture.test').searchParams.get('variant') === 'finance'
+      ? Response.json({ categories: {}, coverage: { state: 'complete' } }, { headers: { 'Cache-Control': 'no-store' } })
+      : new Response('', { status: 503 }));
+    const items = await loader.loadNewsCategory('markets', sources, null, true, OPTIONS);
+    expect(items.map(item => item.source)).toEqual(['Commodity Desk', 'Commodity Desk']);
+  });
+
+  it('recovers from a fresh replacement after a withdrawal even if the richer old entry survived deletion', async () => {
+    const loader = await makeLoader() as CrossEditionInternals & {
+      crossEditionDigests: Map<string, unknown>;
+      selectEditionDigest(edition: string, lang: string): Promise<{ digest: ListFeedDigestResponse; servedStale: boolean } | null>;
+      digestPersistenceQueue: { whenIdle(): Promise<void> };
+    };
+    const read = async (response: Response) => {
+      loader.crossEditionDigests.clear();
+      vi.stubGlobal('fetch', vi.fn(async () => response));
+      const result = await loader.selectEditionDigest('finance', 'en');
+      await loader.digestPersistenceQueue.whenIdle();
+      return result;
+    };
+    const old = mergeDigests(editionDigest('markets', ['Withdrawn']), editionDigest('economy', ['Old']));
+    const fresh = editionDigest('markets', ['Replacement']);
+    const withdraw = () => Response.json({ categories: {}, coverage: { state: 'complete' } }, { headers: { 'Cache-Control': 'no-store' } });
+    const outage = () => new Response('', { status: 503 });
+    await read(Response.json(old));
+    loader.crossEditionDigests.clear();
+    let finish!: (response: Response) => void;
+    vi.stubGlobal('fetch', () => new Promise<Response>(resolve => { finish = resolve; }));
+    const earlier = loader.selectEditionDigest('finance', 'en');
+    await read(withdraw());
+    finish(Response.json(old));
+    expect(await earlier).toBeNull();
+    expect(await read(outage())).toBeNull();
+    await read(Response.json(fresh));
+    expect(await read(outage())).toEqual({ digest: fresh, servedStale: true });
+    expect([...mocks.saved.values()][0]?.data).toEqual(fresh);
+    const richer = mergeDigests(fresh, editionDigest('economy', ['Economy']));
+    const ahead = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 7 * 86_400_000);
+    try {
+      await read(Response.json(richer));
+    } finally {
+      ahead.mockRestore();
+    }
+    expect(await read(outage())).toBeNull();
+    await read(Response.json(fresh));
+    expect(await read(outage())).toEqual({ digest: fresh, servedStale: true });
+    await read(Response.json(richer));
+    await read(Response.json(fresh));
+    expect(await read(outage())).toEqual({ digest: richer, servedStale: true });
+    await read(withdraw());
+    expect(await read(outage())).toBeNull();
+  });
+
   it('caps the merged panel at 40 items and keeps every source represented', async () => {
     const sources = Array.from({ length: 12 }, (_, i) => `Source ${i}`);
     vi.stubGlobal('fetch', digestFetch({

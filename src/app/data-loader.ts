@@ -43,11 +43,13 @@ import {
   type NewsIntelLoadOptions,
 } from '@/app/news-loader-sequencing';
 import {
-  countDigestCategories,
+  countPopulatedCategories,
   DigestPersistenceQueue,
   digestCacheKey,
   getScopedDigest,
+  isDigestAgeLive,
   retainRicherScopedDigest,
+  type DigestPersistenceEnvelope,
   type ScopedDigest,
 } from '@/app/news-digest-acceptance';
 import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
@@ -145,10 +147,9 @@ import { classifyNewsItem } from '@/services/positive-classifier';
 // inside loadRenewableData so it doesn't parse/execute at boot — the renewable
 // panel is below-fold and its load is viewport-gated (shouldLoad('renewable')).
 import { filterBySentiment } from '@/services/sentiment-gate';
-import { dedupeHappyItems, isBreakthroughStory, isHeroStory, selectCuratedHappyItems } from '@/services/happy-selection';
 import type { PositiveGeoEvent } from '@/services/positive-events-geo';
 import type { HappyContentCategory } from '@/services/positive-classifier';
-import { getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
+import { deletePersistentCache, getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
 import { getActiveFrameworkForPanel, subscribeFrameworkChange } from '@/services/analysis-framework-store';
 import type {
   RegimeMacroContext,
@@ -529,9 +530,17 @@ export class DataLoaderManager implements AppModule {
   private readonly customCategoryMergedItemLimit = 40;
   private lastGoodDigest: ScopedDigest<ListFeedDigestResponse> | null = null;
   private lastGoodDigestWriteSeq = 0;
+  // Storage deletion is best effort. For the rest of this page use only a
+  // new in-memory copy for this scope, even if a backend still has old data.
+  private readonly digestRevocations = new Map<string, { replacement?: DigestPersistenceEnvelope<ListFeedDigestResponse> }>();
+  // A panel and a completed batch can still hold different arrays of the
+  // same rows. Each batch shares one check against its original revisions.
+  private readonly newsItemValidity = new WeakMap<NewsItem, () => boolean>();
+  private readonly isCurrentNewsItem = (item: NewsItem): boolean => this.newsItemValidity.get(item)?.() ?? true;
+  private newsLocationsInvalidated = false;
   private readonly digestPersistenceQueue = new DigestPersistenceQueue<ListFeedDigestResponse>({
     cacheMaxAgeMs: this.persistedDigestMaxAgeMs,
-    read: (key) => getPersistentCache<ListFeedDigestResponse>(key),
+    read: (key) => this.readDigestEnvelope(key),
     write: (key, data) => setPersistentCache(key, data),
     onSkipPersist: (fetchedCategoryCount, cachedCategoryCount) => {
       console.warn(
@@ -765,6 +774,8 @@ export class DataLoaderManager implements AppModule {
 
   private fetchEditionDigest(edition: string, language: string): Promise<ListFeedDigestResponse | null> {
     const key = `${edition}:${language}`;
+    const scope = digestCacheKey(edition, language);
+    const revision = this.digestRevocations.get(scope);
     const now = Date.now();
     const cached = this.crossEditionDigests.get(key);
     if (cached && now - cached.at < this.crossEditionDigestTtlMs) return cached.promise;
@@ -778,11 +789,14 @@ export class DataLoaderManager implements AppModule {
         const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
         const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== language);
         const data = await resp.json() as ListFeedDigestResponse;
-        if (countDigestCategories(data) === 0) return null;
+        const restricted = !isCrossLanguageFallback && isRestrictedFreshDigest(resp, data);
+        if (restricted) await this.invalidateDigest(scope);
+        else if (revision !== this.digestRevocations.get(scope)) return null;
+        if (!digestHasItems(data)) return null;
         if (isCrossLanguageFallback) this.crossLanguageFallbackDigests.add(data);
         // As for the home digest (#7084), a stale or cross-language replay must not restart the saved copy's clock.
-        if (data.coverage?.servedStale !== true && !isCrossLanguageFallback) {
-          this.persistDigest(digestCacheKey(edition, language), data);
+        if (!restricted && data.coverage?.servedStale !== true && !isCrossLanguageFallback) {
+          this.persistDigest(scope, data);
         }
         return data;
       } catch (e) {
@@ -828,7 +842,13 @@ export class DataLoaderManager implements AppModule {
     const missing = sourcesBelowCap(delivered, feeds.filter(feed => digestCarriesFeed(feed, language)).map(feed => feed.name));
     if (missing.length === 0) return [];
     const wanted = new Set(missing);
-    return (await fetchSourceItems(editions, category, missing, language)).filter(item => wanted.has(item.source));
+    // The fill RPC does not identify which of the requested editions supplied
+    // a row. Discard the fill if any of them was revoked during the request.
+    const keys = editions.map(edition => digestCacheKey(edition, language));
+    const current = this.digestValidity(keys);
+    const rows = await fetchSourceItems(editions, category, missing, language);
+    if (!current()) return [];
+    return this.trackDigestItems(rows.filter(item => wanted.has(item.source)), keys);
   }
 
   /**
@@ -874,10 +894,15 @@ export class DataLoaderManager implements AppModule {
     if (editions.length === 0) return null;
     const language = getCurrentLanguage();
     const selections = await Promise.all(editions.map(edition => this.selectEditionDigest(edition, language)));
-    const carrying = selections.filter((s): s is SelectedNewsDigest => !!s?.digest.categories && category in s.digest.categories);
+    const carrying = selections.flatMap((selection, i) => {
+      const bucket = selection?.digest.categories?.[category];
+      if (!selection || !bucket) return [];
+      const items = this.trackDigestItems((bucket.items ?? []).map(protoItemToNewsItem), [digestCacheKey(editions[i]!, language)]);
+      return [{ items, servedStale: selection.servedStale }];
+    });
     if (carrying.length === 0) return null;
     return {
-      items: carrying.flatMap(s => (s.digest.categories[category]?.items ?? []).map(protoItemToNewsItem)),
+      items: carrying.flatMap(s => s.items),
       servedStale: carrying.some(s => s.servedStale),
       complete: carrying.length === editions.length,
     };
@@ -897,6 +922,7 @@ export class DataLoaderManager implements AppModule {
     // language's cache when the user switches languages in flight.
     const requestLanguage = getCurrentLanguage();
     const requestKey = this.digestCacheKey(requestLanguage);
+    const requestRevision = this.digestRevocations.get(requestKey);
 
     if (this.digestBreaker.state === 'open') {
       if (now < this.digestBreaker.cooldownUntil) {
@@ -963,13 +989,16 @@ export class DataLoaderManager implements AppModule {
       phase = 'download';
       const data = await resp.json() as ListFeedDigestResponse;
       phase = 'response';
-      const catCount = countDigestCategories(data);
-      // A 200 with no categories leaves every preset panel without news. Use the
+      const catCount = countPopulatedCategories(data);
+      const restricted = !isCrossLanguageFallback && isRestrictedFreshDigest(resp, data);
+      if (restricted) await this.invalidateDigest(requestKey);
+      else if (this.digestRevocations.get(requestKey) !== requestRevision) return null;
+      // A 200 with no populated categories leaves every preset panel without news. Use the
       // browser fallback and protect the saved digest (#5877). An explicit
       // unavailable state makes the request eligible for the existing retry.
-      if (catCount === 0) throw new EmptyDigestError(data?.coverage?.state === 'unavailable');
+      if (catCount === 0) throw new EmptyDigestError(data, isCrossLanguageFallback);
       markLcpDebug('wm:data:feed-digest-ready', { categories: catCount });
-      console.info(`[News] Digest fetched: ${catCount} categories`);
+      console.info(`[News] Digest fetched: ${catCount} populated categories`);
       // #7084: do NOT reset the client's own six-hour clock with content the
       // server already told us is stale. persistDigest stamps a write clock and
       // loadPersistedDigest expires on that clock, so re-persisting a body that
@@ -984,7 +1013,7 @@ export class DataLoaderManager implements AppModule {
           `[News] Digest served stale (${data.coverage?.staleReason || 'unknown'}, ` +
             `${data.coverage?.staleAgeSeconds ?? 0}s) — rendering without re-persisting`,
         );
-      } else {
+      } else if (!restricted) {
         this.persistDigest(requestKey, data);
       }
       this.digestBreaker = { state: 'closed', failures: 0, cooldownUntil: 0 };
@@ -1010,7 +1039,7 @@ export class DataLoaderManager implements AppModule {
         this.reportDigestCoverage(data, undefined, 'device', generation);
         return { digest: data, servedStale: true };
       }
-      this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
+      if (!restricted) this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
       this.lastGoodDigestWriteSeq += 1;
       // A retry that answered with no stories left the panels as empty as the
       // failure did, so it is not a recovery.
@@ -1064,6 +1093,13 @@ export class DataLoaderManager implements AppModule {
         firstFailure ? 'failed' : 'none',
         firstFailure ? failure : undefined,
       );
+      if (!fallback && currentKey === requestKey && e instanceof EmptyDigestError && e.partial) {
+        // The feed counts still describe this attempt, even with no stories
+        // eligible for display. Keep the partial coverage row and boot mark.
+        markLcpDebug('wm:data:feed-digest-ready', { categories: 0 });
+        this.reportDigestCoverage(e.partial, undefined, 'device', generation);
+        return null;
+      }
       this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'device', generation);
       return fallback ? { digest: fallback, servedStale: true } : null;
     }
@@ -1136,6 +1172,38 @@ export class DataLoaderManager implements AppModule {
     }));
   }
 
+  private digestValidity(keys: readonly string[]): () => boolean {
+    const revisions = keys.map(key => this.digestRevocations.get(key));
+    return () => keys.every((key, i) => this.digestRevocations.get(key) === revisions[i]);
+  }
+
+  private trackDigestItems(items: NewsItem[], keys: readonly string[]): NewsItem[] {
+    const current = this.digestValidity(keys);
+    for (const item of items) this.newsItemValidity.set(item, current);
+    return items;
+  }
+
+  private async invalidateDigest(key: string): Promise<void> {
+    this.digestRevocations.set(key, {});
+    if (this.lastGoodDigest?.key === key) this.lastGoodDigest = null;
+    this.lastGoodDigestWriteSeq++;
+    // Retire already painted rows before another batch can borrow them.
+    // Replacing the array also cancels pending fills for that render.
+    this.newsLocationsInvalidated = true;
+    this.ctx.allNews = this.ctx.allNews.filter(this.isCurrentNewsItem);
+    for (const [category, items] of Object.entries(this.ctx.newsByCategory)) {
+      const remaining = items.filter(this.isCurrentNewsItem);
+      if (remaining.length === items.length) continue;
+      try {
+        this.renderNewsForCategory(category, remaining);
+      } catch (error) {
+        // A broken panel must not prevent revocation in other panels or storage.
+        console.warn('[News] Could not redraw panel after digest revocation', error);
+      }
+    }
+    await this.digestPersistenceQueue.invalidate(() => deletePersistentCache(key));
+  }
+
   /**
    * Write the fresh digest to `digest:last-good`, unless that would shrink it.
    *
@@ -1152,6 +1220,16 @@ export class DataLoaderManager implements AppModule {
    * treated as "nothing cached" and the write proceeds — the previous behaviour.
    */
   private persistDigest(key: string, data: ListFeedDigestResponse): void {
+    // A silently failed delete must neither veto a clean replacement nor
+    // become visible if the new write also fails. Keep the revision identity.
+    const revision = this.digestRevocations.get(key);
+    if (revision) {
+      const prior = revision.replacement;
+      const now = Date.now();
+      if (prior && isDigestAgeLive(now - prior.updatedAt, this.persistedDigestMaxAgeMs)
+        && countPopulatedCategories(prior.data) > countPopulatedCategories(data)) return;
+      revision.replacement = { data, updatedAt: now };
+    }
     this.digestPersistenceQueue.enqueue(key, data);
   }
 
@@ -1256,21 +1334,30 @@ export class DataLoaderManager implements AppModule {
     });
   }
 
+  private async readDigestEnvelope(key: string): Promise<DigestPersistenceEnvelope<ListFeedDigestResponse> | null> {
+    const revision = this.digestRevocations.get(key);
+    if (revision) return revision.replacement ?? null;
+    return getPersistentCache<ListFeedDigestResponse>(key);
+  }
+
   private async readSavedDigest(key: string): Promise<ListFeedDigestResponse | null> {
+    const revision = this.digestRevocations.get(key);
     try {
-      const envelope = await getPersistentCache<ListFeedDigestResponse>(key);
-      if (!envelope || Date.now() - envelope.updatedAt > this.persistedDigestMaxAgeMs) return null;
-      return envelope.data;
+      const envelope = await this.readDigestEnvelope(key);
+      if (revision !== this.digestRevocations.get(key) || !envelope
+        || !isDigestAgeLive(Date.now() - envelope.updatedAt, this.persistedDigestMaxAgeMs)) return null;
+      return digestHasItems(envelope.data) ? envelope.data : null;
     } catch { return null; }
   }
 
   private async loadPersistedDigest(key = this.digestCacheKey()): Promise<ListFeedDigestResponse | null> {
+    const revision = this.digestRevocations.get(key);
     const writeSeqAtStart = this.lastGoodDigestWriteSeq;
     const data = await this.readSavedDigest(key);
     // Do not let an IndexedDB read started for a previous language complete
     // into the new language's in-memory fallback, or overwrite a fresher digest
     // that landed while the persisted read was in flight.
-    if (!data || key !== this.digestCacheKey()) return null;
+    if (!data || this.digestRevocations.get(key) !== revision || key !== this.digestCacheKey()) return null;
     if (this.lastGoodDigestWriteSeq === writeSeqAtStart) {
       this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, key, data);
     }
@@ -2127,7 +2214,7 @@ export class DataLoaderManager implements AppModule {
         recordSelectedFreshness(digestServedStale);
         this.setNewsRefreshDegraded(category, digestServedStale);
         const delivered = (digest.categories[category]?.items ?? []).map(protoItemToNewsItem);
-        const items = delivered.filter(i => enabledNames.has(i.source));
+        const items = this.trackDigestItems(delivered.filter(i => enabledNames.has(i.source)), [this.digestCacheKey()]);
 
         void ingestTrendingHeadlines(items.map(i => ({
           title: i.title,
@@ -2418,6 +2505,7 @@ export class DataLoaderManager implements AppModule {
     // The server builds intel into the full edition's digest only, so an Intel
     // Feed added on another edition reads that one.
     const readsFullEdition = SITE_VARIANT !== 'full' && !(digestSelection?.digest.categories && 'intel' in digestSelection.digest.categories);
+    const language = getCurrentLanguage();
     let selection = digestSelection;
     if (readsFullEdition) {
       // A superseded load must not replace the newer load's fetch or
@@ -2426,7 +2514,7 @@ export class DataLoaderManager implements AppModule {
       // One fetch per load: the pending pass starts it without holding the
       // home-digest replay, and the final pass awaits the same request.
       if (this.fullEditionIntel?.generation !== generation) {
-        this.fullEditionIntel = { generation, selection: this.selectEditionDigest('full', getCurrentLanguage()) };
+        this.fullEditionIntel = { generation, selection: this.selectEditionDigest('full', language) };
       }
       if (!options.digestPending) {
         selection = await this.fullEditionIntel.selection;
@@ -2446,6 +2534,7 @@ export class DataLoaderManager implements AppModule {
       const intel = (digest.categories['intel']?.items ?? [])
         .map(protoItemToNewsItem)
         .filter(i => enabledIntelNames.has(i.source));
+      this.trackDigestItems(intel, [readsFullEdition ? digestCacheKey('full', language) : this.digestCacheKey(language)]);
       // #7084: same effective-freshness and request-generation gate as the
       // category digest branch above.
       if (!digestServedStale) {
@@ -2822,6 +2911,7 @@ export class DataLoaderManager implements AppModule {
       return null;
     });
     const fallbackKey = this.digestCacheKey();
+    const revocation = this.digestRevocations.get(fallbackKey);
     const retainedDigest = this.getRetainedDigest(fallbackKey);
     const savedDigest = retainedDigest ?? await this.loadPersistedDigest(fallbackKey);
     if (!this.isCurrentNewsLoad(generation)) return;
@@ -2830,11 +2920,15 @@ export class DataLoaderManager implements AppModule {
     // it stands in for that category, newer than anything persisted, so the
     // headlines painted during boot stay on screen once the real panel mounts.
     // It is served as stale: no alerts, no baseline sample, never persisted.
-    const headlinesPreview = retainedDigest ? null : primedFirstHeadlines(SITE_VARIANT, getCurrentLanguage());
+    const headlinesPreview = retainedDigest || revocation ? null : primedFirstHeadlines(SITE_VARIANT, getCurrentLanguage());
     const fallbackDigest = withFirstHeadlinesPreview(savedDigest, headlinesPreview);
     const fallbackSelection = fallbackDigest
       ? { digest: fallbackDigest, servedStale: true }
       : null;
+    // A slow live response can revoke a snapshot between category batches
+    // or before Intel renders, after the grace period already selected it.
+    const currentSelection = (selection: SelectedNewsDigest | null) =>
+      selection === fallbackSelection && this.digestRevocations.get(fallbackKey) !== revocation ? null : selection;
 
     const categories = this.resolveEnabledNewsCategories();
     // Snapshot beside the categories: `ctx.disabledSources` is mutated IN PLACE by
@@ -2853,14 +2947,15 @@ export class DataLoaderManager implements AppModule {
         categories,
         categoryConcurrency,
         digestPromise,
-        fallbackDigest: fallbackSelection,
+        // A no-store response can revoke the captured copy during the grace period.
+        getFallbackDigest: () => currentSelection(fallbackSelection),
         digestGraceMs: this.digestFirstPaintGraceMs,
         onFirstPaint: options.onFirstPaint,
         loadCategory: ({ key, feeds, isCustom }, selection, options) => (
           this.loadNewsCategory(
             key,
             feeds,
-            selection,
+            currentSelection(selection),
             isCustom,
             options,
             generation,
@@ -2870,7 +2965,7 @@ export class DataLoaderManager implements AppModule {
         loadIntel: loadsIntel
           ? (selection, options) => (
             this.loadIntelNews(
-              selection,
+              currentSelection(selection),
               options,
               generation,
               servedStale => { intelServedStale = servedStale; },
@@ -2895,7 +2990,7 @@ export class DataLoaderManager implements AppModule {
 
     const collectedNews: NewsItem[] = [];
     for (const { key } of categories) {
-      const items = categoryItemsByKey.get(key) ?? [];
+      const items = (categoryItemsByKey.get(key) ?? []).filter(this.isCurrentNewsItem);
       // Tag items with content categories for happy variant
       if (SITE_VARIANT === 'happy') {
         for (const item of items) {
@@ -2908,7 +3003,7 @@ export class DataLoaderManager implements AppModule {
     }
 
     if (loadsIntel) {
-      collectedNews.push(...intelItems);
+      collectedNews.push(...intelItems.filter(this.isCurrentNewsItem));
     }
 
     this.ctx.allNews = collectedNews;
@@ -3023,12 +3118,19 @@ export class DataLoaderManager implements AppModule {
           ? { corroboration: assessCorroboration(evidenceFromCluster(c)) }
           : {}),
       }));
-      if (geoLocated.length > 0 || landed) {
+      // Ordinary outages keep the last pins. An explicit withdrawal must
+      // replace them even when the new edition has no locations at all.
+      if (geoLocated.length > 0 || landed || this.newsLocationsInvalidated) {
         this.ctx.map?.setNewsLocations(geoLocated);
+        this.newsLocationsInvalidated = false;
       }
     } catch (error) {
       if (!this.isCurrentNewsLoad(generation)) return;
       console.error('[App] Clustering failed, clusters unchanged:', error);
+      if (this.newsLocationsInvalidated) {
+        this.ctx.map?.setNewsLocations([]);
+        this.newsLocationsInvalidated = false;
+      }
       this.callPanel('insights', 'updateInsights', []);
       if (isPanelInVariantDefaults('threat-timeline')) {
         this.callPanel('threat-timeline', 'refresh', []);
@@ -5984,14 +6086,17 @@ export class DataLoaderManager implements AppModule {
         pubDate: new Date(displayPubDateMs(item)),
       }));
 
-      this.renderHappyStoryPanels(items);
+      this.renderHappyStoryPanels(items, await import('@/services/happy-selection'));
       this.callPanel('positive-feed', 'renderPositiveNews', items);
     } catch (err) {
       console.warn('[App] Happy panel cache hydration failed:', err);
     }
   }
 
-  private renderHappyStoryPanels(items: NewsItem[]): void {
+  private renderHappyStoryPanels(
+    items: NewsItem[],
+    { isBreakthroughStory, isHeroStory }: typeof import('@/services/happy-selection'),
+  ): void {
     this.callPanel('breakthroughs', 'setItems', items.filter(isBreakthroughStory));
     this.callPanel('spotlight', 'setHeroStory',
       items.filter(isHeroStory).sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a))[0]
@@ -6002,7 +6107,9 @@ export class DataLoaderManager implements AppModule {
   }
 
   private async loadHappySupplementaryAndRender(generation: number): Promise<void> {
-    const curated = await selectCuratedHappyItems(this.ctx.happyAllItems, filterBySentiment);
+    const selection = await import('@/services/happy-selection');
+    if (!this.isCurrentNewsLoad(generation)) return;
+    const curated = await selection.selectCuratedHappyItems(this.ctx.happyAllItems, filterBySentiment);
     if (!this.isCurrentNewsLoad(generation)) return;
     this.ctx.happyAllItems = curated;
     this.callPanel('positive-feed', 'renderPositiveNews', curated);
@@ -6023,19 +6130,19 @@ export class DataLoaderManager implements AppModule {
         }))
       );
 
-      supplementary = await selectCuratedHappyItems(gdeltItems, filterBySentiment);
+      supplementary = await selection.selectCuratedHappyItems(gdeltItems, filterBySentiment);
     } catch (err) {
       console.warn('[App] Happy supplementary pipeline failed, using curated only:', err);
     }
     if (!this.isCurrentNewsLoad(generation)) return;
 
     if (supplementary.length > 0) {
-      const merged = dedupeHappyItems([...curated, ...supplementary]);
+      const merged = selection.dedupeHappyItems([...curated, ...supplementary]);
       merged.sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a));
       this.callPanel('positive-feed', 'renderPositiveNews', merged);
     }
 
-    this.renderHappyStoryPanels(curated);
+    this.renderHappyStoryPanels(curated, selection);
 
     setPersistentCache(
       DataLoaderManager.HAPPY_ITEMS_CACHE_KEY,
@@ -6434,7 +6541,7 @@ export function classifyDigestFetchFailure(error: unknown, deadlineExpired = fal
   if (name === 'AbortError' && deadlineExpired) return 'timeout';
   const status = /^HTTP (\d{3})$/.exec(message)?.[1];
   if (status) return status.startsWith('5') ? 'http-5xx' : 'http-4xx';
-  if (message === 'digest returned 0 categories') return 'empty-body';
+  if (message === 'digest returned 0 categories' || message === 'digest returned no stories') return 'empty-body';
   if (error instanceof TypeError) return 'network';
   return 'other';
 }
@@ -6465,9 +6572,20 @@ function isRetryableDigestFailure(error: unknown, deadlineExpired: boolean): boo
   return kind === 'timeout' || kind === 'network' || kind === 'http-5xx';
 }
 
+// The gateway marks fresh replies no-store while URL revocations are
+// active. Never revive a previously cached story after such a refresh.
+function isRestrictedFreshDigest(response: Response, data: ListFeedDigestResponse): boolean {
+  return (data?.coverage?.state === 'complete' || data?.coverage?.state === 'partial')
+    && !data.coverage.servedStale && /\bno-store\b/i.test(response.headers?.get?.('Cache-Control') ?? '');
+}
+
 class EmptyDigestError extends Error {
-  constructor(readonly unavailable: boolean) {
-    super('digest returned 0 categories');
+  readonly unavailable: boolean;
+  readonly partial?: ListFeedDigestResponse;
+  constructor(data: ListFeedDigestResponse, crossLanguage: boolean) {
+    super('digest returned no stories');
+    this.unavailable = data?.coverage?.state === 'unavailable';
+    if (!crossLanguage && data?.coverage?.state === 'partial') this.partial = data;
   }
 }
 
