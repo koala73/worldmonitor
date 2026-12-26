@@ -22,7 +22,7 @@ description: "AIS 与 OpenSky 中继路径使用的每一个环境变量清单 �
 
 | 变量 | 必填 | 示例 | 说明 |
 | --- | --- | --- | --- |
-| `AISSTREAM_API_KEY` | 是 | `ais_...` | 用于 AIS 上游 WebSocket 数据流。 |
+| `AISSTREAM_API_KEY` | 是，除非 `AIS_FEED_PROVIDER=pelyr` | `ais_...` | 用于默认的 AIS 上游 WebSocket 数据流。使用 `pelyr` 时，改为设置 `PELYR_API_KEY`。 |
 | `RELAY_SHARED_SECRET` | 是 | `wm_relay_prod_...` | 必须与 Vercel 的值完全匹配。 |
 | `RELAY_AUTH_HEADER` | 推荐 | `x-relay-key` | 如果从默认值更改，必须与 Vercel 匹配。 |
 
@@ -40,7 +40,9 @@ description: "AIS 与 OpenSky 中继路径使用的每一个环境变量清单 �
 
 | 变量 | 设置位置 | 默认值 | 必填 | 用途 |
 | --- | --- | --- | --- | --- |
-| `AISSTREAM_API_KEY` | Railway | 无 | 是 | AIS 上游数据源的认证。 |
+| `AISSTREAM_API_KEY` | Railway | 无 | 是，除非 `AIS_FEED_PROVIDER=pelyr` | AIS 上游数据源的认证。 |
+| `AIS_FEED_PROVIDER` | Railway | `aisstream` | 否 | 提供船舶位置数据的供应商：`aisstream` 或 `pelyr`。 |
+| `PELYR_API_KEY` | Railway | 无 | 仅当 `AIS_FEED_PROVIDER=pelyr` 时 | Pelyr 数据流的认证密钥。需要没有区域限制的套餐。 |
 | `VITE_AISSTREAM_API_KEY` | 仅本地开发 | 无 | 否 | 在缺少 `AISSTREAM_API_KEY` 时的本地回退。不建议用于生产环境。 |
 | `PORT` | Railway/本地 | `3004` | 否 | 中继进程的 HTTP 服务器监听端口。 |
 | `WS_RELAY_URL` | Vercel + 服务器处理器 | 无 | 是（针对中继支持的功能） | Vercel/服务器用于访问 Railway 中继的基础 URL。 |

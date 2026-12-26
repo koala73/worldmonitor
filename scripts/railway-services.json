@@ -131,6 +131,7 @@
       "src/locales/*.json",
       "src/services/data-freshness.ts",
       "shared/ais-watchdog.js",
+      "shared/pelyr-feed.js",
       "shared/ais-vessel-type.js",
       "shared/chokepoint-transit-gates.js",
       "shared/chokepoint-transit-store.js",
