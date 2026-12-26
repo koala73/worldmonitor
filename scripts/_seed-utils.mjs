@@ -3677,12 +3677,15 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
     // Verify (best-effort: write already succeeded, don't fail the job on transient read issues)
     // The first attempt compares the stored length with the bytes just published.
     // Anything but an exact match (missing key, changed value, STRLEN refused)
-    // leaves the verdict to the full read, as does a published null, whose length
-    // would match although readers get nothing.
+    // leaves the verdict to the full read. It proves length, not content. Only a
+    // plain object or array qualifies: null, Infinity or a toJSON result can store
+    // a matching length that readers unwrap to nothing.
+    const lengthProvesPublish = publishData !== null && typeof publishData === 'object'
+      && typeof publishData.toJSON !== 'function';
     let verified = false;
     for (let attempt = 0; attempt < SEED_VERIFY_ATTEMPTS; attempt++) {
       try {
-        verified = attempt === 0 && publishData
+        verified = attempt === 0 && lengthProvesPublish
           ? await storedLengthMatches(canonicalKey, payloadBytes)
           : !!(await verifySeedKey(canonicalKey));
         if (verified) break;

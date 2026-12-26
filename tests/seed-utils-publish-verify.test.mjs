@@ -138,11 +138,17 @@ for (const [name, value] of [
   });
 }
 
-test('a published null whose length matches is not verified', async () => {
-  const result = await seed({ data: { items: [] }, publishTransform: () => null });
-  assertNotVerified(result);
-  assert.deepEqual(result.ops, ['GET', 'GET']);
-});
+for (const [name, value] of [
+  ['null', null],
+  ['Infinity, which serializes to null', Infinity],
+  ['an object whose toJSON returns null', { toJSON: () => null }],
+]) {
+  test(`publishing ${name} is not verified although the length matches`, async () => {
+    const result = await seed({ data: { items: [] }, publishTransform: () => value });
+    assertNotVerified(result);
+    assert.deepEqual(result.ops, ['GET', 'GET']);
+  });
+}
 
 test('a usable value of another length is verified by reading it', async () => {
   const result = await seed({ afterPublish: async () => { store.set(KEY, '{"items":[1]}'); } });
