@@ -126,6 +126,8 @@ const EXCLUDED_FROM_MCP = new Map([
     'dashboard-internal: DriveBC Open511 events union onto the canadaRoads map layer (#6611); not a queryable MCP slice.'],
   ['prediction:markets-country-index:v1',
     'dashboard-internal: per-country projection read by the country-brief prediction RPC. The MCP get_prediction_markets tool exposes the canonical prediction:markets-bootstrap:v1 feed; adding this index to its _cacheKeys would return the complete country map and change the tool response envelope.'],
+  ['intelligence:country-facts:wikidata:v1',
+    'dashboard-internal: scheduled Wikidata country facts corpus served per-country by GetCountryFacts for the country panel; not a standalone MCP slice (#12843).'],
 
   // ===========================================================================
   // Intermediate / pipeline keys (data surfaces through a sibling tool)
