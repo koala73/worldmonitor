@@ -138,6 +138,24 @@ describe('cross-edition panels read the digests of every edition that carries th
     expect(setRefreshDegraded).toHaveBeenLastCalledWith(false);
   });
 
+  it('retires only the withdrawn edition from a merged panel during an outage', async () => {
+    vi.stubGlobal('fetch', digestFetch({
+      finance: editionDigest('markets', ['Finance Wire']),
+      commodity: editionDigest('markets', ['Commodity Desk']),
+    }));
+    const loader = await makeLoader();
+    const sources = feeds(['Finance Wire', 'Commodity Desk']);
+    await loader.loadNewsCategory('markets', sources, null, true, OPTIONS);
+    await vi.waitFor(() => expect(mocks.saved.size).toBe(2));
+    mocks.saved.clear();
+    (loader as unknown as { crossEditionDigests: Map<string, unknown> }).crossEditionDigests.clear();
+    vi.stubGlobal('fetch', async (input: string) => new URL(input, 'https://fixture.test').searchParams.get('variant') === 'finance'
+      ? Response.json({ categories: {}, coverage: { state: 'complete' } }, { headers: { 'Cache-Control': 'no-store' } })
+      : new Response('', { status: 503 }));
+    const items = await loader.loadNewsCategory('markets', sources, null, true, OPTIONS);
+    expect(items.map(item => item.source)).toEqual(['Commodity Desk', 'Commodity Desk']);
+  });
+
   it('caps the merged panel at 40 items and keeps every source represented', async () => {
     const sources = Array.from({ length: 12 }, (_, i) => `Source ${i}`);
     vi.stubGlobal('fetch', digestFetch({

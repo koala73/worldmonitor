@@ -964,6 +964,67 @@ describe('digest coverage follows the selected browser response', () => {
       expect(render.mock.calls[0]![2]).toEqual(restricted ? null : { digest: saved, servedStale: true });
     });
 
+    it.each(['outage', 'restricted empty', 'late replacement', 'between panels'])('rechecks category and Intel copies on %s', async (scenario) => {
+      const { loader, internal, ctx } = await makeLoader();
+      const politics = vi.fn();
+      const intel = vi.fn();
+      ctx.newsPanels = {
+        politics: { renderNews: politics, setDeviation: vi.fn() },
+        intel: { renderNews: intel, setDeviation: vi.fn() },
+      } as unknown as AppContext['newsPanels'];
+      ctx.monitors = [];
+      internal.resolveEnabledNewsCategories = () => [{
+        key: 'politics', feeds: [{ name: 'source-0', url: 'https://fixture.test/rss' }], isCustom: false,
+      }];
+      internal.clusterNewsForGeneration = async () => ({ clusters: [] });
+      const prior = digest('complete', 1);
+      prior.categories.intel = {
+        items: prior.categories.politics!.items.map(item => ({ ...item, source: INTEL_SOURCES[0]!.name })),
+      };
+      if (scenario === 'late replacement' || scenario === 'between panels') {
+        internal.lastGoodDigest = { key: internal.digestCacheKey(), data: prior };
+        Object.assign(loader, { digestFirstPaintGraceMs: 0 });
+        let finish!: (response: Response) => void;
+        vi.mocked(globalThis.fetch).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+        const replacement = digest('partial', 1);
+        replacement.categories = { world: replacement.categories.politics! };
+        const revoke = () => finish(Response.json(replacement, { headers: { 'Cache-Control': 'no-store' } }));
+        if (scenario === 'between panels') {
+          const loadCategory = internal.loadNewsCategory.bind(loader);
+          vi.spyOn(internal, 'loadNewsCategory').mockImplementationOnce(async (...args) => {
+            const items = await loadCategory(...args);
+            revoke();
+            await vi.waitFor(() => expect(internal.lastGoodDigest).toBeNull());
+            return items;
+          });
+          await loader.loadNews();
+          expect(politics.mock.calls[0]![0]).toHaveLength(1);
+          expect(intel.mock.calls.every(([items]) => items.length === 0)).toBe(true);
+        } else {
+          await loader.loadNews({ onFirstPaint: () => {
+            expect(ctx.newsByCategory.politics).toHaveLength(1);
+            expect(ctx.newsByCategory.intel).toHaveLength(1);
+            revoke();
+          } });
+        }
+      } else {
+        vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(prior));
+        await loader.loadNews();
+        expect(ctx.allNews).toHaveLength(2);
+        internal.lastGoodDigest = null;
+        vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(digest('partial', 0), {
+          headers: { 'Cache-Control': scenario === 'outage' ? 'public' : 'no-store' },
+        }));
+        await loader.loadNews();
+      }
+      const count = scenario === 'outage' ? 1 : 0;
+      expect(ctx.newsByCategory.politics).toHaveLength(count);
+      expect(ctx.newsByCategory.intel).toHaveLength(count);
+      expect(ctx.allNews).toHaveLength(count * 2);
+      expect(politics.mock.lastCall![0]).toHaveLength(count);
+      expect(intel.mock.lastCall![0]).toHaveLength(count);
+    });
+
     it('ignores a surviving storage entry only in the revoked scope', async () => {
       const { internal } = await makeLoader();
       const cache = await import('@/services/persistent-cache');

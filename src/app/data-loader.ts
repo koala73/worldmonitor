@@ -532,6 +532,9 @@ export class DataLoaderManager implements AppModule {
   // Storage deletion is best effort. For the rest of this page use only a
   // new in-memory copy for this scope, even if a backend still has old data.
   private readonly digestRevocations = new Map<string, symbol>();
+  // A merged panel can contain stories from several editions. Keep each
+  // row's origin through sorting, carry-forward and time-range changes.
+  private readonly newsItemScopes = new WeakMap<NewsItem, readonly string[]>();
   private readonly digestPersistenceQueue = new DigestPersistenceQueue<ListFeedDigestResponse>({
     cacheMaxAgeMs: this.persistedDigestMaxAgeMs,
     read: (key) => getPersistentCache<ListFeedDigestResponse>(key),
@@ -833,7 +836,13 @@ export class DataLoaderManager implements AppModule {
     const missing = sourcesBelowCap(delivered, feeds.filter(feed => digestCarriesFeed(feed, language)).map(feed => feed.name));
     if (missing.length === 0) return [];
     const wanted = new Set(missing);
-    return (await fetchSourceItems(editions, category, missing, language)).filter(item => wanted.has(item.source));
+    // The fill RPC does not identify which of the requested editions supplied
+    // a row. Discard the fill if any of them was revoked during the request.
+    const keys = editions.map(edition => digestCacheKey(edition, language));
+    const revisions = keys.map(key => this.digestRevocations.get(key));
+    const rows = await fetchSourceItems(editions, category, missing, language);
+    if (keys.some((key, i) => this.digestRevocations.get(key) !== revisions[i])) return [];
+    return this.trackDigestItems(rows.filter(item => wanted.has(item.source)), keys);
   }
 
   /**
@@ -879,10 +888,15 @@ export class DataLoaderManager implements AppModule {
     if (editions.length === 0) return null;
     const language = getCurrentLanguage();
     const selections = await Promise.all(editions.map(edition => this.selectEditionDigest(edition, language)));
-    const carrying = selections.filter((s): s is SelectedNewsDigest => !!s?.digest.categories && category in s.digest.categories);
+    const carrying = selections.flatMap((selection, i) => {
+      const bucket = selection?.digest.categories?.[category];
+      if (!selection || !bucket) return [];
+      const items = this.trackDigestItems((bucket.items ?? []).map(protoItemToNewsItem), [digestCacheKey(editions[i]!, language)]);
+      return [{ items, servedStale: selection.servedStale }];
+    });
     if (carrying.length === 0) return null;
     return {
-      items: carrying.flatMap(s => (s.digest.categories[category]?.items ?? []).map(protoItemToNewsItem)),
+      items: carrying.flatMap(s => s.items),
       servedStale: carrying.some(s => s.servedStale),
       complete: carrying.length === editions.length,
     };
@@ -1150,6 +1164,32 @@ export class DataLoaderManager implements AppModule {
     }));
   }
 
+  private trackDigestItems(items: NewsItem[], keys: readonly string[]): NewsItem[] {
+    for (const item of items) this.newsItemScopes.set(item, keys);
+    return items;
+  }
+
+  private async invalidateDigest(key: string): Promise<void> {
+    this.digestRevocations.set(key, Symbol());
+    if (this.lastGoodDigest?.key === key) this.lastGoodDigest = null;
+    this.lastGoodDigestWriteSeq++;
+    // Retire already painted rows before another batch can borrow them.
+    // Replacing the array also cancels pending fills for that render.
+    const keep = (item: NewsItem): boolean => !this.newsItemScopes.get(item)?.includes(key);
+    this.ctx.allNews = this.ctx.allNews.filter(keep);
+    for (const [category, items] of Object.entries(this.ctx.newsByCategory)) {
+      const remaining = items.filter(keep);
+      if (remaining.length === items.length) continue;
+      try {
+        this.renderNewsForCategory(category, remaining);
+      } catch (error) {
+        // A broken panel must not prevent revocation in other panels or storage.
+        console.warn('[News] Could not redraw panel after digest revocation', error);
+      }
+    }
+    await this.digestPersistenceQueue.invalidate(() => deletePersistentCache(key));
+  }
+
   /**
    * Write the fresh digest to `digest:last-good`, unless that would shrink it.
    *
@@ -1165,13 +1205,6 @@ export class DataLoaderManager implements AppModule {
    * the fallback at the cost of the load it is protecting. A read failure is
    * treated as "nothing cached" and the write proceeds — the previous behaviour.
    */
-  private async invalidateDigest(key: string): Promise<void> {
-    this.digestRevocations.set(key, Symbol());
-    if (this.lastGoodDigest?.key === key) this.lastGoodDigest = null;
-    this.lastGoodDigestWriteSeq++;
-    await this.digestPersistenceQueue.invalidate(() => deletePersistentCache(key));
-  }
-
   private persistDigest(key: string, data: ListFeedDigestResponse): void {
     this.digestPersistenceQueue.enqueue(key, data);
   }
@@ -2148,7 +2181,7 @@ export class DataLoaderManager implements AppModule {
         recordSelectedFreshness(digestServedStale);
         this.setNewsRefreshDegraded(category, digestServedStale);
         const delivered = (digest.categories[category]?.items ?? []).map(protoItemToNewsItem);
-        const items = delivered.filter(i => enabledNames.has(i.source));
+        const items = this.trackDigestItems(delivered.filter(i => enabledNames.has(i.source)), [this.digestCacheKey()]);
 
         void ingestTrendingHeadlines(items.map(i => ({
           title: i.title,
@@ -2439,6 +2472,7 @@ export class DataLoaderManager implements AppModule {
     // The server builds intel into the full edition's digest only, so an Intel
     // Feed added on another edition reads that one.
     const readsFullEdition = SITE_VARIANT !== 'full' && !(digestSelection?.digest.categories && 'intel' in digestSelection.digest.categories);
+    const language = getCurrentLanguage();
     let selection = digestSelection;
     if (readsFullEdition) {
       // A superseded load must not replace the newer load's fetch or
@@ -2447,7 +2481,7 @@ export class DataLoaderManager implements AppModule {
       // One fetch per load: the pending pass starts it without holding the
       // home-digest replay, and the final pass awaits the same request.
       if (this.fullEditionIntel?.generation !== generation) {
-        this.fullEditionIntel = { generation, selection: this.selectEditionDigest('full', getCurrentLanguage()) };
+        this.fullEditionIntel = { generation, selection: this.selectEditionDigest('full', language) };
       }
       if (!options.digestPending) {
         selection = await this.fullEditionIntel.selection;
@@ -2467,6 +2501,7 @@ export class DataLoaderManager implements AppModule {
       const intel = (digest.categories['intel']?.items ?? [])
         .map(protoItemToNewsItem)
         .filter(i => enabledIntelNames.has(i.source));
+      this.trackDigestItems(intel, [readsFullEdition ? digestCacheKey('full', language) : this.digestCacheKey(language)]);
       // #7084: same effective-freshness and request-generation gate as the
       // category digest branch above.
       if (!digestServedStale) {
@@ -2857,6 +2892,10 @@ export class DataLoaderManager implements AppModule {
     const fallbackSelection = fallbackDigest
       ? { digest: fallbackDigest, servedStale: true }
       : null;
+    // A slow live response can revoke a snapshot between category batches
+    // or before Intel renders, after the grace period already selected it.
+    const currentSelection = (selection: SelectedNewsDigest | null) =>
+      selection === fallbackSelection && this.digestRevocations.get(fallbackKey) !== revocation ? null : selection;
 
     const categories = this.resolveEnabledNewsCategories();
     // Snapshot beside the categories: `ctx.disabledSources` is mutated IN PLACE by
@@ -2876,14 +2915,14 @@ export class DataLoaderManager implements AppModule {
         categoryConcurrency,
         digestPromise,
         // A no-store response can revoke the captured copy during the grace period.
-        getFallbackDigest: () => this.digestRevocations.get(fallbackKey) === revocation ? fallbackSelection : null,
+        getFallbackDigest: () => currentSelection(fallbackSelection),
         digestGraceMs: this.digestFirstPaintGraceMs,
         onFirstPaint: options.onFirstPaint,
         loadCategory: ({ key, feeds, isCustom }, selection, options) => (
           this.loadNewsCategory(
             key,
             feeds,
-            selection,
+            currentSelection(selection),
             isCustom,
             options,
             generation,
@@ -2893,7 +2932,7 @@ export class DataLoaderManager implements AppModule {
         loadIntel: loadsIntel
           ? (selection, options) => (
             this.loadIntelNews(
-              selection,
+              currentSelection(selection),
               options,
               generation,
               servedStale => { intelServedStale = servedStale; },
