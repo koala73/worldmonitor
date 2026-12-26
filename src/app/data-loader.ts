@@ -145,7 +145,6 @@ import { classifyNewsItem } from '@/services/positive-classifier';
 // inside loadRenewableData so it doesn't parse/execute at boot — the renewable
 // panel is below-fold and its load is viewport-gated (shouldLoad('renewable')).
 import { filterBySentiment } from '@/services/sentiment-gate';
-import { dedupeHappyItems, isBreakthroughStory, isHeroStory, selectCuratedHappyItems } from '@/services/happy-selection';
 import type { PositiveGeoEvent } from '@/services/positive-events-geo';
 import type { HappyContentCategory } from '@/services/positive-classifier';
 import { deletePersistentCache, getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
@@ -532,9 +531,11 @@ export class DataLoaderManager implements AppModule {
   // Storage deletion is best effort. For the rest of this page use only a
   // new in-memory copy for this scope, even if a backend still has old data.
   private readonly digestRevocations = new Map<string, symbol>();
-  // A merged panel can contain stories from several editions. Keep each
-  // row's origin through sorting, carry-forward and time-range changes.
-  private readonly newsItemScopes = new WeakMap<NewsItem, readonly string[]>();
+  // A panel and a completed batch can still hold different arrays of the
+  // same rows. Each batch shares one check against its original revisions.
+  private readonly newsItemValidity = new WeakMap<NewsItem, () => boolean>();
+  private readonly isCurrentNewsItem = (item: NewsItem): boolean => this.newsItemValidity.get(item)?.() ?? true;
+  private newsLocationsInvalidated = false;
   private readonly digestPersistenceQueue = new DigestPersistenceQueue<ListFeedDigestResponse>({
     cacheMaxAgeMs: this.persistedDigestMaxAgeMs,
     read: (key) => getPersistentCache<ListFeedDigestResponse>(key),
@@ -839,9 +840,9 @@ export class DataLoaderManager implements AppModule {
     // The fill RPC does not identify which of the requested editions supplied
     // a row. Discard the fill if any of them was revoked during the request.
     const keys = editions.map(edition => digestCacheKey(edition, language));
-    const revisions = keys.map(key => this.digestRevocations.get(key));
+    const current = this.digestValidity(keys);
     const rows = await fetchSourceItems(editions, category, missing, language);
-    if (keys.some((key, i) => this.digestRevocations.get(key) !== revisions[i])) return [];
+    if (!current()) return [];
     return this.trackDigestItems(rows.filter(item => wanted.has(item.source)), keys);
   }
 
@@ -1164,8 +1165,14 @@ export class DataLoaderManager implements AppModule {
     }));
   }
 
+  private digestValidity(keys: readonly string[]): () => boolean {
+    const revisions = keys.map(key => this.digestRevocations.get(key));
+    return () => keys.every((key, i) => this.digestRevocations.get(key) === revisions[i]);
+  }
+
   private trackDigestItems(items: NewsItem[], keys: readonly string[]): NewsItem[] {
-    for (const item of items) this.newsItemScopes.set(item, keys);
+    const current = this.digestValidity(keys);
+    for (const item of items) this.newsItemValidity.set(item, current);
     return items;
   }
 
@@ -1175,10 +1182,10 @@ export class DataLoaderManager implements AppModule {
     this.lastGoodDigestWriteSeq++;
     // Retire already painted rows before another batch can borrow them.
     // Replacing the array also cancels pending fills for that render.
-    const keep = (item: NewsItem): boolean => !this.newsItemScopes.get(item)?.includes(key);
-    this.ctx.allNews = this.ctx.allNews.filter(keep);
+    this.newsLocationsInvalidated = true;
+    this.ctx.allNews = this.ctx.allNews.filter(this.isCurrentNewsItem);
     for (const [category, items] of Object.entries(this.ctx.newsByCategory)) {
-      const remaining = items.filter(keep);
+      const remaining = items.filter(this.isCurrentNewsItem);
       if (remaining.length === items.length) continue;
       try {
         this.renderNewsForCategory(category, remaining);
@@ -2957,7 +2964,7 @@ export class DataLoaderManager implements AppModule {
 
     const collectedNews: NewsItem[] = [];
     for (const { key } of categories) {
-      const items = categoryItemsByKey.get(key) ?? [];
+      const items = (categoryItemsByKey.get(key) ?? []).filter(this.isCurrentNewsItem);
       // Tag items with content categories for happy variant
       if (SITE_VARIANT === 'happy') {
         for (const item of items) {
@@ -2970,7 +2977,7 @@ export class DataLoaderManager implements AppModule {
     }
 
     if (loadsIntel) {
-      collectedNews.push(...intelItems);
+      collectedNews.push(...intelItems.filter(this.isCurrentNewsItem));
     }
 
     this.ctx.allNews = collectedNews;
@@ -3085,8 +3092,11 @@ export class DataLoaderManager implements AppModule {
           ? { corroboration: assessCorroboration(evidenceFromCluster(c)) }
           : {}),
       }));
-      if (geoLocated.length > 0 || landed) {
+      // Ordinary outages keep the last pins. An explicit withdrawal must
+      // replace them even when the new edition has no locations at all.
+      if (geoLocated.length > 0 || landed || this.newsLocationsInvalidated) {
         this.ctx.map?.setNewsLocations(geoLocated);
+        this.newsLocationsInvalidated = false;
       }
     } catch (error) {
       if (!this.isCurrentNewsLoad(generation)) return;
@@ -6046,14 +6056,17 @@ export class DataLoaderManager implements AppModule {
         pubDate: new Date(displayPubDateMs(item)),
       }));
 
-      this.renderHappyStoryPanels(items);
+      this.renderHappyStoryPanels(items, await import('@/services/happy-selection'));
       this.callPanel('positive-feed', 'renderPositiveNews', items);
     } catch (err) {
       console.warn('[App] Happy panel cache hydration failed:', err);
     }
   }
 
-  private renderHappyStoryPanels(items: NewsItem[]): void {
+  private renderHappyStoryPanels(
+    items: NewsItem[],
+    { isBreakthroughStory, isHeroStory }: typeof import('@/services/happy-selection'),
+  ): void {
     this.callPanel('breakthroughs', 'setItems', items.filter(isBreakthroughStory));
     this.callPanel('spotlight', 'setHeroStory',
       items.filter(isHeroStory).sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a))[0]
@@ -6064,7 +6077,9 @@ export class DataLoaderManager implements AppModule {
   }
 
   private async loadHappySupplementaryAndRender(generation: number): Promise<void> {
-    const curated = await selectCuratedHappyItems(this.ctx.happyAllItems, filterBySentiment);
+    const selection = await import('@/services/happy-selection');
+    if (!this.isCurrentNewsLoad(generation)) return;
+    const curated = await selection.selectCuratedHappyItems(this.ctx.happyAllItems, filterBySentiment);
     if (!this.isCurrentNewsLoad(generation)) return;
     this.ctx.happyAllItems = curated;
     this.callPanel('positive-feed', 'renderPositiveNews', curated);
@@ -6085,19 +6100,19 @@ export class DataLoaderManager implements AppModule {
         }))
       );
 
-      supplementary = await selectCuratedHappyItems(gdeltItems, filterBySentiment);
+      supplementary = await selection.selectCuratedHappyItems(gdeltItems, filterBySentiment);
     } catch (err) {
       console.warn('[App] Happy supplementary pipeline failed, using curated only:', err);
     }
     if (!this.isCurrentNewsLoad(generation)) return;
 
     if (supplementary.length > 0) {
-      const merged = dedupeHappyItems([...curated, ...supplementary]);
+      const merged = selection.dedupeHappyItems([...curated, ...supplementary]);
       merged.sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a));
       this.callPanel('positive-feed', 'renderPositiveNews', merged);
     }
 
-    this.renderHappyStoryPanels(curated);
+    this.renderHappyStoryPanels(curated, selection);
 
     setPersistentCache(
       DataLoaderManager.HAPPY_ITEMS_CACHE_KEY,

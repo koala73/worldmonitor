@@ -964,6 +964,41 @@ describe('digest coverage follows the selected browser response', () => {
       expect(render.mock.calls[0]![2]).toEqual(restricted ? null : { digest: saved, servedStale: true });
     });
 
+    it('does not restore a withdrawn edition from a completed category batch when committing news', async () => {
+      const { loader, internal, ctx } = await makeLoader();
+      const updateHotspotActivity = vi.fn();
+      ctx.map = { updateHotspotActivity, setNewsLocations: vi.fn() } as unknown as AppContext['map'];
+      ctx.monitors = [];
+      internal.resolveEnabledNewsCategories = () => [{
+        key: 'markets', isCustom: true,
+        feeds: ['finance', 'commodity'].map(name => ({ name, url: 'https://fixture.test/rss' })),
+      }];
+      internal.tryFetchDigest = async () => null;
+      vi.mocked(globalThis.fetch).mockImplementation(async input => {
+        const source = new URL(String(input), 'https://fixture.test').searchParams.get('variant')!;
+        const data = digest('complete', 1);
+        data.categories = { markets: { items: data.categories.politics!.items.map(row => ({ ...row, source, link: 'https://fixture.test/' + source })) } };
+        return Response.json(data);
+      });
+      internal.loadIntelNews = async () => {
+        expect(ctx.newsByCategory.markets).toHaveLength(2);
+        // A later batch refreshes the expired finance cache before the pass commits.
+        (loader as unknown as { crossEditionDigests: Map<string, unknown> }).crossEditionDigests.clear();
+        vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(digest('complete', 0), {
+          headers: { 'Cache-Control': 'no-store' },
+        }));
+        await internal.fetchEditionDigest('finance', 'en');
+        return [];
+      };
+      const cluster = vi.fn(async () => ({ clusters: [] }));
+      internal.clusterNewsForGeneration = cluster;
+      await loader.loadNews();
+      expect(ctx.newsByCategory.markets?.map(row => row.source)).toEqual(['commodity']);
+      expect(ctx.allNews).toEqual(ctx.newsByCategory.markets);
+      expect(updateHotspotActivity).toHaveBeenCalledWith(ctx.allNews);
+      expect(cluster).toHaveBeenCalledWith(ctx.allNews, expect.any(Number));
+    });
+
     it.each(['outage', 'restricted empty', 'late replacement', 'between panels'])('rechecks category and Intel copies on %s', async (scenario) => {
       const { loader, internal, ctx } = await makeLoader();
       const politics = vi.fn();
@@ -1011,11 +1046,14 @@ describe('digest coverage follows the selected browser response', () => {
         vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(prior));
         await loader.loadNews();
         expect(ctx.allNews).toHaveLength(2);
+        const setNewsLocations = vi.fn();
+        ctx.map = { setNewsLocations, updateHotspotActivity: vi.fn() } as unknown as AppContext['map'];
         internal.lastGoodDigest = null;
         vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(digest('partial', 0), {
           headers: { 'Cache-Control': scenario === 'outage' ? 'public' : 'no-store' },
         }));
         await loader.loadNews();
+        if (scenario === 'restricted empty') expect(setNewsLocations).toHaveBeenCalledWith([]);
       }
       const count = scenario === 'outage' ? 1 : 0;
       expect(ctx.newsByCategory.politics).toHaveLength(count);
