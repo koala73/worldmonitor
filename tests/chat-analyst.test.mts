@@ -1048,6 +1048,76 @@ function captureConsole() {
   };
 }
 
+describe('assembleAnalystContext — country energy spine', { concurrency: 1 }, () => {
+  const key = `${ENERGY_SPINE_KEY_PREFIX}JP`;
+  const direct = {
+    'energy:jodi-oil:v1:JP': { diesel: { demandKbd: 80 } },
+    'energy:jodi-gas:v1:JP': { totalImportsTj: 6000 },
+    'energy:iea-oil-stocks:v1:JP': { daysOfCover: 95 },
+    'energy:ember:v1:JP': { fossilShare: 55 },
+  };
+
+  it('reads once per eligible turn and uses fresh data and partial coverage on the next turn', async () => {
+    const payloads: Record<string, unknown> = {
+      ...direct,
+      [key]: {
+        coverage: { hasJodiOil: true, hasJodiGas: true, hasIeaStocks: true },
+        oil: { dieselDemandKbd: 120, daysOfCover: 110 },
+        gas: { lngImportsTj: 9000 },
+        electricity: { fossilShare: 64 },
+      },
+    };
+    const harness = withStubbedRedis(payloads);
+    const reads: Record<string, number> = {};
+    async function turn(name: string, domain: string, country?: string) {
+      harness.requestedKeys.length = 0;
+      const ctx = await assembleAnalystContext(country, domain);
+      reads[name] = harness.requestedKeys.filter(k => k.startsWith(ENERGY_SPINE_KEY_PREFIX)).length;
+      return ctx;
+    }
+    try {
+      for (const domain of ['all', 'economic', 'geo']) {
+        const ctx = await turn(domain, domain, 'JP');
+        assert.equal(ctx.productSupply, 'Oil product supply: diesel 120 kbd demand');
+        assert.equal(ctx.gasFlows, 'Gas: total imports 9 PJ');
+        assert.equal(ctx.oilStocksCover, domain === 'geo' ? undefined : 'IEA oil stocks: 110 days of cover');
+        assert.equal(ctx.electricityMix, 'Electricity generation mix: fossil 64%');
+        assert.equal(harness.requestedKeys.includes(SPR_POLICIES_KEY), domain !== 'geo');
+        assert.deepEqual(harness.requestedKeys.filter(k => k in direct), []);
+      }
+      await turn('military', 'military', 'JP');
+      await turn('noCountry', 'all');
+
+      payloads[key] = { electricity: { fossilShare: 49 } };
+      const next = await turn('next', 'all', 'JP');
+      assert.equal(next.productSupply, 'Oil product supply: diesel 80 kbd demand');
+      assert.equal(next.gasFlows, 'Gas: total imports 6 PJ');
+      assert.equal(next.oilStocksCover, undefined);
+      assert.equal(next.electricityMix, 'Electricity generation mix: fossil 49%');
+      assert.deepEqual(reads, { all: 1, economic: 1, geo: 1, military: 0, noCountry: 0, next: 1 });
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('keeps direct fallbacks and reserve policy when the spine GET fails', async () => {
+    const harness = withStubbedRedis({
+      ...direct,
+      [SPR_POLICIES_KEY]: { policies: { JP: { regime: 'government_spr' } } },
+    }, { failKeys: [key] });
+    try {
+      const ctx = await assembleAnalystContext('JP', 'economic');
+      assert.equal(ctx.productSupply, 'Oil product supply: diesel 80 kbd demand');
+      assert.equal(ctx.gasFlows, 'Gas: total imports 6 PJ');
+      assert.equal(ctx.oilStocksCover, 'IEA oil stocks: 95 days of cover (obligation: 90 days). Reserve policy: government strategic reserve');
+      assert.equal(ctx.electricityMix, 'Electricity generation mix: fossil 55%');
+      assert.equal(harness.requestedKeys.filter(k => k === key).length, 1);
+    } finally {
+      harness.restore();
+    }
+  });
+});
+
 describe('assembleAnalystContext — liveHeadlines source of truth', { concurrency: 1 }, () => {
   it('sources headlines from the materialized Redis snapshot and never fetches the GDELT DOC API', async () => {
     const harness = withStubbedRedis({ [GDELT_INTEL_KEY]: gdeltIntelFixture() });
