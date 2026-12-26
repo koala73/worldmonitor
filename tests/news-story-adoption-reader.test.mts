@@ -54,13 +54,13 @@ describe('news digest adoption-state reader', () => {
     t.mock.method(console, 'info', (line: string) => logs.push(line));
     const ctx = new DigestLifecycle({ waitUntil() {} });
     const responses = [
-      [{ result: ['private-target'] }, { result: ['1000', '2000', '1'] }],
+      [{ result: ['private-target', null] }, { result: ['1000', '2000', '1'] }, { result: [null, null, null] }],
       [{ result: ['900', '2000', '1'] }],
     ];
     globalThis.fetch = async () => redisResponse(responses.shift());
     await __testing__.withRefreshSlot(() => runWithUsageScope({
       ctx, requestId: 'private-request', customerId: null, route: 'digest', tier: 0,
-    }, () => __testing__.readAdoptionState(['private-member'], 0, Date.now() + 11_000)));
+    }, () => __testing__.readAdoptionState(['private-member', 'private-other'], 0, Date.now() + 11_000)));
     ctx.finish(200);
     const records = logs.filter(line => line.startsWith('[digest-adoption] '));
     assert.equal(records.length, 1);
@@ -71,7 +71,7 @@ describe('news digest adoption-state reader', () => {
     assert.equal(log.reads.length, 2);
     for (const [index, read] of log.reads.entries()) {
       assert.equal(read.kind, index ? 'target' : 'member');
-      assert.equal(read.commands, index ? 1 : 2);
+      assert.equal(read.commands, index ? 1 : 3);
       assert.equal(read.slots, 1);
       assert.equal(read.queued, 0);
       assert.ok(read.remaining_ms > read.timeout_ms);

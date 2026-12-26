@@ -696,7 +696,8 @@ export async function getCachedJsonBatchByMget(keys: string[]): Promise<Map<stri
   for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
     chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
   }
-  const replies = await runRedisPipeline(chunks.map((chunk) => ['MGET', ...chunk]));
+  const reply: unknown = await runRedisPipeline(chunks.map((chunk) => ['MGET', ...chunk]));
+  const replies = Array.isArray(reply) ? (reply as RedisCommandResult[]) : [];
 
   const result = new Map<string, unknown>();
   let lost = 0;

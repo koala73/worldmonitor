@@ -118,6 +118,25 @@ describe('classification labels are read with MGET', () => {
     assert.deepEqual(warnings, []);
   });
 
+  it('does not throw on a reply that is not an array', async () => {
+    const list = items(2);
+    globalThis.fetch = (async () => new Response('null', { status: 200 })) as typeof fetch;
+    await enrichWithAiCache(list);
+    assert.equal(labelled(list), 0);
+  });
+
+  it('reads the desktop cache in sidecar mode', async () => {
+    process.env.LOCAL_API_MODE = 'tauri-sidecar';
+    const list = items(2);
+    const { sidecarCacheSet } = await import('../server/_shared/sidecar-cache');
+    for (const item of list) sidecarCacheSet(await buildClassifyCacheKey(item.title), JSON.parse(LABEL), 60);
+    fakeRedis(new Map());
+    await enrichWithAiCache(list);
+    assert.equal(labelled(list), 2);
+    assert.equal(requests.length, 0);
+    assert.deepEqual(warnings, []);
+  });
+
   it('keeps keyword labels when the request fails', async () => {
     const list = items(3);
     globalThis.fetch = (async () => new Response('{}', { status: 500 })) as typeof fetch;
