@@ -325,13 +325,19 @@ async function readCachedTier(tier: 'fast' | 'slow', mode: 'online' | 'offline' 
   }
 }
 
-// The persistent reader treats a write pending for 500 ms as a miss. Keep
-// only the omitted seismic data available during our own write.
-let pendingQuakes: { data: unknown; updatedAt: number } | undefined;
+// Only for consumers that have exhausted their own RPC and breaker. The
+// persistent reader can miss the tier while its replacement is being written.
+const omitted = new Map<string, { data: unknown; updatedAt: number }>();
+
+export function getOmittedBootstrapEntry(key: string, unavailable: boolean) {
+  const entry = omitted.get(key);
+  if (unavailable && entry && Date.now() - entry.updatedAt <= BOOTSTRAP_CACHE_MAX_AGE_MS) return entry;
+  // A usable response (including a live empty list) supersedes the snapshot.
+  omitted.delete(key);
+}
 
 export async function readSavedEarthquakes(): Promise<Earthquake[] | undefined> {
-  if (pendingQuakes && Date.now() - pendingQuakes.updatedAt > BOOTSTRAP_CACHE_MAX_AGE_MS) return;
-  const data = pendingQuakes ? pendingQuakes.data : (await readCachedTier('fast', 'online'))?.data.earthquakes;
+  const data = getOmittedBootstrapEntry('earthquakes', true)?.data ?? (await readCachedTier('fast', 'online'))?.data.earthquakes;
   const list = (data as { earthquakes?: Earthquake[] } | undefined)?.earthquakes;
   return Array.isArray(list) ? list : undefined;
 }
@@ -437,7 +443,6 @@ async function fetchTier(
 
   const mergedData = { ...liveData };
   let saveUpdatedAt: number | undefined;
-  let quakes: typeof pendingQuakes;
 
   if (missingKeys.length > 0) {
     // Keep offline-only keys even after their online fallback budget expires.
@@ -453,7 +458,9 @@ async function fetchTier(
         if (!(key in mergedData) && cached.data[key] !== undefined) {
           mergedData[key] = cached.data[key];
           timestamps[key] = cached.timestamps[key] ?? cached.updatedAt;
-          if (key === 'earthquakes') quakes = { data: mergedData[key], updatedAt: timestamps[key] };
+          if (shouldCommit() && ['earthquakes', 'outages', 'serviceStatuses', 'ddosAttacks'].includes(key)) {
+            omitted.set(key, { data: mergedData[key], updatedAt: timestamps[key] });
+          }
           saveUpdatedAt = Math.min(saveUpdatedAt ?? now, timestamps[key]);
         }
       }
@@ -466,10 +473,7 @@ async function fetchTier(
   // keys absent so their normal RPC recovery runs instead of caching old data.
   populateCache(liveData, shouldCommit);
   if (shouldCommit()) {
-    if (quakes) pendingQuakes = quakes;
-    void setPersistentCache(getTierCacheKey(tier), mergedData, saveUpdatedAt).catch(() => {}).finally(() => {
-      if (pendingQuakes === quakes) pendingQuakes = undefined;
-    });
+    void setPersistentCache(getTierCacheKey(tier), mergedData, saveUpdatedAt).catch(() => {});
   }
   return { source: 'live', updatedAt: null };
 }
@@ -634,7 +638,7 @@ export async function fetchBootstrapData(onSlowSettled?: () => void): Promise<vo
     reservation?.();
   };
   let handedOffToSlowFetch = false;
-  pendingQuakes = undefined;
+  omitted.clear();
   hydrationCache.clear();
   fastTier = slowTier = EMPTY_TIER_STATE;
 
@@ -682,7 +686,7 @@ export const __testing__ = {
   resetBootstrapForTests(): void {
     resetPrimedBootstrapTierForTests();
     cancelBootstrapSlowTier();
-    pendingQuakes = undefined;
+    omitted.clear();
     hydrationCache.clear();
     bootstrapTransferRumTier = null;
     bootstrapTransferRumReported = false;

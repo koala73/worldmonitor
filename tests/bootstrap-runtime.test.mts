@@ -5,6 +5,7 @@ import {
   fetchBootstrapData,
   getBootstrapHydrationState,
   getHydratedData,
+  getOmittedBootstrapEntry,
   markBootstrapAsLive,
   waitForBootstrapSlowTier,
 } from '../src/services/bootstrap';
@@ -470,6 +471,10 @@ describe('Frontend bootstrap runtime behavior', () => {
     assert.equal(getHydratedData('earthquakes'), undefined);
     assert.equal(getHydratedData('outages'), undefined);
     assert.deepEqual(getHydratedData('serviceStatuses'), { services: [] });
+    assert.equal(getOmittedBootstrapEntry('earthquakes', true), undefined);
+    assert.deepEqual(getOmittedBootstrapEntry('outages', true), {
+      data: { items: [] }, updatedAt: stored.data.__wmKeyUpdatedAt.outages,
+    });
     const refreshed = JSON.parse(localStorage.getItem(key)!);
     assert.equal(refreshed.updatedAt, updatedAt);
     assert.equal(refreshed.data.__wmKeyUpdatedAt.earthquakes, updatedAt);

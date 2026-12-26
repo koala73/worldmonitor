@@ -56,6 +56,7 @@ import { withTimeout } from '@/utils/with-timeout';
 import { updateBaseline, calculateDeviation } from '@/services/storage';
 import {
   fetchInternetOutages,
+  getOutagesDataState,
   fetchTrafficAnomalies,
   fetchInternetConnectivity,
   fetchDdosAttacks,
@@ -4327,23 +4328,7 @@ export class DataLoaderManager implements AppModule {
     let protestsUpdated = false;
     let protestGeneration = 0;
 
-    tasks.push((async () => {
-      try {
-        const outages = await fetchInternetOutages();
-        this.ctx.intelligenceCache.outages = outages;
-        await runSignalAggregator(this.ctx.statusPanel, 'outages', (aggregator) => aggregator.ingestOutages(outages));
-        dataFreshness.recordUpdate('outages', outages.length);
-        if (this.ctx.mapLayers.outages) {
-          this.ctx.map?.setOutages(outages);
-          this.ctx.map?.setLayerReady('outages', outages.length > 0);
-          this.ctx.statusPanel?.updateFeed('NetBlocks', { status: 'ok', itemCount: outages.length });
-        }
-        this.deliverOutagesToPanel(outages);
-      } catch (error) {
-        console.error('[Intelligence] Outages fetch failed:', error);
-        dataFreshness.recordError('outages', String(error));
-      }
-    })());
+    tasks.push(this.loadOutages(true));
 
     tasks.push((async () => {
       try {
@@ -4806,23 +4791,32 @@ export class DataLoaderManager implements AppModule {
     this.ctx.map?.setLayerReady('cyberThreats', hasData);
   }
 
-  async loadOutages(): Promise<void> {
-    if (this.ctx.intelligenceCache.outages) {
-      const outages = this.ctx.intelligenceCache.outages;
-      this.ctx.map?.setOutages(outages);
-      this.ctx.map?.setLayerReady('outages', outages.length > 0);
-      this.ctx.statusPanel?.updateFeed('NetBlocks', { status: 'ok', itemCount: outages.length });
-      this.deliverOutagesToPanel(outages);
-      return;
-    }
+  async loadOutages(intelligenceRefresh = false): Promise<void> {
     try {
-      const outages = await fetchInternetOutages();
-      this.ctx.intelligenceCache.outages = outages;
-      this.ctx.map?.setOutages(outages);
-      this.ctx.map?.setLayerReady('outages', outages.length > 0);
-      await runSignalAggregator(this.ctx.statusPanel, 'outages', (aggregator) => aggregator.ingestOutages(outages));
-      this.ctx.statusPanel?.updateFeed('NetBlocks', { status: 'ok', itemCount: outages.length });
-      dataFreshness.recordUpdate('outages', outages.length);
+      const cached = intelligenceRefresh ? undefined : this.ctx.intelligenceCache.outages;
+      const outages = cached ?? await fetchInternetOutages();
+      if (this.ctx.isDestroyed) return;
+      const unavailable = !cached && getOutagesDataState().mode === 'unavailable' && isOutagesConfigured() !== false;
+      if (!intelligenceRefresh || this.ctx.mapLayers.outages) {
+        this.ctx.map?.setOutages(outages);
+        this.ctx.map?.setLayerReady('outages', outages.length > 0);
+        this.ctx.statusPanel?.updateFeed('NetBlocks', {
+          status: unavailable ? (outages.length ? 'warning' : 'error') : 'ok', itemCount: outages.length,
+        });
+      }
+      if (!cached) {
+        // A saved fallback must not become a fresh read on the next layer toggle.
+        if (unavailable) {
+          delete this.ctx.intelligenceCache.outages;
+          dataFreshness.recordError('outages', 'Internet outage refresh unavailable');
+        } else {
+          this.ctx.intelligenceCache.outages = outages;
+          dataFreshness.recordUpdate('outages', outages.length);
+        }
+        if (!unavailable || outages.length) {
+          await runSignalAggregator(this.ctx.statusPanel, 'outages', (aggregator) => aggregator.ingestOutages(outages));
+        }
+      }
       this.deliverOutagesToPanel(outages);
     } catch (error) {
       if (this.ctx.isDestroyed) return;
