@@ -23,10 +23,27 @@ function repoWith(files) {
 }
 
 function check(dir) {
-  return spawnSync(process.execPath, [script, '--check'], { cwd: dir, encoding: 'utf8' });
+  return spawnSync(process.execPath, [script, '--check'], { cwd: dir, encoding: 'utf8', env: { ...process.env, CI: '' } });
 }
 
 describe('audit-outbound-calls --check', () => {
+  it('preserves counts on hits and rechecks edits, untracked files and damaged cache entries', () => {
+    const safe = 'fetch(url, { signal: controller.signal });';
+    const root = repoWith({ 'one.ts': safe, 'two.ts': safe });
+    const first = check(root);
+    assert.equal(first.status, 0, first.stderr);
+    assert.match(first.stdout, /2 with a signal/);
+    assert.equal(check(root).stdout, first.stdout);
+    writeFileSync(join(root, 'two.ts'), 'fetch(url);');
+    writeFileSync(join(root, 'new.ts'), 'window.fetch(url);');
+    const failed = check(root);
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /two\.ts:1/);
+    assert.match(failed.stderr, /new\.ts:1/);
+    writeFileSync(join(root, '.git', 'wm-audit-outbound-calls.mjs.json'), 'broken');
+    assert.equal(check(root).stderr, failed.stderr);
+  });
+
   it('fails and names a fetch with no signal', () => {
     const run = check(repoWith({ 'worker.mjs': "await fetch('https://example.com');\n" }));
     assert.equal(run.status, 1, run.stderr);
