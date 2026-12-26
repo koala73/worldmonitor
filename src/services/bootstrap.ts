@@ -313,22 +313,22 @@ async function readCachedTier(tier: 'fast' | 'slow', allowStale = false): Promis
 } | null> {
   try {
     const cached = await getPersistentCache<Record<string, unknown>>(getTierCacheKey(tier));
-    if (!cached?.data || Object.keys(cached.data).length === 0) return null;
+    if (!cached?.data) return null;
     // A snapshot saved before a key left this tier still holds it. Restoring
     // that copy would let ensureHydrated serve it as an on-demand read, so
     // only the keys the tier holds now are restored.
-    const tierKeys = TIER_KEY_NAMES[tier];
     const times = cached.data.__wmKeyUpdatedAt as Record<string, unknown> | undefined;
     const timestamps: Record<string, number> = {};
+    const data: Record<string, unknown> = {};
     const now = Date.now();
-    const data = Object.fromEntries(Object.entries(cached.data).filter(([key]) => {
-      if (!tierKeys.has(key)) return false;
+    for (const key of TIER_KEY_NAMES[tier]) {
+      if (cached.data[key] === undefined) continue;
       const saved = times?.[key];
-      const time = typeof saved === 'number' && Number.isFinite(saved) && saved <= now ? saved : cached.updatedAt;
-      if (!allowStale && now - time > BOOTSTRAP_CACHE_MAX_AGE_MS) return false;
+      const time = typeof saved === 'number' && saved >= 0 && saved <= now ? saved : cached.updatedAt;
+      if (!allowStale && now - time > BOOTSTRAP_CACHE_MAX_AGE_MS) continue;
+      data[key] = cached.data[key];
       timestamps[key] = time;
-      return true;
-    }));
+    }
     if (Object.keys(data).length === 0) return null;
     return { data, updatedAt: Math.min(...Object.values(timestamps)), timestamps };
   } catch {
@@ -381,35 +381,20 @@ async function fetchTier(
 ): Promise<BootstrapTierHydrationState> {
   let requestStartedAt = performance.now();
   const requestUrl = toApiUrl(`/api/bootstrap?tier=${tier}&public=1`);
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    const cached = await readCachedTier(tier, true); // age gate skipped: any snapshot beats blank offline
-    if (cached) {
-      populateCache(cached.data, shouldCommit);
-      maybeReportBootstrapTransferRum(
-        tier,
-        'cached-fallback',
-        requestStartedAt,
-        -1,
-        -1,
-        shouldCommit,
-      );
-      return { source: 'cached', updatedAt: cached.updatedAt };
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const restore = async (failure: BootstrapTransferRumOutcome | null): Promise<BootstrapTierHydrationState> => {
+    const cached = await readCachedTier(tier, offline);
+    if (cached) populateCache(cached.data, shouldCommit);
+    // An empty but valid response already reported its measured transfer.
+    if (failure) {
+      maybeReportBootstrapTransferRum(tier, cached ? 'cached-fallback' : failure, requestStartedAt, -1, -1, shouldCommit);
     }
-    maybeReportBootstrapTransferRum(
-      tier,
-      'network-error',
-      requestStartedAt,
-      -1,
-      -1,
-      shouldCommit,
-    );
-    return { ...EMPTY_TIER_STATE };
-  }
+    return cached ? { source: 'cached', updatedAt: cached.updatedAt } : { ...EMPTY_TIER_STATE };
+  };
+  if (offline) return restore('network-error');
 
   let liveData: Record<string, unknown> = {};
   let missingKeys: string[] = [];
-  let completedResponse = false;
-  let failedOutcome: Exclude<BootstrapTransferRumOutcome, 'complete' | 'cached-fallback'> | null = null;
 
   try {
     // public=1 gives the shared seed bundle a cache key distinct from the legacy
@@ -434,69 +419,28 @@ async function fetchTier(
         return fetch(requestUrl, { signal, credentials: 'omit' });
       })
       : await fetch(requestUrl, { signal, credentials: 'omit' });
-    if (!resp.ok) {
-      failedOutcome = 'http-error';
-    } else {
-      try {
-        const readTransferBody = shouldMeasureBootstrapTransferRum(tier, shouldCommit);
-        const responseText = readTransferBody ? await resp.text() : null;
-        const measureTransfer = responseText !== null
-          && shouldMeasureBootstrapTransferRum(tier, shouldCommit);
-        const decodedBytes = measureTransfer && responseText !== null ? utf8TextBytes(responseText) : -1;
-        const payload = responseText === null
-          ? validateBootstrapTierPayload(await resp.json() as unknown)
-          : parseBootstrapTierPayload(responseText);
-        if (!payload) {
-          failedOutcome = 'parse-error';
-        } else {
-          completedResponse = true;
-          liveData = payload.data;
-          missingKeys = payload.missing;
-          maybeReportBootstrapTransferRum(
-            tier,
-            Object.keys(liveData).length === 0 ? 'empty' : missingKeys.length > 0 ? 'partial' : 'complete',
-            requestStartedAt,
-            decodedBytes,
-            measureTransfer ? encodedBodySizeResolver(requestUrl, decodedBytes) : -1,
-            shouldCommit,
-          );
-        }
-      } catch (error) {
-        failedOutcome = isAbortFailure(error, signal) ? 'abort' : 'network-error';
-      }
-    }
+    if (!resp.ok) return restore('http-error');
+    const responseText = shouldMeasureBootstrapTransferRum(tier, shouldCommit) ? await resp.text() : null;
+    const measureTransfer = responseText !== null && shouldMeasureBootstrapTransferRum(tier, shouldCommit);
+    const decodedBytes = measureTransfer ? utf8TextBytes(responseText) : -1;
+    const payload = responseText === null
+      ? validateBootstrapTierPayload(await resp.json() as unknown)
+      : parseBootstrapTierPayload(responseText);
+    if (!payload) return restore('parse-error');
+    liveData = payload.data;
+    missingKeys = payload.missing;
+    const empty = Object.keys(liveData).length === 0;
+    maybeReportBootstrapTransferRum(
+      tier,
+      empty ? 'empty' : missingKeys.length > 0 ? 'partial' : 'complete',
+      requestStartedAt,
+      decodedBytes,
+      measureTransfer ? encodedBodySizeResolver(requestUrl, decodedBytes) : -1,
+      shouldCommit,
+    );
+    if (empty) return restore(null);
   } catch (error) {
-    failedOutcome = isAbortFailure(error, signal) ? 'abort' : 'network-error';
-    // Fall through to cached tier.
-  }
-
-  if (Object.keys(liveData).length === 0) {
-    const cached = await readCachedTier(tier);
-    if (cached) {
-      populateCache(cached.data, shouldCommit);
-      if (!completedResponse) {
-        maybeReportBootstrapTransferRum(
-          tier,
-          'cached-fallback',
-          requestStartedAt,
-          -1,
-          -1,
-          shouldCommit,
-        );
-      }
-      return { source: 'cached', updatedAt: cached.updatedAt };
-    }
-    if (!completedResponse) {
-      maybeReportBootstrapTransferRum(
-        tier,
-        failedOutcome ?? 'network-error',
-        requestStartedAt,
-        -1,
-        -1,
-        shouldCommit,
-      );
-    }
-    return { ...EMPTY_TIER_STATE };
+    return restore(isAbortFailure(error, signal) ? 'abort' : 'network-error');
   }
 
   const mergedData = { ...liveData };
