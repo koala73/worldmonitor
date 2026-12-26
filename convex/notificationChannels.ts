@@ -331,7 +331,11 @@ export const setWebPushChannelForUser = internalMutation({
       .withIndex("by_endpoint", (q) => q.eq("endpoint", args.endpoint))
       .collect();
     for (const row of subscriptions) {
-      if (row.channelType === "web_push" && row.userId !== args.userId) {
+      if (
+        row.channelType === "web_push" &&
+        row.endpoint === args.endpoint &&
+        row.userId !== args.userId
+      ) {
         await ctx.db.delete(row._id);
       }
     }
