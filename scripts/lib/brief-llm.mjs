@@ -424,6 +424,16 @@ export function parseStoryDescription(text, headline, groundText) {
   return sentence;
 }
 
+// One per cron run. Use the full raw inputs to hashBriefStory, including
+// the text used for validation beyond the prompt's 400-character excerpt.
+export function createStoryDescriptionMemo(deps) {
+  return memoizeSuccessfulCalls(
+    (story) => generateStoryDescription(story, deps),
+    ({ headline, source, threatLevel, category, country, description }) =>
+      JSON.stringify([headline, source, threatLevel, category, country, description]),
+  );
+}
+
 /**
  * Resolve a description sentence for one story via cache → LLM.
  * Returns null on any failure; caller falls back to the composer's
@@ -1226,7 +1236,7 @@ async function mapLimit(items, limit, fn) {
  * @param {object} envelope
  * @param {{ userId: string; sensitivity?: string }} rule
  * @param {{ callLLM: Function; cacheGet: Function; cacheSet: Function }} deps
- * @param {{ skipDigestProse?: boolean }} [opts]
+ * @param {{ skipDigestProse?: boolean; describeStory?: (story: object) => Promise<string|null> }} [opts]
  */
 export async function enrichBriefEnvelopeWithLLM(envelope, rule, deps, opts = {}) {
   if (!envelope?.data || !Array.isArray(envelope.data.stories)) return envelope;
@@ -1246,7 +1256,7 @@ export async function enrichBriefEnvelopeWithLLM(envelope, rule, deps, opts = {}
   const enrichedStories = await mapLimit(stories, WHY_MATTERS_CONCURRENCY, async (story) => {
     const [why, desc] = await Promise.all([
       generateWhyMatters(story, deps),
-      generateStoryDescription(story, deps),
+      opts?.describeStory ? opts.describeStory(story) : generateStoryDescription(story, deps),
     ]);
     if (!why && !desc) return story;
     return {

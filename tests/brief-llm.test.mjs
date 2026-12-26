@@ -27,6 +27,7 @@ import {
   buildStoryDescriptionPrompt,
   parseStoryDescription,
   generateStoryDescription,
+  createStoryDescriptionMemo,
   hashBriefStory,
 } from '../scripts/lib/brief-llm.mjs';
 import { assertBriefEnvelope } from '../server/_shared/brief-render.js';
@@ -1530,6 +1531,65 @@ describe('parseStoryDescription', () => {
       headline,
     );
     assert.ok(out && out.length > 0);
+  });
+});
+
+describe('createStoryDescriptionMemo', () => {
+  const sentence = 'Iran threatened to close the Strait of Hormuz to shipping.';
+
+  it('reuses a validated description across concurrent and later recipients only within one run', async () => {
+    let reads = 0;
+    const deps = {
+      async cacheGet() { reads++; return sentence; },
+      async callAnalystWhyMatters() { return 'A closure would disrupt tanker traffic and raise shipping costs across the region.'; },
+    };
+    const describeStory = createStoryDescriptionMemo(deps);
+    async function enrich(userId) {
+      const env = envelope();
+      env.data.user.name = userId;
+      env.data.digest.greeting = `Hello ${userId}`;
+      env.data.digest.numbers.surfaced = 1;
+      env.data.stories = [story({ sourceUrl: `https://example.com/${userId}` })];
+      const out = await enrichBriefEnvelopeWithLLM(env, { userId }, deps, { skipDigestProse: true, describeStory });
+      assertBriefEnvelope(out);
+      assert.deepEqual(out.data.user, env.data.user);
+      assert.equal(out.data.digest, env.data.digest);
+      assert.equal(out.data.stories[0].sourceUrl, env.data.stories[0].sourceUrl);
+      assert.equal(out.data.stories[0].description, sentence);
+    }
+    await Promise.all([enrich('a'), enrich('b')]);
+    await enrich('c');
+    assert.equal(reads, 1);
+    assert.equal(await createStoryDescriptionMemo(deps)(story()), sentence);
+    assert.equal(reads, 2);
+  });
+
+  it('keeps every raw input distinct, including description text past the prompt cutoff', async () => {
+    const input = story({ description: 'Context '.repeat(60) });
+    const keys = [];
+    const describeStory = createStoryDescriptionMemo({
+      async cacheGet(key) { keys.push(key); return sentence; },
+    });
+    await describeStory(input);
+    for (const field of ['headline', 'source', 'threatLevel', 'category', 'country', 'description']) {
+      await describeStory({ ...input, [field]: input[field] + ' ' });
+    }
+    assert.equal(new Set(keys).size, 7);
+  });
+
+  it('retries failed or invalid generations and keeps the first success', async () => {
+    const responses = [new Error('offline'), 'short', sentence];
+    const llm = makeLLM(() => {
+      const next = responses.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    const describeStory = createStoryDescriptionMemo({ ...makeCache(), callLLM: llm.callLLM });
+    assert.equal(await describeStory(story()), null);
+    assert.equal(await describeStory(story()), null);
+    assert.equal(await describeStory(story()), sentence);
+    assert.equal(await describeStory(story()), sentence);
+    assert.equal(llm.calls.length, 3);
   });
 });
 

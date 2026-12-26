@@ -113,6 +113,7 @@ import {
   countPublisherFamilies,
 } from '../shared/publisher-families.js';
 import {
+  createStoryDescriptionMemo,
   enrichBriefEnvelopeWithLLM,
   generateDigestProse,
   generateDigestProsePublic,
@@ -1859,10 +1860,10 @@ function prefetchLastSentAndAccess(groupedRules) {
  *
  * @param {unknown[]} rules
  * @param {number} nowMs
- * @param {{ deadlineMs?: number }} [opts] stop starting new users at this wall-clock time
+ * @param {{ deadlineMs?: number; digestFor?: ReturnType<typeof createDigestMemo>; describeStory?: ReturnType<typeof createStoryDescriptionMemo> }} [opts]
  * @returns {Promise<{ briefByUser: Map<string, object>; composeSuccess: number; composeFailed: number }>}
  */
-async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: sharedDigestFor } = {}) {
+async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: sharedDigestFor, describeStory } = {}) {
   const briefByUser = new Map();
   // Missing secret without explicit operator-disable = misconfigured
   // rollout. Count it as a compose failure so the end-of-run exit
@@ -1950,7 +1951,7 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
       continue;
     }
     try {
-      const hit = await composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs);
+      const hit = await composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs, describeStory);
       if (hit) {
         briefByUser.set(userId, hit);
         composeSuccess++;
@@ -1991,8 +1992,9 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
  * @param {{ clusters: number; multiSource: number }} insightsNumbers
  * @param {(rule: object) => Promise<unknown[]>} digestFor
  * @param {number} nowMs
+ * @param {(story: object) => Promise<string|null>} [describeStory]
  */
-async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs) {
+async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs, describeStory) {
   // Two-pass walk extracted to a pure helper so it can be unit-tested
   // (A6.l + A6.m). When no candidate has a non-empty pool — OR when
   // every non-empty candidate has its stories filtered out by the
@@ -2325,9 +2327,9 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
     }
   }
 
-  // Per-story whyMatters enrichment. The canonical synthesis is
+  // Per-story whyMatters and description enrichment. The canonical synthesis is
   // already spliced into the envelope above; `skipDigestProse: true`
-  // makes this pass fill ONLY per-story rationales and leave
+  // makes this pass fill ONLY per-story fields and leave
   // `envelope.data.digest` untouched. Without the flag,
   // enrichBriefEnvelopeWithLLM re-synthesises the digest prose here
   // (a second, ctx-free generateDigestProse call) and overwrites the
@@ -2338,7 +2340,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
   let finalEnvelope = envelope;
   if (BRIEF_LLM_ENABLED) {
     try {
-      const enriched = await enrichBriefEnvelopeWithLLM(envelope, winner.rule, briefLlmDeps, { skipDigestProse: true });
+      const enriched = await enrichBriefEnvelopeWithLLM(envelope, winner.rule, briefLlmDeps, { skipDigestProse: true, describeStory });
       // Defence in depth: re-validate the enriched envelope against
       // the renderer's strict contract before we SETEX it. If
       // enrichment produced a structurally broken shape (bad cache
@@ -2690,14 +2692,13 @@ async function main() {
   // enter the send loop below (it iterates `rules`), so nothing is delivered;
   // they are composed after deliveries (see the default-brief pass below).
   const briefOnlyRules = buildBriefOnlyRules(briefOnlyUserIds, rules);
-  const runDigestMemo = typeof createDigestMemo === 'function'
-    ? createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS })
-    : null;
-  let { briefByUser, composeSuccess, composeFailed } = await composeBriefsForRun(
-    rules,
-    nowMs,
-    runDigestMemo ? { digestFor: runDigestMemo } : undefined,
-  );
+  // Both compose passes share story descriptions, never recipient prose.
+  const composeOptions = typeof createDigestMemo === 'function' ? {
+    digestFor: createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS }),
+    describeStory: createStoryDescriptionMemo(briefLlmDeps),
+  } : {};
+  const runDigestMemo = composeOptions.digestFor;
+  let { briefByUser, composeSuccess, composeFailed } = await composeBriefsForRun(rules, nowMs, composeOptions);
 
   // Sprint 1 / U2 — option (a) canonical-send mapping. Build a per-user
   // rule index ONCE so each iteration of the send loop can resolve the
@@ -3439,7 +3440,7 @@ async function main() {
     const composedAtByUser = await fetchBriefComposeTimes(briefOnlyRules.map((r) => r.userId));
     const briefOnly = await composeBriefsForRun(orderBriefOnlyRulesByStaleness(briefOnlyRules, composedAtByUser), nowMs, {
       deadlineMs: Date.now() + BRIEF_ONLY_COMPOSE_BUDGET_MS,
-      ...(runDigestMemo ? { digestFor: runDigestMemo } : {}),
+      ...composeOptions,
     });
     composeSuccess += briefOnly.composeSuccess;
     composeFailed += briefOnly.composeFailed;
