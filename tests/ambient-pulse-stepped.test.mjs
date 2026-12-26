@@ -113,33 +113,54 @@ const SMOOTH = new Map(Object.entries({
   ],
 }).flatMap(([reason, selectors]) => selectors.map((selector) => [selector, reason])));
 
+/** Why an ambient rule's declarations would still animate smoothly, or null. */
+function smoothReason(body) {
+  if (/(?:^|;)\s*animation-timing-function\s*:/.test(body)) return 'animation-timing-function can override the shared easing';
+  for (const [, value] of body.matchAll(/(?:^|;)\s*animation\s*:\s*([^;]*)/g)) {
+    // Commas inside functions do not separate animations.
+    const smooth = value.split(/,(?![^(]*\))/).find((one) => one.includes('infinite') && !one.includes(TOKEN));
+    if (smooth) return smooth.trim();
+  }
+  return null;
+}
+
 function infiniteRules() {
   const rules = [];
+  const bodies = [];
   for (const file of readdirSync(stylesDir).filter((name) => name.endsWith('.css'))) {
     const css = readFileSync(resolve(stylesDir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const [, rawSelector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selector = rawSelector.trim().replace(/\s+/g, ' ');
+      if (AMBIENT.includes(selector)) bodies.push({ selector, body });
       for (const [, value] of body.matchAll(/(?:^|;)\s*animation(?:-iteration-count)?\s*:\s*([^;]*infinite[^;]*)/g)) {
-        rules.push({ file, selector: selector.trim().replace(/\s+/g, ' '), value: value.trim() });
+        rules.push({ file, selector, value: value.trim() });
       }
     }
   }
-  return rules;
+  return { rules, bodies };
 }
 
 describe('ambient pulses are stepped', () => {
-  const rules = infiniteRules();
+  const { rules, bodies } = infiniteRules();
 
   it('steps the shared easing', () => {
     const main = readFileSync(resolve(stylesDir, 'main.css'), 'utf8');
-    assert.match(main, /--wm-ambient-pulse-easing:\s*steps\(\d+, end\);/);
+    assert.match(main, /--wm-ambient-pulse-easing:\s*steps\([1-9]\d*, end\);/);
   });
 
   it('eases every ambient pulse with the shared token', () => {
     for (const selector of AMBIENT) {
-      const matching = rules.filter((rule) => rule.selector === selector);
-      assert.ok(matching.length > 0, `${selector} no longer declares an infinite animation`);
-      for (const rule of matching) assert.ok(rule.value.includes(TOKEN), `${selector}: ${rule.value}`);
+      assert.ok(rules.some((rule) => rule.selector === selector), `${selector} no longer declares an infinite animation`);
     }
+    for (const { selector, body } of bodies) assert.equal(smoothReason(body), null, selector);
+  });
+
+  it('catches a smooth animation beside or over a stepped one', () => {
+    const stepped = `animation: a 2s ${TOKEN} infinite`;
+    assert.equal(smoothReason(`${stepped};`), null);
+    assert.equal(smoothReason(`${stepped}, b 1s steps(2, end);`), null);
+    assert.match(smoothReason(`${stepped}, b 2s ease-in-out infinite;`), /ease-in-out/);
+    assert.match(smoothReason(`${stepped}; animation-timing-function: ease-in-out;`), /override/);
   });
 
   it('classifies every other infinite animation', () => {
