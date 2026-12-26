@@ -25,7 +25,10 @@ export function isPurchaseActive(productId?: string): boolean {
       return planKey === 'enterprise';
     case DODO_PRODUCTS.PRO_BUSINESS_MONTHLY:
     case DODO_PRODUCTS.PRO_BUSINESS_ANNUAL:
-      return Boolean(features.desktopKeyAccess && features.tabFocus);
+      // API Business also grants tab focus. With individual Pro alongside
+      // it, only the desktop key allowance distinguishes the Business add-on.
+      return Boolean(features.desktopKeyAccess && (planKey === 'pro_business_monthly'
+        || planKey === 'pro_business_annual' || (features.maxDesktopKeys ?? 0) >= 3));
     case DODO_PRODUCTS.PRO_MONTHLY:
     case DODO_PRODUCTS.PRO_ANNUAL:
       return Boolean(features.desktopKeyAccess);

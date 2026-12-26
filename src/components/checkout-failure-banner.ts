@@ -36,7 +36,7 @@ const PENDING_BANNER_ID = 'checkout-pending-banner';
  * carries diagnostic context. We never render the raw status to the
  * user — PR-3 will introduce a typed taxonomy for that.
  */
-export function showCheckoutFailureBanner(rawStatus: string): void {
+export function showCheckoutFailureBanner(rawStatus: string, unmatchedAttempt = false): void {
   if (document.getElementById(BANNER_ID)) return;
 
   enqueueSentryCall((s) => s.captureMessage('Dodo checkout declined', {
@@ -47,9 +47,10 @@ export function showCheckoutFailureBanner(rawStatus: string): void {
 
   mountRetryBanner({
     id: BANNER_ID,
+    attempt: unmatchedAttempt ? null : loadCheckoutAttempt(),
     background: '#dc2626',
     message: t('components.checkoutFailureBanner.message', { defaultValue: "Payment couldn't be completed. No charge was made." }),
-    onDismiss: () => clearCheckoutAttempt('dismissed'),
+    onDismiss: unmatchedAttempt ? undefined : () => clearCheckoutAttempt('dismissed'),
   });
 }
 
@@ -60,7 +61,8 @@ export function showCheckoutFailureBanner(rawStatus: string): void {
  * dismissing it keeps the saved attempt.
  */
 export function showCheckoutPendingBanner(missingAttempt = false): void {
-  const productId = loadCheckoutAttempt()?.productId;
+  const attempt = missingAttempt ? null : loadCheckoutAttempt();
+  const productId = attempt?.productId;
   if (document.getElementById(PENDING_BANNER_ID) || (!missingAttempt && isPurchaseActive(productId))) return;
   if (missingAttempt) {
     enqueueSentryCall(s => s.captureMessage('Checkout return without payment status or saved attempt', {
@@ -71,6 +73,7 @@ export function showCheckoutPendingBanner(missingAttempt = false): void {
   let unsubscribe = (): void => {};
   const banner = mountRetryBanner({
     id: PENDING_BANNER_ID,
+    attempt,
     background: '#1e40af',
     message: t('components.checkoutPendingBanner.message', { defaultValue: "We couldn't confirm your payment. If you approved it, your plan starts automatically. If not, try again." }),
     onClose: () => unsubscribe(),
@@ -85,6 +88,7 @@ export function showCheckoutPendingBanner(missingAttempt = false): void {
 
 interface RetryBannerOptions {
   id: string;
+  attempt: ReturnType<typeof loadCheckoutAttempt>;
   background: string;
   message: string;
   onDismiss?: () => void;
@@ -116,7 +120,7 @@ function mountRetryBanner(options: RetryBannerOptions): { element: HTMLElement; 
     boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
   });
 
-  const attempt = loadCheckoutAttempt();
+  const { attempt } = options;
   const hasRetryTarget = !!attempt?.productId;
   // Retry button is omitted when we have no product context (stale
   // attempt cleared, private-browsing storage, cross-device flow).

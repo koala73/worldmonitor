@@ -19,7 +19,7 @@ vi.mock('@/services/i18n', () => ({
 const entitlement = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   // null = no snapshot yet; otherwise the paid features the account holds.
-  const state = { features: null as readonly string[] | null };
+  const state = { features: null as readonly string[] | null, planKey: 'pro_monthly' };
   return {
     listeners,
     state,
@@ -33,8 +33,9 @@ const entitlement = vi.hoisted(() => {
 vi.mock('@/services/entitlements', () => ({
   isEntitled: () => (entitlement.state.features?.length ?? 0) > 0,
   getEntitlementState: () => ({
-    planKey: 'pro_monthly',
+    planKey: entitlement.state.planKey,
     features: {
+      maxDesktopKeys: entitlement.state.features?.includes('businessKeys') ? 3 : 2,
       ...Object.fromEntries((entitlement.state.features ?? []).map(flag => [flag, true])),
       planLimits: { apiRequestsPerDay: entitlement.state.features?.includes('businessQuota') ? 10000 : 1000 },
     },
@@ -50,7 +51,7 @@ import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { showCheckoutPendingBanner } from '@/components/checkout-failure-banner';
 
 const PRO = ['desktopKeyAccess'];
-const PRO_BUSINESS = ['desktopKeyAccess', 'tabFocus'];
+const PRO_BUSINESS = ['desktopKeyAccess', 'tabFocus', 'businessKeys'];
 const API_STARTER = ['apiAccess'];
 
 function saveAttemptFor(productId: string): void {
@@ -67,8 +68,10 @@ describe('checkout pending banner', () => {
     document.body.replaceChildren();
     sessionStorage.clear();
     startCheckout.mockClear();
+    vi.mocked(enqueueSentryCall).mockClear();
     entitlement.listeners.clear();
     entitlement.state.features = null;
+    entitlement.state.planKey = 'pro_monthly';
     saveAttemptFor(DODO_PRODUCTS.PRO_MONTHLY);
   });
 
@@ -128,6 +131,7 @@ describe('checkout pending banner', () => {
     ['API Business after Starter', DODO_PRODUCTS.API_BUSINESS, API_STARTER, [...API_STARTER, 'businessQuota']],
     ['Pro beside API Starter', DODO_PRODUCTS.PRO_ANNUAL, API_STARTER, [...API_STARTER, ...PRO]],
     ['Pro Business after a cancelled Pro', DODO_PRODUCTS.PRO_BUSINESS_MONTHLY, PRO, PRO_BUSINESS],
+    ['Pro Business beside API Business and Pro', DODO_PRODUCTS.PRO_BUSINESS_ANNUAL, [...PRO, 'tabFocus', 'apiAccess', 'businessQuota'], PRO_BUSINESS],
   ])('keeps the notice for %s until that plan is active', (_name, productId, held, unlocked) => {
     saveAttemptFor(productId);
     entitlement.publish(held);
@@ -137,6 +141,27 @@ describe('checkout pending banner', () => {
     expect(document.getElementById('checkout-pending-banner')).not.toBeNull();
     entitlement.publish(unlocked);
     expect(document.getElementById('checkout-pending-banner')).toBeNull();
+  });
+
+  it.each([
+    ['api_starter_annual', DODO_PRODUCTS.API_STARTER_ANNUAL, API_STARTER],
+    ['api_business_annual', DODO_PRODUCTS.API_BUSINESS_ANNUAL, API_STARTER],
+    ['enterprise', DODO_PRODUCTS.ENTERPRISE, API_STARTER],
+  ] as const)('confirms the primary plan %s when its snapshot arrives', (planKey, product, features) => {
+    saveAttemptFor(product);
+    entitlement.publish(PRO);
+    showCheckoutPendingBanner();
+    expect(document.getElementById('checkout-pending-banner')).not.toBeNull();
+    entitlement.state.planKey = planKey;
+    entitlement.publish(features);
+    expect(document.getElementById('checkout-pending-banner')).toBeNull();
+  });
+
+  it('never retries or clears a newer checkout on an unmatched return', () => {
+    showCheckoutPendingBanner(true);
+    expect(document.getElementById('cf-retry-btn')).toBeNull();
+    document.querySelector<HTMLButtonElement>('#cf-dismiss-btn')!.click();
+    expect(loadCheckoutAttempt()?.productId).toBe(DODO_PRODUCTS.PRO_MONTHLY);
   });
 
   it('keeps an unconfirmed return visible without a saved target even on a paid account', () => {

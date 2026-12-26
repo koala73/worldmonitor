@@ -12,6 +12,7 @@
  */
 
 import { welcomeExperiment } from '../../shared/welcome-experiment';
+import { deriveActivationAccountKey } from '../../shared/activation-account-key';
 import type { DodoProductId } from '@/config/products';
 import { isPurchaseActive } from './checkout-access';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
@@ -582,9 +583,12 @@ export async function startCheckout(
   // Record the attempt BEFORE the network call so the failure-retry
   // banner has context even if every subsequent step fails (timeout,
   // user closes tab before Dodo redirects, SDK crashes, etc.).
+  const returnId = desktopRuntime ? undefined : globalThis.crypto?.randomUUID?.();
   saveCheckoutAttempt({
     version: 2,
     productId,
+    returnId,
+    buyerKey: deriveActivationAccountKey(user.id) ?? undefined,
     referralCode: effectiveReferral,
     discountCode: options?.discountCode,
     startedAt: Date.now(),
@@ -596,7 +600,7 @@ export async function startCheckout(
       await new Promise((r) => setTimeout(r, 2000));
       token = await getClerkToken();
     }
-    if (!token) {
+    if (!token || getCurrentClerkUser()?.id !== user.id) {
       const error = classifySyntheticCheckoutError('session_expired');
       reportCheckoutError(error, { productId, action: 'no-token' });
       trackCheckoutUnavailable('no_token', productId);
@@ -621,6 +625,7 @@ export async function startCheckout(
         returnUrl: buildDashboardCheckoutReturnUrl(
           resolveCheckoutReturnOrigin(window.location.origin, desktopRuntime),
           desktopRuntime ? DESKTOP_CHECKOUT_SOURCE : undefined,
+          returnId,
         ),
         discountCode: options?.discountCode,
         referralCode: effectiveReferral,
@@ -1076,6 +1081,9 @@ export function showCheckoutSuccess(
   options?: {
     waitForEntitlement?: boolean;
     productId?: string;
+    buyerKey?: string;
+    /** Let the reload guard recheck a snapshot that predated this lazy module. */
+    onPurchaseCheckReady?: (check: () => boolean) => void;
     email?: string | null;
     accountAgnostic?: boolean;
     /** Telemetry only: what opened the banner, and whether this tab had started a checkout. */
@@ -1122,6 +1130,11 @@ export function showCheckoutSuccess(
   // subscribe to auth-state once to update the banner text when email
   // hydrates.
   const accountAgnostic = options?.accountAgnostic === true;
+  const currentAccountKey = () => deriveActivationAccountKey(getCurrentClerkUser()?.id ?? getAuthState().user?.id);
+  let observedKey = accountAgnostic ? null : currentAccountKey();
+  const buyerKey = options?.buyerKey;
+  if (buyerKey && observedKey && observedKey !== buyerKey) return;
+  if (buyerKey) options.onPurchaseCheckReady?.(() => currentAccountKey() === buyerKey && isPurchaseActive(options.productId));
   let currentMaskedEmail = accountAgnostic ? null : maskEmail(options?.email);
   let unsubscribeAuth: (() => void) | null = null;
   let emailPollInterval: ReturnType<typeof setInterval> | null = null;
@@ -1156,7 +1169,7 @@ export function showCheckoutSuccess(
     // 500ms catches the late hydration regardless of auth-state's
     // subscription timing. Both stop as soon as we get a valid email.
     unsubscribeAuth = subscribeAuthState((state) => {
-      applyEmail(state.user?.email);
+      if (!buyerKey || deriveActivationAccountKey(state.user?.id) === buyerKey) applyEmail(state.user?.email);
     });
     const POLL_MS = 500;
     const POLL_BUDGET_MS = 15_000;
@@ -1166,7 +1179,8 @@ export function showCheckoutSuccess(
         if (emailPollInterval) { clearInterval(emailPollInterval); emailPollInterval = null; }
         return;
       }
-      applyEmail(getCurrentClerkUser()?.email);
+      const user = getCurrentClerkUser();
+      if (!buyerKey || deriveActivationAccountKey(user?.id) === buyerKey) applyEmail(user?.email);
     }, POLL_MS);
   }
   setBannerText(banner, 'pending', currentMaskedEmail, accountAgnostic);
@@ -1192,7 +1206,21 @@ export function showCheckoutSuccess(
   // (PR-4 fix for the fast-path hang). PR-11 adds email-banner +
   // email-watcher cleanup so the stop callback doesn't leak into the
   // tab's lifetime when this fast-path fires with a backfill sub active.
-  const purchaseActive = () => isPurchaseActive(options.productId);
+  // Clerk can hydrate after the return. Until then no snapshot can prove
+  // this buyer's activation. A later sign-out or switch ends this wait.
+  let cancelled = false;
+  let stopWait: (() => void) | undefined;
+  const purchaseActive = () => {
+    const accountKey = currentAccountKey();
+    if ((observedKey && observedKey !== accountKey) || (buyerKey && accountKey && buyerKey !== accountKey)) {
+      cancelled = true;
+      stopEmailWatchers();
+      banner.remove();
+      stopWait?.();
+    }
+    observedKey = accountKey;
+    return !cancelled && (!buyerKey || buyerKey === accountKey) && isPurchaseActive(options.productId);
+  };
   if (purchaseActive()) {
     currentState = 'active';
     setBannerText(banner, 'active', currentMaskedEmail);
@@ -1209,8 +1237,7 @@ export function showCheckoutSuccess(
   // watching for a bounded grace period afterwards (WORLDMONITOR-PZ, WORLDMONITOR-1HT).
   setCheckoutActivationPending(true);
   let waitFinished = false;
-  let observedSignedInUserId: string | null = getAuthState().user?.id ?? getCurrentClerkUser()?.id ?? null;
-  const stopWait = startEntitlementWait(
+  stopWait = startEntitlementWait(
     {
       timeoutMs: EXTENDED_UNLOCK_TIMEOUT_MS,
       pollMs: ENTITLEMENT_POLL_MS,
@@ -1236,17 +1263,7 @@ export function showCheckoutSuccess(
           entitlementVerificationStatus: getEntitlementVerificationStatus(),
         };
       },
-      onAuthChange: (listener) => subscribeAuthState((state) => {
-        const nextUserId = state.user?.id ?? getCurrentClerkUser()?.id ?? null;
-        if (observedSignedInUserId === null && nextUserId !== null) {
-          observedSignedInUserId = nextUserId;
-        } else if (observedSignedInUserId !== null && nextUserId !== observedSignedInUserId) {
-          // Account signed out or switched to another user — release ProBanner
-          // suppression so a different free account never inherits it.
-          setCheckoutActivationPending(false);
-        }
-        listener();
-      }),
+      onAuthChange: (listener) => subscribeAuthState(listener),
       setTimeout: (handler, ms) => window.setTimeout(handler, ms),
       clearTimeout: (id) => window.clearTimeout(id),
       setInterval: (handler, ms) => window.setInterval(handler, ms),
@@ -1293,7 +1310,8 @@ export function showCheckoutSuccess(
   // Register cleanup so a re-entrant showCheckoutSuccess call (e.g. a
   // double-fire of `checkout.status=succeeded`) tears down this
   // banner's watchers before mounting a replacement.
-  if (!waitFinished) {
+  if (cancelled) stopWait(); // The initial auth subscription can emit synchronously.
+  else if (!waitFinished) {
     _currentBannerCleanup = stopWait;
   }
 }

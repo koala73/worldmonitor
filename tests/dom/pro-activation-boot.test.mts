@@ -53,6 +53,12 @@ beforeEach(() => {
 });
 
 describe('ProActivationBoot', () => {
+  it('keeps the checkout buyer on the marker when another account is signed in', () => {
+    state.userId = 'user_other';
+    markProActivationPending('pro_monthly', Date.now(), 'acct:buyer');
+    expect(JSON.parse(localStorage.getItem(PENDING_MARKER_KEY)!)).toMatchObject({ accountKey: 'acct:buyer' });
+  });
+
   it('stays unloaded while signed out with no pending checkout marker', async () => {
     const boot = new ProActivationBoot(makeCtx(), options);
     boot.init();

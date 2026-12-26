@@ -87,7 +87,6 @@ import {
 } from '@/app/free-tier-gate';
 import { initEntitlementSubscription, destroyEntitlementSubscription, markEntitlementVerificationUnavailable, isEntitlementActive, hasTier, getEntitlementState, onEntitlementChange, hasTravelRiskAssessmentForAccount } from '@/services/entitlements';
 import { createEntitlementReloadController } from '@/services/entitlement-reload-controller';
-import { isPurchaseActive } from '@/services/checkout-access';
 import { initSubscriptionWatch, destroySubscriptionWatch, getSubscription, hasSubscriptionSnapshotForUser, isSubscriptionLoaded, onSubscriptionChange } from '@/services/billing';
 import {
   BILLING_BANNER_DISMISS_KEYS,
@@ -651,10 +650,11 @@ export class PanelLayoutManager implements AppModule {
     // Boot shim only — the controller, prompt, and passkey services load on
     // demand, keeping ~12 KB out of the first-paint chunk (see #7353 follow-up).
     this.passkeyOfferController = new PasskeyOfferBoot(ctx);
-    let checkoutProductId: string | undefined;
+    let purchaseActive: (() => boolean) | undefined;
+    let checkoutAccountKey: string | undefined;
     if (returnedFromCheckout) {
       const attempt = loadCheckoutAttempt();
-      if (returnedFromAccountCheckout) checkoutProductId = attempt?.productId;
+      if (returnedFromAccountCheckout) checkoutAccountKey = attempt?.buyerKey;
       const pendingAttribution = peekPendingMissionAttribution();
       const checkoutContext: CheckoutContext | null = attempt?.context ?? (
         pendingAttribution
@@ -697,8 +697,7 @@ export class PanelLayoutManager implements AppModule {
         // carry no attempt record → the marker omits productId and the boot
         // hook falls back to the live entitlement snapshot for plan identity
         // (never a write-time frozen fallback — see decideActivationMount).
-        const activationProductId = loadCheckoutAttempt()?.productId ?? null;
-        markProActivationPending(activationProductId);
+        markProActivationPending(attempt?.productId ?? null, Date.now(), checkoutAccountKey);
         // Full-page return cleared its URL params; belt-and-braces clear
         // of the attempt record here catches the success path where the
         // overlay handler never ran (direct Dodo redirect).
@@ -720,7 +719,12 @@ export class PanelLayoutManager implements AppModule {
           // account. Keep that path informational instead of waiting on (or
           // displaying) another browser identity's entitlement.
           waitForEntitlement: !returnedFromDesktopBrowser,
-          productId: checkoutProductId,
+          productId: returnedFromDesktopBrowser ? undefined : attempt?.productId,
+          buyerKey: checkoutAccountKey,
+          onPurchaseCheckReady: (check) => {
+            purchaseActive = check;
+            if (check()) entitlementReloadController.handleSnapshot(true, getAuthState().user?.id);
+          },
           accountAgnostic: returnedFromDesktopBrowser,
           email: returnedFromDesktopBrowser ? null : currentEmail,
           returnTrigger: returnResult.kind === 'success' ? returnResult.trigger : 'overlay-flag',
@@ -729,14 +733,13 @@ export class PanelLayoutManager implements AppModule {
         isDestroyed: () => this.ctx.isDestroyed,
         showFallbackToast: (message) => showToast(message),
       });
-    } else if (returnResult.kind === 'failed') {
-      trackCheckoutFailed(returnResult.rawStatus);
+    } else if (returnResult.kind === 'failed' || returnResult.kind === 'pending') {
+      if (returnResult.kind === 'failed') trackCheckoutFailed(returnResult.rawStatus);
       void import('@/components/checkout-failure-banner')
-        .then(({ showCheckoutFailureBanner }) => showCheckoutFailureBanner(returnResult.rawStatus))
-        .catch(() => {});
-    } else if (returnResult.kind === 'pending') {
-      void import('@/components/checkout-failure-banner')
-        .then(({ showCheckoutPendingBanner }) => showCheckoutPendingBanner(returnResult.missingAttempt))
+        .then(banners => {
+          if (returnResult.kind === 'failed') banners.showCheckoutFailureBanner(returnResult.rawStatus, returnResult.unmatchedAttempt);
+          else banners.showCheckoutPendingBanner(returnResult.missingAttempt || returnResult.unmatchedAttempt);
+        })
         .catch(() => showToast(t('components.checkoutPendingBanner.message')));
     }
     if (!returnedFromCheckout) {
@@ -823,7 +826,8 @@ export class PanelLayoutManager implements AppModule {
     // one-navigation invariant from the daypesta customer recording.
     const entitlementReloadController = createEntitlementReloadController({
       returnedFromCheckout: returnedFromAccountCheckout,
-      purchaseActive: checkoutProductId ? () => isPurchaseActive(checkoutProductId) : undefined,
+      checkoutAccountKey,
+      purchaseActive: checkoutAccountKey ? () => purchaseActive?.() ?? false : undefined,
       onSnapshot: () => this.updatePanelGating(getAuthState()),
       reload: () => {
         console.log('[entitlements] Subscription activated — reloading once to unlock panels');

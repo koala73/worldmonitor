@@ -41,6 +41,14 @@ describe('checkout failure retry', () => {
     sessionStorage.clear();
   });
 
+  it('shows an earlier decline without offering or clearing the newer checkout', () => {
+    saveAttempt(DODO_PRODUCTS.PRO_MONTHLY);
+    showCheckoutFailureBanner('declined', true);
+    expect(document.getElementById('cf-retry-btn')).toBeNull();
+    document.querySelector<HTMLButtonElement>('#cf-dismiss-btn')!.click();
+    expect(loadCheckoutAttempt()?.productId).toBe(DODO_PRODUCTS.PRO_MONTHLY);
+  });
+
   it('clears an invalid saved product and replaces retry with recovery feedback', async () => {
     saveAttempt('pro_monthly');
     showCheckoutFailureBanner('failed');

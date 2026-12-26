@@ -225,7 +225,10 @@ describe('handleCheckoutReturn — /pro overlay-success marker (?wm_checkout=)',
   });
 
   it('Dodo success status wins over the dashboard return marker used by 3DS redirects', () => {
-    setUrl(`${BASE_URL}?wm_checkout=return&subscription_id=sub_X&status=active`);
+    _sessionStorage.setItem(LAST_CHECKOUT_ATTEMPT_KEY, JSON.stringify({
+      productId: 'api', startedAt: Date.now(), buyerKey: 'buyer', returnId: 'matched',
+    }));
+    setUrl(`${BASE_URL}?wm_checkout=return&wm_checkout_attempt=matched&subscription_id=sub_X&status=active`);
     assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'provider-status' });
     assert.equal(_loc.href, BASE_URL);
   });
@@ -236,15 +239,39 @@ describe('handleCheckoutReturn — /pro overlay-success marker (?wm_checkout=)',
     assert.equal(_loc.href, BASE_URL);
   });
 
-  it('uses wm_checkout=return alone only when there is a saved checkout attempt', () => {
+  it('does not use an unrelated paid plan for a hosted success with lost context', () => {
+    setUrl(`${BASE_URL}?wm_checkout=return&subscription_id=sub_X&status=active`);
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'pending', unmatchedAttempt: true });
+  });
+
+  it('keeps a decline visible when the saved retry belongs to another attempt', () => {
+    setUrl(`${BASE_URL}?wm_checkout=return&wm_checkout_attempt=older&payment_id=p&status=declined`);
+    assert.deepEqual(handleCheckoutReturn(), { kind: 'failed', rawStatus: 'declined', unmatchedAttempt: true });
+  });
+
+  it('uses the hosted return when it matches the saved checkout attempt', () => {
     _sessionStorage.setItem(
       LAST_CHECKOUT_ATTEMPT_KEY,
-      JSON.stringify({ productId: 'prod_monthly', startedAt: Date.now() }),
+      JSON.stringify({ productId: 'prod_monthly', startedAt: Date.now(), buyerKey: 'buyer', returnId: 'latest' }),
     );
-    setUrl(`${BASE_URL}?wm_checkout=return`);
+    setUrl(`${BASE_URL}?wm_checkout=return&wm_checkout_attempt=latest`);
     assert.deepEqual(handleCheckoutReturn(), { kind: 'success', trigger: 'saved-attempt' });
     assert.equal(_loc.href, BASE_URL);
   });
+
+  for (const params of ['', '&wm_checkout_attempt=older', '&wm_checkout_attempt=latest&wm_checkout_attempt=older']) {
+    it(`does not confirm a different or ambiguous checkout (${params || 'missing ID'})`, () => {
+      const saved = JSON.stringify({ productId: 'api', startedAt: Date.now(), buyerKey: 'buyer', returnId: 'latest' });
+      _sessionStorage.setItem(LAST_CHECKOUT_ATTEMPT_KEY, saved);
+      setUrl(`${BASE_URL}?wm_checkout=return&payment_id=p&status=succeeded${params}`);
+      const result = handleCheckoutReturn();
+      assert.deepEqual(result, { kind: 'pending', unmatchedAttempt: true });
+      assert.deepEqual(resolveCheckoutReturnRouting(result, true), { kind: 'none' });
+      assert.equal(_sessionStorage.getItem(LAST_CHECKOUT_ATTEMPT_KEY), saved);
+      assert.equal(_localStorage.getItem('wm-entitlement-hint'), null);
+      assert.equal(_loc.href, BASE_URL);
+    });
+  }
 
   it('strips wm_checkout=return alone without a saved attempt but does not trigger success', () => {
     setUrl(`${BASE_URL}?wm_checkout=return`);

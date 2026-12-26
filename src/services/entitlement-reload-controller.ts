@@ -1,4 +1,5 @@
 import { shouldReloadOnEntitlementChange } from './entitlements';
+import { deriveActivationAccountKey } from '../../shared/activation-account-key';
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -7,6 +8,7 @@ interface StorageLike {
 
 interface EntitlementReloadControllerOptions {
   returnedFromCheckout?: boolean;
+  checkoutAccountKey?: string;
   purchaseActive?: () => boolean;
   storage?: StorageLike;
   reload?: () => void;
@@ -85,12 +87,13 @@ export function createEntitlementReloadController(
       if (entitled === null || !accountId) return false;
 
       const hasAccountSnapshot = lastEntitledByAccount.has(accountId);
+      const checkoutSeed = checkoutSeedAvailable && (!options.checkoutAccountKey || options.checkoutAccountKey === deriveActivationAccountKey(accountId));
       const lastEntitled = hasAccountSnapshot
         ? lastEntitledByAccount.get(accountId)!
-        : checkoutSeedAvailable
+        : checkoutSeed
           ? false
           : null;
-      if (!hasAccountSnapshot && checkoutSeedAvailable) {
+      if (!hasAccountSnapshot && checkoutSeed) {
         checkoutSeedAvailable = false;
         checkoutAccount = accountId;
       }
