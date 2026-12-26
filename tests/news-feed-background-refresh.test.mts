@@ -21,7 +21,7 @@ import { createRedisFetch, type FakeRedisState } from './helpers/fake-upstash-re
 const FEED = { name: 'Reuters World', url: 'https://feeds.example.org/world.xml' };
 const VARIANT = 'full';
 const KEY = rssFeedCacheKey(VARIANT, FEED.url);
-const envKeys = ['RSS_FEED_COMPRESSION', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE', 'WS_RELAY_URL'] as const;
+const envKeys = ['RSS_FEED_COMPRESSION', 'RSS_FEED_COUNTRY_COMPRESSION', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE', 'WS_RELAY_URL'] as const;
 const oldEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const originalFetch = globalThis.fetch;
 
@@ -64,6 +64,7 @@ beforeEach(() => {
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
   delete process.env.RSS_FEED_COMPRESSION;
+  delete process.env.RSS_FEED_COUNTRY_COMPRESSION;
   delete process.env.VERCEL_ENV;
   delete process.env.LOCAL_API_MODE;
   delete process.env.WS_RELAY_URL;
@@ -230,7 +231,7 @@ describe('feed cache background refresh', () => {
 
   it('reads mixed entries, joins country rows and renews compressed parses across rollback', async () => {
     process.env.RSS_FEED_COMPRESSION = '1';
-    const titles = Array.from({ length: 8 }, (_, i) => `Économie mondiale – 東京 ${i}`);
+    const titles = Array.from({ length: 16 }, (_, i) => `Économie mondiale – 東京 ${i}`);
     install(({ headers }) => headers.has('if-none-match')
       ? new Response(null, { status: 304 })
       : new Response(rss(titles), { headers: { etag: '"v1"' } }));
@@ -239,6 +240,7 @@ describe('feed cache background refresh', () => {
     assert.ok(packed.rssGzipV1);
     assert.equal(packed.parsedAt, fresh.parsedAt);
     const country = rssFeedCountryCacheKey(VARIANT, FEED.url);
+    assert.ok(JSON.parse(redis.redis.get(country)!).items, 'feed compression alone leaves the pool plain');
     const plain = await parsed(['Another feed']);
     redis.redis.set(KEY + '2', JSON.stringify(plain));
     redis.redis.set(KEY + '3', JSON.stringify({ ...packed, rssGzipV1: 'broken' }));
@@ -260,6 +262,33 @@ describe('feed cache background refresh', () => {
     assert.equal(await refreshFeedCache(FEED, VARIANT, cached), 'not-modified');
     assert.deepEqual(cachedEntry().items, entry.items);
     assert.equal(upstreamCalls[2]?.get('if-none-match'), '"v1"');
+  });
+
+  it('reads an independently compressed country pool after rollback and a 304', async () => {
+    process.env.RSS_FEED_COUNTRY_COMPRESSION = '1';
+    const titles = Array.from({ length: 16 }, (_, i) => `Économie mondiale – 東京 ${i}`);
+    install(({ headers }) => headers.has('if-none-match')
+      ? new Response(null, { status: 304 })
+      : new Response(rss(titles), { headers: { etag: '"v1"' } }));
+    const fresh = await fetchAndParseRss(FEED, VARIANT, AbortSignal.timeout(1000));
+    const country = rssFeedCountryCacheKey(VARIANT, FEED.url);
+    const stored = redis.redis.get(country)!;
+    const packed = JSON.parse(stored);
+    assert.ok(packed.rssGzipV1);
+    assert.equal(packed.parsedAt, fresh.parsedAt);
+    assert.deepEqual(cachedEntry().items, fresh.items);
+
+    delete process.env.RSS_FEED_COUNTRY_COMPRESSION;
+    assert.equal(await refreshFeedCache(FEED, VARIANT, fresh), 'not-modified');
+    assert.equal(redis.redis.get(country), stored);
+    const batch = await readFeedBatch([KEY, country]);
+    const entry = batch.get(KEY) as ParseResult;
+    assert.deepEqual(feedRowsWithCountryItems(entry, batch.get(country)).map(row => (row as { title: string }).title), titles);
+
+    redis.redis.set(country, JSON.stringify({ ...packed, rssGzipV1: 'broken' }));
+    const damaged = await readFeedBatch([KEY, country]);
+    assert.equal(damaged.has(country), false);
+    assert.deepEqual(damaged.get(KEY), entry);
   });
 
   it('throttles upstream failures after rejecting a corrupt compressed entry', async () => {
