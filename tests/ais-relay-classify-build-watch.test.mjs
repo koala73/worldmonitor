@@ -85,6 +85,7 @@ async function startUpstash(t, stamps, { dedupHit = false, lpushFails = false } 
       }
       if (!Array.isArray(command)) return res.end(JSON.stringify({ result: null }));
       commands.push(command);
+      if (command[0] === 'SET' && String(command[1]).startsWith('classify:')) classifyCache.set(command[1], command[2]);
       // SET NX on the scan-dedup key answers null when the key already exists.
       if (dedupHit && command[0] === 'SET' && String(command[1]).startsWith('wm:notif:scan-dedup:')) {
         return res.end(JSON.stringify({ result: null }));

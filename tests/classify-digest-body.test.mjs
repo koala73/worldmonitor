@@ -38,6 +38,7 @@ function loadVariant(url, observedErrors, { timeoutMs, digests = [], pools = [],
     isStaleDigestReplay: () => false,
     xNewsAccounts: { collectXAlertCandidates: () => [] }, xState: { items: [] },
     upstashGet, upstashPipeline,
+    upstashSet: async (key, value, ttl) => upstashPipeline([['SET', key, JSON.stringify(value), 'EX', String(ttl)]]),
     // #10977: publisher coverage and cross-wording checks add nothing here.
     readObservedPublishers: async () => new Map(), crossWordingFamilies: async () => new Map(),
     // #10976: a cached critical label goes through the publish path; by
@@ -119,7 +120,7 @@ test('the alert pool drops operator-revoked URLs and is skipped when the set is 
   assert.equal(pools[1].length, 0);
 });
 
-test('one write per classifier chunk, with no replay or lost alerts on partial and missing replies', async t => {
+test('alerts follow their own label before batch writes, even on partial and missing replies', async t => {
   const server = http.createServer((_req, response) => response.end('{"categories":{}}'));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -127,11 +128,12 @@ test('one write per classifier chunk, with no replay or lost alerts on partial a
   const url = `http://127.0.0.1:${server.address().port}/digest`;
   const titles = Array.from({ length: 102 }, (_, i) => `Story ${i}`);
   const batches = [];
+  const singles = [];
   const events = [];
   const answer = (i, l) => ({ i, l, c: 'conflict' });
   const replies = [
     [answer(1, 'bad'), answer(1, 'critical'), answer(1, 'high'), answer(0, 'high'), answer(2.5, 'high'), answer(50, 'high')],
-    [answer(0, 'high')],
+    [answer(1, 'medium'), answer(0, 'high')],
     null,
   ];
   const stats = await bounded(loadVariant(url, [], {
@@ -143,6 +145,11 @@ test('one write per classifier chunk, with no replay or lost alerts on partial a
       return null;
     },
     extra: {
+      upstashSet: async (key, value, ttl) => {
+        singles.push(['SET', key, JSON.stringify(value), 'EX', String(ttl)]);
+        events.push(key);
+        return false;
+      },
       buildClassifyCandidateMap: () => new Map(titles.map(title => [title, {}])),
       classifyCacheKey: title => `label:${title}`,
       upstashMGet: async keys => keys.map(() => null),
@@ -151,12 +158,12 @@ test('one write per classifier chunk, with no replay or lost alerts on partial a
       threatSummaryCountries: () => ['US'],
       publishNotificationEvent: async event => events.push(event.payload.title),
       observeJevShadow: async (_variant, rows) => { events.push('shadow ' + rows.map(r => r.title).join(',')); },
-      CLASSIFY_VALID_LEVELS: ['critical', 'high'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
+      CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
       CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
     },
   })('full', new Set()));
-  assert.deepEqual(batches.map(batch => batch.length), [50, 50, 2]);
-  const commands = batches.flat();
+  assert.deepEqual(batches.map(batch => batch.length), [48, 49, 2]);
+  const commands = [...singles, ...batches.flat()];
   assert.deepEqual(commands.map(c => c[1]).sort(), titles.map(title => `label:${title}`).sort());
   for (const [op, key, value, ...options] of commands) {
     assert.equal(op, 'SET');
@@ -164,11 +171,15 @@ test('one write per classifier chunk, with no replay or lost alerts on partial a
     assert.ok(Number.isFinite(timestamp));
     if (key === 'label:Story 1') assert.deepEqual(row, { level: 'critical', category: 'conflict', corroboratedBy: ['Reuters'] });
     else if (key === 'label:Story 0' || key === 'label:Story 50') assert.deepEqual(row, { level: 'high', category: 'conflict' });
+    else if (key === 'label:Story 51') assert.deepEqual(row, { level: 'medium', category: 'conflict' });
     else assert.deepEqual(row, { level: '_skip' });
     assert.deepEqual(options, row.level === '_skip' ? ['NX', 'EX', '1800'] : ['EX', '86400']);
   }
-  assert.deepEqual(events, ['write', 'Story 1', 'Story 0', 'shadow Story 1,Story 0', 'write', 'Story 50', 'shadow Story 50', 'write']);
-  assert.deepEqual([stats.classified, stats.skipped, stats.unlabelled, stats.byCountry.US.critical, stats.byCountry.US.high], [3, 99, 99, 1, 2]);
+  assert.deepEqual(events, [
+    'label:Story 1', 'Story 1', 'label:Story 0', 'Story 0', 'write', 'shadow Story 1,Story 0',
+    'label:Story 50', 'Story 50', 'write', 'shadow Story 51,Story 50', 'write',
+  ]);
+  assert.deepEqual([stats.classified, stats.skipped, stats.unlabelled, stats.byCountry.US.critical, stats.byCountry.US.high], [4, 98, 98, 1, 2]);
 });
 
 function recordLabelWrites(written) {

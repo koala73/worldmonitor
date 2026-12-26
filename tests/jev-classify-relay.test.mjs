@@ -344,7 +344,7 @@ describe('relay wiring: shadow mode decides nothing', () => {
 
   it('observes AFTER the label is cached and the alert is published, and never feeds back', () => {
     const body = main('seedClassifyForVariant');
-    const write = body.indexOf('await upstashPipeline(labelWrites');
+    const write = body.indexOf('await upstashSet(classifyKeyFor(asked)');
     const publish = body.indexOf('publishAlert(title', write);
     const observe = body.indexOf('observeJevShadow(');
     assert.ok(write > 0 && publish > write && observe > publish, 'order: cache write, alert publish, shadow observe');
@@ -352,7 +352,8 @@ describe('relay wiring: shadow mode decides nothing', () => {
   });
 
   it('the cached row and the alert rule carry no Jev field and no gate', () => {
-    assert.match(relay, /const value = \{ level, category, timestamp: Date\.now\(\), \.\.\.\(corroboratedBy \? \{ corroboratedBy \} : \{\}\) \};\s+return \['SET', classifyKeyFor\(title\), JSON\.stringify\(value\), 'EX', String\(CLASSIFY_CACHE_TTL\)\]/);
+    assert.match(relay, /const value = \{ level, category, timestamp: Date\.now\(\), \.\.\.\(corroboratedBy \? \{ corroboratedBy \} : \{\}\) \};/);
+    assert.match(relay, /upstashSet\(classifyKeyFor\(asked\), value, CLASSIFY_CACHE_TTL\)/);
     assert.doesNotMatch(relay, /pAlert|jevGateAllowsAlert|shouldPublishClassifiedAlert/);
   });
 
