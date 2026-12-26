@@ -67,8 +67,17 @@ describe("RSS country compression daily readout", () => {
     ]) });
   });
 
+  test("requires media perspective error coverage even without a latency baseline", async () => {
+    const ev = await spec.evaluate(context(redis, routes));
+    expect(ev).toMatchObject({ verdict: "INCONCLUSIVE", needsAction: true });
+    expect(ev.cause).toBe("list-media-perspective missing");
+  });
+
   test("compares raw values at the 30-day and +10% boundaries", async () => {
-    const atLimit = [{ ...routes[0], p95_ms: 2321.814 }, ...routes.slice(1)];
+    const atLimit = [
+      { ...routes[0], p95_ms: 2321.814 }, ...routes.slice(1),
+      { ...routes[0], route: "/api/news/v1/list-media-perspective", ok: 8 },
+    ];
     const below = await spec.evaluate(context({ ...redis, received: 160_666_666_666 }, atLimit));
     expect(below.verdict).toBe("PASS");
     const above = await spec.evaluate(context({ ...redis, received: 160_666_666_667 }, atLimit));

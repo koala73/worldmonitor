@@ -64,7 +64,7 @@ function routeMetrics(rows: AxiomRow[]) {
     const ok = count(row?.ok);
     const failed = count(row?.failed);
     if (!total || ok === null || failed === null || ok + failed > total) {
-      if (p95 !== null) gaps.push(`${name} missing`);
+      gaps.push(`${name} missing`);
       return [name, "missing", "—", "—"];
     }
     if (failed > 0) errors.push(`${name} ${failed}/${total} 5xx`);
