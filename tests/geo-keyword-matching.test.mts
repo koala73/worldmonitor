@@ -454,6 +454,16 @@ describe('unicode and compound tokens (#9706)', () => {
     assert.ok(!inferGeoHubsFromTitle('Ambassador discusses warehouse rights').some(match => match.hubId === 'damascus'));
   });
 
+  it('keeps North Korean headlines off the Seoul hub', () => {
+    const hubIds = (title: string) => inferGeoHubsFromTitle(title).map(match => match.hubId);
+    const northKorean = hubIds('North Korean missile lands in sea');
+    assert.ok(northKorean.includes('pyongyang'));
+    assert.ok(!northKorean.includes('seoul'));
+    assert.ok(hubIds('South Korean president visits Washington').includes('seoul'));
+    assert.ok(hubIds('South Koreans vote in snap election').includes('seoul'));
+    assert.ok(hubIds('Seoul stocks fall').includes('seoul'));
+  });
+
   it('false-positive guards hold', () => {
     assert.ok(!m('Ambassador meets officials', 'assad'));
     assert.ok(!m('Warehouse fire downtown', 'house'));
