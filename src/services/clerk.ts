@@ -691,7 +691,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     if (signal.aborted) return;
     reportClerkSurfaceFailure(action, reason, err);
   };
-  const openClerk = async (): Promise<void> => {
+  const openAndCheckForm = async (): Promise<void> => {
     if (signal.aborted) return;
     let failure: { reason: string; error: unknown } | undefined;
     const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
@@ -711,14 +711,16 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     else reportIfStillMissing();
   };
   // The resume hook needs the loaded client, so it runs after the force-load too.
-  const openSurface = async (): Promise<void> => {
+  const openSurface = (): void => {
     // Header Sign In is the only account action (#10464), so a mid-signup
     // click on it still resumes. The hook treats Sign In conservatively
     // (live, undismissed code only, never a resend) so it cannot trap a
     // returning user away from Clerk's sign-in form.
     const intent = action === 'open-sign-in' ? 'sign-in' : 'sign-up';
+    // Release the header after dispatch. A retry supersedes the readiness check.
+    const openClerk = () => { void openAndCheckForm().catch(onFail('auth-form-not-visible')); };
     if (signUpResumeHook?.(openClerk, intent)) return;
-    return openClerk();
+    openClerk();
   };
   // Desktop: passkeys and Google cannot run in the WebView, so sign-in and
   // sign-up happen on www.worldmonitor.app in the default browser, with the
@@ -787,7 +789,7 @@ async function startDesktopBrowserSignIn(openInApp: () => void, onAdmitted: () =
   });
 }
 
-/** Open the Clerk sign-in modal. Resolves once it opened or failed visibly; never rejects. */
+/** Resolves after SDK loading and dispatch. Form readiness is checked in the background. */
 export function openSignIn(source: SignupIntent = 'other'): Promise<void> {
   return openClerkSurface('open-sign-in', source);
 }

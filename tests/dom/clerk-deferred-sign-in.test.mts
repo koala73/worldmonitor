@@ -50,7 +50,7 @@ afterAll(() => {
 });
 
 afterEach(() => {
-  document.querySelectorAll('.cl-modal').forEach(el => el.remove());
+  document.querySelectorAll('.cl-modal, .toast-notification').forEach(el => el.remove());
   delete win.Clerk;
   delete win.__internal_ClerkUICtor;
   vi.resetModules();
@@ -192,7 +192,7 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
-  it('releases the header button for a successful retry when the first form never appears', async () => {
+  it('lets the header retry a stalled open before its deadline without a stale warning', async () => {
     const fake = installFakeClerk(null);
     fake.openSignIn.mockImplementationOnce(() => {});
     const clerk = await import('@/services/clerk');
@@ -203,19 +203,46 @@ describe('Sign In clicked before Clerk loads', () => {
     vi.useFakeTimers();
     try {
       button.click();
-      await vi.advanceTimersByTimeAsync(9_999);
-      button.click();
-      expect(button.getAttribute('aria-busy')).toBe('true');
+      await vi.advanceTimersByTimeAsync(500);
       expect(fake.openSignIn).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(1);
       expect(button.hasAttribute('aria-busy')).toBe(false);
       button.click();
       await vi.advanceTimersByTimeAsync(0);
       expect(fake.openSignIn).toHaveBeenCalledTimes(2);
       expect(document.querySelector('.cl-modal input')).not.toBeNull();
       expect(button.hasAttribute('aria-busy')).toBe(false);
+      document.querySelector('.cl-modal')!.remove();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(document.querySelector('.toast-notification')).toBeNull();
     } finally {
       widget.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a focused preset Undo action available when a late sign-in warning appears', async () => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementation(() => {});
+    const clerk = await import('@/services/clerk');
+    const { showToast } = await import('@/utils/toast');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    try {
+      const opened = clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(9_500);
+      const undo = vi.fn();
+      showToast('Preset applied', 8000, { label: 'Undo', onClick: undo });
+      const button = document.querySelector<HTMLButtonElement>('.toast-notification-action')!;
+      button.focus();
+      await vi.advanceTimersByTimeAsync(500);
+      await opened;
+      expect(document.body.textContent).toContain('Sign in could not open');
+      expect(document.activeElement).toBe(button);
+      button.click();
+      expect(undo).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(document.querySelector('.toast-notification')?.textContent).toContain('Sign in could not open');
+    } finally {
       vi.useRealTimers();
     }
   });

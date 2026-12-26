@@ -5382,6 +5382,15 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
   pointer-events: auto;
 }
 
+/* Keep a late status update clear of the active button, including on phones. */
+.toast-notification--action ~ .toast-notification {
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  box-sizing: border-box;
+}
+
 .toast-notification-action {
   background: transparent;
   border: 1px solid var(--accent);

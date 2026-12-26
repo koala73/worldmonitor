@@ -5,11 +5,13 @@ export interface ToastAction {
 
 /**
  * Minimal body-level transient toast shared across dashboard surfaces.
- * Single-instance: a new toast replaces any visible one. Callers that need
- * the legacy 3-second timing can override the 4-second default explicitly.
+ * Passive updates must not discard a live action such as Undo. Keep at most
+ * one of each, and clear both when a new action takes precedence.
  */
 export function showToast(msg: string, durationMs = 4000, action?: ToastAction): void {
-  document.querySelector('.toast-notification')?.remove();
+  document.querySelectorAll('.toast-notification').forEach(toast => {
+    if (action || !toast.classList.contains('toast-notification--action')) toast.remove();
+  });
   const el = document.createElement('div');
   el.className = action ? 'toast-notification toast-notification--action' : 'toast-notification';
   el.setAttribute('role', 'status');
