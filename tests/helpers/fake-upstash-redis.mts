@@ -155,6 +155,9 @@ export function createRedisFetch(
       if (normalizedVerb === 'GET') {
         return new Response(JSON.stringify({ result: redis.get(redisKey) ?? null }), { status: 200 });
       }
+      if (normalizedVerb === 'STRLEN') {
+        return new Response(JSON.stringify({ result: Buffer.byteLength(redis.get(redisKey) ?? '') }), { status: 200 });
+      }
       if (normalizedVerb === 'SET') {
         const options = command.slice(3);
         const opts = options.map(String).map((item) => item.toUpperCase());

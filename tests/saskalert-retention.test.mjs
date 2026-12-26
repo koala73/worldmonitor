@@ -38,6 +38,7 @@ async function fixture(fn) {
     const [op, key, value] = cmd;
     if (op === 'SET') { values.set(key, value); return 'OK'; }
     if (op === 'GET') return values.get(key) ?? null;
+    if (op === 'STRLEN') return Buffer.byteLength(values.get(key) ?? '');
     if (op === 'EXPIRE' || op === 'EXISTS') return values.has(key) ? 1 : 0;
     if (op === 'DEL') return Number(values.delete(key));
     if (op === 'EVAL') return 1;

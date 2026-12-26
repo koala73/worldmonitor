@@ -69,6 +69,7 @@ async function seedFixture(entries, plan, now, redisOrigin) {
       return 'OK';
     }
     if (name === 'DEL') return Number(store.delete(key));
+    if (name === 'STRLEN') return Buffer.byteLength(store.get(key) ?? '');
     if (name === 'EXPIRE') return store.has(key) ? 1 : 0;
     // runSeed's lock renewal (SM-122) finds the lock held; other EVALs are
     // the compare-and-delete release.
