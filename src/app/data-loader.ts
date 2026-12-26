@@ -3349,7 +3349,7 @@ export class DataLoaderManager implements AppModule {
         }
       }
 
-      // Sector heatmap: always attempt loading regardless of market rate-limit status
+      // Sector heatmap loading is independent of market rate-limit status.
       // Symbols whose valuation was replayed from the seeder's last-good snapshot
       // rather than fetched this cycle. Without this the panel would present
       // records up to 7 days old as current.
@@ -3383,7 +3383,7 @@ export class DataLoaderManager implements AppModule {
           hydratedSectors.valuations,
           readStaleValuationSymbols(hydratedSectors),
         );
-      } else {
+      } else if (heatmapPanel || this.ctx.panelSettings?.heatmap?.enabled) {
         // If hydrated had sectors but no valuations field, render performance
         // tiles immediately so users see heatmap data while the live fetch runs.
         if (hydratedSectors?.sectors?.length) {
