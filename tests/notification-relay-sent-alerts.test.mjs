@@ -202,7 +202,7 @@ function harness({ rules, telegramOk = () => true, pipelineStatus = 200, held = 
       const { chat_id: chatId, text } = JSON.parse(init.body);
       telegramSends.push({ chatId, text });
       const ok = telegramOk(chatId, telegramSends.length);
-      return { ok, status: ok ? 200 : 500, json: async () => ({}), body: { cancel() {} } };
+      return { ok, status: ok ? 200 : 500, json: async () => ({ ok, result: { message_id: 1 } }), body: { cancel() {} } };
     }
     return { ok: true, status: 200, json: async () => ({}) };
   };

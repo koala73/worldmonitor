@@ -98,7 +98,7 @@ async function drain(held, { failTelegramSend = [], throwTelegramSend = [], onTe
       // The real Bot API refuses text over 4096 characters, and nothing is delivered then.
       if ((body?.text ?? '').length > 4096) return { status: 400, ok: false, json: async () => ({ description: 'Bad Request: message is too long' }) };
       sent.push(body?.text ?? '');
-      return { status: 200, ok: true, json: async () => ({ ok: true }) };
+      return { status: 200, ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
     }
     if (path.startsWith('/RPUSH/')) { held.push(decodeURIComponent(path.split('/')[3])); return { ok: true, json: async () => ({ result: held.length }) }; }
     if (path.startsWith('/LLEN/')) return { ok: true, json: async () => ({ result: held.length }) };

@@ -198,7 +198,7 @@ function installHarness({ users = ['user-1'], rules = null, dedup = false, verdi
     if (host === 'api.telegram.org') {
       calls.sends.push(JSON.parse(opts.body));
       const status = state.telegramStatus ?? 200;
-      return { status, ok: status >= 200 && status < 300, json: async () => ({ ok: status >= 200 && status < 300 }) };
+      return { status, ok: status >= 200 && status < 300, json: async () => ({ ok: status >= 200 && status < 300, result: { message_id: 1 } }) };
     }
     if (host === 'openrouter.ai' && path.endsWith('/embeddings')) {
       calls.embed++;

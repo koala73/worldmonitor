@@ -102,7 +102,7 @@ async function deliveries(rules, event) {
     }
     if (parsed.hostname === 'api.telegram.org') {
       sent.push(['telegram', body?.chat_id]);
-      return { status: 200, ok: true, json: async () => ({ ok: true }) };
+      return { status: 200, ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
     }
     if (path.endsWith('/pipeline')) return { ok: true, json: async () => [] };
     if (String(url).includes('/SET/')) return { ok: true, json: async () => ({ result: 'OK' }) };

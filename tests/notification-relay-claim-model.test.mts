@@ -68,7 +68,7 @@ function setup(run: Run) {
     }
     if (url.hostname === 'api.telegram.org') {
       sends.push(JSON.parse(String(init?.body)).chat_id);
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { status: 200 });
     }
     unmodelled.add(`${init?.method ?? 'GET'} ${url.hostname}${url.pathname}`);
     return new Response(JSON.stringify({ result: null }), { status: 200 });
