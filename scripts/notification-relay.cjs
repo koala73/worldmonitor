@@ -881,14 +881,15 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
     slack: { limit: SLACK_MAX_TEXT, measure: (t) => escapeSlackText(t).length },
     discord: { limit: DISCORD_MAX_CONTENT, measure: (t) => escapeDiscordText(t).length },
   };
-  const sendTextPart = (ch, part) => {
-    if (ch.channelType === 'telegram' && ch.chatId) return sendTelegram(userId, ch.chatId, part);
+  const sendTextPart = (ch, part, onUnconfirmed) => {
+    if (ch.channelType === 'telegram' && ch.chatId) return sendTelegram(userId, ch.chatId, part, 0, onUnconfirmed);
     if (ch.channelType === 'slack' && ch.webhookEnvelope) return sendSlack(userId, ch.webhookEnvelope, part, ch);
     if (ch.channelType === 'discord' && ch.webhookEnvelope) return sendDiscord(userId, ch.webhookEnvelope, part, 0, ch);
     return false;
   };
   let anyDelivered = false;
   let mostDelivered = 0;
+  let unconfirmedThrough = 0;
   // Per channel, how many of the batch's alerts it delivered, counted from the first.
   const deliveredByChannel = [];
   for (const ch of verifiedChannels) {
@@ -901,7 +902,9 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
         // `ok` is set only after the loop: a part whose request rejects must leave it false.
         let allSent = true;
         for (const part of parts) {
-          if (!(await sendTextPart(ch, part.text))) { allSent = false; break; }
+          if (!(await sendTextPart(ch, part.text, () => {
+            unconfirmedThrough = Math.max(unconfirmedThrough, delivered + part.count);
+          }))) { allSent = false; break; }
           delivered += part.count;
         }
         ok = allSent;
@@ -982,6 +985,11 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
   if (anyDelivered) {
     const cleared = await removeHeldItems(key, removable);
     console.log(`[relay] drainHeldForUser: delivered ${events.length} held events to ${userId} (${variant})${cleared.failed > 0 ? `; ${cleared.failed} not removed` : ''}`);
+  } else if (unconfirmedThrough > mostDelivered) {
+    // Telegram may already have delivered this part. Retire it without
+    // including it in the confirmed counts used for sent history below.
+    const cleared = await removeHeldItems(key, events.slice(0, unconfirmedThrough).map(ev => items[itemIndex.get(ev)]));
+    console.warn(`[relay] held Telegram delivery uncertain for ${unconfirmedThrough - mostDelivered} alerts, ${cleared.failed} removals failed`);
   } else if (mostDelivered > 0) {
     // No channel took the whole batch, but some alerts already arrived: keep only the rest, so the
     // next drain does not send them again.
@@ -1065,7 +1073,7 @@ async function processFlushQuietHeld(event) {
 
 // ── Delivery: Telegram ────────────────────────────────────────────────────────
 
-async function sendTelegram(userId, chatId, text, _retryCount = 0) {
+async function sendTelegram(userId, chatId, text, _retryCount = 0, onUnconfirmed) {
   if (!TELEGRAM_BOT_TOKEN) {
     console.warn('[relay] Telegram: TELEGRAM_BOT_TOKEN not set — skipping');
     return false;
@@ -1094,7 +1102,7 @@ async function sendTelegram(userId, chatId, text, _retryCount = 0) {
     const body = await res.json().catch(() => ({}));
     const wait = ((body.parameters?.retry_after ?? 5) + 1) * 1000;
     await new Promise(r => setTimeout(r, wait));
-    return sendTelegram(userId, chatId, text, _retryCount + 1); // single retry
+    return sendTelegram(userId, chatId, text, _retryCount + 1, onUnconfirmed); // single retry
   }
   if (res.status === 401) {
     console.error('[relay] Telegram 401 Unauthorized — TELEGRAM_BOT_TOKEN is invalid or belongs to a different bot; correct the Railway env var to restore Telegram delivery');
@@ -1110,6 +1118,7 @@ async function sendTelegram(userId, chatId, text, _retryCount = 0) {
   const messageId = ack?.result?.message_id;
   if (ack?.ok !== true || !Number.isSafeInteger(messageId) || messageId <= 0) {
     console.error('[relay] Telegram sendMessage missing a valid delivery acknowledgement');
+    if (ack?.ok !== false) onUnconfirmed?.();
     return false;
   }
   console.log('[relay] Telegram delivery acknowledged');
@@ -3119,6 +3128,7 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
 
     const channels = Array.isArray(sub.channels) ? sub.channels : [];
     const deliveredChannels = [];
+    let telegramUnconfirmed = false;
     let webhookCapReached = false;
     let webhookCapUnavailable = false;
     let nonCappedChannelAttempted = false;
@@ -3139,7 +3149,7 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
             engagementTagsFor(ch, 'alert'),
           );
         } else if (ch.channelType === 'telegram' && ch.chatId) {
-          ok = await sendTelegramFn(userId, ch.chatId, content.text);
+          ok = await sendTelegramFn(userId, ch.chatId, content.text, 0, () => { telegramUnconfirmed = true; });
         } else if (ch.channelType === 'slack' && ch.webhookEnvelope) {
           ok = await sendSlackFn(userId, ch.webhookEnvelope, content.text, ch);
         } else if (ch.channelType === 'discord' && ch.webhookEnvelope) {
@@ -3206,6 +3216,9 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
 
     if (deliveredChannels.length > 0) {
       sent += 1;
+    } else if (telegramUnconfirmed) {
+      // Keep the claim even if another subscriber causes an event retry.
+      continue;
     } else if (webhookCapReached && !webhookCapUnavailable && !nonCappedChannelAttempted) {
       // Plan cap reached on the only channel: keep dedup claim and do not requeue.
     } else {

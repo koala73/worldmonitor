@@ -303,6 +303,16 @@ describe('Discovery Drop composer, audience targeting, and tripwire dispatch', (
     };
 
     const first = await processTripwireTriggeredEvent(event, deps);
+    const ambiguous = await processTripwireTriggeredEvent(event, {
+      ...deps,
+      subscribers: [{ userId: 'user_pro_sub', channels: [{ channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: 'test' }] }],
+      checkDedup: async () => 'new',
+      sendTelegram: async (_user, _chat, _text, _retry, onUnconfirmed) => { onUnconfirmed(); return false; },
+      releaseRealtimeClaim: async () => assert.fail('must retain the claim'),
+      requeueAfterFetchFailure: async () => assert.fail('must not requeue'),
+    });
+    assert.equal(ambiguous.sent, 0);
+    assert.equal(ambiguous.requeued, false);
     assert.deepEqual(first, { matched: 2, sent: 1, deduped: 0, skippedFree: 1, failed: 0, quietSuppressed: 0, quietHeld: 0, requeued: false });
     assert.equal(emailed.length, 1);
     assert.equal(emailed[0].to, 'sub@example.com');

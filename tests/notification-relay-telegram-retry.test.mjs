@@ -92,7 +92,9 @@ describe('notification-relay sendTelegram retry discipline', () => {
     for (const body of ['<html>gateway</html>', '{"ok":false,"result":{"message_id":1}}', '{"ok":true}', '{"ok":true,"result":{"message_id":0}}']) {
       let calls = 0;
       globalThis.fetch = async () => { calls++; return new Response(body); };
-      assert.equal(await sendTelegram('test', 'test', 'hello'), false);
+      let uncertain = false;
+      assert.equal(await sendTelegram('test', 'test', 'hello', 0, () => { uncertain = true; }), false);
+      assert.equal(uncertain, !body.includes('"ok":false'));
       assert.equal(calls, 1);
     }
   });
