@@ -225,7 +225,9 @@ test('the pool reader keeps country rows only from the same parse and credits tr
   const row = (title, extra = {}) => ({ source: 'Wire', title, link: `https://wire.example/${title.length}`, publishedAt: now, ...extra });
   const values = {
     'rss:feed:v11:full:https://wire.example/rss': { parsedAt: 1, items: [row('Digest row'), row('Foreign row', { source: 'Elsewhere' })] },
-    'rss:feed-country:v1:full:https://wire.example/rss': { parsedAt: 1, items: [row('Country row longer', { originPublisher: 'Origin Daily', originPublisherTrusted: true })] },
+    'rss:feed-country:v1:full:https://wire.example/rss': { parsedAt: 1, items: [row('Country row longer', {
+      originPublisher: 'Origin Daily', originPublisherTrusted: true, link: 'https://wire.example/' + 'x'.repeat(1024),
+    })] },
     'rss:feed:v11:full:https://other.example/rss': { parsedAt: 2, items: [] },
     'rss:feed-country:v1:full:https://other.example/rss': { parsedAt: 1, items: [{ source: 'Other', title: 'Old parse', link: 'https://other.example/1', publishedAt: now }] },
   };
@@ -234,8 +236,13 @@ test('the pool reader keeps country rows only from the same parse and credits tr
   const plain = values[key];
   const packed = encodeFeedEntry({ ...plain, validators: { etag: 'x'.repeat(1024) } });
   assert.ok(packed.rssGzipV1);
-  for (const entry of [plain, packed]) {
+  const countryKey = 'rss:feed-country:v1:full:https://wire.example/rss';
+  const country = values[countryKey];
+  const packedCountry = encodeFeedEntry(country);
+  assert.ok(packedCountry.rssGzipV1);
+  for (const [entry, poolEntry] of [[plain, country], [packed, country], [plain, packedCountry], [packed, packedCountry]]) {
     values[key] = entry;
+    values[countryKey] = poolEntry;
     const pool = await readFeedPool('', '', async (_url, _token, args) => ({ result: args.slice(1).map(key => values[key] ? JSON.stringify(values[key]) : null) }), feeds);
     assert.equal(pool.feedsCached, 2);
     assert.deepEqual(pool.items.map(item => [item.title, item.source, item.category]), [['Digest row', 'Wire', 'politics'], ['Country row longer', 'Origin Daily', 'politics']]);

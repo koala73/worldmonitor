@@ -58,7 +58,7 @@ export async function readFeedBatch(keys: string[], onReadError?: () => void): P
   const entries = await getCachedJsonBatch(missing, false, onReadError);
   const expiresAt = Date.now() + FEED_L1_TTL_MS;
   for (const [key, value] of entries) {
-    const decoded = key.startsWith('rss:feed:') ? decodeFeedEntry(value) : value;
+    const decoded = key.startsWith('rss:feed:') || key.startsWith(FEED_COUNTRY_KEY_PREFIX) ? decodeFeedEntry(value) : value;
     if (decoded == null) continue;
     result.set(key, decoded);
     if (useL1) writeFeedL1(key, decoded, expiresAt);

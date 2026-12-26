@@ -1408,9 +1408,10 @@ async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseRe
     return entry;
   }
   const pool = { parsedAt: entry.parsedAt, items: countryItems };
+  const storedPool = process.env.RSS_FEED_COUNTRY_COMPRESSION === '1' ? encodeFeedEntry(pool) : pool;
   const countryKey = rssFeedCountryCacheKey(variant, feed.url);
   const commands = [
-    ['SET', countryKey, JSON.stringify(pool), 'EX', CACHE_TTL_COUNTRY_S],
+    ['SET', countryKey, JSON.stringify(storedPool), 'EX', CACHE_TTL_COUNTRY_S],
     ['SET', feedKey, JSON.stringify(storedFeed(entry)), 'EX', ttlSeconds],
   ];
   const results = await runRedisTransaction(commands);
