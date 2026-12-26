@@ -2,6 +2,7 @@
 // source: worldmonitor/orbital/v1/service.proto
 
 export interface ListImagingSatellitesRequest {
+  profileId: string;
 }
 
 export interface ListImagingSatellitesResponse {
@@ -277,7 +278,17 @@ export function createOrbitalServiceRoutes(
       handler: async (req: Request): Promise<Response> => {
         try {
           const pathParams: Record<string, string> = {};
-          const body = {} as ListImagingSatellitesRequest;
+          const url = new URL(req.url, "http://localhost");
+          const params = url.searchParams;
+          const body: ListImagingSatellitesRequest = {
+            profileId: params.get("profile_id") ?? "",
+          };
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("listImagingSatellites", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
 
           const ctx: ServerContext = {
             request: req,
