@@ -115,21 +115,55 @@ describe('computeRolloutLegacyDisabledStates: exact release-path fingerprints', 
     assert.deepEqual(initial, new Set(['base-disabled']), 'initial disabled state must not be mutated');
   });
 
+  it('returns exactly the state equal to `matching`, or nothing', () => {
+    // Every subset of a small catalog, against every state it can produce.
+    const feeds = {
+      a: F('base-a', 'stage-1', 'shared', 'off'),
+      b: F('shared', 'base-b', 'stage-2'),
+      empty: undefined,
+    };
+    const intel = F('intel-a', 'stage-2b');
+    const names = ['base-a', 'stage-1', 'shared', 'off', 'base-b', 'stage-2', 'intel-a', 'stage-2b', 'unknown'];
+    const stages = [
+      { introducedNames: new Set(['stage-1']), protectedNames: new Set(['stage-1']) },
+      { introducedNames: new Set(['stage-2', 'stage-2b']), protectedNames: new Set(['stage-1', 'stage-2b']) },
+    ];
+    const key = (state: ReadonlySet<string>) => [...state].sort().join('|');
+    let matched = 0;
+    for (const cap of [-1, 0, 1, 2, 3, 4, 20]) {
+      const run = (matching?: ReadonlySet<string>) => computeRolloutLegacyDisabledStates(
+        feeds, intel, new Set(['off']), cap, new Set(['base-b']), stages, matching,
+      ).map(key);
+      const all = run();
+      for (let bits = 0; bits < 2 ** names.length; bits += 1) {
+        const matching = new Set(names.filter((_, index) => bits & (1 << index)));
+        const expected = all.filter((state) => state === key(matching));
+        assert.deepEqual(run(matching), expected, `cap ${cap}: ${key(matching)}`);
+        matched += expected.length;
+      }
+      assert.ok(all.length > 0);
+    }
+    assert.ok(matched > 14, 'the cases must include cap results, not only the initial state');
+  });
+
   it('rejects rollout names that are introduced by more than one stage', () => {
-    assert.throws(
-      () => computeRolloutLegacyDisabledStates(
-        { a: F('base', 'duplicate') },
-        [],
-        new Set(),
-        1,
-        new Set(),
-        [
-          { introducedNames: new Set(['duplicate']), protectedNames: new Set() },
-          { introducedNames: new Set(['duplicate']), protectedNames: new Set() },
-        ],
-      ),
-      /introduced by more than one rollout stage/,
-    );
+    for (const matching of [undefined, new Set<string>(), new Set(['duplicate'])]) {
+      assert.throws(
+        () => computeRolloutLegacyDisabledStates(
+          { a: F('base', 'duplicate') },
+          [],
+          new Set(['base']),
+          1,
+          new Set(),
+          [
+            { introducedNames: new Set(['duplicate']), protectedNames: new Set() },
+            { introducedNames: new Set(['duplicate']), protectedNames: new Set() },
+          ],
+          matching,
+        ),
+        /introduced by more than one rollout stage/,
+      );
+    }
   });
 });
 

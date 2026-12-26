@@ -1683,7 +1683,7 @@ export class App {
           const current = loadDisabledFeedList([]);
           const migrated = migrateRegionalFeedRolloutDefaultsV5(
             { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
-            buildRegionalFeedRolloutMigrationTargets(FREE_MAX_SOURCES, userLang),
+            buildRegionalFeedRolloutMigrationTargets(FREE_MAX_SOURCES, userLang, new Set(current)),
           );
           const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
           if (JSON.stringify(updated) !== JSON.stringify(current)) {
