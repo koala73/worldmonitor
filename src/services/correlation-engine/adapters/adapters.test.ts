@@ -204,4 +204,24 @@ describe('local correlation card text', () => {
     expect(militaryAdapter.generateTitle([flight, flight], { location: { lat: 26.71, lon: -80.11 } }))
       .toBe('Military flight cluster \u2014 USA near 26.7\u00b0N, 80.1\u00b0W');
   });
+
+  it('treats reconnaissance aircraft as strike-package support', () => {
+    const flight = (aircraftType: string): SignalEvidence => ({
+      type: 'military_flight', source: 'signal-aggregator', severity: 55, country: 'USA', timestamp: NOW, label: aircraftType, rawData: { aircraftType },
+    });
+    expect(militaryAdapter.generateTitle([flight('fighter'), flight('reconnaissance')])).toBe('Strike packaging detected \u2014 USA');
+    expect(militaryAdapter.generateTitle([flight('fighter'), flight('tanker')])).toBe('Strike packaging detected \u2014 USA');
+    expect(militaryAdapter.generateTitle([flight('fighter'), flight('transport')])).toBe('Military flight cluster \u2014 USA');
+
+    const signals = militaryAdapter.collectSignals({
+      intelligenceCache: {
+        military: {
+          flights: ['fighter', 'reconnaissance', 'tanker', 'transport'].map(aircraftType => ({
+            aircraftType, lat: 35, lon: 33, operator: 'usaf', operatorCountry: 'USA', callsign: 'TEST01', lastSeen: new Date(NOW - 60_000),
+          })),
+        },
+      },
+    } as unknown as AppContext);
+    expect(signals.map(s => s.severity)).toEqual([80, 60, 60, 55]);
+  });
 });
