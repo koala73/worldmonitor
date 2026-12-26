@@ -2832,18 +2832,22 @@ async function main() {
         if (!Array.isArray(channels)) throw new Error('Invalid channel list');
         return channels;
       };
+      const lookupStarted = Date.now();
       const channels = await readChannels(true);
       const eligible = ch => ruleChannelSet.has(ch.channelType) && ch.verified;
       const owned = ch => eligible(ch) &&
         (ch.channelType !== 'email' || ch.emailOwnership === 'verified_account') &&
         (ch.channelType !== 'telegram' || ch.telegramOwnership === 'verified_callback');
       const deliverableChannels = channels.filter(owned);
-      if (channels.some(ch => eligible(ch) && !owned(ch))) {
+      if (channels.some(ch => ruleChannelSet.has(ch.channelType) && (ch.ownershipMissing || (eligible(ch) && !owned(ch))))) {
         console.warn('[digest] Verified channel missing ownership proof');
         sendFailed++;
       }
       if (deliverableChannels.length === 0) {
-        if (channels.length === 0 && (await readChannels(false)).some(owned)) {
+        // A channel linked after the first read belongs to the next tick.
+        // Never start a second delivery attempt during this comparison.
+        if (channels.length === 0 && (await readChannels(false)).some(ch =>
+          owned(ch) && !(ch.linkedAt >= lookupStarted))) {
           throw new Error('Channel lookup omitted a verified destination');
         }
         console.log(`[digest] No deliverable channels for ${rule.userId} — skipping`);

@@ -276,6 +276,17 @@ test('confirmed empty inventory is a normal skip and a malformed lookup does not
   assert.equal(result.metadata[0].errorReason, 'send_failed:1:sent:1');
 });
 
+test('reports a downgraded ownership flag but skips unverified and newly linked channels', async () => {
+  const result = runDigest({ failingUsers: new Set(), channelResponse: (user, starting) => {
+    if (user === 'first') return Response.json([{ channelType: 'email', verified: false, ownershipMissing: true }]);
+    if (user === 'second') return Response.json([{ channelType: 'email', verified: false }]);
+    return Response.json(starting ? [] : [{ channelType: 'email', verified: true, emailOwnership: 'verified_account', linkedAt: Number.MAX_SAFE_INTEGER }]);
+  } });
+  await result.run();
+  assert.deepEqual(result.delivered, []);
+  assert.equal(result.metadata[0].errorReason, 'send_failed:1:sent:0');
+});
+
 test('a clean tick records a healthy run', async () => {
   const { run, delivered, metadata, exits } = runDigest({ failingUsers: new Set() });
   await run();

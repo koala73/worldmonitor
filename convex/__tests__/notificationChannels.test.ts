@@ -1260,7 +1260,7 @@ describe("notificationChannels — email ownership", () => {
       userId: USER.subject, channelType: "email", email: "unrelated@example.com", verified: true, linkedAt: 1,
     }));
     expect(await t.query(notificationChannelFns.getChannelsByUserId, { userId: USER.subject })).toMatchObject([
-      { email: "unrelated@example.com", verified: false },
+      { email: "unrelated@example.com", verified: false, ownershipMissing: true },
     ]);
     expect(await t.run(ctx => ctx.db.get(id))).toMatchObject({ verified: true, linkedAt: 1 });
   });
