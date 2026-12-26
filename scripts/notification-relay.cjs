@@ -123,13 +123,18 @@ const RESEND_MIN_GAP_MS = 200;
 const TELEGRAM_MIN_GAP_MS = 50;
 const DISCORD_MIN_GAP_MS = 40;
 
+// One caller is let through at a time and the gap runs from when it was let
+// through, so callers held up by a stalled event loop do not go out together.
 function createSendPacer(minGapMs) {
   let nextAt = 0;
-  return async () => {
-    const now = performance.now();
-    const at = Math.max(now, nextAt);
-    nextAt = at + minGapMs;
-    if (at > now) await new Promise(r => setTimeout(r, at - now));
+  let queue = Promise.resolve();
+  return () => {
+    queue = queue.then(async () => {
+      const waitMs = nextAt - performance.now();
+      if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
+      nextAt = performance.now() + minGapMs;
+    });
+    return queue;
   };
 }
 

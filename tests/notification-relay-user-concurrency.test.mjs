@@ -96,8 +96,8 @@ beforeEach(() => {
     }
     if (url.pathname === '/relay/enabled-rules') return Response.json(world.rules);
     if (url.pathname === '/relay/channels') {
-      const { userId } = JSON.parse(init.body);
-      world.channelCalls.push(userId);
+      const { userId, deliveryChannels } = JSON.parse(init.body);
+      world.channelCalls.push({ userId, channels: deliveryChannels });
       world.inFlight.set(userId, (world.inFlight.get(userId) ?? 0) + 1);
       world.peakUsers = Math.max(world.peakUsers, world.inFlight.size);
       world.peakPerUser = Math.max(world.peakPerUser, world.inFlight.get(userId));
@@ -147,10 +147,15 @@ test("one user's rules run one by one in list order", async () => {
   assert.deepEqual([...world.sent].sort(), ['a', 'b', 'c'], 'the first rule claims the alert, the others find the claim');
   assert.deepEqual(await outcome(), { matched: 9, sent: 3, dedup: 6 });
 
+  // Each released claim lets the next rule try, and its channels name the rule.
+  const order = [['telegram'], ['email'], ['discord']];
+  world.rules = order.flatMap((channels, i) => ['a', 'b', 'c'].map((userId) => rule(userId, { variant: variants[i], channels })));
   world.channelsDown = true;
   world.channelCalls = [];
   await relay.processEvent(event('several editions, no channels', { channelsFetchAttempts: 5 }));
-  assert.equal(world.channelCalls.length, 9, 'each released claim lets the next rule try');
+  for (const userId of ['a', 'b', 'c']) {
+    assert.deepEqual(world.channelCalls.filter((call) => call.userId === userId).map((call) => call.channels), order);
+  }
   assert.equal(world.peakPerUser, 1);
 });
 
@@ -211,4 +216,18 @@ test('Telegram and Discord stay under their bot-wide and per-address limits', as
   assert.equal(world.discordAt.length, 30);
   assert.ok(world.telegramAt[20] - world.telegramAt[0] >= 900, 'at most twenty requests a second');
   assert.ok(world.discordAt[25] - world.discordAt[0] >= 900, 'at most twenty-five requests a second');
+});
+
+test('sends that waited through a stalled event loop are still spaced', async () => {
+  world.rules = Array.from({ length: 10 }, (_, i) => rule(`u${i}`));
+  const stall = setInterval(() => {
+    if (world.telegramAt.length < 2) return;
+    clearInterval(stall);
+    const until = performance.now() + 600;
+    while (performance.now() < until);
+  }, 1);
+  await relay.processEvent(event('stalled burst'));
+  assert.equal(world.telegramAt.length, 10);
+  const gaps = world.telegramAt.slice(1).map((at, i) => at - world.telegramAt[i]);
+  assert.ok(Math.min(...gaps) >= 45, `gaps: ${gaps.map(Math.round)}`);
 });
