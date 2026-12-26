@@ -113,14 +113,15 @@ if (!RELAY_SECRET) { console.error('[relay] CONVEX_NOTIFICATION_RELAY_SECRET not
 
 const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
 
-// Fetch all enabled alertRules via the shared-secret /relay/enabled-rules
-// action. The underlying `alertRules.getByEnabled` is an internalQuery
+// Fetch alertRules via the shared-secret /relay/enabled-rules
+// action. The underlying queries are internal
 // (GHSA-r649-4cqj-w93h) — unreachable via ConvexHttpClient — so we go through
 // the HTTP action, mirroring the other /relay/* service calls. Throws on
 // non-2xx so callers keep their existing try/catch (fail-closed: deliver
 // nothing rather than fan out on a stale/partial rule set).
-async function fetchEnabledRules(enabled = true) {
-  const res = await fetch(`${CONVEX_SITE_URL}/relay/enabled-rules?enabled=${enabled}`, {
+async function fetchEnabledRules(enabled = true, { batchOnWake = false } = {}) {
+  const mode = batchOnWake ? '&mode=batch_on_wake' : '';
+  const res = await fetch(`${CONVEX_SITE_URL}/relay/enabled-rules?enabled=${enabled}${mode}`, {
     headers: { Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
     signal: AbortSignal.timeout(10000),
   });
@@ -1012,12 +1013,13 @@ async function drainBatchOnWakeDelivery() {
   if (!QUIET_HOURS_BATCH_ENABLED) return;
   let allRules;
   try {
-    allRules = await fetchEnabledRules(true);
+    allRules = await fetchEnabledRules(true, { batchOnWake: true });
   } catch (err) {
     console.warn('[relay] drainBatchOnWake: failed to fetch rules:', err.message);
     return;
   }
 
+  // Older Convex deployments ignore mode and return every enabled rule.
   const batchRules = allRules.filter(r =>
     r.quietHoursEnabled && r.quietHoursOverride === 'batch_on_wake' && !isInQuietHours(r),
   );
@@ -3707,6 +3709,7 @@ if (require.main === module) {
 
 module.exports = {
   fetchEnabledRules,
+  drainBatchOnWake,
   processEvent,
   // Exported so the AI routing policy suite drives the real impact path.
   generateEventImpact,

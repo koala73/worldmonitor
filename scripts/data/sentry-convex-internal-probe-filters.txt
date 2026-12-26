@@ -51,6 +51,7 @@
 *Could not find public function for 'agentSources:pageSources'*
 *Could not find public function for 'alertRules:deleteInvalidVariantRules'*
 *Could not find public function for 'alertRules:getAlertRulesByUserId'*
+*Could not find public function for 'alertRules:getBatchOnWakeRules'*
 *Could not find public function for 'alertRules:getByEnabled'*
 *Could not find public function for 'alertRules:getDigestRules'*
 *Could not find public function for 'alertRules:listBriefRuleFlags'*
