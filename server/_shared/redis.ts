@@ -1075,6 +1075,8 @@ export interface UsageHook {
  *   'fresh'  — fetcher ran (leader) or joined an in-flight fetch (follower)
  *   'skipped' — caller-local gate prevented a fetch after cache/in-flight miss
  * and leader is true only for the caller that actually ran the fetcher.
+ * `localFallback` marks a 'cache' result held in this process after a Redis
+ * error, not one read from Redis.
  *
  * If `opts.usage` is supplied, an upstream event is emitted on the fresh
  * path (issue #3381). Pass-through for callers that don't care about
@@ -1109,7 +1111,7 @@ export async function cachedFetchJsonWithMeta<T extends object>(
   fetcher: CachedJsonFetcher<T>,
   negativeTtlSeconds = CACHED_FETCH_NEGATIVE_TTL_SECONDS,
   opts?: CachedFetchWithMetaOpts<T>,
-): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean }> {
+): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean; localFallback?: true }> {
   return cachedFetchJsonCore(key, ttlSeconds, fetcher, negativeTtlSeconds, opts, 'cachedFetchJsonWithMeta');
 }
 
@@ -1128,14 +1130,14 @@ async function cachedFetchJsonCore<T extends object>(
   negativeTtlSeconds: number,
   opts: CachedFetchWithMetaOpts<T> | undefined,
   callerName: 'cachedFetchJson' | 'cachedFetchJsonWithMeta',
-): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean }> {
+): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean; localFallback?: true }> {
   const cached = await readCachedJson(key);
   if (cached.status === 'hit') {
     if (cached.value === NEG_SENTINEL) return { data: null, source: 'cache', leader: false };
     return { data: cached.value as T, source: 'cache', leader: false };
   }
   const localPositive = readLocalPositiveFallback(key);
-  if (localPositive !== undefined) return { data: localPositive as T, source: 'cache', leader: false };
+  if (localPositive !== undefined) return { data: localPositive as T, source: 'cache', leader: false, localFallback: true };
   const hadCacheReadError = cached.status === 'error';
   if (cached.status === 'error') {
     logCacheReadError(key, cached.error);

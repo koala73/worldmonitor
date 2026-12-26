@@ -5,9 +5,12 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/intelligence/v1/service_server';
 import {
   composeChinaDecisionSignals,
+  isChinaDecisionSignalSnapshot,
   type ChinaDecisionSignalSnapshot,
 } from '../../../../shared/china-decision-signals';
-import { getCachedJsonBatch } from '../../../_shared/redis';
+import { CHINA_DECISION_SIGNALS_RPC_KEY } from '../../../_shared/cache-keys';
+import { cachedFetchJsonWithMeta, getCachedJsonBatch, setCachedJson } from '../../../_shared/redis';
+import { getUsageScope } from '../../../_shared/usage';
 import { getChinaMacroSnapshot } from '../../economic/v1/get-china-macro-snapshot';
 import { getChinaActivityNowcast } from '../../economic/v1/get-china-activity-nowcast';
 import { resolveChinaCorridorSnapshot } from '../../supply-chain/v1/get-china-corridor-control-towers';
@@ -17,6 +20,10 @@ export const CHINA_DECISION_SIGNAL_SOURCE_KEYS = Object.freeze({
   crossStrait: 'military:cross-strait-activity:v1',
   corporate: 'market:china:corporate-disclosures:v1',
 });
+
+// The gateway's CDN copy (10 min fresh) sits on top of this one. Together they
+// must stay inside the 15-minute cadence of seed-china-decision-signals.
+export const CHINA_DECISION_SIGNALS_RPC_TTL_SECONDS = 120;
 
 type BatchReader = (
   keys: string[],
@@ -31,33 +38,53 @@ export interface ChinaDecisionSignalDependencies {
   getNowcast: (ctx: ServerContext) => Promise<unknown>;
 }
 
-const defaultDependencies: ChinaDecisionSignalDependencies = {
-  now: () => new Date().toISOString(),
-  readBatch: getCachedJsonBatch,
-  getMacro: (ctx) => getChinaMacroSnapshot(ctx, {}),
-  getCorridors: (generatedAt) => resolveChinaCorridorSnapshot(generatedAt),
-  getNowcast: async (ctx) => {
-    const response = await getChinaActivityNowcast(ctx, {});
-    try {
-      return JSON.parse(response.payloadJson) as unknown;
-    } catch {
-      return null;
-    }
-  },
-};
-
-async function settledValue<T>(promise: Promise<T>): Promise<T | null> {
-  try {
-    return await promise;
-  } catch {
-    return null;
-  }
+/**
+ * `onUnprovenRead` fires for every read that is not known to have succeeded: a
+ * failed one, or a corridor or nowcast result that did not come from Redis. A
+ * result computed now may be shared with a caller whose failed reads are
+ * invisible here.
+ */
+function createDefaultDependencies(onUnprovenRead?: () => void): ChinaDecisionSignalDependencies {
+  const readBatch: BatchReader = (keys, raw) => getCachedJsonBatch(keys, raw, onUnprovenRead);
+  const readComputed = async <T extends object>(
+    key: string,
+    ttlSeconds: number,
+    fetcher: () => Promise<T | null>,
+  ) => {
+    const result = await cachedFetchJsonWithMeta<T>(key, ttlSeconds, fetcher);
+    if (result.source !== 'cache' || result.localFallback || result.data === null) onUnprovenRead?.();
+    return result;
+  };
+  return {
+    now: () => new Date().toISOString(),
+    readBatch,
+    getMacro: (ctx) => getChinaMacroSnapshot(ctx, {}, readBatch),
+    getCorridors: (generatedAt) => resolveChinaCorridorSnapshot(
+      generatedAt,
+      async (...args) => (await readComputed(...args)).data,
+      undefined,
+      readBatch,
+    ),
+    getNowcast: async (ctx) => {
+      const response = await getChinaActivityNowcast(ctx, {}, readComputed);
+      try {
+        return JSON.parse(response.payloadJson) as unknown;
+      } catch {
+        return null;
+      }
+    },
+  };
 }
 
 export async function resolveChinaDecisionSignalSnapshot(
   ctx: ServerContext,
-  dependencies: ChinaDecisionSignalDependencies = defaultDependencies,
+  dependencies: ChinaDecisionSignalDependencies = createDefaultDependencies(),
+  onUnprovenRead?: () => void,
 ): Promise<ChinaDecisionSignalSnapshot> {
+  const settledValue = <T>(promise: Promise<T>): Promise<T | null> => promise.catch(() => {
+    onUnprovenRead?.();
+    return null;
+  });
   const generatedAt = dependencies.now();
   const [sourceBatch, macro, corridors, nowcast] = await Promise.all([
     settledValue(dependencies.readBatch(
@@ -79,6 +106,54 @@ export async function resolveChinaDecisionSignalSnapshot(
   });
 }
 
+/** A stale group, or one with no data except in a quiet market, must be retried, not held. */
+function hasDegradedGroup(snapshot: ChinaDecisionSignalSnapshot): boolean {
+  return snapshot.groups.some((group) => group.state === 'stale'
+    || (group.state === 'unavailable' && group.metadata.unavailableCause !== 'healthy_quiet_window'));
+}
+
+function writeInBackground(snapshot: ChinaDecisionSignalSnapshot): void {
+  const write = setCachedJson(
+    CHINA_DECISION_SIGNALS_RPC_KEY,
+    snapshot,
+    CHINA_DECISION_SIGNALS_RPC_TTL_SECONDS,
+  );
+  getUsageScope()?.ctx?.waitUntil(write);
+}
+
+/**
+ * Composing reads about 2 MB of source snapshots, so a complete answer is kept
+ * briefly. `generatedAt` stays the compose time: a cached answer reports its
+ * real age. It is stored only when every read is known to have succeeded and no
+ * group is degraded.
+ */
+async function resolveCachedChinaDecisionSignalSnapshot(
+  ctx: ServerContext,
+): Promise<ChinaDecisionSignalSnapshot> {
+  let allReadsProven = true;
+  const onUnprovenRead = () => { allReadsProven = false; };
+  const compose = () => resolveChinaDecisionSignalSnapshot(
+    ctx,
+    createDefaultDependencies(onUnprovenRead),
+    onUnprovenRead,
+  );
+  const { data, source } = await cachedFetchJsonWithMeta<ChinaDecisionSignalSnapshot>(
+    CHINA_DECISION_SIGNALS_RPC_KEY,
+    CHINA_DECISION_SIGNALS_RPC_TTL_SECONDS,
+    compose,
+    undefined,
+    {
+      cacheFailures: false,
+      cachePositiveResult: false,
+      onPositiveResult: async (snapshot) => {
+        if (allReadsProven && !hasDegradedGroup(snapshot)) writeInBackground(snapshot);
+      },
+    },
+  );
+  if (data !== null && (source === 'fresh' || isChinaDecisionSignalSnapshot(data))) return data;
+  return compose();
+}
+
 export function projectChinaDecisionSignalWireResponse(
   snapshot: ChinaDecisionSignalSnapshot,
 ): GetChinaDecisionSignalsResponse {
@@ -94,6 +169,6 @@ export async function getChinaDecisionSignals(
   _req: GetChinaDecisionSignalsRequest,
 ): Promise<GetChinaDecisionSignalsResponse> {
   return projectChinaDecisionSignalWireResponse(
-    await resolveChinaDecisionSignalSnapshot(ctx),
+    await resolveCachedChinaDecisionSignalSnapshot(ctx),
   );
 }
