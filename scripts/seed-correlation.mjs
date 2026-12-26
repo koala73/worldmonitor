@@ -632,7 +632,9 @@ export function collectEconomicSignals(markets, newsClusters) {
   return signals;
 }
 
-const KNOWN_ENTITIES = /\b(Iran|Russia|China|North Korea|Venezuela|Cuba|Syria|Myanmar|Belarus|Turkey|Saudi|OPEC|EU|USA?|United States|India)\b(?![A-Za-z])/i;
+const KNOWN_ENTITIES = /\b(Iran|Russia|China|North Korea|Venezuela|Cuba|Syria|Myanmar|Belarus|Turkey|Saudi|OPEC|EU|USA?|United States|India)\b(?![A-Za-z])/gi;
+// "us" is also a pronoun, so these count only in upper case.
+const UPPERCASE_ONLY_ENTITIES = /^(?:EU|USA?)$/i;
 const GENERIC_ENTITY_KEYS = new Set([
   'sanctions', 'trade', 'tariff', 'commodity', 'currency', 'energy',
   'embargo', 'semiconductor', 'crypto', 'inflation',
@@ -657,8 +659,11 @@ export function generateEconomicTitle(cluster, entityKey) {
     const labels = cluster.filter(s => s.type === 'sanctions_news').map(s => s.label);
     let qualifier = '';
     for (const label of labels) {
-      const match = KNOWN_ENTITIES.exec(label);
-      if (match) { qualifier = match[1]; break; }
+      for (const match of label.matchAll(KNOWN_ENTITIES)) {
+        const name = match[1];
+        if (!UPPERCASE_ONLY_ENTITIES.test(name) || name === name.toUpperCase()) { qualifier = name; break; }
+      }
+      if (qualifier) break;
     }
     if (!qualifier && entityKey && !GENERIC_ENTITY_KEYS.has(entityKey)) {
       qualifier = entityKey.charAt(0).toUpperCase() + entityKey.slice(1);
