@@ -79,12 +79,12 @@ async function readRedisKey(key) {
 
 // Like readRedisKey, but a failed read returns undefined so callers that must
 // not mistake an unreadable key for a missing one can tell them apart.
-async function readRedisKeyOrUndefined(key) {
+async function readRedisKeyOrUndefined(key, signal = AbortSignal.timeout(REDIS_READ_TIMEOUT_MS)) {
   if (!REDIS_URL || !REDIS_TOKEN) return undefined;
   try {
     const resp = await fetch(`${REDIS_URL}/get/${encodeURIComponent(key)}`, {
       headers: { Authorization: `Bearer ${REDIS_TOKEN}` },
-      signal: AbortSignal.timeout(REDIS_READ_TIMEOUT_MS),
+      signal,
     });
     if (!resp.ok) return undefined;
     const body = await resp.json();
@@ -92,6 +92,53 @@ async function readRedisKeyOrUndefined(key) {
   } catch {
     return undefined;
   }
+}
+
+// First bytes read from a canonical key. The largest `_seed` header in
+// production was 246 bytes on 2026-12-27; a longer one uses the full GET.
+export const ENVELOPE_HEADER_BYTES = 1024;
+
+/**
+ * Parse the `_seed` header from the start of a stored envelope, or return null
+ * when the prefix does not prove it. buildEnvelope writes `_seed` first and
+ * `data` second, so the text before a real `,"data":` boundary, plus `}`, is an
+ * object holding only `_seed`. The same text inside a string or a nested object
+ * leaves that slice unterminated, and it does not parse.
+ */
+export function parseEnvelopeHeader(prefix) {
+  if (typeof prefix !== 'string' || !prefix.startsWith('{"_seed":{')) return null;
+  const boundary = ',"data":';
+  for (let end = prefix.indexOf(boundary); end !== -1; end = prefix.indexOf(boundary, end + 1)) {
+    try {
+      const header = JSON.parse(`${prefix.slice(0, end)}}`);
+      return Object.keys(header).length === 1 && unwrapEnvelope(header)._seed ? header : null;
+    } catch { /* not the top-level boundary */ }
+  }
+  return null;
+}
+
+// Reads a canonical key for its `_seed` header only: the returned value has no
+// `data`. Anything the header does not prove goes to the full GET. Both
+// requests share one deadline, so this read stays inside the single
+// REDIS_READ_TIMEOUT_MS that ADMISSION_HEADROOM_MS allows for it.
+async function readRedisEnvelopeHeader(key) {
+  if (!REDIS_URL || !REDIS_TOKEN) return null;
+  const signal = AbortSignal.timeout(REDIS_READ_TIMEOUT_MS);
+  try {
+    const resp = await fetch(REDIS_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${REDIS_TOKEN}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'worldmonitor-bundle-runner/1.0',
+      },
+      body: JSON.stringify(['GETRANGE', key, 0, ENVELOPE_HEADER_BYTES - 1]),
+      signal,
+    });
+    const header = resp.ok ? parseEnvelopeHeader((await resp.json()).result) : null;
+    if (header) return header;
+  } catch { /* use the full GET */ }
+  return (await readRedisKeyOrUndefined(key, signal)) ?? null;
 }
 
 export const SOURCE_RETRY_CLAIM_SCRIPT = [
@@ -273,9 +320,12 @@ export async function readSectionFreshness(section, readKey = readRedisKey, fail
     !section.expectedSourceVersion
     || (!isErrorMarker(meta) && meta?.sourceVersion === section.expectedSourceVersion)
   );
+  // Only a failure backoff looks at the canonical payload; the gate itself
+  // needs just the `_seed` header.
+  const readCanonical = readKey === readRedisKey && !failureBackoff ? readRedisEnvelopeHeader : readKey;
   if (section.freshnessMetaKey) {
     if (section.requireCanonical && section.canonicalKey) {
-      const canonical = await readKey(section.canonicalKey);
+      const canonical = await readCanonical(section.canonicalKey);
       if (!unwrapEnvelope(canonical)._seed?.fetchedAt) return null;
     }
     const raw = await readKey(section.freshnessMetaKey);
@@ -293,7 +343,7 @@ export async function readSectionFreshness(section, readKey = readRedisKey, fail
   // migration, or a legacy payload still present), fall through to the legacy
   // seed-meta read so the bundle doesn't over-run during the transition.
   if (section.canonicalKey) {
-    const raw = await readKey(section.canonicalKey);
+    const raw = await readCanonical(section.canonicalKey);
     const { _seed, data } = unwrapEnvelope(raw);
     if (_seed?.fetchedAt) {
       if (!acceptsVersion(_seed)) return null;
