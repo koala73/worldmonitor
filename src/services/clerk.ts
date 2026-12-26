@@ -518,6 +518,7 @@ export function toDashboardAuthUnavailableReason(
   if (reason === 'desktop-browser-sign-in') return 'desktop_sign_in_failed';
   if (
     reason === 'ui-components-not-ready'
+    || reason === 'auth-form-not-visible'
     || reason === 'sign-up-escape'
     || reason === 'sign-in-escape'
   ) {
@@ -646,6 +647,19 @@ function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
   clerkInstance?.openSignIn({ appearance: getAppearance(), ...signupIntentProps(source) });
 }
 
+function hasUsableAuthForm(): boolean {
+  if (clerkInstance?.user) return true;
+  for (const control of document.querySelectorAll<HTMLElement>(
+    ':is(.cl-modal, .cl-modalBackdrop, [data-clerk-component="SignIn"], [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton), a[href])',
+  )) {
+    if (control.matches(':disabled') || control.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+    if (!control.getClientRects().length) continue;
+    if (control.checkVisibility && !control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    if (getComputedStyle(control).pointerEvents !== 'none') return true;
+  }
+  return false;
+}
+
 function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: SignupIntent): Promise<void> {
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
@@ -665,30 +679,38 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   const onFail = (reason: string) => (err: unknown): void => {
     reportClerkSurfaceFailure(action, reason, err);
   };
-  const openClerk = (): void => runClerkSurfaceOpen(open, onFail('ui-components-not-ready'));
+  const openClerk = async (): Promise<void> => {
+    let threw = false;
+    const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
+      isOpen: hasUsableAuthForm,
+      onOpenError: err => { threw = true; onFail('ui-components-not-ready')(err); },
+    });
+    if (!visible && !threw && !document.hidden && !hasUsableAuthForm()) {
+      onFail('auth-form-not-visible')(new Error('Clerk did not display an interactive sign-in form'));
+    }
+  };
   // The resume hook needs the loaded client, so it runs after the force-load too.
-  const openSurface = (): void => {
+  const openSurface = async (): Promise<void> => {
     // Header Sign In is the only account action (#10464), so a mid-signup
     // click on it still resumes. The hook treats Sign In conservatively
     // (live, undismissed code only, never a resend) so it cannot trap a
     // returning user away from Clerk's sign-in form.
     const intent = action === 'open-sign-in' ? 'sign-in' : 'sign-up';
     if (signUpResumeHook?.(openClerk, intent)) return;
-    openClerk();
+    return openClerk();
   };
   // Desktop: passkeys and Google cannot run in the WebView, so sign-in and
   // sign-up happen on www.worldmonitor.app in the default browser, with the
   // in-app card as the fallback.
-  const openForRuntime = (): void => {
+  const openForRuntime = async (): Promise<void> => {
     if (PUBLISHABLE_KEY && usesDesktopBrowserSignIn(desktopRelayActive, clerkFapiHost(PUBLISHABLE_KEY))) {
       void startDesktopBrowserSignIn(openSurface).catch(onFail('desktop-browser-sign-in'));
       return;
     }
-    openSurface();
+    return openSurface();
   };
   if (clerkInstance) {
-    openForRuntime();
-    return Promise.resolve();
+    return openForRuntime();
   }
   // Deferred-load fast path: user clicked before the idle callback fired.
   // Force the load, then open once the SDK is live so the click never
@@ -699,7 +721,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   return initClerk()
     .then(() => {
       if (clerkInstance?.user) return;
-      openForRuntime();
+      return openForRuntime();
     })
     .catch(onFail('clerk-load-failed'));
 }
@@ -799,6 +821,7 @@ function scheduleClerkSurfaceRetry(cb: () => void): void {
 }
 
 export interface WaitForClerkSurfaceOpenOptions {
+  onOpenError?: (err: unknown) => void;
   /** When set, success means this predicate is true, not merely that open() did not throw. */
   isOpen?: () => boolean;
   signal?: AbortSignal;
@@ -888,7 +911,7 @@ export function waitForClerkSurfaceOpen(
         open();
         opened = true;
       },
-      () => finish(false),
+      err => { finish(false); options?.onOpenError?.(err); },
       (retryOpen) => {
         scheduleRetry(() => {
           if (settled) return;

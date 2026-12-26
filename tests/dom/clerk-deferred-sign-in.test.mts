@@ -20,12 +20,20 @@ type FakeClerk = {
 const win = window as unknown as { Clerk?: FakeClerk; __internal_ClerkUICtor?: unknown };
 
 function installFakeClerk(user: FakeClerk['user']): FakeClerk {
+  const mount = () => {
+    const modal = document.createElement('div');
+    modal.className = 'cl-modal';
+    const input = document.createElement('input');
+    Object.defineProperty(input, 'getClientRects', { value: () => [{}] });
+    modal.append(input);
+    document.body.append(modal);
+  };
   const fake: FakeClerk = {
     user,
     load: vi.fn(async () => {}),
     addListener: vi.fn(() => () => {}),
-    openSignIn: vi.fn(),
-    openSignUp: vi.fn(),
+    openSignIn: vi.fn(mount),
+    openSignUp: vi.fn(mount),
   };
   win.Clerk = fake;
   win.__internal_ClerkUICtor = function ClerkUI() {};
@@ -42,6 +50,7 @@ afterAll(() => {
 });
 
 afterEach(() => {
+  document.querySelectorAll('.cl-modal').forEach(el => el.remove());
   delete win.Clerk;
   delete win.__internal_ClerkUICtor;
   vi.resetModules();
@@ -146,6 +155,31 @@ describe('Sign In clicked before Clerk loads', () => {
       expect(fake.openSignUp.mock.calls[0]![0]).not.toHaveProperty('unsafeMetadata');
     } finally {
       localStorage.removeItem('wm-analytics-opt-out');
+    }
+  });
+
+  it.each(['missing', 'hidden'])('reports a %s form once without opening a second modal', async (state) => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementation(() => {
+      if (state === 'hidden') document.body.insertAdjacentHTML('beforeend', '<div class="cl-modal" hidden><input></div>');
+    });
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const failure = vi.fn();
+    window.addEventListener('wm:auth-unavailable', failure);
+    try {
+      const opened = clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await opened;
+      expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        detail: { reason: 'auth_open_failed', action: 'open-sign-in' },
+      }));
+      expect(fake.openSignIn).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.toast-notification')?.textContent).toContain('Sign in could not open');
+    } finally {
+      vi.useRealTimers();
+      window.removeEventListener('wm:auth-unavailable', failure);
     }
   });
 
