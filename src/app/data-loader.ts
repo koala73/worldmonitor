@@ -4739,10 +4739,13 @@ export class DataLoaderManager implements AppModule {
       this.ctx.map?.setTrafficAnomalies(r.anomalies);
       this.callPanel('internet-disruptions', 'setAnomalies', r.anomalies);
     }).catch(() => {});
-    fetchInternetConnectivity().then(r => {
-      if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
-      this.callPanel('internet-disruptions', 'setConnectivity', r);
-    }).catch(() => {});
+    // Connectivity is panel-only here. Keep hidden mounted panels current for reopening.
+    if (this.ctx.panelSettings?.['internet-disruptions']?.enabled || this.ctx.panels['internet-disruptions']) {
+      fetchInternetConnectivity().then(r => {
+        if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
+        this.callPanel('internet-disruptions', 'setConnectivity', r);
+      }).catch(() => {});
+    }
     this.deliverDdosAttacks(true);
   }
 

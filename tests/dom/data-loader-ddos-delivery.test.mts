@@ -19,6 +19,7 @@ function deferred<T>() {
 const mocks = vi.hoisted(() => ({
   fetchDdosAttacks: vi.fn(),
   fetchCyberThreats: vi.fn(),
+  fetchInternetConnectivity: vi.fn(),
 }));
 
 vi.mock('@/services/analysis-worker', () => ({
@@ -27,11 +28,13 @@ vi.mock('@/services/analysis-worker', () => ({
 vi.mock('@/services/infrastructure', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/infrastructure')>(),
   fetchDdosAttacks: mocks.fetchDdosAttacks,
+  fetchInternetConnectivity: mocks.fetchInternetConnectivity,
   fetchTrafficAnomalies: vi.fn(async () => ({ anomalies: [], totalCount: 0 })),
 }));
 vi.mock('@/services/cyber', () => ({ fetchCyberThreats: mocks.fetchCyberThreats }));
 
 const AU_L7 = { countryCode: 'AU', countryName: 'Australia', percentage: 1.17, latitude: -25.27, longitude: 133.78 };
+const connectivity = { countries: [], fetchedAt: 1 };
 
 function ddosResponse(l7: typeof AU_L7[] = [AU_L7]): ListInternetDdosAttacksResponse {
   return {
@@ -57,19 +60,20 @@ async function makeLoader(cyberThreatsCache: unknown[] | null = null) {
     setOutages: vi.fn(),
     setTrafficAnomalies: vi.fn(),
   };
-  const panel = { setDdos: vi.fn(), setOutages: vi.fn(), setAnomalies: vi.fn() };
+  const panel = { setDdos: vi.fn(), setOutages: vi.fn(), setAnomalies: vi.fn(), setConnectivity: vi.fn() };
   const ctx = {
     isDestroyed: false,
     map,
     mapLayers: { cyberThreats: true, outages: true },
     cyberThreatsCache,
     intelligenceCache: { outages: [] },
+    panelSettings: { 'internet-disruptions': { enabled: true } },
     panels: { 'internet-disruptions': panel },
     statusPanel: { updateFeed: vi.fn(), updateApi: vi.fn() },
   } as unknown as AppContext;
   const { DataLoaderManager } = await import('@/app/data-loader');
   const loader = new DataLoaderManager(ctx, { renderCriticalBanner: () => undefined, refreshOpenCountryBrief: () => undefined });
-  return { loader: loader as unknown as LoaderInternals, map, panel };
+  return { loader: loader as unknown as LoaderInternals, ctx, map, panel };
 }
 
 const cyberReadyCalls = (map: { setLayerReady: ReturnType<typeof vi.fn> }) =>
@@ -82,10 +86,75 @@ beforeEach(() => {
   vi.stubEnv('VITE_ENABLE_CYBER_LAYER', 'true');
   mocks.fetchDdosAttacks.mockReset();
   mocks.fetchCyberThreats.mockReset();
+  mocks.fetchInternetConnectivity.mockReset().mockResolvedValue(connectivity);
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+describe('Internet Disruptions connectivity delivery', () => {
+  beforeEach(() => {
+    mocks.fetchDdosAttacks.mockResolvedValue(ddosResponse());
+  });
+
+  it.each([
+    { enabled: false, mounted: false, requests: 0 },
+    { enabled: true, mounted: false, requests: 1 },
+    { enabled: true, mounted: true, requests: 1 },
+    { enabled: false, mounted: true, requests: 1 },
+  ])('checks demand when enabled=$enabled and mounted=$mounted', async ({ enabled, mounted, requests }) => {
+    const { loader, ctx, map, panel } = await makeLoader();
+    ctx.panelSettings['internet-disruptions']!.enabled = enabled;
+    if (!mounted) delete ctx.panels['internet-disruptions'];
+
+    await loader.loadOutages();
+    await flush();
+
+    expect(map.setOutages).toHaveBeenCalledTimes(1);
+    expect(map.setTrafficAnomalies).toHaveBeenCalledTimes(1);
+    expect(map.setDdosLocations).toHaveBeenCalledWith([], [AU_L7]);
+    if (!mounted) {
+      expect(panel.setConnectivity).not.toHaveBeenCalled();
+      const { replayPendingCalls } = await import('@/app/pending-panel-data');
+      await replayPendingCalls('internet-disruptions', panel);
+    }
+    expect(panel.setOutages).toHaveBeenCalledTimes(1);
+    expect(panel.setAnomalies).toHaveBeenCalledTimes(1);
+    expect(panel.setDdos).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchInternetConnectivity).toHaveBeenCalledTimes(requests);
+    expect(panel.setConnectivity).toHaveBeenCalledTimes(requests);
+    if (requests) expect(panel.setConnectivity).toHaveBeenCalledWith(connectivity);
+  });
+
+  it('ignores an older connectivity response that arrives after a newer one', async () => {
+    const { loader, panel } = await makeLoader();
+    const older = deferred<typeof connectivity>();
+    mocks.fetchInternetConnectivity.mockReturnValueOnce(older.promise);
+
+    await loader.loadOutages();
+    await loader.loadOutages();
+    older.resolve({ countries: [], fetchedAt: 0 });
+    await flush();
+
+    expect(mocks.fetchInternetConnectivity).toHaveBeenCalledTimes(2);
+    expect(panel.setConnectivity).toHaveBeenCalledTimes(1);
+    expect(panel.setConnectivity).toHaveBeenCalledWith(connectivity);
+  });
+
+  it('drops connectivity that arrives after teardown', async () => {
+    const { loader, ctx, panel } = await makeLoader();
+    const pending = deferred<typeof connectivity>();
+    mocks.fetchInternetConnectivity.mockReturnValueOnce(pending.promise);
+
+    await loader.loadOutages();
+    ctx.isDestroyed = true;
+    pending.resolve(connectivity);
+    await flush();
+
+    expect(mocks.fetchInternetConnectivity).toHaveBeenCalledTimes(1);
+    expect(panel.setConnectivity).not.toHaveBeenCalled();
+  });
 });
 
 describe('DDoS delivery shared by the outages and cyberThreats layers', () => {
