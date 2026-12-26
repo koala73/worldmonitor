@@ -226,7 +226,11 @@ test('sends that waited through a stalled event loop are still spaced', async ()
     const until = performance.now() + 600;
     while (performance.now() < until);
   }, 1);
-  await relay.processEvent(event('stalled burst'));
+  try {
+    await relay.processEvent(event('stalled burst'));
+  } finally {
+    clearInterval(stall);
+  }
   assert.equal(world.telegramAt.length, 10);
   const gaps = world.telegramAt.slice(1).map((at, i) => at - world.telegramAt[i]);
   assert.ok(Math.min(...gaps) >= 45, `gaps: ${gaps.map(Math.round)}`);
