@@ -53,6 +53,15 @@ test('science outlets default to science, and astronomy "solar" is not a climate
   assert.equal(classifyNewsItem('Upworthy', "Artist shares 5 things he sees 'differently' after the age of 50"), 'humanity-kindness');
 });
 
+test('"cure" matches as a whole word, not inside secure or obscure', () => {
+  assert.equal(classifyNewsItem('Local Paper', 'Volunteers help refugees secure homes'), 'humanity-kindness');
+  assert.equal(classifyNewsItem('Local Paper', 'Town secures funding for new library'), 'culture-community');
+  assert.equal(classifyNewsItem('Local Paper', 'Obscure folk music festival returns'), 'culture-community');
+  assert.equal(classifyNewsItem('Local Paper', 'New cure for malaria approved'), 'science-health');
+  assert.equal(classifyNewsItem('Local Paper', 'Doctors cured the patient'), 'science-health');
+  assert.equal(classifyNewsItem('Local Paper', 'Hospice nurse cures loneliness with weekly visits'), 'science-health');
+});
+
 test('breakthroughs need article-level evidence, not just a science publisher', () => {
   const shown = [
     story('ScienceDaily', "New nose drops restore youthful memory and fight Alzheimer's in aging mice"),

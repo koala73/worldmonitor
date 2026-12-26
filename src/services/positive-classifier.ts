@@ -51,7 +51,7 @@ const CATEGORY_KEYWORDS: Array<[string | RegExp, HappyContentCategory]> = [
   ['scientists', 'science-health'],
   ['breakthrough', 'science-health'],
   ['discovery', 'science-health'],
-  ['cure', 'science-health'],
+  [/\bcure[sd]?\b/, 'science-health'],
   ['vaccine', 'science-health'],
   ['treatment', 'science-health'],
   ['medical', 'science-health'],
