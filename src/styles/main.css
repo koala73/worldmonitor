@@ -14529,7 +14529,7 @@ button.popup-link {
 
 .search-overlay [data-search-coverage] {
   padding: 8px 16px;
-  font-size: 13px;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   color: var(--text);
   border-bottom: 1px solid var(--border);
 }
