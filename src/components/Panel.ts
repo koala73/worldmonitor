@@ -5,6 +5,7 @@ import { t } from '../services/i18n';
 import { type DomChild, h, replaceChildren, safeHtml as sanitizeHtmlFragment, setTrustedHtml, trustedHtml, type TrustedHtml } from '../utils/dom-utils';
 import { isModalOpen } from '@/utils/open-modal';
 import { safeHtmlToString, type SafeHtml } from '@/utils/sanitize';
+import { closestEventTarget } from '@/utils/event-element';
 import { trackGateHit, trackLayoutCustomized, trackPanelGateClick } from '@/services/analytics';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { getSecretState } from '@/services/runtime-config';
@@ -477,9 +478,7 @@ export class Panel {
     }
 
     this.content.addEventListener('click', (e) => {
-      // A script can dispatch on a Text node, which has no closest().
-      const target = e.target instanceof Element ? e.target : (e.target instanceof Node ? e.target.parentElement : null);
-      if (!target?.closest('[data-panel-retry]')) return;
+      if (!closestEventTarget(e.target, '[data-panel-retry]')) return;
       this.retryCallback?.();
     });
 

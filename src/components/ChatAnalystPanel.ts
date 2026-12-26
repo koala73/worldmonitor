@@ -53,6 +53,7 @@ import {
   trimPartialCitationMarker,
   type AnalystCitation,
 } from '../../shared/analyst-citations';
+import { getEventElement } from '@/utils/event-element';
 
 const API_URL = '/api/chat-analyst';
 const MAX_HISTORY = 20;
@@ -405,7 +406,8 @@ export class ChatAnalystPanel extends Panel {
     this.contentDelegationAttached = true;
 
     this.content.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
 
       const chip = target.closest('[data-domain]') as HTMLElement | null;
       if (chip) {

@@ -86,6 +86,7 @@ import {
   CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT,
   type CloudPrefsAppliedDetail as CloudPrefsAppliedDetailOf,
 } from './cloud-prefs-events';
+import { closestEventTarget } from '@/utils/event-element';
 export { CLOUD_PREFS_APPLIED_EVENT };
 export { CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT };
 export { isTemporaryCloudPrefsStatus, parseRetryAfterSeconds } from './cloud-prefs-retry';
@@ -1067,7 +1068,7 @@ function showUndoToast(prevBlobJson: string, { userId, authGeneration }: SignInA
   const autoTimer = setTimeout(() => toast.remove(), 5000);
 
   toast.addEventListener('click', (e) => {
-    const action = (e.target as HTMLElement).closest('[data-action]')?.getAttribute('data-action');
+    const action = closestEventTarget(e.target, '[data-action]')?.getAttribute('data-action');
     if (action === 'undo') {
       if (_authGeneration !== authGeneration || !localPrefsBelongToAccount(userId)) return;
       // Same checked-write contract as applyCloudBlob, for the same reason: a

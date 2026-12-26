@@ -7,6 +7,7 @@ import { bindActivationKeys } from '@/utils/activation';
 import type { ResolvedScope } from '@/services/tab-focus';
 import { countryCodeFromName } from '@/services/scope-attribution';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeRow } from './panel-scope-filter';
+import { closestEventTarget } from '@/utils/event-element';
 
 /** Loads the full UCDP event set (the RPC, not the bootstrap projection); null on failure. */
 export type UcdpFullSetLoader = () => Promise<UcdpGeoEvent[] | null>;
@@ -61,13 +62,13 @@ export class UcdpEventsPanel extends Panel {
     this.showLoading(t('common.loadingUcdpEvents'));
 
     this.content.addEventListener('click', (e) => {
-      const tab = (e.target as HTMLElement).closest<HTMLElement>('.panel-tab');
+      const tab = closestEventTarget<HTMLElement>(e.target, '.panel-tab');
       if (tab?.dataset.tab) {
         this.activeTab = tab.dataset.tab as UcdpEventType;
         this.renderContent();
         return;
       }
-      const row = (e.target as HTMLElement).closest<HTMLElement>('.ucdp-row');
+      const row = closestEventTarget<HTMLElement>(e.target, '.ucdp-row');
       if (row) {
         const lat = Number(row.dataset.lat);
         const lon = Number(row.dataset.lon);

@@ -5,6 +5,7 @@ import { partitionByScope, type ScopeCountries, type ScopePartition } from './pa
 import { h, replaceChildren } from '@/utils/dom-utils';
 import { scopeEquals } from '../../shared/tab-scope';
 import { focusCountryName, formatCountryList } from './focus-format';
+import { closestEventTarget } from '@/utils/event-element';
 
 /**
  * Dashboard focus (#10453): how a panel that filters by country narrows its
@@ -129,7 +130,7 @@ export class PanelScopeFilter {
     this.strip.hidden = true;
     options.content.before(this.strip);
     this.strip.addEventListener('click', (event) => {
-      const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('button[data-scope-action]');
+      const button = closestEventTarget<HTMLButtonElement>(event.target, 'button[data-scope-action]');
       if (!button || !this.strip.contains(button)) return;
       event.stopPropagation();
       this.act(button.dataset.scopeAction as StripAction);

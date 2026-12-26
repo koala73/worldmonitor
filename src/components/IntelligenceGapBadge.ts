@@ -10,6 +10,7 @@ import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { createFocusTrap, type FocusTrap } from '@/utils/focus-trap';
 import { bindActivationKeys } from '@/utils/activation';
 import { declareOverlay } from '@/utils/open-modal';
+import { getEventElement } from '@/utils/event-element';
 
 
 const LOW_COUNT_THRESHOLD = 3;
@@ -105,7 +106,8 @@ export class IntelligenceFindingsBadge {
     // Event delegation for finding items, toggle, and "more" link
     bindActivationKeys(this.dropdown, '.finding-item');
     this.dropdown.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
 
       const toggleAttr = target.closest('[data-toggle]')?.getAttribute('data-toggle');
       if (toggleAttr === 'popup') {

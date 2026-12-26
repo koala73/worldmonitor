@@ -3,6 +3,7 @@ import { joinSafeHtml, safeHtml } from '@/utils/sanitize';
 import { type ClimateAnomaly, getSeverityIcon, formatDelta } from '@/services/climate';
 import { t } from '@/services/i18n';
 import { bindActivationKeys } from '@/utils/activation';
+import { closestEventTarget } from '@/utils/event-element';
 
 export class ClimateAnomalyPanel extends Panel {
   private anomalies: ClimateAnomaly[] = [];
@@ -23,7 +24,7 @@ export class ClimateAnomalyPanel extends Panel {
     // loading placeholder and miss the flushed rows. bindActivationKeys'
     // synthesized click then reaches this same handler.
     this.content.addEventListener('click', (e) => {
-      const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('.climate-row');
+      const row = closestEventTarget<HTMLElement>(e.target, '.climate-row');
       if (!row || !this.content.contains(row)) return;
       const lat = Number(row.dataset.lat);
       const lon = Number(row.dataset.lon);

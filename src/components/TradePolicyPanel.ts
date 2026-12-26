@@ -15,6 +15,7 @@ import { isFeatureAvailable } from '@/services/runtime-config';
 import { isDesktopRuntime } from '@/services/runtime';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
 import { formatUsdBillions } from '@/utils/market-format';
+import { closestEventTarget } from '@/utils/event-element';
 
 type TabId = 'restrictions' | 'tariffs' | 'flows' | 'barriers' | 'revenue' | 'comtrade';
 
@@ -31,7 +32,7 @@ export class TradePolicyPanel extends Panel {
   constructor() {
     super({ id: 'trade-policy', title: t('panels.tradePolicy'), infoTooltip: t('components.tradePolicy.infoTooltip') });
     this.content.addEventListener('click', (e) => {
-      const target = (e.target as HTMLElement).closest('.panel-tab') as HTMLElement | null;
+      const target = closestEventTarget(e.target, '.panel-tab') as HTMLElement | null;
       if (!target) return;
       const tabId = target.dataset.tab as TabId;
       if (tabId && tabId !== this.activeTab) {

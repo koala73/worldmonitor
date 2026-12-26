@@ -24,6 +24,7 @@ import {
   type RetailerSpread,
 } from '@/services/consumer-prices';
 import { getAllCountriesInflation, type CountryInflationRow } from '@/services/imf-country-data';
+import { getEventElement } from '@/utils/event-element';
 
 type TabId = 'overview' | 'categories' | 'movers' | 'spread' | 'health' | 'world';
 
@@ -167,7 +168,8 @@ export class ConsumerPricesPanel extends Panel {
   }
 
   private handleClick(e: Event): void {
-    const target = e.target as HTMLElement;
+    const target = getEventElement(e.target);
+    if (!target) return;
 
     const marketBtn = target.closest('[data-market]') as HTMLElement | null;
     if (marketBtn?.dataset.market) {

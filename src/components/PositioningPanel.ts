@@ -6,6 +6,7 @@ import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { ensureHydrated } from '@/services/bootstrap';
 import { semanticText } from '@/utils/theme-colors';
+import { closestEventTarget } from '@/utils/event-element';
 
 const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -193,7 +194,7 @@ export class PositioningPanel extends Panel {
     });
 
     this.content.addEventListener('click', (e) => {
-      const card = (e.target as HTMLElement).closest<HTMLElement>('[data-pos-navigate]');
+      const card = closestEventTarget<HTMLElement>(e.target, '[data-pos-navigate]');
       if (card?.dataset.posNavigate) {
         const panelEl = document.querySelector<HTMLElement>(`[data-panel="${card.dataset.posNavigate}"]`);
         if (panelEl) {

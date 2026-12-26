@@ -6,6 +6,7 @@ import { bindActivationKeys } from '@/utils/activation';
 import type { ResolvedScope } from '@/services/tab-focus';
 import { countryCodeFromName } from '@/services/scope-attribution';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeRow } from './panel-scope-filter';
+import { closestEventTarget } from '@/utils/event-element';
 
 export class RadiationWatchPanel extends Panel {
   private observations: RadiationObservation[] = [];
@@ -38,7 +39,7 @@ export class RadiationWatchPanel extends Panel {
     this.showLoading(t('components.radiationWatch.loading'));
 
     this.content.addEventListener('click', (e) => {
-      const row = (e.target as HTMLElement).closest<HTMLElement>('.radiation-row');
+      const row = closestEventTarget<HTMLElement>(e.target, '.radiation-row');
       if (!row) return;
       const lat = Number(row.dataset.lat);
       const lon = Number(row.dataset.lon);

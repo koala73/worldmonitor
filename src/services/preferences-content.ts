@@ -50,6 +50,7 @@ import {
 } from '@/services/analysis-framework-store';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import type { PreferenceSectionId } from '@/config/settings-sections';
+import { getEventElement } from '@/utils/event-element';
 
 
 const DESKTOP_RELEASES_URL = 'https://github.com/koala73/worldmonitor/releases';
@@ -537,7 +538,8 @@ const syncSection: PreferenceSectionSpec = {
   },
   attach(root, host, signal) {
     root.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       if (target.closest('#usExportBtn')) {
         try {
           exportSettings();
@@ -630,7 +632,8 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
   signal.addEventListener('abort', () => importFocusTrap?.deactivate({ restoreFocus: false }), { once: true });
 
   container.addEventListener('click', (e) => {
-    const target = e.target as HTMLElement;
+    const target = getEventElement(e.target);
+    if (!target) return;
 
     if (target.closest('#fwImportBtn')) {
       if (importBackdrop) {

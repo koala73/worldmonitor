@@ -1,5 +1,6 @@
 import type { MarketData } from '@/types';
 import { escapeHtml } from '@/utils/sanitize';
+import { closestEventTarget } from '@/utils/event-element';
 
 type MarketProvider = () => readonly MarketData[];
 type MarketChartOpener = (stock: MarketData) => void;
@@ -28,8 +29,8 @@ export function bindMarketChartActivation(
   getMarkets: MarketProvider,
   openChart: MarketChartOpener,
 ): void {
-  const openFromTarget = (target: HTMLElement): void => {
-    const row = target.closest<HTMLElement>('[data-market-chart]');
+  const openFromTarget = (target: EventTarget | null): void => {
+    const row = closestEventTarget(target, '[data-market-chart]');
     if (!row) return;
 
     const index = Number(row.dataset.marketChart);
@@ -37,13 +38,13 @@ export function bindMarketChartActivation(
     if (stock) openChart(stock);
   };
 
-  content.addEventListener('click', (event) => openFromTarget(event.target as HTMLElement));
+  content.addEventListener('click', (event) => openFromTarget(event.target));
   content.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
-    if (!(event.target as HTMLElement).closest('[data-market-chart]')) return;
+    if (!closestEventTarget(event.target, '[data-market-chart]')) return;
 
     event.preventDefault();
-    openFromTarget(event.target as HTMLElement);
+    openFromTarget(event.target);
   });
 }
 

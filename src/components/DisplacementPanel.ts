@@ -10,6 +10,7 @@ import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { bindActivationKeys } from '@/utils/activation';
 import type { ResolvedScope } from '@/services/tab-focus';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeCountries, type ScopeRow } from './panel-scope-filter';
+import { closestEventTarget } from '@/utils/event-element';
 
 
 type DisplacementTab = 'origins' | 'hosts' | 'recent' | 'internal' | 'crossBorder';
@@ -43,13 +44,13 @@ export class DisplacementPanel extends Panel {
     this.showLoading(t('common.loadingDisplacement'));
 
     this.content.addEventListener('click', (e) => {
-      const tab = (e.target as HTMLElement).closest<HTMLElement>('.panel-tab');
+      const tab = closestEventTarget<HTMLElement>(e.target, '.panel-tab');
       if (tab?.dataset.tab) {
         this.activeTab = tab.dataset.tab as DisplacementTab;
         this.renderContent();
         return;
       }
-      const row = (e.target as HTMLElement).closest<HTMLElement>('.disp-row');
+      const row = closestEventTarget<HTMLElement>(e.target, '.disp-row');
       // An empty attribute means the row has no location; Number('') is 0.
       if (row?.dataset.lat && row.dataset.lon) {
         const lat = Number(row.dataset.lat);

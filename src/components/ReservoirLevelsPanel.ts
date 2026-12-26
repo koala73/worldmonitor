@@ -26,6 +26,7 @@ import { STRATEGIC_RESERVOIR_SITES } from '@/services/climate/reservoir-context'
 import { countryCodeFromName } from '@/services/scope-attribution';
 import { PanelScopeFilter, focusedEmptyHtml, scopeTagHtml, type ScopeRow } from './panel-scope-filter';
 import '../styles/reservoir-levels.css';
+import { getEventElement } from '@/utils/event-element';
 
 /**
  * Strategic Water Levels: which reservoirs and lakes are abnormal now, in which
@@ -53,7 +54,7 @@ export class ReservoirLevelsPanel extends Panel {
     // Delegated on the stable content node: setSafeContent debounces the DOM
     // write, so per-row listeners would bind the loading placeholder.
     this.content.addEventListener('click', (event) => {
-      const target = event.target as HTMLElement | null;
+      const target = getEventElement(event.target);
       const chip = target?.closest<HTMLButtonElement>('button[data-wl-filter]');
       if (chip && this.content.contains(chip)) {
         this.setFilter(chip.dataset.wlFilter as ReservoirFilter);

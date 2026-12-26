@@ -115,6 +115,7 @@ import { copyText } from '@/utils/copy-text';
 import { overlayHistory, type OverlayCloseOrigin } from '@/utils/overlay-history';
 import type { GetDefenseIndustrialBaseResponse } from '@/generated/client/worldmonitor/military/v1/service_client';
 import { regionalFeedStatusNote, regionalFeedTitle, regionalLatestPeriod, regionalSeriesRows } from './regional-energy-presentation';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 
 type ThreatLevel = 'critical' | 'high' | 'medium' | 'low' | 'info';
@@ -2206,7 +2207,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     const back = this.el('button', 'cdp-action-btn', 'Back to country');
     back.addEventListener('click', () => this.outputClose?.());
     output.addEventListener('click', event => {
-      if (!(event.target instanceof Element) || !event.target.closest('.pp-drawer-close, .sf-drawer-close, .fs-drawer-close, .panel-close-btn')) return;
+      if (!(event.target instanceof Element) || !closestEventTarget(event.target, '.pp-drawer-close, .sf-drawer-close, .fs-drawer-close, .panel-close-btn')) return;
       event.stopImmediatePropagation();
       this.outputClose?.();
     }, true);
@@ -2930,7 +2931,8 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       table.append(tbody);
 
       tbody.addEventListener('click', (e) => {
-        const target = e.target as HTMLElement;
+        const target = getEventElement(e.target);
+        if (!target) return;
         const row = target.closest<HTMLElement>('tr.cdp-sector-row');
         if (!row?.dataset.hs2) return;
         const focusedToggle = target.closest<HTMLButtonElement>('button.cdp-sector-toggle');
@@ -3285,7 +3287,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     });
 
     this.productImportsBody.addEventListener('click', (e) => {
-      if (!(e.target instanceof HTMLElement) || e.target.closest('.cdp-product-selector')) return;
+      if (!(e.target instanceof HTMLElement) || closestEventTarget(e.target, '.cdp-product-selector')) return;
       list.replaceChildren();
     });
 

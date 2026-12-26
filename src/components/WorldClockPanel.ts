@@ -4,6 +4,7 @@ import { t, getLocale } from '@/services/i18n';
 import { unsafeRawHtml } from '@/utils/sanitize';
 import { getUsEquitySessionAt, isUsDaylightTime } from '@/shared/us-equity-session';
 import { EXCHANGE_HOLIDAYS } from '@/config/exchange-holidays.generated';
+import { closestEventTarget } from '@/utils/event-element';
 
 /** Minutes after local midnight. The market is open from `open` up to, not including, `close`. */
 type Session = readonly [open: number, close: number];
@@ -313,7 +314,7 @@ export class WorldClockPanel extends Panel {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       // A live pointer gesture owns selectedCities until mouseup.
       if (this.dragCityId) return;
-      const handle = (e.target as HTMLElement).closest('.wc-drag-handle');
+      const handle = closestEventTarget(e.target, '.wc-drag-handle');
       const row = handle?.closest('.wc-row') as HTMLElement | null;
       const cityId = row?.dataset.cityId;
       if (!cityId || !row) return;
@@ -333,7 +334,7 @@ export class WorldClockPanel extends Panel {
     });
 
     content.addEventListener('mousedown', (e: MouseEvent) => {
-      const handle = (e.target as HTMLElement).closest('.wc-drag-handle') as HTMLElement | null;
+      const handle = closestEventTarget(e.target, '.wc-drag-handle') as HTMLElement | null;
       if (!handle) return;
       const row = handle.closest('.wc-row') as HTMLElement | null;
       if (!row) return;

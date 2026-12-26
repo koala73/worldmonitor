@@ -2,6 +2,7 @@ import { PANEL_CATEGORY_MAP, getVariantPanelCategories, getProPanelKeys } from '
 import { SITE_VARIANT } from '@/config';
 import { t } from '@/services/i18n';
 import type { PanelConfig } from '@/types';
+import { closestEventTarget } from '@/utils/event-element';
 
 // Synthetic chip key — must not collide with PANEL_CATEGORY_MAP keys.
 const PRO_CATEGORY = '__pro__';
@@ -37,7 +38,7 @@ export class MobilePanelNav {
     this.element.className = 'mobile-panel-nav';
     this.element.setAttribute('aria-label', t('components.mobileNav.panelCategories'));
     this.element.addEventListener('click', (e) => {
-      const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-category]');
+      const chip = closestEventTarget<HTMLButtonElement>(e.target, '[data-category]');
       if (chip?.dataset.category) this.select(chip.dataset.category);
     });
     window.addEventListener('wm:reveal-panel', this.boundRevealPanel);

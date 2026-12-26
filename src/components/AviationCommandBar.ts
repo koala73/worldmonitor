@@ -6,6 +6,7 @@ import { isImeEnter, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { createFocusTrap, type FocusTrap } from '@/utils/focus-trap';
 import { declareOverlay } from '@/utils/open-modal';
 import { getLocale } from '@/services/i18n';
+import { closestEventTarget } from '@/utils/event-element';
 
 
 // ---- Intent types ----
@@ -347,7 +348,7 @@ export class AviationCommandBar {
 
         this.overlay.addEventListener('click', (e) => {
             if (e.target === this.overlay) { this.close(); return; }
-            const rerunBtn = (e.target as HTMLElement).closest('[data-rerun]') as HTMLElement | null;
+            const rerunBtn = closestEventTarget(e.target, '[data-rerun]') as HTMLElement | null;
             if (rerunBtn?.dataset['rerun']) {
                 const cmd = rerunBtn.dataset['rerun'];
                 const inp = this.overlay?.querySelector('#aviation-cmd-input') as HTMLInputElement;

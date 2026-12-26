@@ -2,6 +2,7 @@ import { Panel } from './Panel';
 import { getNationalDebtData, type NationalDebtEntry } from '@/services/economic';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { getLocale } from '@/services/i18n';
+import { getEventElement } from '@/utils/event-element';
 
 type SortMode = 'total' | 'gdp-ratio' | 'growth';
 
@@ -133,7 +134,8 @@ export class NationalDebtPanel extends Panel {
     });
 
     this.content.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       const tab = target.closest('[data-sort]') as HTMLElement | null;
       if (tab?.dataset.sort) {
         this.sortMode = tab.dataset.sort as SortMode;

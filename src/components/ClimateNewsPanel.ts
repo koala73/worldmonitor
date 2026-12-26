@@ -13,6 +13,7 @@ import { subscribeWidgetAccess } from '@/services/widget-store';
 
 import type { ListClimateNewsResponse, ClimateNewsItem } from '@/generated/client/worldmonitor/climate/v1/service_client';
 import { ClimateServiceClient } from '@/services/generated-rpc-clients';
+import { closestEventTarget } from '@/utils/event-element';
 
 const getClimateClient = createLazyClient(() => new ClimateServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -82,7 +83,7 @@ export class ClimateNewsPanel extends Panel {
   constructor() {
     super({ id: 'climate-news', title: t('panels.climateNews'), infoTooltip: t('components.climateNews.infoTooltip') });
     this.content.addEventListener('click', (event) => {
-      const button = (event.target as HTMLElement | null)?.closest('.climate-news-card__translate');
+      const button = closestEventTarget(event.target, '.climate-news-card__translate');
       const card = button?.closest<HTMLElement>('.climate-news-card');
       if (card) void this.toggleTranslation(card);
     });

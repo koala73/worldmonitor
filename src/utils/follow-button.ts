@@ -51,6 +51,7 @@ import { onEntitlementChange } from '@/services/entitlements';
 import { openExternalUrl } from '@/services/external-navigation';
 import { escapeHtml } from '@/utils/sanitize';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { getEventElement } from '@/utils/event-element';
 
 
 // ---------------------------------------------------------------------------
@@ -319,7 +320,8 @@ export function renderFollowButton(
         if (tornDown) return;
         // Resolve the actual <button>; ignore clicks on nested children
         // that bubble up.
-        const target = ev.target as Element | null;
+        const target = getEventElement(ev.target);
+        if (!target) return;
         const btn =
           target && typeof (target as Element).closest === 'function'
             ? (target as Element).closest<HTMLElement>('.wm-follow-btn')

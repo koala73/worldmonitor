@@ -33,6 +33,7 @@ import { hasPremiumAccess } from '@/services/panel-gating';
 import { isFeatureAvailable, subscribeRuntimeConfig } from '@/services/runtime-config';
 import { isDesktopRuntime } from '@/services/desktop-runtime';
 import { subscribeWidgetAccess } from '@/services/widget-store';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 
 type SortMode = 'relevance' | 'newest';
@@ -302,7 +303,7 @@ export class NewsPanel extends Panel {
     // Event delegation: handle close button clicks inside summaryContainer
     // regardless of how many times innerHTML is replaced by showSummary()
     this.summaryContainer.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('.panel-summary-close')) {
+      if (closestEventTarget(e.target, '.panel-summary-close')) {
         this.hideSummary();
       }
     });
@@ -1058,7 +1059,8 @@ export class NewsPanel extends Panel {
 
   private setupContentDelegation(): void {
     this.content.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
 
       const assetBtn = target.closest<HTMLElement>('.related-asset');
       if (assetBtn) {
@@ -1083,7 +1085,7 @@ export class NewsPanel extends Panel {
     });
 
     this.content.addEventListener('mouseover', (e) => {
-      const container = (e.target as HTMLElement).closest<HTMLElement>('.related-assets');
+      const container = closestEventTarget<HTMLElement>(e.target, '.related-assets');
       if (!container) return;
       const related = (e as MouseEvent).relatedTarget as Node | null;
       if (related && container.contains(related)) return;
@@ -1092,7 +1094,7 @@ export class NewsPanel extends Panel {
     });
 
     this.content.addEventListener('mouseout', (e) => {
-      const container = (e.target as HTMLElement).closest<HTMLElement>('.related-assets');
+      const container = closestEventTarget<HTMLElement>(e.target, '.related-assets');
       if (!container) return;
       const related = (e as MouseEvent).relatedTarget as Node | null;
       if (related && container.contains(related)) return;

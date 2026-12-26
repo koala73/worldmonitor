@@ -5,6 +5,7 @@ import type { EconomicEvent } from '@/generated/client/worldmonitor/economic/v1/
 import { addLocalDays, localCalendarDaysUntil, localYmd } from '@/utils/local-date';
 import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
+import { closestEventTarget } from '@/utils/event-element';
 
 const getEconomicClient = createLazyClient(() => new EconomicServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -75,7 +76,7 @@ export class EconomicCalendarPanel extends Panel {
   constructor() {
     super({ id: 'economic-calendar', title: 'Economic Calendar', showCount: false, infoTooltip: t('components.economicCalendar.infoTooltip') });
     this.content.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-region]');
+      const btn = closestEventTarget<HTMLButtonElement>(e.target, 'button[data-region]');
       if (!btn) return;
       const region = btn.dataset.region as RegionFilter;
       if (region && region !== this._region) {

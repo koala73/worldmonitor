@@ -336,6 +336,7 @@ const DEFAULT_VIEWPORT_MARGIN_PX = 400;
 // referenced via the inline `import(...)` type in app-context.ts (erased at build).
 import type { CorrelationPanel } from '@/components/CorrelationPanel';
 import { CORRELATION_DOMAINS } from '@/types/correlation';
+import { closestEventTarget } from '@/utils/event-element';
 
 const CYBER_LAYER_ENABLED = import.meta.env.VITE_ENABLE_CYBER_LAYER === 'true';
 const FREE_MAP_PANEL_ACCESS_KEY = 'worldmonitor-free-map-panel-access-v1';
@@ -4203,8 +4204,7 @@ export class App {
       this.followedCountriesCapDropToastTimer = null;
     }, 8000);
     toast.addEventListener('click', (e) => {
-      const clickedAction = (e.target as HTMLElement)
-        .closest<HTMLElement>('[data-action]')
+      const clickedAction = closestEventTarget<HTMLElement>(e.target, '[data-action]')
         ?.dataset.action;
       if (clickedAction === 'upgrade') {
         // Absolute + routed: the relative form resolved against

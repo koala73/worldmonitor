@@ -142,6 +142,7 @@ import {
 } from '@/services/pro-business-upgrade-copy';
 import { activePromo, promoDisplayPrices, type PromoCampaign, type PromoDisplayPrices } from '../../shared/promo-campaign';
 import { declareOverlay } from '@/utils/open-modal';
+import { closestEventTarget, getEventElement } from '@/utils/event-element';
 
 export interface UnifiedSettingsConfig {
   getPanelSettings: () => Record<string, PanelConfig>;
@@ -337,7 +338,8 @@ export class UnifiedSettings {
     };
 
     this.overlay.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
 
       if (this.deletionDialog) return;
 
@@ -711,7 +713,7 @@ export class UnifiedSettings {
     });
 
     this.overlay.addEventListener('change', (e) => {
-      const select = (e.target as HTMLElement).closest<HTMLSelectElement>('[data-panel-font-scale]');
+      const select = closestEventTarget<HTMLSelectElement>(e.target, '[data-panel-font-scale]');
       const panelKey = select?.dataset.panelFontScale;
       if (!select || !panelKey) return;
       const panel = this.draftPanelSettings[panelKey];
@@ -742,7 +744,8 @@ export class UnifiedSettings {
     });
 
     this.overlay.addEventListener('input', (e) => {
-      const target = e.target as HTMLInputElement;
+      const target = getEventElement(e.target);
+      if (!(target instanceof HTMLInputElement)) return;
       if (target.matches('[data-settings-search]')) {
         this.navQuery = target.value;
         this.renderHome();
@@ -1727,7 +1730,7 @@ export class UnifiedSettings {
     // would stack one listener per render and open N windows on one click.
     this.legalLinkHandoffAttached = true;
     this.overlay.addEventListener('click', (e) => {
-      const link = (e.target as HTMLElement | null)?.closest?.(`a[${LEGAL_LINK_ATTR}]`);
+      const link = closestEventTarget(e.target, `a[${LEGAL_LINK_ATTR}]`);
       const href = link instanceof HTMLAnchorElement ? link.href : '';
       if (!href) return;
       e.preventDefault();
@@ -2110,7 +2113,8 @@ export class UnifiedSettings {
       ),
     );
     overlay.addEventListener('click', (event) => {
-      const target = event.target as HTMLElement;
+      const target = getEventElement(event.target);
+      if (!target) return;
       if (target === overlay || target.closest('[data-deletion-cancel]')) {
         if (!this.deletionBusy) this.closeDeletionDialog();
         return;
@@ -2987,7 +2991,8 @@ export class UnifiedSettings {
     const host = this.overlay.querySelector<HTMLElement>('[data-selfhost-key-host]');
     if (!host) return;
     host.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+      const target = getEventElement(e.target);
+      if (!target) return;
       if (target.closest('[data-selfhost-key-save]')) void this.saveSelfHostKeyFromForm();
       else if (target.closest('[data-selfhost-key-remove]')) void this.removeSelfHostKeyFromForm();
     });

@@ -6,6 +6,7 @@ import type { MarketImplicationCard, MarketImplicationsData, TransmissionNode } 
 import { FrameworkSelector } from './FrameworkSelector';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { bindActivationKeys } from '@/utils/activation';
+import { closestEventTarget } from '@/utils/event-element';
 
 function directionClass(dir: string): string {
   const d = dir.toUpperCase();
@@ -72,7 +73,7 @@ export class MarketImplicationsPanel extends Panel {
 
     bindActivationKeys(this.content, '.chain-node');
     this.content.addEventListener('click', (e) => {
-      const node = (e.target as HTMLElement).closest('.chain-node') as HTMLElement | null;
+      const node = closestEventTarget(e.target, '.chain-node') as HTMLElement | null;
       if (!node) return;
       const chainId = node.getAttribute('data-chain-id')!;
       const nodeIdx = node.getAttribute('data-node-idx')!;

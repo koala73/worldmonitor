@@ -1,3 +1,4 @@
+import { closestEventTarget } from '@/utils/event-element';
 export const FOLLOW_CONFIRM_TOAST_CLASS = 'wm-follow-confirm-toast';
 export const WORKSPACE_SAVE_RETRY_TOAST_CLASS = 'wm-workspace-save-retry-toast';
 
@@ -96,7 +97,7 @@ function mountActionToast(options: ActionToastOptions): ActionToastHandle {
   }
 
   toast.addEventListener('click', (e) => {
-    const clicked = (e.target as HTMLElement).closest<HTMLElement>('[data-action]')?.dataset.action;
+    const clicked = closestEventTarget<HTMLElement>(e.target, '[data-action]')?.dataset.action;
     if (options.action && clicked === options.action.name) {
       dismiss();
       options.action.onAction();
