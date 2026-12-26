@@ -5,6 +5,7 @@ import {
   clusterDetections,
   computeThermalEscalationWatch,
   emptyThermalEscalationWatch,
+  findNewHeatDetections,
 } from '../scripts/lib/thermal-escalation.mjs';
 
 function makeDetection(id, lat, lon, detectedAt, overrides = {}) {
@@ -204,5 +205,84 @@ describe('thermal escalation model', () => {
     );
     assert.equal(run2.watch.clusters[0].persistenceHours, 18);
     assert.equal(run2.watch.clusters[0].status, 'THERMAL_STATUS_PERSISTENT');
+  });
+});
+
+describe('new heat detections', () => {
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+  const nowMs = Date.UTC(2026, 2, 17, 23, 0, 0);
+  const LAT = 50.451;
+  const LON = 30.531;
+  const heat = (id, lat, lon, detectedAt, overrides = {}) => ({
+    ...makeDetection(id, lat, lon, detectedAt, { frp: 5, ...overrides }),
+    confidence: overrides.confidence ?? 'FIRE_CONFIDENCE_NOMINAL',
+  });
+  const newHeatIds = (detections, prior) => findNewHeatDetections(detections, prior).map((d) => d.id);
+
+  it('flags a night detection of 5 MW with nominal confidence at a site with no history', () => {
+    assert.deepEqual(newHeatIds([heat('new', LAT, LON, nowMs)], []), ['new']);
+    assert.deepEqual(newHeatIds([heat('lower', LAT, LON, nowMs, { dayNight: 'n' })], []), ['lower']);
+  });
+
+  it('does not flag daytime, sub-5 MW, or low-confidence detections', () => {
+    assert.deepEqual(newHeatIds([
+      heat('day', LAT, LON, nowMs, { dayNight: 'D' }),
+      heat('weak', LAT + 1, LON, nowMs, { frp: 4.9 }),
+      heat('low', LAT + 2, LON, nowMs, { confidence: 'FIRE_CONFIDENCE_LOW' }),
+    ], []), []);
+  });
+
+  it('does not flag a site that had any detection in the same or a neighbouring cell within 7 days', () => {
+    const current = [heat('now', LAT, LON, nowMs)];
+    assert.deepEqual(newHeatIds(current, [heat('same', LAT, LON, nowMs - 6 * DAY, { dayNight: 'D', frp: 1 })]), []);
+    assert.deepEqual(newHeatIds(current, [heat('north', LAT + 0.02, LON, nowMs - DAY)]), []);
+    assert.deepEqual(newHeatIds(current, [heat('diagonal', LAT - 0.02, LON + 0.02, nowMs - DAY)]), []);
+  });
+
+  it('flags a site whose only earlier detections are 8 days old or two cells away', () => {
+    assert.deepEqual(newHeatIds([heat('now', LAT, LON, nowMs)], [
+      heat('old', LAT, LON, nowMs - 8 * DAY),
+      heat('far-north', LAT + 0.04, LON, nowMs - DAY),
+      heat('far-east', LAT, LON - 0.04, nowMs - DAY),
+    ]), ['now']);
+  });
+
+  it('counts an earlier detection in the same batch, so a flare seen every night is flagged at most once', () => {
+    const lastNight = heat('last-night', LAT, LON, nowMs - DAY);
+    const tonight = heat('tonight', LAT, LON, nowMs);
+    assert.deepEqual(newHeatIds([tonight, lastNight], []), ['last-night']);
+    assert.deepEqual(newHeatIds([tonight, lastNight], [heat('week', LAT, LON, nowMs - 3 * DAY)]), []);
+  });
+
+  it('does not count a later or simultaneous detection as history', () => {
+    assert.deepEqual(newHeatIds([heat('now', LAT, LON, nowMs)], [heat('later', LAT, LON, nowMs + HOUR)]), ['now']);
+    assert.deepEqual(newHeatIds([heat('a', LAT, LON, nowMs), heat('b', LAT, LON + 0.001, nowMs)], []), ['a', 'b']);
+  });
+
+  it('treats cells on either side of the antimeridian as neighbours', () => {
+    assert.deepEqual(newHeatIds(
+      [heat('east', -17.5, -179.995, nowMs, { region: 'Fiji' })],
+      [heat('west', -17.5, 179.995, nowMs - DAY, { region: 'Fiji' })],
+    ), []);
+  });
+
+  it('ignores detections without a usable position or time', () => {
+    const broken = { ...heat('broken', LAT, LON, nowMs), location: undefined };
+    const undated = heat('undated', LAT, LON, undefined);
+    assert.deepEqual(newHeatIds([broken, undated, heat('now', LAT, LON, nowMs)], [broken, undated]), ['now']);
+  });
+
+  it('adds new_heat to a cluster only when prior-week detections are supplied', () => {
+    const detections = [heat('now', LAT, LON, nowMs - HOUR)];
+    const flagsWith = (options) => computeThermalEscalationWatch(detections, emptyThermalEscalationWatch(), { nowMs, ...options })
+      .watch.clusters[0].narrativeFlags;
+
+    assert.deepEqual(flagsWith({}), ['conflict_adjacent', 'night_activity']);
+    assert.deepEqual(flagsWith({ priorDetections: [] }), ['conflict_adjacent', 'night_activity', 'new_heat']);
+    assert.deepEqual(
+      flagsWith({ priorDetections: [heat('week', LAT, LON, nowMs - 3 * DAY)] }),
+      ['conflict_adjacent', 'night_activity'],
+    );
   });
 });
