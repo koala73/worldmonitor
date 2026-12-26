@@ -21,6 +21,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { deriveActivationAccountKey } from '../shared/activation-account-key';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { build, type Plugin } from 'esbuild';
@@ -39,6 +40,7 @@ interface HarnessState {
   responseStatus: number;
   /** Bodies POSTed to /api/create-checkout. */
   requestBodies: Array<Record<string, unknown>>;
+  attempt?: { returnId?: string; buyerKey?: string };
   invocations: TauriInvocation[];
   /** WebView navigations — must stay empty on desktop. */
   assignedUrls: string[];
@@ -269,7 +271,7 @@ const stubSources: Record<string, string> = {
     export * from './src/config/products.ts';
   `,
   './checkout-attempt': `
-    export const saveCheckoutAttempt = () => {};
+    export const saveCheckoutAttempt = (attempt) => { globalThis.__desktopCheckoutHarness.attempt = attempt; };
     export const loadCheckoutAttempt = () => null;
     export const clearCheckoutAttempt = () => {};
   `,
@@ -645,7 +647,10 @@ describe('startCheckout on web is unchanged (#5911 regression guard)', () => {
     const [body] = globalThis.__desktopCheckoutHarness.requestBodies;
     // The variant host, NOT the canonical origin — this is what proves the
     // desktop swap is conditional rather than unconditional.
-    assert.equal(body?.returnUrl, 'https://tech.worldmonitor.app/dashboard?wm_checkout=return');
+    const attempt = globalThis.__desktopCheckoutHarness.attempt;
+    assert.equal(attempt?.buyerKey, deriveActivationAccountKey('user_1'));
+    assert.ok(attempt.returnId);
+    assert.equal(body?.returnUrl, `https://tech.worldmonitor.app/dashboard?wm_checkout=return&wm_checkout_attempt=${attempt.returnId}`);
   });
 });
 

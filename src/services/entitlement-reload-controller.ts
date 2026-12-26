@@ -1,4 +1,5 @@
 import { shouldReloadOnEntitlementChange } from './entitlements';
+import { deriveActivationAccountKey } from '../../shared/activation-account-key';
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -7,6 +8,8 @@ interface StorageLike {
 
 interface EntitlementReloadControllerOptions {
   returnedFromCheckout?: boolean;
+  checkoutAccountKey?: string;
+  purchaseActive?: () => boolean;
   storage?: StorageLike;
   reload?: () => void;
   onSnapshot?: () => void;
@@ -68,6 +71,7 @@ export function createEntitlementReloadController(
   const reload = options.reload ?? (() => window.location.reload());
   const lastEntitledByAccount = new Map<string, boolean>();
   let checkoutSeedAvailable = options.returnedFromCheckout === true;
+  let checkoutAccount: string | null = null;
 
   return {
     handleSnapshot(entitled, accountId = null) {
@@ -83,15 +87,23 @@ export function createEntitlementReloadController(
       if (entitled === null || !accountId) return false;
 
       const hasAccountSnapshot = lastEntitledByAccount.has(accountId);
+      const checkoutSeed = checkoutSeedAvailable && (!options.checkoutAccountKey || options.checkoutAccountKey === deriveActivationAccountKey(accountId));
       const lastEntitled = hasAccountSnapshot
         ? lastEntitledByAccount.get(accountId)!
-        : checkoutSeedAvailable
+        : checkoutSeed
           ? false
           : null;
-      if (!hasAccountSnapshot && checkoutSeedAvailable) {
+      if (!hasAccountSnapshot && checkoutSeed) {
         checkoutSeedAvailable = false;
+        checkoutAccount = accountId;
       }
 
+      // The first paid snapshot may predate an add-on purchase. Keep the
+      // checkout wait mounted until this account receives the new access.
+      if (accountId === checkoutAccount && entitled && options.purchaseActive && !options.purchaseActive()) {
+        lastEntitledByAccount.set(accountId, false);
+        return false;
+      }
       const isUnlockTransition = shouldReloadOnEntitlementChange(lastEntitled, entitled);
       lastEntitledByAccount.set(accountId, entitled);
 

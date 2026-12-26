@@ -1,4 +1,5 @@
 import { welcomeExperiment } from '../../../shared/welcome-experiment';
+import { deriveActivationAccountKey } from '../../../shared/activation-account-key';
 import { authAttempt, enrollCheckoutAuth, rememberAuthAttempt } from './checkout-auth-experiment';
 import { signupIntentProps } from '../../../shared/clerk-signup-intent';
 import { withCheckoutEntry } from '../../../shared/collector-receipt';
@@ -124,6 +125,7 @@ import { getContentAttributionForAnalytics } from '../../../shared/content-attri
 import { withFunnelLandingPageFamily } from '../../../shared/conversion-attribution';
 import {
   CHECKOUT_ATTEMPT_STORAGE_KEY,
+  CHECKOUT_ATTEMPT_PARAM,
   CHECKOUT_RETURN_SOURCE_PARAM,
   parseMissionPreviewAttribution,
   resolveCheckoutContext,
@@ -697,10 +699,13 @@ async function doCheckout(
     surface: options.checkoutAttribution ? 'mission-preview' : 'dashboard',
     attribution: options.checkoutAttribution,
   });
+  const returnId = options.desktopHandoff ? undefined : globalThis.crypto?.randomUUID?.();
   try {
     window.sessionStorage.setItem(CHECKOUT_ATTEMPT_STORAGE_KEY, JSON.stringify({
       version: 2,
       productId,
+      returnId,
+      buyerKey: deriveActivationAccountKey(account?.userId) ?? undefined,
       referralCode: options.referralCode,
       discountCode: options.discountCode,
       startedAt: Date.now(),
@@ -778,7 +783,7 @@ async function doCheckout(
         // success against authoritative Dodo evidence. See checkout-return.ts.
         returnUrl: options.desktopHandoff
           ? `${DASHBOARD_CHECKOUT_RETURN_URL}&${CHECKOUT_RETURN_SOURCE_PARAM}=${DESKTOP_CHECKOUT_HANDOFF}`
-          : DASHBOARD_CHECKOUT_RETURN_URL,
+          : returnId ? `${DASHBOARD_CHECKOUT_RETURN_URL}&${CHECKOUT_ATTEMPT_PARAM}=${returnId}` : DASHBOARD_CHECKOUT_RETURN_URL,
         discountCode: options.discountCode,
         referralCode: options.referralCode,
         attributionSource: options.attributionSource,

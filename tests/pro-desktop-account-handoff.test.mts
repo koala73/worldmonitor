@@ -12,6 +12,7 @@
  * esbuild + happy-dom fixture as `pro-checkout-feedback.test.mts`.
  */
 import assert from 'node:assert/strict';
+import { deriveActivationAccountKey } from '../shared/activation-account-key';
 import { createHash } from 'node:crypto';
 import { afterEach, before, it, mock } from 'node:test';
 import { build } from 'esbuild';
@@ -358,6 +359,12 @@ it('upgrades the browser account only after the buyer confirms, without the desk
   assert.equal(f.bodies.length, 1);
   assert.doesNotMatch(String(f.bodies[0]!.returnUrl), /wm_src=desktop/,
     'the return page must not promise the desktop app will update');
+  const saved = JSON.parse(browser.sessionStorage.getItem('wm-last-checkout-attempt')!);
+  assert.equal(saved.buyerKey, deriveActivationAccountKey(BROWSER_USER));
+  assert.ok(saved.returnId);
+  const url = new URL(String(f.bodies[0]!.returnUrl));
+  assert.equal(url.searchParams.get('wm_checkout_attempt'), saved.returnId);
+  assert.ok(!url.href.includes(BROWSER_USER));
 });
 
 it('starts checkout straight away when the browser is signed in to the desktop account', async () => {
