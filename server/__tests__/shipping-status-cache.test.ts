@@ -10,7 +10,14 @@ const record = {
 const getCachedJson = vi.fn(async () => record as typeof record | null);
 vi.mock('../_shared/redis', async (importOriginal) => ({
   ...await importOriginal<typeof import('../_shared/redis')>(),
-  getCachedJson: () => getCachedJson(),
+  readCachedJson: async () => {
+    try {
+      const value = await getCachedJson();
+      return value == null ? { status: 'miss' } : { status: 'hit', value };
+    } catch (error) {
+      return { status: 'error', error };
+    }
+  },
 }));
 import handler from '../../api/v2/shipping/webhooks/[subscriberId]';
 
@@ -27,7 +34,7 @@ for (const scenario of [
   { name: 'invalid credential', method: 'GET', key: 'invalid', id: 'wh_test', status: 401 },
   { name: 'invalid subscriber ID', method: 'GET', key: 'tenant-a', id: 'invalid', status: 404 },
   { name: 'missing record', method: 'GET', key: 'tenant-a', id: 'wh_missing', status: 404 },
-  { name: 'storage read failure', method: 'GET', key: 'tenant-a', id: 'wh_unavailable', status: 404 },
+  { name: 'storage read failure', method: 'GET', key: 'tenant-a', id: 'wh_unavailable', status: 503 },
   { name: 'unsupported method', method: 'POST', key: '', id: 'wh_test', status: 405 },
   { name: 'preflight', method: 'OPTIONS', key: '', id: 'wh_test', status: 204 },
 ]) {

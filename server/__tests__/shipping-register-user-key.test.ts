@@ -109,6 +109,10 @@ vi.mock('../_shared/redis', async (importOriginal) => ({
   runRedisPipeline: (...args: [string[][]]) => runRedisPipeline(...args),
   runRedisTransaction: (...args: [string[][]]) => runRedisTransaction(...args),
   getCachedJson: (key: string) => getCachedJson(key),
+  readCachedJson: async (key: string) => {
+    const value = await getCachedJson(key);
+    return value == null ? { status: 'miss' } : { status: 'hit', value };
+  },
   setCachedJson: (key: string, value: Record<string, unknown>, ttl: number) => setCachedJson(key, value, ttl),
 }));
 

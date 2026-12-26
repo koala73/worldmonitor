@@ -183,4 +183,18 @@ describe('DELETE /api/v2/shipping/webhooks/{subscriberId}', () => {
     assert.equal(body.failureCount, 0);
     assert.equal('secret' in body, false);
   });
+
+  it('GET answers 503, not 404, when the record read fails', async () => {
+    globalThis.fetch = async () => new Response('upstream down', { status: 500 });
+    const res = await handler(request('GET'));
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: 'Service temporarily unavailable' });
+  });
+
+  it('GET still answers 404 for a subscription that does not exist', async () => {
+    stubUpstash(store);
+    const res = await handler(request('GET', 'wh_ffffffffffffffffffffffff'));
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { error: 'Webhook not found' });
+  });
 });
