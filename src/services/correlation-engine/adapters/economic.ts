@@ -244,12 +244,16 @@ export const economicAdapter: DomainAdapter = {
   },
 };
 
-const KNOWN_ENTITIES = /\b(Iran|Russia|China|North Korea|Venezuela|Cuba|Syria|Myanmar|Belarus|Turkey|Saudi|OPEC|EU|USA?|United States|India)\b(?![A-Za-z])/i;
+const KNOWN_ENTITIES = /\b(Iran|Russia|China|North Korea|Venezuela|Cuba|Syria|Myanmar|Belarus|Turkey|Saudi|OPEC|EU|USA?|United States|India)\b(?![A-Za-z])/gi;
+// "us" is also a pronoun, so these count only in upper case.
+const UPPERCASE_ONLY_ENTITIES = /^(?:EU|USA?)$/i;
 
 function extractMentionedEntities(labels: string[]): string {
   for (const label of labels) {
-    const match = KNOWN_ENTITIES.exec(label);
-    if (match) return match[1]!;
+    for (const match of label.matchAll(KNOWN_ENTITIES)) {
+      const name = match[1]!;
+      if (!UPPERCASE_ONLY_ENTITIES.test(name) || name === name.toUpperCase()) return name;
+    }
   }
   return '';
 }
