@@ -72,7 +72,7 @@ describe('buildStoryTrackHsetFields — story:track:v1 HSET contract', () => {
     assert.ok(m.has('lang'));
   });
 
-  it('persists a fail-closed canonical-anchor eligibility stamp', () => {
+  it('only writes positive canonical-anchor eligibility in the representative HSET', () => {
     const hostile = baseItem({ source: 'Farm A', corroborationCount: 1 });
     const trusted = baseItem({ source: 'Reuters', corroborationCount: 1 });
     const corroborated = baseItem({ source: 'Farm A', corroborationCount: 2 });
@@ -80,7 +80,7 @@ describe('buildStoryTrackHsetFields — story:track:v1 HSET contract', () => {
     assert.equal(isAnchorEligible(hostile), false, 'unknown single-source feeds cannot pre-seed an anchor');
     assert.equal(isAnchorEligible(trusted), true, 'curated tier-1/2 sources may anchor');
     assert.equal(isAnchorEligible(corroborated), true, 'two independent publisher families may anchor');
-    assert.equal(fieldsToMap(buildStoryTrackHsetFields(hostile, '1745000000000', 42)).get('anchorEligible'), '0');
+    assert.equal(fieldsToMap(buildStoryTrackHsetFields(hostile, '1745000000000', 42)).has('anchorEligible'), false);
     assert.equal(fieldsToMap(buildStoryTrackHsetFields(trusted, '1745000000000', 42)).get('anchorEligible'), '1');
   });
 

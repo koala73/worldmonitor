@@ -4131,9 +4131,8 @@ function buildStoryTrackHsetFields(
   return [
     'lastSeen', nowStr,
     'currentScore', score,
-    // Canonical adoption may use firstSeen only when this server-derived
-    // eligibility stamp is present. Legacy rows without it fail closed.
-    'anchorEligible', anchorEligible ? '1' : '0',
+    // Only upgrade here. The writer initializes a missing stamp to 0 with HSETNX.
+    ...(anchorEligible ? ['anchorEligible', '1'] : []),
     'title', item.title,
     // #8398: never persist a link that fails the publisher gate (see
     // storyTrackLinkForPersist above — fail-closed, blank on rejection).
@@ -4401,6 +4400,7 @@ async function writeStoryTracking(
 
   const writtenHashes = new Set<string>();
   const aliasMembersByFinal = new Map<string, Set<string>>();
+  const nowStr = String(now);
   let trackingStopped = false;
   for (let batchStart = 0; batchStart < items.length; batchStart += STORY_BATCH_SIZE) {
     const batch = items.slice(batchStart, batchStart + STORY_BATCH_SIZE);
@@ -4414,45 +4414,30 @@ async function writeStoryTracking(
       const sourcesKey = STORY_SOURCES_KEY(hash);
       const peakKey = STORY_PEAK_KEY(hash);
       const score = item.importanceScore;
-      const nowStr = String(now);
       const ttl = STORY_TTL;
 
       if (!writtenHashes.has(hash)) {
         writtenHashes.add(hash);
         const representative = representativeByHash.get(hash) ?? item;
-        const hsetFieldsWithEligibility = buildStoryTrackHsetFields(
+        const anchorEligible = clusterAnchorEligibleByHash?.get(hash)
+          ?? displayedAnchorEligibleByHash.get(hash)
+          ?? false;
+        const hsetFields = buildStoryTrackHsetFields(
           representative,
           nowStr,
           representative.importanceScore,
-          clusterAnchorEligibleByHash?.get(hash)
-            ?? displayedAnchorEligibleByHash.get(hash)
-            ?? false,
+          anchorEligible,
         );
-        const anchorFieldAt = hsetFieldsWithEligibility.indexOf('anchorEligible');
-        const anchorEligible = anchorFieldAt >= 0
-          && hsetFieldsWithEligibility[anchorFieldAt + 1] === '1';
         const label = labelByHash?.get(hash);
         const corroboration = corroborationByHash?.get(hash);
-        const hsetFields = [
-          ...(anchorFieldAt >= 0
-            ? [
-              ...hsetFieldsWithEligibility.slice(0, anchorFieldAt),
-              ...hsetFieldsWithEligibility.slice(anchorFieldAt + 2),
-            ]
-            : hsetFieldsWithEligibility),
-          ...(label ? [STORY_LABEL_FIELD, label] : []),
-          ...(corroboration ? [STORY_CORROBORATION_FIELD(variant, lang), corroboration] : []),
-        ];
+        if (label) hsetFields.push(STORY_LABEL_FIELD, label);
+        if (corroboration) hsetFields.push(STORY_CORROBORATION_FIELD(variant, lang), corroboration);
         commands.push(
           ['HINCRBY', trackKey, 'mentionCount', '1'],
           ['HSET', trackKey, ...hsetFields],
-          // Eligibility is monotonic: an eligible mention upgrades the stamp,
-          // while an ineligible mention can initialize it to 0 without
-          // erasing a prior 1. Exactly one command handles the field, keeping
-          // every Redis request inside the hard command budget.
-          anchorEligible
-            ? ['HSET', trackKey, 'anchorEligible', '1']
-            : ['HSETNX', trackKey, 'anchorEligible', '0'],
+        );
+        if (!anchorEligible) commands.push(['HSETNX', trackKey, 'anchorEligible', '0']);
+        commands.push(
           ['HSETNX', trackKey, 'firstSeen', nowStr],
           ['EXPIRE', trackKey, ttl],
           ['ZADD', accKey, nowStr, hash],
