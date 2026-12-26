@@ -172,7 +172,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   // Exchange code for token
   const tokenRes = await fetch('https://slack.com/api/oauth.v2.access', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'worldmonitor-edge/1.0' },
     body: new URLSearchParams({
       client_id: SLACK_CLIENT_ID,
       client_secret: SLACK_CLIENT_SECRET,

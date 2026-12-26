@@ -64,6 +64,7 @@ async function probe(url: string): Promise<boolean> {
     const origin = new URL(url).origin;
     await fetch(origin, {
       method: 'GET',
+      headers: { 'User-Agent': 'worldmonitor-edge/1.0' },
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
     return true;

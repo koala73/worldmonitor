@@ -7,6 +7,7 @@ import {
   getLlmModelHealthStatus,
   isModelRejection,
   isModelUsable,
+  isProviderAvailable,
   recordModelFailure,
   recordModelSuccess,
   warmHealthCache,
@@ -62,6 +63,17 @@ describe('configured provider health', () => {
 
     const status = getLlmHealthStatus();
     assert.equal(status['https://openrouter.ai']?.available, true);
+  });
+
+  it('sends a User-Agent on the provider probe', async () => {
+    let probeHeaders: Headers | undefined;
+    globalThis.fetch = async (_input, init) => {
+      probeHeaders = new Headers(init?.headers);
+      return new Response(null, { status: 404 });
+    };
+
+    assert.equal(await isProviderAvailable(OPENROUTER), true);
+    assert.ok(probeHeaders?.get('user-agent'), 'probe must send a User-Agent');
   });
 
   it('does not probe Groq when a stale GROQ_API_KEY is still set (#8885)', async () => {
