@@ -8,6 +8,12 @@ const BASELINE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const HISTORY_RETENTION_MS = BASELINE_WINDOW_MS;
 const OBSERVATION_WINDOW_HOURS = 24;
 const MS_PER_MINUTE = 60 * 1000;
+const NEW_HEAT_MIN_FRP_MW = 5;
+const NEW_HEAT_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+// 0.02 degrees is about 2 km of latitude, so a cell plus its 8 neighbours reaches about 3 km.
+const NEW_HEAT_CELLS_PER_DEGREE = 50;
+const NEW_HEAT_LAT_ROWS = 180 * NEW_HEAT_CELLS_PER_DEGREE;
+const NEW_HEAT_LON_COLUMNS = 360 * NEW_HEAT_CELLS_PER_DEGREE;
 
 const CONFLICT_REGIONS = new Set([
   'Ukraine',
@@ -180,7 +186,7 @@ function deriveRelevance(status, context, totalFrp, persistenceHours) {
   return 'THERMAL_RELEVANCE_LOW';
 }
 
-function buildNarrativeFlags({ context, status, uniqueSourceCount, persistenceHours, nightDetectionShare, zScore }) {
+function buildNarrativeFlags({ context, status, uniqueSourceCount, persistenceHours, nightDetectionShare, zScore, hasNewHeat }) {
   const flags = [];
   if (context === 'THERMAL_CONTEXT_CONFLICT_ADJACENT') flags.push('conflict_adjacent');
   if (status === 'THERMAL_STATUS_PERSISTENT') flags.push('persistent');
@@ -189,7 +195,61 @@ function buildNarrativeFlags({ context, status, uniqueSourceCount, persistenceHo
   if (persistenceHours >= 12) flags.push('sustained');
   if (nightDetectionShare >= 0.5) flags.push('night_activity');
   if (zScore >= 2.5) flags.push('above_baseline');
+  if (hasNewHeat) flags.push('new_heat');
   return flags;
+}
+
+function newHeatPosition(detection) {
+  const latitude = detection?.location?.latitude;
+  const longitude = detection?.location?.longitude;
+  const detectedAt = detection?.detectedAt == null ? NaN : Number(detection.detectedAt);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(detectedAt)) return null;
+  const row = Math.min(NEW_HEAT_LAT_ROWS - 1, Math.max(0, Math.floor((latitude + 90) * NEW_HEAT_CELLS_PER_DEGREE)));
+  const wrappedLongitude = (((longitude + 180) % 360) + 360) % 360;
+  const column = Math.floor(wrappedLongitude * NEW_HEAT_CELLS_PER_DEGREE) % NEW_HEAT_LON_COLUMNS;
+  return { row, column, detectedAt };
+}
+
+/**
+ * Detections that are new heat: seen at night, FRP of at least 5 MW, confidence
+ * not low, and no detection of any kind in the same 0.02 degree cell or its 8
+ * neighbours during the 7 days before it. Earlier entries of `detections`
+ * count as history alongside `priorDetections`.
+ *
+ * Longitude columns wrap at the antimeridian. Latitude rows do not wrap over
+ * the poles, and a cell's east-west width shrinks with cos(latitude), so the
+ * reach is narrower than 3 km east-west at high latitudes.
+ */
+export function findNewHeatDetections(detections, priorDetections = []) {
+  const current = Array.isArray(detections) ? detections : [];
+  const prior = Array.isArray(priorDetections) ? priorDetections : [];
+  const seenAtByCell = new Map();
+  for (const detection of [...prior, ...current]) {
+    const position = newHeatPosition(detection);
+    if (!position) continue;
+    const key = `${position.row}:${position.column}`;
+    const seenAt = seenAtByCell.get(key);
+    if (seenAt) seenAt.push(position.detectedAt);
+    else seenAtByCell.set(key, [position.detectedAt]);
+  }
+
+  return current.filter((detection) => {
+    if (String(detection?.dayNight || '').toUpperCase() !== 'N') return false;
+    if (!(Number(detection.frp) >= NEW_HEAT_MIN_FRP_MW)) return false;
+    if (detection.confidence === 'FIRE_CONFIDENCE_LOW') return false;
+    const position = newHeatPosition(detection);
+    if (!position) return false;
+    for (let rowOffset = -1; rowOffset <= 1; rowOffset++) {
+      const row = position.row + rowOffset;
+      if (row < 0 || row >= NEW_HEAT_LAT_ROWS) continue;
+      for (let columnOffset = -1; columnOffset <= 1; columnOffset++) {
+        const column = (position.column + columnOffset + NEW_HEAT_LON_COLUMNS) % NEW_HEAT_LON_COLUMNS;
+        const seenAt = seenAtByCell.get(`${row}:${column}`);
+        if (seenAt?.some((at) => at < position.detectedAt && position.detectedAt - at <= NEW_HEAT_LOOKBACK_MS)) return false;
+      }
+    }
+    return true;
+  });
 }
 
 function buildSummary(clusters) {
@@ -255,6 +315,11 @@ export function computeThermalEscalationWatch(detections, previousHistory = { ce
   const emergencyDetections = (Array.isArray(detections) ? detections : []).filter(isEmergencyDetection);
   const clusters = clusterDetections(emergencyDetections, options.radiusKm ?? CLUSTER_RADIUS_KM);
   const previousCells = previousHistory?.cells ?? {};
+  // Prior-week detections are not stored anywhere yet, so the seeder passes none
+  // and no cluster is flagged until a caller supplies them.
+  const newHeat = Array.isArray(options.priorDetections)
+    ? new Set(findNewHeatDetections(detections, options.priorDetections))
+    : null;
   const nextHistory = {
     v: 2,
     updatedAt: new Date(nowMs).toISOString(),
@@ -318,6 +383,7 @@ export function computeThermalEscalationWatch(detections, previousHistory = { ce
       persistenceHours,
       nightDetectionShare,
       zScore,
+      hasNewHeat: newHeat !== null && sorted.some((detection) => newHeat.has(detection)),
     });
     const clusterId = [
       countryCode.toLowerCase(),
