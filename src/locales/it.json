@@ -689,7 +689,10 @@
       "searchAllIntel": "Cerca in tutta l’intel",
       "countryBrief": "Scheda paese",
       "oilEnergy": "Petrolio ed energia",
-      "popularSearches": "Ricerche popolari"
+      "popularSearches": "Ricerche popolari",
+      "historyUnavailable": "La cronologia dei titoli non è disponibile. Gli altri risultati restano visibili.",
+      "historyLimited": "La cronologia dei titoli è limitata alle ultime {{hours}} ore.",
+      "noPartialMatches": "Nessuna corrispondenza tra i risultati disponibili"
     },
     "signal": {
       "title": "RICERCA DI INTELLIGENZA",

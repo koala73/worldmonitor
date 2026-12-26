@@ -755,7 +755,10 @@
       "searchAllIntel": "Keresés az összes adatban",
       "countryBrief": "Országösszefoglaló",
       "oilEnergy": "Olaj és energia",
-      "popularSearches": "Népszerű keresések"
+      "popularSearches": "Népszerű keresések",
+      "historyUnavailable": "A címsorok előzményei nem érhetők el. A többi találat továbbra is látható.",
+      "historyLimited": "Csak az elmúlt {{hours}} óra címsorai érhetők el.",
+      "noPartialMatches": "Nincs egyezés az elérhető eredmények között"
     },
     "signal": {
       "title": "INTELLIGENCIA TALÁLAT",

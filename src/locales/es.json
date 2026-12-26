@@ -689,7 +689,10 @@
       "searchAllIntel": "Buscar en toda la intel",
       "countryBrief": "Resumen del país",
       "oilEnergy": "Petróleo y energía",
-      "popularSearches": "Búsquedas populares"
+      "popularSearches": "Búsquedas populares",
+      "historyUnavailable": "El historial de titulares no está disponible. Se siguen mostrando los demás resultados.",
+      "historyLimited": "El historial de titulares se limita a las últimas {{hours}} horas.",
+      "noPartialMatches": "Sin coincidencias en los resultados disponibles"
     },
     "signal": {
       "title": "ENCUENTRO DE INTELIGENCIA",

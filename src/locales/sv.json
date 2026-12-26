@@ -267,7 +267,10 @@
       "searchAllIntel": "Sök i all intel",
       "countryBrief": "Landsöversikt",
       "oilEnergy": "Olja och energi",
-      "popularSearches": "Populära sökningar"
+      "popularSearches": "Populära sökningar",
+      "historyUnavailable": "Rubrikhistoriken är inte tillgänglig. Övriga resultat visas fortfarande.",
+      "historyLimited": "Rubrikhistoriken omfattar bara de senaste {{hours}} timmarna.",
+      "noPartialMatches": "Inga träffar bland de tillgängliga resultaten"
     },
     "signal": {
       "source": "Source",
