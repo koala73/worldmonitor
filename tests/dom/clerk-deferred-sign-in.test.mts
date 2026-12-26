@@ -19,21 +19,22 @@ type FakeClerk = {
 
 const win = window as unknown as { Clerk?: FakeClerk; __internal_ClerkUICtor?: unknown };
 
+function mountForm() {
+  const modal = document.createElement('div');
+  modal.className = 'cl-modal';
+  const input = document.createElement('input');
+  Object.defineProperty(input, 'getClientRects', { value: () => [{}] });
+  modal.append(input);
+  document.body.append(modal);
+}
+
 function installFakeClerk(user: FakeClerk['user']): FakeClerk {
-  const mount = () => {
-    const modal = document.createElement('div');
-    modal.className = 'cl-modal';
-    const input = document.createElement('input');
-    Object.defineProperty(input, 'getClientRects', { value: () => [{}] });
-    modal.append(input);
-    document.body.append(modal);
-  };
   const fake: FakeClerk = {
     user,
     load: vi.fn(async () => {}),
     addListener: vi.fn(() => () => {}),
-    openSignIn: vi.fn(mount),
-    openSignUp: vi.fn(mount),
+    openSignIn: vi.fn(mountForm),
+    openSignUp: vi.fn(mountForm),
   };
   win.Clerk = fake;
   win.__internal_ClerkUICtor = function ClerkUI() {};
@@ -260,7 +261,6 @@ describe('Sign In clicked before Clerk loads', () => {
 
   it.each(['missing', 'session', 'form'])('rechecks a stalled form on tab return (%s)', async (state) => {
     const fake = installFakeClerk(null);
-    const mount = fake.openSignIn.getMockImplementation()!;
     fake.openSignIn.mockImplementation(() => {});
     const clerk = await import('@/services/clerk');
     await clerk.initClerk();
@@ -276,7 +276,7 @@ describe('Sign In clicked before Clerk loads', () => {
       await Promise.all([first, second]);
       expect(failure).not.toHaveBeenCalled();
       if (state === 'session') fake.user = { id: 'fixture' };
-      if (state === 'form') mount();
+      if (state === 'form') mountForm();
       hidden.mockReturnValue(false);
       document.dispatchEvent(new Event('visibilitychange'));
       expect(failure).toHaveBeenCalledTimes(state === 'missing' ? 1 : 0);
