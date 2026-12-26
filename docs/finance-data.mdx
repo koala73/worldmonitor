@@ -98,7 +98,7 @@ and seeder path must use a provider whose terms permit that commercial use
 | Surface | Authorized path | Freshness | Notes |
 | --- | --- | --- | --- |
 | Default equity / index universe | Railway seed `market:stocks-bootstrap:v1` via `scripts/seed-market-quotes.mjs` (AV → Finnhub → optional Yahoo residual for yahooOnly listings) | ~5–30 min seed cadence | Seed hit = zero upstream call on the edge |
-| Custom watchlist equities | Seed-first, then bounded Redis-cached gap via `server/.../_quote-provider.ts` (Finnhub → Alpha Vantage) | 5 min positive cache; 15 min negative for definitive not-found | Provider errors are never cached |
+| Custom watchlist equities | Seed-first, then bounded Redis-cached gap via `server/.../_quote-provider.ts` (Finnhub → Alpha Vantage) | 5 min positive cache; 15 min negative for definitive not-found or a Finnhub HTTP 403 (symbol outside the plan) | Provider errors are never cached |
 | Commodity futures (configured set) | Seed `shared/commodities.json` / AV physical + residual | Seed cadence | RPC is seed-set only (#6307); no FMP |
 | Physical precious-metals premiums | Daily SGE SHAU/SHAG PM benchmark + existing COMEX and shared CNY/USD snapshots | Daily; 72h run freshness, 10d content-age ceiling | Enabled by default; the seeder does not refetch COMEX or FX |
 | Physical divergence index | Derived from the daily physical-premium snapshot and bounded per-metal Redis history | Daily; explicit 12-calendar-day content-age state | The composite is published only when both metals are `ok`; see the [methodology](/methodology/physical-divergence-index) |

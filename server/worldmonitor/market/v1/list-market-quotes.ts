@@ -18,7 +18,8 @@
  *   - QUOTE_PROVIDER_TIMEOUT_MS    per-symbol upstream timeout
  *
  * A transient provider failure is never cached; only a definitive "this symbol
- * does not exist" is, and only for QUOTE_NEGATIVE_TTL_SECONDS. A seed read that
+ * does not exist" or "the provider does not cover it" (HTTP 403) is, and only
+ * for QUOTE_NEGATIVE_TTL_SECONDS. A seed read that
  * misses or fails never falls through to the provider — that would turn one
  * degraded snapshot into a per-caller fan-out of every requested symbol.
  *
@@ -50,7 +51,7 @@ const BOOTSTRAP_KEY = 'market:stocks-bootstrap:v1';
 const QUOTE_CACHE_KEY_PREFIX = 'market:custom-quote:v1';
 /** Matches the 5-minute Railway seed cadence, so custom tickers age like seeded ones. */
 const QUOTE_CACHE_TTL_SECONDS = 300;
-/** A symbol the provider does not know stays negative-cached this long. */
+/** A symbol the provider does not know or cover stays negative-cached this long. */
 const QUOTE_NEGATIVE_TTL_SECONDS = 900;
 
 /**
@@ -307,7 +308,9 @@ async function resolveMissingSymbols(missing: string[]): Promise<GapFetchResult>
         async () => {
           const outcome = await provider.fetchQuote(symbol, deadlineSignal);
           if (outcome.status === 'ok') return outcome.quote;
-          if (outcome.status === 'not_found') {
+          if (outcome.status === 'not_found' || outcome.status === 'forbidden') {
+            // Once per symbol per negative TTL, so the refused symbols can be listed from logs.
+            if (outcome.status === 'forbidden') console.warn(`[ListMarketQuotes] provider does not cover symbol: ${outcome.message}`);
             liveOutcomes.set(symbol, REASON.notFound);
             return null; // definitive — safe to negative-cache
           }
