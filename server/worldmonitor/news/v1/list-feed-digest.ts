@@ -15,7 +15,7 @@ import {
   getCachedJson,
   setCachedJson,
   setCachedJsonIfAbsent,
-  getCachedJsonBatch,
+  getCachedJsonBatchByMget,
   readCachedJson,
   runRedisPipeline,
   runRedisTransaction,
@@ -2515,7 +2515,7 @@ function decodeXmlEntities(s: string): string {
 }
 
 /**
- * Validates a raw `getCachedJsonBatch` hit at the trust boundary before any
+ * Validates a raw `getCachedJsonBatchByMget` hit at the trust boundary before any
  * field reaches a typed `ParsedItem`. `level`/`category` on `ParsedItem` are
  * declared `string`/`ThreatLevel`-derived, but the cache is Redis-backed JSON
  * — an unrelated payload shape (stale schema, another feature's cache
@@ -2569,7 +2569,7 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
     }
   }
 
-  const cached = await getCachedJsonBatch([...keyMap.keys(), ...scopedKeyMap.keys()]);
+  const cached = await getCachedJsonBatchByMget([...keyMap.keys(), ...scopedKeyMap.keys()]);
 
   for (const [key, relatedItems] of [...keyMap, ...scopedKeyMap]) {
     const hit = parseClassifyCacheHit(cached.get(key));
@@ -2939,9 +2939,9 @@ function isCompleteRedisResult(result: unknown): result is { result: unknown } {
 /**
  * Read the alias and track state for one adoption pass.
  *
- * Each bounded chunk starts with one MULTI/EXEC call so the alias and
- * three-field member-track read for every hash come from the same Redis
- * snapshot. Distinct non-self alias targets are then read in a second bounded
+ * Each bounded chunk starts with one MULTI/EXEC call (one MGET for the aliases,
+ * then one three-field member-track read per hash) so both come from the same
+ * Redis snapshot. Distinct non-self alias targets are then read in a second bounded
  * MULTI/EXEC call, because their keys are not known until the aliases return.
  * The reader has one absolute deadline shared by all chunks. Each Redis call
  * is tightened to the remaining budget, so a short positive remainder can
@@ -2997,10 +2997,12 @@ async function readAdoptionState(
       return;
     }
 
+    // One MGET for the aliases, then one HMGET per member.
+    const expectedLength = chunk.length + 1;
     const adoptionResults = await runRedisTransaction([
-      ...chunk.map((h) => ['GET', STORY_ALIAS_KEY(h)]),
+      ['MGET', ...chunk.map((h) => STORY_ALIAS_KEY(h))],
       ...chunk.map((h) => ['HMGET', STORY_TRACK_KEY(h), 'firstSeen', 'lastSeen', 'anchorEligible']),
-    ], false, timeoutMs, measure('member', offset, chunk.length * 2, timeoutMs));
+    ], false, timeoutMs, measure('member', offset, expectedLength, timeoutMs));
 
     // A response that crossed the deadline is not a usable snapshot. Do this
     // check before applying either map so no half-read can influence adoption.
@@ -3012,7 +3014,6 @@ async function readAdoptionState(
       return;
     }
 
-    const expectedLength = chunk.length * 2;
     const complete = Array.isArray(adoptionResults)
       && adoptionResults.length === expectedLength
       && adoptionResults.every(isCompleteRedisResult);
@@ -3030,9 +3031,11 @@ async function readAdoptionState(
     // A successful Redis response can still contain an unexpected command
     // shape. Treat that as an unconfirmed chunk, not as a cache miss that is
     // safe to combine with other members in the same cluster.
-    const aliases = adoptionResults.slice(0, chunk.length);
-    const tracks = adoptionResults.slice(chunk.length);
-    const validShapes = aliases.every(({ result }) => result === null || typeof result === 'string')
+    const aliases = adoptionResults[0]!.result;
+    const tracks = adoptionResults.slice(1);
+    const validShapes = Array.isArray(aliases)
+      && aliases.length === chunk.length
+      && aliases.every((alias) => alias === null || typeof alias === 'string')
       && tracks.every(({ result }) => Array.isArray(result) && result.length >= 3);
     if (!validShapes) {
       console.warn('[digest] story adoption chunk returned invalid Redis value shapes');
@@ -3046,13 +3049,13 @@ async function readAdoptionState(
     // never becomes trusted merely because firstSeen is old.
     const trackRowByHash = new Map<string, unknown[]>();
     for (let i = 0; i < chunk.length; i++) {
-      const row = adoptionResults[chunk.length + i]!.result;
+      const row = tracks[i]!.result;
       trackRowByHash.set(chunk[i]!, row as unknown[]);
     }
 
     const nonSelfAliasByHash = new Map<string, string>();
     for (let i = 0; i < chunk.length; i++) {
-      const target = adoptionResults[i]!.result;
+      const target = (aliases as unknown[])[i];
       const row = trackRowByHash.get(chunk[i]!)!;
       // Self-aliases are useful only when their own track is fresh and
       // explicitly eligible. Non-self aliases are held until the target's own
