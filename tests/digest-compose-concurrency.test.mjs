@@ -70,7 +70,7 @@ const stage = (id) => id.split(':')[0];
 test('each user gets the brief and email they get when composed alone, and shared prose is paid for once', async () => {
   const [together, ...alone] = await Promise.all([run({ users: USERS }), ...USERS.map((user) => run({ users: [user] }))]);
 
-  assert.equal(together.stats.maxComposing, 4);
+  assert.equal(together.stats.maxComposing, 2);
   for (const [i, { id }] of USERS.entries()) {
     assert.ok(Object.keys(together.stats.briefs[id]).length >= 2, id);
     assert.deepEqual(together.stats.briefs[id], alone[i].stats.briefs[id], id);
@@ -97,6 +97,21 @@ test('one user\'s failed store leaves the others unchanged and is counted', asyn
   assert.deepEqual(failed.stats.emails, ok.stats.emails);
   assert.equal(sum(failed.stats.llm), sum(ok.stats.llm));
   assert.match(failed.out, /compose_success=4 compose_failed=1 deferred=0 total_users=5/);
+});
+
+test('a user whose Convex calls are refused or time out gets the brief they get alone, and nobody else changes', async () => {
+  const failConvex = { user_a: 429, user_c: 'timeout', user_f: 429, user_g: 'timeout' };
+  const [ok, failed, ...alone] = await Promise.all([
+    run({ users: USERS }), run({ users: USERS, failConvex }),
+    ...USERS.map((user) => run({ users: [user], failConvex })),
+  ]);
+  for (const [i, { id }] of USERS.entries()) {
+    assert.deepEqual(failed.stats.briefs[id], alone[i].stats.briefs[id], id);
+    if (!failConvex[id]) assert.deepEqual(failed.stats.briefs[id], ok.stats.briefs[id], id);
+  }
+  // The failures did reach the users they were aimed at.
+  assert.notDeepEqual(failed.stats.briefs.user_a, ok.stats.briefs.user_a);
+  assert.notDeepEqual(failed.stats.briefs.user_g, ok.stats.briefs.user_g);
 });
 
 test('a failed shared generation is retried by the next user, not shared with everyone waiting', async () => {
@@ -138,14 +153,13 @@ test('a spent localization budget still ships every brief, in English', async ()
 });
 
 test('readers of different languages do not spend the same remaining budget twice', async () => {
-  const users = ['fr', 'es', 'de'].map((briefLanguage) => ({ id: `user_${briefLanguage}`, briefOnly: true, tz: 'UTC', prior: 'reuse', briefLanguage }));
+  const users = ['fr', 'es'].map((briefLanguage) => ({ id: `user_${briefLanguage}`, briefOnly: true, tz: 'UTC', prior: 'reuse', briefLanguage }));
   // A translation starts only with 3 s of budget left and takes about 0.6 s
-  // here, so in 4 s the first reader's fits and the third reader's does not.
-  const { out, stats } = await run({ users, frozen: false, latencyMs: { redis: 0, convex: 0, llm: 400 } }, { BRIEF_L10N_PASS_BUDGET_MS: '4000' });
+  // here, so in 3.6 s the first reader's fits and the second reader's does not.
+  const { out, stats } = await run({ users, frozen: false, latencyMs: { redis: 0, convex: 0, llm: 400 } }, { BRIEF_L10N_PASS_BUDGET_MS: '3600' });
   const outcomes = [...out.matchAll(/brief l10n user=\S+ lang=\S+ outcome=(\w+)/g)].map((match) => match[1]);
-  const done = outcomes.filter((outcome) => outcome === 'ok').length;
-  assert.ok(done >= 1 && done < 3, `${done} of 3 translated`);
-  assert.equal(Object.keys(stats.briefs).length, 3);
+  assert.deepEqual(outcomes, ['ok', 'fallback']);
+  assert.equal(Object.keys(stats.briefs).length, 2);
 });
 
 test('createKeyedTurns runs one key in order, other keys freely, and survives a failure', async () => {

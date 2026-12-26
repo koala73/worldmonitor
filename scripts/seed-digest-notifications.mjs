@@ -1841,8 +1841,9 @@ function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en', tri
 
 // A user's compose is mostly waiting on Redis, Convex and the LLM. Work shared
 // between users (pool builds, public prose, story prose, translations) still
-// runs one at a time, see createKeyedTurns.
-const BRIEF_COMPOSE_CONCURRENCY = 4;
+// runs one at a time, see createKeyedTurns. Two saves about half the pass while
+// adding little to the providers' peak load.
+const BRIEF_COMPOSE_CONCURRENCY = 2;
 
 function prefetchLastSentAndAccess(groupedRules) {
   return prefetchLastSentAndAccessBatch(groupedRules, {

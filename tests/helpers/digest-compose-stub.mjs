@@ -5,6 +5,7 @@
 //   latencyMs: { redis, convex, llm }  mean wait; each request gets 0.5x to 1.5x of it
 //   now: epoch ms; frozen: true pins the clock there; clockSpeed runs it faster
 //   failStore: [userId]   failLlmOnce: [stage]
+//   failConvex: { userId: 429 | 'timeout' }  for that user's preferences and follows
 // Writes the counters and every stored brief to STUB_STATS_FILE on exit.
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -179,6 +180,9 @@ globalThis.fetch = async (input, init = {}) => {
     }
     stats.convex[url.pathname] = (stats.convex[url.pathname] ?? 0) + 1;
     await wait('convex', url.pathname + text);
+    const failure = /preferences|followed/.test(url.pathname) && F.failConvex?.[body?.userId];
+    if (failure === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    if (failure) return json({ error: 'rate limited' }, failure);
     return json(convex(url.pathname, body));
   }
   if (url.pathname.endsWith('/embeddings')) {
