@@ -43,12 +43,13 @@ export type CheckoutAttemptClearReason =
  * This is the SOLE staleness gate — there is no separate abandonment
  * sweep; records older than this are ignored by `loadCheckoutAttempt`.
  */
-export function saveCheckoutAttempt(attempt: CheckoutAttempt): void {
+export function saveCheckoutAttempt(attempt: CheckoutAttempt): boolean {
   try {
     sessionStorage.setItem(LAST_CHECKOUT_ATTEMPT_KEY, JSON.stringify(attempt));
+    return true;
   } catch {
-    // Storage disabled (private browsing); retry banner will degrade
-    // gracefully to omitting the "Try again" button.
+    // A quota error can leave the previous attempt readable.
+    return false;
   }
 }
 

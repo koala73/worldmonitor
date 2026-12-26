@@ -195,11 +195,6 @@ const stubSources: Record<string, string> = {
     export const getAuthState = () => ({ user: globalThis.__xvHarness.currentUser, isPending: false });
     export const subscribeAuthState = () => () => {};
   `,
-  './checkout-attempt': `
-    export const saveCheckoutAttempt = () => globalThis.__xvHarness.checkoutEffects.push('saveCheckoutAttempt');
-    export const loadCheckoutAttempt = () => null;
-    export const clearCheckoutAttempt = () => {};
-  `,
   './checkout-error-toast': `
     export const showCheckoutErrorToast = (message) => globalThis.__xvHarness.toastMessages.push(message);
   `,
@@ -224,7 +219,7 @@ const stubSources: Record<string, string> = {
     // Re-exported real, never faked: startCheckout gates its outgoing
     // referral on this, so a stub that always returns true would make any
     // referral assertion in this harness vacuous (#6493).
-    export { isAffiliateCode } from './src/services/referral-capture.ts';
+    export { isAffiliateCode, clearReferralOnAttribution } from './src/services/referral-capture.ts';
   `,
   './checkout-duplicate-dialog': `
     export const showDuplicateSubscriptionDialog = () => {};
@@ -252,7 +247,10 @@ const harnessPlugin: Plugin = {
   },
 };
 
-async function loadCheckoutModule(): Promise<{ startCheckout: (productId: string) => Promise<boolean> }> {
+type CheckoutArgs = Parameters<typeof import('../src/services/checkout.ts').startCheckout>;
+async function loadCheckoutModule(): Promise<{
+  startCheckout(productId: string, options?: CheckoutArgs[1], behavior?: CheckoutArgs[2]): Promise<boolean>;
+}> {
   const result = await build({
     absWorkingDir: process.cwd(),
     stdin: {
@@ -292,21 +290,41 @@ describe('signed-out checkout production wiring', () => {
   it('persists intent and attempt before opening inline sign-in', async () => {
     resetHarness('', {}, null);
     const checkout = await loadCheckoutModule();
+    const onAttemptSaved = () => globalThis.__xvHarness.checkoutEffects.push('notifyRetry');
 
     assert.equal(
       await checkout.startCheckout(
         'prod_monthly',
         undefined,
-        { fallbackToPricingPage: false },
+        { fallbackToPricingPage: false, onAttemptSaved },
       ),
       false,
     );
     assert.deepEqual(globalThis.__xvHarness.checkoutEffects, [
       'session:wm-pending-checkout',
-      'saveCheckoutAttempt',
+      'session:wm-last-checkout-attempt',
+      'notifyRetry',
       'openSignIn',
     ]);
   });
+});
+
+it('keeps retry ownership on the last saved attempt when a storage write fails', async (t) => {
+  resetHarness('unreadable');
+  const checkout = await loadCheckoutModule();
+  const key = 'wm-last-checkout-attempt';
+  sessionStorage.setItem(key, 'previous');
+  const write = t.mock.method(sessionStorage, 'setItem', () => { throw new Error('Quota exceeded'); });
+  const onAttemptSaved = t.mock.fn();
+  const behavior = { fallbackToPricingPage: false, onAttemptSaved };
+  assert.equal(await checkout.startCheckout('prod_monthly', undefined, behavior), false);
+  assert.equal(globalThis.__xvHarness.fetchCalls, 1);
+  assert.equal(sessionStorage.getItem(key), 'previous');
+  assert.equal(onAttemptSaved.mock.callCount(), 0);
+  write.mock.restore();
+  assert.equal(await checkout.startCheckout('prod_monthly', undefined, behavior), false);
+  assert.equal(onAttemptSaved.mock.callCount(), 1);
+  assert.equal(sessionStorage.getItem(key), JSON.stringify(onAttemptSaved.mock.calls[0].arguments[0]));
 });
 
 describe('create-checkout 200 with an unparsable body (WORLDMONITOR-XV)', () => {

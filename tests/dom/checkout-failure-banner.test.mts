@@ -87,7 +87,7 @@ describe('checkout failure retry', () => {
     expect(startCheckout).toHaveBeenCalledWith(DODO_PRODUCTS.PRO_MONTHLY, expect.any(Object), expect.any(Object));
   });
 
-  it('keeps a valid attempt and re-enables retry after a temporary failure', async () => {
+  it.each(['retry', 'dismiss', 'dismiss after another checkout'])('handles %s after a failed retry saves a replacement', async action => {
     startCheckout.mockImplementationOnce(async (product, _options, behavior) => {
       saveAttempt(product, 'retry-1');
       behavior?.onAttemptSaved?.(loadCheckoutAttempt()!);
@@ -105,6 +105,14 @@ describe('checkout failure retry', () => {
     });
     expect(loadCheckoutAttempt()?.productId).toBe(DODO_PRODUCTS.PRO_MONTHLY);
     expect(retry.textContent).toBe('Try again');
+    if (action !== 'retry') {
+      if (action === 'dismiss after another checkout') saveAttempt(DODO_PRODUCTS.PRO_MONTHLY, 'newer');
+      document.querySelector<HTMLButtonElement>('#cf-dismiss-btn')!.click();
+      if (action === 'dismiss') expect(loadCheckoutAttempt()).toBeNull();
+      else expect(loadCheckoutAttempt()?.returnId).toBe('newer');
+      expect(document.getElementById('checkout-failure-banner')).toBeNull();
+      return;
+    }
     retry.click();
     await vi.waitFor(() => expect(startCheckout).toHaveBeenCalledTimes(2));
     expect(document.getElementById('checkout-failure-banner')).toBeNull();

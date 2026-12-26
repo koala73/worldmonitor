@@ -202,7 +202,7 @@ function mountRetryBanner(options: RetryBannerOptions): { element: HTMLElement; 
 
   const dismissBtn = document.getElementById('cf-dismiss-btn');
   dismissBtn?.addEventListener('click', () => {
-    if (stillCurrent(attempt)) options.onDismiss?.();
+    if (stillCurrent(retryAttempt)) options.onDismiss?.();
     close();
   });
 

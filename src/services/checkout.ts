@@ -450,6 +450,9 @@ export async function startCheckout(
   const fallbackToPricingPage = behavior?.fallbackToPricingPage ?? true;
   const desktopRuntime = isDesktopRuntime();
 
+  const persistAttempt = (attempt: CheckoutAttempt): void => {
+    if (saveCheckoutAttempt(attempt)) behavior?.onAttemptSaved?.(attempt);
+  };
   const user = getCurrentClerkUser();
   // Funnel (#4931): every dashboard upgrade CTA routes through here, so one
   // call site covers them all. Fires before the no-user branch so signed-out
@@ -497,7 +500,7 @@ export async function startCheckout(
         checkoutContext.origin.kind === 'mission-preview' ? checkoutContext.origin : undefined,
       )),
       persistIntent: () => savePendingCheckoutIntent(intent),
-      persistAttempt: () => saveCheckoutAttempt({
+      persistAttempt: () => persistAttempt({
         version: 2,
         ...intent,
         startedAt: Date.now(),
@@ -595,9 +598,8 @@ export async function startCheckout(
     startedAt: Date.now(),
     context: checkoutContext,
   };
-  saveCheckoutAttempt(attempt);
   try {
-    behavior?.onAttemptSaved?.(attempt);
+    persistAttempt(attempt);
     let token = await getClerkToken();
     if (!token) {
       await new Promise((r) => setTimeout(r, 2000));
