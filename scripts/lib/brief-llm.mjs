@@ -62,6 +62,12 @@ import { sanitizeForPrompt, sanitizeForPromptLine } from '../../server/_shared/l
 // and hashDigestInput must slice to this value or the LLM prose drifts
 // from the rendered story cards (PR #3389 reviewer P1).
 import { MAX_STORIES_PER_USER } from './brief-compose.mjs';
+import { createKeyedTurns } from './keyed-turns.mjs';
+
+// The digest cron composes several users at once. Generations whose cache row
+// is shared between users take turns per row, so one user pays and the next
+// reads the row.
+const inTurn = createKeyedTurns();
 
 /**
  * Sanitize the story fields that flow into buildWhyMattersUserPrompt and
@@ -227,6 +233,10 @@ export function memoizeSuccessfulCalls(fn, keyOf) {
 }
 
 export async function generateWhyMatters(story, deps) {
+  return inTurn(`why:${await hashBriefStory(story)}`, () => resolveWhyMatters(story, deps));
+}
+
+async function resolveWhyMatters(story, deps) {
   // Priority path: analyst endpoint. It owns its own cache and has
   // ALREADY validated the output via parseWhyMatters (gemini path) or
   // parseWhyMattersV2 (analyst path, multi-sentence). We must NOT
@@ -427,11 +437,12 @@ export function parseStoryDescription(text, headline, groundText) {
 // One per cron run. Use the full raw inputs to hashBriefStory, including
 // the text used for validation beyond the prompt's 400-character excerpt.
 export function createStoryDescriptionMemo(deps) {
-  return memoizeSuccessfulCalls(
-    (story) => generateStoryDescription(story, deps),
-    ({ headline, source, threatLevel, category, country, description }) =>
-      JSON.stringify([headline, source, threatLevel, category, country, description]),
-  );
+  const keyOf = ({ headline, source, threatLevel, category, country, description }) =>
+    JSON.stringify([headline, source, threatLevel, category, country, description]);
+  const describeOnce = memoizeSuccessfulCalls((story) => generateStoryDescription(story, deps), keyOf);
+  // In turn, so a failed generation is retried by the next user instead of
+  // being shared with every user waiting on it.
+  return (story) => inTurn(`desc:${keyOf(story)}`, () => describeOnce(story));
 }
 
 /**
@@ -1180,11 +1191,11 @@ export async function generateDigestProsePublic(stories, sensitivity, deps) {
   // (see hashDigestInput's userSlot logic). Pass an empty string so
   // a typo on a future caller can't accidentally salt the public
   // cache.
-  return generateDigestProse('', stories, sensitivity, deps, {
-    profile: null,
-    greeting: null,
-    isPublic: true,
-  });
+  const ctx = { profile: null, greeting: null, isPublic: true };
+  return inTurn(
+    `public:${hashDigestInput('', stories, sensitivity, ctx)}`,
+    () => generateDigestProse('', stories, sensitivity, deps, ctx),
+  );
 }
 
 // ── Envelope enrichment ────────────────────────────────────────────────────
@@ -1194,7 +1205,7 @@ export async function generateDigestProsePublic(stories, sensitivity, deps) {
  * on individual failures — fn is expected to return a sentinel (null)
  * on error and the caller decides.
  */
-async function mapLimit(items, limit, fn) {
+export async function mapLimit(items, limit, fn) {
   if (!Array.isArray(items) || items.length === 0) return [];
   const n = Math.min(Math.max(1, limit), items.length);
   const out = new Array(items.length);

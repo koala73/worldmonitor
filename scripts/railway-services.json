@@ -430,6 +430,7 @@
       "scripts/lib/beat-classifier.cjs",
       "scripts/lib/followed-beats-fetch.cjs",
       "scripts/lib/followed-countries-fetch.cjs",
+      "scripts/lib/keyed-turns.mjs",
       "scripts/lib/llm-chain.cjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/lib/notification-delivery.cjs",

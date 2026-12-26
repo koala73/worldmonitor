@@ -119,8 +119,10 @@ import {
   generateDigestProsePublic,
   greetingBucket,
   leadGroundsAgainstStory,
+  mapLimit,
   memoizeSuccessfulCalls,
 } from './lib/brief-llm.mjs';
+import { createKeyedTurns } from './lib/keyed-turns.mjs';
 import { parseDigestOnlyUser } from './lib/digest-only-user.mjs';
 import { fetchDigestRules } from './lib/digest-rules-fetch.mjs';
 import {
@@ -273,6 +275,9 @@ let briefL10nBudgetSkipped = 0;
 function briefL10nPassBudgetLeft() {
   return briefL10nSpentMs < briefL10nConfig.passBudgetMs;
 }
+// Users translate in turn: they share the pass budget, and readers of one
+// language share cached story text, so only the first pays for a story.
+const briefL10nInTurn = createKeyedTurns();
 // One read of the Convex switch per run (the cron is one process per tick);
 // both compose passes share it.
 let briefL10nConfigLoad = null;
@@ -1834,6 +1839,12 @@ function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en', tri
 
 // ── Brief composition (runs once per cron tick, before digest loop) ─────────
 
+// A user's compose is mostly waiting on Redis, Convex and the LLM. Work shared
+// between users (pool builds, public prose, story prose, translations) still
+// runs one at a time, see createKeyedTurns. Two saves about half the pass while
+// adding little to the providers' peak load.
+const BRIEF_COMPOSE_CONCURRENCY = 2;
+
 function prefetchLastSentAndAccess(groupedRules) {
   return prefetchLastSentAndAccessBatch(groupedRules, {
     mgetStrings: mgetStringsRaw,
@@ -1941,12 +1952,12 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
   let composeSuccess = 0;
   let composeFailed = 0;
   let composeDeferred = 0;
-  for (const [userId, annotated] of annotatedByUser) {
+  await mapLimit([...annotatedByUser], BRIEF_COMPOSE_CONCURRENCY, async ([userId, annotated]) => {
     // A bounded pass (the default-brief pass) stops starting new users at its
     // deadline; the rest are composed on a later tick.
     if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
       composeDeferred++;
-      continue;
+      return;
     }
     try {
       const hit = await composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs, describeStory);
@@ -1962,7 +1973,7 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
         console.warn(`[digest] brief: compose failed for ${userId}:`, err.message);
       }
     }
-  }
+  });
   console.log(
     `[digest] brief: compose_success=${composeSuccess} compose_failed=${composeFailed} ` +
       `deferred=${composeDeferred} total_users=${annotatedByUser.size}`,
@@ -2405,7 +2416,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
   // failure leaves the user on the English brief.
   let localizedEnvelope = null;
   let localizedSynthesis = null;
-  if (targetLang && BRIEF_LLM_ENABLED) {
+  if (targetLang && BRIEF_LLM_ENABLED) await briefL10nInTurn('translate', async () => {
     if (briefL10nPassBudgetLeft()) {
       const l10nStarted = Date.now();
       // Neither the policy lookup nor the translation may outlive the pass budget.
@@ -2455,7 +2466,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
     } else {
       briefL10nBudgetSkipped += 1;
     }
-  }
+  });
 
   // Slot (YYYY-MM-DD-HHMM in the user's tz) is what routes the
   // magazine URL + Redis key. Using the same tz the composer used to
