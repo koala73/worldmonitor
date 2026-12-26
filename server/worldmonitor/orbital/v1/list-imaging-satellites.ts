@@ -177,7 +177,8 @@ function narrowToProfile(catalog: ListImagingSatellitesResponse, profileId: stri
     ...catalog,
     profiles: catalog.profiles.filter((p) => p.id === profileId),
     satellites,
-    ring: catalog.ring.map((day) => ({ ...day, elements: day.elements.filter((e) => noradIds.has(e.noradCatId)) })),
+    ring: satellites.length === 0 ? []
+      : catalog.ring.map((day) => ({ ...day, elements: day.elements.filter((e) => noradIds.has(e.noradCatId)) })),
   };
 }
 

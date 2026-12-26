@@ -141,10 +141,12 @@ describe('listImagingSatellites', () => {
     // The captured fixture predates the ICESat-2 profile, so add one record on its 92-degree orbit.
     const icesat2 = { ...records[0], OBJECT_NAME: 'ICESAT-2', NORAD_CAT_ID: 43613, INCLINATION: 92, MEAN_MOTION: 15.28, ECCENTRICITY: 0.0003 };
     const withIcesat2 = [...records, icesat2];
-    const catalog = buildCatalog({ records: withIcesat2, previous: buildCatalog({ records: withIcesat2, previous: null, nowMs: NOW - DAY }), nowMs: NOW });
+    const catalog = buildCatalog({ records: withIcesat2, previous: buildCatalog({ records: structuredClone(withIcesat2), previous: null, nowMs: NOW - DAY }), nowMs: NOW });
     // An earlier ring day holding the newest ICESat-2 epoch: dropping the ring would change the answer.
     const icesat = catalog.ring[0].elements.find((e: { OBJECT_NAME: string }) => e.OBJECT_NAME === 'ICESAT-2');
     icesat.EPOCH = '2026-11-13T11:00:00';
+    const currentEpoch = catalog.satellites.find((s: { profileId: string }) => s.profileId === 'icesat-2').elements.EPOCH;
+    expect(Date.parse(`${currentEpoch}Z`)).toBeLessThan(Date.parse(`${icesat.EPOCH}Z`));
     reads.mockResolvedValue({ status: 'hit', value: catalog });
     const [slim, full] = await Promise.all([
       listImagingSatellites(ctx, { profileId: 'icesat-2' }),
@@ -170,7 +172,7 @@ describe('listImagingSatellites', () => {
 
   it('answers an unknown profile with empty lists, cached like any other fresh answer', async () => {
     reads.mockResolvedValue({ status: 'hit', value: seededCatalog() });
-    expect(await listImagingSatellites(ctx, { profileId: 'nope' })).toMatchObject({ profiles: [], satellites: [], stale: false });
+    expect(await listImagingSatellites(ctx, { profileId: 'nope' })).toMatchObject({ profiles: [], satellites: [], ring: [], stale: false });
     expect(drainResponseHeaders(ctx.request)).toBeUndefined();
   });
 
