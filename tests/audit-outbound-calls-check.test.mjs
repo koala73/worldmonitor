@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -43,25 +43,35 @@ describe('audit-outbound-calls --check', () => {
     assert.equal(cleanLintCache(root, pathToFileURL(checker)), null);
   });
 
-  it('declines a prepared directory swapped over a loaded checker after startup', () => {
-    const root = realpathSync(repoWith({}));
-    for (const dir of ['active', 'prepared']) {
-      mkdirSync(join(root, dir, 'lib'), { recursive: true });
-      writeFileSync(join(root, dir, 'lib/lint.mjs'), `export default '${dir}'`);
-    }
-    // Both files predate the child. Only their enclosing directories move.
-    const helper = new URL('../scripts/lib/clean-lint-cache.mjs', import.meta.url);
-    execFileSync(process.execPath, ['--input-type=module', '-e', `
-      import assert from 'node:assert/strict';
-      import { renameSync } from 'node:fs';
-      import { cleanLintCache } from ${JSON.stringify(helper.href)};
-      import loaded from './active/lib/lint.mjs';
-      assert.equal(loaded, 'active');
-      renameSync('active', 'old');
-      renameSync('prepared', 'active');
-      assert.equal(cleanLintCache(process.cwd(), new URL('./active/lib/lint.mjs', import.meta.url)), null);
-    `], { cwd: root, stdio: 'pipe' });
-  });
+  for (const cwd of ['active/checkout', 'outside']) {
+    it(`declines a workspace swap after loading the checker from cwd ${cwd}`, () => {
+      const root = realpathSync(repoWith({}));
+      const helper = new URL('../scripts/lib/clean-lint-cache.mjs', import.meta.url);
+      symlinkSync(new URL('../node_modules', import.meta.url), join(root, 'node_modules'), 'junction');
+      for (const dir of ['active', 'prepared']) {
+        const scripts = join(root, dir, 'checkout/scripts');
+        mkdirSync(join(scripts, 'lib'), { recursive: true });
+        copyFileSync(helper, join(scripts, 'lib/clean-lint-cache.mjs'));
+        writeFileSync(join(scripts, 'lint.mjs'), `export default '${dir}'`);
+      }
+      mkdirSync(join(root, 'outside'));
+      // The checkout and everything below it keep their original change times.
+      execFileSync(process.execPath, ['--input-type=module', '-e', `
+        import assert from 'node:assert/strict';
+        import { renameSync } from 'node:fs';
+        import { pathToFileURL } from 'node:url';
+        const root = process.argv[1];
+        const checkout = root + '/active/checkout';
+        const checker = pathToFileURL(checkout + '/scripts/lint.mjs');
+        const { cleanLintCache } = await import(new URL('lib/clean-lint-cache.mjs', checker));
+        const loaded = await import(checker);
+        assert.equal(loaded.default, 'active');
+        renameSync(root + '/active', root + '/old');
+        renameSync(root + '/prepared', root + '/active');
+        assert.equal(cleanLintCache(checkout, checker), null);
+      `, root], { cwd: join(root, cwd), stdio: 'pipe' });
+    });
+  }
 
   it('uses cached counts and rejects an altered count with a stale checksum', () => {
     const safe = 'fetch(url, { signal: controller.signal });';
