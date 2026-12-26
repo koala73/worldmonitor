@@ -123,6 +123,7 @@ import {
 import { parseDigestOnlyUser } from './lib/digest-only-user.mjs';
 import { fetchDigestRules } from './lib/digest-rules-fetch.mjs';
 import {
+  isSynthesisStale,
   resolveNonDueSynthesisReuse,
   DEFAULT_NONDUE_SYNTHESIS_REUSE_MIN,
 } from './lib/brief-synthesis-reuse.mjs';
@@ -457,30 +458,27 @@ const briefLlmDeps = {
 
 // ── Redis helpers ──────────────────────────────────────────────────────────────
 
-/**
- * #4917: read the user's most recent stored brief envelope via the
- * latest-pointer, plus the time its prose was synthesized (carried on the
- * pointer; absent on pointers written before #9758). Returns null on any
- * miss/parse failure — callers treat null as "no prior envelope" and pay a
- * fresh synthesis.
- *
- * @returns {Promise<{ envelope: object; synthesizedAt: number|undefined } | null>}
- */
-async function fetchLatestBriefEnvelope(userId) {
+async function fetchNonDueSynthesisReuse(userId, { nowMs, maxAgeMs, currentStories }) {
+  const miss = { reuse: false, reason: 'no_prior_envelope' };
+  let envelope;
+  let priorSynthesizedAt;
   try {
     const rawPtr = await upstashRest('GET', `brief:latest:${userId}`);
-    if (typeof rawPtr !== 'string' || rawPtr.length === 0) return null;
+    if (typeof rawPtr !== 'string' || rawPtr.length === 0) return miss;
     const ptr = JSON.parse(rawPtr);
-    if (!ptr || typeof ptr.issueSlot !== 'string' || ptr.issueSlot.length === 0) return null;
+    if (!ptr || typeof ptr.issueSlot !== 'string' || ptr.issueSlot.length === 0) return miss;
+    // A stale pointer rules out reuse. Legacy pointers still need the envelope's issuedAt.
+    priorSynthesizedAt = ptr.synthesizedAt;
+    if (Number.isFinite(priorSynthesizedAt) && isSynthesisStale(nowMs - priorSynthesizedAt, maxAgeMs)) {
+      return { reuse: false, reason: 'stale' };
+    }
     const rawEnv = await upstashRest('GET', `brief:${userId}:${ptr.issueSlot}`);
-    if (typeof rawEnv !== 'string' || rawEnv.length === 0) return null;
-    return {
-      envelope: JSON.parse(rawEnv),
-      synthesizedAt: Number.isFinite(ptr.synthesizedAt) ? ptr.synthesizedAt : undefined,
-    };
+    if (typeof rawEnv !== 'string' || rawEnv.length === 0) return miss;
+    envelope = JSON.parse(rawEnv);
   } catch {
-    return null;
+    return miss;
   }
+  return resolveNonDueSynthesisReuse(envelope, { nowMs, maxAgeMs, currentStories, priorSynthesizedAt });
 }
 
 async function upstashRest(...args) {
@@ -2094,12 +2092,10 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
     // (`winner.due` is preferred by pickWinningCandidateWithPool, so a
     // due candidate with stories is always the winner).
     if (!winner.due && NONDUE_SYNTHESIS_REUSE_MS > 0) {
-      const prior = await fetchLatestBriefEnvelope(userId);
-      const decision = resolveNonDueSynthesisReuse(prior?.envelope ?? null, {
+      const decision = await fetchNonDueSynthesisReuse(userId, {
         nowMs,
         maxAgeMs: NONDUE_SYNTHESIS_REUSE_MS,
         currentStories: synthesisStories,
-        priorSynthesizedAt: prior?.synthesizedAt,
       });
       if (decision.reuse) {
         synthesis = decision.synthesis;
