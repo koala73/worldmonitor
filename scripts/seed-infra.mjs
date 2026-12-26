@@ -43,11 +43,11 @@ function warmPingHeaders() {
   return h;
 }
 
-async function warmPing(name, path) {
+async function warmPing(name, path, headers = {}) {
   try {
     const resp = await fetch(`${API_BASE}${path}`, {
       method: 'POST',
-      headers: warmPingHeaders(),
+      headers: { ...warmPingHeaders(), ...headers },
       body: JSON.stringify({}),
       signal: AbortSignal.timeout(TIMEOUT),
     });
@@ -75,7 +75,8 @@ async function main() {
   const results = await Promise.allSettled([
     warmPing('Service Statuses', '/api/infrastructure/v1/list-service-statuses'),
     warmPing('Cable Health', '/api/infrastructure/v1/get-cable-health'),
-    warmPing('Temporal Anomalies', '/api/infrastructure/v1/list-temporal-anomalies'),
+    // Forecasts read Redis directly. A warm isolate must still check that shared key.
+    warmPing('Temporal Anomalies', '/api/infrastructure/v1/list-temporal-anomalies', { 'Cache-Control': 'no-cache' }),
   ]);
 
   for (const r of results) { if (r.status === 'rejected') console.warn(`  Warm-ping failed: ${r.reason?.message || r.reason}`); }

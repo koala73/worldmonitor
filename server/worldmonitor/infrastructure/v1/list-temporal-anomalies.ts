@@ -279,14 +279,16 @@ const COUNT_EXTRACTORS: Record<keyof CountSourcePayloads, (data: Record<string, 
 };
 
 export async function listTemporalAnomalies(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   _req: ListTemporalAnomaliesRequest,
 ): Promise<ListTemporalAnomaliesResponse> {
   try {
     const prefix = snapshotCachePrefix();
     if (snapshotL1 && snapshotL1.prefix === prefix) {
       const now = Date.now();
-      if (now >= snapshotL1.loadedAt && now < snapshotL1.expiresAt) return structuredClone(snapshotL1.snapshot);
+      // The infrastructure warmer checks Redis on behalf of direct readers.
+      const revalidate = ctx.request?.headers.get('cache-control')?.split(',').some(v => v.trim().toLowerCase() === 'no-cache');
+      if (!revalidate && now >= snapshotL1.loadedAt && now < snapshotL1.expiresAt) return structuredClone(snapshotL1.snapshot);
       snapshotL1 = null;
     }
 

@@ -37,12 +37,14 @@ async function runWithRedisStub(
     lockGranted = true,
     failedPostKeys = [],
     failedGetKeys = [],
+    cacheControl,
     vercelEnv,
     vercelSha,
   }: {
     lockGranted?: boolean;
     failedPostKeys?: string[];
     failedGetKeys?: string[];
+    cacheControl?: string;
     vercelEnv?: string;
     vercelSha?: string;
   } = {},
@@ -98,7 +100,8 @@ async function runWithRedisStub(
   }) as typeof globalThis.fetch;
 
   try {
-    const response = await listTemporalAnomalies({} as never, {});
+    const request = new Request('https://example.test/', { headers: cacheControl ? { 'Cache-Control': cacheControl } : {} });
+    const response = await listTemporalAnomalies({ request, pathParams: {}, headers: {} }, {});
     return { response, calls };
   } finally {
     globalThis.fetch = originalFetch;
@@ -332,6 +335,17 @@ describe('temporal anomalies in-process reads', () => {
     t.mock.timers.tick(1);
     const replacement = freshSnapshot();
     assert.deepEqual(await runWithRedisStub({ [key]: replacement }), { response: replacement, calls: [get] });
+  });
+
+  it('the infrastructure warmer rechecks Redis and invalidates an evicted snapshot', async () => {
+    await runWithRedisStub({ [key]: freshSnapshot(60_000) });
+    const replacement = freshSnapshot(30_000);
+    assert.deepEqual(await runWithRedisStub({ [key]: replacement }, { cacheControl: 'no-cache' }),
+      { response: replacement, calls: [get] });
+    assert.deepEqual(await runWithRedisStub({}), { response: replacement, calls: [] });
+    const miss = await runWithRedisStub({}, { cacheControl: 'max-age=0, No-Cache', lockGranted: false });
+    assert.deepEqual(miss.calls.map(c => c.key), [key, 'baseline:lock']);
+    assert.deepEqual((await runWithRedisStub({ [key]: freshSnapshot() })).calls, [get]);
   });
 
   it('attempts the rebuild lock at exactly 20 minutes and retries after losing it', async (t) => {
