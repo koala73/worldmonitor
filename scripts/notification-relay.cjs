@@ -887,38 +887,37 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
     if (ch.channelType === 'discord' && ch.webhookEnvelope) return sendDiscord(userId, ch.webhookEnvelope, part, 0, ch);
     return false;
   };
-  let anyDelivered = false;
-  let mostDelivered = 0;
-  let unconfirmedThrough = 0;
-  // Per channel, how many of the batch's alerts it delivered, counted from the first.
-  const deliveredByChannel = [];
+  let handledThrough = 0;
+  const confirmedChannels = events.map(() => []);
   for (const ch of verifiedChannels) {
-    // Declared outside the try: a request that rejects after earlier parts went out must still count them.
     let ok = false;
-    let delivered = 0;
+    let handled = 0;
+    const recordPart = (count, confirmed) => {
+      const end = handled + count;
+      if (confirmed) {
+        for (let i = handled; i < end; i++) confirmedChannels[i].push(ch.channelType);
+      }
+      handled = end;
+    };
     try {
       if (textLimits[ch.channelType]) {
         const parts = buildHeldTextParts(heldLines, textLimits[ch.channelType]);
-        // `ok` is set only after the loop: a part whose request rejects must leave it false.
-        let allSent = true;
         for (const part of parts) {
-          if (!(await sendTextPart(ch, part.text, () => {
-            unconfirmedThrough = Math.max(unconfirmedThrough, delivered + part.count);
-          }))) { allSent = false; break; }
-          delivered += part.count;
+          let uncertain = false;
+          const sent = await sendTextPart(ch, part.text, () => { uncertain = true; });
+          if (!sent && !uncertain) break;
+          // A settings change can make this the last drain. Still try later parts.
+          recordPart(part.count, sent);
         }
-        ok = allSent;
       }
       else if (ch.channelType === 'teams' && ch.webhookEnvelope) {
         const groups = chunkArray(heldLines, TEAMS_HELD_LINES_PER_CARD_GROUP);
-        let allSent = true;
         for (let i = 0; i < groups.length; i += 1) {
           const title = groups.length > 1 ? `${lines[0]} (part ${i + 1} of ${groups.length})` : lines[0];
           const payloads = buildTeamsNoticePayloads({ title, lines: groups[i], link: NOTIFY_DASHBOARD_URL, linkTitle: 'Open dashboard' });
-          if (!(await sendTeamsCards(userId, ch.webhookEnvelope, payloads, ch))) { allSent = false; break; }
-          delivered += groups[i].length;
+          if (!(await sendTeamsCards(userId, ch.webhookEnvelope, payloads, ch))) break;
+          recordPart(groups[i].length, true);
         }
-        ok = allSent;
       }
       else if (ch.channelType === 'notion' && ch.tokenEnvelope && ch.notionTargetId) {
         ok = await sendNotion(userId, buildNotionNoticeDocument({
@@ -927,7 +926,6 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
           link: NOTIFY_DASHBOARD_URL,
           linkTitle: 'Open dashboard',
         }), ch);
-        if (ok) delivered = events.length;
       }
       else if (ch.channelType === 'email' && ch.email) {
         // Key the exact email Resend receives: a drain that filters out a
@@ -978,35 +976,28 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
     } catch (err) {
       console.warn(`[relay] drainHeldForUser: delivery error for ${userId}/${ch.channelType}:`, err.message);
     }
-    if (ok) anyDelivered = true;
-    else mostDelivered = Math.max(mostDelivered, delivered);
-    deliveredByChannel.push([ch.channelType, ok ? events.length : delivered]);
+    if (ok) recordPart(events.length, true);
+    handledThrough = Math.max(handledThrough, handled);
   }
-  if (anyDelivered) {
-    const cleared = await removeHeldItems(key, removable);
+  if (!handledThrough) return;
+  // Remove by value, since a concurrent hold at the cap shifts every index.
+  // An ambiguous Telegram send must not be retried or recorded as a receipt.
+  const retired = handledThrough === events.length
+    ? removable
+    : events.slice(0, handledThrough).map(ev => items[itemIndex.get(ev)]);
+  const cleared = await removeHeldItems(key, retired);
+  let uncertain = 0;
+  for (let i = 0; i < handledThrough; i++) {
+    const channels = confirmedChannels[i];
+    if (channels.length) await noteSentAlertForEvent(userId, events[i], channels);
+    else uncertain++;
+  }
+  if (uncertain) {
+    console.warn(`[relay] held Telegram delivery uncertain for ${uncertain} alerts, ${cleared.failed} removals failed`);
+  } else if (handledThrough === events.length) {
     console.log(`[relay] drainHeldForUser: delivered ${events.length} held events to ${userId} (${variant})${cleared.failed > 0 ? `; ${cleared.failed} not removed` : ''}`);
-  } else if (unconfirmedThrough > mostDelivered) {
-    // Telegram may already have delivered this part. Retire it without
-    // including it in the confirmed counts used for sent history below.
-    const cleared = await removeHeldItems(key, events.slice(0, unconfirmedThrough).map(ev => items[itemIndex.get(ev)]));
-    console.warn(`[relay] held Telegram delivery uncertain for ${unconfirmedThrough - mostDelivered} alerts, ${cleared.failed} removals failed`);
-  } else if (mostDelivered > 0) {
-    // No channel took the whole batch, but some alerts already arrived: keep only the rest, so the
-    // next drain does not send them again.
-    const remaining = events.length - mostDelivered;
-    // Remove each delivered alert by its own value (LREM, count 1), not by a position taken before the
-    // sends: a hold that arrives at QUIET_HELD_MAX meanwhile drops the oldest entry from the head and
-    // shifts every index. Upstash /pipeline is not transactional, so nothing here relies on atomicity;
-    // an entry that is already gone is simply not removed.
-    const cleared = await removeHeldItems(key, events.slice(0, mostDelivered).map((ev) => items[itemIndex.get(ev)]));
-    console.log(`[relay] drainHeldForUser: delivered ${mostDelivered} of ${events.length} held events to ${userId} (${variant}); ${remaining} stay held${cleared.failed > 0 ? `, ${cleared.failed} delivered but not removed` : ''}`);
-  }
-  // Recorded after the held queue is updated: the alerts removed above are the ones that arrived.
-  // Each alert lists only the channels whose delivered parts reached it.
-  const arrived = anyDelivered ? events : events.slice(0, mostDelivered);
-  for (const [index, ev] of arrived.entries()) {
-    const channels = deliveredByChannel.filter(([, count]) => count > index).map(([channelType]) => channelType);
-    await noteSentAlertForEvent(userId, ev, channels);
+  } else {
+    console.log(`[relay] drainHeldForUser: delivered ${handledThrough} of ${events.length} held events to ${userId} (${variant}); ${events.length - handledThrough} stay held${cleared.failed > 0 ? `, ${cleared.failed} delivered but not removed` : ''}`);
   }
 }
 

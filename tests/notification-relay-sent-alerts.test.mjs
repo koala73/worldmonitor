@@ -202,6 +202,7 @@ function harness({ rules, telegramOk = () => true, pipelineStatus = 200, held = 
       const { chat_id: chatId, text } = JSON.parse(init.body);
       telegramSends.push({ chatId, text });
       const ok = telegramOk(chatId, telegramSends.length);
+      if (ok === 'unconfirmed') return new Response('<html>');
       return { ok, status: ok ? 200 : 500, json: async () => ({ ok, result: { message_id: 1 } }), body: { cancel() {} } };
     }
     return { ok: true, status: 200, json: async () => ({}) };
@@ -358,6 +359,25 @@ describe('relay sent-alert history', () => {
   const failSecondTelegramPart = (_chatId, sendNumber) => sendNumber !== 2;
   /** How many of `events` the first Telegram message carried. */
   const inFirstTelegramPart = (h, events) => events.filter((event) => h.telegramSends[0].text.includes(event.payload.title)).length;
+
+  it('finishes the one-time flush after an uncertain part and records only confirmed alerts', async () => {
+    const events = longBatch();
+    const key = 'digest:quiet-held:user-a:full';
+    const h = harness({
+      rules: [rule('user-a', { quietHoursEnabled: false, channels: ['telegram'] })],
+      telegramOk: (_chatId, sendNumber) => sendNumber === 1 ? 'unconfirmed' : true,
+      held: { [key]: events },
+    });
+    await relay.processEvent({ eventType: 'flush_quiet_held', userId: 'user-a', variant: 'full' });
+    const uncertain = inFirstTelegramPart(h, events);
+    assert.ok(uncertain > 0 && uncertain < events.length);
+    for (const event of events) {
+      assert.equal(h.telegramSends.filter(send => send.text.includes(event.payload.title)).length, 1);
+    }
+    assert.deepEqual(h.lists.get(key) ?? [], []);
+    assert.deepEqual(h.sentAlerts('user-a').map(record => record.title).sort(),
+      events.slice(uncertain).map(event => event.payload.title).sort());
+  });
 
   it('records, for each held alert, only the channels that alert arrived on', async () => {
     const events = longBatch();
