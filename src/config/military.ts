@@ -126,15 +126,13 @@ export const NATO_ALLIED_CALLSIGNS: CallsignPattern[] = [
 
   // Israeli Air Force
   { pattern: '^IAF', operator: 'iaf', description: 'Israeli Air Force' },
-  { pattern: '^ELAL', operator: 'iaf', description: 'IAF transport (covers)' },
 
   // Turkey
   { pattern: '^THK', operator: 'other', description: 'Turkish Air Force' },
-  { pattern: '^TUR', operator: 'other', description: 'Turkish military' },
+  { pattern: '^TURAF', operator: 'other', description: 'Turkish Air Force' },
   { pattern: '^TUAF', operator: 'other', description: 'Turkish Air Force' },
 
   // Saudi Arabia
-  { pattern: '^SVA', operator: 'other', description: 'Saudi Air Force' },
   { pattern: '^RSAF', operator: 'other', description: 'Royal Saudi Air Force' },
 
   // UAE
@@ -372,8 +370,8 @@ export const MILITARY_HEX_RANGES: { start: string; end: string; operator: Milita
   // Italy Military (top of 300000-33FFFF block)
   { start: '33FF00', end: '33FFFF', operator: 'other', country: 'Italy' },
 
-  // Spain Military (upper 3/4 of 340000-37FFFF; civilian in 340000-34FFFF)
-  { start: '350000', end: '37FFFF', operator: 'other', country: 'Spain' },
+  // Spain Military (sub-range within 340000-37FFFF)
+  { start: '350000', end: '3503FF', operator: 'other', country: 'Spain' },
 
   // Netherlands Military
   { start: '480000', end: '480FFF', operator: 'other', country: 'Netherlands' },
@@ -386,10 +384,10 @@ export const MILITARY_HEX_RANGES: { start: string; end: string; operator: Milita
   { start: '710380', end: '71039F', operator: 'other', country: 'Saudi Arabia' },
 
   // UAE Military
-  { start: '896000', end: '896FFF', operator: 'other', country: 'UAE' },
+  { start: '896800', end: '896BFF', operator: 'other', country: 'UAE' },
 
   // Qatar Military
-  { start: '06A000', end: '06AFFF', operator: 'other', country: 'Qatar' },
+  { start: '06A200', end: '06A3FF', operator: 'other', country: 'Qatar' },
 
   // Kuwait Military
   { start: '706000', end: '706FFF', operator: 'other', country: 'Kuwait' },
@@ -397,8 +395,8 @@ export const MILITARY_HEX_RANGES: { start: string; end: string; operator: Milita
   // Australia Military (confirmed RAAF sub-range)
   { start: '7CF800', end: '7CFAFF', operator: 'other', country: 'Australia' },
 
-  // Canada Military (upper half of C00000-C3FFFF)
-  { start: 'C20000', end: 'C3FFFF', operator: 'other', country: 'Canada' },
+  // Canada Military (sub-range within C00000-C3FFFF)
+  { start: 'C2D000', end: 'C2DFFF', operator: 'other', country: 'Canada' },
 
   // India Military (confirmed IAF sub-range within 800000-83FFFF)
   { start: '800200', end: '8002FF', operator: 'other', country: 'India' },
