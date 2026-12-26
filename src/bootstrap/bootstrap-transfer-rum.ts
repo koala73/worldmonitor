@@ -1,6 +1,8 @@
 export type BootstrapTransferRumTier = 'fast' | 'slow';
 export type BootstrapTransferRumOutcome =
   | 'complete'
+  | 'partial'
+  | 'empty'
   | 'abort'
   | 'http-error'
   | 'network-error'
@@ -78,7 +80,7 @@ export function buildBootstrapTransferRumSample(
     return { accepted: false, reason: 'invalid-duration' };
   }
 
-  if (input.outcome === 'complete') {
+  if (input.outcome === 'complete' || input.outcome === 'partial' || input.outcome === 'empty') {
     if (
       !Number.isInteger(input.decodedBytes)
       || input.decodedBytes < 0
