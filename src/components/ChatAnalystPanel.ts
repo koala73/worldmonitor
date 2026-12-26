@@ -1187,6 +1187,7 @@ export class ChatAnalystPanel extends Panel {
         for (const line of lines) {
           if (!this.streamGuard.isCurrent(generation)) return 'incomplete';
           if (!line.startsWith('data:')) continue;
+          if (!line.slice(5).trim()) continue;
           try {
             const payload = JSON.parse(line.slice(5)) as {
               delta?: string;

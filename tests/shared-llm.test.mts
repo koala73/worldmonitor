@@ -1379,6 +1379,15 @@ describe('callLlmReasoningStream termination (#12121)', () => {
     }) as typeof fetch;
   }
 
+  it('ignores empty provider keepalives between content and completion', async () => {
+    stubStreamResponse('data:{"choices":[{"delta":{"content":"Ready"}}]}\n\ndata:   \n\ndata: [DONE]\n\n');
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }], stage: 'chat-analyst',
+    })).text();
+    assert.match(output, /"deltaCount":1/);
+    assert.match(output, /"done":true/);
+  });
+
   it('does not mark an answer complete across a malformed provider frame', async () => {
     stubStreamResponse('data:{"choices":[{"delta":{"content":"is "}}]}\n\ndata: {bad\n\ndata: [DONE]\n\n');
     const output = await new Response(callLlmReasoningStream({

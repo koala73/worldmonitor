@@ -713,6 +713,7 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
           const parseLine = (line: string): { delta?: string } => {
             if (!line.startsWith('data:')) return {};
             const payload = line.slice(5).trim();
+            if (!payload) return {};
             if (payload === '[DONE]') { providerDone = true; return {}; }
             try {
               const chunk = JSON.parse(payload) as {
