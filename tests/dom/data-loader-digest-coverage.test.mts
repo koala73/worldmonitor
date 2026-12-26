@@ -928,8 +928,14 @@ describe('digest coverage follows the selected browser response', () => {
       expect(captured()[0]!.ctx.tags).toMatchObject({ 'digest.failure': 'network', 'digest.fallback': 'none', 'digest.retry': 'failed' });
     });
 
-    // CodeRabbit review: the zero-category check counts keys, so a retry can
-    // succeed with categories that hold no stories. Panels stay empty.
+    it('reports an empty first response even when category keys remain', async () => {
+      const { internal } = await makeLoader();
+      internal.digestCacheKey = () => 'digest:current';
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(digest('complete', 0)));
+      expect(await internal.tryFetchDigest()).toBeNull();
+      expect(captured()[0]!.ctx.tags).toMatchObject({ 'digest.failure': 'empty-body' });
+    });
+
     it('a retry that answers with no stories is reported as failed, not recovered', async () => {
       const { internal } = await makeLoader();
       internal.digestCacheKey = () => 'digest:current';

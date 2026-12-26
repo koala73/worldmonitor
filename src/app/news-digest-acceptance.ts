@@ -69,6 +69,14 @@ export function countDigestCategories(digest: DigestCategoryCarrier | null | und
   return Object.keys(digest?.categories ?? {}).length;
 }
 
+/** A covered bucket can still contribute nothing to an outage fallback. */
+export function countPopulatedCategories(digest: DigestCategoryCarrier): number {
+  return Object.values(digest.categories ?? {}).filter(bucket =>
+    bucket && typeof bucket === 'object' && 'items' in bucket &&
+    Array.isArray(bucket.items) && bucket.items.length > 0,
+  ).length;
+}
+
 /** The persistent and in-memory scope shared by a digest request. */
 export function digestCacheKey(variant: string, language: string): string {
   return `digest:last-good:${variant}:${language}`;
@@ -95,7 +103,7 @@ export function retainRicherScopedDigest<T extends DigestCategoryCarrier>(
 ): ScopedDigest<T> {
   if (
     retained?.key === key
-    && countDigestCategories(retained.data) > countDigestCategories(fetched)
+    && countPopulatedCategories(retained.data) > countPopulatedCategories(fetched)
   ) {
     return retained;
   }
@@ -192,10 +200,10 @@ export class DigestPersistenceQueue<T extends DigestCategoryCarrier> {
           // must not suppress all future writes.
         }
 
-        const fetchedCategoryCount = countDigestCategories(data);
+        const fetchedCategoryCount = countPopulatedCategories(data);
         const cachedSummary = cached
           ? {
-              categoryCount: countDigestCategories(cached.data),
+              categoryCount: countPopulatedCategories(cached.data),
               ageMs: this.now() - cached.updatedAt,
             }
           : null;

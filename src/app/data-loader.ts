@@ -43,7 +43,7 @@ import {
   type NewsIntelLoadOptions,
 } from '@/app/news-loader-sequencing';
 import {
-  countDigestCategories,
+  countPopulatedCategories,
   DigestPersistenceQueue,
   digestCacheKey,
   getScopedDigest,
@@ -778,7 +778,7 @@ export class DataLoaderManager implements AppModule {
         const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
         const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== language);
         const data = await resp.json() as ListFeedDigestResponse;
-        if (countDigestCategories(data) === 0) return null;
+        if (!digestHasItems(data)) return null;
         if (isCrossLanguageFallback) this.crossLanguageFallbackDigests.add(data);
         // As for the home digest (#7084), a stale or cross-language replay must not restart the saved copy's clock.
         if (data.coverage?.servedStale !== true && !isCrossLanguageFallback) {
@@ -963,13 +963,13 @@ export class DataLoaderManager implements AppModule {
       phase = 'download';
       const data = await resp.json() as ListFeedDigestResponse;
       phase = 'response';
-      const catCount = countDigestCategories(data);
-      // A 200 with no categories leaves every preset panel without news. Use the
+      const catCount = countPopulatedCategories(data);
+      // A 200 with no populated categories leaves every preset panel without news. Use the
       // browser fallback and protect the saved digest (#5877). An explicit
       // unavailable state makes the request eligible for the existing retry.
       if (catCount === 0) throw new EmptyDigestError(data?.coverage?.state === 'unavailable');
       markLcpDebug('wm:data:feed-digest-ready', { categories: catCount });
-      console.info(`[News] Digest fetched: ${catCount} categories`);
+      console.info(`[News] Digest fetched: ${catCount} populated categories`);
       // #7084: do NOT reset the client's own six-hour clock with content the
       // server already told us is stale. persistDigest stamps a write clock and
       // loadPersistedDigest expires on that clock, so re-persisting a body that
@@ -1260,7 +1260,7 @@ export class DataLoaderManager implements AppModule {
     try {
       const envelope = await getPersistentCache<ListFeedDigestResponse>(key);
       if (!envelope || Date.now() - envelope.updatedAt > this.persistedDigestMaxAgeMs) return null;
-      return envelope.data;
+      return digestHasItems(envelope.data) ? envelope.data : null;
     } catch { return null; }
   }
 
