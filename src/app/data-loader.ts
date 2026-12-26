@@ -529,6 +529,9 @@ export class DataLoaderManager implements AppModule {
   private readonly customCategoryMergedItemLimit = 40;
   private lastGoodDigest: ScopedDigest<ListFeedDigestResponse> | null = null;
   private lastGoodDigestWriteSeq = 0;
+  // Storage deletion is best effort. For the rest of this page use only a
+  // new in-memory copy for this scope, even if a backend still has old data.
+  private readonly digestRevocations = new Map<string, symbol>();
   private readonly digestPersistenceQueue = new DigestPersistenceQueue<ListFeedDigestResponse>({
     cacheMaxAgeMs: this.persistedDigestMaxAgeMs,
     read: (key) => getPersistentCache<ListFeedDigestResponse>(key),
@@ -1163,6 +1166,7 @@ export class DataLoaderManager implements AppModule {
    * treated as "nothing cached" and the write proceeds — the previous behaviour.
    */
   private async invalidateDigest(key: string): Promise<void> {
+    this.digestRevocations.set(key, Symbol());
     if (this.lastGoodDigest?.key === key) this.lastGoodDigest = null;
     this.lastGoodDigestWriteSeq++;
     await this.digestPersistenceQueue.invalidate(() => deletePersistentCache(key));
@@ -1276,7 +1280,7 @@ export class DataLoaderManager implements AppModule {
   private async readSavedDigest(key: string): Promise<ListFeedDigestResponse | null> {
     try {
       const envelope = await getPersistentCache<ListFeedDigestResponse>(key);
-      if (!envelope || Date.now() - envelope.updatedAt > this.persistedDigestMaxAgeMs) return null;
+      if (this.digestRevocations.has(key) || !envelope || Date.now() - envelope.updatedAt > this.persistedDigestMaxAgeMs) return null;
       return digestHasItems(envelope.data) ? envelope.data : null;
     } catch { return null; }
   }
@@ -1287,7 +1291,7 @@ export class DataLoaderManager implements AppModule {
     // Do not let an IndexedDB read started for a previous language complete
     // into the new language's in-memory fallback, or overwrite a fresher digest
     // that landed while the persisted read was in flight.
-    if (!data || key !== this.digestCacheKey()) return null;
+    if (!data || this.digestRevocations.has(key) || key !== this.digestCacheKey()) return null;
     if (this.lastGoodDigestWriteSeq === writeSeqAtStart) {
       this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, key, data);
     }
@@ -2839,6 +2843,7 @@ export class DataLoaderManager implements AppModule {
       return null;
     });
     const fallbackKey = this.digestCacheKey();
+    const revocation = this.digestRevocations.get(fallbackKey);
     const retainedDigest = this.getRetainedDigest(fallbackKey);
     const savedDigest = retainedDigest ?? await this.loadPersistedDigest(fallbackKey);
     if (!this.isCurrentNewsLoad(generation)) return;
@@ -2847,7 +2852,7 @@ export class DataLoaderManager implements AppModule {
     // it stands in for that category, newer than anything persisted, so the
     // headlines painted during boot stay on screen once the real panel mounts.
     // It is served as stale: no alerts, no baseline sample, never persisted.
-    const headlinesPreview = retainedDigest ? null : primedFirstHeadlines(SITE_VARIANT, getCurrentLanguage());
+    const headlinesPreview = retainedDigest || revocation ? null : primedFirstHeadlines(SITE_VARIANT, getCurrentLanguage());
     const fallbackDigest = withFirstHeadlinesPreview(savedDigest, headlinesPreview);
     const fallbackSelection = fallbackDigest
       ? { digest: fallbackDigest, servedStale: true }
@@ -2870,7 +2875,8 @@ export class DataLoaderManager implements AppModule {
         categories,
         categoryConcurrency,
         digestPromise,
-        fallbackDigest: fallbackSelection,
+        // A no-store response can revoke the captured copy during the grace period.
+        getFallbackDigest: () => this.digestRevocations.get(fallbackKey) === revocation ? fallbackSelection : null,
         digestGraceMs: this.digestFirstPaintGraceMs,
         onFirstPaint: options.onFirstPaint,
         loadCategory: ({ key, feeds, isCustom }, selection, options) => (

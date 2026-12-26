@@ -947,6 +947,44 @@ describe('digest coverage follows the selected browser response', () => {
       expect(internal.persistDigest).not.toHaveBeenCalled();
     });
 
+    it.each([true, false])('checks revocation at first paint for an empty response (restricted=%s)', async (restricted) => {
+      const { loader, internal } = await makeLoader();
+      const saved = digest('complete');
+      internal.lastGoodDigest = { key: internal.digestCacheKey(), data: saved };
+      internal.resolveEnabledNewsCategories = () => [{ key: 'politics', feeds: [], isCustom: false }];
+      const render = vi.fn<DigestLoaderInternals['loadNewsCategory']>(async () => []);
+      internal.loadNewsCategory = render;
+      internal.loadIntelNews = async () => [];
+      internal.clusterNewsForGeneration = async () => ({ clusters: [] });
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(digest('partial', 0), {
+        headers: { 'Cache-Control': restricted ? 'no-store' : 'public' },
+      }));
+      await loader.loadNews();
+      expect(render).toHaveBeenCalledOnce();
+      expect(render.mock.calls[0]![2]).toEqual(restricted ? null : { digest: saved, servedStale: true });
+    });
+
+    it('ignores a surviving storage entry only in the revoked scope', async () => {
+      const { internal } = await makeLoader();
+      const cache = await import('@/services/persistent-cache');
+      const key = internal.digestCacheKey();
+      const saved = digest('complete');
+      const read = vi.spyOn(cache, 'getPersistentCache').mockResolvedValue({ key, data: saved, updatedAt: Date.now() });
+      const remove = vi.spyOn(cache, 'deletePersistentCache').mockResolvedValue(undefined);
+      try {
+        vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(digest('complete'), {
+          headers: { 'Cache-Control': 'no-store' },
+        }));
+        await internal.tryFetchDigest();
+        expect(remove).toHaveBeenCalledWith(key);
+        expect(await internal.readSavedDigest(key)).toBeNull();
+        expect(await internal.readSavedDigest(internal.digestCacheKey('fr'))).toEqual(saved);
+      } finally {
+        read.mockRestore();
+        remove.mockRestore();
+      }
+    });
+
     it('reports an empty first response even when category keys remain', async () => {
       const { internal } = await makeLoader();
       internal.digestCacheKey = () => 'digest:current';
