@@ -150,25 +150,30 @@ export default async function handler(req) {
     }
   }
 
+  const ip = req.headers.get('x-real-ip') || req.headers.get('cf-connecting-ip') || 'unknown';
+  const ts = new Date().toISOString();
+
   if (hasPatterns) {
-    for (const p of patterns) {
-      const prefixedPattern = prefix ? `${prefix}${p}` : p;
-      const scan = await redisScan(prefixedPattern, MAX_SCAN_ITERATIONS);
-      if (scan.truncated) truncated = true;
-      for (const rawKey of scan.keys) {
-        const unprefixed = prefix && rawKey.startsWith(prefix) ? rawKey.slice(prefix.length) : rawKey;
-        if (isBlocklisted(unprefixed)) continue;
-        if (isDurableData(unprefixed)) continue;
-        allKeys.add(unprefixed);
+    try {
+      for (const p of patterns) {
+        const prefixedPattern = prefix ? `${prefix}${p}` : p;
+        const scan = await redisScan(prefixedPattern, MAX_SCAN_ITERATIONS);
+        if (scan.truncated) truncated = true;
+        for (const rawKey of scan.keys) {
+          const unprefixed = prefix && rawKey.startsWith(prefix) ? rawKey.slice(prefix.length) : rawKey;
+          if (isBlocklisted(unprefixed)) continue;
+          if (isDurableData(unprefixed)) continue;
+          allKeys.add(unprefixed);
+        }
       }
+    } catch (err) {
+      console.log('[cache-purge]', { mode: 'purge-error', matched: allKeys.size, error: err.message, ip, ts });
+      return jsonResponse({ error: 'Redis scan failed' }, 502, corsHeaders);
     }
   }
 
   const keyList = [...allKeys].slice(0, MAX_DELETIONS);
   if (keyList.length < allKeys.size) truncated = true;
-
-  const ip = req.headers.get('x-real-ip') || req.headers.get('cf-connecting-ip') || 'unknown';
-  const ts = new Date().toISOString();
 
   if (dryRun) {
     console.log('[cache-purge]', { mode: 'dry-run', matched: keyList.length, deleted: 0, truncated, dryRun: true, ip, ts });

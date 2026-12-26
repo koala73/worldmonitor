@@ -131,4 +131,35 @@ describe('cache-purge protects auth state', () => {
       globalThis.fetch = savedFetch;
     }
   });
+
+  it('answers a failed pattern scan with the same clean 502 as a failed delete', async () => {
+    const savedFetch = globalThis.fetch;
+    const savedLog = console.log;
+    const logged = [];
+    let deletes = 0;
+    globalThis.fetch = async (input) => {
+      if (String(input).startsWith('https://redis.test/scan/')) return new Response('upstream down', { status: 500 });
+      deletes += 1;
+      return Response.json([{ result: 1 }]);
+    };
+    console.log = (...args) => { logged.push(args); };
+    try {
+      const res = await handler(new Request('https://worldmonitor.app/api/cache-purge', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/json', Origin: 'https://worldmonitor.app' },
+        body: JSON.stringify({ keys: ['news:digest:v1'], patterns: ['news:*'] }),
+      }));
+      assert.equal(res.status, 502);
+      assert.match(res.headers.get('content-type') || '', /application\/json/);
+      assert.equal(res.headers.get('access-control-allow-origin'), 'https://worldmonitor.app');
+      assert.deepEqual(await res.json(), { error: 'Redis scan failed' });
+      assert.equal(deletes, 0, 'a purge whose scan failed must not delete the explicit keys either');
+      const entry = logged.find(([tag, detail]) => tag === '[cache-purge]' && detail?.mode === 'purge-error');
+      assert.ok(entry, 'the scan failure is logged like a pipeline failure');
+      assert.equal(entry[1].error, 'Redis SCAN HTTP 500');
+    } finally {
+      globalThis.fetch = savedFetch;
+      console.log = savedLog;
+    }
+  });
 });
