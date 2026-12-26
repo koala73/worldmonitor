@@ -185,6 +185,19 @@ describe('cross-edition panels read the digests of every edition that carries th
     await read(Response.json(fresh));
     expect(await read(outage())).toEqual({ digest: fresh, servedStale: true });
     expect([...mocks.saved.values()][0]?.data).toEqual(fresh);
+    const richer = mergeDigests(fresh, editionDigest('economy', ['Economy']));
+    const ahead = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 7 * 86_400_000);
+    try {
+      await read(Response.json(richer));
+    } finally {
+      ahead.mockRestore();
+    }
+    expect(await read(outage())).toBeNull();
+    await read(Response.json(fresh));
+    expect(await read(outage())).toEqual({ digest: fresh, servedStale: true });
+    await read(Response.json(richer));
+    await read(Response.json(fresh));
+    expect(await read(outage())).toEqual({ digest: richer, servedStale: true });
     await read(withdraw());
     expect(await read(outage())).toBeNull();
   });

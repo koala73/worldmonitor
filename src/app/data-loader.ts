@@ -47,6 +47,7 @@ import {
   DigestPersistenceQueue,
   digestCacheKey,
   getScopedDigest,
+  isDigestAgeLive,
   retainRicherScopedDigest,
   type DigestPersistenceEnvelope,
   type ScopedDigest,
@@ -1225,7 +1226,7 @@ export class DataLoaderManager implements AppModule {
     if (revision) {
       const prior = revision.replacement;
       const now = Date.now();
-      if (prior && now - prior.updatedAt <= this.persistedDigestMaxAgeMs
+      if (prior && isDigestAgeLive(now - prior.updatedAt, this.persistedDigestMaxAgeMs)
         && countPopulatedCategories(prior.data) > countPopulatedCategories(data)) return;
       revision.replacement = { data, updatedAt: now };
     }
@@ -1343,7 +1344,8 @@ export class DataLoaderManager implements AppModule {
     const revision = this.digestRevocations.get(key);
     try {
       const envelope = await this.readDigestEnvelope(key);
-      if (revision !== this.digestRevocations.get(key) || !envelope || Date.now() - envelope.updatedAt > this.persistedDigestMaxAgeMs) return null;
+      if (revision !== this.digestRevocations.get(key) || !envelope
+        || !isDigestAgeLive(Date.now() - envelope.updatedAt, this.persistedDigestMaxAgeMs)) return null;
       return digestHasItems(envelope.data) ? envelope.data : null;
     } catch { return null; }
   }
@@ -3125,6 +3127,10 @@ export class DataLoaderManager implements AppModule {
     } catch (error) {
       if (!this.isCurrentNewsLoad(generation)) return;
       console.error('[App] Clustering failed, clusters unchanged:', error);
+      if (this.newsLocationsInvalidated) {
+        this.ctx.map?.setNewsLocations([]);
+        this.newsLocationsInvalidated = false;
+      }
       this.callPanel('insights', 'updateInsights', []);
       if (isPanelInVariantDefaults('threat-timeline')) {
         this.callPanel('threat-timeline', 'refresh', []);

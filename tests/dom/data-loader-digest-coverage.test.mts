@@ -627,7 +627,7 @@ describe('digest coverage follows the selected browser response', () => {
     });
   });
 
-  it('preserves news locations when the news load has no authoritative result', async () => {
+  it.each([false, true])('preserves news locations during an outage (clustering fails %s)', async (failClustering) => {
     const { loader, internal } = await makeLoader();
     const ctx = (loader as unknown as { ctx: AppContext }).ctx;
     const setNewsLocations = vi.fn();
@@ -636,11 +636,14 @@ describe('digest coverage follows the selected browser response', () => {
     internal.tryFetchDigest = async () => null;
     internal.loadNewsCategory = async () => [];
     internal.loadIntelNews = async () => [];
-    internal.clusterNewsForGeneration = async () => ({ clusters: [] });
+    internal.clusterNewsForGeneration = async () => {
+      if (failClustering) throw new Error('clustering chunk unavailable');
+      return { clusters: [] };
+    };
 
     await loader.loadNews();
 
-    expect(ctx.clustersSettled).toBe(true);
+    expect(ctx.clustersSettled).toBe(!failClustering);
     expect(setNewsLocations).not.toHaveBeenCalled();
   });
 
@@ -964,7 +967,7 @@ describe('digest coverage follows the selected browser response', () => {
       expect(render.mock.calls[0]![2]).toEqual(restricted ? null : { digest: saved, servedStale: true });
     });
 
-    it('does not restore a withdrawn edition from a completed category batch when committing news', async () => {
+    it.each([false, true])('removes withdrawn stories and pins when committing news (clustering fails %s)', async (failClustering) => {
       const { loader, internal, ctx } = await makeLoader();
       const updateHotspotActivity = vi.fn();
       ctx.map = { updateHotspotActivity, setNewsLocations: vi.fn() } as unknown as AppContext['map'];
@@ -990,9 +993,13 @@ describe('digest coverage follows the selected browser response', () => {
         await internal.fetchEditionDigest('finance', 'en');
         return [];
       };
-      const cluster = vi.fn(async () => ({ clusters: [] }));
+      const cluster = vi.fn(async () => {
+        if (failClustering) throw new Error('clustering chunk unavailable');
+        return { clusters: [] };
+      });
       internal.clusterNewsForGeneration = cluster;
       await loader.loadNews();
+      expect(ctx.map!.setNewsLocations).toHaveBeenCalledWith([]);
       expect(ctx.newsByCategory.markets?.map(row => row.source)).toEqual(['commodity']);
       expect(ctx.allNews).toEqual(ctx.newsByCategory.markets);
       expect(updateHotspotActivity).toHaveBeenCalledWith(ctx.allNews);
