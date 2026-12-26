@@ -33,7 +33,7 @@ import {
   openSignIn,
 } from './clerk';
 import { getAuthState, subscribeAuthState } from './auth-state';
-import { saveCheckoutAttempt, clearCheckoutAttempt, type CheckoutAttempt } from './checkout-attempt';
+import { loadCheckoutAttempt, saveCheckoutAttempt, clearCheckoutAttempt, type CheckoutAttempt } from './checkout-attempt';
 import {
   clearPendingCheckoutIntent,
   consumePostCheckoutFlag,
@@ -101,6 +101,7 @@ import {
   type CheckoutSurface,
 } from './analytics';
 import { buildAttributedProUrl } from '../../shared/checkout-attribution';
+import { restorePendingCheckoutAttempt } from '../../shared/checkout-attempt-storage';
 import { resolveDashboardCheckoutFallbackUrl } from '../../shared/checkout-api-origin';
 import {
   classifyCheckoutUnavailableHttpStatus,
@@ -588,6 +589,7 @@ export async function startCheckout(
   // banner has context even if every subsequent step fails (timeout,
   // user closes tab before Dodo redirects, SDK crashes, etc.).
   const returnId = desktopRuntime ? undefined : globalThis.crypto?.randomUUID?.();
+  const previous = returnId ? loadCheckoutAttempt() : null;
   const attempt: CheckoutAttempt = {
     version: 2,
     productId,
@@ -728,6 +730,7 @@ export async function startCheckout(
       // bypassPendingGuard so the backend skips this guard and the redirect
       // proceeds. Dialog content uses only the whitelisted plan name.
       if (error.code === 'payment_in_progress') {
+        if (previous && restorePendingCheckoutAttempt(previous, returnId)) behavior?.onAttemptSaved?.(previous);
         const pendingPlanKey = body?.pendingPayment?.planKey;
         const planDisplayName = resolvePlanDisplayName(pendingPlanKey);
         showCheckoutPendingDialog({

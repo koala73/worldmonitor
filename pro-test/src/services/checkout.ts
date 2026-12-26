@@ -124,13 +124,17 @@ import passProducts from '../generated/pass-products.json';
 import { getContentAttributionForAnalytics } from '../../../shared/content-attribution';
 import { withFunnelLandingPageFamily } from '../../../shared/conversion-attribution';
 import {
-  CHECKOUT_ATTEMPT_STORAGE_KEY,
   CHECKOUT_ATTEMPT_PARAM,
   CHECKOUT_RETURN_SOURCE_PARAM,
   parseMissionPreviewAttribution,
   resolveCheckoutContext,
   type CheckoutAttribution,
 } from '../../../shared/checkout-attribution';
+import {
+  loadCheckoutAttempt,
+  restorePendingCheckoutAttempt,
+  saveCheckoutAttempt,
+} from '../../../shared/checkout-attempt-storage';
 import {
   DESKTOP_CHECKOUT_HANDOFF,
   desktopAccountDigest,
@@ -700,18 +704,17 @@ async function doCheckout(
     attribution: options.checkoutAttribution,
   });
   const returnId = options.desktopHandoff ? undefined : globalThis.crypto?.randomUUID?.();
-  try {
-    window.sessionStorage.setItem(CHECKOUT_ATTEMPT_STORAGE_KEY, JSON.stringify({
-      version: 2,
-      productId,
-      returnId,
-      buyerKey: deriveActivationAccountKey(account?.userId) ?? undefined,
-      referralCode: options.referralCode,
-      discountCode: options.discountCode,
-      startedAt: Date.now(),
-      context: checkoutContext,
-    }));
-  } catch {}
+  const previous = returnId ? loadCheckoutAttempt() : null;
+  saveCheckoutAttempt({
+    version: 2,
+    productId,
+    returnId,
+    buyerKey: deriveActivationAccountKey(account?.userId) ?? undefined,
+    referralCode: options.referralCode,
+    discountCode: options.discountCode,
+    startedAt: Date.now(),
+    context: checkoutContext,
+  });
   // Phase transitions to creating_checkout ONLY here, not in
   // startCheckout's no-user branch. This narrow window (post-auth,
   // edge call + Dodo SDK import + overlay open) is the only time the
@@ -894,6 +897,7 @@ async function doCheckout(
           extra: { serverMessage: err?.message },
         });
       } else if (resp.status === 409 && err?.error === PAYMENT_IN_PROGRESS) {
+        restorePendingCheckoutAttempt(previous, returnId);
         // #4438: a recent same-tier 3DS payment is still pending. Confirm before
         // stacking a duplicate — the pending one may still be completing. On
         // confirm, re-run with bypassPendingGuard so the backend skips the guard

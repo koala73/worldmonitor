@@ -88,6 +88,7 @@ async function fixture(options: {
   const analyticsEvents: Array<{ event: string; data?: Record<string, unknown> }> = [];
   const globals: Record<string, unknown> = {
     document: browser.document,
+    sessionStorage: browser.sessionStorage,
     requestAnimationFrame: (callback: () => void) => { callback(); return 1; },
     window: {
       innerWidth: 390,
@@ -489,6 +490,36 @@ it('does not reuse a pending-payment approval after the browser account changes'
   assert.equal(f.bodies[1]!.bypassPendingGuard, undefined,
     'the new account never approved skipping its own pending-payment guard');
 });
+
+for (const action of ['dismiss', 'confirm'] as const) {
+  it(`retains the web payment until the buyer chooses how to proceed (${action})`, async () => {
+    const f = await fixture({
+      browserUser: BROWSER_USER,
+      responses: [Response.json({ error: 'PAYMENT_IN_PROGRESS', pendingPayment: { planKey: 'pro_monthly' } }, { status: 409 })],
+    });
+    const key = 'wm-last-checkout-attempt';
+    const original = {
+      version: 2, productId: 'original', returnId: 'original-id', buyerKey: deriveActivationAccountKey(BROWSER_USER),
+      startedAt: Date.now() - 1000, context: { eventSurface: 'dashboard', origin: { kind: 'dashboard' } },
+    };
+    browser.sessionStorage.setItem(key, JSON.stringify(original));
+    await f.checkout.startCheckout('synthetic-product');
+    const choice = document.getElementById(`wm-pro-pending-payment-dialog-${action}`);
+    assert.ok(choice);
+    const saved = () => JSON.parse(browser.sessionStorage.getItem(key)!);
+    assert.deepEqual(saved(), original);
+    choice.click();
+    if (action === 'dismiss') {
+      assert.equal(f.bodies.length, 1);
+      assert.deepEqual(saved(), original);
+    } else {
+      await waitFor(() => f.bodies.length === 2, 'replacement checkout starts');
+      assert.equal(f.bodies[1]!.bypassPendingGuard, true);
+      assert.notEqual(saved().returnId, original.returnId);
+      assert.equal(saved().returnId, new URL(String(f.bodies[1]!.returnUrl)).searchParams.get('wm_checkout_attempt'));
+    }
+  });
+}
 
 it('keeps the pending-payment approval for the account that gave it', async () => {
   const f = await fixture({

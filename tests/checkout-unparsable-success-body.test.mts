@@ -18,6 +18,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { deriveActivationAccountKey } from '../shared/activation-account-key.ts';
 import { afterEach, describe, it } from 'node:test';
 // A successful web redirect holds the checkout guard until the page leaves
 // or a 15 s timer fires. Return the buyer from the back-forward cache after
@@ -307,6 +308,24 @@ describe('signed-out checkout production wiring', () => {
       'openSignIn',
     ]);
   });
+});
+
+it('keeps the original payment return and retry target when the second checkout is blocked', async () => {
+  resetHarness(JSON.stringify({ error: 'PAYMENT_IN_PROGRESS', pendingPayment: { planKey: 'pro_monthly' } }), {}, undefined, 409);
+  const checkout = await loadCheckoutModule();
+  const key = 'wm-last-checkout-attempt';
+  const original = {
+    version: 2, productId: 'prod_monthly', returnId: 'original', buyerKey: deriveActivationAccountKey('user_1'),
+    startedAt: Date.now() - 1000, context: { eventSurface: 'dashboard', origin: { kind: 'dashboard' } },
+  };
+  sessionStorage.setItem(key, JSON.stringify(original));
+  let retryTarget;
+  assert.equal(await checkout.startCheckout('prod_yearly', undefined, {
+    fallbackToPricingPage: false, onAttemptSaved: attempt => { retryTarget = attempt; },
+  }), false);
+  assert.equal(globalThis.__xvHarness.fetchCalls, 1);
+  assert.deepEqual(JSON.parse(sessionStorage.getItem(key)!), original);
+  assert.deepEqual(retryTarget, original);
 });
 
 it('keeps retry ownership on the last saved attempt when a storage write fails', async (t) => {
