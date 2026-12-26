@@ -7,11 +7,13 @@ vi.mock('../_shared/redis', () => ({ readCachedJson: reads }));
 import { buildCatalog } from '../../scripts/_orbital-catalog.mjs';
 import { SENSOR_INVENTORY_VERSION, SENSOR_PROFILES } from '../../shared/orbital/sensor-profiles.js';
 import { ORBITAL_CATALOG_KEY } from '../_shared/cache-keys';
-import { drainResponseHeaders } from '../_shared/response-headers';
 import {
-  listImagingSatellites,
   ORBITAL_CATALOG_MAX_STALE_MINUTES,
+  toCatalogResponse,
 } from '../worldmonitor/orbital/v1/list-imaging-satellites';
+
+let listImagingSatellites: typeof import('../worldmonitor/orbital/v1/list-imaging-satellites').listImagingSatellites;
+let drainResponseHeaders: typeof import('../_shared/response-headers').drainResponseHeaders;
 
 const { records } = JSON.parse(readFileSync(
   new URL('../../tests/fixtures/orbital/celestrak-gp-2026-11-13.json', import.meta.url), 'utf8',
@@ -25,8 +27,14 @@ function seededCatalog() {
   return buildCatalog({ records, previous: yesterday, nowMs: NOW });
 }
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW); });
-afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
+beforeEach(async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  vi.resetModules();
+  ({ listImagingSatellites } = await import('../worldmonitor/orbital/v1/list-imaging-satellites'));
+  ({ drainResponseHeaders } = await import('../_shared/response-headers'));
+});
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); reads.mockReset(); });
 
 describe('listImagingSatellites', () => {
   it('serves current elements, the daily ring and the catalog fetch time from the seeded key', async () => {
@@ -55,31 +63,66 @@ describe('listImagingSatellites', () => {
     expect(drainResponseHeaders(ctx.request)).toBeUndefined();
   });
 
-  it('returns an empty stale catalog when the key is missing', async () => {
-    reads.mockResolvedValue({ status: 'miss', value: null });
-    const res = await listImagingSatellites(ctx, {});
-    expect(res).toMatchObject({ satellites: [], ring: [], fetchedAt: 0, stale: true });
-    expect(res.profiles).toHaveLength(SENSOR_PROFILES.length);
-    expect(drainResponseHeaders(ctx.request)).toEqual({ 'X-No-Cache': '1' });
+  it('shares one read across concurrent and warm requests without sharing mutable payloads', async () => {
+    const catalog = seededCatalog();
+    const expected = toCatalogResponse(catalog, NOW);
+    reads.mockResolvedValue({ status: 'hit', value: catalog });
+    const [first, second] = await Promise.all([listImagingSatellites(ctx, {}), listImagingSatellites(ctx, {})]);
+    expect(first).toEqual(expected);
+    first.profiles[0]!.sources.length = 0;
+    first.satellites[0]!.elements!.epoch = '';
+    first.ring[0]!.elements[0]!.objectName = '';
+    first.ring.pop();
+    expect(second).toEqual(expected);
+    vi.setSystemTime(NOW + 59_999);
+    expect(await listImagingSatellites(ctx, {})).toEqual(expected);
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(NOW + 60_000);
+    reads.mockResolvedValue({ status: 'hit', value: { ...catalog, fetchedAt: Date.now() } });
+    expect((await listImagingSatellites(ctx, {})).fetchedAt).toBe(Date.now());
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 
-  it('returns an empty stale catalog instead of failing when Redis errors', async () => {
+  it.each([
+    ['missing', { status: 'miss' }, 0],
+    ['unreadable', { status: 'error', error: new Error('timeout') }, 0],
+    ['malformed', { status: 'hit', value: { satellites: 'nope' } }, 0],
+    ['empty', { status: 'hit', value: { fetchedAt: NOW, satellites: [] } }, NOW],
+  ])('marks every %s fallback no-store and reads again on recovery', async (_, failure, fetchedAt) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    reads.mockResolvedValue({ status: 'error', value: null, error: new Error('timeout') });
-    await expect(listImagingSatellites(ctx, {})).resolves.toMatchObject({ satellites: [], stale: true });
-  });
-
-  it('returns an empty stale catalog for a malformed value', async () => {
-    reads.mockResolvedValue({ status: 'hit', value: { satellites: 'nope' } });
-    await expect(listImagingSatellites(ctx, {})).resolves.toMatchObject({ satellites: [], stale: true });
-  });
-
-  it('marks a catalog older than its health freshness limit as stale but still serves it', async () => {
     reads.mockResolvedValue({ status: 'hit', value: seededCatalog() });
-    vi.setSystemTime(NOW + (ORBITAL_CATALOG_MAX_STALE_MINUTES + 1) * 60_000);
+    await listImagingSatellites(ctx, {});
+    vi.setSystemTime(NOW + 60_000);
+    reads.mockResolvedValueOnce(failure);
+    const other = { ...ctx, request: new Request(ctx.request.url) };
+    const results = await Promise.all([listImagingSatellites(ctx, {}), listImagingSatellites(other, {})]);
+    for (const result of results) {
+      expect(result).toMatchObject({ satellites: [], ring: [], fetchedAt, stale: true });
+      expect(result.profiles).toHaveLength(SENSOR_PROFILES.length);
+    }
+    expect(drainResponseHeaders(ctx.request)).toEqual({ 'X-No-Cache': '1' });
+    expect(drainResponseHeaders(other.request)).toEqual({ 'X-No-Cache': '1' });
+    expect(await listImagingSatellites(ctx, {})).toMatchObject({ stale: false, fetchedAt: NOW });
+    expect(drainResponseHeaders(ctx.request)).toBeUndefined();
+    expect(reads).toHaveBeenCalledTimes(3);
+  });
+
+  it('expires at the health limit even within the minute and never caches a stale result', async () => {
+    const limit = NOW + ORBITAL_CATALOG_MAX_STALE_MINUTES * 60_000;
+    const catalog = seededCatalog();
+    reads.mockResolvedValue({ status: 'hit', value: catalog });
+    vi.setSystemTime(limit - 1);
+    expect((await listImagingSatellites(ctx, {})).stale).toBe(false);
+    const crossingLimit = listImagingSatellites(ctx, {});
+    vi.setSystemTime(limit + 1);
+    expect((await crossingLimit).stale).toBe(true);
     const res = await listImagingSatellites(ctx, {});
     expect(res.stale).toBe(true);
     expect(res.satellites.length).toBeGreaterThan(0);
+    reads.mockResolvedValue({ status: 'hit', value: { ...catalog, fetchedAt: Date.now() } });
+    expect((await listImagingSatellites(ctx, {})).stale).toBe(false);
+    expect(reads).toHaveBeenCalledTimes(3);
   });
 
   it('drops satellites the current inventory no longer profiles', async () => {
