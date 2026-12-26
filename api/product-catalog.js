@@ -91,16 +91,21 @@ async function getFromCache() {
 // and fight its TTL. The orphaned setCache() that used to sit here was the
 // symptom of that fork in ownership, not a missing call (#7211).
 
+// Resolves true when the key is gone. With no Redis configured there is no
+// cache for GET to read, so there is nothing left to purge.
 async function purgeCache() {
-  if (!UPSTASH_URL || !UPSTASH_TOKEN) return;
+  if (!UPSTASH_URL || !UPSTASH_TOKEN) return true;
   try {
-    await fetch(`${UPSTASH_URL}`, {
+    const res = await fetch(`${UPSTASH_URL}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(['DEL', CACHE_KEY]),
       signal: AbortSignal.timeout(3000),
     });
-  } catch { /* non-fatal */ }
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function fetchPricesFromDodo() {
@@ -212,7 +217,9 @@ export default async function handler(req) {
     if (!RELAY_SECRET || !(await timingSafeEqualSecret(authHeader, `Bearer ${RELAY_SECRET}`))) {
       return json({ error: 'Unauthorized' }, 401, cors);
     }
-    await purgeCache();
+    if (!(await purgeCache())) {
+      return json({ purged: false, error: 'Redis delete failed' }, 502, cors);
+    }
     return json({ purged: true }, 200, cors);
   }
 

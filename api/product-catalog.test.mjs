@@ -176,6 +176,23 @@ test('DELETE purge targets the relay-owned product-catalog:v3 key', async () => 
   assert.deepEqual(commands, [['DEL', PRODUCT_CATALOG_REDIS_KEY]]);
 });
 
+test('DELETE purge reports a failed Redis delete instead of claiming success', async () => {
+  const handler = await importHandler({
+    relaySecret: 'relay-secret-with-distinct-length',
+    upstash: true,
+  });
+
+  globalThis.fetch = async () => new Response('upstream down', { status: 500 });
+  const rejected = await handler(deleteRequest('Bearer relay-secret-with-distinct-length'));
+  assert.equal(rejected.status, 502);
+  assert.equal((await rejected.json()).purged, false);
+
+  globalThis.fetch = async () => { throw new Error('network down'); };
+  const unreachable = await handler(deleteRequest('Bearer relay-secret-with-distinct-length'));
+  assert.equal(unreachable.status, 502);
+  assert.equal((await unreachable.json()).purged, false);
+});
+
 test('CACHE_KEY matches the relay owner, health monitor, and seed-contract probe', () => {
   const handler = readFileSync(new URL('./product-catalog.js', import.meta.url), 'utf8');
   const relay = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
