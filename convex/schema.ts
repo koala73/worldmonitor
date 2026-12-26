@@ -295,7 +295,8 @@ export default defineSchema({
     ),
   )
     .index("by_user", ["userId"])
-    .index("by_user_channel", ["userId", "channelType"]),
+    .index("by_user_channel", ["userId", "channelType"])
+    .index("by_endpoint", ["endpoint"]),
 
   alertRules: defineTable({
     userId: v.string(),
