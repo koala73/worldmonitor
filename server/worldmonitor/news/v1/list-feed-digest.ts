@@ -2776,6 +2776,8 @@ interface StoryTrack {
   label?: string;
 }
 
+type PreviousStoryTrack = Pick<StoryTrack, 'firstSeen' | 'mentionCount' | 'label'>;
+
 /**
  * Derive the wire lifecycle phase for a story appearing in THIS build cycle.
  *
@@ -2827,7 +2829,7 @@ function derivePhase(track: StoryTrack, nowMs: number = Date.now()): ProtoStoryP
 
 /**
  * Batch-read existing story:track hashes from Redis for a list of title hashes.
- * Returns a Map<titleHash, StoryTrack>. Missing entries are absent from the map.
+ * Missing entries are absent from the map.
  *
  * `unread`, when given, receives every hash whose row could not be read (no
  * time left, a failed pipeline, or a per-command error). Absent from the map
@@ -2838,17 +2840,11 @@ async function readStoryTracks(
   titleHashes: string[],
   deadlineAt = Number.POSITIVE_INFINITY,
   unread?: Set<string>,
-): Promise<Map<string, StoryTrack>> {
+): Promise<Map<string, PreviousStoryTrack>> {
   if (titleHashes.length === 0) return new Map();
-  // currentScore and peakScore are deliberately NOT read here. derivePhase is
-  // the only consumer this handler ever had for them, and it no longer uses a
-  // score at all (#7081 no-go — see derivePhase). peakScore in particular never
-  // existed as a hash field: the peak lives in the story:peak:v1 ZSet, so the
-  // HMGET slot returned null on every sampled production row. Dropping both
-  // trims two fields from every per-story HMGET in the batch. The WRITE side is
-  // unchanged — buildStoryTrackHsetFields still persists currentScore, which
-  // scripts/seed-digest-notifications.mjs reads.
-  const fields = ['firstSeen', 'lastSeen', 'mentionCount', 'sourceCount', STORY_LABEL_FIELD];
+  // This cycle supplies lastSeen and the cluster's sourceCount. Adoption
+  // reads lastSeen separately to check freshness. See derivePhase for #7081.
+  const fields = ['firstSeen', 'mentionCount', STORY_LABEL_FIELD];
   const commands = titleHashes.map(h => [
     'HMGET', STORY_TRACK_KEY(h), ...fields,
   ]);
@@ -2858,20 +2854,18 @@ async function readStoryTracks(
     return new Map();
   }
   const results = await runRedisPipeline(commands, false, timeoutMs);
-  const map = new Map<string, StoryTrack>();
+  const map = new Map<string, PreviousStoryTrack>();
   for (let i = 0; i < titleHashes.length; i++) {
     if (results.length !== titleHashes.length || results[i]?.error) {
       unread?.add(titleHashes[i]!);
       continue;
     }
-    const vals = results[i]?.result as string[] | null;
+    const vals = results[i]?.result as (string | null)[] | null;
     if (!vals || !vals[0]) continue; // firstSeen missing → new story
     map.set(titleHashes[i]!, {
-      firstSeen:    Number(vals[0]),
-      lastSeen:     Number(vals[1] ?? 0),
-      mentionCount: Number(vals[2] ?? 0),
-      sourceCount:  Number(vals[3] ?? 0),
-      ...(typeof vals[4] === 'string' && vals[4] !== '' ? { label: vals[4] } : {}),
+      firstSeen: Number(vals[0]),
+      mentionCount: Number(vals[1] ?? 0),
+      ...(typeof vals[2] === 'string' && vals[2] !== '' ? { label: vals[2] } : {}),
     });
   }
   return map;
@@ -4214,7 +4208,7 @@ function groupByTitleHash(items: readonly ParsedItem[]): Map<string, ParsedItem[
 function storyLabelChanges(
   served: readonly ParsedItem[],
   servable: readonly ParsedItem[],
-  tracks: ReadonlyMap<string, StoryTrack>,
+  tracks: ReadonlyMap<string, PreviousStoryTrack>,
   now: number,
   unread: ReadonlySet<string> = new Set(),
 ): { labelByHash: Map<string, string>; labelChanges: LabelChange[]; labelCounts: LabelCounts } {
@@ -5135,7 +5129,7 @@ async function buildDigest(
     const storyTracks = await readStoryTracks(uniqueHashes, storyTrackingDeadlineAt, unreadTracks)
       .catch(() => {
         for (const hash of uniqueHashes) unreadTracks.add(hash);
-        return new Map<string, StoryTrack>();
+        return new Map<string, PreviousStoryTrack>();
       });
 
     // #9093 label history. Only full/en records it: the story:track row is

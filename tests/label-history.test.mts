@@ -159,8 +159,8 @@ describe('digest wiring', () => {
       item({ titleHash: HASH_B }),
     ];
     const tracks = new Map([
-      [HASH_A, { firstSeen: 1, lastSeen: 1, mentionCount: 1, sourceCount: 1, label: 'single-publisher|1' }],
-      [HASH_B, { firstSeen: 1, lastSeen: 1, mentionCount: 1, sourceCount: 1, label: 'single-publisher|1' }],
+      [HASH_A, { firstSeen: 1, mentionCount: 1, label: 'single-publisher|1' }],
+      [HASH_B, { firstSeen: 1, mentionCount: 1, label: 'single-publisher|1' }],
     ]);
     const { labelByHash, labelChanges } = __testing__.storyLabelChanges(items as never, items as never, tracks, NOW);
     assert.equal(labelByHash.get(HASH_A), 'corroborated|2');
@@ -174,7 +174,7 @@ describe('digest wiring', () => {
     const served = item({ titleHash: HASH_A, corroborationCount: 2 });
     const pastCap = item({ titleHash: HASH_A, source: 'BBC World', corroborationCount: 2, importanceScore: 1, title: 'Rates held' });
     const notServed = item({ titleHash: HASH_B, corroborationCount: 2 });
-    const tracks = new Map([[HASH_A, { firstSeen: 1, lastSeen: 1, mentionCount: 1, sourceCount: 1, label: 'single-publisher|1' }]]);
+    const tracks = new Map([[HASH_A, { firstSeen: 1, mentionCount: 1, label: 'single-publisher|1' }]]);
     const { labelByHash, labelChanges } = __testing__.storyLabelChanges([served] as never, [served, pastCap, notServed] as never, tracks, NOW);
     assert.equal(labelChanges.length, 1);
     assert.equal(labelChanges[0]!.nextPublishers, 2);
@@ -222,13 +222,16 @@ describe('digest wiring', () => {
     }
   });
 
-  it('reads the recorded label back from the track row', async () => {
-    const redis = installFakeRedis((command) => (command[0] === 'HMGET' ? ['1', '2', '3', '1', 'corroborated|2'] : 'OK'));
+  it('uses the recorded label when a story drops to one publisher', async () => {
+    const redis = installFakeRedis(() => ['1', '3', 'corroborated|2']);
     try {
       const tracks = await __testing__.readStoryTracks([HASH_A]);
-      assert.equal(tracks.get(HASH_A)?.label, 'corroborated|2');
-      const hmget = redis.commands.find((command) => command[0] === 'HMGET')!;
-      assert.ok(hmget.includes(STORY_LABEL_FIELD));
+      assert.deepEqual(tracks.get(HASH_A), { firstSeen: 1, mentionCount: 3, label: 'corroborated|2' });
+      const items = [item({ titleHash: HASH_A })];
+      const { labelChanges } = __testing__.storyLabelChanges(items as never, items as never, tracks, NOW);
+      assert.equal(labelChanges.length, 1);
+      assert.equal(labelChanges[0]!.previousPublishers, 2);
+      assert.equal(labelChanges[0]!.next, 'single-publisher');
     } finally {
       redis.restore();
     }
