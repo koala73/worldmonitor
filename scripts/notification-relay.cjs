@@ -1104,7 +1104,15 @@ async function sendTelegram(userId, chatId, text, _retryCount = 0) {
     console.warn(`[relay] Telegram send failed: ${res.status}`);
     return false;
   }
-  console.log(`[relay] Telegram delivered to ${userId} (chatId: ${chatId})`);
+  // A gateway can answer 200 without a Telegram acknowledgement. Never
+  // retry an ambiguous send here or put it in the user's sent history.
+  const ack = await res.json().catch(() => null);
+  const messageId = ack?.result?.message_id;
+  if (ack?.ok !== true || !Number.isSafeInteger(messageId) || messageId <= 0) {
+    console.error('[relay] Telegram sendMessage missing a valid delivery acknowledgement');
+    return false;
+  }
+  console.log('[relay] Telegram delivery acknowledged');
   return true;
 }
 
