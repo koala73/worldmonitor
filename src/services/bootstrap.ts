@@ -308,18 +308,29 @@ function getTierCacheKey(tier: 'fast' | 'slow'): string {
   return `${BOOTSTRAP_CACHE_PREFIX}${tier}`;
 }
 
-async function readCachedTier(tier: 'fast' | 'slow', allowStale = false): Promise<{ data: Record<string, unknown>; updatedAt: number } | null> {
+async function readCachedTier(tier: 'fast' | 'slow', allowStale = false): Promise<{
+  data: Record<string, unknown>; updatedAt: number; timestamps: Record<string, number>;
+} | null> {
   try {
     const cached = await getPersistentCache<Record<string, unknown>>(getTierCacheKey(tier));
     if (!cached?.data || Object.keys(cached.data).length === 0) return null;
-    if (!allowStale && Date.now() - cached.updatedAt > BOOTSTRAP_CACHE_MAX_AGE_MS) return null;
     // A snapshot saved before a key left this tier still holds it. Restoring
     // that copy would let ensureHydrated serve it as an on-demand read, so
     // only the keys the tier holds now are restored.
     const tierKeys = TIER_KEY_NAMES[tier];
-    const data = Object.fromEntries(Object.entries(cached.data).filter(([key]) => tierKeys.has(key)));
+    const times = cached.data.__wmKeyUpdatedAt as Record<string, unknown> | undefined;
+    const timestamps: Record<string, number> = {};
+    const now = Date.now();
+    const data = Object.fromEntries(Object.entries(cached.data).filter(([key]) => {
+      if (!tierKeys.has(key)) return false;
+      const saved = times?.[key];
+      const time = typeof saved === 'number' && Number.isFinite(saved) && saved <= now ? saved : cached.updatedAt;
+      if (!allowStale && now - time > BOOTSTRAP_CACHE_MAX_AGE_MS) return false;
+      timestamps[key] = time;
+      return true;
+    }));
     if (Object.keys(data).length === 0) return null;
-    return { data, updatedAt: cached.updatedAt };
+    return { data, updatedAt: Math.min(...Object.values(timestamps)), timestamps };
   } catch {
     return null;
   }
@@ -492,20 +503,21 @@ async function fetchTier(
   let saveUpdatedAt: number | undefined;
 
   if (missingKeys.length > 0) {
-    const cached = await readCachedTier(tier);
+    // Keep offline-only keys even after their online fallback budget expires.
+    const cached = await readCachedTier(tier, true);
     if (cached) {
-      let filledAny = false;
+      const now = Date.now();
+      const timestamps = Object.fromEntries(Object.keys(liveData).map(key => [key, now]));
       for (const key of missingKeys) {
         if (!(key in mergedData) && cached.data[key] !== undefined) {
           mergedData[key] = cached.data[key];
-          filledAny = true;
+          timestamps[key] = cached.timestamps[key] ?? cached.updatedAt;
+          saveUpdatedAt = Math.min(saveUpdatedAt ?? now, timestamps[key]);
         }
       }
-      if (filledAny) {
-        // One timestamp covers the whole offline snapshot. A partial refresh
-        // must never extend the life of keys borrowed from an earlier load.
-        saveUpdatedAt = cached.updatedAt;
-      }
+      // Old clients read the conservative envelope date. New readers filter
+      // each key independently and never hydrate this metadata as a dataset.
+      if (saveUpdatedAt !== undefined) mergedData.__wmKeyUpdatedAt = timestamps;
     }
   }
 

@@ -359,7 +359,7 @@ describe('Frontend bootstrap runtime behavior', () => {
 
   it('keeps borrowed keys out of online hydration and preserves the offline clock', async () => {
     const key = 'worldmonitor-persistent-cache:bootstrap:tier:fast';
-    const updatedAt = Date.now() - 23 * 3600_000;
+    const updatedAt = Date.now() - 25 * 3600_000;
     localStorage.setItem(key, JSON.stringify({
       key: 'bootstrap:tier:fast', updatedAt, data: { earthquakes: { earthquakes: [{ id: 'old' }] } },
     }));
@@ -378,7 +378,20 @@ describe('Frontend bootstrap runtime behavior', () => {
     assert.equal(stored.data.earthquakes.earthquakes[0].id, 'old');
     assert.deepEqual(stored.data.outages, { items: [] });
     assert.equal(rumSamples[0]?.outcome, 'partial');
+    assert.equal(stored.data.__wmKeyUpdatedAt.earthquakes, updatedAt);
+    assert.ok(stored.data.__wmKeyUpdatedAt.outages > updatedAt);
     tierRequests(requests, 'slow')[0]!.deferred.resolve(jsonResponse({}));
+    await waitForBootstrapSlowTier(100);
+
+    const retry = fetchBootstrapData(() => {});
+    await tick();
+    tierRequests(requests, 'fast')[1]!.deferred.reject(new Error('network down'));
+    await retry;
+    assert.equal(getBootstrapHydrationState().tiers.fast.source, 'cached');
+    assert.deepEqual(getHydratedData('outages'), { items: [] });
+    assert.equal(getHydratedData('earthquakes'), undefined);
+    await tick();
+    tierRequests(requests, 'slow')[1]!.deferred.resolve(jsonResponse({}));
     await waitForBootstrapSlowTier(100);
   });
 
