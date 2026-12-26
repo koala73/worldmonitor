@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fetchAllFirmsRegions } from '../scripts/wildfire/firms-area.mjs';
 import { hasCompleteWorldwideWildfireCoverage, mergeWildfireSourcesWithBc } from '../scripts/wildfire/bc-fire-points.mjs';
@@ -19,7 +19,8 @@ import {
   temporalAnomaliesReadableContentMeta,
 } from '../server/worldmonitor/infrastructure/v1/_shared.ts';
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
-import { listTemporalAnomalies } from '../server/worldmonitor/infrastructure/v1/list-temporal-anomalies.ts';
+import { sidecarCacheSet } from '../server/_shared/sidecar-cache.ts';
+import { __resetTemporalAnomaliesL1ForTests, listTemporalAnomalies } from '../server/worldmonitor/infrastructure/v1/list-temporal-anomalies.ts';
 import { summarizeWildfireDetections, WILDFIRE_FIRES_SUMMARY_KEY } from '../scripts/shared/wildfire-fires-summary.mjs';
 
 /**
@@ -36,12 +37,14 @@ async function runWithRedisStub(
     lockGranted = true,
     failedPostKeys = [],
     failedGetKeys = [],
+    cacheControl,
     vercelEnv,
     vercelSha,
   }: {
     lockGranted?: boolean;
     failedPostKeys?: string[];
     failedGetKeys?: string[];
+    cacheControl?: string;
     vercelEnv?: string;
     vercelSha?: string;
   } = {},
@@ -97,7 +100,8 @@ async function runWithRedisStub(
   }) as typeof globalThis.fetch;
 
   try {
-    const response = await listTemporalAnomalies({} as never, {});
+    const request = new Request('https://example.test/', { headers: cacheControl ? { 'Cache-Control': cacheControl } : {} });
+    const response = await listTemporalAnomalies({ request, pathParams: {}, headers: {} }, {});
     return { response, calls };
   } finally {
     globalThis.fetch = originalFetch;
@@ -296,6 +300,113 @@ function classifyTemporalMeta(meta: Record<string, unknown>, now: number) {
     },
   );
 }
+
+describe('temporal anomalies in-process reads', () => {
+  const key = 'temporal:anomalies:v1';
+  const get = { method: 'GET', key };
+
+  beforeEach((t) => {
+    const original = process.env;
+    process.env = { ...original, WM_TEST_ENABLE_L1_CACHE: '1', VERCEL_ENV: 'production' };
+    t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 9, 10) });
+    t.after(() => {
+      process.env = original;
+      __resetTemporalAnomaliesL1ForTests();
+    });
+  });
+
+  it('isolates cold and repeated responses and expires exactly 60s after loading', async (t) => {
+    const snapshot = {
+      ...freshSnapshot(60_000),
+      anomalies: [{
+        type: 'news', region: 'global', currentCount: 20, expectedCount: 10,
+        zScore: 3, severity: 'high', multiplier: 2, message: 'fixture',
+      }],
+    };
+    for (const elapsed of [0, 30_000, 29_999]) {
+      t.mock.timers.tick(elapsed);
+      const { calls, response } = await runWithRedisStub({ [key]: snapshot });
+      assert.deepEqual(calls, elapsed === 0 ? [get] : []);
+      assert.deepEqual(response, snapshot);
+      response.anomalies[0]!.message = 'changed';
+      response.trackedTypes.length = 0;
+      response.computedAt = '';
+    }
+    t.mock.timers.tick(1);
+    const replacement = freshSnapshot();
+    assert.deepEqual(await runWithRedisStub({ [key]: replacement }), { response: replacement, calls: [get] });
+  });
+
+  it('the infrastructure warmer rechecks Redis and invalidates an evicted snapshot', async () => {
+    await runWithRedisStub({ [key]: freshSnapshot(60_000) });
+    const replacement = freshSnapshot(30_000);
+    assert.deepEqual(await runWithRedisStub({ [key]: replacement }, { cacheControl: 'no-cache' }),
+      { response: replacement, calls: [get] });
+    assert.deepEqual(await runWithRedisStub({}), { response: replacement, calls: [] });
+    const miss = await runWithRedisStub({}, { cacheControl: 'max-age=0, No-Cache', lockGranted: false });
+    assert.deepEqual(miss.calls.map(c => c.key), [key, 'baseline:lock']);
+    assert.deepEqual((await runWithRedisStub({ [key]: freshSnapshot() })).calls, [get]);
+  });
+
+  it('attempts the rebuild lock at exactly 20 minutes and retries after losing it', async (t) => {
+    const snapshot = freshSnapshot(TEMPORAL_ANOMALIES_REBUILD_AFTER_MS - 5_000);
+    const values = { [key]: snapshot };
+    assert.deepEqual((await runWithRedisStub(values)).calls, [get]);
+    t.mock.timers.tick(4_999);
+    assert.deepEqual((await runWithRedisStub(values)).calls, []);
+    t.mock.timers.tick(1);
+    const lost = await runWithRedisStub(values, { lockGranted: false });
+    assert.deepEqual(lost.response, snapshot);
+    assert.deepEqual(lost.calls.map(c => c.key), [key, 'baseline:lock']);
+    const next = freshSnapshot();
+    assert.deepEqual(await runWithRedisStub({ [key]: next }), { response: next, calls: [get] });
+  });
+
+  it('separates deployment prefixes and bypasses the cache in the sidecar', async () => {
+    await runWithRedisStub({ [key]: freshSnapshot() });
+    for (const sha of ['deadbeef', 'cafebabe']) {
+      const previewKey = `preview:${sha}:${key}`;
+      const preview = { ...freshSnapshot(), trackedTypes: [sha] };
+      const opts = { vercelEnv: 'preview', vercelSha: sha };
+      const cold = await runWithRedisStub({ [previewKey]: preview }, opts);
+      assert.deepEqual(cold, { response: preview, calls: [{ method: 'GET', key: previewKey }] });
+      assert.deepEqual(await runWithRedisStub({}, opts), { response: preview, calls: [] });
+    }
+    process.env.LOCAL_API_MODE = 'tauri-sidecar';
+    for (const age of [100, 200]) {
+      const local = freshSnapshot(age);
+      sidecarCacheSet(key, local, 60);
+      const result = await runWithRedisStub({}, { vercelEnv: 'preview', vercelSha: 'cafebabe' });
+      assert.deepEqual(result.response, local);
+    }
+  });
+
+  it('never retains malformed, future, missing or failed reads', async () => {
+    for (const snapshot of [
+      freshSnapshot(-1), { ...freshSnapshot(), computedAt: 'invalid' },
+      { ...freshSnapshot(), trackedTypes: [1] }, { ...freshSnapshot(), anomalies: [{}] },
+      { ...freshSnapshot(), anomalies: null }, null,
+    ]) {
+      const result = await runWithRedisStub({ [key]: snapshot }, { lockGranted: false });
+      assert.deepEqual(result.calls[0], get);
+    }
+    const failed = await runWithRedisStub({}, { failedGetKeys: [key], lockGranted: false });
+    assert.deepEqual(failed.calls.map(c => c.key), [key, 'baseline:lock']);
+    const next = freshSnapshot();
+    assert.deepEqual(await runWithRedisStub({ [key]: next }), { response: next, calls: [get] });
+  });
+
+  it('requires a GET after both failed and successful snapshot writes', async () => {
+    for (const failedPostKeys of [[key], []]) {
+      const built = await runWithRedisStub({ [COUNT_SOURCE_KEYS.news]: liveNews() }, { failedPostKeys });
+      assert.ok(built.response.computedAt);
+      assert.ok(built.calls.some(c => c.method === 'POST' && c.key === key));
+      assert.equal(Boolean(seedMetaStamp(built.calls)), failedPostKeys.length === 0);
+    }
+    const next = freshSnapshot(100);
+    assert.deepEqual(await runWithRedisStub({ [key]: next }), { response: next, calls: [get] });
+  });
+});
 
 describe('temporal anomalies cache freshness', () => {
   it('rebuilds often enough that the health stale budget has real margin', () => {
