@@ -23,6 +23,7 @@ import { createRequire } from 'node:module';
 
 import { getRedisCredentials, loadEnvFile, redisCommand, runSeed } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { encodeGzipPayload, GZIP_PAYLOAD_PREFIX, parseStoredSeedJson } from './_seed-payload-codec.mjs';
 import { digestNewsItems, sourceTierFor } from './seed-market-alert-ledger.mjs';
 import {
   detectConvergence,
@@ -52,7 +53,11 @@ const EDITIONS = require('./shared/news-digest-editions.json');
 export const INTELLIGENCE_FINDING_EVENT_TYPE = 'intelligence_finding';
 export const FINDINGS_KEY = 'correlation:findings:v1';
 export const SEEN_KEY_PREFIX = 'correlation:findings:seen:v1';
-export const TOPIC_HISTORY_KEY_PREFIX = 'correlation:findings:topic-history:v1';
+export const TOPIC_HISTORY_KEY_PREFIX = 'correlation:findings:topic-history:v2';
+// The same history as plain JSON, about 40x larger and rewritten once a day. A
+// build from before v2 reads only this key, so a rollback finds a baseline at
+// most a day old. It also replaces a v2 value that cannot be read.
+export const PLAIN_TOPIC_HISTORY_KEY_PREFIX = 'correlation:findings:topic-history:v1';
 export const ACTIVATION_KEY = 'seed-activated:correlation:findings';
 export const EVENTS_QUEUE_KEY = 'wm:events:queue';
 export const FINDING_BUCKET_MS = 6 * 60 * 60 * 1000;
@@ -74,6 +79,10 @@ const TRIANGULATION_RECENCY_MS = 60 * 60 * 1000;
 // Do not start an edition with less than this left before the fetch deadline.
 const EDITION_MIN_BUDGET_MS = 10_000;
 const TOPIC_HISTORY_TTL_SECONDS = 8 * 24 * 60 * 60;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// This build writes the plain copy within one run (90s at most) of a v2 sample.
+// A write later than this came from an older build during a rollback.
+const PLAIN_COPY_LAG_MS = 2 * 60 * 1000;
 const FINDINGS_TTL_SECONDS = 60 * 60;
 const DIGEST_MAX_AGE_MS = 60 * 60 * 1000;
 const FINDING_SOURCE = 'WorldMonitor correlation engine';
@@ -103,6 +112,7 @@ const sourceTypeFor = (source) => (Object.prototype.hasOwnProperty.call(SOURCE_T
 
 const digestKeyFor = (edition) => `news:digest:v1:${edition}:en`;
 const topicHistoryKeyFor = (edition) => `${TOPIC_HISTORY_KEY_PREFIX}:${edition}`;
+const plainTopicHistoryKeyFor = (edition) => `${PLAIN_TOPIC_HISTORY_KEY_PREFIX}:${edition}`;
 // The seen claim includes severity so a finding that strengthens to critical
 // inside its bucket reaches critical-only rules. A finding is only queued
 // again at a severity above every one it was already queued at: a finding
@@ -143,20 +153,29 @@ export function freshDigest(raw, nowMs) {
   return Number.isFinite(at) && nowMs - at <= DIGEST_MAX_AGE_MS ? data : null;
 }
 
+/** Reads either stored format: undefined when the key is missing, null when any part of the value cannot be read. */
 export function parseTopicHistory(raw) {
-  const history = new Map();
-  let value = raw;
-  if (typeof value === 'string') {
-    try { value = JSON.parse(value); } catch { return history; }
+  if (typeof raw !== 'string') return undefined;
+  try {
+    const value = parseStoredSeedJson(raw);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const rows = raw.startsWith(GZIP_PAYLOAD_PREFIX) ? expandTopicHistory(value) : Object.entries(value);
+    return new Map(rows.map(([topic, points]) => [topic, points.map(([timestamp, velocity]) => {
+      if (!Number.isFinite(timestamp) || !Number.isFinite(velocity)) throw new Error(`bad point for ${topic}`);
+      return { timestamp, velocity };
+    })]));
+  } catch {
+    return null;
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return history;
-  for (const [topic, points] of Object.entries(value)) {
-    if (!Array.isArray(points)) continue;
-    history.set(topic, points
-      .filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))
-      .map(([timestamp, velocity]) => ({ timestamp, velocity })));
-  }
-  return history;
+}
+
+function expandTopicHistory({ gaps, topics }) {
+  let at = 0;
+  const times = gaps.map((gap) => (at += gap));
+  return topics.map(([topic, start, values]) => [
+    topic,
+    start === null ? values : values.map((velocity, i) => [times[start + i], velocity]),
+  ]);
 }
 
 /** A topic with no coverage in its window has a zero baseline either way, so it is not stored. */
@@ -166,6 +185,59 @@ export function serializeTopicHistory(history) {
     if (points.some((p) => p.velocity > 0)) out[topic] = points.map((p) => [p.timestamp, p.velocity]);
   }
   return out;
+}
+
+/**
+ * Every topic is sampled on the same ticks, so the timestamps are stored once,
+ * each as the gap from the one before, and a topic is the index of its first
+ * one plus its velocities. A topic that misses a tick keeps its own
+ * [timestamp, velocity] pairs, with a null index.
+ */
+export function encodeTopicHistory(history) {
+  const plain = Object.entries(serializeTopicHistory(history));
+  const times = [...new Set(plain.flatMap(([, points]) => points.map(([timestamp]) => timestamp)))].sort((a, b) => a - b);
+  const indexOf = new Map(times.map((timestamp, i) => [timestamp, i]));
+  const topics = plain.map(([topic, points]) => {
+    const start = indexOf.get(points[0][0]);
+    return points.every(([timestamp], i) => timestamp === times[start + i])
+      ? [topic, start, points.map(([, velocity]) => velocity)]
+      : [topic, null, points];
+  });
+  const gaps = times.map((timestamp, i) => timestamp - (times[i - 1] ?? 0));
+  return encodeGzipPayload(JSON.stringify({ gaps, topics }));
+}
+
+function lastSampleMs(history) {
+  let last = -Infinity;
+  for (const points of history.values()) last = Math.max(last, points.at(-1)?.timestamp ?? -Infinity);
+  return last;
+}
+
+/** Every sample in either history, in time order. */
+function mergeTopicHistories(a, b) {
+  const merged = new Map(a);
+  for (const [topic, points] of b) {
+    const byTime = new Map([...points, ...(a.get(topic) ?? [])].map((point) => [point.timestamp, point]));
+    merged.set(topic, [...byTime.values()].sort((x, y) => x.timestamp - y.timestamp));
+  }
+  return merged;
+}
+
+/**
+ * The edition's stored history, or null when a stored value cannot be read and
+ * nothing replaces it. The plain copy's remaining TTL gives the time it was
+ * written, so its value is only fetched when v2 is missing or unreadable, or
+ * when an older build has written it since v2 was. Each key then holds samples
+ * the other lacks, so both are kept.
+ */
+async function loadTopicHistory(redis, edition, raw, plainTtlSeconds, nowMs) {
+  const stored = parseTopicHistory(raw);
+  const plainWrittenMs = nowMs - (TOPIC_HISTORY_TTL_SECONDS - Number(plainTtlSeconds)) * 1000;
+  if (stored && plainWrittenMs - lastSampleMs(stored) < PLAIN_COPY_LAG_MS) return stored;
+  const plain = parseTopicHistory(await redis(['GET', plainTopicHistoryKeyFor(edition)]));
+  if (stored && plain) return mergeTopicHistories(stored, plain);
+  if (stored === undefined && plain === undefined) return new Map();
+  return stored ?? plain ?? null;
 }
 
 function finding(signal, subject, edition, nowMs, link, memberLinks = [], topic = null) {
@@ -193,7 +265,8 @@ const isLive = (cluster, nowMs) =>
 /**
  * The findings one edition's digest raises this tick, and the topic history
  * to store for the next. Each cluster is checked on its own so a finding
- * keeps the cluster it is about.
+ * keeps the cluster it is about. With no usable history (null) spikes are not
+ * checked, since every busy topic would look like one.
  */
 export function detectEditionFindings({ edition, items, previousHistory, nowMs }) {
   const clusters = clusterNewsCore(items, sourceTierFor);
@@ -208,6 +281,7 @@ export function detectEditionFindings({ edition, items, previousHistory, nowMs }
     const memberLinks = [...new Set(cluster.allItems.map((item) => item.link).filter(Boolean))];
     for (const signal of signals) findings.push(finding(signal, cluster.id, edition, nowMs, cluster.primaryLink, memberLinks));
   }
+  if (!previousHistory) return { findings, history: null, clusters: clusters.length };
   const newsTopics = extractTopics(clusters);
   for (const signal of detectVelocitySpikes(newsTopics, previousHistory, notSeen, noop, nowMs)) {
     const topic = signal.data.relatedTopics[0];
@@ -611,9 +685,10 @@ export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS, 
       console.warn(`  [Findings] fetch deadline near, ${edition} and later editions left for the next tick`);
       break;
     }
-    const [rawDigest, rawHistory] = await Promise.all([
+    const [rawDigest, rawHistory, plainTtlSeconds] = await Promise.all([
       redis(['GET', digestKeyFor(edition)]),
       redis(['GET', topicHistoryKeyFor(edition)]),
+      redis(['TTL', plainTopicHistoryKeyFor(edition)]),
     ]);
     let parsedDigest = rawDigest;
     if (typeof rawDigest === 'string') {
@@ -632,15 +707,19 @@ export async function runTick(redis, { nowMs = Date.now(), editions = EDITIONS, 
       continue;
     }
     editionsEvaluated += 1;
-    const { findings, history, clusters } = detectEditionFindings({
-      edition, items, previousHistory: parseTopicHistory(rawHistory), nowMs,
-    });
+    const previousHistory = await loadTopicHistory(redis, edition, rawHistory, plainTtlSeconds, nowMs);
+    if (!previousHistory) console.warn(`  [Findings] ${edition}: stored topic history is unreadable, left as is; velocity spikes not checked`);
+    const { findings, history, clusters } = detectEditionFindings({ edition, items, previousHistory, nowMs });
     const failed = [];
     const queued = await publishNewFindings(findings, redis, failed);
     // A spike that failed to queue must still be a spike next tick, so this
     // tick's velocities stay out of the baseline until it is queued.
-    if (!failed.some((f) => f.findingType === 'velocity_spike')) {
-      await redis(['SET', topicHistoryKeyFor(edition), JSON.stringify(serializeTopicHistory(history)), 'EX', TOPIC_HISTORY_TTL_SECONDS]);
+    if (history && !failed.some((f) => f.findingType === 'velocity_spike')) {
+      // The plain copy goes first: if it fails, v2 still ends yesterday and the next tick retries it.
+      if (Math.floor(lastSampleMs(previousHistory) / DAY_MS) !== Math.floor(nowMs / DAY_MS)) {
+        await redis(['SET', plainTopicHistoryKeyFor(edition), JSON.stringify(serializeTopicHistory(history)), 'EX', TOPIC_HISTORY_TTL_SECONDS]);
+      }
+      await redis(['SET', topicHistoryKeyFor(edition), encodeTopicHistory(history), 'EX', TOPIC_HISTORY_TTL_SECONDS]);
     }
     console.log(`  [Findings] ${edition}: ${clusters} clusters, ${findings.length} findings, ${queued} new`);
     published += queued;
