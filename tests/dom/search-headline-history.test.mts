@@ -306,8 +306,10 @@ describe('Cmd+K headline history', () => {
     await search('hormuz');
     expect(rows()).toHaveLength(1);
     expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('24 hours');
+    expect(document.querySelector('.search-result-headline')).toBeNull();
     replaceLoadedNews([]);
     expect(rows().map(row => row.title)).toEqual(['Hormuz shipping insurance rises']);
+    expect(document.querySelector('.search-result-headline')).not.toBeNull();
     await search('yyywww');
     expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('24 hours');
     expect(rpc.archive).toHaveBeenCalledTimes(1);
