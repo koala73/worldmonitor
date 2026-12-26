@@ -789,7 +789,7 @@ export class DataLoaderManager implements AppModule {
         const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
         const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== language);
         const data = await resp.json() as ListFeedDigestResponse;
-        const restricted = !isCrossLanguageFallback && isRestrictedFreshDigest(resp, data);
+        const restricted = shouldResetDigestCache(resp, data, isCrossLanguageFallback);
         if (restricted) await this.invalidateDigest(scope);
         else if (revision !== this.digestRevocations.get(scope)) return null;
         if (!digestHasItems(data)) return null;
@@ -990,7 +990,7 @@ export class DataLoaderManager implements AppModule {
       const data = await resp.json() as ListFeedDigestResponse;
       phase = 'response';
       const catCount = countPopulatedCategories(data);
-      const restricted = !isCrossLanguageFallback && isRestrictedFreshDigest(resp, data);
+      const restricted = shouldResetDigestCache(resp, data, isCrossLanguageFallback);
       if (restricted) await this.invalidateDigest(requestKey);
       else if (this.digestRevocations.get(requestKey) !== requestRevision) return null;
       // A 200 with no populated categories leaves every preset panel without news. Use the
@@ -6572,10 +6572,11 @@ function isRetryableDigestFailure(error: unknown, deadlineExpired: boolean): boo
   return kind === 'timeout' || kind === 'network' || kind === 'http-5xx';
 }
 
-// The gateway marks fresh replies no-store while URL revocations are
-// active. Never revive a previously cached story after such a refresh.
-function isRestrictedFreshDigest(response: Response, data: ListFeedDigestResponse): boolean {
-  return (data?.coverage?.state === 'complete' || data?.coverage?.state === 'partial')
+// A stale response is always no-store. Only an explicit reset retires a
+// saved edition on replay, including when the server fell back to English.
+function shouldResetDigestCache(response: Response, data: ListFeedDigestResponse, crossLanguage: boolean): boolean {
+  if (response.headers?.get?.('X-Digest-Reset-Cache') === '1') return true;
+  return !crossLanguage && (data?.coverage?.state === 'complete' || data?.coverage?.state === 'partial')
     && !data.coverage.servedStale && /\bno-store\b/i.test(response.headers?.get?.('Cache-Control') ?? '');
 }
 

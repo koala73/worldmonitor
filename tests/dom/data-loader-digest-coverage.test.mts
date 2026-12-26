@@ -939,6 +939,22 @@ describe('digest coverage follows the selected browser response', () => {
       expect(internal.persistDigest).not.toHaveBeenCalled();
     });
 
+    it.each([true, false])('only retires richer local news when a stale reply signals a reset (%s)', async (reset) => {
+      const { internal } = await makeLoader();
+      const saved = digest('complete', 1);
+      saved.categories.world = digest('complete', 2).categories.politics!;
+      internal.lastGoodDigest = { key: internal.digestCacheKey(), data: saved };
+      const replay = digest('stale', 1);
+      replay.categories.world = { items: [] };
+      const headers = new Headers({ 'Cache-Control': 'no-store' });
+      if (reset) headers.set('X-Digest-Reset-Cache', '1');
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(replay, { headers }));
+      expect(await internal.tryFetchDigest()).toEqual({ digest: replay, servedStale: true });
+      expect(internal.persistDigest).not.toHaveBeenCalled();
+      internal.digestBreaker = { state: 'open', failures: 2, cooldownUntil: Date.now() + 60_000 };
+      expect(await internal.tryFetchDigest()).toEqual(reset ? null : { digest: saved, servedStale: true });
+    });
+
     it('retires the older copy after a no-store fresh response during a revocation', async () => {
       const { internal } = await makeLoader();
       internal.lastGoodDigest = { key: internal.digestCacheKey(), data: digest('complete') };
@@ -1937,6 +1953,26 @@ describe('digest coverage follows the selected browser response', () => {
   });
 
   describe('cross-language server fallback', () => {
+    it('retires the localized copy when the replay signals active withdrawals', async () => {
+      const { internal } = await makeLoader();
+      const cache = await import('@/services/persistent-cache');
+      const key = 'digest:last-good:finance:el';
+      const read = vi.spyOn(cache, 'getPersistentCache').mockResolvedValue({ key, data: digest('complete'), updatedAt: Date.now() });
+      const remove = vi.spyOn(cache, 'deletePersistentCache').mockResolvedValue(undefined);
+      try {
+        const english = digest('stale', 1);
+        vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(english, {
+          headers: { 'X-Digest-Fallback-Lang': 'en', 'X-Digest-Reset-Cache': '1' },
+        }));
+        expect(await internal.selectEditionDigest('finance', 'el')).toEqual({ digest: english, servedStale: true });
+        expect(remove).toHaveBeenCalledWith(key);
+        expect(await internal.readSavedDigest(key)).toBeNull();
+      } finally {
+        read.mockRestore();
+        remove.mockRestore();
+      }
+    });
+
     it('keeps a saved localized digest when the server falls back to English', async () => {
       mocks.getCurrentLanguage.mockReturnValue('el');
       const { internal } = await makeLoader();
