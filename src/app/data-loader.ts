@@ -5899,6 +5899,7 @@ export class DataLoaderManager implements AppModule {
           frp: f.frp,
           region: f.region,
           acq_date: new Date(f.detectedAt).toISOString().slice(0, 10),
+          detected_at: f.detectedAt,
         }));
 
         this.ctx.intelligenceCache.satelliteFires = satelliteFires;

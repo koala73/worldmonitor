@@ -279,6 +279,7 @@ class SignalAggregator {
     frp: number;
     region: string;
     acq_date: string;
+    detected_at?: number;
   }>): void {
     this.clearSignalType('satellite_fire');
     
@@ -294,7 +295,7 @@ class SignalAggregator {
         lon: fire.lon,
         severity,
         title: `Thermal anomaly detected (${Math.round(fire.brightness)}K, ${fire.frp.toFixed(1)}MW)`,
-        timestamp: new Date(fire.acq_date),
+        timestamp: new Date(fire.detected_at ?? fire.acq_date),
       });
     }
     this.pruneOld();
