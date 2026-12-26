@@ -172,6 +172,7 @@ import {
   parseLastSentAtRaw,
   prefetchCooldownRowsFailOpen,
   prefetchLastSentAndAccess as prefetchLastSentAndAccessBatch,
+  resolveUncachedAccess,
 } from './lib/digest-redis-batch.mjs';
 
 const EPHEMERAL_LIVE_LOG_TITLE_SAMPLE_LIMIT = 5;
@@ -1687,13 +1688,14 @@ async function cacheRelayValue(key, value, ttlSeconds) {
   }
 }
 
-async function getUserDigestAccessRecord(userId) {
+// `skipCache`: the prefetch MGET already showed Redis cannot answer.
+async function getUserDigestAccessRecord(userId, { skipCache = false } = {}) {
   if (runDigestAccessCache.has(userId)) {
     return runDigestAccessCache.get(userId);
   }
   const tierKey = `relay:entitlement:${userId}`;
   const trialKey = `relay:digest-trial:${userId}`;
-  try {
+  if (!skipCache) try {
     const [tierRes, trialRes] = await Promise.allSettled([
       upstashRest('GET', tierKey),
       upstashRest('GET', trialKey),
@@ -1914,12 +1916,19 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
   // chunked MGET before annotating; both compose and send read from the
   // same runLastSentCache / runDigestAccessCache so they stay in sync.
   const groupedRules = [...groupEligibleRulesByUser(rules)];
-  await prefetchLastSentAndAccess(groupedRules);
+  const accessMisses = await prefetchLastSentAndAccess(groupedRules);
+  // The 900 s access cache does not outlive the 30 min cron gap, so most users
+  // need a Convex lookup. Do those a few at a time before the serial loop.
+  const unknownAccess = await resolveUncachedAccess(groupedRules, {
+    accessCache: runDigestAccessCache,
+    accessMisses,
+    lookup: getUserDigestAccessRecord,
+  });
 
   const annotatedByUser = new Map();
   for (const [userId, candidates] of groupedRules) {
     const allBriefOnly = candidates.every((r) => r.briefOnly);
-    if (!allBriefOnly) {
+    if (!allBriefOnly && !unknownAccess.has(userId)) {
       // Skip only a KNOWN ineligible account (free, or an ended trial) so an
       // expired trial's leftover daily rule stops spending LLM compose. An
       // unknown tier (entitlement outage) still composes, as before the

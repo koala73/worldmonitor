@@ -8,6 +8,7 @@
  */
 
 export const MGET_CHUNK_SIZE = 100;
+export const ACCESS_LOOKUP_CONCURRENCY = 8;
 
 // Only due, deliverable rules reach this check. A concurrent run may have
 // finished since prefetch, or may be sending without a last-sent write yet.
@@ -151,6 +152,8 @@ export function parseCachedDigestAccessRecord(cachedTier, cachedTrial) {
  * Prefetch `digest:last-sent:v1:*` and `relay:entitlement:*` / `relay:digest-trial:*`
  * keys for all non-brief-only rules in one chunked MGET. Leaves caches untouched
  * when `mgetStrings` returns null or throws so per-key fallbacks stay intact.
+ * Returns the users whose access keys were read and did not yield a record
+ * (empty when the MGET failed).
  *
  * @param {Array<[string, Array<{ userId?: string, variant?: string, briefOnly?: boolean }>]>} groupedRules
  * @param {{
@@ -184,11 +187,12 @@ export async function prefetchLastSentAndAccess(groupedRules, {
     ...lastSentKeys,
     ...accessUserIds.flatMap((id) => [`relay:entitlement:${id}`, `relay:digest-trial:${id}`]),
   ];
-  if (allKeys.length === 0) return;
+  const accessMisses = new Set();
+  if (allKeys.length === 0) return accessMisses;
 
   try {
     const values = await mgetStrings(allKeys, timeoutMs);
-    if (!values) return;
+    if (!values) return accessMisses;
 
     for (const key of lastSentKeys) {
       lastSentCache.set(key, parseLastSentAtRaw(values.get(key) ?? null));
@@ -199,8 +203,40 @@ export async function prefetchLastSentAndAccess(groupedRules, {
         values.get(`relay:digest-trial:${userId}`) ?? null,
       );
       if (record) accessCache.set(userId, record);
+      else accessMisses.add(userId);
     }
   } catch { /* best-effort prefetch — per-key fallbacks remain intact */ }
+  return accessMisses;
+}
+
+/**
+ * Resolve access for every non-brief-only user the prefetch left uncached,
+ * ACCESS_LOOKUP_CONCURRENCY at a time. `lookup` caches what it resolves and
+ * returns null, without rejecting, for an unknown tier. Returns the unknown
+ * users: they stay uncached so the send pass retries them, and the caller must
+ * not look them up again before composing (an outage would cost twice).
+ *
+ * @param {Array<[string, Array<{ briefOnly?: boolean }>]>} groupedRules
+ * @param {{
+ *   accessCache: Map<string, unknown>,
+ *   accessMisses: Set<string>,
+ *   lookup: (userId: string, opts: { skipCache: boolean }) => Promise<unknown>,
+ * }} deps
+ * @returns {Promise<Set<string>>}
+ */
+export async function resolveUncachedAccess(groupedRules, { accessCache, accessMisses, lookup }) {
+  const userIds = groupedRules
+    .filter(([userId, candidates]) => !accessCache.has(userId) && !candidates.every((r) => r.briefOnly))
+    .map(([userId]) => userId);
+  const unknown = new Set();
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(ACCESS_LOOKUP_CONCURRENCY, userIds.length) }, async () => {
+    while (next < userIds.length) {
+      const userId = userIds[next++];
+      if (!await lookup(userId, { skipCache: accessMisses.has(userId) })) unknown.add(userId);
+    }
+  }));
+  return unknown;
 }
 
 /**
