@@ -31,7 +31,8 @@ function timeoutError() {
   return new DOMException('The operation was aborted due to timeout', 'TimeoutError');
 }
 
-function runDigest({ failingUsers, deliveryClaims = new Map(), rulesResponse, exitError, briefOnlyUserIds = [], synthesizedAt = new Map(), issueSlot = '2026-11-05-0800', localizedLangByUser = new Map() }: {
+function runDigest({ failingUsers, channelResponse, deliveryClaims = new Map(), rulesResponse, exitError, briefOnlyUserIds = [], synthesizedAt = new Map(), issueSlot = '2026-11-05-0800', localizedLangByUser = new Map() }: {
+  channelResponse?: (user: string, starting: boolean) => Response | undefined;
   failingUsers: Set<string>;
   deliveryClaims?: Map<string, number | null>;
   issueSlot?: string;
@@ -77,8 +78,8 @@ function runDigest({ failingUsers, deliveryClaims = new Map(), rulesResponse, ex
         return rulesResponse ?? Response.json(users.map((userId) => ({ userId, variant: 'full', channels: ['email'] })));
       }
       assert.ok(url.endsWith('/relay/channels'));
-      const { userId } = JSON.parse(String(init.body));
-      return Response.json([{
+      const { userId, deliveryChannels } = JSON.parse(String(init.body));
+      return channelResponse?.(userId, deliveryChannels !== undefined) ?? Response.json([{
         userId, channelType: 'email', email: `${userId}@example.com`, verified: true, emailOwnership: 'verified_account',
       }]);
     },
@@ -252,6 +253,27 @@ test('a tick where every send fails still exits non-zero', async () => {
     assert.equal(meta.errorReason, 'send_failed:3:sent:0');
   }
   assert.deepEqual(exits, [1]);
+});
+
+test('channel lookup failures reach both health writes and fail an entirely missed tick', async () => {
+  const result = runDigest({ failingUsers: new Set(), channelResponse: (user, starting) => {
+    if (user === 'first') return new Response(null, { status: 503 });
+    if (user === 'second') return Response.json([{ channelType: 'email', verified: true }]);
+    return starting ? Response.json([]) : undefined;
+  } });
+  await result.run();
+  assert.deepEqual(result.delivered, []);
+  assert.deepEqual(result.exits, [1]);
+  assert.deepEqual(result.metadata.map(m => m.errorReason), ['send_failed:3:sent:0', 'send_failed:3:sent:0']);
+});
+
+test('confirmed empty inventory is a normal skip and a malformed lookup does not block later sends', async () => {
+  const result = runDigest({ failingUsers: new Set(), channelResponse: user =>
+    user === 'first' ? Response.json([]) : user === 'second' ? Response.json({}) : undefined });
+  await result.run();
+  assert.deepEqual(result.delivered, ['third@example.com']);
+  assert.deepEqual(result.exits, []);
+  assert.equal(result.metadata[0].errorReason, 'send_failed:1:sent:1');
 });
 
 test('a clean tick records a healthy run', async () => {
