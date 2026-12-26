@@ -1252,7 +1252,7 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       });
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
-        console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
+        notifyDedupHits++;
         // A repeat of an alerted story still goes to API webhook subscribers,
         // on the title identity they had before the story key. Each one filters
         // by its own importance floor, severity and keywords, so the sighting
@@ -1386,6 +1386,10 @@ let upstreamDrainScheduled = false;
 const clients = new Set();
 let messageCount = 0;
 let droppedMessages = 0;
+// Counts since the last monitor line. A miss can end in a 304 or an error.
+let notifyDedupHits = 0;
+let rssMisses = 0;
+let rss304s = 0;
 const requestRateBuckets = new Map(); // key: route:ip -> { count, resetAt }
 const logThrottleState = new Map(); // key: event key -> timestamp
 
@@ -15172,7 +15176,7 @@ async function handleRelayRequest(req, res) {
         }
       }
 
-      logThrottled('log', `rss-miss:${feedUrl}`, '[Relay] RSS request (MISS):', feedUrl);
+      rssMisses++;
 
       const fetchPromise = new Promise((resolveInFlight, rejectInFlight) => {
       let responseHandled = false;
@@ -15294,7 +15298,7 @@ async function handleRelayRequest(req, res) {
             rssCached.contentType = rssXmlContentType(response.headers['content-type'], rssCached.contentType);
             rssResetFailure(feedUrl);
             resolveInFlight({ outcome });
-            logThrottled('log', `rss-revalidated:${feedUrl}`, '[Relay] RSS 304 revalidated:', feedUrl);
+            rss304s++;
             sendCompressed(req, res, 200, {
               'Content-Type': rssCached.contentType || 'application/xml',
               'Cache-Control': 'public, max-age=300',
@@ -17572,7 +17576,11 @@ wss.on('connection', (ws, req) => {
 setInterval(() => {
   const mem = process.memoryUsage();
   const rssGB = mem.rss / 1024 / 1024 / 1024;
-  console.log(`[Monitor] rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB/${(mem.heapTotal / 1024 / 1024).toFixed(0)}MB external=${(mem.external / 1024 / 1024).toFixed(0)}MB vessels=${vessels.size} density=${densityGrid.size} candidates=${candidateReports.size} msgs=${messageCount} dropped=${droppedMessages}`);
+  console.log(`[Monitor] rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB/${(mem.heapTotal / 1024 / 1024).toFixed(0)}MB external=${(mem.external / 1024 / 1024).toFixed(0)}MB vessels=${vessels.size} density=${densityGrid.size} candidates=${candidateReports.size} msgs=${messageCount} dropped=${droppedMessages}`
+    + ` notifyDedupHits=${notifyDedupHits} rssMisses=${rssMisses} rss304s=${rss304s}`);
+  notifyDedupHits = 0;
+  rssMisses = 0;
+  rss304s = 0;
   if (rssGB > MEMORY_CLEANUP_THRESHOLD_GB) {
     console.warn(`[Monitor] High memory (${rssGB.toFixed(2)}GB > ${MEMORY_CLEANUP_THRESHOLD_GB}GB) — forcing aggressive cleanup`);
     cleanupAggregates();
