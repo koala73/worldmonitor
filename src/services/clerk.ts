@@ -647,10 +647,12 @@ function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
   clerkInstance?.openSignIn({ appearance: getAppearance(), ...signupIntentProps(source) });
 }
 
+const CLERK_MODAL_SELECTOR = '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]';
+
 function hasUsableAuthForm(): boolean {
   if (clerkInstance?.user) return true;
   for (const control of document.querySelectorAll<HTMLElement>(
-    ':is(.cl-modal, .cl-modalBackdrop, [data-clerk-component="SignIn"], [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton))',
+    `:is(${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton))`,
   )) {
     if (control.matches(':disabled') || control.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
     if (!control.getClientRects().length) continue;
@@ -821,9 +823,7 @@ export function isClerkSignInOpen(): boolean {
   // that gap as a cancel.
   if (signUpEscapeSwitch?.inFlight() || signInEscapeSwitch?.inFlight()) return true;
   try {
-    return Boolean(document.querySelector(
-      '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]',
-    ));
+    return Boolean(document.querySelector(CLERK_MODAL_SELECTOR));
   } catch {
     return false;
   }
@@ -854,11 +854,6 @@ export interface WaitForClerkSurfaceOpenOptions {
   signal?: AbortSignal;
 }
 
-function abortClerkSurfaceWait(signal?: AbortSignal): never {
-  signal?.throwIfAborted();
-  throw new DOMException('The operation was aborted.', 'AbortError');
-}
-
 /**
  * Wait until a Clerk surface open succeeds, persistently fails, or the wait
  * cap elapses. Settlement must not depend on rAF-only scheduling. Exported
@@ -875,85 +870,42 @@ export function waitForClerkSurfaceOpen(
   options?: WaitForClerkSurfaceOpenOptions,
 ): Promise<boolean> {
   return new Promise<boolean>((resolve, reject) => {
+    const { signal, isOpen, onOpenError } = options ?? {};
     let settled = false;
-    let waitCap: ReturnType<typeof setTimeout> | undefined;
     let presencePoll: ReturnType<typeof setTimeout> | undefined;
-    const signal = options?.signal;
-    const isOpen = options?.isOpen;
-
-    const cleanup = (): void => {
-      if (waitCap !== undefined) clearTimeout(waitCap);
-      if (presencePoll !== undefined) clearTimeout(presencePoll);
-      signal?.removeEventListener('abort', onAbort);
-    };
     const finish = (ok: boolean): void => {
       if (settled) return;
       settled = true;
-      cleanup();
-      resolve(ok);
+      clearTimeout(waitCap);
+      clearTimeout(presencePoll);
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve(ok);
     };
-    const failAbort = (): void => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      try {
-        abortClerkSurfaceWait(signal);
-      } catch (error) {
-        reject(error);
-      }
-    };
-    const onAbort = (): void => {
-      failAbort();
-    };
-
-    if (signal?.aborted) {
-      failAbort();
-      return;
-    }
+    const onAbort = () => finish(false);
+    const waitCap = setTimeout(() => finish(false), waitCapMs);
+    if (signal?.aborted) return onAbort();
     signal?.addEventListener('abort', onAbort, { once: true });
 
-    const surfaceReady = (): boolean => !isOpen || isOpen();
-    let opened = false;
-    const tryFinishOpened = (): void => {
-      if (settled || !opened) return;
-      if (surfaceReady()) finish(true);
+    const checkPresence = (): void => {
+      if (settled) return;
+      try {
+        if (!isOpen || isOpen()) finish(true);
+        else presencePoll = setTimeout(checkPresence, CLERK_SURFACE_RETRY_TIMEOUT_MS);
+      } catch {
+        // A failed readiness check must never repeat the SDK open.
+        finish(false);
+      }
     };
-    const pollForPresence = (): void => {
-      if (settled || !isOpen || presencePoll !== undefined) return;
-      presencePoll = setTimeout(() => {
-        presencePoll = undefined;
-        if (settled) return;
-        if (signal?.aborted) {
-          failAbort();
-          return;
-        }
-        tryFinishOpened();
-        if (!settled && opened) pollForPresence();
-      }, CLERK_SURFACE_RETRY_TIMEOUT_MS);
-    };
-
-    waitCap = setTimeout(() => finish(false), waitCapMs);
     runClerkSurfaceOpen(
       () => {
+        if (settled) return;
         open();
-        opened = true;
+        checkPresence();
       },
-      err => { finish(false); options?.onOpenError?.(err); },
-      (retryOpen) => {
-        scheduleRetry(() => {
-          if (settled) return;
-          if (signal?.aborted) {
-            failAbort();
-            return;
-          }
-          retryOpen();
-          tryFinishOpened();
-          if (!settled && opened && isOpen) pollForPresence();
-        });
-      },
+      err => { finish(false); onOpenError?.(err); },
+      scheduleRetry,
     );
-    tryFinishOpened();
-    if (!settled && opened && isOpen) pollForPresence();
   });
 }
 
@@ -968,7 +920,7 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
   } catch {
     return false;
   }
-  if (signal?.aborted) abortClerkSurfaceWait(signal);
+  signal?.throwIfAborted();
   if (!clerkInstance || typeof clerkInstance.openSignIn !== 'function') return false;
   return waitForClerkSurfaceOpen(
     openLoadedClerkSignIn,

@@ -192,6 +192,34 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
+  it('releases the header button for a successful retry when the first form never appears', async () => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementationOnce(() => {});
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    const { AuthHeaderWidget } = await import('@/components/AuthHeaderWidget');
+    const widget = new AuthHeaderWidget();
+    const button = widget.getElement().querySelector<HTMLButtonElement>('.auth-signin-btn')!;
+    vi.useFakeTimers();
+    try {
+      button.click();
+      await vi.advanceTimersByTimeAsync(9_999);
+      button.click();
+      expect(button.getAttribute('aria-busy')).toBe('true');
+      expect(fake.openSignIn).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(button.hasAttribute('aria-busy')).toBe(false);
+      button.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fake.openSignIn).toHaveBeenCalledTimes(2);
+      expect(document.querySelector('.cl-modal input')).not.toBeNull();
+      expect(button.hasAttribute('aria-busy')).toBe(false);
+    } finally {
+      widget.destroy();
+      vi.useRealTimers();
+    }
+  });
+
   it('only reports the most recent missing form when the tab becomes visible again', async () => {
     const fake = installFakeClerk(null);
     fake.openSignIn.mockImplementation(() => {});
