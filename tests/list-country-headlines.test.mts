@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { gunzipSync, gzipSync } from 'node:zlib';
 import { newsHandler } from '../server/worldmonitor/news/v1/handler';
 import { __resetCountryHeadlinePoolForTests } from '../server/worldmonitor/news/v1/list-country-headlines';
+import { COUNTRY_HEADLINE_POOL_SCRIPT } from '../shared/country-headline-pool-script.mjs';
+import { runWithUsageScope } from '../server/_shared/usage';
 import { __testing__ as digest, fetchAndParseRss } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/news/v1/_rss-cache';
 import { REVOKED_URLS_KEY, __resetRevocationMemoForTest } from '../server/_shared/digest-revocations';
@@ -24,12 +26,30 @@ const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_E
 const oldEnv = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
 const originalFetch = globalThis.fetch;
 const entries = digest.buildDigestFeedBatches('full', 'en').allEntries;
-let cache: Map<string, unknown>;
+
+/** Redis values, with a new expiry on every write as each feed writer sets one. */
+class RedisFixture extends Map<string, unknown> {
+  expiries: Map<string, number> | undefined;
+  override set(key: string, value: unknown) {
+    this.expiries ??= new Map();
+    this.expiries.set(key, 1_798_000_000_000 + ++writes);
+    return super.set(key, value);
+  }
+  override delete(key: string) {
+    this.expiries?.delete(key);
+    return super.delete(key);
+  }
+}
+let writes = 0;
+/** Work handed to waitUntil: the pool is stored after the response. */
+let background: Promise<unknown>[] = [];
+const usageScope = { ctx: { waitUntil: (task: Promise<unknown>) => { background.push(task); } } } as unknown as Parameters<typeof runWithUsageScope>[0];
+let cache: RedisFixture;
 let commands: string[][];
 let revoked: string[];
 let failRevocations: boolean;
 let failCommand: ((command: string[]) => boolean) | null;
-const POOL_KEY = 'news:country-headline-pool:v1';
+const POOL_KEY = 'news:country-headline-pool:v2';
 
 function feed(name: string) {
   const found = entries.find(entry => entry.feed.name === name)?.feed;
@@ -56,7 +76,7 @@ async function pooledRequest(codes = ['PW']) {
   const query = new URLSearchParams();
   codes.forEach(code => query.append('country_codes', code));
   const req = new Request(`https://example.test/api/news/v1/list-country-headlines?${query}`);
-  const res = await route.handler(req);
+  const res = await runWithUsageScope(usageScope, () => route.handler(req));
   return { req, res, payload: await res.json() as ListCountryHeadlinesResponse };
 }
 
@@ -67,7 +87,7 @@ beforeEach(() => {
   delete process.env.LOCAL_API_MODE;
   delete process.env.NEWS_MAX_AGE_HOURS;
   __resetKeyPrefixCacheForTests();
-  cache = new Map(entries.map(entry => [rssFeedCacheKey('full', entry.feed.url), { items: [] }]));
+  cache = new RedisFixture(entries.map(entry => [rssFeedCacheKey('full', entry.feed.url), { items: [] }]));
   commands = [];
   revoked = [];
   failRevocations = false;
@@ -83,21 +103,31 @@ beforeEach(() => {
         return failRevocations ? { error: 'fixture read failure' } : { result: revoked };
       }
       if (failCommand?.(command)) return { error: 'fixture failure' };
+      if (command[0] === 'EVAL') {
+        // Mirrors the script, which tests/country-headline-pool-script.test.mjs runs for real.
+        assert.equal(command[1], COUNTRY_HEADLINE_POOL_SCRIPT);
+        const [poolKey, ...feedKeys] = command.slice(3, 3 + Number(command[2]));
+        const [holding, listId] = command.slice(3 + Number(command[2]));
+        const expiries = feedKeys.map(key => cache.expiries?.get(key) ?? -2);
+        const version = createHash('sha1').update([listId, ...expiries].join(',')).digest('hex');
+        const stored = cache.get(poolKey!) as string | undefined;
+        return { result: version !== holding && stored?.startsWith(version) ? [version, stored] : [version] };
+      }
       if (command[0] === 'SET') {
         assert.equal(command[1], POOL_KEY, 'the handler writes only its own pool');
-        assert.deepEqual(command.slice(3), ['EX', 180]);
+        assert.deepEqual(command.slice(3), ['EX', 3600]);
         cache.set(command[1], command[2]);
         return { result: 'OK' };
       }
       assert.equal(command[0], 'GET', 'RSS acquisition is read-only');
-      const value = cache.get(command[1]);
-      // The pool is stored as a string; feed entries as JSON.
-      return { result: value === undefined ? null : command[1] === POOL_KEY ? value : JSON.stringify(value) };
+      return { result: cache.has(command[1]) ? JSON.stringify(cache.get(command[1])) : null };
     }));
   };
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await Promise.all(background);
+  background = [];
   globalThis.fetch = originalFetch;
   for (const key of envKeys) {
     if (oldEnv[key] === undefined) delete process.env[key];
@@ -421,27 +451,121 @@ describe('country headlines from existing curated RSS caches', () => {
 });
 
 describe('the shared headline pool', () => {
-  const feedReads = () => commands.filter(command => command[1]?.startsWith('rss:')).length;
+  const feedReads = () => commands.filter(command => command[0] === 'GET').length;
+  const poolReads = () => commands.filter(command => command[0] === 'EVAL').length;
   const poolWrites = () => commands.filter(command => command[0] === 'SET').length;
+  const titles = (result: Awaited<ReturnType<typeof pooledRequest>>) => result.payload.countries.PW?.items.map(row => row.title);
+  const stored = () => Promise.all(background);
+  const withoutReadAt = ({ readAt: _, ...payload }: ListCountryHeadlinesResponse) => payload;
 
   it('serves later countries from one read of the feeds, on this instance and another', async () => {
     put('Island Times (Palau)', [article('Island Times (Palau)')]);
     const first = await pooledRequest(['PW']);
+    await stored();
     assert.equal(first.payload.state, 'complete');
-    assert.ok(feedReads() > 900, `${feedReads()} feed reads to build the pool`);
+    assert.ok(feedReads() >= entries.length, `${feedReads()} feed reads to build the pool`);
 
     commands = [];
     const sameInstance = await pooledRequest(['PW']);
-    // The revocation read is memoized too, so nothing is left to ask Redis.
-    assert.deepEqual(commands.filter(command => command[0] !== 'SMEMBERS'), []);
-    assert.deepEqual(sameInstance.payload, first.payload, 'including readAt, the time the feeds were read');
+    assert.deepEqual([poolReads(), feedReads()], [1, 0]);
+    assert.deepEqual(withoutReadAt(sameInstance.payload), withoutReadAt(first.payload));
 
     commands = [];
     __resetCountryHeadlinePoolForTests();
     const otherInstance = await pooledRequest(['PW', 'AU']);
-    assert.deepEqual(commands.filter(command => command[0] !== 'SMEMBERS'), [['GET', POOL_KEY]]);
-    assert.deepEqual(otherInstance.payload, first.payload);
+    assert.deepEqual([poolReads(), feedReads()], [1, 0]);
+    assert.deepEqual(withoutReadAt(otherInstance.payload), withoutReadAt(first.payload));
     assert.equal(drainResponseHeaders(otherInstance.req)?.['X-No-Cache'], undefined);
+  });
+
+  it('shows a rewritten feed on the next request, from a held pool and a stored one', async () => {
+    put('Island Times (Palau)', [article('Island Times (Palau)', { title: 'Palau first' })]);
+    await pooledRequest();
+    await stored();
+    for (const reset of [() => {}, __resetCountryHeadlinePoolForTests]) {
+      const title = `Palau rewrite ${writes}`;
+      put('Island Times (Palau)', [article('Island Times (Palau)', { title })]);
+      reset();
+      assert.deepEqual(titles(await pooledRequest()), [title]);
+    }
+  });
+
+  it('does not reuse a pool when a feed is written while it is being read', async () => {
+    put('Island Times (Palau)', [article('Island Times (Palau)', { title: 'Palau before' })]);
+    const answer = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const reply = await answer(url, init);
+      if (String(init?.body).startsWith('[["GET"')) {
+        globalThis.fetch = answer;
+        put('Island Times (Palau)', [article('Island Times (Palau)', { title: 'Palau after' })]);
+      }
+      return reply;
+    };
+    assert.deepEqual(titles(await pooledRequest()), ['Palau before']);
+    assert.deepEqual(titles(await pooledRequest()), ['Palau after']);
+  });
+
+  it('reuses a partial read only as partial, and only until the missing feed is back or another is lost', async () => {
+    const missing = rssFeedCacheKey('full', feed('Guardian Pacific').url);
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    cache.delete(missing);
+    const first = await pooledRequest();
+    await stored();
+    for (const reset of [() => {}, __resetCountryHeadlinePoolForTests]) {
+      reset();
+      commands = [];
+      const again = await pooledRequest();
+      assert.equal(feedReads(), 0);
+      assert.deepEqual(withoutReadAt(again.payload), withoutReadAt(first.payload));
+      assert.deepEqual([again.payload.state, again.payload.feedCached], ['partial', entries.length - 1]);
+      assert.equal(drainResponseHeaders(again.req)?.['X-No-Cache'], '1');
+    }
+    put('Guardian Pacific', []);
+    const repaired = await pooledRequest();
+    assert.equal(repaired.payload.state, 'complete');
+    assert.equal(drainResponseHeaders(repaired.req)?.['X-No-Cache'], undefined);
+    // A complete pool is never served once a feed it counted has expired.
+    cache.delete(missing);
+    const lost = await pooledRequest();
+    assert.equal(lost.payload.state, 'partial');
+    assert.equal(drainResponseHeaders(lost.req)?.['X-No-Cache'], '1');
+  });
+
+  it('never reuses a failed, damaged or empty read', async () => {
+    const countryKey = rssFeedCountryCacheKey('full', feed('Guardian Africa').url);
+    const cases: [string, () => void, () => void][] = [
+      ['a failed country-row read', () => { failCommand = command => command[1] === countryKey; }, () => { failCommand = null; }],
+      ['a corrupt country-row entry', () => cache.set(countryKey, { parsedAt: 1, rssGzipV1: 'damaged' }), () => cache.delete(countryKey)],
+      ['no rows at all', () => put('Island Times (Palau)', []), () => {}],
+    ];
+    for (const [label, breakIt, repair] of cases) {
+      put('Island Times (Palau)', [article('Island Times (Palau)')]);
+      breakIt();
+      commands = [];
+      await pooledRequest();
+      await pooledRequest();
+      await stored();
+      assert.equal(poolWrites(), 0, label);
+      assert.ok(feedReads() >= 2 * entries.length, `${label}: both requests read the feeds`);
+      repair();
+    }
+  });
+
+  it('drops the pool when a feed is renamed under the same address', async () => {
+    const renamed = entries.find(entry => entry.feed.name === 'Island Times (Palau)')!.feed as { name: string };
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    await pooledRequest();
+    await stored();
+    commands = [];
+    const name = renamed.name;
+    renamed.name = 'Renamed';
+    try {
+      // The cached row still names the old source, so a fresh read drops it.
+      assert.deepEqual((await pooledRequest()).payload.countries, {});
+      assert.ok(feedReads() > 0, 'the feed count is unchanged, but the list is not');
+    } finally {
+      renamed.name = name;
+    }
   });
 
   it('applies revocations, the age cutoff and future tolerance when it serves, not when it reads', async () => {
@@ -458,7 +582,6 @@ describe('the shared headline pool', () => {
     // the other feed's copy of the same article then takes its place.
     put('Guardian World', [article('Guardian World', { title: 'Palau raw spelling', link: 'https://WWW.theguardian.com/palau', publishedAt: now - 30_000 })]);
     put('Guardian Pacific', [article('Guardian Pacific', { title: 'Palau second copy', link: 'https://www.theguardian.com/palau', publishedAt: now - 30_000 })]);
-    const titles = (result: Awaited<ReturnType<typeof pooledRequest>>) => result.payload.countries.PW.items.map(row => row.title);
     assert.deepEqual(titles(await pooledRequest()), ['Palau raw spelling', 'Palau story newest', 'Palau story second', 'Palau story ageing']);
 
     commands = [];
@@ -481,74 +604,29 @@ describe('the shared headline pool', () => {
     assert.equal(drainResponseHeaders(closed.req)?.['X-No-Cache'], '1');
   });
 
-  it('reads the feeds again once the pool is three minutes old', async () => {
+  it('reads the feeds when the stored pool cannot be read or decoded', async () => {
     put('Island Times (Palau)', [article('Island Times (Palau)')]);
     const first = await pooledRequest();
-    const realNow = Date.now;
-    Date.now = () => realNow() + 180_000;
-    try {
-      commands = [];
-      const later = await pooledRequest();
-      assert.ok(feedReads() > 900, 'neither the held pool nor the stored one is used past its age');
-      assert.notEqual(later.payload.readAt, first.payload.readAt);
-    } finally {
-      Date.now = realNow;
-    }
-  });
-
-  it('never reuses a partial, failed or empty read', async () => {
-    const countryKey = rssFeedCountryCacheKey('full', feed('Guardian Africa').url);
-    const cases: [string, () => void, () => void][] = [
-      ['a missing feed', () => cache.delete(rssFeedCacheKey('full', feed('Guardian Pacific').url)), () => put('Guardian Pacific', [])],
-      ['a failed country-row read', () => { failCommand = command => command[1] === countryKey; }, () => { failCommand = null; }],
-      ['a corrupt country-row entry', () => cache.set(countryKey, { parsedAt: 1, rssGzipV1: 'damaged' }), () => cache.delete(countryKey)],
-      ['no rows at all', () => put('Island Times (Palau)', []), () => {}],
-    ];
-    for (const [label, breakIt, repair] of cases) {
-      put('Island Times (Palau)', [article('Island Times (Palau)')]);
-      breakIt();
-      commands = [];
-      await pooledRequest();
-      await pooledRequest();
-      assert.equal(poolWrites(), 0, label);
-      assert.ok(feedReads() > 1800, `${label}: both requests read the feeds`);
-      repair();
-    }
-  });
-
-  it('reads the feeds again when the stored pool cannot be read or decoded', async () => {
-    put('Island Times (Palau)', [article('Island Times (Palau)')]);
-    const first = await pooledRequest();
+    await stored();
+    const version = (cache.get(POOL_KEY) as string).slice(0, 40);
     for (const damage of [
-      () => cache.set(POOL_KEY, 'not a pool'),
-      () => { failCommand = command => command[1] === POOL_KEY; },
+      () => cache.set(POOL_KEY, `${version}not a pool`),
+      () => { failCommand = command => command[0] === 'EVAL'; },
     ]) {
       damage();
       __resetCountryHeadlinePoolForTests();
       commands = [];
       const again = await pooledRequest();
-      assert.deepEqual(again.payload.countries, first.payload.countries);
-      assert.equal(again.payload.state, 'complete');
-      assert.ok(feedReads() > 900);
+      assert.deepEqual(withoutReadAt(again.payload), withoutReadAt(first.payload));
+      assert.ok(feedReads() >= entries.length);
     }
-  });
-
-  it('reads the feeds again when the pool was not stored or counts another feed list', async () => {
-    put('Island Times (Palau)', [article('Island Times (Palau)')]);
-    failCommand = command => command[0] === 'SET';
-    assert.equal((await pooledRequest()).payload.state, 'complete');
+    // Without a version there is nothing to check a pool against, so none is kept.
+    await stored();
     commands = [];
     await pooledRequest();
-    assert.ok(feedReads() > 900, 'a failed write holds nothing');
-
-    failCommand = null;
-    await pooledRequest();
-    const stored = gunzipSync(Buffer.from(cache.get(POOL_KEY) as string, 'base64')).toString();
-    cache.set(POOL_KEY, gzipSync(JSON.stringify({ ...JSON.parse(stored), feedTotal: 1 })).toString('base64'));
-    __resetCountryHeadlinePoolForTests();
-    commands = [];
-    assert.equal((await pooledRequest()).payload.feedTotal, entries.length);
-    assert.ok(feedReads() > 900);
+    await stored();
+    assert.ok(feedReads() >= entries.length);
+    assert.equal(poolWrites(), 0);
   });
 
   it('answers from the feeds when the pool cannot be compressed', async () => {
@@ -559,6 +637,7 @@ describe('the shared headline pool', () => {
       const { payload } = await pooledRequest();
       assert.equal(payload.state, 'complete');
       assert.equal(payload.countries.PW.items.length, 1);
+      await stored();
       assert.equal(poolWrites(), 0);
     } finally {
       globalThis.CompressionStream = original;
@@ -583,64 +662,92 @@ describe('the shared headline pool', () => {
     }
   });
 
-  it('gives up on a hung or rejected pool read and write and still answers', async () => {
+  it('answers without waiting for a stalled pool write, and hands the write to the request context', async () => {
     put('Island Times (Palau)', [article('Island Times (Palau)')]);
     const answer = globalThis.fetch;
-    const timeouts: string[] = [];
-    let hang = true;
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
     globalThis.fetch = async (url, init) => {
-      const [[verb, key]] = JSON.parse(String(init?.body)) as string[][];
-      if (key !== POOL_KEY) return answer(url, init);
-      if (!hang) throw new TypeError('fetch failed');
-      return new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => {
-        timeouts.push(verb!);
-        reject(init!.signal!.reason);
-      }));
+      if (String(init?.body).startsWith('[["SET"')) await gate;
+      return answer(url, init);
     };
-    // AbortSignal.timeout does not keep the process alive on its own.
+    const late = setTimeout(release, 1_000);
+    assert.equal((await pooledRequest()).payload.state, 'complete');
+    clearTimeout(late);
+    assert.equal(cache.has(POOL_KEY), false, 'the answer did not wait for the write');
+    assert.equal(background.length, 1);
+    release();
+    await Promise.all(background);
+    assert.equal(cache.has(POOL_KEY), true);
+  });
+
+  it('spends no more than one pipeline timeout on a stalled Redis', async () => {
+    const waits: number[] = [];
+    const originalTimeout = AbortSignal.timeout;
+    AbortSignal.timeout = (ms: number) => { waits.push(ms); return originalTimeout.call(AbortSignal, ms); };
+    const answer = globalThis.fetch;
+    globalThis.fetch = (url, init) => String(init?.body).startsWith('[["SMEMBERS"') ? answer(url, init)
+      : new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
+    const alive = setInterval(() => {}, 100);
+    const started = performance.now();
+    try {
+      const { payload } = await pooledRequest();
+      assert.deepEqual([payload.state, payload.feedCached], ['unavailable', 0]);
+    } finally {
+      clearInterval(alive);
+      AbortSignal.timeout = originalTimeout;
+    }
+    const elapsed = performance.now() - started;
+    assert.ok(waits.includes(1_000), `${waits}`);
+    assert.ok(elapsed > 4_500 && elapsed < 5_500, `${elapsed} ms: the feed read alone used to give up at 5 s`);
+  });
+
+  it('answers in full when only the pool read stalls', async () => {
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    const answer = globalThis.fetch;
+    globalThis.fetch = (url, init) => !String(init?.body).startsWith('[["EVAL"') ? answer(url, init)
+      : new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
     const alive = setInterval(() => {}, 100);
     try {
-      for (hang of [true, false]) {
-        const started = performance.now();
-        const { payload } = await request();
-        assert.equal(payload.state, 'complete');
-        assert.equal(payload.countries.PW.items.length, 1);
-        assert.ok(performance.now() - started < 4_900, 'each pool call is cut off before the 5 s pipeline timeout');
-      }
+      assert.equal((await pooledRequest()).payload.state, 'complete');
     } finally {
       clearInterval(alive);
     }
-    assert.deepEqual(timeouts, ['GET', 'SET']);
   });
 
-  it('keeps a preview deployment on its own pool key', async () => {
+  it('keeps a preview deployment on its own keys', async () => {
     process.env.VERCEL_ENV = 'preview';
     process.env.VERCEL_GIT_COMMIT_SHA = 'abcdef1234';
     __resetKeyPrefixCacheForTests();
     const prefix = 'preview:abcdef12:';
-    cache = new Map([...cache].map(([key, value]) => [prefix + key, value]));
-    cache.set(prefix + rssFeedCacheKey('full', feed('Island Times (Palau)').url), { items: [article('Island Times (Palau)')] });
     const answer = globalThis.fetch;
-    const poolCommands: string[] = [];
+    const keys: string[] = [];
     globalThis.fetch = async (url, init) => {
       const batch = JSON.parse(String(init?.body)) as string[][];
-      poolCommands.push(...batch.filter(command => command[1]?.endsWith(POOL_KEY)).map(command => `${command[0]} ${command[1]}`));
-      return answer(url, { ...init, body: JSON.stringify(batch.map(([verb, key, ...rest]) => [verb, key === prefix + POOL_KEY || verb === 'SMEMBERS' ? key.slice(prefix.length) : key, ...rest])) });
+      const strip = (command: string[]) => command.map((arg, i) => {
+        const isKey = command[0] === 'EVAL' ? i >= 3 && i < 3 + Number(command[2]) : i === 1;
+        if (isKey) keys.push(arg);
+        return isKey && arg.startsWith(prefix) ? arg.slice(prefix.length) : arg;
+      });
+      return answer(url, { ...init, body: JSON.stringify(batch.map(strip)) });
     };
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
     try {
       assert.equal((await pooledRequest()).payload.state, 'complete');
+      await stored();
     } finally {
       delete process.env.VERCEL_GIT_COMMIT_SHA;
     }
-    assert.deepEqual(poolCommands, [`GET ${prefix}${POOL_KEY}`, `SET ${prefix}${POOL_KEY}`]);
+    assert.deepEqual(keys.filter(key => !key.startsWith(prefix)), []);
+    assert.equal(keys.filter(key => key === prefix + POOL_KEY).length, 2);
   });
 
   it('shares one read between concurrent callers', async () => {
     put('Island Times (Palau)', [article('Island Times (Palau)')]);
     const results = await Promise.all(Array.from({ length: 8 }, () => pooledRequest()));
-    assert.equal(commands.filter(command => command[1] === POOL_KEY && command[0] === 'GET').length, 1);
-    assert.equal(feedReads(), new Set(commands.map(command => command[1]).filter(key => key?.startsWith('rss:'))).size);
-    assert.equal(poolWrites(), 1);
+    await stored();
+    assert.deepEqual([poolReads(), poolWrites()], [1, 1]);
+    assert.equal(feedReads(), new Set(commands.filter(command => command[0] === 'GET').map(command => command[1])).size);
     for (const result of results) assert.equal(result.payload.countries.PW.items.length, 1);
   });
 });

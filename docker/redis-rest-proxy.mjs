@@ -240,6 +240,16 @@ const RSS_FEED_RENEW_SCRIPT = [
   'return 1',
 ].join('\n');
 
+// PINNED COPY of shared/country-headline-pool-script.mjs. Read-only: returns the
+// pooled country headlines while they still match the feed keys' expiry times.
+const COUNTRY_HEADLINE_POOL_SCRIPT = [
+  'local expiries = {ARGV[2]}',
+  "for i = 2, #KEYS do expiries[i] = string.format('%.0f', redis.call('PEXPIRETIME', KEYS[i])) end",
+  "local version = redis.sha1hex(table.concat(expiries, ','))",
+  "if version == ARGV[1] or redis.call('GETRANGE', KEYS[1], 0, 39) ~= version then return {version} end",
+  "return {version, redis.call('GET', KEYS[1])}",
+].join('\n');
+
 // PINNED COPY of shared/mcp-quota-reserve-script.mjs. The script atomically
 // reserves a Pro MCP daily-quota slot, rolls back only the rejecting request,
 // and — when the caller enables the clamp via ARGV[4] — clamps failed-rollback
@@ -1226,6 +1236,7 @@ const ALLOWED_EVAL_SCRIPTS = new Set([
   DIGEST_LASTGOOD_PUBLISH_SCRIPT,
   STORY_ALIAS_PUBLISH_SCRIPT,
   RSS_FEED_RENEW_SCRIPT,
+  COUNTRY_HEADLINE_POOL_SCRIPT,
   MCP_QUOTA_RESERVE_SCRIPT,
   RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT,
   RESERVE_FREE_ACCOUNT_ALLOWANCE_V2_SCRIPT,

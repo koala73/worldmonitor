@@ -605,8 +605,9 @@ function readLocalPositiveFallback(key: string): unknown | undefined {
  * Batch GET using Upstash pipeline API — single HTTP round-trip for N keys.
  * Returns a Map of key → parsed JSON value (missing/failed/sentinel keys omitted).
  * Callers caching partial results can distinguish read errors from real misses.
+ * `timeoutMs` can tighten, but never extend, the shared pipeline timeout.
  */
-export async function getCachedJsonBatch(keys: string[], raw = false, onReadError?: () => void): Promise<Map<string, unknown>> {
+export async function getCachedJsonBatch(keys: string[], raw = false, onReadError?: () => void, timeoutMs?: number): Promise<Map<string, unknown>> {
   const result = new Map<string, unknown>();
   if (keys.length === 0) return result;
 
@@ -633,6 +634,7 @@ export async function getCachedJsonBatch(keys: string[], raw = false, onReadErro
     return result;
   }
 
+  const requestTimeoutMs = resolvePipelineTimeoutMs(timeoutMs);
   try {
     const pipeline = keys.map((k) => ['GET', raw ? k : prefixKey(k)]);
     const resp = await fetch(`${url}/pipeline`, {
@@ -643,7 +645,7 @@ export async function getCachedJsonBatch(keys: string[], raw = false, onReadErro
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(pipeline),
-      signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(requestTimeoutMs),
     });
     if (!resp.ok) {
       onReadError?.();
@@ -674,7 +676,7 @@ export async function getCachedJsonBatch(keys: string[], raw = false, onReadErro
     onReadError?.();
     const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
     if (isTimeout) {
-      console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${keys.length} timeoutMs=${REDIS_PIPELINE_TIMEOUT_MS}`);
+      console.error(`[REDIS-TIMEOUT] getCachedJsonBatch keys=${keys.length} timeoutMs=${requestTimeoutMs}`);
     } else {
       console.warn('[redis] getCachedJsonBatch failed:', errMsg(err));
     }

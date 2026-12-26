@@ -5,8 +5,11 @@ import type {
   ServerContext,
 } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
-import { runRedisPipeline } from '../../../_shared/redis';
+import { REDIS_PIPELINE_TIMEOUT_MS, runRedisPipeline } from '../../../_shared/redis';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
+import { getUsageScope } from '../../../_shared/usage';
+import { sha256Hex } from '../../../_shared/hash';
+import { COUNTRY_HEADLINE_POOL_SCRIPT } from '../../../../shared/country-headline-pool-script.mjs';
 import { countryMentionTerms, mentionsCountry } from '../../../../shared/country-mention.js';
 import { publisherFamilyFor } from '../../../../shared/publisher-families.js';
 import { isVerifiableArticleUrl } from '../../../../shared/article-url.js';
@@ -15,28 +18,32 @@ import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, reso
 
 const HEADLINE_LIMIT = 5;
 // Every request selects from the same feed rows, so one compressed pool serves
-// them all. Its age bounds how far behind the feed caches a response can be.
-const POOL_CACHE_KEY = 'news:country-headline-pool:v1';
-const POOL_TTL_SECONDS = 180;
-// A stalled pool read or write must not add a whole pipeline timeout to a request.
-const POOL_IO_TIMEOUT_MS = 2_000;
-// Longer than a pool read, a full feed read and a pool write can take.
-const POOL_JOIN_MS = 20_000;
+// them all. Each request checks it against the feeds' current version (see
+// shared/country-headline-pool-script.mjs), so it is never older than they are.
+const POOL_CACHE_KEY = 'news:country-headline-pool:v2';
+// Cleanup only: a pool is unusable once any feed is written, and every feed is
+// rewritten or expires within the hour.
+const POOL_TTL_SECONDS = 3600;
+const POOL_VERSION_LENGTH = 40;
+// Time a stalled pool read may take. The feed read gets what is left of one
+// pipeline timeout, so both together end when the feed read alone used to.
+const POOL_READ_TIMEOUT_MS = 1_000;
+// Longer than the pool read, the feed read and the decoding together.
+const POOL_JOIN_MS = 10_000;
 
 /** One validated feed row, in feed order. `rawLink` is 0 when it equals `link`. */
 type PoolRow = [source: string, title: string, link: string, publishedAt: number, rawLink: string | 0, submitted: 0 | 1];
 interface Pool {
-  readAt: number;
   feedTotal: number;
   feedCached: number;
   rows: PoolRow[];
 }
 
-let pooled: Pool | null = null;
+let held: { version: string; pool: Pool } | null = null;
 let pendingPool: { read: Promise<Pool>; startedAt: number } | null = null;
 
 export function __resetCountryHeadlinePoolForTests(): void {
-  pooled = null;
+  held = null;
   pendingPool = null;
 }
 
@@ -71,15 +78,24 @@ async function encodePool(pool: Pool): Promise<string> {
   return btoa(binary);
 }
 
-async function decodePool(encoded: unknown): Promise<Pool | null> {
-  if (typeof encoded !== 'string') return null;
+async function decodePool(encoded: string): Promise<Pool | null> {
   try {
     const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
     const stream = new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'));
     const pool = await new Response(stream).json() as Pool;
-    return Array.isArray(pool?.rows) && Date.now() - pool.readAt < POOL_TTL_SECONDS * 1000 ? pool : null;
+    return Array.isArray(pool?.rows) ? pool : null;
   } catch {
     return null;
+  }
+}
+
+async function storePool(version: string, pool: Pool): Promise<void> {
+  try {
+    await runRedisPipeline([['SET', POOL_CACHE_KEY, version + await encodePool(pool), 'EX', POOL_TTL_SECONDS]]);
+  } catch (error) {
+    // sentry-coverage-ok: the pool is an optional cache; without it the next
+    // request reads the feeds again.
+    console.warn('[country-headlines] pool not stored:', error instanceof Error ? error.message : error);
   }
 }
 
@@ -93,19 +109,33 @@ function countryFeeds() {
 
 async function loadPool(): Promise<Pool> {
   const { feeds, linkSharing } = countryFeeds();
-  // A failed read returns no result, which falls through to a full read.
-  const [stored] = await runRedisPipeline([['GET', POOL_CACHE_KEY]], false, POOL_IO_TIMEOUT_MS);
-  const shared = await decodePool(stored?.result);
-  // A pool from a deployment with another feed list is read again.
-  if (shared?.feedTotal === feeds.length) return (pooled = shared);
+  const feedKeys = [...new Set(feeds.map(feed => rssFeedCacheKey('full', feed.url)))];
+  // Pool rows carry the feed's name and kind, so any change to the list counts.
+  const listId = await sha256Hex(JSON.stringify([resolveMaxAgeMs(), feeds.map(feed => [feed.name, feed.url, linkSharing.has(feed)])]));
+  const startedAt = performance.now();
+  // The version is read before the feeds: a feed written in between leaves the
+  // pool with an older version, which no later request accepts.
+  const [reply] = await runRedisPipeline(
+    [['EVAL', COUNTRY_HEADLINE_POOL_SCRIPT, feedKeys.length + 1, POOL_CACHE_KEY, ...feedKeys, held?.version ?? '', listId]],
+    false, POOL_READ_TIMEOUT_MS);
+  const [version, stored] = (Array.isArray(reply?.result) ? reply.result : []) as [string?, string?];
+  if (version && held?.version === version) return held.pool;
+  if (version && stored) {
+    const pool = await decodePool(stored.slice(POOL_VERSION_LENGTH));
+    if (pool) {
+      held = { version, pool };
+      return pool;
+    }
+  }
 
-  const pool: Pool = { readAt: Date.now(), feedTotal: feeds.length, feedCached: 0, rows: [] };
-  const keys = [...new Set(feeds.flatMap(feed => [rssFeedCacheKey('full', feed.url), rssFeedCountryCacheKey('full', feed.url)]))];
+  const pool: Pool = { feedTotal: feeds.length, feedCached: 0, rows: [] };
   let readFailed = false;
   const markFailed = () => { readFailed = true; };
-  const cached = await readFeedBatch(keys, markFailed, markFailed);
   // Drops only rows too old for every caller: one that joined this read started up to POOL_JOIN_MS ago.
-  const cutoff = pool.readAt - resolveMaxAgeMs() - POOL_JOIN_MS;
+  const cutoff = Date.now() - resolveMaxAgeMs() - POOL_JOIN_MS;
+  const cached = await readFeedBatch(
+    [...new Set(feeds.flatMap(feed => [rssFeedCacheKey('full', feed.url), rssFeedCountryCacheKey('full', feed.url)]))],
+    markFailed, markFailed, Math.max(1, REDIS_PIPELINE_TIMEOUT_MS - (performance.now() - startedAt)));
   for (const feed of feeds) {
     const entry = cached.get(rssFeedCacheKey('full', feed.url));
     if (!entry || typeof entry !== 'object' || !('items' in entry) || !Array.isArray(entry.items)) continue;
@@ -116,28 +146,20 @@ async function loadPool(): Promise<Pool> {
       if (row) pool.rows.push(row);
     }
   }
-  // Only a whole read is reused; anything less is read again by the next request.
-  // The desktop sidecar has no pipeline, so it keeps reading the feeds.
-  if (process.env.LOCAL_API_MODE !== 'tauri-sidecar'
-    && !readFailed && pool.feedCached === pool.feedTotal && pool.rows.length > 0) {
-    try {
-      const [written] = await runRedisPipeline(
-        [['SET', POOL_CACHE_KEY, await encodePool(pool), 'EX', POOL_TTL_SECONDS]], false, POOL_IO_TIMEOUT_MS);
-      // A failed write keeps nothing on this instance either.
-      if (written?.result === 'OK') pooled = pool;
-    } catch (error) {
-      // sentry-coverage-ok: the pool is an optional cache; this request still
-      // serves the rows it read, and the next request reads the feeds again.
-      console.warn('[country-headlines] pool not stored:', error instanceof Error ? error.message : error);
-    }
+  // A feed that is simply absent is part of the version, so a partial pool is
+  // reused, as partial, until that feed is written. A failed or damaged read is not.
+  if (version && !readFailed && pool.rows.length > 0) {
+    held = { version, pool };
+    // After the response: a stalled write must not hold it.
+    const write = storePool(version, pool);
+    getUsageScope()?.ctx?.waitUntil(write);
   }
   return pool;
 }
 
-/** The pool this instance holds, else one read shared by concurrent callers. */
+/** One pool read shared by concurrent callers. */
 function readPool(): Promise<Pool> {
   const now = Date.now();
-  if (pooled && now - pooled.readAt < POOL_TTL_SECONDS * 1000) return Promise.resolve(pooled);
   // A read abandoned with its request must not hold every later caller.
   if (pendingPool && now - pendingPool.startedAt < POOL_JOIN_MS) return pendingPool.read;
   const read = loadPool().finally(() => {
@@ -167,7 +189,6 @@ export async function listCountryHeadlines(
     return response;
   }
   response.feedCached = pool.feedCached;
-  response.readAt = new Date(pool.readAt).toISOString();
   const cutoff = now - resolveMaxAgeMs();
   const items: CountryHeadline[] = [];
   const seen = new Set<string>();

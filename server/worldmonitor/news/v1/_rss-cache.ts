@@ -28,8 +28,16 @@ function writeFeedL1(key: string, value: unknown, expiresAt: number): void {
   }
 }
 
-/** `onUndecodable` reports an entry that was read but whose compressed body is damaged; it is left out of the result. */
-export async function readFeedBatch(keys: string[], onReadError?: () => void, onUndecodable?: () => void): Promise<Map<string, unknown>> {
+/**
+ * `onUndecodable` reports an entry that was read but whose compressed body is
+ * damaged; it is left out of the result. `timeoutMs` can only shorten the read.
+ */
+export async function readFeedBatch(
+  keys: string[],
+  onReadError?: () => void,
+  onUndecodable?: () => void,
+  timeoutMs?: number,
+): Promise<Map<string, unknown>> {
   const result = new Map<string, unknown>();
   if (keys.length === 0) return result;
 
@@ -56,7 +64,7 @@ export async function readFeedBatch(keys: string[], onReadError?: () => void, on
 
   if (missing.length === 0) return result;
 
-  const entries = await getCachedJsonBatch(missing, false, onReadError);
+  const entries = await getCachedJsonBatch(missing, false, onReadError, timeoutMs);
   const expiresAt = Date.now() + FEED_L1_TTL_MS;
   for (const [key, value] of entries) {
     const decoded = key.startsWith('rss:feed:') || key.startsWith(FEED_COUNTRY_KEY_PREFIX) ? decodeFeedEntry(value) : value;
