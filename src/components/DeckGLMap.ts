@@ -106,7 +106,7 @@ import { getCachedStorageFacilityRegistry } from '@/shared/storage-facility-regi
 import { getCachedFuelShortageRegistry } from '@/shared/fuel-shortage-registry-store';
 // getCountryCentroid is imported lower in the file alongside other
 // country-geometry helpers; don't re-import it here.
-import { tokenizeForMatch, matchesAnyKeyword } from '@/utils/keyword-match';
+import { matchPreparedKeyword, prepareKeyword, tokenizeForMatch } from '@/utils/keyword-match';
 import { matchConflictNews, matchRelatedNews } from '@/utils/related-news-match';
 import { getCurrentLanguageTag, getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
@@ -8990,12 +8990,14 @@ export class DeckGLMap {
     // Count matches per hotspot for escalation tracking
     const matchCounts = new Map<string, number>();
 
+    const hotspotKeywords = this.hotspots.map(({ id, keywords }) => ({ id, keywords: keywords.map(prepareKeyword) }));
+
     recentNews.forEach(item => {
       const tokens = tokenizeForMatch(item.title);
-      this.hotspots.forEach(hotspot => {
-        if (matchesAnyKeyword(tokens, hotspot.keywords)) {
-          breakingKeywords.add(hotspot.id);
-          matchCounts.set(hotspot.id, (matchCounts.get(hotspot.id) || 0) + 1);
+      hotspotKeywords.forEach(({ id, keywords }) => {
+        if (keywords.some(keyword => matchPreparedKeyword(tokens, keyword))) {
+          breakingKeywords.add(id);
+          matchCounts.set(id, (matchCounts.get(id) || 0) + 1);
         }
       });
     });

@@ -1,4 +1,4 @@
-import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
+import { matchPreparedKeyword, prepareKeyword, tokenizeForMatch, type PreparedKeyword } from '@/utils/keyword-match';
 // Geopolitical Hub Index - aggregates news by strategic locations
 
 export interface GeoHubLocation {
@@ -13,9 +13,15 @@ export interface GeoHubLocation {
   keywords: string[];
 }
 
+interface IndexedKeyword {
+  hubIds: string[];
+  /** Prepared once, because every headline is matched against every keyword. */
+  prepared: PreparedKeyword;
+}
+
 interface GeoHubIndex {
   hubs: Map<string, GeoHubLocation>;
-  byKeyword: Map<string, string[]>;
+  byKeyword: Map<string, IndexedKeyword>;
 }
 
 let cachedIndex: GeoHubIndex | null = null;
@@ -157,14 +163,15 @@ function buildGeoHubIndex(): GeoHubIndex {
   if (cachedIndex) return cachedIndex;
 
   const hubs = new Map<string, GeoHubLocation>();
-  const byKeyword = new Map<string, string[]>();
+  const byKeyword = new Map<string, IndexedKeyword>();
 
   const addKeyword = (keyword: string, hubId: string) => {
     const lower = keyword.toLowerCase();
-    const existing = byKeyword.get(lower) || [];
-    if (!existing.includes(hubId)) {
-      existing.push(hubId);
-      byKeyword.set(lower, existing);
+    const existing = byKeyword.get(lower);
+    if (!existing) {
+      byKeyword.set(lower, { hubIds: [hubId], prepared: prepareKeyword(lower) });
+    } else if (!existing.hubIds.includes(hubId)) {
+      existing.hubIds.push(hubId);
     }
   };
 
@@ -192,10 +199,10 @@ export function inferGeoHubsFromTitle(title: string): GeoHubMatch[] {
   const tokens = tokenizeForMatch(title);
   const seenHubs = new Set<string>();
 
-  for (const [keyword, hubIds] of index.byKeyword) {
+  for (const [keyword, { hubIds, prepared }] of index.byKeyword) {
     if (keyword.length < 2) continue;
 
-    if (matchKeyword(tokens, keyword)) {
+    if (matchPreparedKeyword(tokens, prepared)) {
       for (const hubId of hubIds) {
         if (seenHubs.has(hubId)) continue;
         seenHubs.add(hubId);
