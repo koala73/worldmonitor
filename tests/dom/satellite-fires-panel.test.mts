@@ -60,6 +60,19 @@ describe('SatelliteFiresPanel', () => {
     expect(text('.fires-shown-of-total')).toBe('Showing 5 of 3,372 fire records');
   });
 
+  it('translates the fire heat header and its tooltip', async () => {
+    await flush();
+    expect(text('.fires-table thead')).toBe('Region Fires High Fire heat (MW)');
+    const heatHeader = panel.getElement().querySelectorAll('.fires-table thead th')[3];
+    expect(heatHeader?.getAttribute('title')).toBe('Fire radiative power measures heat released by the fire, in megawatts.');
+  });
+
+  it('aligns the totals row with the region columns', async () => {
+    await flush();
+    const cells = Array.from(panel.getElement().querySelectorAll('.fires-table .fire-totals td'));
+    expect(cells.map((cell) => cell.className)).toEqual(['', 'fire-count', 'fire-hi', 'fire-frp']);
+  });
+
   it('credits the satellites and agencies present in the data', async () => {
     await flush();
     expect(text('.fires-source')).toBe('NASA FIRMS (VIIRS NOAA-20, NOAA-21) · CWFIS');

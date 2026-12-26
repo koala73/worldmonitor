@@ -1870,6 +1870,8 @@
       "region": "Bölge",
       "fires": "Yangınlar",
       "high": "Yüksek",
+      "fireHeat": "Yangın ısısı (MW)",
+      "fireHeatTooltip": "Yangın ışınım gücü, açığa çıkan ısıyı megavat cinsinden ölçer.",
       "total": "Toplam",
       "never": "hiçbir zaman",
       "time": {

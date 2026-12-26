@@ -1748,6 +1748,8 @@
       "region": "Region",
       "fires": "Brände",
       "high": "Hoch",
+      "fireHeat": "Feuerwärme (MW)",
+      "fireHeatTooltip": "Die Strahlungsleistung eines Feuers misst die freigesetzte Wärme in Megawatt.",
       "total": "Gesamt",
       "never": "niemals",
       "time": {

@@ -1709,6 +1709,8 @@
       "region": "Region",
       "fires": "Pożary",
       "high": "Wysoki",
+      "fireHeat": "Ciepło pożaru (MW)",
+      "fireHeatTooltip": "Moc promieniowania pożaru mierzy uwalniane ciepło w megawatach.",
       "total": "Całkowity",
       "never": "nigdy",
       "time": {

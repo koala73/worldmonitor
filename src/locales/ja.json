@@ -1856,6 +1856,8 @@
       "region": "地域",
       "fires": "火災",
       "high": "高強度",
+      "fireHeat": "火災熱 (MW)",
+      "fireHeatTooltip": "火災の放射電力は放出される熱をメガワットで表します。",
       "total": "合計",
       "never": "なし",
       "time": {

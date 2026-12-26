@@ -29,7 +29,8 @@ const COMPONENTS_DIR = 'src/components';
 // add 239 (#12751). AI Insights labels, and the export, findings, framework,
 // and phone category labels, add 1390 (#12765).
 // Alert titles, which are stored when an alert is created, add 862 (#12766).
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239 + 1390 + 862;
+// The Satellite Fires heat header and tooltip (first-paint table columns) add 135.
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239 + 1390 + 862 + 135;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -454,6 +455,10 @@ describe('English i18n shell split', () => {
       'components.energyComplex.unknownQuoteSource',
       'components.energyComplex.stalePrice',
       'components.energyComplex.liveTapeSource',
+      // Satellite Fires renders its table header and tooltip on first paint
+      // before the full English bundle is guaranteed.
+      'components.satelliteFires.fireHeat',
+      'components.satelliteFires.fireHeatTooltip',
       // Commodity sparkline span labels interpolate a start time, so the
       // healer cannot repair them after first paint (#10424).
       'components.deckgl.tooltip.sinceDate',
