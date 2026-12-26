@@ -243,11 +243,15 @@ const RSS_FEED_RENEW_SCRIPT = [
 // PINNED COPY of shared/country-headline-pool-script.mjs. Read-only: returns the
 // pooled country headlines while they still match the feed keys' expiry times.
 const COUNTRY_HEADLINE_POOL_SCRIPT = [
-  'local expiries = {ARGV[2]}',
-  "for i = 2, #KEYS do expiries[i] = string.format('%.0f', redis.call('PEXPIRETIME', KEYS[i])) end",
+  'local expiries, present = {ARGV[2]}, 0',
+  'for i = 2, #KEYS do',
+  "  local expiry = redis.call('PEXPIRETIME', KEYS[i])",
+  '  if expiry ~= -2 then present = present + 1 end',
+  "  expiries[i] = string.format('%.0f', expiry)",
+  'end',
   "local version = redis.sha1hex(table.concat(expiries, ','))",
-  "if version == ARGV[1] or redis.call('GETRANGE', KEYS[1], 0, 39) ~= version then return {version} end",
-  "return {version, redis.call('GET', KEYS[1])}",
+  "if version == ARGV[1] or redis.call('GETRANGE', KEYS[1], 0, 39) ~= version then return {version, present} end",
+  "return {version, present, redis.call('GET', KEYS[1])}",
 ].join('\n');
 
 // PINNED COPY of shared/mcp-quota-reserve-script.mjs. The script atomically

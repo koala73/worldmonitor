@@ -29,7 +29,8 @@ const entries = digest.buildDigestFeedBatches('full', 'en').allEntries;
 
 /** Redis values, with a new expiry on every write as each feed writer sets one. */
 class RedisFixture extends Map<string, unknown> {
-  expiries: Map<string, number> | undefined;
+  // Type only: a field initializer would drop what the constructor's own set() calls record.
+  declare expiries: Map<string, number> | undefined;
   override set(key: string, value: unknown) {
     this.expiries ??= new Map();
     this.expiries.set(key, 1_798_000_000_000 + ++writes);
@@ -106,12 +107,13 @@ beforeEach(() => {
       if (command[0] === 'EVAL') {
         // Mirrors the script, which tests/country-headline-pool-script.test.mjs runs for real.
         assert.equal(command[1], COUNTRY_HEADLINE_POOL_SCRIPT);
-        const [poolKey, ...feedKeys] = command.slice(3, 3 + Number(command[2]));
+        const [poolKey, ...entryKeys] = command.slice(3, 3 + Number(command[2]));
         const [holding, listId] = command.slice(3 + Number(command[2]));
-        const expiries = feedKeys.map(key => cache.expiries?.get(key) ?? -2);
+        const expiries = entryKeys.map(key => cache.expiries?.get(key) ?? -2);
         const version = createHash('sha1').update([listId, ...expiries].join(',')).digest('hex');
         const stored = cache.get(poolKey!) as string | undefined;
-        return { result: version !== holding && stored?.startsWith(version) ? [version, stored] : [version] };
+        const present = expiries.filter(expiry => expiry !== -2).length;
+        return { result: version !== holding && stored?.startsWith(version) ? [version, present, stored] : [version, present] };
       }
       if (command[0] === 'SET') {
         assert.equal(command[1], POOL_KEY, 'the handler writes only its own pool');
@@ -529,6 +531,41 @@ describe('the shared headline pool', () => {
     const lost = await pooledRequest();
     assert.equal(lost.payload.state, 'partial');
     assert.equal(drainResponseHeaders(lost.req)?.['X-No-Cache'], '1');
+  });
+
+  it('does not keep a read that counted a feed the version recorded as absent', async () => {
+    const missing = rssFeedCacheKey('full', feed('Guardian Pacific').url);
+    put('Island Times (Palau)', [article('Island Times (Palau)')]);
+    cache.delete(missing);
+    const answer = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(init?.body).startsWith('[["GET"')) {
+        globalThis.fetch = answer;
+        put('Guardian Pacific', []);
+      }
+      return answer(url, init);
+    };
+    assert.equal((await pooledRequest()).payload.state, 'complete');
+    await stored();
+    // The feed expires again, so its keys look as they did at the version check.
+    cache.delete(missing);
+    const later = await pooledRequest();
+    assert.equal(later.payload.state, 'partial');
+    assert.equal(drainResponseHeaders(later.req)?.['X-No-Cache'], '1');
+  });
+
+  it('drops the pool when only a country entry is evicted', async () => {
+    const { url } = feed('Island Times (Palau)');
+    cache.set(rssFeedCacheKey('full', url), { parsedAt: 1, items: [] });
+    cache.set(rssFeedCountryCacheKey('full', url), { parsedAt: 1, items: [article('Island Times (Palau)')] });
+    put('Guardian World', [article('Guardian World', { title: 'Fiji votes', link: 'https://www.theguardian.com/fiji' })]);
+    assert.equal(titles(await pooledRequest())?.length, 1);
+    await stored();
+    cache.delete(rssFeedCountryCacheKey('full', url));
+    for (const reset of [() => {}, __resetCountryHeadlinePoolForTests]) {
+      reset();
+      assert.equal(titles(await pooledRequest()), undefined);
+    }
   });
 
   it('never reuses a failed, damaged or empty read', async () => {

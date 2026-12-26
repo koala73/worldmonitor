@@ -49,7 +49,7 @@ function run({ expiries = {}, pool = '', holding = '', listId = 'list' }) {
   const result = [];
   for (let i = 1; i <= lua.lua_rawlen(L, table); i += 1) {
     lua.lua_rawgeti(L, table, i);
-    result.push(string(-1));
+    result.push(lua.lua_type(L, -1) === lua.LUA_TNUMBER ? lua.lua_tonumber(L, -1) : string(-1));
   }
   return result;
 }
@@ -61,19 +61,20 @@ describe('country headline pool script', () => {
   it('returns the pool only while its version is current and the caller lacks it', () => {
     assert.match(version, /^[0-9a-f]{40}$/);
     assert.equal(version, createHash('sha1').update(['list', ...Object.values(expiries)].join(',')).digest('hex'), 'expiries keep every digit');
-    assert.deepEqual(run({ expiries, pool: `${version}body` }), [version, `${version}body`]);
-    assert.deepEqual(run({ expiries, pool: `${version}body`, holding: version }), [version]);
-    assert.deepEqual(run({ expiries, pool: `${'0'.repeat(40)}body` }), [version]);
+    assert.deepEqual(run({ expiries, pool: `${version}body` }), [version, 3, `${version}body`]);
+    assert.deepEqual(run({ expiries, pool: `${version}body`, holding: version }), [version, 3]);
+    assert.deepEqual(run({ expiries, pool: `${'0'.repeat(40)}body` }), [version, 3]);
   });
 
   it('changes version when a feed is rewritten, expires or comes back, or the list changes', () => {
     const seen = [
       version,
-      ...run({ expiries: { ...expiries, 'feed-b': expiries['feed-b'] + 1 } }),
-      ...run({ expiries: { ...expiries, 'feed-c': undefined } }),
-      ...run({ expiries, listId: 'another list' }),
+      run({ expiries: { ...expiries, 'feed-b': expiries['feed-b'] + 1 } })[0],
+      run({ expiries: { ...expiries, 'feed-c': undefined } })[0],
+      run({ expiries, listId: 'another list' })[0],
     ];
     assert.equal(new Set(seen).size, 4);
+    assert.equal(run({ expiries: { ...expiries, 'feed-c': undefined } })[1], 2, 'an expired feed is not counted as present');
   });
 
   it('is pinned byte for byte in the self-hosted Redis proxy allowlist', () => {

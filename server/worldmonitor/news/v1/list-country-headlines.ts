@@ -109,16 +109,16 @@ function countryFeeds() {
 
 async function loadPool(): Promise<Pool> {
   const { feeds, linkSharing } = countryFeeds();
-  const feedKeys = [...new Set(feeds.map(feed => rssFeedCacheKey('full', feed.url)))];
+  const keys = [...new Set(feeds.flatMap(feed => [rssFeedCacheKey('full', feed.url), rssFeedCountryCacheKey('full', feed.url)]))];
   // Pool rows carry the feed's name and kind, so any change to the list counts.
   const listId = await sha256Hex(JSON.stringify([resolveMaxAgeMs(), feeds.map(feed => [feed.name, feed.url, linkSharing.has(feed)])]));
   const startedAt = performance.now();
   // The version is read before the feeds: a feed written in between leaves the
   // pool with an older version, which no later request accepts.
   const [reply] = await runRedisPipeline(
-    [['EVAL', COUNTRY_HEADLINE_POOL_SCRIPT, feedKeys.length + 1, POOL_CACHE_KEY, ...feedKeys, held?.version ?? '', listId]],
+    [['EVAL', COUNTRY_HEADLINE_POOL_SCRIPT, keys.length + 1, POOL_CACHE_KEY, ...keys, held?.version ?? '', listId]],
     false, POOL_READ_TIMEOUT_MS);
-  const [version, stored] = (Array.isArray(reply?.result) ? reply.result : []) as [string?, string?];
+  const [version, present, stored] = (Array.isArray(reply?.result) ? reply.result : []) as [string?, number?, string?];
   if (version && held?.version === version) return held.pool;
   if (version && stored) {
     const pool = await decodePool(stored.slice(POOL_VERSION_LENGTH));
@@ -134,8 +134,7 @@ async function loadPool(): Promise<Pool> {
   // Drops only rows too old for every caller: one that joined this read started up to POOL_JOIN_MS ago.
   const cutoff = Date.now() - resolveMaxAgeMs() - POOL_JOIN_MS;
   const cached = await readFeedBatch(
-    [...new Set(feeds.flatMap(feed => [rssFeedCacheKey('full', feed.url), rssFeedCountryCacheKey('full', feed.url)]))],
-    markFailed, markFailed, Math.max(1, REDIS_PIPELINE_TIMEOUT_MS - (performance.now() - startedAt)));
+    keys, markFailed, markFailed, Math.max(1, REDIS_PIPELINE_TIMEOUT_MS - (performance.now() - startedAt)));
   for (const feed of feeds) {
     const entry = cached.get(rssFeedCacheKey('full', feed.url));
     if (!entry || typeof entry !== 'object' || !('items' in entry) || !Array.isArray(entry.items)) continue;
@@ -148,7 +147,9 @@ async function loadPool(): Promise<Pool> {
   }
   // A feed that is simply absent is part of the version, so a partial pool is
   // reused, as partial, until that feed is written. A failed or damaged read is not.
-  if (version && !readFailed && pool.rows.length > 0) {
+  // Nor is one that found an entry the version recorded as absent: once that
+  // entry expired, the version would match again without it.
+  if (version && !readFailed && pool.rows.length > 0 && cached.size === present) {
     held = { version, pool };
     // After the response: a stalled write must not hold it.
     const write = storePool(version, pool);
