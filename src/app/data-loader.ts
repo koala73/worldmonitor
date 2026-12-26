@@ -4550,22 +4550,22 @@ export class DataLoaderManager implements AppModule {
       }
     })());
 
-    tasks.push((async () => {
-      try {
-        const { fetchInternalDisplacement } = await import('@/services/displacement');
-        const internal = await fetchInternalDisplacement();
-        if (internal.operations.length === 0) return;
-        this.callPanel('displacement', 'setInternalData', internal);
-        if (this.ctx.mapLayers.displacement) {
-          this.ctx.map?.setInternalDisplacement(internal);
-        }
-      } catch (error) {
-        console.error('[Intelligence] IOM DTM displacement fetch failed:', error);
-      }
-    })());
-
-    // On-demand key: only fetched when something shows it.
+    // Country data needs the UNHCR summary above even when both displacement views are off.
     if (this.ctx.mapLayers.displacement || this.ctx.panelSettings['displacement']?.enabled) {
+      tasks.push((async () => {
+        try {
+          const { fetchInternalDisplacement } = await import('@/services/displacement');
+          const internal = await fetchInternalDisplacement();
+          if (internal.operations.length === 0) return;
+          this.callPanel('displacement', 'setInternalData', internal);
+          if (this.ctx.mapLayers.displacement) {
+            this.ctx.map?.setInternalDisplacement(internal);
+          }
+        } catch (error) {
+          console.error('[Intelligence] IOM DTM displacement fetch failed:', error);
+        }
+      })());
+
       tasks.push((async () => {
         try {
           const { fetchCrossBorderArrivals } = await import('@/services/displacement');
