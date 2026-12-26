@@ -1,6 +1,6 @@
 import type { ListWebcamsRequest, ListWebcamsResponse, WebcamEntry, WebcamCluster, ServerContext } from '../../../../src/generated/server/worldmonitor/webcam/v1/service_server';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/webcam/v1/service_server';
-import { geoSearchByBoxStrict, getHashFieldsBatchStrict, getCachedJsonBatch, runRedisPipeline } from '../../../_shared/redis';
+import { geoSearchByBoxStrict, getHashFieldsBatchStrict, getCachedJsonBatch, getKeyPrefix, runRedisPipeline } from '../../../_shared/redis';
 
 import { readRequiredSeed, SeedUnavailableError } from '../../../_shared/required-seed';
 
@@ -102,7 +102,11 @@ export async function listWebcams(_ctx: ServerContext, req: ListWebcamsRequest):
   // Read active version
   const version = await readRequiredSeed('webcam:cameras:active', value =>
     typeof value === 'string' && value.length > 0 ? value
-      : typeof value === 'number' && Number.isFinite(value) ? String(value) : undefined);
+      : typeof value === 'number' && Number.isFinite(value) ? String(value) : undefined)
+    .catch((error: unknown) => {
+      lastBatch = undefined;
+      throw error;
+    });
 
   const geoKey = `webcam:cameras:geo:${version}`;
   const metaKey = `webcam:cameras:meta:${version}`;
@@ -149,6 +153,26 @@ const TILE_ROWS = 180 / TILE_DEG;
 // rather than caching a truncated catalog.
 const CATALOG_MAX_CAMERAS = 20000;
 
+// The seeder swaps the pointer instead of editing a version. Retain only the
+// last tile batch, for at most a minute even if Redis evicts a tile early.
+const SEED_TTL_MS = 24 * 60 * 60 * 1000;
+type TileBatch = {
+  prefix: string;
+  version: string;
+  expiresAt: number;
+  tiles?: ReadonlyMap<string, TileCamera[]>;
+};
+let lastBatch: TileBatch | undefined;
+
+function isTileCamera(value: unknown): value is TileCamera {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Partial<TileCamera>;
+  return typeof row.webcamId === 'string' && row.webcamId.length > 0
+    && typeof row.title === 'string' && typeof row.category === 'string' && typeof row.country === 'string'
+    && typeof row.lat === 'number' && Math.abs(row.lat) <= 90
+    && typeof row.lng === 'number' && Math.abs(row.lng) <= 180;
+}
+
 const tileCol = (lng: number) => Math.max(0, Math.min(TILE_COLS - 1, Math.floor((lng + 180) / TILE_DEG)));
 const tileRow = (lat: number) => Math.max(0, Math.min(TILE_ROWS - 1, Math.floor((lat + 90) / TILE_DEG)));
 const tileKey = (version: string, col: number, row: number) => `webcam:tile:${version}:${col}:${row}`;
@@ -168,13 +192,35 @@ async function readTiles(
     }
   }
 
-  const cached = await getCachedJsonBatch([...wanted]);
-  if ([...wanted].every(key => Array.isArray(cached.get(key)))) {
-    return [...wanted].flatMap(key => cached.get(key) as TileCamera[]);
+  const keys = [...wanted];
+  const now = Date.now();
+  const prefix = getKeyPrefix();
+  const seededAt = Number(version);
+  const expiresAt = Math.min(now + 60_000, seededAt + SEED_TTL_MS);
+  const eligible = process.env.LOCAL_API_MODE !== 'tauri-sidecar'
+    && /^\d{13}$/.test(version) && seededAt <= now && now < expiresAt;
+  const prior = lastBatch;
+  if (eligible && prior?.prefix === prefix && prior.version === version && now < prior.expiresAt) {
+    const tiles = prior.tiles;
+    if (tiles && keys.every(key => tiles.has(key))) return keys.flatMap(key => tiles.get(key)!);
+  }
+
+  // Replace before awaiting Redis. A late read cannot restore a batch after
+  // another request observed a missing pointer, a version swap or a tile miss.
+  const batch: TileBatch = { prefix, version, expiresAt };
+  lastBatch = eligible ? batch : undefined;
+  let readFailed = false;
+  const cached = await getCachedJsonBatch(keys, false, () => { readFailed = true; });
+  if (keys.every(key => Array.isArray(cached.get(key)))) {
+    const rows = keys.flatMap(key => cached.get(key) as TileCamera[]);
+    if (eligible && !readFailed && rows.length < CATALOG_MAX_CAMERAS && rows.every(isTileCamera)) {
+      batch.tiles = cached as ReadonlyMap<string, TileCamera[]>;
+    }
+    return rows;
   }
 
   const tiles = await sharedBuildTiles(version, geoKey, metaKey);
-  return [...wanted].flatMap(key => tiles.get(key) ?? []);
+  return keys.flatMap(key => tiles.get(key) ?? []);
 }
 
 // Concurrent misses in one instance share a single rebuild per catalog
