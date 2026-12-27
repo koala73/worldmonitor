@@ -80,7 +80,7 @@ Not covered:
 - Two faults elsewhere. A failed channel read followed by a failed re-queue `LPUSH` can lose the alert. The relay logs it.
 - Two relays processing the same event.
 - `releaseRealtimeClaim` and `releaseDedupClaim`. Only tripwire alerts release a claim.
-- Shutdown. On SIGTERM the relay finishes the event it is sending, or puts it back on the queue after 40 s; `tests/notification-relay-shutdown.test.mjs` runs the real process.
+- Shutdown. On SIGTERM the relay waits up to 50 s for the event in progress, and then puts it back on the queue only if nobody was claimed for it; `tests/notification-relay-shutdown.test.mjs` runs the real process.
 - A relay killed mid-event. The popped event is gone, and the one user claimed but not yet sent stays suppressed for the dedup window. `tests/notification-relay-user-concurrency.test.mjs` pins that bound.
 - Quiet hours, digests, other channels and send failures. A failed send keeps its claim, so delivery is at most once.
 

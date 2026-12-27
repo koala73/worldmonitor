@@ -10,17 +10,35 @@ Module._load = function (request, ...rest) {
   return request === 'resend' ? { Resend: class {} } : load.call(this, request, ...rest);
 };
 
-const { queue = [], held = {}, rules = [], popMs = 0, sendMs = 20, brokenClaims = false } = JSON.parse(process.env.RELAY_WORLD);
+const {
+  queue = [], held = {}, rules = [], popMs = 0, sendMs = 20, firstSendMs = sendMs, pollEveryMs = 0,
+  channels = 'up', lateClaim = false,
+} = JSON.parse(process.env.RELAY_WORLD);
 
 // The shutdown bounds are tens of seconds: run them, and only them, 100 times faster.
 const realSetTimeout = globalThis.setTimeout;
-globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms >= 10_000 && ms <= 60_000 ? ms / 100 : ms, ...args);
+// The longest one is the wait for the event in progress.
+let deadlinePassed;
+const deadline = new Promise((resolve) => { deadlinePassed = resolve; });
+globalThis.setTimeout = (fn, ms, ...args) => {
+  if (!(ms >= 10_000 && ms <= 60_000)) return realSetTimeout(fn, ms, ...args);
+  return realSetTimeout(() => {
+    fn(...args);
+    if (ms >= 30_000) deadlinePassed();
+  }, ms / 100);
+};
+
+// Moves the clock on at each poll, for work the relay repeats every few minutes.
+const realNow = Date.now;
+let skippedMs = 0;
+Date.now = () => realNow() + skippedMs;
 
 const wait = (ms) => new Promise((resolve) => realSetTimeout(resolve, ms));
 const say = (line) => writeSync(1, `${line}\n`);
 const claims = new Map();
 const sent = [];
 let popped = 0;
+let sends = 0;
 
 function redis([name, key, ...args]) {
   switch (name) {
@@ -29,13 +47,17 @@ function redis([name, key, ...args]) {
       popped += 1;
       return queue.pop();
     }
-    case 'LPUSH': queue.unshift(args[0]); return queue.length;
+    case 'LPUSH':
+      if (key === 'wm:events:queue') say('requeued');
+      queue.unshift(args[0]);
+      return queue.length;
     case 'GET': return key.startsWith('relay:entitlement:') ? '1' : claims.get(key) ?? null;
     case 'MGET': return [key, ...args].map((name) => claims.get(name) ?? null);
     case 'SET':
       if (args.includes('NX') && claims.has(key)) return null;
       claims.set(key, args[0]);
       return 'OK';
+    case 'RPUSH': return (held[key] ??= []).push(args[0]);
     case 'LLEN': return held[key]?.length ?? 0;
     case 'LRANGE': return held[key] ?? [];
     case 'LREM': {
@@ -53,25 +75,42 @@ globalThis.fetch = async (input, init) => {
   if (url.hostname === 'api.telegram.org') {
     const chatId = JSON.parse(init.body).chat_id;
     say(`sending ${chatId}`);
-    await wait(sendMs);
+    sends += 1;
+    await wait(sends === 1 ? firstSendMs : sendMs);
     sent.push(chatId);
     return Response.json({ ok: true, result: { message_id: 1 } });
   }
   if (url.hostname === 'redis.test') {
     const body = init?.body ? JSON.parse(init.body) : url.pathname.slice(1).split('/').map(decodeURIComponent);
     if (Array.isArray(body[0])) return Response.json(body.map((command) => ({ result: redis(command) })));
-    if (brokenClaims && body[0] === 'SET' && body.includes('NX')) return new Response('down', { status: 500 });
+    // Answered just after the deadline, with an error.
+    if (lateClaim && body[0] === 'SET' && body.includes('NX')) {
+      say('claiming');
+      await deadline;
+      await wait(20);
+      return new Response('down', { status: 500 });
+    }
     const result = redis(body);
     if (body[0] === 'RPOP' && result) {
       say('popped');
       await wait(popMs);
     }
-    if (body[0] === 'RPOP' && !result) say('idle');
+    if (body[0] === 'LPUSH' && channels.startsWith('late')) await wait(100);
+    if (body[0] === 'RPOP' && !result) {
+      say('idle');
+      skippedMs += pollEveryMs;
+    }
     return Response.json({ result });
   }
   if (url.pathname === '/relay/enabled-rules') return Response.json(rules);
   if (url.pathname === '/relay/channels') {
     const { userId } = JSON.parse(init.body);
+    if (channels !== 'up') say('reading channels');
+    if (channels.startsWith('late')) {
+      await deadline;
+      await wait(20);
+    }
+    if (channels.endsWith('down')) return new Response('down', { status: 500 });
     return Response.json([{ channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: userId }]);
   }
   return Response.json({ ok: true });

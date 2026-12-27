@@ -69,7 +69,7 @@ test('an idle relay exits at once', async () => {
 });
 
 test('a second SIGTERM exits at once', async () => {
-  const world = { rules: users(8).map((u) => rule(u)), queue: [event('running')], sendMs: 300 };
+  const world = { rules: users(8).map((u) => rule(u)), queue: [event('running')], sendMs: 200 };
   let sends = 0;
   const { sent } = await runRelay(world, (line, signal) => {
     if (!line.startsWith('sending')) return;
@@ -79,19 +79,49 @@ test('a second SIGTERM exits at once', async () => {
   assert.equal(sent.length, 1, 'the first signal waits, the second does not');
 });
 
-test('an event too long for the wait goes back on the queue, and nobody is left claimed but unsent', async () => {
+test('an event nobody was claimed for by the deadline goes back on the queue and is not delivered here', async () => {
+  const world = { rules: [rule('u0')], queue: [event('slow')], channels: 'late' };
+  const { sent, claimed, queue } = await runRelay(world, once('reading channels'));
+  assert.deepEqual(queue, [event('slow')], 'the next relay delivers it');
+  assert.deepEqual([sent, claimed], [[], 0]);
+});
+
+test('an event already being sent at the deadline stays off the queue, so nobody is alerted twice', async () => {
   const world = { rules: users(20).map((u) => rule(u)), queue: [event('long')], sendMs: 60 };
   const { sent, claimed, queue } = await runRelay(world, once('sending'));
   assert.ok(sent.length > 1 && sent.length < 20, `sent ${sent.length}`);
-  assert.equal(claimed, sent.length);
-  assert.deepEqual(queue, [event('long')], 'the next relay serves the rest: these claims make it skip the others');
+  assert.ok(claimed - sent.length <= 1, `${claimed} claimed, ${sent.length} sent`);
+  assert.deepEqual(queue, []);
 });
 
-test('an event with an alert sent without a stored claim is not put back, so nobody is alerted twice', async () => {
-  const world = { rules: users(20).map((u) => rule(u)), queue: [event('long')], sendMs: 60, brokenClaims: true };
-  const { sent, queue } = await runRelay(world, once('sending'));
-  assert.ok(sent.length > 1 && sent.length < 20, `sent ${sent.length}`);
-  assert.deepEqual(queue, []);
+for (const [action, extra] of [['send', {}], ['quiet-hours hold', { quietHoursEnabled: true, quietHoursStart: 0, quietHoursEnd: 24, quietHoursOverride: 'batch_on_wake' }]]) {
+  test(`a claim pending at the deadline keeps the event off the queue, because it may still end in a ${action}`, async () => {
+    const world = { rules: [rule('u0', extra)], queue: [event('late')], lateClaim: true };
+    const { queue } = await runRelay(world, once('claiming'));
+    assert.deepEqual(queue, []);
+  });
+}
+
+test('an event re-queued after a failed channel read is not queued a second time at the deadline', async () => {
+  const world = { rules: [rule('u0')], queue: [event('unread')], channels: 'down' };
+  const { queue } = await runRelay(world, once('requeued'));
+  assert.deepEqual(queue.map((raw) => JSON.parse(raw).channelsFetchAttempts), [1]);
+});
+
+test('a channel read that fails after the deadline does not queue the event a second time', async () => {
+  const world = { rules: [rule('u0')], queue: [event('unread')], channels: 'late, then down' };
+  const { queue } = await runRelay(world, once('reading channels'));
+  assert.deepEqual(queue, [event('unread')]);
+});
+
+test('SIGTERM waits for an earlier quiet-hours drain that a newer one has overtaken', async () => {
+  const awake = { quietHoursEnabled: true, quietHoursStart: 0, quietHoursEnd: 0, quietHoursOverride: 'batch_on_wake' };
+  const world = { rules: [rule('u0', awake)], held: { 'digest:quiet-held:u0:full': [event('held')] }, pollEveryMs: 6 * 60_000, firstSendMs: 1200 };
+  let sends = 0;
+  const { sent } = await runRelay(world, (line, signal) => {
+    if (line.startsWith('sending') && ++sends === 2) signal();
+  });
+  assert.equal(sent.length, 2, 'both sends finished');
 });
 
 test('a quiet-hours batch being sent is taken off the held list, and no other batch is started', async () => {
