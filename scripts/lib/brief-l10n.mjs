@@ -406,7 +406,7 @@ const scaledNumber = (coefficient, factor) => ({ values: [coefficient * factor],
 // `spelled` finds English words the same translated word may stand for, so it
 // is not proof that a digit was kept. `needs` is what the digit must belong to.
 // "Two million" and "twenty-two" are other numbers.
-const enWord = (words) => new RegExp(`(?<!ty[- ])\\b(?:${words})\\b(?![- ](?:hundred|thousand|million|billion|trillion)\\b)`, 'gi');
+const enWord = (words) => new RegExp(`(?<!\\b(?:${EN_TENS.join('|')})[- ])\\b(?:${words})\\b(?![- ](?:hundred|thousand|million|billion|trillion)\\b)`, 'gi');
 const EN_ONE = enWord('one|single|lone|sole|someone|somebody|an? (?:person|human|dead|body|fatality|death)');
 const EN_TWO = enWord('two|both|pair|couple|twins?|twice|duo|dual|double|fortnight');
 const WORD_NUMBERS = {

@@ -607,6 +607,7 @@ describe('translate prompt and parser', () => {
         ['Attack kills 2 soldiers near border https://example.com/جنديين', 'هجوم يقتل جنوداً قرب الحدود https://example.com/جنديين'],
         // The word translates another number of the source.
         ['Attack kills 2 soldiers in two days of fighting', 'هجوم يقتل جنوداً خلال يومين من القتال'],
+        ['Police arrest 2 men in the city two soldiers defended', 'الشرطة تعتقل رجالاً في المدينة التي دافع عنها جنديان'],
         ['Attack kills 2 soldiers, two women among the wounded', 'هجوم يقتل جنوداً وامرأتين بين الجرحى'],
         ['Strike kills 1 in one of the worst attacks this year', 'ضربة توقع قتلى في واحدة من أسوأ الهجمات هذا العام'],
         ['Strike kills 1 in the worst attack this year', 'ضربة توقع قتلى في واحدة من أسوأ الهجمات هذا العام'],
