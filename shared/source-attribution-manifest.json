@@ -11733,7 +11733,7 @@
           "path": "scripts/freeze-resilience-ranking.mjs"
         },
         {
-          "path": "server/worldmonitor/intelligence/v1/get-country-facts.ts"
+          "path": "scripts/shared/country-facts-wikidata.mjs"
         }
       ]
     },
@@ -16265,6 +16265,9 @@
         },
         {
           "path": "scripts/seo-bing-collect.mjs"
+        },
+        {
+          "path": "scripts/shared/country-facts-wikidata.mjs"
         },
         {
           "path": "scripts/shared/notify-fields.cjs"

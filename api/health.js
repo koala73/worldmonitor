@@ -552,6 +552,7 @@ const STANDALONE_KEYS = {
   riskScoresHistory:     CII_RISK_SCORE_CACHE_KEYS.dailyHistoryIndex,
   ciiStructuralPrior:    'intelligence:cii-structural-prior:v1',
   ciiEconomicStress:     'intelligence:cii-economic-stress:v1',
+  countryFacts:          'intelligence:country-facts:wikidata:v1',
   countryHistory:        'history:country:index',
   usniFleet:             'usni-fleet:sebuf:v1',
   usniFleetStale:        'usni-fleet:sebuf:stale:v1',
@@ -1414,6 +1415,11 @@ const SEED_META = {
     key: 'seed-meta:intelligence:risk-scores-history', maxStaleMin: 30, minRecordCount: 31,
     activationKey: CII_RISK_SCORE_CACHE_KEYS.dailyHistoryActivation,
     cutover: { mode: 'activation-marker', fromKey: null, issue: 9354, activationKey: CII_RISK_SCORE_CACHE_KEYS.dailyHistoryActivation },
+  },
+  countryFacts: {
+    key: 'seed-meta:intelligence:country-facts', maxStaleMin: 4320, minRecordCount: 150,
+    activationKey: 'seed-activated:intelligence:country-facts',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12843, activationKey: 'seed-activated:intelligence:country-facts' },
   },
   countryHistory: {
     key: 'seed-meta:history:country', maxStaleMin: 2160, minRecordCount: 196,
@@ -3503,6 +3509,7 @@ const ON_DEMAND_KEYS = new Set([
   'investigationsIndex', // activation-gated standalone investigations snapshot
   'ciiEconomicStress', // pending until the first economic publication
   'ciiStructuralPrior', // pending until the first complete prior publication
+  'countryFacts',
   'countryHistory',
   // #6070 retired six expired deployment-order bridges after live producer
   // verification. Future temporary softening needs an activation marker or an
@@ -3616,6 +3623,7 @@ const ACTIVATION_MARKERS = {
   riskScoresHistory: SEED_META.riskScoresHistory.activationKey,
   ciiStructuralPrior: SEED_META.ciiStructuralPrior.activationKey,
   ciiEconomicStress: SEED_META.ciiEconomicStress.activationKey,
+  countryFacts: SEED_META.countryFacts.activationKey,
   countryHistory: SEED_META.countryHistory.activationKey,
   companyMonitoringWorker: 'seed-activated:company-monitoring:worker',
   shippingWebhookWorker: SEED_META.shippingWebhookWorker.activationKey,

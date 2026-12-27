@@ -6,10 +6,27 @@ import type {
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/intelligence/v1/service_server';
 
 import { isAssignedCountryCode } from '../../../../shared/country-code-resolve';
-import { cachedFetchJson } from '../../../_shared/redis';
+import { cachedFetchJson, cachedFetchJsonWithMeta, getCachedJson, setCachedJson } from '../../../_shared/redis';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
 import unToIso2Json from '../../../../scripts/shared/un-to-iso2.json';
 import { anyAbortSignal } from '../../../../api/_abort-signal.js';
+import {
+  COUNTRY_FACTS_TTL_SECONDS,
+  WIKIDATA_SPARQL_URL,
+  WIKIMEDIA_UA,
+  type WikidataBinding,
+  type WikiResult,
+  buildIso2ToM49,
+  countryFactsLastGoodKey,
+  countryFactsSeedKey,
+  displayCountryName,
+  hasWikidataFacts,
+  normalizeWikiResult,
+  parseWikidataFacts,
+  selectWikidataEntityIdForM49,
+  wikidataFactsQuery,
+  wikidataIdentityQuery,
+} from '../../../../scripts/shared/country-facts-wikidata.mjs';
 
 const FACTS_TTL = 86400;
 const NEGATIVE_TTL = 120;
@@ -21,23 +38,7 @@ const WIKIDATA_ATTEMPTS = 2;
 const WIKIDATA_BUDGET_MS = 12_000;
 // A retry with less time than this left cannot finish, so it is not started.
 const WIKIDATA_MIN_ATTEMPT_MS = 2_000;
-const WIKIMEDIA_UA = 'WorldMonitorCountryFacts/1.0 (https://worldmonitor.app; monitor@worldmonitor.app)';
-const ISO2_TO_M49 = Object.fromEntries(
-  Object.entries(unToIso2Json as Record<string, string>).map(([m49, iso2]) => [iso2, m49]),
-) as Record<string, string>;
-
-interface WikidataBinding {
-  country?: { value?: string };
-  countryLabel?: { value?: string };
-  m49?: { value?: string };
-  headLabel?: { value?: string };
-  officeLabel?: { value?: string };
-  population?: { value?: string };
-  area?: { value?: string };
-  capitalLabel?: { value?: string };
-  languageLabel?: { value?: string };
-  currencyLabel?: { value?: string };
-}
+const ISO2_TO_M49 = buildIso2ToM49(unToIso2Json as Record<string, string>);
 
 interface WikidataResponse {
   results?: { bindings?: WikidataBinding[] };
@@ -93,82 +94,73 @@ export async function getCountryFacts(
   };
 }
 
-interface WikiResult {
-  headOfState: string;
-  headOfStateTitle: string;
-  population: number;
-  areaSqKm: number;
-  capital: string;
-  languages: string[];
-  currencies: string[];
-  countryName: string;
+async function readSeededWikidata(code: string): Promise<WikiResult | null> {
+  const cached = await getCachedJson(countryFactsSeedKey(code), true);
+  return hasWikidataFacts(cached) ? normalizeWikiResult(code, cached) : null;
+}
+
+async function readLastGoodWikidata(code: string): Promise<WikiResult | null> {
+  const cached = await getCachedJson(countryFactsLastGoodKey(code));
+  return hasWikidataFacts(cached) ? normalizeWikiResult(code, cached) : null;
 }
 
 async function fetchWikidata(code: string): Promise<{ data: WikiResult | null; failed: boolean }> {
   if (!/^[A-Z]{2}$/.test(code)) return { data: null, failed: false };
   if (!ISO2_TO_M49[code]) return { data: null, failed: false };
+
+  const seeded = await readSeededWikidata(code);
+  if (seeded) return { data: seeded, failed: false };
+
+  const cacheKey = `intel:country-facts:wikidata:v7:${code}`;
   try {
-    const data = await cachedFetchJson<WikiResult>(
-      `intel:country-facts:wikidata:v7:${code}`,
+    const { data, source, leader } = await cachedFetchJsonWithMeta<WikiResult>(
+      cacheKey,
       FACTS_TTL,
       async (signal) => {
         const deadline = Date.now() + WIKIDATA_BUDGET_MS;
         const entityId = await resolveWikidataEntityId(code, signal, deadline);
         if (!entityId) return null;
-        const result = parseWikidataFacts(await queryWikidata(wikidataFactsQuery(entityId, code), signal, deadline));
-        if (!result) return null;
-        return { ...result, countryName: displayCountryName(code) || result.countryName };
+        const bindings = await queryWikidata(wikidataFactsQuery(entityId, code), signal, deadline);
+        const result = parseWikidataFacts(bindings);
+        if (!result && bindings.length > 0) throw new Error('Wikidata answered without readable labels');
+        return result && normalizeWikiResult(code, result);
       },
       NEGATIVE_TTL,
       { cacheFetcherErrors: false, timeoutMs: WIKIDATA_BUDGET_MS },
     );
+    if (hasWikidataFacts(data)) {
+      if (source === 'fresh' && leader) {
+        await setCachedJson(countryFactsLastGoodKey(code), data, COUNTRY_FACTS_TTL_SECONDS);
+      } else {
+        const existingLastGood = await readLastGoodWikidata(code);
+        if (!existingLastGood) {
+          await setCachedJson(countryFactsLastGoodKey(code), data, COUNTRY_FACTS_TTL_SECONDS);
+        }
+      }
+      return { data, failed: false };
+    }
+    const lastGood = await readLastGoodWikidata(code);
+    if (lastGood) return { data: lastGood, failed: true };
     return { data, failed: false };
   } catch {
-    return { data: null, failed: true };
+    const lastGood = await readLastGoodWikidata(code);
+    return { data: lastGood, failed: true };
   }
 }
 
 async function resolveWikidataEntityId(code: string, signal: AbortSignal, deadline: number): Promise<string | null> {
   return selectWikidataEntityId(
     code,
-    await queryWikidata(
-      `SELECT ?country ?countryLabel ?m49 WHERE { ?country wdt:P297 "${code}". OPTIONAL { ?country wdt:P2082 ?m49 } FILTER NOT EXISTS { ?country wdt:P576 ?dissolved } SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul" } } LIMIT 10`,
-      signal,
-      deadline,
-    ),
+    await queryWikidata(wikidataIdentityQuery(code), signal, deadline),
   );
 }
 
 export function selectWikidataEntityId(code: string, bindings: WikidataBinding[]): string | null {
-  const expectedM49 = ISO2_TO_M49[code];
-  if (!expectedM49) return null;
-
-  const candidates = new Map<string, Set<string>>();
-  for (const binding of bindings) {
-    const id = binding.country?.value?.match(/\/entity\/(Q\d+)$/)?.[1];
-    if (!id) continue;
-    const codes = candidates.get(id) ?? new Set<string>();
-    const m49 = binding.m49?.value;
-    if (m49) codes.add(m49);
-    candidates.set(id, codes);
-  }
-
-  const m49Matches = [...candidates.entries()]
-    .filter(([, codes]) => codes.has(expectedM49))
-    .map(([id]) => id);
-  if (m49Matches.length === 1) return m49Matches[0] ?? null;
-  if (m49Matches.length === 0 && candidates.size === 1) {
-    return candidates.keys().next().value ?? null;
-  }
-  return null;
-}
-
-function wikidataFactsQuery(entityId: string, code: string): string {
-  return `SELECT ?countryLabel ?headLabel ?officeLabel ?population ?area ?capitalLabel ?languageLabel ?currencyLabel WHERE { BIND(wd:${entityId} AS ?country) OPTIONAL { ?country p:P35 ?headStatement. ?headStatement ps:P35 ?head. FILTER NOT EXISTS { ?headStatement pq:P582 ?headEnd } OPTIONAL { ?headStatement pq:P39 ?office } } OPTIONAL { ?country wdt:P1082 ?population } OPTIONAL { ?country wdt:P2046 ?area } OPTIONAL { ?country wdt:P36 ?capital } OPTIONAL { ?country p:P37 ?languageStatement. ?languageStatement ps:P37 ?language. FILTER NOT EXISTS { ?languageStatement pq:P518 ?languageRegion } FILTER NOT EXISTS { ?languageStatement pq:P582 ?languageEnd } } OPTIONAL { ?country p:P38 ?currencyStatement. ?currencyStatement ps:P38 ?currency. FILTER NOT EXISTS { ?currencyStatement pq:P582 ?currencyEnd } FILTER NOT EXISTS { ?currencyStatement pq:P518 ?currencyRegion. ?currencyRegion wdt:P297 ?currencyRegionCode. FILTER(?currencyRegionCode != "${code}") } } SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul" } } ORDER BY ?capitalLabel ?languageLabel ?currencyLabel`;
+  return selectWikidataEntityIdForM49(ISO2_TO_M49[code], bindings);
 }
 
 async function queryWikidata(sparql: string, signal: AbortSignal, deadline: number): Promise<WikidataBinding[]> {
-  const url = `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`;
+  const url = `${WIKIDATA_SPARQL_URL}?format=json&query=${encodeURIComponent(sparql)}`;
 
   for (let attempt = 0; attempt < WIKIDATA_ATTEMPTS; attempt += 1) {
     if (attempt > 0) await new Promise(resolve => setTimeout(resolve, Math.min(1_000, 250 * 2 ** (attempt - 1)) * (0.5 + Math.random() * 0.5)));
@@ -203,62 +195,6 @@ async function queryWikidata(sparql: string, signal: AbortSignal, deadline: numb
   }
 
   throw new Error('Wikidata request failed');
-}
-
-function parseWikidataFacts(bindings: WikidataBinding[]): WikiResult | null {
-  if (bindings.length === 0) return null;
-
-  const firstLabel = (field: keyof WikidataBinding): string => {
-    for (const binding of bindings) {
-      const label = cleanLabel(binding[field]?.value);
-      if (label) return label;
-    }
-    return '';
-  };
-  const firstNumber = (field: 'population' | 'area'): number => {
-    for (const binding of bindings) {
-      const value = Number(binding[field]?.value);
-      if (Number.isFinite(value) && value > 0) return value;
-    }
-    return 0;
-  };
-
-  return {
-    headOfState: firstLabel('headLabel'),
-    headOfStateTitle: firstLabel('officeLabel'),
-    population: Math.trunc(firstNumber('population')),
-    areaSqKm: firstNumber('area'),
-    capital: firstLabel('capitalLabel'),
-    languages: uniqueLabels(bindings.map(binding => binding.languageLabel?.value)),
-    currencies: uniqueLabels(bindings.map(binding => binding.currencyLabel?.value)),
-    countryName: firstLabel('countryLabel'),
-  };
-}
-
-function cleanLabel(value: string | undefined): string {
-  const label = value?.trim() ?? '';
-  return /^Q\d+$/.test(label) ? '' : label;
-}
-
-function uniqueLabels(values: Array<string | undefined>): string[] {
-  const seen = new Set<string>();
-  const labels: string[] = [];
-  for (const value of values) {
-    const label = cleanLabel(value);
-    const key = label.toLocaleLowerCase('en');
-    if (!label || seen.has(key)) continue;
-    seen.add(key);
-    labels.push(label);
-  }
-  return labels;
-}
-
-function displayCountryName(code: string): string {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? '';
-  } catch {
-    return '';
-  }
 }
 
 interface WikiSummaryResult {

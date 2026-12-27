@@ -8,4 +8,5 @@ await runBundle('relay-backup', [
   { label: 'Global-Tenders', script: 'seed-global-tenders.mjs', seedMetaKey: 'economic:global-tenders', canonicalKey: 'economic:global-tenders:v1', completionMetaKey: 'seed-completion:economic:global-tenders', requireCanonical: true, intervalMs: DAY, timeoutMs: 180_000 },
   { label: 'UCDP-Events', script: 'seed-ucdp-events.mjs', seedMetaKey: 'conflict:ucdp-events', intervalMs: 6 * HOUR, timeoutMs: 300_000 },
   { label: 'WB-Indicators', script: 'seed-wb-indicators.mjs', seedMetaKey: 'economic:worldbank-techreadiness:v1', intervalMs: DAY, timeoutMs: 300_000 },
+  { label: 'Country-Facts', script: 'seed-country-facts.mjs', seedMetaKey: 'intelligence:country-facts', canonicalKey: 'intelligence:country-facts:wikidata:v1', completionMetaKey: 'seed-completion:intelligence:country-facts', requireCanonical: true, intervalMs: DAY, timeoutMs: 300_000 },
 ]);

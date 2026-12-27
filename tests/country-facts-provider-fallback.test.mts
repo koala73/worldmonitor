@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 
+import {
+  COUNTRY_FACTS_SEED_KEY_PREFIX,
+  countryFactsSeedKey,
+} from '../scripts/shared/country-facts-wikidata.mjs';
 import { __clearLocalUnavailableBackoffForTests } from '../server/_shared/redis.ts';
 import { drainResponseHeaders } from '../server/_shared/response-headers.ts';
 import {
@@ -832,5 +836,328 @@ describe('getCountryFacts provider contract', () => {
       areaSqKm: 41_543,
       countryName: 'Netherlands',
     });
+  });
+
+  it('serves seeded country facts from Redis without calling Wikidata', async () => {
+    configureRemoteRedis();
+    const redis = new Map<string, string>();
+    redis.set(
+      countryFactsSeedKey('TZ'),
+      JSON.stringify({
+        headOfState: 'Samia Suluhu Hassan',
+        headOfStateTitle: 'President of Tanzania',
+        population: 67_462_121,
+        areaSqKm: 947_303,
+        capital: 'Dodoma',
+        languages: ['Swahili', 'English'],
+        currencies: ['Tanzanian shilling'],
+        countryName: 'Tanzania',
+      }),
+    );
+
+    const redisGets: string[] = [];
+    let wikidataCalls = 0;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const raw = String(input instanceof Request ? input.url : input);
+      if (init?.method === 'POST' && init.body) {
+        const command = JSON.parse(String(init.body)) as [string, string, string];
+        if (command[0] === 'SET') redis.set(command[1], command[2]);
+        return new Response(JSON.stringify({ result: 'OK' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (raw.startsWith(`${REDIS_URL}/get/`)) {
+        const key = decodeURIComponent(raw.slice(`${REDIS_URL}/get/`.length));
+        redisGets.push(key);
+        assert.ok(
+          key.startsWith(COUNTRY_FACTS_SEED_KEY_PREFIX) || key.startsWith('intel:country-facts:wikisummary:'),
+          `Unexpected Redis read for seeded hit: ${key}`,
+        );
+        return new Response(JSON.stringify({ result: redis.get(key) ?? null }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const url = new URL(raw);
+      if (url.hostname === 'query.wikidata.org') {
+        wikidataCalls += 1;
+        throw new Error('Wikidata must not be called when seeded facts exist');
+      }
+      if (url.hostname === 'en.wikipedia.org') {
+        return new Response(JSON.stringify({ extract: 'Tanzania is a country in East Africa.' }));
+      }
+      throw new Error(`Unexpected country-facts request: ${raw}`);
+    }) as typeof fetch;
+
+    const { result, noCache } = await getCountryFactsWithCacheMarker('TZ');
+
+    assert.equal(wikidataCalls, 0);
+    assert.ok(redisGets.includes(countryFactsSeedKey('TZ')));
+    assert.equal(redisGets.some((key) => key.startsWith('intel:country-facts:wikidata:v7:')), false);
+    assert.equal(noCache, false);
+    assert.deepEqual(result, {
+      headOfState: 'Samia Suluhu Hassan',
+      headOfStateTitle: 'President of Tanzania',
+      wikipediaSummary: 'Tanzania is a country in East Africa.',
+      wikipediaThumbnailUrl: '',
+      population: 67_462_121,
+      capital: 'Dodoma',
+      languages: ['Swahili', 'English'],
+      currencies: ['Tanzanian shilling'],
+      areaSqKm: 947_303,
+      countryName: 'Tanzania',
+    });
+  });
+
+  it('retains last-good facts when Wikidata fails or exhausts its budget after cache expiry', async () => {
+    configureRemoteRedis();
+    const redis = new Map<string, string>();
+    const writes: string[] = [];
+    let wikidataMode: 'ok' | 'slow-fail' = 'ok';
+    let wikidataCalls = 0;
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const raw = String(input instanceof Request ? input.url : input);
+      if (init?.method === 'POST' && init.body) {
+        writes.push(String(init.body));
+        const command = JSON.parse(String(init.body)) as [string, string, string];
+        if (command[0] === 'SET') redis.set(command[1], command[2]);
+        return new Response(JSON.stringify({ result: 'OK' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (raw.startsWith(`${REDIS_URL}/get/`)) {
+        const key = decodeURIComponent(raw.slice(`${REDIS_URL}/get/`.length));
+        return new Response(JSON.stringify({ result: redis.get(key) ?? null }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      const url = new URL(raw);
+      if (url.hostname === 'en.wikipedia.org') {
+        return new Response(JSON.stringify({ extract: 'Turkey is a transcontinental country.' }));
+      }
+      if (url.hostname === 'query.wikidata.org') {
+        wikidataCalls += 1;
+        if (wikidataMode === 'slow-fail') {
+          return new Promise<Response>((_, reject) => {
+            setTimeout(() => reject(new Error('wikidata slow failure')), 10_500);
+          });
+        }
+        const query = url.searchParams.get('query') ?? '';
+        if (isWikidataIdentityQuery(query)) {
+          return new Response(JSON.stringify({
+            results: { bindings: [wikidataEntity('Q43', 'Turkey', '792')] },
+          }));
+        }
+        return new Response(JSON.stringify({
+          results: {
+            bindings: [{
+              countryLabel: wikidataValue('Turkey'),
+              headLabel: wikidataValue('Recep Tayyip Erdoğan'),
+              officeLabel: wikidataValue('President of Turkey'),
+              population: wikidataValue('85372377'),
+              area: wikidataValue('783562'),
+              capitalLabel: wikidataValue('Ankara'),
+              languageLabel: wikidataValue('Turkish'),
+              currencyLabel: wikidataValue('Turkish lira'),
+            }],
+          },
+        }));
+      }
+      throw new Error(`Unexpected country-facts request: ${raw}`);
+    }) as typeof fetch;
+
+    const initial = await getCountryFactsWithCacheMarker('TR');
+    assert.equal(initial.noCache, false);
+    assert.equal(initial.result.population, 85_372_377);
+    assert.equal(initial.result.capital, 'Ankara');
+
+    // Simulate 24h TTL expiry on the primary v7 key while last-good survives.
+    redis.delete('intel:country-facts:wikidata:v7:TR');
+    writes.length = 0;
+    wikidataMode = 'slow-fail';
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
+    };
+
+    let settled = false;
+    const pending = getCountryFactsWithCacheMarker('TR').then((value) => {
+      settled = true;
+      return value;
+    });
+    try {
+      await flush();
+      for (let elapsed = 0; elapsed < 15_000 && !settled; elapsed += 100) {
+        mock.timers.tick(100);
+        await flush();
+      }
+      assert.equal(settled, true);
+
+      const fallback = await pending;
+      assert.equal(fallback.noCache, true, 'stale fallback keeps X-No-Cache so CDN does not pin it for 24h');
+      assert.equal(fallback.result.population, 85_372_377);
+      assert.equal(fallback.result.capital, 'Ankara');
+      assert.equal(fallback.result.headOfState, 'Recep Tayyip Erdoğan');
+      assert.deepEqual(fallback.result.languages, ['Turkish']);
+      assert.deepEqual(fallback.result.currencies, ['Turkish lira']);
+      assert.equal(fallback.result.areaSqKm, 783_562);
+      assert.equal(wikidataCalls, 3, 'initial 2 queries + 1 timed-out attempt (no retry past budget)');
+      assert.equal(wikidataCacheWrites(writes).length, 0);
+      assert.equal(wikidataWritesContainNegSentinel(writes), false);
+    } finally {
+      for (let elapsed = 0; elapsed < 60_000 && !settled; elapsed += 1_000) {
+        mock.timers.tick(1_000);
+        await flush();
+      }
+      mock.timers.reset();
+    }
+
+    // Subsequent visitor during isolate backoff also gets last-good immediately without hitting Wikidata.
+    const duringBackoff = await getCountryFactsWithCacheMarker('TR');
+    assert.equal(duringBackoff.noCache, true);
+    assert.equal(duringBackoff.result.population, 85_372_377);
+    assert.equal(duringBackoff.result.capital, 'Ankara');
+    assert.equal(wikidataCalls, 3);
+  });
+
+  it('does not overwrite last-good with stripped Q-ID labels and serves retained facts', async () => {
+    configureRemoteRedis();
+    const redis = new Map<string, string>();
+    const writes: string[] = [];
+    const retainedFacts = {
+      headOfState: 'Recep Tayyip Erdoğan',
+      headOfStateTitle: 'President of Turkey',
+      population: 85_372_377,
+      areaSqKm: 783_562,
+      capital: 'Ankara',
+      languages: ['Turkish'],
+      currencies: ['Turkish lira'],
+      countryName: 'Turkey',
+    };
+    redis.set('intel:country-facts:wikidata:last-good:v1:TR', JSON.stringify(retainedFacts));
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const raw = String(input instanceof Request ? input.url : input);
+      if (init?.method === 'POST' && init.body) {
+        writes.push(String(init.body));
+        const command = JSON.parse(String(init.body)) as [string, string, string];
+        if (command[0] === 'SET') redis.set(command[1], command[2]);
+        return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
+      }
+      if (raw.startsWith(`${REDIS_URL}/get/`)) {
+        const key = decodeURIComponent(raw.slice(`${REDIS_URL}/get/`.length));
+        return new Response(JSON.stringify({ result: redis.get(key) ?? null }), { status: 200 });
+      }
+      const url = new URL(raw);
+      if (url.hostname === 'en.wikipedia.org') {
+        return new Response(JSON.stringify({ extract: 'Turkey summary.' }));
+      }
+      if (url.hostname === 'query.wikidata.org') {
+        const query = url.searchParams.get('query') ?? '';
+        if (isWikidataIdentityQuery(query)) {
+          return new Response(JSON.stringify({
+            results: { bindings: [wikidataEntity('Q43', 'Turkey', '792')] },
+          }));
+        }
+        return new Response(JSON.stringify({
+          results: {
+            bindings: [{
+              countryLabel: wikidataValue('Q43'),
+              capitalLabel: wikidataValue('Q3640'),
+              population: wikidataValue('90000000'),
+              area: wikidataValue('783562'),
+            }],
+          },
+        }));
+      }
+      throw new Error(`Unexpected country-facts request: ${raw}`);
+    }) as typeof fetch;
+
+    const { result, noCache } = await getCountryFactsWithCacheMarker('TR');
+    assert.equal(noCache, true);
+    assert.equal(result.population, 85_372_377);
+    assert.equal(result.capital, 'Ankara');
+    assert.equal(result.headOfState, 'Recep Tayyip Erdoğan');
+
+    const storedLastGood = JSON.parse(redis.get('intel:country-facts:wikidata:last-good:v1:TR') ?? '{}');
+    assert.equal(storedLastGood.population, 85_372_377);
+    assert.equal(writes.some((body) => body.includes('last-good')), false);
+
+    // Without retained facts, the answer stays out of the CDN and out of Redis.
+    redis.delete('intel:country-facts:wikidata:last-good:v1:TR');
+    __clearLocalUnavailableBackoffForTests();
+    const unlabelled = await getCountryFactsWithCacheMarker('TR');
+    assert.equal(unlabelled.noCache, true);
+    assert.equal(unlabelled.result.population, 0);
+    assert.equal(wikidataCacheWrites(writes).length, 0);
+  });
+
+  it('backfills last-good from a warm v7 cache hit when the seed has no facts', async () => {
+    configureRemoteRedis();
+    const redis = new Map<string, string>();
+    const warmFacts = {
+      headOfState: 'President Warm',
+      headOfStateTitle: 'president',
+      population: 68_000_000,
+      areaSqKm: 643_801,
+      capital: 'Paris',
+      languages: ['French'],
+      currencies: ['euro'],
+      countryName: 'France',
+    };
+    redis.set('intel:country-facts:wikidata:v7:FR', JSON.stringify(warmFacts));
+    redis.set(countryFactsSeedKey('FR'), JSON.stringify({
+      ...warmFacts,
+      headOfState: '',
+      headOfStateTitle: '',
+      population: 0,
+      areaSqKm: 0,
+      capital: '',
+      languages: [],
+      currencies: [],
+    }));
+    redis.set('intel:country-facts:wikisummary:FR', JSON.stringify({ extract: 'France summary.', thumbnailUrl: '' }));
+
+    let wikidataCalls = 0;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const raw = String(input instanceof Request ? input.url : input);
+      if (init?.method === 'POST' && init.body) {
+        const command = JSON.parse(String(init.body)) as [string, string, string];
+        if (command[0] === 'SET') redis.set(command[1], command[2]);
+        return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
+      }
+      if (raw.startsWith(`${REDIS_URL}/get/`)) {
+        const key = decodeURIComponent(raw.slice(`${REDIS_URL}/get/`.length));
+        return new Response(JSON.stringify({ result: redis.get(key) ?? null }), { status: 200 });
+      }
+      const url = new URL(raw);
+      if (url.hostname === 'query.wikidata.org') {
+        wikidataCalls += 1;
+        return new Response('gateway timeout', { status: 504 });
+      }
+      throw new Error(`Unexpected country-facts request: ${raw}`);
+    }) as typeof fetch;
+
+    const warmHit = await getCountryFactsWithCacheMarker('FR');
+    assert.equal(warmHit.noCache, false);
+    assert.equal(warmHit.result.population, 68_000_000);
+    assert.equal(wikidataCalls, 0);
+    assert.equal(
+      JSON.parse(redis.get('intel:country-facts:wikidata:last-good:v1:FR') ?? '{}').capital,
+      'Paris',
+    );
+
+    // After warm v7 expiry and a failing Wikidata call, backfilled last-good preserves facts.
+    redis.delete('intel:country-facts:wikidata:v7:FR');
+    const afterExpiry = await getCountryFactsWithCacheMarker('FR');
+    assert.equal(afterExpiry.noCache, true);
+    assert.equal(afterExpiry.result.population, 68_000_000);
+    assert.equal(afterExpiry.result.capital, 'Paris');
   });
 });
