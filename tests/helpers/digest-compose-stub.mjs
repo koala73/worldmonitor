@@ -1,9 +1,10 @@
 // Preload (`node --import`) for running scripts/seed-digest-notifications.mjs
 // against an in-memory Redis, Convex relay and OpenRouter. STUB_FIXTURE is JSON:
-//   users: [{ id, briefOnly?, rules?: [{ variant, sensitivity, due, lastSentHoursAgo? }],
+//   users: [{ id, briefOnly?, rules?: [{ variant, sensitivity, due, dueInHours?, lastSentHoursAgo? }],
 //             tz, tier, countries, beats, ticker, briefLanguage, prior: 'reuse' | 'stale' }]
 //   latencyMs: { redis, convex, llm }  mean wait; each request gets 0.5x to 1.5x of it
 //   now: epoch ms; frozen: true pins the clock there; clockSpeed runs it faster
+//   jumpAfter: { userId, ms }  moves the clock once, when that user's brief is stored
 //   failStore: [userId]   failLlmOnce: [stage]
 //   failConvex: { userId: 429 | 'timeout' }  for that user's preferences and follows
 // Writes the counters and every stored brief to STUB_STATS_FILE on exit.
@@ -13,11 +14,12 @@ import Module from 'node:module';
 
 const F = JSON.parse(process.env.STUB_FIXTURE);
 const sha = (text) => createHash('sha256').update(text).digest('hex');
-const stats = { llm: {}, convex: {}, redis: 0, emails: {}, briefs: {}, passMs: [], maxLlm: 0, maxComposing: 0 };
+const stats = { llm: {}, convex: {}, redis: 0, emails: {}, briefs: {}, storedAt: {}, passMs: [], maxLlm: 0, maxComposing: 0 };
 
 const RealDate = Date;
 const realStart = RealDate.now();
-const nowMs = () => (F.frozen ? F.now : F.now + (RealDate.now() - realStart) * (F.clockSpeed ?? 1));
+let jumpedMs = 0;
+const nowMs = () => (F.frozen ? F.now : F.now + (RealDate.now() - realStart) * (F.clockSpeed ?? 1)) + jumpedMs;
 globalThis.Date = class extends RealDate {
   constructor(...args) { if (args.length > 0) super(...args); else super(nowMs()); }
   static now() { return nowMs(); }
@@ -96,7 +98,14 @@ function redis([name, key, ...args]) {
   if (command === 'SETEX') {
     const userId = /^brief:(?:l10n:|latest:)?(user_[^:]+)/.exec(key)?.[1];
     if (userId && F.failStore?.includes(userId)) throw new Error('OOM');
-    if (key.startsWith('brief:latest:')) composing.delete(userId);
+    if (key.startsWith('brief:latest:')) {
+      composing.delete(userId);
+      stats.storedAt[userId] = nowMs();
+      if (F.jumpAfter?.userId === userId) {
+        jumpedMs = F.jumpAfter.ms;
+        stats.composingAtJump = [...composing];
+      }
+    }
     if (userId) (stats.briefs[userId] ??= {})[key] = args[1];
     store.set(key, args[1]);
     return 'OK';
@@ -137,7 +146,7 @@ function convex(path, body) {
   if (path === '/relay/digest-rules') {
     return F.users.flatMap((user) => (user.rules ?? []).map((rule) => ({
       userId: user.id, variant: rule.variant, enabled: true, digestMode: 'daily', channels: ['email'], aiDigestEnabled: true,
-      sensitivity: rule.sensitivity, digestTimezone: user.tz, digestHour: (localHour(user.tz) + (rule.due ? 0 : 5)) % 24,
+      sensitivity: rule.sensitivity, digestTimezone: user.tz, digestHour: (localHour(user.tz) + (rule.due ? 0 : rule.dueInHours ?? 5)) % 24,
       updatedAt: 1,
     })));
   }
