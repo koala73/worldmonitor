@@ -149,9 +149,10 @@ function hasSingleValue(params: URLSearchParams, key: string): boolean {
  * compare: re-encoding would normalise `flow_limit=%35%30` into `flow_limit=50` and
  * silently widen the accepted shape.
  *
- * Strips `rpc` ONLY when every value equals the final path segment — i.e. only the
- * router's own echo. A caller-appended `?rpc=<anything-else>` is left in place and
- * still fails the shape check, so this is not a bypass vector.
+ * Strips `rpc` ONLY when it appears once and equals the final path segment — i.e. only
+ * the router's own echo. A caller-appended `?rpc=<anything-else>` or a repeated echo is
+ * left in place and still fails the shape check, so neither is a bypass vector nor a way
+ * to mint extra CDN entries.
  */
 function stripRouterInjectedRpcEcho(url: URL): string {
   const raw = url.search.startsWith('?') ? url.search.slice(1) : url.search;
@@ -164,7 +165,7 @@ function stripRouterInjectedRpcEcho(url: URL): string {
   const parts = raw.split('&');
   const rpcParts = parts.filter((part) => part === 'rpc' || part.startsWith('rpc='));
   if (rpcParts.length === 0) return raw;
-  if (!rpcParts.every((part) => part === echo)) return raw;
+  if (rpcParts.length !== 1 || rpcParts[0] !== echo) return raw;
 
   return parts.filter((part) => part !== echo).join('&');
 }

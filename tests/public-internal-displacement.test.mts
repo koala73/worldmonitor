@@ -84,6 +84,7 @@ describe('internal displacement public read', () => {
       '', '?public=0', '?public=1&public=1', '?public=%31', '?public=1&x=1', '?x=1&public=1', '?PUBLIC=1',
       '?country_code=SDN', '?public=1&country_code=SDN', '?country_code=SDN&public=1', '?public=1&country_code=',
       '?public=1&country_code=zzz', '?public=1&countryCode=SDN', '?public=1&rpc=other', '?public=1&',
+      '?public=1&rpc=get-internal-displacement&rpc=get-internal-displacement',
     ]) {
       assert.equal(isPublicSharedRpcRequest(`${URL_BASE}${query}`), false, query);
       assert.equal((await send(query)).status, 401, query);

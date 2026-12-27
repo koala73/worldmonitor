@@ -36,7 +36,11 @@ test('DTM keeps region and route counts separate and excludes unlocated rows', (
   assert.deepEqual(markers.map(m => [m.kind, m.count]), [['dtm-route', 300], ['dtm-region', 300]]);
   // IOM counts the people; these sources place them on the map.
   for (const marker of markers) {
-    assert.ok(renderDisplacementPopup(marker).includes('Source: IOM DTM · OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps</div>'));
+    const popup = document.createElement('div');
+    popup.innerHTML = renderDisplacementPopup(marker);
+    const credit = popup.querySelector('.popup-attribution')!;
+    assert.equal(credit.textContent, 'Source: IOM DTM · OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps');
+    assert.equal(credit.querySelector('a')?.getAttribute('href'), 'https://fieldmaps.io/');
   }
   assert.deepEqual(internalDisplacementMarkers({ operations: [], regions: [], routes: [] }), []);
 });
