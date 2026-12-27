@@ -104,10 +104,15 @@ export function inferExactSourceGateOwnership(
     : null;
 }
 
-function filterFeedsToAvailable(
+function isSubset(values: ReadonlySet<string>, of: ReadonlySet<string>): boolean {
+  for (const value of values) if (!of.has(value)) return false;
+  return true;
+}
+
+function filterFeeds(
   feedsByCategory: FeedsByCategory,
   intelSources: ReadonlyArray<FeedItem>,
-  availableNames: ReadonlySet<string>,
+  include: (name: string) => boolean,
 ): { feeds: FeedsByCategory; intel: FeedItem[] } {
   const feeds: FeedsByCategory = {};
   for (const [category, entries] of Object.entries(feedsByCategory)) {
@@ -115,12 +120,23 @@ function filterFeedsToAvailable(
       feeds[category] = entries;
       continue;
     }
-    feeds[category] = entries.filter((entry) => availableNames.has(entry.name));
+    feeds[category] = entries.filter((entry) => include(entry.name));
   }
   return {
     feeds,
-    intel: intelSources.filter((entry) => availableNames.has(entry.name)),
+    intel: intelSources.filter((entry) => include(entry.name)),
   };
+}
+
+function countNamesOutside(
+  { feeds, intel }: ReturnType<typeof filterFeeds>,
+  names: ReadonlySet<string>,
+): number {
+  const outside = new Set<string>();
+  for (const entries of [...Object.values(feeds), intel]) {
+    for (const { name } of entries ?? []) if (!names.has(name)) outside.add(name);
+  }
+  return outside.size;
 }
 
 /**
@@ -133,6 +149,11 @@ function filterFeedsToAvailable(
  * this stage's cap result". Exact set de-duplication keeps the result bounded.
  * A preference migration can then match one of these states without guessing
  * whether an arbitrary entry was a user choice.
+ *
+ * Pass `matching` to get only the state equal to that set, if there is one.
+ * A state is only ever copied or added to, so one that already holds a name
+ * outside `matching` cannot lead to it and is dropped at once. Enumerating
+ * every state instead takes seconds across all catalog languages.
  */
 export function computeRolloutLegacyDisabledStates(
   feedsByCategory: FeedsByCategory,
@@ -141,13 +162,8 @@ export function computeRolloutLegacyDisabledStates(
   cap: number,
   baselineProtectedNames: ReadonlySet<string>,
   stages: ReadonlyArray<SourceCapRolloutStage>,
+  matching?: ReadonlySet<string>,
 ): Set<string>[] {
-  const allConfiguredNames = new Set<string>();
-  for (const entries of Object.values(feedsByCategory)) {
-    for (const entry of entries ?? []) allConfiguredNames.add(entry.name);
-  }
-  for (const entry of intelSources) allConfiguredNames.add(entry.name);
-
   const allIntroducedNames = new Set<string>();
   for (const stage of stages) {
     for (const name of stage.introducedNames) {
@@ -158,19 +174,22 @@ export function computeRolloutLegacyDisabledStates(
     }
   }
 
-  const availableNames = new Set(
-    [...allConfiguredNames].filter((name) => !allIntroducedNames.has(name)),
-  );
+  if (matching && !isSubset(initialDisabled, matching)) return [];
+
   const states = new Map<string, Set<string>>();
-  const remember = (state: ReadonlySet<string>) => {
-    const copy = new Set(state);
-    states.set(canonicalStringSet(copy), copy);
+  const remember = (state: Set<string>) => {
+    // Every state here is a subset of `matching`, so the names it still lacks
+    // identify it without sorting the whole set.
+    const key = matching
+      ? JSON.stringify([...matching].filter((name) => !state.has(name)))
+      : canonicalStringSet(state);
+    states.set(key, state);
   };
-  const applyCap = (
+  const rememberCapped = (
     state: ReadonlySet<string>,
     protectedNames: ReadonlySet<string>,
-    catalog: ReturnType<typeof filterFeedsToAvailable>,
-  ): Set<string> => {
+    catalog: ReturnType<typeof filterFeeds>,
+  ) => {
     const { autoDisabled } = selectSourcesUnderCap(
       catalog.feeds,
       catalog.intel,
@@ -178,21 +197,46 @@ export function computeRolloutLegacyDisabledStates(
       cap,
       protectedNames,
     );
-    return new Set([...state, ...autoDisabled]);
+    if (matching && !isSubset(autoDisabled, matching)) return;
+    remember(new Set([...state, ...autoDisabled]));
   };
 
-  remember(initialDisabled);
-  const baselineCatalog = filterFeedsToAvailable(feedsByCategory, intelSources, availableNames);
-  remember(applyCap(initialDisabled, baselineProtectedNames, baselineCatalog));
+  // Every state contains `initialDisabled`, so the cap never considers those names.
+  const candidates = filterFeeds(feedsByCategory, intelSources, (name) => !initialDisabled.has(name));
+  if (matching) {
+    // Only the initial state can match when the list has fewer than `cap` names
+    // outside it (a cap that disables anything keeps exactly `cap`), or when it
+    // holds a name that every cap protects.
+    const protections = [baselineProtectedNames, ...stages.map((stage) => stage.protectedNames)];
+    const holdsProtectedName = protections.every((names) => names.size <= cap)
+      && [...baselineProtectedNames].some((name) => (
+        matching.has(name) && !initialDisabled.has(name) && protections.every((names) => names.has(name))
+      ));
+    if (holdsProtectedName || countNamesOutside(candidates, matching) < cap) {
+      return initialDisabled.size === matching.size ? [new Set(initialDisabled)] : [];
+    }
+  }
+  const unreleasedNames = new Set(allIntroducedNames);
+  const releasedCatalog = () => filterFeeds(
+    candidates.feeds,
+    candidates.intel,
+    (name) => !unreleasedNames.has(name),
+  );
+
+  remember(new Set(initialDisabled));
+  rememberCapped(initialDisabled, baselineProtectedNames, releasedCatalog());
 
   for (const stage of stages) {
-    for (const name of stage.introducedNames) availableNames.add(name);
-    const catalog = filterFeedsToAvailable(feedsByCategory, intelSources, availableNames);
-    const priorStates = [...states.values()];
-    for (const state of priorStates) remember(applyCap(state, stage.protectedNames, catalog));
+    for (const name of stage.introducedNames) unreleasedNames.delete(name);
+    const catalog = releasedCatalog();
+    // The cap disables everything but `cap` names. Once more than that many
+    // released names are outside `matching`, no capped state fits, now or later.
+    if (matching && countNamesOutside(catalog, matching) > cap) break;
+    for (const state of [...states.values()]) rememberCapped(state, stage.protectedNames, catalog);
   }
 
-  return [...states.values()];
+  const reached = [...states.values()];
+  return matching ? reached.filter((state) => state.size === matching.size) : reached;
 }
 
 /**

@@ -303,6 +303,15 @@ body {
   min-width: 100vw;
 }
 
+/* Easing for always-on decorative pulses. Smooth easing makes the compositor
+   draw every display frame (120 per second on many laptops) for as long as one
+   such element is on screen; steps draw only when the value changes, a few times
+   a second. Spinners, loading indicators and scrolling text stay smooth.
+   tests/ambient-pulse-stepped.test.mjs lists which is which. */
+:root {
+  --wm-ambient-pulse-easing: steps(4, end);
+}
+
 /* Pause all animations when tab is hidden or idle */
 body.animations-paused *,
 body.animations-paused *::before,
@@ -1163,7 +1172,7 @@ canvas,
   height: 6px;
   border-radius: 50%;
   background: var(--green);
-  animation: pulse-dot 2s infinite;
+  animation: pulse-dot 2s var(--wm-ambient-pulse-easing) infinite;
 }
 
 .status-indicator--cached .status-dot {
@@ -3071,7 +3080,7 @@ body.panel-resize-active iframe {
   background: currentColor;
   transform: translateY(-50%);
   opacity: 1;
-  animation: live-badge-dot-pulse 1.8s ease-in-out infinite;
+  animation: live-badge-dot-pulse 1.8s var(--wm-ambient-pulse-easing) infinite;
   will-change: opacity, transform;
 }
 
@@ -4288,7 +4297,7 @@ body.panel-resize-active iframe {
   opacity: 0;
   transform: scale(1);
   pointer-events: none;
-  animation: live-pulse-ring 1.6s ease-out infinite;
+  animation: live-pulse-ring 1.6s var(--wm-ambient-pulse-easing) infinite;
   will-change: opacity, transform;
 }
 
@@ -4816,7 +4825,7 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
   height: 6px;
   border-radius: 50%;
   background: var(--red);
-  animation: live-blink 1.5s ease-in-out infinite;
+  animation: live-blink 1.5s var(--wm-ambient-pulse-easing) infinite;
   flex-shrink: 0;
 }
 
@@ -5263,7 +5272,7 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
 .alert-tag {
   background: var(--red);
   color: var(--bg);
-  animation: pulse-alert 1s infinite;
+  animation: pulse-alert 1s var(--wm-ambient-pulse-easing) infinite;
 }
 
 .lang-badge {
@@ -5294,7 +5303,7 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
 .phase-badge.breaking {
   background: var(--orange, #f97316);
   color: var(--bg);
-  animation: pulse-alert 1.5s infinite;
+  animation: pulse-alert 1.5s var(--wm-ambient-pulse-easing) infinite;
 }
 
 .phase-badge.developing {
@@ -5935,7 +5944,7 @@ a.item-title:hover {
 
 /* Velocity */
 .velocity-badge.spike {
-  animation: pulse-velocity 1.5s infinite;
+  animation: pulse-velocity 1.5s var(--wm-ambient-pulse-easing) infinite;
 }
 
 @keyframes pulse-velocity {
@@ -5981,7 +5990,7 @@ a.item-title:hover {
 .deviation-indicator.spike {
   background: color-mix(in srgb, var(--semantic-critical) 20%, transparent);
   color: var(--red-text, var(--red));
-  animation: pulse-alert 1s infinite;
+  animation: pulse-alert 1s var(--wm-ambient-pulse-easing) infinite;
 }
 
 .deviation-indicator.quiet {
@@ -15605,7 +15614,7 @@ button.popup-link {
   height: 6px;
   border-radius: 50%;
   background: var(--semantic-critical);
-  animation: live-dot-pulse 2s ease-in-out infinite;
+  animation: live-dot-pulse 2s var(--wm-ambient-pulse-easing) infinite;
 }
 
 @keyframes live-dot-pulse {
@@ -15614,7 +15623,7 @@ button.popup-link {
 }
 
 .panel-new-badge.pulse {
-  animation: badge-pulse 1.5s ease-in-out infinite;
+  animation: badge-pulse 1.5s var(--wm-ambient-pulse-easing) infinite;
   will-change: transform;
 }
 
@@ -15626,7 +15635,7 @@ button.popup-link {
   box-shadow: 0 0 8px 2px var(--overlay-heavy);
   opacity: 0;
   pointer-events: none;
-  animation: badge-pulse-glow 1.5s ease-in-out infinite;
+  animation: badge-pulse-glow 1.5s var(--wm-ambient-pulse-easing) infinite;
   will-change: opacity;
 }
 
@@ -19034,7 +19043,7 @@ button.popup-link {
   transform: scale(1);
   transform-origin: center;
   pointer-events: none;
-  animation: findings-pulse 2s ease-out infinite;
+  animation: findings-pulse 2s var(--wm-ambient-pulse-easing) infinite;
   will-change: opacity, transform;
 }
 
@@ -19145,7 +19154,7 @@ button.popup-link {
 .findings-badge.critical {
   background: rgba(255, 59, 48, 0.3);
   color: var(--semantic-critical-text, var(--semantic-critical));
-  animation: critical-pulse 1.5s ease-in-out infinite;
+  animation: critical-pulse 1.5s var(--wm-ambient-pulse-easing) infinite;
 }
 
 .popup-toggle-row {
@@ -19290,7 +19299,7 @@ button.popup-link {
 .finding-confidence.critical {
   background: rgba(255, 59, 48, 0.3);
   color: var(--semantic-critical-text, var(--semantic-critical));
-  animation: critical-pulse 1.5s ease-in-out infinite;
+  animation: critical-pulse 1.5s var(--wm-ambient-pulse-easing) infinite;
 }
 
 .finding-confidence.high {
@@ -20161,7 +20170,7 @@ button.popup-link {
     0 0 6px rgba(0, 229, 255, 0.3),
     0 0 20px rgba(0, 229, 255, 0.15),
     inset 0 0 8px rgba(0, 229, 255, 0.05);
-  animation: globe-beta-pulse 2.5s ease-in-out infinite;
+  animation: globe-beta-pulse 2.5s var(--wm-ambient-pulse-easing) infinite;
   pointer-events: none;
   align-self: flex-end;
 }
@@ -25333,7 +25342,7 @@ body.map-width-resizing {
   padding: 1px 4px;
   border-radius: 3px;
   line-height: 1;
-  animation: pulse-live 2s infinite ease-in-out;
+  animation: pulse-live 2s infinite var(--wm-ambient-pulse-easing);
 }
 
 @keyframes pulse-live {

@@ -22,6 +22,8 @@ for (const [entry, budget] of [
   // once and leaves the provider blank when it equals the host, 1,038,365 -> 1,032,208 bytes.
   // The Data Centers layer's QLever and PNNL rows (#12356): 1,032,506 bytes.
   ['api/mcp.ts', 1024 * 1014],
+  // The same handler pinned next to Redis, deployed as its own function.
+  ['api/mcp-near-redis.ts', 1024 * 1014],
   ['api/displacement/v1/[rpc].ts', 300 * 1024],
   // Orbital Watch point and country RPCs: about 166 KiB after #10725 added per-mission coverage grids (85 KB minified);
   // the budget leaves room for one more mission grid.
