@@ -4,8 +4,12 @@ package worldmonitor.orbital.v1;
 
 import "sebuf/http/annotations.proto";
 
-// ListImagingSatellitesRequest takes no filters: the catalog is one small shared document.
-message ListImagingSatellitesRequest {}
+// ListImagingSatellitesRequest asks for the whole catalog, or one sensor family of it.
+message ListImagingSatellitesRequest {
+  // SensorProfile id to keep, e.g. "icesat-2": profiles, satellites and ring elements of that family only.
+  // Empty returns the whole catalog; an unknown id returns empty lists.
+  string profile_id = 1 [(sebuf.http.query) = {name: "profile_id"}];
+}
 
 // OmmElements is one set of published OMM mean elements, in CelesTrak's GP fields.
 message OmmElements {
