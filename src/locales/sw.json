@@ -2613,7 +2613,7 @@
       "hideMap": "Ficha Ramani",
       "clearTrails": "Njia wazi",
       "locate": "Onyesha mahali nilipo",
-      "aisNotice": "Nafasi za meli zinaweza kuwa isiyo kamili au kuwa na kuchelewa. Haisemi kwa urambazaji, usalama au kufuata sheria.",
+      "aisNotice": "Nafasi za meli zinaweza kuwa hazijakamilika au zimechelewa. Usitumie kwa urambazaji, usalama au kufuata sheria.",
       "aisNoCoverage": "Hakuna kufuatilia AIS: {{names}}",
       "aisCredits": "Data ya meli:"
     },
