@@ -48,10 +48,12 @@ async function enrich(items: DigestItem[], lang: string, rows: Record<string, un
   process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     const commands = JSON.parse(String(init?.body)) as string[][];
-    return new Response(JSON.stringify(commands.map(([, key]) => {
-      read.push(key);
-      return { result: key in rows ? JSON.stringify(rows[key]) : null };
-    })), { status: 200 });
+    return new Response(JSON.stringify(commands.map(([, ...keys]) => ({
+      result: keys.map((key) => {
+        read.push(key);
+        return key in rows ? JSON.stringify(rows[key]) : null;
+      }),
+    }))), { status: 200 });
   }) as typeof fetch;
   try {
     await enrichWithAiCache(items, lang);
