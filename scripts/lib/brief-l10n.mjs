@@ -1139,9 +1139,8 @@ function buildLocalizedStory(story, shared) {
   return out;
 }
 
-// A thread whose teaser is a text of an English story stays in English with it.
-function translateThreads(threads, map, englishTexts) {
-  return threads.map((t) => (englishTexts.has(t.teaser)
+function translateThreads(threads, map, isEnglish) {
+  return threads.map((t) => (isEnglish(t)
     ? { tag: t.tag, teaser: t.teaser, lang: 'en' }
     : { tag: tr(map, t.tag), teaser: tr(map, t.teaser) }));
 }
@@ -1307,17 +1306,22 @@ export async function localizeBrief(input) {
   if (stats.englishStories === stories.length) return { ok: false, reason: sharedReason, stats };
   if (user.faults.size > 0) return { ok: false, reason: user.timedOut ? 'timeout' : 'user-invalid', stats };
 
-  // Texts only English stories carry. A thread made from one stays in English,
-  // even when that text itself was translated.
-  const translatedTexts = new Set(storyGroups.filter((_, i) => translated[i]).flat());
-  const englishTexts = new Set(storyGroups.flat().filter((text) => !translatedTexts.has(text)));
+  // A thread made from an English story stays in English with it, even when its
+  // text was translated. When several stories carry the text, the thread's tag
+  // (the story's category) says which one it was made from.
+  const isEnglishThread = ({ tag, teaser }) => {
+    const carrying = stories.map((_, i) => i).filter((i) => storyGroups[i].includes(teaser));
+    const tagged = carrying.filter((i) => stories[i].category === tag);
+    const from = tagged.length > 0 ? tagged : carrying;
+    return from.length > 0 && from.every((i) => !translated[i]);
+  };
   const all = new Map([...shared.map, ...user.map]);
   let localized;
   let localizedSynthesis = null;
   try {
     const localizedStories = stories.map((s, i) => (translated[i] ? buildLocalizedStory(s, shared.map) : { ...s, lang: 'en' }));
     let threads = deriveThreadsFromOrderedStories(localizedStories);
-    if (threads.length === 0) threads = translateThreads(canonicalThreads, all, englishTexts);
+    if (threads.length === 0) threads = translateThreads(canonicalThreads, all, isEnglishThread);
     localized = {
       version: BRIEF_LOCALIZED_ENVELOPE_VERSION,
       lang,
@@ -1341,7 +1345,7 @@ export async function localizeBrief(input) {
     if (synthesis) {
       localizedSynthesis = {
         lead: tr(all, synthesis.lead),
-        threads: translateThreads(synthThreads, all, englishTexts),
+        threads: translateThreads(synthThreads, all, isEnglishThread),
         signals: synthSignals.map((s) => tr(all, s)),
       };
     }

@@ -1527,6 +1527,20 @@ describe('a story that cannot be translated', () => {
     assert.deepEqual(result.synthesis.threads, expected);
   });
 
+  it('a text it shares with a translated story: the thread with its category is English, the other is not', async () => {
+    const text = story(2).description;
+    const env = brief([story(1, { category: 'Piracy', description: text }), story(2)]);
+    const syn = { ...synthesis(), threads: [{ tag: 'Piracy', teaser: text }, { tag: 'Energy', teaser: text }] };
+    // With the label translated, and with it failed too.
+    for (const bad of [/strait 1/, /^Piracy$|strait 1/]) {
+      const { result } = await run({ envelope: env, synthesis: syn, shared: makeDeps(refuse(bad)) });
+      assertStoriesInEnglish(result, [0], env);
+      const expected = [{ tag: 'Piracy', teaser: text, lang: 'en' }, { tag: 'FR Energy', teaser: toFr(text) }];
+      assert.deepEqual(result.envelope.data.digest.threads, expected);
+      assert.deepEqual(result.synthesis.threads, expected);
+    }
+  });
+
   it('a failed category label costs the brief, unless only failed stories use it', async () => {
     const env = brief([story(1, { category: 'Piracy' }), story(2)]);
     const label = await run({ envelope: env, shared: makeDeps(refuse(/^Piracy$/)) });
