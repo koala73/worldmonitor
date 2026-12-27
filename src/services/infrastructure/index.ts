@@ -11,7 +11,7 @@ import type { ListInternetConnectivityResponse, ListInternetDdosAttacksResponse,
 import type { InternetOutage } from '@/types';
 import { createCircuitBreaker, type BreakerDataState } from '@/utils/circuit-breaker';
 import { isFeatureAvailable } from '../runtime-config';
-import { getHydratedData } from '@/services/bootstrap';
+import { getHydratedData, getOmittedBootstrapEntry } from '@/services/bootstrap';
 import { dataFreshness } from '@/services/data-freshness';
 import { InfrastructureServiceClient } from '@/services/generated-rpc-clients';
 import { combineAbortSignals, createTimeoutSignal } from '@/services/timeout-signal';
@@ -144,6 +144,9 @@ export async function fetchOutageReports(): Promise<ProtoOutage[]> {
         cursor: '',
       });
     }, emptyOutageFallback);
+    const saved = getOmittedBootstrapEntry('outages', resp === emptyOutageFallback);
+    const rows = (saved?.data as ListInternetOutagesResponse | undefined)?.outages;
+    if (Array.isArray(rows) && rows.length) return rows;
   }
 
   if (resp.outages.length > 0) {
@@ -179,11 +182,17 @@ export async function fetchDdosAttacks(): Promise<ListInternetDdosAttacksRespons
     return normalized;
   }
 
-  return ddosBreaker.execute(async () => {
+  const response = await ddosBreaker.execute(async () => {
     const response = await client.listInternetDdosAttacks({}, { signal: createTimeoutSignal(15_000) });
     if (!isDdosResponse(response)) throw new Error('Invalid DDoS attacks response');
     return normalizeDdosResponse(response);
-  }, emptyDdosFallback, { shouldCache: isDdosResponse }).then(normalizeDdosResponse);
+  }, emptyDdosFallback, { shouldCache: isDdosResponse });
+  const saved = getOmittedBootstrapEntry('ddosAttacks', response === emptyDdosFallback);
+  if (isDdosResponse(saved?.data)) {
+    console.warn('[DDoS Attacks] Showing saved targets from', saved.updatedAt);
+    return normalizeDdosResponse(saved.data);
+  }
+  return normalizeDdosResponse(response);
 }
 
 // ========================================================================
@@ -245,6 +254,7 @@ export interface ServiceStatusSummary {
 
 export interface ServiceStatusResponse {
   success: boolean;
+  cached?: boolean;
   timestamp: string;
   summary: ServiceStatusSummary;
   services: ServiceStatusResult[];
@@ -280,6 +290,17 @@ function computeSummary(services: ServiceStatusResult[]): ServiceStatusSummary {
   };
 }
 
+function serviceStatusResult(rows: ProtoServiceStatus[], success: boolean, savedAt?: number): ServiceStatusResponse {
+  const services = rows.map(toServiceResult);
+  return {
+    success,
+    cached: savedAt !== undefined,
+    timestamp: new Date(savedAt ?? Date.now()).toISOString(),
+    summary: computeSummary(services),
+    services,
+  };
+}
+
 export async function fetchServiceStatuses(signal?: AbortSignal): Promise<ServiceStatusResponse> {
   if (signal?.aborted) {
     throw signal.reason instanceof DOMException || signal.reason instanceof Error
@@ -291,8 +312,7 @@ export async function fetchServiceStatuses(signal?: AbortSignal): Promise<Servic
     // Warm the breaker under the same key a later recurring call reads (#7048);
     // a bare return drained the consume-once slot and forced a refetch.
     statusBreaker.recordSuccess(hydrated);
-    const services = hydrated.statuses.map(toServiceResult);
-    return { success: true, timestamp: new Date().toISOString(), summary: computeSummary(services), services };
+    return serviceStatusResult(hydrated.statuses, true);
   }
 
   const timeoutSignal = createTimeoutSignal(15_000);
@@ -306,11 +326,8 @@ export async function fetchServiceStatuses(signal?: AbortSignal): Promise<Servic
     ignoreError: () => signal?.aborted === true,
   });
 
-  const services = resp.statuses.map(toServiceResult);
-  return {
-    success: statusBreaker.getDataState().mode !== 'unavailable',
-    timestamp: new Date().toISOString(),
-    summary: computeSummary(services),
-    services,
-  };
+  const saved = getOmittedBootstrapEntry('serviceStatuses', resp === emptyStatusFallback);
+  const rows = (saved?.data as ListServiceStatusesResponse | undefined)?.statuses;
+  if (saved && Array.isArray(rows) && rows.length) return serviceStatusResult(rows, true, saved.updatedAt);
+  return serviceStatusResult(resp.statuses, resp !== emptyStatusFallback);
 }

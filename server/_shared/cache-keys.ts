@@ -112,6 +112,10 @@ export const CHINA_CORRIDOR_CONTROL_TOWERS_KEY =
 // client parse for its 15-minute TTL.
 export const CHINA_ACTIVITY_NOWCAST_KEY =
   'economic:china:activity-nowcast:v2';
+// Short-lived answer of the get-china-decision-signals RPC. Not the seeder's
+// canonical `intelligence:china-decision-signals:v1`, which is built from it.
+export const CHINA_DECISION_SIGNALS_RPC_KEY =
+  'intelligence:china-decision-signals:rpc:v1';
 export const CHINA_CORRIDOR_DIRECTIONAL_HISTORY_KEY =
   'economic:china:corridor-directional-history:v1';
 

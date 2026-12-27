@@ -929,6 +929,7 @@ export function projectChinaActivityNowcastWireResponse(
 export async function getChinaActivityNowcast(
   ctx: ServerContext,
   _req: GetChinaActivityNowcastRequest,
+  cache?: ChinaActivityNowcastCache,
 ): Promise<GetChinaActivityNowcastResponse> {
   const evaluatedAt = new Date().toISOString();
   try {
@@ -936,6 +937,7 @@ export async function getChinaActivityNowcast(
       await resolveChinaActivityNowcastSnapshot(
         evaluatedAt,
         defaultDependencies(evaluatedAt, ctx),
+        cache,
       ),
     );
   } catch {

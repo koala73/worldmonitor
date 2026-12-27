@@ -1,0 +1,2 @@
+# Create this directory at checkout. Creating it in the bundle tests changes
+# scripts/ ctime and invalidates the lint cache in concurrent test processes.

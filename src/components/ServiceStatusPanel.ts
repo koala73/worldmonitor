@@ -65,6 +65,8 @@ export class ServiceStatusPanel extends Panel {
         throw new Error('Failed to load status');
       }
 
+      if (data.cached) this.setDataBadge('cached');
+      else this.clearDataBadge();
       const fingerprint = data.services.map(s => `${s.name}:${s.status}`).join(',');
       const changed = fingerprint !== this.lastServicesJson;
       this.lastServicesJson = fingerprint;

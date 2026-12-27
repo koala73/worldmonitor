@@ -39,6 +39,7 @@ function serviceStubs() {
       ` };
       if (args.path === 'stub:bootstrap') return { loader: 'js', contents: `
         export function getHydratedData(key) { return globalThis.__clientHydrated?.[key]; }
+        export function getOmittedBootstrapEntry() { return undefined; }
         export async function ensureHydrated(key) { const value = globalThis.__clientHydrated?.[key]; if (value instanceof Error) throw value; return value; }
       ` };
       if (args.path === 'stub:persistent') return { loader: 'js', contents: `

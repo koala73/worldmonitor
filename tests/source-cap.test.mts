@@ -115,21 +115,102 @@ describe('computeRolloutLegacyDisabledStates: exact release-path fingerprints', 
     assert.deepEqual(initial, new Set(['base-disabled']), 'initial disabled state must not be mutated');
   });
 
-  it('rejects rollout names that are introduced by more than one stage', () => {
-    assert.throws(
-      () => computeRolloutLegacyDisabledStates(
-        { a: F('base', 'duplicate') },
+  it('returns exactly the state equal to `matching`, or nothing', () => {
+    // Every subset of a small catalog, against every state it can produce.
+    const feeds = {
+      a: F('base-a', 'stage-1', 'shared', 'off'),
+      b: F('shared', 'base-b', 'stage-2'),
+      empty: undefined,
+    };
+    const intel = F('intel-a', 'stage-2b');
+    const names = ['base-a', 'stage-1', 'shared', 'off', 'base-b', 'stage-2', 'intel-a', 'stage-2b', 'unknown'];
+    const key = (state: ReadonlySet<string>) => [...state].sort().join('|');
+    const enabledMinusCap = new Set<number>();
+    let cappedMatches = 0;
+    let disabledDespiteProtection = 0;
+    for (const { baseline, always } of [
+      { baseline: ['base-b'], always: [] },
+      { baseline: ['base-b'], always: ['base-b'] },
+      // Larger than the smaller caps, which then disable some of these names.
+      { baseline: ['base-b', 'intel-a', 'base-a'], always: ['base-b', 'intel-a', 'base-a'] },
+    ]) {
+      const stages = [
+        { introducedNames: new Set(['stage-1']), protectedNames: new Set([...always, 'stage-1']) },
+        { introducedNames: new Set(['stage-2', 'stage-2b']), protectedNames: new Set([...always, 'stage-1', 'stage-2b']) },
+      ];
+      for (const cap of [-1, 0, 1, 2, 3, 4, 20]) {
+        const run = (matching?: ReadonlySet<string>) => computeRolloutLegacyDisabledStates(
+          feeds, intel, new Set(['off']), cap, new Set(baseline), stages, matching,
+        ).map(key);
+        const all = run();
+        assert.ok(all.length > 0);
+        for (let bits = 0; bits < 2 ** names.length; bits += 1) {
+          const matching = new Set(names.filter((_, index) => bits & (1 << index)));
+          const expected = all.filter((state) => state === key(matching));
+          assert.deepEqual(run(matching), expected, `cap ${cap}, always [${always}]: ${key(matching)}`);
+          enabledMinusCap.add(names.filter((name) => name !== 'unknown' && !matching.has(name)).length - cap);
+          if (expected.length > 0 && matching.size > 1) {
+            cappedMatches += 1;
+            if (always.some((name) => matching.has(name))) disabledDespiteProtection += 1;
+          }
+        }
+      }
+    }
+    for (const offset of [-1, 0, 1]) assert.ok(enabledMinusCap.has(offset), `cap${offset} enabled names must be covered`);
+    assert.ok(cappedMatches > 0, 'the cases must include cap results, not only the initial state');
+    assert.ok(disabledDespiteProtection > 0, 'a cap below the protected set must be able to disable a protected name');
+  });
+
+  it('runs no cap for a list that only the initial state could equal', () => {
+    // selectSourcesUnderCap walks the protected names once per run.
+    let capRuns = 0;
+    class CountingSet extends Set<string> {
+      override [Symbol.iterator]() {
+        capRuns += 1;
+        return super[Symbol.iterator]();
+      }
+    }
+    const run = (matching: ReadonlySet<string>) => {
+      capRuns = 0;
+      return computeRolloutLegacyDisabledStates(
+        { a: F('safe', 'a1', 'a2', 'a3', 'stage-1'), b: F('off') },
         [],
-        new Set(),
-        1,
-        new Set(),
-        [
-          { introducedNames: new Set(['duplicate']), protectedNames: new Set() },
-          { introducedNames: new Set(['duplicate']), protectedNames: new Set() },
-        ],
-      ),
-      /introduced by more than one rollout stage/,
-    );
+        new Set(['off']),
+        2,
+        new Set(['safe']),
+        [{ introducedNames: new Set(['stage-1']), protectedNames: new CountingSet(['safe', 'stage-1']) }],
+        matching,
+      );
+    };
+
+    assert.deepEqual(run(new Set(['off', 'a1', 'a2', 'a3'])), [new Set(['off', 'a1', 'a2', 'a3'])]);
+    assert.ok(capRuns > 0, 'a cap result must still run the cap');
+
+    assert.deepEqual(run(new Set(['off', 'a1', 'a2', 'a3', 'stage-1'])), []);
+    assert.equal(capRuns, 0, 'one enabled name is fewer than any cap of 2 leaves');
+
+    assert.deepEqual(run(new Set(['off', 'safe', 'a1', 'a2'])), []);
+    assert.equal(capRuns, 0, 'every cap keeps "safe", so none can disable it');
+  });
+
+  it('rejects rollout names that are introduced by more than one stage', () => {
+    for (const matching of [undefined, new Set<string>(), new Set(['duplicate'])]) {
+      assert.throws(
+        () => computeRolloutLegacyDisabledStates(
+          { a: F('base', 'duplicate') },
+          [],
+          new Set(['base']),
+          1,
+          new Set(),
+          [
+            { introducedNames: new Set(['duplicate']), protectedNames: new Set() },
+            { introducedNames: new Set(['duplicate']), protectedNames: new Set() },
+          ],
+          matching,
+        ),
+        /introduced by more than one rollout stage/,
+      );
+    }
   });
 });
 
