@@ -808,7 +808,10 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     const finish = (): void => {
       const form = describeAuthFormState();
       if (!wasHidden) captureLateAuthForm(action, Math.round(performance.now() - startedAt), form);
-      if (form.formState === 'usable') return emitStatus('recovered');
+      if (form.formState === 'usable') {
+        emitStatus('recovered');
+        return;
+      }
       emitStatus('persistent');
       const error = new Error('Clerk did not display an interactive sign-in form');
       authFormDiagnostics.set(error, form);
