@@ -1604,7 +1604,8 @@ async function sendNotion(userId, document, channel) {
     userAgent: 'worldmonitor-digest/1.0',
     deliveryErrorClass,
   });
-  if (result.skipped) return false;
+  // null: the connection changed mid-delivery, so nothing was attempted.
+  if (result.skipped) return null;
   return recordDelivery(userId, 'notion', channel, result.ok ? null : (result.errorClass || 'Delivery failed'));
 }
 
@@ -3251,7 +3252,7 @@ async function main() {
           } else {
             attempted = false;
           }
-          if (attempted) {
+          if (attempted && ok !== null) {
             const outcome = channelOutcomes.get(ch.channelType) ?? { delivered: new Set(), refused: new Set() };
             (ok ? outcome.delivered : outcome.refused).add(rule.userId);
             channelOutcomes.set(ch.channelType, outcome);
@@ -3535,7 +3536,7 @@ async function main() {
       startedAtMs: nowMs,
       status: 'error',
       sentCount,
-      errorReason: `brief_compose_failed:${composeFailed}:success:${composeSuccess}`,
+      errorReason: [...sendErrors, `brief_compose_failed:${composeFailed}:success:${composeSuccess}`].join(';'),
     });
     // process.exit does not drain in-flight promises — flush fire-and-forget
     // llm_call telemetry first (bounded by the 1.5s fetch timeout).

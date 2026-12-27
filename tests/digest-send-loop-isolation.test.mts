@@ -31,7 +31,9 @@ function timeoutError() {
   return new DOMException('The operation was aborted due to timeout', 'TimeoutError');
 }
 
-function runDigest({ failingUsers, channelResponse, rejectedEmails = new Set(), deliveryClaims = new Map(), rulesResponse, exitError, briefOnlyUserIds = [], synthesizedAt = new Map(), issueSlot = '2026-11-05-0800', localizedLangByUser = new Map() }: {
+function runDigest({ failingUsers, channelResponse, rejectedEmails = new Set(), deliveryClaims = new Map(), rulesResponse, exitError, briefOnlyUserIds = [], synthesizedAt = new Map(), issueSlot = '2026-11-05-0800', localizedLangByUser = new Map(), briefGateTrips = false }: {
+  /** The brief-compose failure gate fires at the end of the run. */
+  briefGateTrips?: boolean;
   channelResponse?: (user: string, starting: boolean) => Response | undefined;
   failingUsers: Set<string>;
   /** Users whose email Resend refuses, returning ok: false without throwing. */
@@ -119,7 +121,7 @@ function runDigest({ failingUsers, channelResponse, rejectedEmails = new Set(), 
       sendingUser = rule.userId;
       return stories;
     },
-    shouldExitOnBriefFailures: () => false,
+    shouldExitOnBriefFailures: () => briefGateTrips,
     flushPendingLlmEvents: async () => { lifecycle.push('flush'); },
     AI_DIGEST_ENABLED: false,
     selectDigestChannelContent,
@@ -479,11 +481,18 @@ test('each successful channel writes the canonical stories in one ordered pipeli
       localizedBriefStories: briefStories.map(story => ({ ...story, headline: 'Localized' })),
     }),
     rule: { userId: 'test' }, ruleIdComposite: 'full:en:high', nowMs,
-    deliverableChannels: ['slack', 'discord', 'webhook'].map(channelType => ({ channelType, webhookEnvelope: 'test' })),
+    deliverableChannels: [
+      ...['slack', 'discord', 'webhook'].map(channelType => ({ channelType, webhookEnvelope: 'test' })),
+      { channelType: 'notion', tokenEnvelope: 'test', notionTargetId: 'test' },
+    ],
     withDeliveryReports: (deliver: () => Promise<void>) => deliver(),
     channelOutcomes,
     anyDelivered: false, slackText: '', discordText: '', briefLead: null,
     sendSlack: async () => true, sendDiscord: async () => false, sendWebhook: async () => true,
+    // A Notion send skipped because the connection changed mid-delivery.
+    sendNotion: async () => null,
+    buildNotionDigestDocument: () => ({}), stripSourceSuffix: (title: string) => title, teamsDigestLabels: () => ({}),
+    storyListPlain: 'Synthetic', channelLead: '', magazineUrl: null, channelLang: 'en',
     deliveredLogResults: [], aggregateDeliveredResults: aggregateResults,
     buildDeliveredCommand: (args: Parameters<typeof buildDeliveredCommand>[0]) => buildDeliveredCommand(args, () => samples.shift()!),
     writeDeliveredCommands: (commands: string[][]) => writeDeliveredCommands(commands, async batch => {
@@ -533,4 +542,39 @@ test('the l10n call site sits after deriveThreadsFromOrderedStories and before t
   const l10nIdx = source.indexOf('await localizeBrief(');
   const storeIdx = source.indexOf('await storeBrief(');
   assert.ok(threadsIdx > 0 && l10nIdx > threadsIdx && storeIdx > l10nIdx);
+});
+
+test('a channel outage survives a brief-compose failure in the same tick', async () => {
+  const exitError = new Error('process exited');
+  const { run, metadata, exits } = runDigest({
+    failingUsers: new Set(), rejectedEmails: new Set(['first', 'second', 'third']), briefGateTrips: true, exitError,
+  });
+  await assert.rejects(run, (err) => err === exitError);
+  assert.deepEqual(exits, [1]);
+  assert.equal(metadata.at(-1).status, 'error');
+  assert.equal(metadata.at(-1).errorReason, 'channel_outage:email;brief_compose_failed:0:success:0');
+});
+
+test('a Notion send skipped because the connection changed is neither delivered nor refused', async () => {
+  const start = source.indexOf('async function sendNotion(');
+  const sendNotionSource = source.slice(start, source.indexOf('\n}\n', start) + 2);
+  const recorded: unknown[] = [];
+  for (const [result, expected] of [
+    [{ ok: false, skipped: true }, null],
+    [{ ok: false, errorClass: 'rate_limited' }, false],
+    [{ ok: true }, true],
+  ] as const) {
+    const sendNotion = runInNewContext(`${sendNotionSource}\nsendNotion`, {
+      deliverNotionDocument: async () => result,
+      ...Object.fromEntries(['decrypt', 'encrypt', 'persistNotionState', 'reloadNotionChannel', 'acquireNotionRefreshLock',
+        'releaseNotionRefreshLock', 'loadPendingNotionLatestPage', 'savePendingNotionLatestPage', 'clearPendingNotionLatestPage',
+        'loadPendingNotionTokens', 'savePendingNotionTokens', 'clearPendingNotionTokens', 'deliveryErrorClass'].map(name => [name, () => {}])),
+      recordDelivery: async (_userId: string, _type: string, _channel: unknown, error: string | null) => {
+        recorded.push(error);
+        return error === null;
+      },
+    });
+    assert.equal(await sendNotion('test', {}, { channelType: 'notion' }), expected);
+  }
+  assert.deepEqual(recorded, ['rate_limited', null], 'a skipped send records no delivery result');
 });
