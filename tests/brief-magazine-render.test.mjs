@@ -283,6 +283,17 @@ describe('renderBriefMagazine — chrome invariants', () => {
     assert.ok(html.includes('<span class="tag">Medium</span>'));
     assert.ok(html.includes('<span class="tag">Low</span>'));
   });
+
+  it('fills the light-page .crit tag in ink so its paper text stays readable', () => {
+    const css = renderBriefMagazine(envelope()).match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    const rule = css.match(/\.story \.tag\.crit \{([^}]*)\}/)?.[1] ?? '';
+    // currentColor resolves to the rule's own color (--paper), which would
+    // paint the fill and border the same colour as the text.
+    assert.doesNotMatch(rule, /currentColor/);
+    assert.match(rule, /background: var\(--paper-ink\);/);
+    assert.match(rule, /color: var\(--paper\);/);
+    assert.match(rule, /border-color: var\(--paper-ink\);/);
+  });
 });
 
 describe('renderBriefMagazine — envelope internals never leak into HTML', () => {

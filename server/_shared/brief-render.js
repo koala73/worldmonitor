@@ -1095,7 +1095,7 @@ const STYLE_BLOCK = `<style>
     padding: 0.5em 1em; border: 1px solid currentColor; opacity: 0.82;
     max-width: 100%; overflow-wrap: anywhere;
   }
-  .story .tag.crit { background: currentColor; color: var(--paper); }
+  .story .tag.crit { background: var(--paper-ink); color: var(--paper); border-color: var(--paper-ink); }
   .story.dark .tag.crit { background: var(--bone); color: var(--ink); border-color: var(--bone); }
   .story h3 {
     font-family: 'Playfair Display', serif; font-weight: 900;

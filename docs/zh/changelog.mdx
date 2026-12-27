@@ -8,7 +8,9 @@ World Monitor 的所有重要变更均记录于此。通过 [RSS](https://www.wo
 
 <Update label="Unreleased" description="Unreleased">
 
-最新版本发布后暂无更新。
+### 修复
+
+- **简报杂志浅色故事页上的“严重”和“高”标签不再消失**（#13051）：标签底色使用 `currentColor`，而同一条规则把文字颜色设为纸色，因此文字、底色和边框都与页面同色，标签显示为一片空白。现在改用页面的墨色填充。深色故事页不变。
 
 </Update>
 
