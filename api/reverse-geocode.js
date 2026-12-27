@@ -2,7 +2,7 @@ import { getCorsHeaders, getPublicCorsHeaders, isDisallowedOrigin } from './_cor
 import { jsonResponse } from './_json-response.js';
 import { checkRateLimit, getClientRateLimitKey } from './_rate-limit.js';
 // @ts-expect-error — JS module, no declaration file
-import { readJsonFromUpstash, setCachedData } from './_upstash-json.js';
+import { readJsonFromUpstashWithStatus, setCachedData } from './_upstash-json.js';
 import { geocodeCacheKey } from './_geocode-cache-key.js';
 
 export const config = { runtime: 'edge' };
@@ -85,7 +85,11 @@ export default async function handler(req, ctx) {
   // the other's entries.
   const cacheKey = geocodeCacheKey(latN, lonN);
 
-  const cached = normalizeCacheEntry(await readJsonFromUpstash(cacheKey, 1500));
+  // Status reader: a malformed Upstash body, timeout, or envelope parse
+  // failure is a cache error, not an unhandled rejection. Treat error the
+  // same as miss and continue under the provider rate budget (#13018).
+  const cacheRead = await readJsonFromUpstashWithStatus(cacheKey, 1500);
+  const cached = cacheRead.status === 'hit' ? normalizeCacheEntry(cacheRead.value) : null;
   if (cached) {
     return new Response(JSON.stringify(cached), {
       status: 200,
