@@ -452,7 +452,7 @@ describe('small Redis-only routes / global limiter overlap', () => {
     });
   }
 
-  // These two read 120 KB and 58 KB per call, so a burst of over-limit calls
+  // These two read 120 KB and 58 KB from Redis on every call, so a burst of over-limit calls
   // would pull far more from Redis than the small routes above.
   for (const path of ['/api/displacement/v1/get-internal-displacement', '/api/market/v1/list-commodity-quotes']) {
     it(`keeps ${path} behind the limit answer`, async () => {

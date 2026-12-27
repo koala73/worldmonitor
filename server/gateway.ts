@@ -1221,9 +1221,10 @@ export function hasCredentialBearingHeader(request: Request): boolean {
 }
 
 // Only bounded reads. Military viewports write to Redis and PizzINT must
-// evaluate its source freshness deadline after admission. A caller found to be
-// over the limit has already started its read, so a route that downloads tens
-// of KB on every call stays out (displacement 120 KB, commodity quotes 58 KB).
+// evaluate its source freshness deadline after admission. Calls that arrive
+// before a denial is known have already started their read, so a large read
+// belongs here only if instances reuse it (ACLED, UCDP). Displacement (120 KB)
+// and commodity quotes (58 KB) read Redis on every call and stay out.
 const GLOBAL_RATE_LIMIT_OVERLAP_PATHS = new Set([
   '/api/news/v1/list-source-items',
   '/api/conflict/v1/list-acled-events',
