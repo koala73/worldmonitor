@@ -594,6 +594,70 @@ describe('translate prompt and parser', () => {
         [TERRAIN.replace('PM', 'AM'), 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 13:30 Uhr ET', 'de'],
       ]);
     });
+
+    // Each of these passed only because of a rule this block added.
+    it('refuses a wrong count that another word, link, range or unit would hide', () => {
+      const ar = (rows) => reject(rows.map(([source, out]) => [source, out, 'ar']));
+      const de = (rows) => reject(rows.map(([source, out]) => [source, out, 'de']));
+      ar([
+        // Inside a link.
+        ['Attack kills 2 soldiers near border https://example.com/جنديين', 'هجوم يقتل جنوداً قرب الحدود https://example.com/جنديين'],
+        // The word translates another number of the source.
+        ['Attack kills 2 soldiers in two days of fighting', 'هجوم يقتل جنوداً خلال يومين من القتال'],
+        ['Attack kills 2 soldiers, two women among the wounded', 'هجوم يقتل جنوداً وامرأتين بين الجرحى'],
+        ['Strike kills 1 in one of the worst attacks this year', 'ضربة توقع قتلى في واحدة من أسوأ الهجمات هذا العام'],
+        ['Strike kills 1 in the worst attack this year', 'ضربة توقع قتلى في واحدة من أسوأ الهجمات هذا العام'],
+        ['Strike kills 1 as cities are hit at the same time', 'ضربة توقع قتلى مع قصف مدن في آن واحد'],
+        ['Strike kills 1 within a day of the truce', 'ضربة توقع قتلى خلال يوم واحد من الهدنة'],
+        ['Aid reaches 2 million people as two million more wait', 'المساعدات تصل إلى الناس بينما ينتظر مليوني شخص آخرين'],
+        ['Bombings of the 1990s and the nineties music scene', 'التفجيرات ومشهد الموسيقى في التسعينيات من القرن الماضي'],
+        ['Pact cites 5 attacks and article five of the treaty', 'الاتفاق يذكر هجمات والمادة الخامسة من المعاهدة'],
+        ['Factory with 3 lines prints three-dimensional parts', 'مصنع بخطوط يطبع قطعاً ثلاثية الأبعاد'],
+        // A time unit for something else.
+        ['Attack kills 2 soldiers over the weekend', 'هجوم يقتل جنوداً خلال يومين'],
+        // A range, or part of a longer amount.
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عامين إلى ثلاثة أعوام من المحادثات'],
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عام أو عامين من المحادثات'],
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد مئة وعامين من المحادثات'],
+        ['Strike on the city leaves 1 dead overnight', 'ضربة على المدينة توقع مليون واحد من القتلى ليلاً'],
+        ['Rally draws 2 million people in the capital', 'تجمع مليوني في العاصمة يجذب الناس من كل مكان'],
+        // The 1890s, and a person in their nineties.
+        ['By accusing them of the 1990s bombings, the leader risks tension', 'باتهامهم بتفجيرات التسعينيات من القرن التاسع عشر، يخاطر الزعيم بالتوتر'],
+        ['By accusing them of the 1990s bombings, the leader risks tension', 'باتهامهم بالتفجيرات، يخاطر الزعيم وهو في التسعينيات من عمره بالتوتر'],
+        ['Troops lost many vehicles over the past day in the east', 'خسرت القوات 24 مركبة خلال اليوم الماضي في الشرق'],
+      ]);
+      de([
+        ['Strikes hit the port city https://example.com/twenty overnight', 'Angriffe trafen über Nacht 20 Ziele in der Hafenstadt https://example.com/twenty'],
+        ['Police arrested two millionaires over fraud allegations.', 'Die Polizei nahm 2 Millionen Menschen wegen Betrugsvorwürfen fest.'],
+        ['Strike kills 6 in the six-year war in the east', 'Angriff tötet Menschen im sechsjährigen Krieg im Osten'],
+        ['Strike kills 1 after a person crossed the border', 'Angriff tötet Menschen, nachdem eine Person die Grenze überquert hatte'],
+        ['Program opens to 7-year-olds in the capital', 'Programm öffnet für sechs- bis siebenjährige Kinder in der Hauptstadt'],
+        // Part of a spelled range, ratio, fraction or longer amount.
+        ['The strikes killed two to three soldiers overnight.', 'Bei den Angriffen starben über Nacht 2 Soldaten.'],
+        ['The strikes killed two or three soldiers overnight.', 'Bei den Angriffen starben über Nacht 3 Soldaten.'],
+        ['One in five people in the region has fled.', 'In der Region sind 5 Menschen geflohen.'],
+        ['Nine out of ten people in the region have fled.', 'In der Region sind 9 Menschen geflohen.'],
+        ['Floods displaced two million, five hundred thousand people there.', 'Überschwemmungen vertrieben dort 2 Millionen Menschen.'],
+        ['Floods displaced a hundred and five people there.', 'Überschwemmungen vertrieben dort 5 Menschen.'],
+        ['Prices rose zero point five percent in the region.', 'Die Preise stiegen in der Region um 5 Prozent.'],
+        ['Floods displaced two million and a half people there.', 'Überschwemmungen vertrieben dort 2 Millionen Menschen.'],
+        ['About three-eighths of the region is flooded now.', 'Etwa 3 Teile der Region sind jetzt überflutet.'],
+        ['Floods displaced two crore people across the region.', 'Überschwemmungen vertrieben 2 Menschen in der Region.'],
+        ['The council meets at seven p.m. in the capital.', 'Der Rat tagt um 7 Uhr in der Hauptstadt.'],
+        // Another unit than hours; the afternoon hour as a count.
+        ['Troops lost many vehicles over the past day in the east', 'Die Truppen verloren am vergangenen Tag 24 Fahrzeuge im Osten'],
+        ['Blast kills 3 at 3 PM near the market in Kabul', 'Explosion tötet um 3 Uhr 15 Menschen nahe dem Markt in Kabul'],
+        ['Blast kills 3 at 3:30 PM near the market in Kabul', 'Explosion tötet um 3:30 Uhr 15 Menschen nahe dem Markt in Kabul'],
+      ]);
+      reject([
+        ['Report says 20 million joined the new program', 'Raportul spune că 20 de milionari s-au alăturat noului program', 'ro'],
+      ]);
+      accept([
+        ['Attack kills 2 soldiers in two days of fighting', 'هجوم يقتل جنديين خلال يومين من القتال', 'ar'],
+        ['Floods displaced two million people across the region.', 'Überschwemmungen vertrieben 2 Millionen Menschen in der Region.', 'de'],
+        ['Toll rises to 2 dead after the strike', 'ارتفاع الحصيلة إلى قتيلين بعد الضربة', 'ar'],
+      ]);
+    });
   });
 
   it('translationFault names the failing check', () => {

@@ -388,71 +388,107 @@ function moneyScale(before, after) {
 // Numbers a translation correctly writes as a word (#12986). Only exact forms:
 // the Arabic dual is listed for nouns whose plural is a different word, because
 // "مدنيين" is both "two civilians" and "civilians", and "الأرجنتين" ends the same way.
-const AR_DUAL_STEMS = 'امرأت|امرات|قتيل|جندي|طفل|رجل|يوم|أسبوع|شهر|عام|ساعت|صاروخ|طائرت|سفينت|ناقلت';
-// "عامين ونصف" is two and a half; "ألفين وخمسمئة" is 2,500; "اثني عشر" is twelve.
-const AR_NO_FRACTION = '(?!\\p{L})(?!(?:\\s+\\p{L}+)?\\s+و(?:ال)?(?:نصف|ربع|ثلث))';
+const AR_DUAL_TIMES = 'يوم|أسبوع|شهر|عام|ساعت';
+const AR_DUAL_STEMS = `امرأت|امرات|قتيل|جندي|طفل|رجل|صاروخ|طائرت|سفينت|ناقلت|${AR_DUAL_TIMES}`;
 const AR_NUMBER_STEMS = 'واحد|اثن|ثلاث|أربع|خمس|ست|سبع|ثمان|تسع|عشر|مئ|مائ|ألف|آلاف|ملي|تريليون|ترليون';
+// "عام أو عامين", "من عام إلى عامين" and "مئة وعامين" are not two.
+const AR_START = `(?<!\\p{L})(?<!(?:أو|من\\s+\\p{L}+\\s+إلى)\\s+)(?<!(?:بين\\s+\\p{L}+|(?<!\\p{L})(?:${AR_NUMBER_STEMS})\\p{L}*|\\p{Nd})\\s+(?=و))`;
+// "عامين ونصف" is two and a half, "عامين إلى ثلاثة" a range; "ألفين وخمسمئة" is 2,500; "اثني عشر" is twelve.
+const AR_NO_FRACTION = `(?!\\p{L})(?!(?:\\s+\\p{L}+)?\\s+(?:و(?:ال)?(?:نصف|ربع|ثلث)|(?:أو|إلى|حتى)\\s+(?:${AR_NUMBER_STEMS})))`;
 const AR_NOT_COMPOUND = `${AR_NO_FRACTION}(?!\\s+(?:و(?:ال)?)?(?:${AR_NUMBER_STEMS}))`;
 const AR_DECADES = ['عشرين', 'ثلاثين', 'أربعين', 'خمسين', 'ستين', 'سبعين', 'ثمانين', 'تسعين'];
 const AR_ORDINALS = ['الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة'];
 const DE_SMALL = ['zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf'];
+const EN_UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const EN_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const plainNumber = (value) => ({ values: [value], mantissas: [value], scaled: false, known: false });
 const scaledNumber = (coefficient, factor) => ({ values: [coefficient * factor], mantissas: [coefficient], scaled: true, known: true });
+// `spelled` finds English words the same translated word may stand for, so it
+// is not proof that a digit was kept. `needs` is what the digit must belong to.
+const EN_ONE = /\b(?:one|single|lone|sole|someone|somebody|an? (?:person|human|dead|body|fatality|death))\b/gi;
+const EN_TWO = /\b(?:two|both|pair|couple|twins?|twice|duo|dual|double|fortnight)\b/gi;
 const WORD_NUMBERS = {
   ar: [
-    [/(?<!\p{L})واحدة?/u, plainNumber(1)],
-    [/(?<!\p{L})(?:اثن|اثنت)(?:ين|ان)/u, plainNumber(2)],
-    [/(?<!\p{L})[وفبلك]?ألف(?:ين|ان|ي)/u, scaledNumber(2, 1e3)],
-    [/(?<!\p{L})[وفبلك]?مليون(?:ين|ان|ي)/u, scaledNumber(2, 1e6)],
-    [/(?<!\p{L})[وفبلك]?مليار(?:ين|ان|ي)/u, scaledNumber(2, 1e9)],
-    [/(?<!\p{L})ثلاثية? الأبعاد/u, plainNumber(3)],
-  ].map(([re, number]) => [new RegExp(re.source + AR_NOT_COMPOUND, 'gu'), number]).concat(
+    // Not "one of", "one day", "at the same time" or "one million".
+    { re: `(?<!\\p{L})(?<!(?:يوم|أسبوع|شهر|عام|ساعة|سنة|ليلة|آن|وقت|ألف|مليون|مليار)\\s+)واحدة?(?!\\s+من(?!\\p{L}))${AR_NOT_COMPOUND}`, number: plainNumber(1), spelled: EN_ONE },
+    { re: `${AR_START}(?:اثن|اثنت)(?:ين|ان)${AR_NOT_COMPOUND}`, number: plainNumber(2), spelled: EN_TWO },
+    // "تجمع مليوني في" is a million-strong rally: the short form needs its noun.
+    ...[['ألف', 1e3, 'thousand'], ['مليون', 1e6, 'million'], ['مليار', 1e9, 'billion']].map(([word, factor, english]) => (
+      { re: `${AR_START}[وفبلك]?${word}(?:ين|ان|ي(?=\\s+\\p{L}{3,})(?!\\s+(?:على|إلى|أمام|خلال|بعد|قبل|ضد)(?!\\p{L})))${AR_NOT_COMPOUND}`, number: scaledNumber(2, factor), spelled: new RegExp(`\\btwo ${english}\\b`, 'gi') })),
+    { re: `(?<!\\p{L})ثلاثية? الأبعاد${AR_NOT_COMPOUND}`, number: plainNumber(3), needs: /\b3-?D\b/i },
     // "جنديين اثنين" and "قتيلين جنديين" are one number, read from the last word.
-    [[new RegExp(`(?<!\\p{L})[وفبلك]?(?:${AR_DUAL_STEMS})(?:ين|ان)${AR_NO_FRACTION}(?!\\s+(?:اثن|(?:${AR_DUAL_STEMS})(?:ين|ان)(?!\\p{L})))`, 'gu'), plainNumber(2)]],
-    AR_DECADES.map((word, i) => [
-      new RegExp(`(?<!\\p{L})[وفبلك]?(?:ال)?${word}(?:يات|ات)(?!\\p{L})(?!\\s+القرن\\s+(?!الماضي|العشرين))`, 'gu'),
-      { ...plainNumber(1920 + i * 10), decade: true },
-    ]),
-    AR_ORDINALS.map((word, i) => [new RegExp(`(?<=المادة\\s)${word}(?!\\p{L})(?!\\s+(?:و(?:ال)?)?(?:${AR_NUMBER_STEMS}))`, 'gu'), plainNumber(i + 1)]),
-  ),
+    ...[[AR_DUAL_TIMES], [AR_DUAL_STEMS.replace(`|${AR_DUAL_TIMES}`, '')]].map(([stems], i) => (
+      { re: `${AR_START}[وفبلك]?(?:${stems})(?:ين|ان)${AR_NO_FRACTION}(?!\\s+(?:اثن|(?:${AR_DUAL_STEMS})(?:ين|ان)(?!\\p{L})))`, number: plainNumber(2), spelled: EN_TWO, needs: i === 0 ? /(?<![\d.,])2[- ](?:hour|day|week|month|year)/i : undefined })),
+    // Not the 1890s, and not a person in their nineties.
+    ...AR_DECADES.map((word, i) => (
+      { re: `(?<!\\p{L})[وفبلك]?(?:ال)?${word}(?:يات|ات)(?!\\p{L})(?!\\s+(?:من\\s+)?القرن\\s+(?!الماضي|العشرين))(?!\\s+من\\s+(?:ال)?عمر)`, number: { ...plainNumber(1920 + i * 10), decade: true }, spelled: new RegExp(`\\b${EN_TENS[i].slice(0, -1)}ies\\b`, 'gi') })),
+    ...AR_ORDINALS.map((word, i) => (
+      { re: `(?<=المادة\\s)${word}(?!\\p{L})(?!\\s+(?:و(?:ال)?)?(?:${AR_NUMBER_STEMS}))`, number: plainNumber(i + 1), needs: new RegExp(`\\bArticle ${i + 1}\\b`, 'i') })),
+  ],
   de: [
-    [/(?<!\p{L})(?:eine Person|einen? Mensch(?:en)?|eine[nr]? Toten?r?)(?!\p{L})/giu, plainNumber(1)],
-    ...DE_SMALL.map((word, i) => [new RegExp(`(?<!\\p{L})${word}jährig`, 'giu'), plainNumber(i + 2)]),
+    { re: '(?<!\\p{L})(?:eine Person|einen? Mensch(?:en)?|eine[nr]? Toten?r?)(?!\\p{L})', number: plainNumber(1), spelled: EN_ONE },
+    ...DE_SMALL.map((word, i) => (
+      { re: `(?<!\\p{L})(?<!(?:bis|oder|und)\\s)${word}jährig`, number: plainNumber(i + 2), spelled: i === 0 ? EN_TWO : new RegExp(`\\b${EN_UNITS[i + 2]}\\b`, 'gi') })),
   ],
 };
+for (const entry of Object.values(WORD_NUMBERS).flat()) entry.re = new RegExp(entry.re, 'giu');
 
 // A digit beside the word is the same number twice: "2 جنديين", "جنديين (2)".
 const DIGIT_BEFORE_RE = /\p{Nd}[)\s]*$/u;
 const DIGIT_AFTER_RE = /^[(\s]*\p{Nd}/u;
 
-/** Numbers the translation writes as words. They may stand for a source number and are never required to. */
-function wordNumbersIn(text, lang) {
-  return (WORD_NUMBERS[lang] ?? []).flatMap(([re, number]) => [...text.matchAll(re)]
-    .filter((m) => !DIGIT_BEFORE_RE.test(text.slice(0, m.index)) && !DIGIT_AFTER_RE.test(text.slice(m.index + m[0].length)))
-    .map(() => number));
+/**
+ * Digits of the source that the translation writes as words. They may stand
+ * for a source number and are never required to. When the source also spells
+ * out that number, that many of the words are taken to translate it.
+ */
+function wordNumbersIn(text, lang, source) {
+  const byValue = new Map();
+  for (const { re, number, spelled, needs } of WORD_NUMBERS[lang] ?? []) {
+    const found = [...text.matchAll(re)]
+      .filter((m) => !DIGIT_BEFORE_RE.test(text.slice(0, m.index)) && !DIGIT_AFTER_RE.test(text.slice(m.index + m[0].length))).length;
+    const entry = byValue.get(number.values[0]) ?? { number, usable: 0, left: -(spelled ? source.match(spelled)?.length ?? 0 : 0) };
+    entry.left += found;
+    if (!needs || needs.test(source)) entry.usable += found;
+    byValue.set(number.values[0], entry);
+  }
+  return [...byValue.values()].flatMap(({ number, usable, left }) => new Array(Math.max(0, Math.min(usable, left))).fill(number));
 }
 
-const EN_UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
-const EN_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const EN_TEN_ORDINALS = ['twentieth', 'thirtieth'];
 // Only after a ten ("twenty-second"): "second" alone is usually not a number.
 const EN_ORDINALS = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'];
-
-const EN_NUMBER_WORDS = new Set([...EN_UNITS, ...EN_TENS, ...EN_TEN_ORDINALS, 'hundred', 'thousand', 'million', 'billion', 'trillion', 'point']);
+const EN_SCALES = { million: 1e6, billion: 1e9, trillion: 1e12 };
+const EN_NUMBER_WORDS = new Set([...EN_UNITS, ...EN_TENS, ...EN_TEN_ORDINALS, ...Object.keys(EN_SCALES), 'hundred', 'thousand', 'point']);
+// Words that join two numbers into one amount, a range or a ratio.
+const EN_NUMBER_JOINS = new Set(['and', 'to', 'or', 'in', 'of', 'out']);
+const EN_JOIN_RE = /^(?:,? |[-\u2010-\u2015])$/;
+// "two and a half", "two dozen", "two-thirds", "two crore" and "seven p.m." are other numbers.
+const EN_NOT_WHOLE_RE = /^[- ](?:(?:and (?:a|one) |a )?(?:half|quarters?|thirds?|(?:four|fif|six|seven|eigh|nin|ten|hundred|thousand)ths?)|dozen|score|odd|plus|some|something|lakh|crore|bn|tn|mn|[ap]\.?m)\b/i;
 
 /**
  * Numbers the English source spells out ("twenty-four", "two thousand
- * twenty-two", "three million"), which a translation may write in digits.
+ * twenty-two", "three million"), which a translation may write in digits. A run
+ * of number words that is not one whole number gives none ("two to three",
+ * "one point two million", "two million five hundred thousand").
  */
 function spelledNumbersIn(source) {
-  const out = /\bpast day\b/i.test(source) ? [plainNumber(24)] : [];
+  // "The past day" may become 24, but only as hours.
+  const out = /\bpast day\b/i.test(source) ? [{ ...plainNumber(24), hours: true }] : [];
   const words = [...source.matchAll(/[a-z]+/gi)].map((m) => ({ word: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length }));
+  const joined = (j, re) => j < words.length && re.test(source.slice(words[j - 1].end, words[j].start));
   for (let i = 0; i < words.length; i += 1) {
+    if (!EN_NUMBER_WORDS.has(words[i].word)) continue;
+    let run = i;
+    for (let j = i + 1; joined(j, EN_JOIN_RE); j += 1) {
+      if (EN_NUMBER_WORDS.has(words[j].word)) run = j;
+      else if (!EN_NUMBER_JOINS.has(words[j].word)) break;
+    }
     let thousands = 0;
     let value = 0;
     let last = '';
     let end = i;
-    for (let j = i; j < words.length && (j === i || /^[- ]$/.test(source.slice(words[j - 1].end, words[j].start))); j += 1) {
+    for (let j = i; j === i || joined(j, /^[- ]$/); j += 1) {
       const { word } = words[j];
       const open = last === '' || last === 'hundred' || last === 'thousand';
       const unit = EN_UNITS.indexOf(word);
@@ -467,25 +503,16 @@ function spelledNumbersIn(source) {
       else break;
       end = j;
     }
-    if (last === '') continue;
-    // More number words right after it make it part of a longer amount ("two
-    // million five hundred thousand", "one point two million"). Read none of it.
-    let run = end;
-    for (let j = end + 1; j < words.length && /^[- ]$/.test(source.slice(words[j - 1].end, words[j].start)); j += 1) {
-      if (EN_NUMBER_WORDS.has(words[j].word)) run = j;
-      else if (words[j].word !== 'and') break;
-    }
-    const scaleWord = words[end + 1]?.word;
-    if (run > end + (/^(?:million|billion|trillion)$/.test(scaleWord) ? 1 : 0)) { i = run; continue; }
-    const sign = /\b(?:minus|negative) $/i.test(source.slice(0, words[i].start)) ? -1 : 1;
+    // Whole words only: "two millionaires" is not two million.
+    const factor = last !== '' && joined(end + 1, /^[- ]$/) ? EN_SCALES[words[end + 1].word] : undefined;
+    if (factor) end += 1;
+    const sign = /\b(?:minus|negative)[- ]$/i.test(source.slice(0, words[i].start)) ? -1 : 1;
     const total = sign * (thousands + value);
-    const factor = scaleAt(source.slice(words[end].end).replace(/^ /, ''), false)?.factor;
-    // "two and a half", "two dozen" and "two-thirds" are other numbers.
-    if (/^[- ](?:and (?:a|one) |a )?(?:half|quarters?|thirds?|fourths?|fifths?|tenths?|dozen|score|odd)\b/i.test(source.slice(words[end].end))) { i = end; continue; }
     // "one" alone is usually a pronoun.
-    if (factor) out.push(scaledNumber(total, factor));
-    else if (total !== 1) out.push(plainNumber(total));
-    i = end;
+    if (last !== '' && end >= run && !EN_NOT_WHOLE_RE.test(source.slice(words[end].end)) && (factor || total !== 1)) {
+      out.push(factor ? scaledNumber(total, factor) : plainNumber(total));
+    }
+    i = Math.max(run, end);
   }
   return out;
 }
@@ -571,17 +598,16 @@ function parseNumber(token, english) {
  * is value 3, coefficient 3, scaled, unknown.
  */
 function numbersIn(text, english = false, lang = undefined) {
-  // URLs are blanked to the same length, so match offsets index this string.
   // Arabic decimal and thousands separators: ١٫٥ reads as 1.5, ١٠٬٠٠٠ as
   // 10'000 (a thousands group only, never a decimal).
-  const t = asciiDigits(text.replace(URL_RE, (url) => ' '.repeat(url.length)))
+  const t = asciiDigits(text)
     .replace(/(?<=\d)\u066B(?=\d)/g, '.')
     .replace(/(?<=\d)\u066C(?=\d)/g, "'");
   const out = [];
   for (const m of t.matchAll(NUMBER_RE)) {
     const rest = t.slice(m.index + m[0].length);
-    // Romanian puts "de" before the scale: "700 de milioane".
-    const after = rest.replace(lang === 'ro' ? /^[\u00A0\u202F ](?:de )?/ : /^[\u00A0\u202F ]/, '');
+    // Romanian puts "de" before the scale: "700 de milioane", but "20 de milionari" are millionaires.
+    const after = rest.replace(lang === 'ro' ? /^[\u00A0\u202F ](?:de (?=(?:mii|milioane|miliarde)(?!\p{L})))?/u : /^[\u00A0\u202F ]/, '');
     const factor = moneyScale(t.slice(0, m.index), rest) ?? scaleAt(after, true, lang)?.factor;
     const known = factor != null;
     const scaled = known || SCALE_WORD_RE.test(after);
@@ -591,12 +617,14 @@ function numbersIn(text, english = false, lang = undefined) {
     // is not a sign.
     const sign = /(?:^|[\s([:=])[-\u2212][$\u20AC\u00A3\u00A5\u20B9]?$/u.test(t.slice(Math.max(0, m.index - 3), m.index).padStart(m.index >= 3 ? 4 : 0, ' ')) ? -1 : 1;
     const decade = english && /^s\b/.test(rest);
-    // "1:30 PM" may become 13:30: the hour only, not the minutes.
-    const afternoon = english && t[m.index - 1] !== ':' && /^(?:1[01]|[1-9])$/.test(m[0]) && /^(?::\d{2})? ?p\.?m\b/i.test(rest);
+    // "1:30 PM" may become 13:30: the hour only, and only as an hour.
+    const clock = t[m.index - 1] !== ':' && /^:\d{2}(?!\d)/.test(rest);
+    const afternoon = english && clock && /^(?:1[01]|[1-9])$/.test(m[0]) && /^:\d{2} ?p\.?m\b/i.test(rest);
+    const hours = /^[- ](?:ساعة|Stunden)(?!\p{L})/u.test(rest);
     for (const parsed of parseNumber(m[0], english)) {
       const mantissas = parsed.map((v) => sign * v);
       const values = known ? mantissas.map((v) => v * factor) : mantissas;
-      out.push({ values: afternoon ? [...values, values[0] + 12] : values, mantissas, scaled, known, decade });
+      out.push({ values, mantissas, scaled, known, decade, clock, hours, ...(afternoon ? { afternoon: [values[0] + 12] } : {}) });
     }
   }
   return out;
@@ -610,7 +638,8 @@ const overlaps = (a, b) => a.some((x) => b.some((y) => sameValue(x, y)));
 
 /** Whether a source number and an output number are the same number. */
 function sameNumber(w, o) {
-  if (o.decade && !w.decade) return false;
+  if ((o.decade && !w.decade) || (w.hours && !o.hours)) return false;
+  if (w.afternoon && o.clock && overlaps(w.afternoon, o.values)) return true;
   return (!unknownScale(w) && !unknownScale(o) && overlaps(w.values, o.values))
     || (w.scaled && o.scaled && !(w.known && o.known) && overlaps(w.mantissas, o.mantissas));
 }
@@ -642,12 +671,14 @@ function allPaired(from, to, same) {
  * a number it spells out ("twenty-four" -> 24) or from a month name (April 18
  * -> 4月18日).
  */
-function numbersKept(source, text, lang) {
+function numbersKept(sourceText, outText, lang) {
+  // The numbers of a link are not the text's; URLs are compared on their own.
+  const [source, text] = [sourceText, outText].map((t) => t.replace(URL_RE, (url) => ' '.repeat(url.length)));
   const want = numbersIn(source, true);
   const got = numbersIn(text, false, lang);
   const months = [...source.matchAll(MONTH_RE)].map((m) => plainNumber(MONTH_NUMBER[m[1].slice(0, 3).toLowerCase()]));
   // When each side's required numbers can be paired, one pairing covers both.
-  return allPaired(want, [...got, ...wordNumbersIn(text, lang)], sameNumber)
+  return allPaired(want, [...got, ...wordNumbersIn(text, lang, source)], sameNumber)
     && allPaired(got, [...want, ...months, ...spelledNumbersIn(source)], (o, w) => sameNumber(w, o));
 }
 
