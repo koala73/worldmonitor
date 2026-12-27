@@ -683,7 +683,10 @@
       "searchAllIntel": "搜尋全部情報",
       "countryBrief": "國家簡報",
       "oilEnergy": "石油與能源",
-      "popularSearches": "熱門搜尋"
+      "popularSearches": "熱門搜尋",
+      "historyUnavailable": "暫時無法獲取新聞標題歷史記錄。其他結果仍會顯示。",
+      "historyLimited": "僅可檢視過去 {{hours}} 小時的新聞標題。",
+      "noPartialMatches": "可用結果中沒有匹配項"
     },
     "signal": {
       "title": "情報發現",

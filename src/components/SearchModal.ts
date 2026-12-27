@@ -351,6 +351,18 @@ export class SearchModal {
     this.renderResults();
   }
 
+  public setHistoryCoverage(coverage: 'unavailable' | number | null): void {
+    this.overlay?.querySelector('[data-search-coverage]')?.remove();
+    if (coverage === null || !this.resultsList) return;
+    const notice = document.createElement('div');
+    notice.dataset.searchCoverage = '';
+    notice.setAttribute('role', 'status');
+    notice.textContent = coverage === 'unavailable'
+      ? t('modals.search.historyUnavailable')
+      : t('modals.search.historyLimited', { hours: coverage });
+    this.resultsList.before(notice);
+  }
+
   /** Runs each time the palette opens, so a source can refresh without a per-keystroke fetch. */
   public setOnOpen(callback: () => void): void {
     this.onOpen = callback;
@@ -1249,7 +1261,7 @@ export class SearchModal {
     setTrustedHtml(this.resultsList, trustedHtml(`
       <div class="search-empty">
         <div class="search-empty-icon">\u2205</div>
-        <div>${t('modals.search.noResults')}</div>
+        <div>${this.emptyResultLabel()}</div>
         ${suggestionsSection}
       </div>
     `, "legacy direct innerHTML migration"));
@@ -1280,11 +1292,16 @@ export class SearchModal {
     });
   }
 
+  private emptyResultLabel(): string {
+    return this.overlay?.querySelector('[data-search-coverage]')
+      ? t('modals.search.noPartialMatches') : t('modals.search.noResults');
+  }
+
   private announceResultCount(count: number): void {
     if (!this.resultsStatus) return;
     const query = this.lastSearchedQuery ?? '';
     this.resultsStatus.textContent = count === 0
-      ? `${t('modals.search.noResults')}${query ? `: ${query}` : ''}`
+      ? `${this.emptyResultLabel()}${query ? `: ${query}` : ''}`
       : t('modals.search.resultAnnouncement', { count, query });
   }
 

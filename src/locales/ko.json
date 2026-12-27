@@ -683,7 +683,10 @@
       "searchAllIntel": "전체 정보 검색",
       "countryBrief": "국가 개요",
       "oilEnergy": "석유·에너지",
-      "popularSearches": "인기 검색어"
+      "popularSearches": "인기 검색어",
+      "historyUnavailable": "헤드라인 기록을 불러올 수 없습니다. 다른 결과는 계속 표시됩니다.",
+      "historyLimited": "최근 {{hours}}시간의 헤드라인만 표시됩니다.",
+      "noPartialMatches": "사용 가능한 결과에 일치하는 항목이 없습니다"
     },
     "signal": {
       "title": "정보 발견",
