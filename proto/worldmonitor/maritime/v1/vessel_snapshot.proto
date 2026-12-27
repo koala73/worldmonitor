@@ -35,7 +35,7 @@ message AisSnapshotStatus {
   int32 vessels = 2;
   // Total AIS messages processed in the current session.
   int32 messages = 3;
-  // AIS providers heard from in the last 2 h, e.g. "aisstream".
+  // AIS providers with positions in the last 2 h, e.g. "aisstream".
   repeated string sources = 4;
 }
 
