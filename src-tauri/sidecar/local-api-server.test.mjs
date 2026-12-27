@@ -5153,6 +5153,7 @@ test('cloud calls keep the caller\'s own encoding, HEAD, bodyless and streamed r
     const empty = await request(`${CLOUD_ROUTE}?empty=1`);
     assert.equal(empty.status, 204);
     assert.equal(empty.body.length, 0);
+    assert.equal(empty.headers['content-encoding'], 'gzip');
 
     const streamed = await request('/api/chat-analyst');
     assert.deepEqual(streamed.body, encoded);
