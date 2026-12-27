@@ -35,12 +35,18 @@ async function freshGuardModule(): Promise<GuardModule> {
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
 function setWindow(value: unknown): void {
   Object.defineProperty(globalThis, 'window', { configurable: true, value });
+}
+function setNavigatorOnline(online: boolean): void {
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: online } });
 }
 afterEach(() => {
   if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
   else Reflect.deleteProperty(globalThis, 'window');
+  if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+  else Reflect.deleteProperty(globalThis, 'navigator');
 });
 
 /**
@@ -469,5 +475,46 @@ describe('deferred Sentry loader claims its own chunk failures', () => {
     const { stripChunkReloadParamFromUrl } = await freshGuardModule();
     stripChunkReloadParamFromUrl();
     assert.equal(calls, 0);
+  });
+});
+
+describe('offline chunk failures', () => {
+  it('does not spend the reload on vite:preloadError while offline, and still reloads after reconnecting', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const { installChunkReloadGuard } = await freshGuardModule();
+    const target = new EventTarget();
+    let reloads = 0;
+    installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+
+    setNavigatorOnline(false);
+    target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    await settle();
+    assert.equal(reloads, 0);
+
+    setNavigatorOnline(true);
+    target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    await settle();
+    assert.equal(reloads, 1);
+  });
+
+  it('does not spend the reload on readChunkModule while offline, and still reloads after reconnecting', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const { installChunkReloadGuard, readChunkModule } = await freshGuardModule();
+    const target = new EventTarget();
+    let reloads = 0;
+    installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+
+    setNavigatorOnline(false);
+    const offlineFailure = new TypeError('Failed to fetch dynamically imported module');
+    await assert.rejects(
+      () => readChunkModule(Promise.reject(offlineFailure)),
+      (thrown: unknown) => thrown === offlineFailure,
+    );
+    assert.equal(reloads, 0);
+
+    setNavigatorOnline(true);
+    await assert.rejects(() => readChunkModule(Promise.reject(new TypeError('Failed to fetch dynamically imported module'))));
+    await settle();
+    assert.equal(reloads, 1);
   });
 });

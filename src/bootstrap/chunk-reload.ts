@@ -37,6 +37,11 @@
 // does call `preventDefault()`. `readChunkModule` spends the same one reload
 // for that result, and for a rejection the guard stood down from.
 //
+// A browser that reports itself offline cannot fetch the reload's HTML or the
+// missing chunk. Both reload paths stand down while `navigator.onLine` is
+// false, without spending the one reload, so a failure after the connection
+// returns can still use it.
+//
 // The reload does not wait for an open modal: see RELOAD_GUARD_EXEMPT in
 // scripts/enforce-overlay-reload-policy.mjs (#8662).
 
@@ -223,11 +228,22 @@ function claimReload(storages: readonly StorageLike[], version: string): boolean
   return false;
 }
 
+/**
+ * Spend the build's one reload. Offline, a reload can neither fetch the chunk
+ * nor restore the dashboard, so keep the reload for a failure after reconnect.
+ * Only an explicit `false` stands the guard down; hosts without `onLine` keep
+ * the previous behavior.
+ */
+function reloadOnce(storages: readonly StorageLike[], version: string, reload: () => void): void {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (!claimReload(storages, version)) return;
+  markPageUnloading();
+  reload();
+}
+
 function reloadForMissingChunkModule(): void {
   if (!installed) return;
-  if (!claimReload(installed.storages, installed.version)) return;
-  markPageUnloading();
-  installed.reload();
+  reloadOnce(installed.storages, installed.version, installed.reload);
 }
 
 /**
@@ -263,9 +279,7 @@ export function installChunkReloadGuard(version: string, options: ChunkReloadGua
       if (event.defaultPrevented) return;
       if (isMarkedSentryChunkClaim(event)) return;
       if (consumePrefetchFailure(event)) return;
-      if (!claimReload(storages, version)) return;
-      markPageUnloading();
-      reload();
+      reloadOnce(storages, version, reload);
     }, 0);
   });
 }
