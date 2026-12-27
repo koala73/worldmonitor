@@ -1379,6 +1379,25 @@ describe('callLlmReasoningStream termination (#12121)', () => {
     }) as typeof fetch;
   }
 
+  it('ignores empty provider keepalives between content and completion', async () => {
+    stubStreamResponse('data:{"choices":[{"delta":{"content":"Ready"}}]}\n\ndata:   \n\ndata: [DONE]\n\n');
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }], stage: 'chat-analyst',
+    })).text();
+    assert.match(output, /"deltaCount":1/);
+    assert.match(output, /"done":true/);
+  });
+
+  it('does not mark an answer complete across a malformed provider frame', async () => {
+    stubStreamResponse('data:{"choices":[{"delta":{"content":"is "}}]}\n\ndata: {bad\n\ndata: [DONE]\n\n');
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }], stage: 'chat-analyst',
+    })).text();
+    assert.match(output, /"delta":"is "/);
+    assert.doesNotMatch(output, /"done":true/);
+    assert.equal(capturedEvents[0]?.ok, false);
+  });
+
   it('closes without done and records truncated when the provider ends early without [DONE] or finish_reason', async () => {
     stubStreamResponse('data: {"choices":[{"delta":{"content":"Half an answer"}}]}\n\n');
 
@@ -1481,6 +1500,7 @@ describe('callLlmReasoningStream termination (#12121)', () => {
 
     assert.equal(attempts, 2);
     assert.match(output, /"delta":"Fallback complete"/);
+    assert.match(output, /"deltaCount":1/);
     assert.match(output, /"done":true/);
     assert.deepEqual(capturedEvents.map(event => [event.ok, event.reason]), [[false, 'refusal'], [true, '']]);
   });

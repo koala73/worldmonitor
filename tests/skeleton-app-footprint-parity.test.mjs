@@ -4,6 +4,11 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { JSDOM } from 'jsdom';
+
+import { getPanelNaturalFootprint } from '../src/config/panel-footprints.ts';
+import { VARIANT_DEFAULTS } from '../src/config/panels.ts';
+import { SITE_VARIANTS } from '../shared/site-variants.ts';
 
 // #4580 item (a): the inline boot skeleton in index.html must reserve the same
 // above-the-fold footprint as the first hydrated dashboard frame, or the
@@ -356,6 +361,47 @@ describe('#4580 boot skeleton <-> app footprint parity', () => {
     const appRight = declarations(ruleBody(wideBlock(css, 'main.css'), '\\.main-content\\.map-right:not\\(\\.map-hidden\\)'), 'grid-template-columns')[0];
     const skeletonRight = declarations(ruleBody(wideBlock(html, 'index.html'), 'html\\.wm-map-right \\.skeleton-main'), 'grid-template-columns')[0];
     assert.equal(skeletonRight.replace('--wm-skeleton-map-col', '--map-col-width'), appRight.replace(/,\s+/g, ','));
+  });
+
+  it('wide skeleton gives the first panel the same column span as the real first panel, per variant', () => {
+    // Two columns for a one-column panel pushed the World Brief from beside the
+    // first panel to below it, off the bottom of short windows, until the swap.
+    const start = html.indexOf('@media (min-width:1440px)');
+    const wide = html.slice(start, matchingBraceIndex(html, html.indexOf('{', start)) + 1);
+    const base = ruleBody(html.slice(0, start), '\\.skeleton-panel:first-child');
+    assert.deepEqual(declarations(base, 'grid-column'), ['span 2']);
+
+    // jsdom: happy-dom matches :is(:not([attr])) even when the attribute is set.
+    const { document } = new JSDOM('<section class="skeleton-panel"></section><section class="skeleton-panel"></section>').window;
+    const first = document.querySelector('.skeleton-panel');
+    const oneColumnRules = [...wide.matchAll(/([^{}]*\.skeleton-panel:first-child)\{([^}]*)\}/g)]
+      .filter(([, , body]) => declarations(body, 'grid-column')[0] === 'auto')
+      .map(([, selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, '').trim());
+
+    // The order a first visit shows: firstRunPanelOrder() moves Live News to
+    // the front everywhere except full and happy. The map is not in the grid.
+    assert.match(
+      classMethodBody(panelLayout, 'private firstRunPanelOrder(defaultOrder: string[])'),
+      /SITE_VARIANT !== 'happy' && SITE_VARIANT !== 'full'[\s\S]*allOrder\.unshift\('live-news'\)/,
+    );
+    const firstPanel = (variant) => {
+      const order = VARIANT_DEFAULTS[variant].filter((key) => key !== 'map');
+      const liveNewsFirst = variant !== 'full' && variant !== 'happy' && order.includes('live-news');
+      return liveNewsFirst ? 'live-news' : order[0];
+    };
+
+    // www reaches first paint without the attribute; the prepaint script sets
+    // "full" only from a variant stored on localhost or desktop.
+    for (const [attribute, variant] of [[null, 'full'], ...SITE_VARIANTS.map((v) => [v, v])]) {
+      if (attribute === null) document.documentElement.removeAttribute('data-variant');
+      else document.documentElement.setAttribute('data-variant', attribute);
+      const panel = firstPanel(variant);
+      assert.equal(
+        oneColumnRules.some((selector) => first.matches(selector)) ? 1 : 2,
+        getPanelNaturalFootprint(panel)?.className === 'panel-wide' ? 2 : 1,
+        `data-variant=${attribute}: the first skeleton panel must be as wide as ${panel}`,
+      );
+    }
   });
 
   it('mobile skeleton reserves the analyst strip and chip nav above the panels', () => {
