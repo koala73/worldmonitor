@@ -16,8 +16,11 @@ export function chokepointCoverageWarning(
 ): string {
   if (!data.upstreamUnavailable) return '';
   const rows = data.chokepoints ?? [];
-  // This line claims AIS data for every row, so a coverage gap rules it out.
-  if (onlyNavigationWarningsMissing(rows) && rows.every((cp) => cp.aisSnapshotAvailable === true)) {
+  if (onlyNavigationWarningsMissing(rows)) {
+    // The full line claims AIS data for every row; with a coverage gap, name only the warnings.
+    if (!rows.every((cp) => cp.aisSnapshotAvailable === true)) {
+      return t('components.supplyChain.warningsUnavailable', { defaultValue: 'Warnings unavailable' });
+    }
     return t('components.supplyChain.navigationWarningsUnavailable', {
       total: rows.length,
       defaultValue: 'Navigation warnings unavailable. AIS and transit data for {{total}}/{{total}}, 0 fully covered. Lower scores may reflect missing warnings.',

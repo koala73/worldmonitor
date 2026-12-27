@@ -28,9 +28,9 @@ describe('chokepoint coverage with a known AIS coverage gap', () => {
     expect(onlyNavigationWarningsMissing([row({}), gap])).toBe(true);
   });
 
-  it('does not claim AIS data for every strait while one has a gap', () => {
+  it('names the warnings outage without claiming AIS data for every strait while one has a gap', () => {
     expect(chokepointCoverageWarning({ chokepoints: [row({}), gap], upstreamUnavailable: true }))
-      .toBe('components.supplyChain.upstreamUnavailable');
+      .toBe('components.supplyChain.warningsUnavailable');
     expect(chokepointCoverageWarning({ chokepoints: [row({}), row({ id: 'suez' })], upstreamUnavailable: true }))
       .toBe('components.supplyChain.navigationWarningsUnavailable');
   });
