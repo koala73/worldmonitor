@@ -137,7 +137,7 @@ function extractUserContext(prefs) {
   }
   if (!selectedFrameworkId && panelFrameworks && typeof panelFrameworks === 'object' && !Array.isArray(panelFrameworks)) {
     selectedFrameworkId = [panelFrameworks.insights, ...Object.values(panelFrameworks)]
-      .find(v => v && typeof v === 'string');
+      .find(v => typeof v === 'string' && v.trim());
   }
   if (selectedFrameworkId) {
     const imported = importedFrameworks.find(f => f && typeof f === 'object' && f.id === selectedFrameworkId && typeof f.name === 'string' && f.name);

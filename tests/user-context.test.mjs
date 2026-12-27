@@ -182,11 +182,13 @@ describe('extractUserContext from cloud-synced preference strings', () => {
 
   it('falls back to another panel framework when insights has none', () => {
     for (const encode of [JSON.stringify, v => v]) {
-      const ctx = extractUserContext({
-        'wm-analysis-frameworks': encode({ activeId: 'gone', frameworks: [] }),
-        'wm-panel-frameworks': encode({ insights: null, deduction: 'pmesii' }),
-      });
-      assert.equal(ctx.frameworkName, 'PMESII-PT Analysis');
+      for (const insights of [null, '', '  ']) {
+        const ctx = extractUserContext({
+          'wm-analysis-frameworks': encode({ activeId: 'gone', frameworks: [] }),
+          'wm-panel-frameworks': encode({ insights, deduction: 'pmesii' }),
+        });
+        assert.equal(ctx.frameworkName, 'PMESII-PT Analysis');
+      }
     }
   });
 
