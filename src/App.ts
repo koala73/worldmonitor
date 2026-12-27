@@ -590,6 +590,7 @@ export class App {
     // pass. A scroll only needs data for panels entering range for the first
     // time; re-running loaded panels re-fetched their data on every frame.
     if (event?.type === 'resize') this.visiblePanelPrimeFullPass = true;
+    else this.panelLayout.loadPanelsAhead();
     if (this.visiblePanelPrimeRaf !== null) return;
     this.visiblePanelPrimeRaf = window.requestAnimationFrame(() => {
       this.visiblePanelPrimeRaf = null;

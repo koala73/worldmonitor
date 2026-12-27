@@ -539,6 +539,7 @@ export class PanelLayoutManager implements AppModule {
   private panelDragCleanupHandlers: Array<() => void> = [];
   private variantPlacementCleanup: (() => void) | null = null;
   private deferredPanelMounts: Map<string, DeferredPanelMount> = new Map();
+  private loadsAhead = false;
   private lazyPanelRegistrations: Map<string, LazyPanelRegistration> = new Map();
   private observedHydrationPanels = new WeakSet<Panel>();
   private initiallyMountedEnabledPanelCount = 0;
@@ -4246,13 +4247,31 @@ export class PanelLayoutManager implements AppModule {
       return;
     }
 
+    // rootMargin grows only the viewport, but the dashboard scrolls inside an
+    // element that clips the shell first; scrollMargin grows that element. It
+    // waits for the first scroll so start-up mounts and requests nothing extra.
+    // 450px, not 900: more panels at once made each load later on a cold cache.
     const rootMargin = this.ctx.isMobile ? '700px 0px' : '900px 0px';
     deferred.observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
         this.mountDeferredPanel(key);
       }
-    }, { rootMargin });
+    }, this.loadsAhead ? { rootMargin, scrollMargin: '450px 0px' } : { rootMargin });
     deferred.observer.observe(placeholder);
+  }
+
+  /** From the first dashboard scroll on, load shells before they are on screen. */
+  loadPanelsAhead(): void {
+    // Offline, a failed import reloads the page and loses the dashboard, so only
+    // a panel on screen may try one. The next scroll online starts the lookahead.
+    if (this.loadsAhead || !navigator.onLine) return;
+    this.loadsAhead = true;
+    for (const [key, deferred] of this.deferredPanelMounts) {
+      // No observer means the panel is loading, waiting to retry or given up.
+      if (!deferred.observer) continue;
+      deferred.observer.disconnect();
+      this.observeDeferredPanelShell(key, deferred);
+    }
   }
 
   private getPanelMountGrid(key: string): HTMLElement | null {

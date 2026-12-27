@@ -112,6 +112,7 @@ type AppInternals = {
   slowTierWaitTimedOut: boolean;
   completePendingSlowTierFanout: () => void;
   panelLayout: {
+    loadPanelsAhead: () => void;
     afterPanelMounted: (key: string, panel: { getElement: () => HTMLElement; toggle: (enabled: boolean) => void }) => void;
     observePanelForHydration: () => void;
     scheduleHydrationForPanelElement: (element: HTMLElement, phase: string) => void;
@@ -372,10 +373,12 @@ describe('viewport prime handler', () => {
     const { internals, raf } = armed();
     const prime = vi.spyOn(internals, 'primeVisiblePanelData').mockResolvedValue(undefined);
     const load = vi.spyOn(internals.dataLoader, 'loadAllData').mockResolvedValue(undefined);
+    const ahead = vi.spyOn(internals.panelLayout, 'loadPanelsAhead');
     const scroller = mainContent();
     internals.handleViewportPrime(scrollFrom(scroller, 2000));
     internals.handleViewportPrime(scrollFrom(scroller, 2001));
     expect(raf).toHaveBeenCalledTimes(1);
+    expect(ahead).toHaveBeenCalled();
     expect(internals.visiblePanelPrimeRaf).toBe(1);
     expect(prime).not.toHaveBeenCalled();
     expect(load).not.toHaveBeenCalled();
@@ -392,6 +395,7 @@ describe('viewport prime handler', () => {
 
   it('ignores nested scrollers, pre-arm timestamps, and a disarmed or unready app', () => {
     const { internals, raf } = armed();
+    const ahead = vi.spyOn(internals.panelLayout, 'loadPanelsAhead');
     const nested = document.createElement('div');
     nested.className = 'panel-content';
     document.body.appendChild(nested);
@@ -409,6 +413,7 @@ describe('viewport prime handler', () => {
     internals.viewportHydrationReady = false;
     internals.handleViewportPrime(scrollFrom(mainContent(), 2000));
     expect(raf).not.toHaveBeenCalled();
+    expect(ahead).not.toHaveBeenCalled();
   });
 
 });
