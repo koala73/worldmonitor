@@ -1,6 +1,6 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { MonitorPanel } from '@/components/MonitorPanel';
+import { keywordMatcher, MonitorPanel } from '@/components/MonitorPanel';
 import type { Monitor, NewsItem } from '@/types';
 import { initTestI18n } from './helpers/i18n.mts';
 
@@ -154,5 +154,143 @@ describe('monitor keyword matching', () => {
     ]);
     const titles = Array.from(panel.getElement().querySelectorAll('#monitorsResults .item-title'), item => item.textContent ?? '');
     expect(titles).toEqual(['Tanker traffic slows']);
+  });
+});
+
+describe('monitor keyword matching cost', () => {
+  // The matcher before text search was added: one compiled pattern per keyword.
+  const unspaced = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}';
+  const unspacedScript = new RegExp(`[${unspaced}]`, 'u');
+  function referencePattern(keyword: string): RegExp {
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const characters = Array.from(keyword);
+    const start = unspacedScript.test(characters[0] ?? '') ? '' : `(?:^|(?:[${unspaced}]|[^\\p{L}\\p{M}\\p{N}_]))`;
+    const end = unspacedScript.test(characters[characters.length - 1] ?? '') ? '' : `(?!(?![${unspaced}])[\\p{L}\\p{M}\\p{N}_])`;
+    return new RegExp(`${start}${escaped}${end}`, 'iu');
+  }
+
+  async function withRegExpHook(onBuild: (source: string, flags: string) => void, run: () => unknown): Promise<void> {
+    const NativeRegExp = globalThis.RegExp;
+    globalThis.RegExp = new Proxy(NativeRegExp, {
+      construct(target, args) {
+        onBuild(args[0] instanceof NativeRegExp ? args[0].source : String(args[0]), String(args[1] ?? ''));
+        return Reflect.construct(target, args);
+      },
+    });
+    try {
+      await run();
+    } finally {
+      globalThis.RegExp = NativeRegExp;
+    }
+  }
+
+  async function keywordPatternsBuilt(run: () => unknown): Promise<number> {
+    let built = 0;
+    await withRegExpHook((_source, flags) => { if (flags === 'iu') built += 1; }, run);
+    return built;
+  }
+
+  // Recorded headlines.
+  const headlines = [
+    "Reuters: Sheikh Hasina, Bangladesh's ousted PM, plans to return home despite death sentence",
+    'U.S. military says no major long-range attacks reported during Ukraine ceasefire',
+    "بعد مواجهات ليلية... مناصرو 'حزب الله' يصعّدون تحرّكاتهم ويغلقون مداخل مطار بيروت (فيديو)",
+    'قطع طريق مطار بيروت يربك المسافرين... فهل تأثرت مواعيد الرحلات؟',
+    'Größter Ebola-Ausbruch in der Demokratischen Republik Kongo',
+    'DHB-Frauen im EM-Halbfinale - Streit um weiße Hosen bei Menstruation',
+    'ふたのある側溝で発見の3歳児が死亡　新潟で雪遊び中に行方不明',
+    'Kyiv hit by missile attack after Christmas ceasefire ends - NHKニュース',
+    '【金十数据】波兰国防部长：一架俄罗斯伊尔-20（Il-20）侦察机在莱巴（Łeba）以北140公里处被拦截。',
+    '【美国-伊朗对抗向伊拉克延伸，“真主旅”威胁总理关联企业】金十数据12月26日讯',
+    "South Korea's Gas Stations Hit 27-Year Low as Closures Accelerate - 조선일보",
+    'Ο σφαγέας των Καλαβρύτων Καρλ φον Λε Σουίρ δεν είναι πια «ήρωας»',
+    '🏍 Реактивний БпЛА курсом на Київ зі сходу.',
+  ];
+
+  it('builds no pattern per keyword for plain text', async () => {
+    const monitors = ['ukraine', 'oil', 'kongo', 'بيروت', '波兰', 'київ', 'ceasefire', 'καλαβρύτων', 'ήρωας']
+      .map((keyword, index) => ({ id: String(index), keywords: [keyword, `${keyword} missing`], color: '#ff0000' }));
+    const panel = createPanel(monitors);
+    // A long s, a final sigma and a snippet cut inside an emoji are still plain text.
+    const titles = [...headlines, 'Congreſs votes on Ukraine', 'Oil rises \ud83d'];
+    const news = titles.map((title, index) => ({
+      source: 'Test Wire', title, link: `https://example.com/${index}`, pubDate: new Date(), isAlert: false,
+    }));
+    expect(await keywordPatternsBuilt(() => panel.renderResults(news))).toBe(0);
+    expect(panel.getElement().querySelectorAll('#monitorsResults .item-title').length).toBeGreaterThan(4);
+  });
+
+  it('gives the same answer as one pattern per keyword', () => {
+    const cores = [
+      'oil', 'café', 'cafe\u0301', 'straße', 'οδός', 'οδοσ', 'i̇stanbul', 'istanbul', 'ſtrike', 'strike', '🚀', '🇺🇸', '𝒜',
+      'بيروت', 'القُدس', '北京', 'ニュース', 'ひらがな', '북한', 'ไทย', 'g7', 'g7サミット', '中国ai', '3', 'a_b', '_',
+      'c++', '.net', 'u.s.', 'at&t', 's&p 500', '(oil)', '\\d', 'red  sea', '-', 'aa', 'long '.repeat(400).trim(),
+    ];
+    const neighbours = ['', ' ', 'a', 'é', '\u0301', '7', '_', '.', '🚀', '𝒜', '中', 'ン', '한', 'ไ', 'ب', 'ß', 'ſ', 'ς', '\ud83d', '\ude80'];
+    const texts = [
+      '', ' ', ...headlines.map(title => `${title} `),
+      ...cores.flatMap(core => neighbours.flatMap(near => [`${near}${core}`, `${core}${near}`, `x${core} ${near}${core}${near}`])),
+      'oiloil oil', 'aaa aa', 'K\u212a ΟΔΟΣ ΑΣ. İSTANBUL STRASSE ẞ',
+    ].map(text => text.toLowerCase());
+    const headlineWords = new Set(headlines.flatMap(title => title.toLowerCase().split(/\s+/)));
+    const keywords = [
+      '', ' ', '  oil ', 'Oil', 'İstanbul', 'ẞ', 'ΟΔΟΣ', '\ud83d', '\ude80', ...cores,
+      ...Array.from(headlineWords, word => word.replace(/^\p{P}+|\p{P}+$/gu, '')),
+    ];
+    const matchers = texts.map(keywordMatcher);
+    const different: string[] = [];
+    let matches = 0;
+    for (const keyword of keywords) {
+      const reference = referencePattern(keyword);
+      texts.forEach((text, index) => {
+        const expected = reference.test(text);
+        if (expected) matches += 1;
+        if (matchers[index]!(keyword) !== expected) different.push(`${JSON.stringify(keyword)} in ${JSON.stringify(text)}`);
+      });
+    }
+    expect(different).toEqual([]);
+    expect(matches).toBeGreaterThan(5_000);
+  });
+
+  it('uses the pattern for keywords and text a plain search cannot decide', async () => {
+    for (const [text, keyword] of [['oil', ''], ['oil', 'Oil'], ['a\ud83d', '\ud83d'], ['\ufb05', '\ufb06'], ['\ufb06', '\ufb05'], ['\u0390', '\u1fd3']]) {
+      expect(await keywordPatternsBuilt(() => keywordMatcher(text!)(keyword!)), `${keyword} in ${text}`).toBe(1);
+    }
+  });
+
+  it('agrees with the pattern on every pair of lowercase letters that the engine treats as equal', () => {
+    // Letters that change under some case mapping; no other character has a case variant.
+    const cased: string[] = [];
+    for (let code = 0; code <= 0x10ffff; code += 1) {
+      if (code >= 0xd800 && code <= 0xdfff) continue;
+      const character = String.fromCodePoint(code);
+      if (character.toLowerCase() === character && (character.toUpperCase() !== character || /\p{CWCF}/u.test(character))) cased.push(character);
+    }
+    const all = cased.join('');
+    let pairs = 0;
+    const different: string[] = [];
+    for (const character of cased) {
+      for (const variant of all.match(new RegExp(character, 'giu')) ?? []) {
+        if (variant === character) continue;
+        pairs += 1;
+        // The pair as a match, and as the neighbour of a match.
+        for (const [text, keyword] of [[variant, character], [`${variant}x`, 'x'], [`${variant} oil${variant}`, `${character} oil${character}`]]) {
+          if (keywordMatcher(text!)(keyword!) !== referencePattern(keyword!).test(text!)) different.push(`${keyword} in ${text}`);
+        }
+      }
+    }
+    expect(different).toEqual([]);
+    expect(pairs).toBeGreaterThan(40);
+  });
+
+  it('builds its shared patterns without lookbehind', async () => {
+    const sources: string[] = [];
+    vi.resetModules();
+    await withRegExpHook(source => sources.push(source), async () => {
+      const fresh = await import('@/components/MonitorPanel');
+      expect(fresh.keywordMatcher('train ai')('ai')).toBe(true);
+    });
+    expect(sources.some(source => source.includes('Script=Han') && source.endsWith('$'))).toBe(true);
+    expect(sources.filter(source => /\(\?<[=!]/.test(source))).toEqual([]);
   });
 });

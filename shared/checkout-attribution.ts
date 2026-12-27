@@ -46,12 +46,16 @@ export interface CheckoutContext {
 export const CHECKOUT_MISSION_PARAM = 'wm_checkout_mission';
 export const CHECKOUT_PANEL_PARAM = 'wm_checkout_panel';
 export const CHECKOUT_RETURN_SOURCE_PARAM = 'wm_src';
+export const CHECKOUT_ATTEMPT_PARAM = 'wm_checkout_attempt';
 export const CHECKOUT_ATTEMPT_STORAGE_KEY = 'wm-last-checkout-attempt';
 export const CHECKOUT_ATTEMPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface CheckoutAttemptRecord {
   version: 2;
   productId: string;
+  /** Only returnId travels to the provider. The buyer stays in tab storage. */
+  returnId?: string;
+  buyerKey?: string;
   referralCode?: string;
   discountCode?: string;
   startedAt: number;
@@ -174,12 +178,15 @@ export function parseCheckoutAttemptRecord(
     });
   }
 
-  return {
+  const attempt: CheckoutAttemptRecord = {
     version: 2,
     productId: candidate.productId,
-    ...(typeof candidate.referralCode === 'string' ? { referralCode: candidate.referralCode } : {}),
-    ...(typeof candidate.discountCode === 'string' ? { discountCode: candidate.discountCode } : {}),
     startedAt: candidate.startedAt,
     context,
   };
+  for (const key of ['returnId', 'buyerKey', 'referralCode', 'discountCode'] as const) {
+    const field = candidate[key];
+    if (typeof field === 'string') attempt[key] = field;
+  }
+  return attempt;
 }

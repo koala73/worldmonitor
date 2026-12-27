@@ -5,13 +5,16 @@ export interface ToastAction {
 
 /**
  * Minimal body-level transient toast shared across dashboard surfaces.
- * Single-instance: a new toast replaces any visible one. Callers that need
- * the legacy 3-second timing can override the 4-second default explicitly.
+ * Dashboard changes replace prior actions such as Undo. An unrelated
+ * asynchronous warning can explicitly leave the current action available.
  */
-export function showToast(msg: string, durationMs = 4000, action?: ToastAction): void {
-  document.querySelector('.toast-notification')?.remove();
+export function showToast(msg: string, durationMs = 4000, action?: ToastAction, preserveAction = false): void {
   const el = document.createElement('div');
-  el.className = action ? 'toast-notification toast-notification--action' : 'toast-notification';
+  el.className = 'toast-notification';
+  document.querySelectorAll('.toast-notification').forEach(toast => {
+    if (!preserveAction || action || !toast.classList.contains('toast-notification--action')) toast.remove();
+    else el.classList.add('toast-notification--raised');
+  });
   el.setAttribute('role', 'status');
 
   const dismiss = () => {
@@ -26,6 +29,7 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction):
   };
 
   if (action) {
+    el.classList.add('toast-notification--action');
     const text = document.createElement('span');
     text.textContent = msg;
     el.appendChild(text);

@@ -175,8 +175,8 @@ describe('evaluateFetchedDigest: the partial digest', () => {
 });
 
 describe('scoped in-memory last-good digest', () => {
-  const richer = { categories: { politics: {}, intel: {} } };
-  const partial = { categories: { politics: {} } };
+  const richer = { categories: { politics: { items: [1] }, intel: { items: [2] } } };
+  const partial = { categories: { politics: { items: [1] }, intel: { items: [] } } };
 
   it('uses a partial response without replacing the richer retained fallback', () => {
     const key = digestCacheKey('full', 'en');
@@ -201,8 +201,23 @@ describe('scoped in-memory last-good digest', () => {
 
 describe('DigestPersistenceQueue', () => {
   type Digest = { categories: Record<string, unknown> };
-  const rich: Digest = { categories: { politics: {}, intel: {} } };
-  const small: Digest = { categories: { politics: {} } };
+  const rich: Digest = { categories: { politics: { items: [1] }, intel: { items: [2] } } };
+  const small: Digest = { categories: { politics: { items: [1] } } };
+
+  it('protects the fallback when keys remain but stories disappear and accepts recovery', async () => {
+    const write: Digest[] = [];
+    const queue = new DigestPersistenceQueue<Digest>({
+      cacheMaxAgeMs: CACHE_MAX_AGE_MS,
+      read: async () => ({ data: rich, updatedAt: Date.now() }),
+      write: async (_, data) => { write.push(data); },
+    });
+    for (const items of [[], [1]]) {
+      queue.enqueue('full', { categories: { politics: { items }, intel: { items: [] } } });
+    }
+    queue.enqueue('full', rich);
+    await queue.whenIdle();
+    assert.deepEqual(write, [rich]);
+  });
 
   it('serializes compare-and-write operations so a later partial digest cannot win', async () => {
     let stored: { data: Digest; updatedAt: number } | null = null;
