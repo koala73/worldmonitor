@@ -527,7 +527,7 @@ function bidiRun(html, lang) {
  */
 function englishAttrs(item, lang) {
   if (item.lang !== 'en' || lang === 'en') return '';
-  return isRtlLanguage(lang) ? ' lang="en" dir="ltr"' : ' lang="en"';
+  return ' lang="' + escapeHtml(htmlLangFor(item.lang)) + '"' + (isRtlLanguage(lang) ? ' dir="ltr"' : '');
 }
 
 /** Plain-text left-to-right isolate (U+2066 … U+2069) for interpolated values in RTL strings. */

@@ -292,13 +292,14 @@ type Envelope = {
     digest: {
       greeting: string;
       lead: string;
-      threads: Array<{ tag: string; teaser: string }>;
+      threads: Array<{ tag: string; teaser: string; lang?: 'en' }>;
     };
     stories: Array<{
       category: string;
       country: string;
       threatLevel: string;
       headline: string;
+      lang?: 'en';
       source: string;
     }>;
   };
