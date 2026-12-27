@@ -27,7 +27,14 @@ function createMap() {
   (map as unknown as { setupZoomHandlers: () => void }).setupZoomHandlers();
   const menus: MapContextMenuPayload[] = [];
   map.setOnMapContextMenu((payload) => menus.push(payload));
-  return { container, menus, invert };
+  return { container, menus, invert, map };
+}
+
+function touchEvent(type: string, points: Array<[number, number]>, target: EventTarget): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'touches', { value: points.map(([clientX, clientY]) => ({ clientX, clientY })) });
+  target.dispatchEvent(event);
+  return event;
 }
 
 afterEach(() => {
@@ -78,5 +85,18 @@ describe('SVG flat map point lookup entry', () => {
     controllers.splice(0).forEach((controller) => controller.abort());
     container.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 650, clientY: 300 }));
     expect(menus).toEqual([]);
+  });
+
+  it('ignores a pinch that started on map chrome such as the AIS notice', () => {
+    const { container, map } = createMap();
+    const applyTransform = vi.fn();
+    Object.assign(map, { applyTransform, resumeMobileLabelVisibility: () => {} });
+    container.innerHTML = '<div class="ais-map-notice"><p>Ship positions may be incomplete.</p></div>';
+    const text = container.querySelector('p')!;
+    touchEvent('touchstart', [[600, 300], [700, 300]], text);
+    touchEvent('touchmove', [[580, 300], [720, 300]], text);
+    const state = (map as unknown as { state: { zoom: number } }).state;
+    expect(state.zoom).toBe(1);
+    expect(applyTransform).not.toHaveBeenCalled();
   });
 });

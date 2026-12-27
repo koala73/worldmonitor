@@ -1403,6 +1403,8 @@ export class MapComponent {
       const touch2 = e.touches[1];
 
       if (e.touches.length === 2 && touch1 && touch2) {
+        // No pinch start was recorded, e.g. it began on map chrome; leave it alone.
+        if (lastTouchDist <= 0) return;
         e.preventDefault();
 
         const dist = Math.hypot(
