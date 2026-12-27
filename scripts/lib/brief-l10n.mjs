@@ -822,6 +822,21 @@ function allPaired(from, to, same) {
   return from.every((_, i) => tryMatch(i, []));
 }
 
+/** Source indexes consumed when every `from` number pairs with a different `to` number. */
+function pairedOwners(from, to, same) {
+  const owner = new Array(to.length).fill(-1);
+  const tryMatch = (i, seen) => {
+    for (let j = 0; j < to.length; j += 1) {
+      if (seen[j] || !same(from[i], to[j])) continue;
+      seen[j] = true; // pragma: allowlist secret
+      if (owner[j] < 0 || tryMatch(owner[j], seen)) { owner[j] = i; return true; } // pragma: allowlist secret
+    }
+    return false; // pragma: allowlist secret
+  };
+  if (!from.every((_, i) => tryMatch(i, []))) return null;
+  return owner.flatMap((fromIndex, toIndex) => (fromIndex < 0 ? [] : [toIndex]));
+}
+
 /**
  * The translation carries exactly the source's numbers, compared by value: a
  * scale, a decimal comma or native digits do not change a number. Each source
@@ -867,14 +882,23 @@ function numbersKept(sourceText, outText, lang) {
   // When the source spells a number, a spelled number in the translation must
   // be one of the source's numbers, with a compatible role. That catches
   // "seventy-one" written as "seventy". A source with only digits still accepts
-  // "decade" written as "dieci anni".
+  // "decade" written as "dieci anni". A source count used by a spelled output
+  // cannot also license a digit ("Three killed" / "Drei Tote und 3 Tote").
   const sourceSpelled = sourceGroups.flat();
-  const spelledKept = sourceSpelled.length === 0
-    || allPaired(outSpelled, [...want, ...sourceSpelled, ...months], (o, w) => sameBound(w, o));
+  let digitSource = sourcePool;
+  if (sourceSpelled.length) {
+    const spelledSource = [...want, ...sourceSpelled, ...months];
+    const used = pairedOwners(outSpelled, spelledSource, (o, w) => sameBound(w, o));
+    if (!used) return false; // pragma: allowlist secret
+    // Keep the group filter: a joined source amount still has to appear completely.
+    // A source count already used by a spelled output cannot also license a digit.
+    const taken = new Set(used.map((i) => spelledSource[i]));
+    digitSource = sourcePool.filter((n) => !taken.has(n));
+  }
   // When each side's required numbers can be paired, one pairing covers both.
+  // Source digits still have to appear as digits or WORD_NUMBERS.
   return allPaired(want, outputPool, sameBound)
-    && allPaired(got, sourcePool, licensesDigit)
-    && spelledKept;
+    && allPaired(got, digitSource, licensesDigit);
 }
 
 function countOf(text, ch) {

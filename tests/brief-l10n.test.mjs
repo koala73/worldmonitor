@@ -26,6 +26,7 @@ import {
 import { UI_LANGUAGES } from '../shared/ui-languages.js';
 import { assertBriefEnvelope } from '../server/_shared/brief-render.js';
 import { BRIEF_LLM_ALLOWED_PROVIDERS } from '../scripts/lib/brief-llm.mjs';
+import { extractSpelledNumbers } from '../scripts/lib/brief-number-words.mjs';
 import { createRequire } from 'node:module';
 
 const { withAiRoutingPolicy } = createRequire(import.meta.url)('../scripts/lib/ai-routing-policy.cjs');
@@ -993,6 +994,52 @@ describe('translate prompt and parser', () => {
         ['One man described how several children were pulled from the rubble.', 'ชายคนหนึ่งเล่าว่ามี 1 คนถูกดึงออกจากซากปรักหักพัง', 'th'],
         ['One man described how several children were pulled from the rubble.', '一名男子描述如何从废墟中救出1人。', 'zh'],
         ['One man described how several children were pulled from the rubble.', '一名男子描述如何從廢墟中救出1人。', 'zh-TW'],
+      ]);
+    });
+
+    it('keeps spelled values, roles, and compounds from the #13074 review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      assert.deepEqual(
+        ['dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn'].map((w) => values(w, 'de')[0]),
+        [13, 14, 15, 16, 17, 18, 19],
+      );
+      assert.equal(values('zwölf', 'de')[0], 12);
+      assert.equal(values('zwoelf', 'de')[0], 12);
+      assert.equal(values('छह लोग', 'hi')[0], 6);
+      assert.equal(values('दस लोग', 'hi')[0], 10);
+      assert.equal(values('सौ लोग', 'hi')[0], 100);
+      assert.equal(values('पाँच लोग', 'hi')[0], 5);
+      assert.equal(values('पांच लोग', 'hi')[0], 5);
+      assert.equal(values('шість', 'uk')[0], 6);
+      assert.equal(values("п'ять", 'uk')[0], 5);
+      assert.equal(values('девʼять', 'uk')[0], 9);
+      assert.deepEqual(values('zwei und drei', 'de'), [2, 3]);
+      assert.deepEqual(values('two and three', 'nl'), []);
+      assert.deepEqual(values('twee en drie', 'nl'), [2, 3]);
+      assert.equal(values('واحداً وسبعين', 'ar')[0], 71);
+      assert.equal(values('ثلاثة عشر', 'ar')[0], 13);
+      assert.equal(values('einundzwanzig', 'de')[0], 21);
+      assert.deepEqual(values('สามสิบคนเสียชีวิตในการโจมตี', 'th'), [30]);
+      assert.deepEqual(values('ยี่สิบเอ็ดคน', 'th'), [21]);
+      assert.deepEqual(values('สิบเอ็ดคน', 'th'), [11]);
+      assert.equal(values('一億二千万人', 'ja')[0], 120000000);
+      assert.equal(values('一亿二千万人', 'zh')[0], 120000000);
+      assert.equal(values('일억이천만 명', 'ko')[0], 120000000);
+      assert.deepEqual(values('밤사이 4명이 사망했다.', 'ko'), []);
+
+      accept([
+        ['Thirteen people were killed in the strike.', 'Bei dem Angriff wurden dreizehn Menschen getötet.', 'de'],
+        ['3 additional deaths after the strike', '3 weitere Tote nach dem Angriff', 'de'],
+        ['Four people died overnight.', '밤사이 4명이 사망했다.', 'ko'],
+        ['Thirty people died in the attack.', 'สามสิบคนเสียชีวิตในการโจมตี', 'th'],
+        ['Children aged two and three were rescued.', 'Kinder im Alter von zwei und drei Jahren wurden gerettet.', 'de'],
+        ['One hundred twenty million people were affected.', '一億二千万人が影響を受けた。', 'ja'],
+        ['One hundred twenty million people were affected.', '一亿二千万人受到影响。', 'zh'],
+      ]);
+      reject([
+        ['Three killed in the bombing.', 'Drei Tote und 3 Tote bei dem Bombenanschlag.', 'de'],
+        ['Thirteen people were killed in the strike.', 'Bei dem Angriff wurden vierzehn Menschen getötet.', 'de'],
+        ['Thirty people died in the attack.', 'สามคนเสียชีวิตในการโจมตี', 'th'],
       ]);
     });
   });

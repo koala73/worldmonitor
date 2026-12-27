@@ -32,111 +32,126 @@ const COUNT_NOUNS = new Set([
 
 const ONE_SKIP_AFTER = /^(?:of|another|another's|another’s|and|or|to|in|out|dozen|half|point)\b/i;
 
-/** Event and entity stems, longest first at match time. */
+/** Event and entity stems, scoped to the language being read. */
 const ROLE_EVENTS = {
-  death: [
-    'killed', 'killing', 'kill', 'kills', 'dead', 'died', 'dies', 'death', 'deaths',
-    'fatality', 'fatalities', 'slain',
-    'getötet', 'tötete', 'töteten', 'tote', 'toten', 'toter', 'gestorben',
-    'tué', 'tués', 'tuée', 'tuées', 'mort', 'morts', 'morte', 'mortes',
-    'muerto', 'muertos', 'muerta', 'muertas', 'mató', 'mataron',
-    'ucciso', 'uccisi', 'uccisa', 'uccise', 'morto', 'morti',
-    'morto', 'mortos', 'morta', 'mortas',
-    'mort', 'morți', 'ucis', 'uciși',
-    'dood', 'doden', 'gedood', 'dodelijk',
-    'död', 'döda', 'dödade',
-    'zabity', 'zabici', 'zabitych', 'zginął', 'zginęli', 'śmierć',
-    'zabiti', 'mrtví', 'mrtvých', 'zemřel',
-    'poginuli', 'poginuo', 'mrtvi', 'ubijeni',
-    'убит', 'убиты', 'убитых', 'погиб', 'погибли', 'погибших', 'мертв',
-    'вбитий', 'вбиті', 'загинув', 'загинули', 'загиблих',
-    'убит', 'убити', 'загинали', 'мъртви',
-    'σκοτώθηκαν', 'νεκροί', 'νεκρός', 'θάνατοι',
-    'meghalt', 'meghaltak', 'halott', 'halottak',
-    'öldü', 'öldürüldü', 'ölü', 'ölüler',
-    'قتل', 'قتلى', 'قتيل', 'مقتل', 'توفي', 'وفاة',
-    'کشته', 'جان باخت',
-    '死亡', '丧生', '喪生', '遇难', '遇難', '身亡', '死去', '被杀', '被殺',
-    '死亡した', '死亡し', '死亡', '亡くなった', '殺害',
-    '사망', '숨졌', '숨진', '사망자',
-    'เสียชีวิต', 'เสียขีวิต', 'ตาย',
-    'thiệt mạng', 'tử vong', 'chết',
-    'मारे', 'मारा', 'मौत', 'मृत्यु',
-    'waliuawa', 'amekufa', 'kufa', 'waliokufa',
-  ],
-  injury: [
-    'injured', 'injuring', 'injury', 'injuries', 'wounded', 'wounding', 'hurt',
-    'verletzt', 'verletzte', 'verletzten', 'verletzter',
-    'blessé', 'blessés', 'blessée', 'blessées',
-    'herido', 'heridos', 'herida', 'heridas',
-    'ferito', 'feriti', 'ferita', 'ferite',
-    'ferido', 'feridos', 'ferida', 'feridas',
-    'rănit', 'răniți', 'răniți',
-    'gewond', 'gewonden',
-    'skadad', 'skadade',
-    'ranny', 'ranni', 'rannych',
-    'zraněn', 'zranění', 'zraněných',
-    'ozlijeđeni', 'ozlijeđen',
-    'ранен', 'ранены', 'раненых', 'пострадал', 'пострадали',
-    'поранений', 'поранені', 'поранених',
-    'ранен', 'ранени',
-    'τραυματίες', 'τραυματίας', 'τραυματίστηκαν',
-    'megsérült', 'sérült', 'sérültek',
-    'yaralı', 'yaralandı', 'yaralandılar',
-    'مصاب', 'مصابين', 'جرحى', 'جريح', 'أصيب', 'إصابة',
-    'زخمی', 'مجروح',
-    '受伤', '受傷', '負傷', '伤者', '傷者',
-    '負傷した', 'けが', '怪我',
-    '부상', '다쳤', '다친',
-    'บาดเจ็บ',
-    'bị thương', 'thương',
-    'घायल',
-    'walijeruhiwa', 'jeruhi',
-  ],
-  missing: ['missing', 'vermisst', 'disparu', 'desaparecido', '失踪', '失踪した', '실종', 'مفقود'],
-  arrested: ['arrested', 'detained', 'festgenommen', 'arrêté', 'detenido', '逮捕', 'اعتقل'],
-  displaced: ['displaced', 'evacuated', 'vertrieben', 'évacué', ' desplaz', 'نزوح', '疏散'],
-  speech: [
-    'said', 'says', 'told', 'described', 'describes', 'reported', 'announced',
-    'stated', 'claimed', 'warned', 'asked',
-    'sagte', 'sagten', 'beschrieb',
-    'dit', 'déclaré', 'décrit',
-    'dijo', 'dijo', 'afirmó',
-    'disse', 'ha detto',
-    'сказал', 'заявил', 'описал',
-    ' said',
-    '表示', '称', '稱', '说', '說',
-    '述べた', '語った', '話した',
-    '말했다', '말했다', '밝혔다',
-    'กล่าว',
-    'قال', 'أفاد', 'أوضح',
-  ],
-  rescued: ['pulled', 'rescued', 'saved', '救出', '救出された', 'gerettet', 'sauvé'],
+  en: {
+    death: ['killed', 'killing', 'kill', 'kills', 'dead', 'died', 'dies', 'death', 'deaths', 'fatality', 'fatalities', 'slain'],
+    injury: ['injured', 'injuring', 'injury', 'injuries', 'wounded', 'wounding', 'hurt'],
+    missing: ['missing'], arrested: ['arrested', 'detained'], displaced: ['displaced', 'evacuated'],
+    speech: ['said', 'says', 'told', 'described', 'describes', 'reported', 'announced', 'stated', 'claimed', 'warned', 'asked'],
+    rescued: ['pulled', 'rescued', 'saved'],
+  },
+  de: {
+    death: ['getötet', 'tötete', 'töteten', 'tote', 'toten', 'toter', 'gestorben'],
+    injury: ['verletzt', 'verletzte', 'verletzten', 'verletzter'],
+    missing: ['vermisst'], arrested: ['festgenommen'], displaced: ['vertrieben'],
+    speech: ['sagte', 'sagten', 'beschrieb'], rescued: ['gerettet'],
+  },
+  fr: {
+    death: ['tué', 'tués', 'tuée', 'tuées', 'mort', 'morts', 'morte', 'mortes'],
+    injury: ['blessé', 'blessés', 'blessée', 'blessées'],
+    missing: ['disparu'], arrested: ['arrêté'], displaced: ['évacué'],
+    speech: ['dit', 'déclaré', 'décrit'], rescued: ['sauvé'],
+  },
+  es: {
+    death: ['muerto', 'muertos', 'muerta', 'muertas', 'mató', 'mataron'],
+    injury: ['herido', 'heridos', 'herida', 'heridas'],
+    missing: ['desaparecido'], arrested: ['detenido'], speech: ['dijo', 'afirmó'],
+  },
+  it: {
+    death: ['ucciso', 'uccisi', 'uccisa', 'uccise', 'morto', 'morti'],
+    injury: ['ferito', 'feriti', 'ferita', 'ferite'], speech: ['disse', 'ha detto'],
+  },
+  pt: {
+    death: ['morto', 'mortos', 'morta', 'mortas'],
+    injury: ['ferido', 'feridos', 'ferida', 'feridas'], speech: ['disse'],
+  },
+  ro: { death: ['mort', 'morți', 'ucis', 'uciși'], injury: ['rănit', 'răniți'] },
+  nl: { death: ['dood', 'doden', 'gedood', 'dodelijk'], injury: ['gewond', 'gewonden'] },
+  sv: { death: ['död', 'döda', 'dödade'], injury: ['skadad', 'skadade'] },
+  pl: { death: ['zabity', 'zabici', 'zabitych', 'zginął', 'zginęli', 'śmierć'], injury: ['ranny', 'ranni', 'rannych'] },
+  cs: { death: ['zabiti', 'mrtví', 'mrtvých', 'zemřel'], injury: ['zraněn', 'zranění', 'zraněných'] },
+  hr: { death: ['poginuli', 'poginuo', 'mrtvi', 'ubijeni'], injury: ['ozlijeđeni', 'ozlijeđen'] },
+  ru: {
+    death: ['убит', 'убиты', 'убитых', 'погиб', 'погибли', 'погибших', 'мертв'],
+    injury: ['ранен', 'ранены', 'раненых', 'пострадал', 'пострадали'],
+    speech: ['сказал', 'заявил', 'описал'],
+  },
+  uk: {
+    death: ['вбитий', 'вбиті', 'загинув', 'загинули', 'загиблих'],
+    injury: ['поранений', 'поранені', 'поранених'],
+  },
+  bg: { death: ['убит', 'убити', 'загинали', 'мъртви'], injury: ['ранен', 'ранени'] },
+  el: { death: ['σκοτώθηκαν', 'νεκροί', 'νεκρός', 'θάνατοι'], injury: ['τραυματίες', 'τραυματίας', 'τραυματίστηκαν'] },
+  hu: { death: ['meghalt', 'meghaltak', 'halott', 'halottak'], injury: ['megsérült', 'sérült', 'sérültek'] },
+  tr: { death: ['öldü', 'öldürüldü', 'ölü', 'ölüler'], injury: ['yaralı', 'yaralandı', 'yaralandılar'] },
+  ar: {
+    death: ['قتل', 'قتلى', 'قتيل', 'مقتل', 'توفي', 'وفاة'],
+    injury: ['مصاب', 'مصابين', 'جرحى', 'جريح', 'أصيب', 'إصابة'],
+    missing: ['مفقود'], arrested: ['اعتقل'], displaced: ['نزوح'],
+    speech: ['قال', 'أفاد', 'أوضح'],
+  },
+  fa: { death: ['کشته', 'جان باخت'], injury: ['زخمی', 'مجروح'] },
+  zh: {
+    death: ['死亡', '丧生', '遇难', '身亡', '死去', '被杀'],
+    injury: ['受伤', '伤者'], missing: ['失踪'], arrested: ['逮捕'], displaced: ['疏散'],
+    speech: ['表示', '称', '说'], rescued: ['救出'],
+  },
+  'zh-TW': {
+    death: ['死亡', '喪生', '遇難', '身亡', '死去', '被殺'],
+    injury: ['受傷', '傷者'], missing: ['失蹤'], arrested: ['逮捕'], displaced: ['疏散'],
+    speech: ['表示', '稱', '說'], rescued: ['救出'],
+  },
+  ja: {
+    death: ['死亡した', '死亡し', '死亡', '亡くなった', '殺害'],
+    injury: ['負傷した', '負傷', 'けが', '怪我'], missing: ['失踪した', '失踪'],
+    speech: ['述べた', '語った', '話した'], rescued: ['救出された', '救出'],
+  },
+  ko: {
+    death: ['사망', '숨졌', '숨진', '사망자'], injury: ['부상', '다쳤', '다친'],
+    missing: ['실종'], speech: ['말했다', '밝혔다'],
+  },
+  th: { death: ['เสียชีวิต', 'เสียขีวิต', 'ตาย'], injury: ['บาดเจ็บ'], speech: ['กล่าว'] },
+  vi: { death: ['thiệt mạng', 'tử vong', 'chết'], injury: ['bị thương', 'thương'] },
+  hi: { death: ['मारे', 'मारा', 'मौत', 'मृत्यु'], injury: ['घायल'] },
+  sw: { death: ['waliuawa', 'amekufa', 'kufa', 'waliokufa'], injury: ['walijeruhiwa', 'jeruhi'] },
 };
 
 const ROLE_ENTITIES = {
-  man: ['man', 'men', 'mann', 'mannes', 'homme', 'hombre', 'uomo', 'homem', ' mężczyzna', 'رجل', 'ชาย', '男性', '남자', '男'],
-  woman: ['woman', 'women', 'frau', 'femme', 'mujer', 'donna', 'امرأة', 'หญิง', '女性', '여자', '女'],
-  child: ['child', 'children', 'kind', 'kinder', 'enfant', 'enfants', 'niño', 'niños', 'bambino', 'طفل', 'أطفال', 'เด็ก', '子供', '子ども', '아이', '儿童', '兒童', '孩'],
-  soldier: ['soldier', 'soldiers', 'soldat', 'soldaten', 'soldado', 'جندي', 'جنود', 'ทหาร', '兵士', '군인', '士兵'],
-  civilian: ['civilian', 'civilians', 'zivilist', 'civil', 'مدني', 'พลเรือน', '民間人', '민간인', '平民'],
-  official: ['official', 'officials', 'spokesman', 'minister', 'witness', 'analyst', '当局者', '官员', '官員', '관계자', 'مسؤول', 'เจ้าหน้าที่'],
-  victim: ['victim', 'victims', ' Opfer', 'victime', 'ضحية', 'เหยื่อ', '被害者'],
-  person: [
-    'person', 'people', 'persons', 'human', 'humans',
-    'person', 'personen', 'mensch', 'menschen',
-    'personne', 'personnes', 'gens',
-    'persona', 'personas', 'gente',
-    'pessoa', 'pessoas',
-    'человек', 'человека', 'людей', 'люди',
-    'особа', 'людей',
-    'شخص', 'أشخاص', 'ناس',
-    ' نفر', 'افراد',
-    '人', '名', '명', 'คน',
-    'người',
-    'व्यक्ति', 'लोग',
-    'mtu', 'watu',
-  ],
+  en: {
+    man: ['man', 'men'], woman: ['woman', 'women'], child: ['child', 'children'],
+    soldier: ['soldier', 'soldiers'], civilian: ['civilian', 'civilians'],
+    official: ['official', 'officials', 'spokesman', 'minister', 'witness', 'analyst'],
+    victim: ['victim', 'victims'], person: ['person', 'people', 'persons', 'human', 'humans'],
+  },
+  de: {
+    man: ['mann', 'mannes'], woman: ['frau'], child: ['kind', 'kinder'],
+    soldier: ['soldat', 'soldaten'], civilian: ['zivilist'], victim: ['opfer'],
+    person: ['person', 'personen', 'mensch', 'menschen'],
+  },
+  fr: {
+    man: ['homme'], woman: ['femme'], child: ['enfant', 'enfants'],
+    soldier: ['soldat'], victim: ['victime'], person: ['personne', 'personnes', 'gens'],
+  },
+  es: { man: ['hombre'], woman: ['mujer'], child: ['niño', 'niños'], soldier: ['soldado'], person: ['persona', 'personas', 'gente'] },
+  it: { man: ['uomo'], woman: ['donna'], child: ['bambino'], person: ['persona', 'persone'] },
+  pt: { man: ['homem'], person: ['pessoa', 'pessoas'] },
+  pl: { man: ['mężczyzna'] },
+  ru: { person: ['человек', 'человека', 'людей', 'люди'] },
+  uk: { person: ['особа', 'людей'] },
+  ar: {
+    man: ['رجل'], woman: ['امرأة'], child: ['طفل', 'أطفال'], soldier: ['جندي', 'جنود'],
+    civilian: ['مدني'], official: ['مسؤول'], victim: ['ضحية'], person: ['شخص', 'أشخاص', 'ناس'],
+  },
+  fa: { person: ['نفر', 'افراد'] },
+  zh: { man: ['男'], woman: ['女'], child: ['儿童', '孩'], soldier: ['士兵'], civilian: ['平民'], official: ['官员'], person: ['人', '名'] },
+  'zh-TW': { man: ['男'], woman: ['女'], child: ['兒童', '孩'], soldier: ['士兵'], civilian: ['平民'], official: ['官員'], person: ['人', '名'] },
+  ja: { man: ['男性', '男'], woman: ['女性', '女'], child: ['子供', '子ども'], soldier: ['兵士'], civilian: ['民間人'], official: ['当局者'], victim: ['被害者'], person: ['人', '名'] },
+  ko: { man: ['남자'], woman: ['여자'], child: ['아이'], soldier: ['군인'], civilian: ['민간인'], official: ['관계자'], person: ['명', '사람'] },
+  th: { man: ['ชาย'], woman: ['หญิง'], child: ['เด็ก'], soldier: ['ทหาร'], civilian: ['พลเรือน'], official: ['เจ้าหน้าที่'], victim: ['เหยื่อ'], person: ['คน'] },
+  vi: { person: ['người'] },
+  hi: { person: ['व्यक्ति', 'लोग'] },
+  sw: { person: ['mtu', 'watu'] },
 };
 
 const CJK_LANGS = new Set(['zh', 'zh-TW', 'ja', 'ko']);
@@ -212,7 +227,7 @@ const SPECS = {};
 
 SPECS.de = latinSpec({
   units: [['null'], ['eins', 'eine', 'einer', 'eines', 'einem', 'einen'], ['zwei'], ['drei'], ['vier'], ['fünf', 'funf'], ['sechs'], ['sieben'], ['acht'], ['neun']],
-  teens: ['zehn', 'elf', 'zwölf', 'zwoelf', 'dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn'],
+  teens: ['zehn', 'elf', ['zwölf', 'zwoelf'], 'dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn'],
   tens: ['zwanzig', ['dreißig', 'dreissig'], 'vierzig', 'fünfzig', 'sechzig', 'siebzig', 'achtzig', 'neunzig'],
   hundred: ['hundert', 'einhundert'],
   scales: [[['tausend'], 1e3], [['million', 'millionen'], 1e6], [['milliarde', 'milliarden'], 1e9], [['billion', 'billionen'], 1e12]],
@@ -399,7 +414,7 @@ SPECS.ru = slavicCyrillic(
   [[['тысяча', 'тысячи', 'тысяч'], 1e3], [['миллион', 'миллиона', 'миллионов'], 1e6], [['миллиард', 'миллиарда', 'миллиардов'], 1e9]],
 );
 SPECS.uk = slavicCyrillic(
-  ['нуль', ['один', 'одна', 'одне'], ['два', 'дві'], 'три', 'чотири', 'пʼять', "п'ять", 'шість', 'сім', 'вісім', 'девʼять', "дев'ять"],
+  ['нуль', ['один', 'одна', 'одне'], ['два', 'дві'], 'три', 'чотири', ['пʼять', "п'ять"], 'шість', 'сім', 'вісім', ['девʼять', "дев'ять"]],
   ['десять', 'одинадцять', 'дванадцять', 'тринадцять', 'чотирнадцять', 'пʼятнадцять', 'шістнадцять', 'сімнадцять', 'вісімнадцять', 'девʼятнадцять'],
   ['двадцять', 'тридцять', 'сорок', 'пʼятдесят', 'шістдесят', 'сімдесят', 'вісімдесят', 'девʼяносто'],
   ['сто'],
@@ -482,7 +497,7 @@ SPECS.fa = latinSpec({
 });
 
 const HI_1_100 = [
-  '', 'एक', 'दो', 'तीन', 'चार', 'पाँच', 'पांच', 'छह', 'सात', 'आठ', 'नौ', 'दस',
+  '', 'एक', 'दो', 'तीन', 'चार', 'पाँच', 'छह', 'सात', 'आठ', 'नौ', 'दस',
   'ग्यारह', 'बारह', 'तेरह', 'चौदह', 'पंद्रह', 'सोलह', 'सत्रह', 'अठारह', 'उन्नीस', 'बीस',
   'इक्कीस', 'बाईस', 'तेईस', 'चौबीस', 'पच्चीस', 'छब्बीस', 'सत्ताईस', 'अट्ठाईस', 'उनतीस', 'तीस',
   'इकतीस', 'बत्तीस', 'तैंतीस', 'चौंतीस', 'पैंतीस', 'छत्तीस', 'सैंतीस', 'अड़तीस', 'उनतालीस', 'चालीस',
@@ -528,7 +543,10 @@ function tokenizeLatin(text) {
 }
 
 function parseCjkNumber(run) {
+  // Keep completed 万/億/兆 groups in `total`. Multiplying the running sum
+  // again on a later large scale turned 一億二千万 into 1,000,020,010,000.
   let total = 0;
+  let section = 0;
   let current = 0;
   let seen = Boolean(0);
   for (const ch of run) {
@@ -537,18 +555,22 @@ function parseCjkNumber(run) {
       seen = Boolean(1);
     } else if (ch in CJK_SCALES) {
       const scale = CJK_SCALES[ch];
+      // A bare scale means one (万 stands for ten thousand), but a zero coefficient after a
+      // finished small scale must stay zero (二千 + 万 = 2000万, not 2001万).
+      const coeff = current || (section ? 0 : 1);
       if (scale >= 1e4) {
-        total = (total + (current || 1)) * scale;
+        section = (section + coeff) * scale;
+        total += section;
+        section = 0;
         current = 0;
       } else {
-        current = (current || 1) * scale;
-        total += current;
+        section += coeff * scale;
         current = 0;
       }
       seen = Boolean(1);
     } else return null;
   }
-  return seen ? total + current : null;
+  return seen ? total + section + current : null;
 }
 
 const CJK_COUNTER_RE = /^(?:人|名|个|個|名|位|名|件|艘|架|辆|輛|名)/u;
@@ -567,8 +589,14 @@ function extractCjk(text, lang) {
     if (/^\d$/.test(before) && /^[万萬亿億千百兆조만억천백]+$/.test(raw)) continue;
     // 三月 is March, not three.
     if (/^[月월]$/u.test(after) && raw.length <= 2) continue;
-    // Lone Korean syllables are particles or verb stems (이, 사 in 사망).
-    if (lang === 'ko' && raw.length === 1 && !KO_COUNTER_RE.test(after)) continue;
+    // Korean number syllables also spell ordinary words (사이 in 밤사이).
+    // A run must start a Hangul token, and a digit-only run needs a counter.
+    if (lang === 'ko') {
+      const prev = text[m.index - 1] ?? '';
+      if (/[가-힣]/u.test(prev)) continue;
+      const hasScale = /[십백천만억조]/u.test(raw);
+      if (!hasScale && !KO_COUNTER_RE.test(after) && !PERSON_COUNTERS.ko.test(after)) continue;
+    }
     // Lone 一/일 is usually not a count unless a person counter follows.
     if ((raw === '一' || raw === '일') && !PERSON_COUNTERS[lang]?.test(after)) continue;
     // A lone CJK digit needs a counter; compounds such as 七十 do not.
@@ -607,10 +635,16 @@ function extractThai(text) {
       const next = words.find((w) => folded.startsWith(w, j));
       if (!next) break;
       const n = spec.map.get(next);
-      if (n === 10 && last === 'unit') break;
-      if (n >= 10 && n < 100 && n % 10 === 0) { value += n; last = 'ten'; }
-      else if (n < 10) { value += n; last = 'unit'; }
-      else if (n >= 100) {
+      // Thai writes 30-90 as unit + สิบ (สามสิบ), and 11 as สิบเอ็ด.
+      if (n === 10) {
+        if (last === 'unit' && value >= 2 && value <= 9) { value *= 10; last = 'ten'; }
+        else if (!last) { value = 10; last = 'ten'; }
+        else break;
+      } else if (n >= 20 && n < 100 && n % 10 === 0) { value += n; last = 'ten'; }
+      else if (n < 10) {
+        if (last === 'ten' || !last) { value += n; last = last === 'ten' ? 'unit' : 'unit'; }
+        else break;
+      } else if (n >= 100) {
         value = (value || 1) * n;
         last = 'scale';
       } else break;
@@ -647,6 +681,17 @@ function tokenValue(spec, token) {
   return undefined;
 }
 
+/** Joined number words form one compound only for tens/teens, hundreds, or scales. */
+function canJoinCompound(prev, next) {
+  if (prev == null || next == null) return Boolean(0);
+  if (prev >= 100 || next >= 100 || prev >= 1e3 || next >= 1e3) return Boolean(1);
+  const unit = (n) => n >= 1 && n <= 9;
+  const teenBase = (n) => n === 10;
+  const tens = (n) => n >= 20 && n < 100 && n % 10 === 0;
+  return (unit(prev) && (tens(next) || teenBase(next)))
+    || (unit(next) && (tens(prev) || teenBase(prev)));
+}
+
 function extractLatin(text, spec) {
   const tokens = tokenizeLatin(text);
   const out = [];
@@ -662,6 +707,8 @@ function extractLatin(text, spec) {
     let end = i;
     let usedScale = 1;
     let saw = Boolean(0);
+    let lastNum = null;
+    let pendingJoin = Boolean(0);
     for (let j = i; j < tokens.length; j += 1) {
       const between = j === i ? '' : text.slice(tokens[j - 1].end, tokens[j].start);
       const foldedTok = fold(tokens[j].word);
@@ -671,9 +718,11 @@ function extractLatin(text, spec) {
         return spec.map.has(rest) || spec.map.has(foldedTok.slice(join.length));
       });
       if (j > i && !/^[\s-]*$/.test(between) && !spec.joins.has(foldedTok) && !procliticJoin) break;
-      if (j > i && spec.joins.has(foldedTok)) continue;
+      if (j > i && spec.joins.has(foldedTok)) { pendingJoin = Boolean(1); continue; }
       const n = tokenValue(spec, tokens[j]);
       if (n == null) break;
+      if ((pendingJoin || procliticJoin) && lastNum != null && !canJoinCompound(lastNum, n)) break;
+      pendingJoin = Boolean(0);
       if (n >= 1e3) {
         current = (current || 1) * n;
         value += current;
@@ -687,8 +736,8 @@ function extractLatin(text, spec) {
         current += n;
       }
       saw = Boolean(1);
+      lastNum = n;
       end = j;
-      // Stop a run after a scale plus a following small number that starts a new count? keep going while number words.
     }
     if (!saw) continue;
     value += current;
@@ -734,13 +783,29 @@ function extractLatin(text, spec) {
   return out;
 }
 
-function nearestLabel(text, start, end, table) {
+function isRoleLetter(ch) {
+  return Boolean(ch && /[\p{L}\p{M}]/u.test(ch));
+}
+
+function roleBoundary(folded, at, len, lang) {
+  if (isRoleLetter(folded[at + len])) return Boolean(0);
+  const before = folded[at - 1];
+  if (!isRoleLetter(before)) return Boolean(1);
+  if (lang !== 'ar' && lang !== 'fa') return Boolean(0);
+  if ('وفبلك'.includes(before)) return !isRoleLetter(folded[at - 2]);
+  return folded.slice(Math.max(0, at - 2), at) === 'ال' && !isRoleLetter(folded[at - 3]);
+}
+
+function nearestLabel(text, start, end, lang, tables) {
   // A short window: the counted noun or verb sits next to the number.
   // A wider window lets the other casualty in "2 killed and 3 injured" leak across.
+  const table = tables[lang];
+  if (!table) return undefined;
   const windowStart = Math.max(0, start - 16);
   const windowEnd = Math.min(text.length, end + 16);
   const slice = text.slice(windowStart, windowEnd);
   const folded = fold(slice);
+  const spaced = !CJK_LANGS.has(lang) && lang !== 'th';
   let best = null;
   for (const [label, stems] of Object.entries(table)) {
     for (const stem of stems) {
@@ -750,6 +815,12 @@ function nearestLabel(text, start, end, table) {
       while (from < folded.length) {
         const at = folded.indexOf(needle, from);
         if (at < 0) break;
+        // Spaced languages match whole words, so French "dit" is not English "additional".
+        // Arabic and Persian may attach و/ف/ب/ل/ك or ال to the stem (وإصابة).
+        if (spaced && !roleBoundary(folded, at, needle.length, lang)) {
+          from = at + 1;
+          continue;
+        }
         const abs = windowStart + at;
         const after = abs >= end;
         const dist = abs + needle.length <= start ? start - (abs + needle.length) : after ? abs - end : 0;
@@ -765,10 +836,10 @@ function nearestLabel(text, start, end, table) {
   return best && best.dist <= 12 ? best.label : undefined;
 }
 
-export function roleOf(text, start, end, _lang) {
+export function roleOf(text, start, end, lang) {
   return {
-    event: nearestLabel(text, start, end, ROLE_EVENTS),
-    entity: nearestLabel(text, start, end, ROLE_ENTITIES),
+    event: nearestLabel(text, start, end, lang, ROLE_EVENTS),
+    entity: nearestLabel(text, start, end, lang, ROLE_ENTITIES),
   };
 }
 
