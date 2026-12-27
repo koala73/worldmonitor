@@ -792,13 +792,22 @@ const AMBIGUOUS = {
   hu: { het: { notBefore: /(?:^|[^\p{L}])(?:a|e|ez|az|egy|jövő|múlt|előző|következő|minden)\s+$/iu } },
 };
 
+/**
+ * The few words before `at`. The checks that read it look back a word or two,
+ * so a bounded tail keeps a long text linear. A partial first word is dropped.
+ */
+function beforeToken(text, at) {
+  if (at <= 48) return text.slice(0, at);
+  return text.slice(at - 48, at).replace(/^\S*\s/u, ' ');
+}
+
 function extractLatin(text, spec) {
   const tokens = tokenizeLatin(text);
   const out = [];
   for (let i = 0; i < tokens.length; i += 1) {
     const first = tokenValue(spec, tokens[i]);
     if (first == null) continue;
-    if (spec.ordinalBefore?.test(text.slice(0, tokens[i].start))) continue;
+    if (spec.ordinalBefore?.test(beforeToken(text, tokens[i].start))) continue;
     // Article "one" is not a count.
     if (first === 1 && spec.oneArticles.has(spec.fold(tokens[i].word)) && tokenValue(spec, tokens[i + 1] ?? { word: '' }) == null) {
       continue;
@@ -869,7 +878,7 @@ function extractLatin(text, spec) {
     // French "neuf" is also "new", Turkish "yüz" also "face", Persian "نه" also "no".
     const ambiguous = end === i && AMBIGUOUS[spec.lang]?.[spec.fold(tokens[i].word)];
     if (ambiguous && ((ambiguous.after && !ambiguous.after.test(text.slice(tokens[i].end)))
-      || ambiguous.notBefore?.test(text.slice(0, tokens[i].start)))) {
+      || ambiguous.notBefore?.test(beforeToken(text, tokens[i].start)))) {
       i = end;
       continue;
     }
@@ -879,7 +888,7 @@ function extractLatin(text, spec) {
       continue;
     }
     // "3 mil millones" / "3 mila miliardi": the scale phrase belongs to the digit.
-    if (/\d\s*$/.test(text.slice(0, tokens[i].start))) {
+    if (/\d\s*$/.test(beforeToken(text, tokens[i].start))) {
       i = end;
       continue;
     }
@@ -889,12 +898,12 @@ function extractLatin(text, spec) {
       continue;
     }
     // "آن واحد", "يوم واحد", "مليون واحد": not a count of one.
-    if (value === 1 && /(?:^|[^\p{L}])(?:يوم|أسبوع|شهر|عام|ساعة|سنة|ليلة|آن|وقت|ألف|مليون|مليار)\s+$/u.test(text.slice(0, tokens[i].start))) {
+    if (value === 1 && /(?:^|[^\p{L}])(?:يوم|أسبوع|شهر|عام|ساعة|سنة|ليلة|آن|وقت|ألف|مليون|مليار)\s+$/u.test(beforeToken(text, tokens[i].start))) {
       i = end;
       continue;
     }
     // "جنديين اثنين" is one dual, already read by WORD_NUMBERS.
-    if (value === 2 && /(?:ين|ان)\s*$/u.test(text.slice(0, tokens[i].start))) {
+    if (value === 2 && /(?:ين|ان)\s*$/u.test(beforeToken(text, tokens[i].start))) {
       i = end;
       continue;
     }
