@@ -1125,7 +1125,7 @@ export class DataLoaderManager implements AppModule {
 
   private sDr(): void {
     clearTimeout(this.drT);
-    window.removeEventListener('online', this.drO as () => void);
+    if (this.drO) window.removeEventListener('online', this.drO);
     this.drT = 0;
   }
 
