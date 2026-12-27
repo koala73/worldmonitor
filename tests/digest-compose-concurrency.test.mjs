@@ -190,23 +190,29 @@ test('a failed shared generation is retried by the next user, not shared with ev
 });
 
 test('the default-brief pass starts no user after its deadline', async () => {
-  // The fake clock starts at `now` and runs 600x, so 1 budget minute is 100 ms.
-  const users = Array.from({ length: 60 }, (_, i) => ({ id: `user_${i}`, briefOnly: true, tz: 'UTC', prior: 'reuse' }));
-  const { out, stats } = await run({ users, frozen: false, clockSpeed: 600, latencyMs: { redis: 10, convex: 20, llm: 10 } }, {
-    DIGEST_BRIEF_ONLY_BUDGET_MIN: '2',
-  });
-  const [, done, deferred] = out.match(/compose_success=(\d+) compose_failed=0 deferred=(\d+) total_users=60/);
-  assert.equal(Number(done) + Number(deferred), 60);
-  assert.ok(Number(done) >= 1 && Number(deferred) >= 1, `${done} done, ${deferred} deferred`);
-  assert.equal(Object.keys(stats.briefs).length, Number(done));
+  const users = Array.from({ length: 6 }, (_, i) => ({ id: `user_${i}`, briefOnly: true, tz: 'UTC', prior: 'reuse' }));
+  // The clock passes the 2 min budget when the first brief is stored. The user
+  // already composing finishes; the other four wait for the next run.
+  const { out, stats } = await run({ users, jumpMs: 3 * 60_000 }, { DIGEST_BRIEF_ONLY_BUDGET_MIN: '2' });
+  assert.match(out, /compose_success=2 compose_failed=0 deferred=4 total_users=6/);
+  assert.equal(Object.keys(stats.briefs).length, 2);
 });
 
 test('a spent localization budget still ships every brief, in English', async () => {
-  const users = Array.from({ length: 40 }, (_, i) => ({ id: `user_${i}`, briefOnly: true, tz: 'UTC', prior: 'reuse' }));
-  const fixture = { users, frozen: false, latencyMs: { redis: 0, convex: 100, llm: 0 } };
-  const spent = await run(fixture, { BRIEF_L10N_PASS_BUDGET_MS: '200' });
-  assert.match(spent.out, /pass budget exhausted after \d+ms; skipped=\d+ users sent English/);
-  assert.equal(Object.keys(spent.stats.briefs).length, 40);
+  const readers = (briefLanguage) => Array.from({ length: 4 }, (_, i) => ({ id: `user_${i}`, briefOnly: true, tz: 'UTC', prior: 'reuse', briefLanguage }));
+  // The first French reader's translation takes the whole budget.
+  const [spent, english] = await Promise.all([
+    run({ users: readers('fr'), translateMs: 10_000 }, { BRIEF_L10N_PASS_BUDGET_MS: '10000' }), run({ users: readers('en') }),
+  ]);
+  // A French copy is stored beside the English brief. Only that reader has one;
+  // the other three store exactly what an English reader does.
+  const french = Object.keys(spent.stats.briefs).filter((id) => Object.keys(spent.stats.briefs[id]).some((key) => key.startsWith('brief:l10n:')));
+  assert.equal(french.length, 1);
+  const { [french[0]]: _, ...rest } = spent.stats.briefs;
+  const { [french[0]]: __, ...restInEnglish } = english.stats.briefs;
+  assert.equal(Object.keys(rest).length, 3);
+  assert.deepEqual(rest, restInEnglish);
+  assert.match(spent.out, /pass budget exhausted after \d+ms; skipped=3 users sent English/);
 });
 
 test('readers of different languages do not spend the same remaining budget twice', async () => {

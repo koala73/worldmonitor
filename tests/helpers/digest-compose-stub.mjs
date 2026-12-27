@@ -3,7 +3,7 @@
 //   users: [{ id, briefOnly?, rules?: [{ variant, sensitivity, due, dueInHours?, lastSentHoursAgo? }],
 //             tz, tier, countries, beats, ticker, briefLanguage, prior: 'reuse' | 'stale' }]
 //   latencyMs: { redis, convex, llm }  mean wait; each request gets 0.5x to 1.5x of it
-//   now: epoch ms; frozen: true pins the clock there; clockSpeed runs it faster
+//   now: epoch ms; frozen: true pins the clock there
 //   jumpMs: moves the clock by this much once, when the first brief is stored
 //   translateMs: moves the clock by this much once per language translated, as its calls run together
 //   failStore: [userId]   failLlmOnce: [stage]
@@ -21,7 +21,7 @@ const stats = { llm: {}, convex: {}, redis: 0, emails: {}, briefs: {}, storedAt:
 const RealDate = Date;
 const realStart = RealDate.now();
 let jumpedMs = 0;
-const nowMs = () => (F.frozen ? F.now : F.now + (RealDate.now() - realStart) * (F.clockSpeed ?? 1)) + jumpedMs;
+const nowMs = () => (F.frozen ? F.now : F.now + (RealDate.now() - realStart)) + jumpedMs;
 globalThis.Date = class extends RealDate {
   constructor(...args) { if (args.length > 0) super(...args); else super(nowMs()); }
   static now() { return nowMs(); }
