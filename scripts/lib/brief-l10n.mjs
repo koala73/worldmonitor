@@ -305,14 +305,15 @@ const TRANSLATION_FORMAT = {
 };
 
 // A number as the source writes it, with the sign and unit that give it its
-// meaning ("$700m", "1990s", "1:30 PM", "3-D", "10-15"). Only these fixed
-// forms: the tokens go into the prompt outside the quoted feed text.
-const DIGIT_TOKEN_RE = /[$\u20AC\u00A3\u00A5\u20B9]?\d+(?:[\u00A0\u202F '](?=\d{3}(?!\d))\d{3})*(?:[.,:/\u2010-\u2015-]\d+)*(?:(?:%|(?:s|st|nd|rd|th|k|m|b|bn|tn|-?D| ?[ap]\.?m| (?:thousand|million|billion|trillion))(?![\p{L}\p{N}])))?/giu;
+// meaning ("$700m", "-5%", "1990s", "1:30 PM", "3-D", "10-15"). Only these
+// fixed forms: the tokens go into the prompt outside the quoted feed text. What
+// is a minus sign is the same as in numbersIn.
+const DIGIT_TOKEN_RE = /(?:(?<=^|[\s([:=])[-\u2212](?=[$\u20AC\u00A3\u00A5\u20B9]?\d))?[$\u20AC\u00A3\u00A5\u20B9]?\d+(?:[\u00A0\u202F '](?=\d{3}(?!\d))\d{3})*(?:[.,:/\u2010-\u2015-]\d+)*(?:(?:%|(?:s|st|nd|rd|th|k|m|b|bn|tn|-?D| ?[ap]\.?m| (?:thousand|million|billion|trillion))(?![\p{L}\p{N}])))?/giu;
 
 // The model copies "$700m" as it is and translates "$700 million". Only after a
 // currency sign, because "100m" can also be a distance.
 const SCALE_NAMES = { k: 'thousand', m: 'million', b: 'billion', bn: 'billion', tn: 'trillion' };
-const spellScale = (token) => token.replace(/^([$\u20AC\u00A3\u00A5\u20B9].*\d)(k|m|bn?|tn)$/iu, (_, amount, scale) => `${amount} ${SCALE_NAMES[scale.toLowerCase()]}`);
+const spellScale = (token) => token.replace(/^([-\u2212]?[$\u20AC\u00A3\u00A5\u20B9].*\d)(k|m|bn?|tn)$/iu, (_, amount, scale) => `${amount} ${SCALE_NAMES[scale.toLowerCase()]}`);
 
 /** What to write differently, for the items whose last translation had other numbers than the source. */
 function numberHint(items, name) {
