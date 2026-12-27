@@ -504,6 +504,13 @@ export class DataLoaderManager implements AppModule {
   private xIntelHasLiveData = false;
 
   private digestBreaker = { state: 'closed' as 'closed' | 'open' | 'half-open', failures: 0, cooldownUntil: 0 };
+  private emptyDigestRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  private emptyDigestRecoveryOnOnline: (() => void) | null = null;
+  private emptyDigestRecoveryKey: string | null = null;
+  private emptyDigestRecoveryUsed = false; // pragma: allowlist secret
+  private digestEmptyRecoveryProbe = false; // pragma: allowlist secret
+  private readonly emptyDigestRecoveryMinMs = 30_000;
+  private readonly emptyDigestRecoveryJitterMs = 30_000;
   // Notification freshness belongs to the exact news generation committed to
   // ctx.allNews. Fetches carry their own selection state until that commit, so
   // a late stale or obsolete-language response cannot re-mute newer fresh data.
@@ -664,6 +671,8 @@ export class DataLoaderManager implements AppModule {
     clearTimeout(this.cableHealthExpiry);
     this.cancelActiveNewsLoadLease?.();
     this.cancelActiveNewsLoadLease = null;
+    this.cancelEmptyDigestRecovery();
+    this.digestEmptyRecoveryProbe = false; // pragma: allowlist secret
     this.newsLoadGeneration += 1;
     this.geoEarthquakeGeneration += 1;
     this.geoProtestGeneration += 1;
@@ -936,13 +945,24 @@ export class DataLoaderManager implements AppModule {
     const requestKey = this.digestCacheKey(requestLanguage);
     const requestRevision = this.digestRevocations.get(requestKey);
 
+    if (this.emptyDigestRecoveryKey && this.emptyDigestRecoveryKey !== requestKey) {
+      this.cancelEmptyDigestRecovery();
+    }
+
     if (this.digestBreaker.state === 'open') {
       if (now < this.digestBreaker.cooldownUntil) {
         const fallback = this.getRetainedDigest(requestKey) ?? await this.loadPersistedDigest(requestKey);
-        this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'device', generation);
-        return fallback ? { digest: fallback, servedStale: true } : null;
+        const probeEmptyRecovery = this.digestEmptyRecoveryProbe && !digestHasItems(fallback);
+        if (!probeEmptyRecovery) {
+          this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'device', generation);
+          if (!digestHasItems(fallback)) this.scheduleEmptyDigestRecovery(generation, requestKey);
+          return fallback ? { digest: fallback, servedStale: true } : null; // pragma: allowlist secret
+        }
+        this.digestEmptyRecoveryProbe = false; // pragma: allowlist secret
       }
       this.digestBreaker.state = 'half-open';
+    } else {
+      this.digestEmptyRecoveryProbe = false; // pragma: allowlist secret
     }
 
     // Kept so the catch can tell our deadline from other aborts: WebKit rejects
@@ -1029,6 +1049,9 @@ export class DataLoaderManager implements AppModule {
         this.persistDigest(requestKey, data);
       }
       this.digestBreaker = { state: 'closed', failures: 0, cooldownUntil: 0 };
+      this.cancelEmptyDigestRecovery();
+      this.emptyDigestRecoveryUsed = false; // pragma: allowlist secret
+      this.digestEmptyRecoveryProbe = false; // pragma: allowlist secret
 
       const currentKey = this.digestCacheKey();
       if (currentKey !== requestKey) {
@@ -1110,11 +1133,52 @@ export class DataLoaderManager implements AppModule {
         // eligible for display. Keep the partial coverage row and boot mark.
         markLcpDebug('wm:data:feed-digest-ready', { categories: 0 });
         this.reportDigestCoverage(e.partial, undefined, 'device', generation);
+        if (shownFallback === 'none') this.scheduleEmptyDigestRecovery(generation, requestKey);
         return null;
       }
       this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'device', generation);
+      if (shownFallback === 'none' && currentKey === requestKey) {
+        this.scheduleEmptyDigestRecovery(generation, requestKey);
+      }
       return fallback ? { digest: fallback, servedStale: true } : null;
     }
+  }
+
+  private cancelEmptyDigestRecovery(): void {
+    if (this.emptyDigestRecoveryTimer !== null) {
+      clearTimeout(this.emptyDigestRecoveryTimer);
+      this.emptyDigestRecoveryTimer = null;
+    }
+    if (this.emptyDigestRecoveryOnOnline) {
+      window.removeEventListener('online', this.emptyDigestRecoveryOnOnline);
+      this.emptyDigestRecoveryOnOnline = null;
+    }
+    this.emptyDigestRecoveryKey = null;
+  }
+
+  private scheduleEmptyDigestRecovery(generation: number, cacheKey: string): void {
+    if (this.emptyDigestRecoveryUsed || this.emptyDigestRecoveryTimer !== null) return;
+    if (this.ctx.isDestroyed || isPageUnloading() || !this.isCurrentNewsLoad(generation)) return;
+    if (cacheKey !== this.digestCacheKey()) return;
+    const fire = (): void => { void this.runEmptyDigestRecovery(); };
+    this.emptyDigestRecoveryKey = cacheKey;
+    this.emptyDigestRecoveryOnOnline = fire;
+    window.addEventListener('online', fire);
+    this.emptyDigestRecoveryTimer = setTimeout(
+      fire,
+      this.emptyDigestRecoveryMinMs + Math.random() * this.emptyDigestRecoveryJitterMs,
+    );
+  }
+
+  private async runEmptyDigestRecovery(): Promise<void> {
+    const cacheKey = this.emptyDigestRecoveryKey;
+    this.cancelEmptyDigestRecovery();
+    if (!cacheKey || cacheKey !== this.digestCacheKey()) return;
+    if (this.ctx.isDestroyed || isPageUnloading()) return;
+    if (digestHasItems(this.getRetainedDigest(cacheKey) ?? await this.loadPersistedDigest(cacheKey))) return;
+    this.emptyDigestRecoveryUsed = true; // pragma: allowlist secret
+    this.digestEmptyRecoveryProbe = true; // pragma: allowlist secret
+    await this.refreshNews();
   }
 
   /**
@@ -2690,6 +2754,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   private beginNewsLoad(): number {
+    this.cancelEmptyDigestRecovery();
     this.newsLoadGeneration += 1;
     return this.newsLoadGeneration;
   }
