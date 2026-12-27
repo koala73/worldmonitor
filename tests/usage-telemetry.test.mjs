@@ -90,6 +90,45 @@ test('emitWmSessionUsage emits allowlisted request metadata without leaking secr
   assert.equal(deliveryHeaders[0]['User-Agent'], 'worldmonitor-edge/1.0');
 });
 
+test('function_region records VERCEL_REGION separately from the entry region', async () => {
+  process.env.VERCEL_REGION = 'iad1';
+  const events = [];
+  globalThis.fetch = async (_input, init) => {
+    events.push(...JSON.parse(init.body));
+    return new Response('{}', { status: 200 });
+  };
+  const { ctx, settle } = makeWaitUntilCtx();
+  const req = new Request('https://api.worldmonitor.app/api/wm-session', {
+    method: 'POST',
+    headers: { 'x-vercel-id': 'lhr1::req-1' },
+  });
+
+  emitWmSessionUsage(ctx, req, new Response(null, { status: 204 }), Date.now(), 'minted');
+  await settle();
+
+  assert.equal(events[0].execution_region, 'lhr1');
+  assert.equal(events[0].function_region, 'iad1');
+});
+
+test('function_region is null when VERCEL_REGION is unset', async () => {
+  delete process.env.VERCEL_REGION;
+  const events = [];
+  globalThis.fetch = async (_input, init) => {
+    events.push(...JSON.parse(init.body));
+    return new Response('{}', { status: 200 });
+  };
+  const { ctx, settle } = makeWaitUntilCtx();
+  const req = new Request('https://api.worldmonitor.app/api/wm-session', {
+    method: 'POST',
+    headers: { 'x-vercel-id': 'lhr1::req-1' },
+  });
+
+  emitWmSessionUsage(ctx, req, new Response(null, { status: 204 }), Date.now(), 'minted');
+  await settle();
+
+  assert.equal(events[0].function_region, null);
+});
+
 test('emitOAuthTokenUsage is disabled without telemetry configuration or waitUntil', async () => {
   let attempts = 0;
   globalThis.fetch = async () => {

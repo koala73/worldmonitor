@@ -47,7 +47,8 @@ Two event types in dataset `wm_api_usage`:
 | `ip`                 | `"203.0.113.7"`                         | Cloudflare client IP only when the edge-proof header is valid; otherwise Vercel's peer IP. IP-scoped endpoint budgets reject unproven `cf-connecting-ip` with 403 (`X-RateLimit-Mode: edge-proof`) rather than sharing a PoP bucket — see `scripts/cloudflare-edge-proof-rule.mjs` for the Transform Rule expression (#8402). |
 | `country`            | `"US"`                                  | Cloudflare client country only when edge transit is proven; otherwise Vercel connection country |
 | `ip_city`, `ip_region` | `"Johannesburg"`, `"WC"`            | Vercel connection/edge geography, not verified client location |
-| `execution_region`   | `"iad1"`                                | Vercel execution region                      |
+| `execution_region`   | `"iad1"`                                | Vercel entry region from `x-vercel-id`       |
+| `function_region`    | `"iad1"`                                | Vercel function region from `VERCEL_REGION`  |
 | `execution_plane`  | `"vercel-edge"`                           |                                              |
 | `origin_kind`      | `api-key` \| `oauth` \| `browser-same-origin` \| `browser-cross-origin` \| `mcp` \| `null` | Gateway rows use `deriveOriginKind()` from request headers. Direct MCP emission (`emitMcpRequestEvent` / mcp-proxy) sets `mcp` explicitly — not via `deriveOriginKind()`. `internal-cron` exists in the type for upstream/future use |
 | `ua_hash`          | SHA-256 of the UA                         | hashed so PII doesn't land in Axiom          |
@@ -75,7 +76,7 @@ A non-exhaustive list — copy-paste APL queries are in the **Analysis** section
 - Top-of-funnel for noisy abusers (`auth_kind=anon` × `country` × `route`)
 - Upstream provider cost per customer (`upstream` join `request` on `request_id`)
 - Bearer-vs-API-key vs anon ratio per premium route
-- Region heatmaps (`execution_region` × `route`)
+- Region heatmaps (`function_region` × `route`)
 
 ---
 
