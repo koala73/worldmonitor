@@ -407,25 +407,23 @@ test.describe('public map embed', () => {
     expect(wait).toBeLessThan(3_400);
   });
 
-  test('holds an off-screen embed until the reader scrolls to it', async ({ page, baseURL }) => {
+  test('holds an off-screen embed until the reader scrolls to it', async ({ page }) => {
     await forceDeckRenderer(page);
     let rendererRequested = false;
     page.on('request', (request) => { rendererRequested ||= request.url().includes('/DeckGLMap'); });
-    const embedUrl = new URL('/embed?layers=conflicts&center=0,0&zoom=1', baseURL).toString();
-    const host = await serveThirdPartyHostPage(
-      `<!doctype html><div style="height:4000px"></div><iframe src="${embedUrl}" width="800" height="500"></iframe>`,
-    );
-    try {
-      await page.goto(host.url);
-      const map = page.frameLocator('iframe').locator('.wm-embed-map');
-      await expect(map).toHaveClass(/(?:^|\s)map-renderer-shell(?:\s|$)/);
-      await page.waitForTimeout(1_500);
-      expect(rendererRequested, 'an off-screen embed must not load the renderer').toBe(false);
-      await page.locator('iframe').scrollIntoViewIfNeeded();
-      await expect(map).toHaveClass(/(?:^|\s)deckgl-mode(?:\s|$)/);
-    } finally {
-      await host.close();
-    }
+    // Same origin on purpose: Chrome pauses animation frames in an off-screen
+    // cross-origin iframe, so that embed never reaches the gate tested here.
+    await page.route('**/embed-host', (route) => route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><div style="height:4000px"></div><iframe src="/embed?layers=conflicts&center=0,0&zoom=1" width="800" height="500"></iframe>',
+    }));
+    await page.goto('/embed-host');
+    const map = page.frameLocator('iframe').locator('.wm-embed-map');
+    await expect(map).toHaveClass(/(?:^|\s)map-renderer-shell(?:\s|$)/);
+    await page.waitForTimeout(1_500);
+    expect(rendererRequested, 'an off-screen embed must not load the renderer').toBe(false);
+    await page.locator('iframe').scrollIntoViewIfNeeded();
+    await expect(map).toHaveClass(/(?:^|\s)deckgl-mode(?:\s|$)/);
   });
 });
 
