@@ -3906,6 +3906,11 @@ export class PanelLayoutManager implements AppModule {
    */
   mountLiveNewsIfReady(): void {
     if (this.ctx.panels['live-news']) return;
+    // The deferred mount owns the retries, so a failed download is not dropped here.
+    if (this.deferredPanelMounts.has('live-news')) {
+      this.mountDeferredPanel('live-news');
+      return;
+    }
     const grid = document.getElementById('panelsGrid');
     if (this.lazyPanelRegistrations.has('live-news') && grid) {
       this.mountLazyPanel('live-news', grid);

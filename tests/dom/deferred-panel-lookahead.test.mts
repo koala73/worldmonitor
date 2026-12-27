@@ -264,6 +264,19 @@ describe('deferred panel whose code cannot be downloaded', () => {
       expect(loadPanel).toHaveBeenCalledTimes(2);
     });
 
+    it('retries Live News when a channel change is what asked for it', async () => {
+      vi.useFakeTimers();
+      const { manager, loadPanel } = setup([], fail);
+      manager.lazyPanelRegistrations.set('live-news', {});
+      manager.deferPanelMount('live-news', null, document.getElementById('panelsGrid'), false);
+      manager.ctx.panelSettings['live-news'] = { name: 'Live News', enabled: true, priority: 1 };
+      manager.mountLiveNewsIfReady();
+      expect(loadPanel).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      live()[0]?.fire();
+      expect(loadPanel).toHaveBeenCalledTimes(2);
+    });
+
     it('reserves the locked size for a locked panel', async () => {
       vi.useFakeTimers();
       turnOn(fail, true);
