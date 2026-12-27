@@ -401,7 +401,7 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     assert.equal(harness.assignedUrls.length, 0, 'cancel does not navigate');
   });
 
-  for (const scenario of ['free', 'Pro', 'account switch', 'sign-out']) it(`handles activation while awaiting access (${scenario})`, async () => {
+  for (const scenario of ['free', 'Pro', 'account switch', 'sign-out', 'delayed activation']) it(`handles activation while awaiting access (${scenario})`, async () => {
     resetHarness();
     const harness = globalThis.__pendingDialogHarness;
     harness.existingPro = scenario === 'Pro';
@@ -432,13 +432,14 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
       appendChild: () => {},
       remove: () => { removed = true; },
     });
+    const mounted: ReturnType<typeof makeEl>[] = [];
     Object.defineProperty(globalThis, 'document', {
       configurable: true,
       writable: true,
       value: {
         getElementById: () => null,
         createElement: () => makeEl(),
-        body: { appendChild: () => {} },
+        body: { appendChild: (el: ReturnType<typeof makeEl>) => mounted.push(el) },
       },
     });
     Object.defineProperty(globalThis, 'requestAnimationFrame', {
@@ -451,11 +452,25 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
       checkout.showCheckoutSuccess({
         waitForEntitlement: true,
         buyerKey: deriveActivationAccountKey('user_1')!,
-        productId: changingAccount ? DODO_PRODUCTS.PRO_MONTHLY : DODO_PRODUCTS.API_STARTER_MONTHLY,
+        productId: changingAccount || scenario === 'delayed activation' ? DODO_PRODUCTS.PRO_MONTHLY : DODO_PRODUCTS.API_STARTER_MONTHLY,
         email: 'pro@example.com',
       });
       const timeoutTimer = timers.find((t) => t.ms === 30_000);
       assert.ok(timeoutTimer, '30s entitlement timeout timer must be registered');
+      if (scenario === 'delayed activation') {
+        harness.existingPro = true;
+        const before = timers.length;
+        timeoutTimer.fn(); // The final access check succeeds, but the tab stays open.
+        const banner = mounted[0]!;
+        assert.equal(banner.textContent, 'Premium activated.');
+        assert.equal(harness.activationPending, false);
+        assert.equal(harness.entitlementTimeoutCount, 0);
+        const dismiss = timers.slice(before).find(t => t.ms === 5000);
+        assert.ok(dismiss, 'confirmed access should dismiss the banner even without a reload');
+        dismiss.fn();
+        assert.equal(banner.style.opacity, '0');
+        return;
+      }
       if (changingAccount) {
         harness.signedIn = scenario === 'account switch';
         harness.userId = 'user_2';
