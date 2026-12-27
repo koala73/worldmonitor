@@ -565,6 +565,27 @@ function captureClerkSurfaceFailure(action: string, err: unknown, reason: string
   });
 }
 
+/**
+ * After the readiness check has already told the user sign-in could not open,
+ * record whether the form turned up later (slow) or not at all (#13048). Sent
+ * as its own event because the user may leave before the answer is known.
+ */
+function captureLateAuthForm(action: string, arrived: boolean, waitedMs: number): void {
+  const form = describeAuthFormState();
+  enqueueSentryCall((Sentry) => {
+    Sentry.captureMessage('Clerk form recheck after the sign-in timeout', {
+      level: 'info',
+      tags: {
+        surface: 'clerk', action, kind: 'auth_form_recheck',
+        form_late: arrived ? 'arrived' : 'never',
+        form_state: form.formState, page_translated: form.translated ? 'yes' : 'no',
+      },
+      contexts: { clerk_form: { ...form, waitedMs } },
+      fingerprint: ['dashboard-clerk', 'auth-form-recheck'],
+    });
+  });
+}
+
 export interface ClerkSurfaceFailureEffects {
   notify: (message: string) => void;
   capture: (action: string, err: unknown, reason: string) => void;
@@ -711,6 +732,8 @@ export function describeAuthFormState(doc: Document = document): AuthFormDiagnos
 
 const authFormDiagnostics = new WeakMap<object, AuthFormDiagnostics>();
 
+const LATE_AUTH_FORM_WAIT_MS = 30_000;
+
 let currentSurfaceAttempt: AbortController | undefined;
 
 function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: SignupIntent): Promise<void> {
@@ -742,6 +765,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   };
   const openAndCheckForm = async (): Promise<void> => {
     if (signal.aborted) return;
+    const startedAt = performance.now();
     let failure: { reason: string; error: unknown } | undefined;
     const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
       signal,
@@ -749,6 +773,16 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
       onOpenError: error => { failure = { reason: 'ui-components-not-ready', error }; },
     }).catch(() => false);
     if (signal.aborted || visible) return;
+    const recheckLateForm = async (): Promise<void> => {
+      // Clerk is already open or failed; only watch, never open it again.
+      const arrived = await waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
+        signal,
+        isOpen: hasUsableAuthForm,
+      }).catch(() => false);
+      // A retry, a session, or a tab the user left says nothing about this form.
+      if (signal.aborted || clerkInstance?.user || (!arrived && document.hidden)) return;
+      captureLateAuthForm(action, arrived, Math.round(performance.now() - startedAt));
+    };
     const reportIfStillMissing = (): void => {
       if (document.hidden) return;
       document.removeEventListener('visibilitychange', reportIfStillMissing);
@@ -758,6 +792,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
         const error = new Error('Clerk did not display an interactive sign-in form');
         authFormDiagnostics.set(error, describeAuthFormState());
         onFail('auth-form-not-visible')(error);
+        void recheckLateForm();
       }
     };
     if (document.hidden) document.addEventListener('visibilitychange', reportIfStillMissing, { signal });

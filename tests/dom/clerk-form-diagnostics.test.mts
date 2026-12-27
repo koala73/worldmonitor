@@ -125,3 +125,75 @@ describe('auth-form-not-visible Sentry event', () => {
     expect(hint.fingerprint).toEqual(['dashboard-clerk', 'open-sign-in', 'auth-form-not-visible', 'Error']);
   });
 });
+
+describe('late form recheck', () => {
+  async function timeOutSignIn() {
+    const captureException = vi.fn();
+    const captureMessage = vi.fn();
+    vi.doMock('@/bootstrap/sentry-defer', () => ({
+      enqueueSentryCall: (fn: (sentry: unknown) => void) => fn({ captureException, captureMessage }),
+    }));
+    const fake = {
+      user: null as { id: string } | null,
+      load: vi.fn(async () => {}),
+      addListener: vi.fn(() => () => {}),
+      openSignIn: vi.fn(),
+      openSignUp: vi.fn(),
+    };
+    win.Clerk = fake;
+    win.__internal_ClerkUICtor = function ClerkUI() {};
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    void clerk.openSignIn();
+    await vi.advanceTimersByTimeAsync(10_100);
+    expect(captureException).toHaveBeenCalledOnce();
+    expect(captureMessage).not.toHaveBeenCalled();
+    return { fake, clerk, captureException, captureMessage };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('reports a form that arrives after the timeout, with the total wait', async () => {
+    const { fake, captureException, captureMessage } = await timeOutSignIn();
+    await vi.advanceTimersByTimeAsync(5_000);
+    modal(control('input', true));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(captureMessage).toHaveBeenCalledOnce();
+    const [, hint] = captureMessage.mock.calls[0]!;
+    expect(hint).toMatchObject({
+      level: 'info',
+      tags: { action: 'open-sign-in', form_late: 'arrived', form_state: 'usable' },
+      fingerprint: ['dashboard-clerk', 'auth-form-recheck'],
+    });
+    expect(hint.contexts.clerk_form.waitedMs).toBeGreaterThanOrEqual(15_000);
+    expect(hint.contexts.clerk_form.waitedMs).toBeLessThan(16_000);
+    // The recheck only watches: one open, one failure report.
+    expect(fake.openSignIn).toHaveBeenCalledOnce();
+    expect(captureException).toHaveBeenCalledOnce();
+  });
+
+  it('reports a form that never arrives', async () => {
+    const { captureMessage } = await timeOutSignIn();
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(captureMessage).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(captureMessage).toHaveBeenCalledOnce();
+    expect(captureMessage.mock.calls[0]![1].tags).toMatchObject({ form_late: 'never', form_state: 'no-modal' });
+  });
+
+  it.each(['session', 'hidden tab', 'retry'])('stays silent when the outcome says nothing about the form (%s)', async (why) => {
+    const { fake, clerk, captureMessage } = await timeOutSignIn();
+    if (why === 'session') fake.user = { id: 'fixture' };
+    if (why === 'hidden tab') vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    if (why === 'retry') {
+      fake.openSignIn.mockImplementation(() => { modal(control('input', true)); });
+      void clerk.openSignIn();
+    }
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+});
