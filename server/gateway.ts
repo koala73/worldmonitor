@@ -66,7 +66,7 @@ import {
   type CachedEntitlements,
 } from './_shared/entitlement-check';
 import { EMBED_KEY_RPC_PATHS } from '../shared/embed-panels';
-import { VESSEL_SNAPSHOT_PATH, markVesselPositionsWithheld, withoutVesselPositionParams } from './_shared/vessel-position-access';
+import { VESSEL_SNAPSHOT_PATH, asksForVesselPositions, markVesselPositionsWithheld, withoutVesselPositionParams } from './_shared/vessel-position-access';
 import { EMBED_PARENT_ORIGIN_HEADER, hasEmbedAccess, isEmbedOriginAllowed } from '../shared/embed-access';
 import { checkProMcpAccess } from './_shared/pro-mcp-gate';
 import { resolveClerkSession, sessionVerificationUnavailableResponse } from './_shared/auth-session';
@@ -3099,7 +3099,9 @@ export function createDomainGateway(
     // MCP, seed or relay paths, and anything added later) is stripped. A
     // Docker self-host or desktop sidecar serves its operator's own relay.
     let vesselPositionsWithheld = false;
+    let vesselPositionsAsked = false;
     if (pathname === VESSEL_SNAPSHOT_PATH && process.env.LOCAL_API_MODE !== 'docker' && process.env.LOCAL_API_MODE !== 'tauri-sidecar') {
+      vesselPositionsAsked = asksForVesselPositions(aliasedRequest);
       const mayReadPositions = isDesktopPrincipal
         || (authenticatedByAppSession && !isUserApiKey && !isEnterpriseAuth && !internalMcpVerified);
       if (!mayReadPositions) {
@@ -3263,7 +3265,9 @@ export function createDomainGateway(
       // even an env override may downgrade (#6771).
       const declaredTier = (envOverride && envOverride in TIER_HEADERS ? envOverride : null) ?? mapTier;
 
-      if (mergedHeaders.get('X-No-Cache') || noStoreReason || declaredTier === 'no-store' || mapTier === 'no-store') {
+      // A position request's reply depends on the caller kind, which the
+      // browser cache does not key on (#11665), so it is never stored.
+      if (mergedHeaders.get('X-No-Cache') || noStoreReason || vesselPositionsAsked || declaredTier === 'no-store' || mapTier === 'no-store') {
         mergedHeaders.set('Cache-Control', 'no-store');
         mergedHeaders.delete('CDN-Cache-Control');
         mergedHeaders.delete('Vercel-CDN-Cache-Control');
@@ -3284,10 +3288,7 @@ export function createDomainGateway(
         // HMAC auth headers are not in hasCredentialBearingHeader but still
         // carry per-principal bodies). (live-browser is already private;
         // no-store handled above; anonymous public routes keep their CDN tier.)
-        // A reply with ship positions withheld differs by caller kind, not by
-        // URL: an internal-MCP caller's HMAC headers are not credential
-        // headers, so without this it would get the public live tier.
-        const isPrivateResponse = hasCredentialedNonPublicGet || (isPremium && !isPublicNoAuthRpc) || vesselPositionsWithheld;
+        const isPrivateResponse = hasCredentialedNonPublicGet || (isPremium && !isPublicNoAuthRpc);
         const cacheControl = isPrivateResponse && !TIER_HEADERS[tier].includes('private')
           ? `private, ${TIER_HEADERS[tier]}`
           : TIER_HEADERS[tier];
@@ -3298,7 +3299,7 @@ export function createDomainGateway(
         // 200 from a trusted-origin browser request could be served to a no-origin scraper,
         // bypassing auth entirely.
         const reqOrigin = request.headers.get('origin') || '';
-        const cdnCache = !hasProFreshCacheAccess && !isPremium && !hasCredentialedNonPublicGet && !vesselPositionsWithheld && isAllowedOrigin(reqOrigin)
+        const cdnCache = !hasProFreshCacheAccess && !isPremium && !hasCredentialedNonPublicGet && isAllowedOrigin(reqOrigin)
           ? TIER_CDN_CACHE[tier]
           : null;
         mergedHeaders.delete('CDN-Cache-Control');

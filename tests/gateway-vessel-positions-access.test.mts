@@ -289,6 +289,24 @@ describe('vessel positions stay in the World Monitor apps (#11665)', { concurren
     assertPositions(await read(await get(query, { 'X-WorldMonitor-Key': session, Origin: 'https://www.worldmonitor.app' })), 'session second');
   });
 
+  // Browser cache entries are keyed by URL and Origin, not by credential. A
+  // browser that switches between a session and a tester cookie must not reuse
+  // a reply made for the other one, so a reply to a position request is never
+  // stored, whichever way the gateway decided.
+  it('a reply to a position request is never stored by the browser, allowed or withheld', async () => {
+    const query = () => `${POSITION_QUERY}&${freshBox()}`;
+    const allowed = await get(query(), { 'X-WorldMonitor-Key': session, Origin: 'https://www.worldmonitor.app' });
+    assertPositions(await read(allowed), 'session');
+    assert.equal(allowed.headers.get('Cache-Control'), 'no-store', 'session reply');
+    const withheld = await get(query(), { 'X-WorldMonitor-Key': OPERATOR_KEY });
+    assertWithheld(await read(withheld), 'operator key');
+    assert.equal(withheld.headers.get('Cache-Control'), 'no-store', 'withheld reply');
+    assert.equal(withheld.headers.get('CDN-Cache-Control'), null);
+    const density = await get(freshBox(), { 'X-WorldMonitor-Key': session, Origin: 'https://www.worldmonitor.app' });
+    await read(density);
+    assert.notEqual(density.headers.get('Cache-Control'), 'no-store', 'a density-only poll keeps its cache tier');
+  });
+
   it('a request that never asked for positions is not marked withheld', async () => {
     const res = await get(freshBox(), { 'X-WorldMonitor-Key': OPERATOR_KEY });
     const body = await read(res);

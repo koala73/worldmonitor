@@ -25,13 +25,28 @@ export function withoutVesselPositionParams(request: Request): { request: Reques
   if (request.method !== 'GET' && request.method !== 'HEAD') return { request, asked: false };
   // Parsed, not scanned: `include%5Fcandidates` decodes to the real name.
   const url = new URL(request.url);
-  const asked = POSITION_PARAMS.some((name) => url.searchParams.getAll(name).includes('true'));
+  const asked = asksForPositions(url);
   if (!POSITION_PARAMS.some((name) => url.searchParams.has(name))) return { request, asked };
   for (const name of POSITION_PARAMS) url.searchParams.delete(name);
   return {
     request: new Request(url.toString(), { method: request.method, headers: request.headers, signal: request.signal }),
     asked,
   };
+}
+
+function asksForPositions(url: URL): boolean {
+  return POSITION_PARAMS.some((name) => url.searchParams.getAll(name).includes('true'));
+}
+
+/**
+ * Whether the request asks for ship positions. The browser cache keys a reply
+ * by URL and Origin, not by credential, so such a reply must not be stored:
+ * after a credential change the browser would reuse a reply made for the other
+ * caller kind.
+ */
+export function asksForVesselPositions(request: Request): boolean {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false;
+  return asksForPositions(new URL(request.url));
 }
 
 /** Marks the exact request the handler receives, so its reply can say so. */
