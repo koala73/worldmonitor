@@ -8,6 +8,9 @@
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Read before .env is sourced, which would overwrite it (used below).
+_caller_api_base_url="${API_BASE_URL:-}"
+
 # Load REDIS_TOKEN (and any seeder API keys present) from .env so the
 # host-side seeders can talk to the REST proxy with the same bearer the
 # compose stack is using. Defaults removed in #3804 — the seeders fail-loud
@@ -69,9 +72,10 @@ if [ -f "$OVERRIDE" ]; then
   . "$_env_tmp"
   rm -f "$_env_tmp"
 fi
-# Host-side seeders call the local stack by default; without a local target,
-# warm-ping seeders would skip production when WORLDMONITOR_RELAY_KEY is unset.
-API_BASE_URL="${API_BASE_URL:-http://localhost:${WM_PORT:-3000}}"
+# Seeders call the local stack by default, not production. A value the caller
+# exports wins over .env, which Compose also hands to the containers and which
+# holds a blank API_BASE_URL when copied from .env.example.
+API_BASE_URL="${_caller_api_base_url:-${API_BASE_URL:-http://localhost:${WM_PORT:-3000}}}"
 export API_BASE_URL
 # Per-seeder wall-clock cap for STANDALONE seeders. They run sequentially, so a
 # single upstream that hangs (e.g. a slow NOAA/NSIDC fetch that doesn't honour its

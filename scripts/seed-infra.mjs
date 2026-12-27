@@ -19,42 +19,36 @@
  */
 
 import { loadEnvFile, CHROME_UA } from './_seed-utils.mjs';
-import { resolveWarmPingApiBase, warmPingSkipReason } from './lib/warm-ping-api.mjs';
+import { createWarmPingFetch, warmPingSkipReason } from './lib/warm-ping-api.mjs';
 
 loadEnvFile(import.meta.url);
 
-const API_BASE = resolveWarmPingApiBase();
+const warmPingFetch = createWarmPingFetch();
 const TIMEOUT = 30_000;
 
 // Defense-in-depth auth — Origin-trust alone broke globally on 2026-05-02
 // (CF/Vercel intermediaries can strip Origin and CF can cache the resulting
-// 401 for s-maxage, poisoning a POP). Send X-WorldMonitor-Key when configured;
-// fall through to Origin-only when unset to preserve local dev behaviour.
-// Set WORLDMONITOR_RELAY_KEY on the Railway service to a value already
-// present in Vercel's WORLDMONITOR_VALID_KEYS. Same pattern as ais-relay.cjs.
-const RELAY_API_KEY = process.env.WORLDMONITOR_RELAY_KEY || '';
-
+// 401 for s-maxage, poisoning a POP). warmPingFetch adds X-WorldMonitor-Key.
+// For production, set WORLDMONITOR_RELAY_KEY on the Railway service to a value
+// already present in Vercel's WORLDMONITOR_VALID_KEYS.
 function warmPingHeaders() {
-  const h = {
+  return {
     'Content-Type': 'application/json',
     'User-Agent': CHROME_UA,
     Origin: 'https://worldmonitor.app',
   };
-  if (RELAY_API_KEY) h['X-WorldMonitor-Key'] = RELAY_API_KEY;
-  return h;
 }
 
 async function warmPing(name, path, headers = {}) {
   try {
-    const resp = await fetch(`${API_BASE}${path}`, {
+    const resp = await warmPingFetch(path, {
       method: 'POST',
       headers: { ...warmPingHeaders(), ...headers },
       body: JSON.stringify({}),
       signal: AbortSignal.timeout(TIMEOUT),
     });
     if (!resp.ok) {
-      const keyNote = RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — Origin-only auth)';
-      console.warn(`  ${name}: HTTP ${resp.status}${keyNote}`);
+      console.warn(`  ${name}: HTTP ${resp.status}`);
       return false;
     }
     const data = await resp.json();
