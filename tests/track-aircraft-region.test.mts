@@ -9,12 +9,12 @@ import { createRedisFetch } from './helpers/fake-upstash-redis.mts';
 const PATH = 'https://api.worldmonitor.app/api/aviation/v1/track-aircraft';
 const VIEWPORT = 'sw_lat=40&sw_lon=0&ne_lat=50&ne_lon=10';
 
-test('only track-aircraft is pinned to Virginia, on the shared aviation gateway', () => {
+test('only track-aircraft is pinned to Virginia and Ohio, on the shared aviation gateway', () => {
   assert.equal(trackAircraft, aviation);
-  assert.deepEqual(config, { runtime: 'edge', regions: ['iad1'] });
+  assert.deepEqual(config, { runtime: 'edge', regions: ['iad1', 'cle1'] });
   assert.deepEqual(aviationConfig, { runtime: 'edge' });
   // Vercel reads `config` statically, so it has to stay a literal in this file.
-  assert.match(readFileSync('api/aviation/v1/track-aircraft.ts', 'utf8'), /^export const config = \{ runtime: 'edge', regions: \['iad1'\] \};$/m);
+  assert.match(readFileSync('api/aviation/v1/track-aircraft.ts', 'utf8'), /^export const config = \{ runtime: 'edge', regions: \['iad1', 'cle1'\] \};$/m);
 });
 
 // Vercel adds `?rpc=track-aircraft` when it matches `[rpc].ts` and nothing when

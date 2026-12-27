@@ -1062,7 +1062,7 @@
     {
       "path": "api/aviation/v1/track-aircraft.ts",
       "category": "internal-helper",
-      "reason": "Vercel placement only. Re-exports the aviation sebuf gateway for the existing track-aircraft RPC so it runs in Virginia, next to Redis and the relay. Delete this entry and the file to undo.",
+      "reason": "Vercel placement only. Re-exports the aviation sebuf gateway for the existing track-aircraft RPC so it runs in Virginia or Ohio, near Redis and the relay. Delete this entry and the file to undo.",
       "owner": "@koala73",
       "removal_issue": null
     },
