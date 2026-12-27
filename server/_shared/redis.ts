@@ -682,6 +682,45 @@ export async function getCachedJsonBatch(keys: string[], raw = false, onReadErro
   return result;
 }
 
+const MGET_CHUNK_SIZE = 500;
+
+/**
+ * getCachedJsonBatch billed as one command per 500 keys instead of one per key:
+ * MGET chunks in one pipeline request. A key holding a non-string reads as a
+ * miss. A chunk that fails loses all of its keys, and the warning counts them.
+ */
+export async function getCachedJsonBatchByMget(keys: string[]): Promise<Map<string, unknown>> {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !hasRemoteRedisConfig()) return getCachedJsonBatch(keys);
+
+  const chunks: string[][] = [];
+  for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
+    chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
+  }
+  const reply: unknown = await runRedisPipeline(chunks.map((chunk) => ['MGET', ...chunk]));
+  const replies = Array.isArray(reply) ? (reply as RedisCommandResult[]) : [];
+
+  const result = new Map<string, unknown>();
+  let lost = 0;
+  chunks.forEach((chunk, i) => {
+    const values = replies[i]?.result;
+    if (replies[i]?.error || !Array.isArray(values) || values.length !== chunk.length) {
+      lost += chunk.length;
+      return;
+    }
+    values.forEach((value, j) => {
+      if (typeof value !== 'string') return;
+      try {
+        const parsed = JSON.parse(value);
+        if (parsed !== NEG_SENTINEL) result.set(chunk[j]!, unwrapEnvelope(parsed).data);
+      } catch {
+        // A malformed value is a miss for that key only.
+      }
+    });
+  });
+  if (lost > 0) console.warn(`[redis] getCachedJsonBatchByMget lost ${lost} of ${keys.length} key(s)`);
+  return result;
+}
+
 /**
  * Is there a Redis to talk to at all?
  *
@@ -1075,6 +1114,8 @@ export interface UsageHook {
  *   'fresh'  — fetcher ran (leader) or joined an in-flight fetch (follower)
  *   'skipped' — caller-local gate prevented a fetch after cache/in-flight miss
  * and leader is true only for the caller that actually ran the fetcher.
+ * `localFallback` marks a 'cache' result held in this process after a Redis
+ * error, not one read from Redis.
  *
  * If `opts.usage` is supplied, an upstream event is emitted on the fresh
  * path (issue #3381). Pass-through for callers that don't care about
@@ -1109,7 +1150,7 @@ export async function cachedFetchJsonWithMeta<T extends object>(
   fetcher: CachedJsonFetcher<T>,
   negativeTtlSeconds = CACHED_FETCH_NEGATIVE_TTL_SECONDS,
   opts?: CachedFetchWithMetaOpts<T>,
-): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean }> {
+): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean; localFallback?: true }> {
   return cachedFetchJsonCore(key, ttlSeconds, fetcher, negativeTtlSeconds, opts, 'cachedFetchJsonWithMeta');
 }
 
@@ -1128,14 +1169,14 @@ async function cachedFetchJsonCore<T extends object>(
   negativeTtlSeconds: number,
   opts: CachedFetchWithMetaOpts<T> | undefined,
   callerName: 'cachedFetchJson' | 'cachedFetchJsonWithMeta',
-): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean }> {
+): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean; localFallback?: true }> {
   const cached = await readCachedJson(key);
   if (cached.status === 'hit') {
     if (cached.value === NEG_SENTINEL) return { data: null, source: 'cache', leader: false };
     return { data: cached.value as T, source: 'cache', leader: false };
   }
   const localPositive = readLocalPositiveFallback(key);
-  if (localPositive !== undefined) return { data: localPositive as T, source: 'cache', leader: false };
+  if (localPositive !== undefined) return { data: localPositive as T, source: 'cache', leader: false, localFallback: true };
   const hadCacheReadError = cached.status === 'error';
   if (cached.status === 'error') {
     logCacheReadError(key, cached.error);

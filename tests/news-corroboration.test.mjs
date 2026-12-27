@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   JUDGE_SYSTEM_PROMPT,
@@ -9,6 +9,7 @@ import {
   parseJudgeVerdict,
   recordSightings,
 } from '../scripts/lib/news-corroboration.mjs';
+import { cacheKeyFor } from '../scripts/lib/brief-embedding.mjs';
 
 const NOW = Date.parse('2026-11-18T12:00:00Z');
 
@@ -272,5 +273,161 @@ describe('news cross-wording corroboration (#10977)', () => {
     assert.equal(parseJudgeVerdict('{"same":"yes"}'), null);
     assert.equal(parseJudgeVerdict('{"same":true,"why":"x"}'), null);
     assert.equal(judgePrompt('A', { title: 'B', at: NOW - 2 * 3_600_000 }, NOW), 'Headline A: A\nHeadline B, seen 2h earlier: B');
+  });
+});
+
+// The relay passes no `embed`, so these run the shipped one over a stubbed
+// Redis and provider and count what each check downloads.
+describe('title embeddings held in the relay process', () => {
+  const ENV = { UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 't', OPENROUTER_API_KEY: 'k' };
+  const saved = {};
+  let originalFetch;
+  let store;
+  let gets;
+  let provider;
+  let writes;
+  let redisUp;
+  let providerStatus;
+  let gate;
+  let loads = 0;
+
+  const word = i => `story${i}`;
+  const vectorFor = (title) => {
+    const seed = [...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+    return Array.from({ length: 512 }, (_, d) => (d === 0 ? 1 : (((seed >>> (d % 24)) & 7) - 3.5) / 120));
+  };
+  const seedStore = titles => titles.forEach(t => store.set(cacheKeyFor(t), JSON.stringify(vectorFor(t))));
+  const keysOf = titles => titles.map(cacheKeyFor).sort();
+  const pipelineOf = titles => async () => [{
+    result: titles.flatMap(title => [JSON.stringify({ title, family: 'reuters', level: 'high' }), String(NOW - 60_000)]),
+  }];
+  // Each load is a relay that has just started.
+  const relay = async () => {
+    const mod = await import(`../scripts/lib/news-corroboration.mjs?relay=${++loads}`);
+    return async (title, pool) => {
+      gets.length = 0;
+      provider.length = 0;
+      const outcomes = [];
+      const found = await mod.crossWordingFamilies([{ title, source: 'Gulf News' }], {
+        now: NOW, pipeline: pipelineOf(pool), judge: async () => '{"same":true}', outcomes, log: () => {},
+      });
+      return { gets: [...gets].sort(), provider: [...provider], outcomes, matched: found.get(title)?.matched };
+    };
+  };
+
+  beforeEach(() => {
+    for (const [k, v] of Object.entries(ENV)) { saved[k] = process.env[k]; process.env[k] = v; }
+    originalFetch = globalThis.fetch;
+    store = new Map();
+    gets = [];
+    provider = [];
+    writes = [];
+    redisUp = true;
+    providerStatus = 200;
+    gate = null;
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      if (!String(url).startsWith(ENV.UPSTASH_REDIS_REST_URL)) {
+        provider.push(...body.input);
+        if (providerStatus !== 200) return new Response('{}', { status: providerStatus });
+        return Response.json({ data: body.input.map((t, index) => ({ index, embedding: vectorFor(t) })) });
+      }
+      if (gate) await gate;
+      if (!redisUp) return new Response('down', { status: 503 });
+      return Response.json(body.map(([op, key, value, ...rest]) => {
+        if (op === 'GET') { gets.push(key); return { result: store.get(key) ?? null }; }
+        assert.equal(op, 'SET');
+        writes.push([key, ...rest]);
+        store.set(key, value);
+        return { result: 'OK' };
+      }));
+    };
+  });
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    for (const k of Object.keys(ENV)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+  });
+
+  it('downloads each wording once across checks, with the scores a fresh relay gives', async () => {
+    const pool = Array.from({ length: 50 }, (_, i) => word(i));
+    seedStore([...pool, 'first', 'second', 'third']);
+    const check = await relay();
+    assert.deepEqual((await check('first', pool)).gets, keysOf(['first', ...pool]));
+    const second = await check('second', pool);
+    assert.deepEqual(second.gets, keysOf(['second']));
+    const third = await check('third', [...pool, word(50)]);
+    assert.deepEqual(third.gets, keysOf(['third', word(50)]));
+    assert.deepEqual(third.provider, [word(50)], 'a wording Redis does not hold is still embedded');
+    assert.deepEqual(writes, [[cacheKeyFor(word(50)), 'EX', '1209600']], 'and still written to Redis for its other readers');
+
+    const again = await check('second', pool);
+    assert.deepEqual(again.gets, []);
+    const fresh = await (await relay())('second', pool);
+    assert.equal(fresh.gets.length, 51);
+    assert.equal(fresh.matched.length, 5);
+    assert.deepEqual(second.matched, fresh.matched);
+    assert.deepEqual(again.matched, fresh.matched);
+  });
+
+  it('holds 1,000 wordings and drops the ones unused the longest', async () => {
+    const pool = Array.from({ length: 999 }, (_, i) => word(i));
+    const next = Array.from({ length: 10 }, (_, i) => word(2_000 + i));
+    seedStore([...pool, ...next, 'a']);
+    const check = await relay();
+    await check('a', pool);
+    assert.deepEqual((await check('a', pool)).gets, [], '1,000 wordings are all held');
+    await check('a', next);
+    const kept = pool.slice(10);
+    assert.deepEqual((await check('a', kept)).gets, [], 'the newest 989 stay');
+    assert.deepEqual((await check('a', pool.slice(0, 10))).gets, keysOf(pool.slice(0, 10)), 'the oldest ten were dropped');
+  });
+
+  it('scores every wording of a pool larger than the limit', async () => {
+    const pool = Array.from({ length: 1_005 }, (_, i) => word(i));
+    seedStore([...pool, 'a']);
+    const check = await relay();
+    const first = await check('a', pool);
+    const second = await check('a', pool);
+    assert.equal(first.gets.length, 1_006);
+    assert.equal(second.gets.length, 6);
+    assert.equal(first.matched.length, 5);
+    assert.deepEqual(second.matched, first.matched);
+  });
+
+  it('stores nothing from a failed batch', async () => {
+    const pool = [word(1), word(2)];
+    seedStore([word(1), 'a']);
+    const check = await relay();
+    providerStatus = 402;
+    assert.deepEqual((await check('a', pool)).outcomes, [{ result: 'failed', error: 'EMBED_HTTP_402' }]);
+    providerStatus = 200;
+    const retried = await check('a', pool);
+    assert.deepEqual(retried.gets, keysOf(['a', ...pool]), 'the whole batch is asked for again');
+    assert.deepEqual(retried.outcomes, [{ result: 'matched' }]);
+  });
+
+  it('through a Redis outage, asks the provider only for wordings it does not hold', async () => {
+    const pool = [word(1), word(2)];
+    seedStore([...pool, 'a']);
+    const check = await relay();
+    await check('a', pool);
+    redisUp = false;
+    assert.deepEqual((await check('b', pool)).provider, ['b']);
+    assert.deepEqual((await check('b', pool)).provider, []);
+  });
+
+  it('gives overlapping checks their own complete vectors', async () => {
+    const pool = Array.from({ length: 20 }, (_, i) => word(i));
+    seedStore([...pool, 'a', 'b']);
+    const alone = { a: await (await relay())('a', pool), b: await (await relay())('b', pool) };
+    const check = await relay();
+    let open;
+    gate = new Promise((done) => { open = done; });
+    const both = Promise.all([check('a', pool), check('b', pool)]);
+    open();
+    const [a, b] = await both;
+    assert.deepEqual(a.matched, alone.a.matched);
+    assert.deepEqual(b.matched, alone.b.matched);
+    assert.deepEqual((await check('a', [...pool, 'b'])).gets, [], 'both checks stored what they fetched');
   });
 });

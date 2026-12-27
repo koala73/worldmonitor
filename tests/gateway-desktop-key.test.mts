@@ -542,6 +542,7 @@ describe('KTD7: the API-only set is named once and pinned', () => {
       '/.well-known/mcp',
       '/.well-known/mcp.json',
       '/api/mcp',
+      '/api/mcp-near-redis',
       '/api/oauth/authorize',
       '/api/oauth/authorize-pro',
       '/api/oauth/register',

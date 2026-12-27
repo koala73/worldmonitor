@@ -9,7 +9,7 @@ import { isIP } from 'node:net';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { brotliCompress, gzipSync } from 'node:zlib';
+import { brotliCompress, constants as zlibConstants, gunzip, gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -90,6 +90,10 @@ const { isAllowedDomain: isAllowedRssDomain } = await import(
 );
 
 const brotliCompressAsync = promisify(brotliCompress);
+// Node defaults to quality 11, which is meant for build-time files and takes
+// about half a second on a 677 KB response.
+const BROTLI_RESPONSE_OPTIONS = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } };
+const gunzipAsync = promisify(gunzip);
 const LOCAL_API_TRANSPORT_HEADER = 'x-worldmonitor-local-token';
 const MAX_REGISTRATION_BODY_BYTES = 16 * 1024;
 const MAX_REGISTRATION_EMAIL_LENGTH = 254;
@@ -122,6 +126,10 @@ const sidecarAllowedPrivateFetchOrigins = new Set();
 //   fail-closed rate-limit check and cache read depends on local Redis, so
 //   queuing it behind slow external RSS/API fetches starves the 1s non-Lua
 //   rate-limit fallback into HTTP 503s while redis-rest itself is idle (#12452).
+// - The configured cloud origin, only while cloud fallback is on: a dashboard
+//   load has 24-29 cloud calls in flight, and time spent queued for a slot
+//   counts against each call's deadline (CLOUD_PROXY_TIMEOUT_MS), so queued
+//   calls fell back to local handlers that have no data.
 const sidecarSlotExemptOrigins = new Set();
 
 function normalizeRequestBody(body) {
@@ -823,7 +831,7 @@ async function maybeCompressResponseBody(body, headers, acceptEncoding = '') {
 
   if (acceptEncoding.includes('br')) {
     headers['content-encoding'] = 'br';
-    return brotliCompressAsync(body);
+    return brotliCompressAsync(body, BROTLI_RESPONSE_OPTIONS);
   }
 
   if (acceptEncoding.includes('gzip')) {
@@ -1117,12 +1125,17 @@ async function proxyToCloud(requestUrl, req, context, { relayKey = null, signal 
     ]);
     if (session) headers.set('X-WorldMonitor-Key', session);
   }
+  // The renderer's hop through Rust carries no Accept-Encoding, and without one
+  // the cloud sends JSON at 4-6x its gzip size. A caller that states its own
+  // encoding gets the cloud's bytes as they are.
+  const decodeBody = !streamResponse && req.method !== 'HEAD' && !headers.has('Accept-Encoding');
+  if (decodeBody) headers.set('Accept-Encoding', 'gzip');
   const clientAbort = new AbortController();
   const onClientClose = () => clientAbort.abort();
   req.socket.once('close', onClientClose);
   if (req.socket.destroyed) clientAbort.abort();
   try {
-    return await fetch(target, {
+    const response = await fetch(target, {
       method: req.method,
       headers,
       body,
@@ -1130,9 +1143,21 @@ async function proxyToCloud(requestUrl, req, context, { relayKey = null, signal 
       ...(streamResponse ? { [STREAM_RESPONSE_FETCH]: true } : {}),
       ...(idleTimeoutMs != null ? { [UPSTREAM_IDLE_TIMEOUT_MS_FETCH]: idleTimeoutMs } : {}),
     });
+    return decodeBody ? await decodeCloudResponse(response) : response;
   } finally {
     req.socket.off('close', onClientClose);
   }
+}
+
+// Decodes a gzip body the sidecar asked for on behalf of a caller that did not.
+// A truncated, corrupt or oversized body throws, so the call counts as failed.
+async function decodeCloudResponse(response) {
+  if (!response.body || response.headers.get('content-encoding')?.trim().toLowerCase() !== 'gzip') return response;
+  const body = await gunzipAsync(await response.arrayBuffer(), { maxOutputLength: DEFAULT_MAX_REQUEST_BODY_BYTES });
+  const headers = new Headers(response.headers);
+  headers.delete('Content-Encoding');
+  headers.delete('Content-Length');
+  return buildSafeResponse(response.status, response.statusText, headers, body);
 }
 
 async function proxyRegisterInterestToCloud(requestUrl, req, context) {
@@ -3309,6 +3334,9 @@ export async function createLocalApiServer(options = {}) {
         for (const envKey of ['LLM_API_URL', 'OLLAMA_API_URL']) {
           addConfiguredPrivateOrigin(envKey, 'LLM calls will be SSRF-blocked');
         }
+      }
+      if (context.cloudFallback) {
+        try { extraSlotExemptOrigins.push(new URL(context.remoteBase).origin); } catch {}
       }
       if (context.allowPrivateRemoteBase) {
         try { extraAllowedPrivateOrigins.push(new URL(context.remoteBase).origin); } catch {}

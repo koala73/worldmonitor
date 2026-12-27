@@ -371,3 +371,44 @@ describe('localized country mentions', () => {
     assert.ok(mentions('Судан объявил перемирие', 'SD', 'ru'));
   });
 });
+
+// Callers run every headline past every country, so a headline that cannot
+// match must cost a substring test, not a compiled pattern.
+describe('country mention matcher cost', () => {
+  it('builds no pattern for a term the headline does not contain', () => {
+    const terms = ['FI', 'JO', 'TD', 'US'].map(countryMentionTerms);
+    const RealRegExp = globalThis.RegExp;
+    let built = 0;
+    globalThis.RegExp = class extends RealRegExp {
+      constructor(...args) { super(...args); built++; }
+    };
+    try {
+      for (const term of terms) assert.equal(mentionsCountry('Markets slide as rates rise', term), false);
+    } finally {
+      globalThis.RegExp = RealRegExp;
+    }
+    assert.equal(built, 0);
+  });
+
+  it('scans no other region name when the headline lacks the localized name', () => {
+    const names = localizedCountryNames('SD', 'ru');
+    mentionsLocalizedCountry('Судан', names, 'ru'); // fills the per-language region cache
+    const realIncludes = Array.prototype.includes;
+    let calls = 0;
+    Array.prototype.includes = function includes(...args) { calls++; return realIncludes.apply(this, args); };
+    try {
+      assert.equal(mentionsLocalizedCountry('Рынки падают', names, 'ru'), false);
+    } finally {
+      Array.prototype.includes = realIncludes;
+    }
+    assert.ok(calls < 10, `${calls} array scans`);
+  });
+
+  it('answers for the text it is given when headlines alternate', () => {
+    const terms = countryMentionTerms('CI');
+    for (const [text, expected] of [["Côte d'Ivoire votes", true], ['Ghana votes', false], ["Côte d'Ivoire votes", true]]) {
+      assert.equal(mentionsCountry(text, terms), expected, text);
+      assert.equal(mentionsLocalizedCountry(text, ['cote d ivoire'], 'fr'), expected, text);
+    }
+  });
+});
