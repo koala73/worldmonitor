@@ -1,4 +1,5 @@
 import type { AppContext, AppModule } from '@/app/app-context';
+import type { Earthquake } from '@/services/earthquakes';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { isAnalyticsHost, track } from '@/services/analytics';
 import { isPageUnloading } from '@/bootstrap/page-unload-signal';
@@ -57,6 +58,7 @@ import { withTimeout } from '@/utils/with-timeout';
 import { updateBaseline, calculateDeviation } from '@/services/storage';
 import {
   fetchInternetOutages,
+  getOutagesDataState,
   fetchTrafficAnomalies,
   fetchInternetConnectivity,
   fetchDdosAttacks,
@@ -99,7 +101,7 @@ import { isDesktopRuntime } from '@/services/runtime';
 import { filterFeedsByLanguage } from '@/services/feed-language';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { t, getCurrentLanguage } from '@/services/i18n';
-import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated, getHydratedData, readSavedEarthquakes } from '@/services/bootstrap';
 import { isDegradedRateLimit, retryDegradedDigest } from '@/services/digest-retry';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
@@ -426,6 +428,7 @@ export class DataLoaderManager implements AppModule {
   private ddosMapTargetCount = 0;
   private cyberThreatsInFlight: Promise<void> | null = null;
   private geoEarthquakeGeneration = 0;
+  private receivedEarthquakes = false;
   private geoProtestGeneration = 0;
   private geoMilitaryGeneration = 0;
   // Panels fill one by one, and a map update rescans every headline, so wait for the batch.
@@ -4099,28 +4102,38 @@ export class DataLoaderManager implements AppModule {
   }
 
   async loadNatural(): Promise<void> {
+    const geoGeneration = ++this.geoEarthquakeGeneration;
     const [earthquakeResult, eonetResult, imdResult] = await Promise.allSettled([
       import('@/services/earthquakes').then(({ fetchEarthquakes }) => fetchEarthquakes()),
       import('@/services/eonet').then(({ fetchNaturalEvents }) => fetchNaturalEvents(30)),
       this.loadImdCycloneMarine(),
     ]);
 
+    if (this.ctx.isDestroyed || geoGeneration !== this.geoEarthquakeGeneration) return;
+    let earthquakes: Earthquake[];
     if (earthquakeResult.status === 'fulfilled') {
-      this.ctx.intelligenceCache.earthquakes = earthquakeResult.value;
-      this.ctx.map?.setEarthquakes(earthquakeResult.value);
-      this.ctx.statusPanel?.updateApi('USGS', { status: 'ok' });
-      dataFreshness.recordUpdate('usgs', earthquakeResult.value.length);
-      const geoGeneration = ++this.geoEarthquakeGeneration;
-      const geoMod = await tryLoadGeoConvergenceModule();
-      if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoEarthquakeGeneration) {
-        geoMod.ingestEarthquakes(earthquakeResult.value);
-      }
+      this.receivedEarthquakes = true;
+      earthquakes = earthquakeResult.value;
+      this.ctx.statusPanel?.updateApi('USGS', { status: 'ok', errorMessage: undefined });
+      dataFreshness.recordUpdate('usgs', earthquakes.length);
     } else {
-      this.ctx.intelligenceCache.earthquakes = [];
-      this.ctx.map?.setEarthquakes([]);
-      this.ctx.statusPanel?.updateApi('USGS', { status: 'error' });
+      // Use a saved partial-tier entry only after Seismology has exhausted
+      // its own cache. Never seed the breaker or advance the live clock here.
+      // Even a successful empty poll supersedes the startup snapshot.
+      const cached = this.receivedEarthquakes ? undefined : await readSavedEarthquakes();
+      if (this.ctx.isDestroyed || geoGeneration !== this.geoEarthquakeGeneration) return;
+      earthquakes = cached ?? [];
+      console.warn('[Seismology] Live refresh unavailable, saved earthquakes shown:', earthquakes.length);
+      this.ctx.statusPanel?.updateApi('USGS', earthquakes.length
+        ? { status: 'warning', errorMessage: 'Showing saved earthquakes' }
+        : { status: 'error', errorMessage: 'Seismology unavailable' });
       dataFreshness.recordError('usgs', String(earthquakeResult.reason));
     }
+    this.ctx.intelligenceCache.earthquakes = earthquakes;
+    this.ctx.map?.setEarthquakes(earthquakes);
+    const geoMod = await tryLoadGeoConvergenceModule();
+    if (this.ctx.isDestroyed || geoGeneration !== this.geoEarthquakeGeneration) return;
+    geoMod?.ingestEarthquakes(earthquakes);
     this.callbacks.refreshOpenCountryTimeline?.();
 
     const imdEvents = imdResult.status === 'fulfilled' ? imdResult.value.cycloneEvents : [];
@@ -4144,7 +4157,7 @@ export class DataLoaderManager implements AppModule {
       });
     }
 
-    const hasEarthquakes = earthquakeResult.status === 'fulfilled' && earthquakeResult.value.length > 0;
+    const hasEarthquakes = (this.ctx.intelligenceCache.earthquakes?.length ?? 0) > 0;
     const hasEonet = eonetResult.status === 'fulfilled' && eonetResult.value.length > 0;
     this.ctx.map?.setLayerReady('natural', hasEarthquakes || hasEonet || imdEvents.length > 0);
   }
@@ -4401,23 +4414,7 @@ export class DataLoaderManager implements AppModule {
     let protestsUpdated = false;
     let protestGeneration = 0;
 
-    tasks.push((async () => {
-      try {
-        const outages = await fetchInternetOutages();
-        this.ctx.intelligenceCache.outages = outages;
-        await runSignalAggregator(this.ctx.statusPanel, 'outages', (aggregator) => aggregator.ingestOutages(outages));
-        dataFreshness.recordUpdate('outages', outages.length);
-        if (this.ctx.mapLayers.outages) {
-          this.ctx.map?.setOutages(outages);
-          this.ctx.map?.setLayerReady('outages', outages.length > 0);
-          this.ctx.statusPanel?.updateFeed('NetBlocks', { status: 'ok', itemCount: outages.length });
-        }
-        this.deliverOutagesToPanel(outages);
-      } catch (error) {
-        console.error('[Intelligence] Outages fetch failed:', error);
-        dataFreshness.recordError('outages', String(error));
-      }
-    })());
+    tasks.push(this.loadOutages(true));
 
     tasks.push((async () => {
       try {
@@ -4880,23 +4877,32 @@ export class DataLoaderManager implements AppModule {
     this.ctx.map?.setLayerReady('cyberThreats', hasData);
   }
 
-  async loadOutages(): Promise<void> {
-    if (this.ctx.intelligenceCache.outages) {
-      const outages = this.ctx.intelligenceCache.outages;
-      this.ctx.map?.setOutages(outages);
-      this.ctx.map?.setLayerReady('outages', outages.length > 0);
-      this.ctx.statusPanel?.updateFeed('NetBlocks', { status: 'ok', itemCount: outages.length });
-      this.deliverOutagesToPanel(outages);
-      return;
-    }
+  async loadOutages(intelligenceRefresh = false): Promise<void> {
     try {
-      const outages = await fetchInternetOutages();
-      this.ctx.intelligenceCache.outages = outages;
-      this.ctx.map?.setOutages(outages);
-      this.ctx.map?.setLayerReady('outages', outages.length > 0);
-      await runSignalAggregator(this.ctx.statusPanel, 'outages', (aggregator) => aggregator.ingestOutages(outages));
-      this.ctx.statusPanel?.updateFeed('NetBlocks', { status: 'ok', itemCount: outages.length });
-      dataFreshness.recordUpdate('outages', outages.length);
+      const cached = intelligenceRefresh ? undefined : this.ctx.intelligenceCache.outages;
+      const outages = cached ?? await fetchInternetOutages();
+      if (this.ctx.isDestroyed) return;
+      const unavailable = !cached && getOutagesDataState().mode === 'unavailable' && isOutagesConfigured() !== false;
+      if (!intelligenceRefresh || this.ctx.mapLayers.outages) {
+        this.ctx.map?.setOutages(outages);
+        this.ctx.map?.setLayerReady('outages', outages.length > 0);
+        this.ctx.statusPanel?.updateFeed('NetBlocks', {
+          status: unavailable ? (outages.length ? 'warning' : 'error') : 'ok', itemCount: outages.length,
+        });
+      }
+      if (!cached) {
+        // A saved fallback must not become a fresh read on the next layer toggle.
+        if (unavailable) {
+          delete this.ctx.intelligenceCache.outages;
+          dataFreshness.recordError('outages', 'Internet outage refresh unavailable');
+        } else {
+          this.ctx.intelligenceCache.outages = outages;
+          dataFreshness.recordUpdate('outages', outages.length);
+        }
+        if (!unavailable || outages.length) {
+          await runSignalAggregator(this.ctx.statusPanel, 'outages', (aggregator) => aggregator.ingestOutages(outages));
+        }
+      }
       this.deliverOutagesToPanel(outages);
     } catch (error) {
       if (this.ctx.isDestroyed) return;
