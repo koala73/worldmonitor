@@ -891,6 +891,13 @@ export class EventHandlerManager implements AppModule {
     }
   }
 
+  private syncPanelName(id: string, title: string): void {
+    const config = this.ctx.panelSettings[id];
+    if (!config || config.name === title) return;
+    config.name = title;
+    saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+  }
+
   private setupEventListeners(): void {
     document.getElementById('copyLinkBtn')?.addEventListener('click', async () => {
       const shareUrl = this.getShareUrl();
@@ -1123,6 +1130,7 @@ export class EventHandlerManager implements AppModule {
         existingSpec: spec,
         onComplete: (updated) => {
           void saveWidget(updated).then(() => {
+            this.syncPanelName(updated.id, updated.title);
             (this.ctx.panels[updated.id] as CustomWidgetPanel | undefined)?.updateSpec(updated);
           }).catch((error) => {
             console.error('[widget-chat] failed to save widget', error);
@@ -1140,6 +1148,7 @@ export class EventHandlerManager implements AppModule {
         existingSpec: spec,
         onComplete: (updated) => {
           saveMcpPanel(updated);
+          this.syncPanelName(updated.id, updated.title);
           (this.ctx.panels[updated.id] as McpDataPanel | undefined)?.updateSpec(updated);
         },
       })).catch((err) => console.error('[mcp-connect] failed to lazy-load McpConnectModal', err));

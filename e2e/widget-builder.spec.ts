@@ -681,6 +681,11 @@ test.describe('AI widget builder — PRO tier', () => {
       return widgets.find((entry) => entry.title === 'Flight Delay Watch') ?? null;
     });
     expect(storedWidgetMeta).not.toBeNull();
+    const savedName = await page.evaluate((id) => {
+      const panels = JSON.parse(localStorage.getItem('worldmonitor-panels') || '{}');
+      return panels[id]?.name;
+    }, storedWidgetMeta!.id);
+    expect(savedName).toBe('Flight Delay Watch');
 
     const secondRequest = requestBodies[1] as {
       conversationHistory?: Array<{ role: string; content: string }>;
@@ -699,6 +704,7 @@ test.describe('AI widget builder — PRO tier', () => {
     // The widget can boot as a placeholder below the fold, which loads only once it is on screen (#13039).
     const updatedShell = page.locator(`#panelsGrid [data-panel="${storedWidgetMeta!.id}"]`);
     await expect(updatedShell).toHaveCount(1, { timeout: 20000 });
+    await expect(updatedShell.locator('.panel-title')).toHaveText('Flight Delay Watch');
     await updatedShell.scrollIntoViewIfNeeded();
     await expect(updatedPanel).toBeVisible({ timeout: 20000 });
     // The panel-close listener is registered after the panels can already be visible.
