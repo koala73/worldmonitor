@@ -236,7 +236,9 @@ type YahooSummaryDetailResponse = {
 
 export async function fetchPayoutRatio(symbol: string): Promise<number | undefined> {
   try {
-    const data = await fetchYahooQuoteSummaryJson(symbol, 'summaryDetail', 'payout') as YahooSummaryDetailResponse | null;
+    const payload = await fetchYahooQuoteSummaryJson(symbol, 'summaryDetail', 'payout');
+    if (payload.status !== 'ok') return undefined;
+    const data = payload.data as YahooSummaryDetailResponse | null;
     if (!data) return undefined;
     const raw = data.quoteSummary?.result?.[0]?.summaryDetail?.payoutRatio?.raw;
     if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return undefined;
@@ -1013,15 +1015,22 @@ function analystDataIsEmpty(data: AnalystData): boolean {
     && data.priceTarget.numberOfAnalysts === 0
     && data.priceTarget.mean === undefined
     && data.priceTarget.high === undefined
+    && data.priceTarget.low === undefined
+    && data.priceTarget.median === undefined
     && data.recentUpgrades.length === 0
-    && Object.values(data.fundamentals).every((value) => value === undefined);
+    && Object.entries(data.fundamentals).every(([key, value]) => key === 'financialCurrency' || value === undefined);
 }
 
 export async function fetchYahooAnalystData(symbol: string): Promise<AnalystData> {
   try {
     const modules = 'recommendationTrend,financialData,upgradeDowngradeHistory';
-    const data = await fetchYahooQuoteSummaryJson(symbol, modules, 'analyst') as YahooQuoteSummaryResponse | null;
-    if (!data) return EMPTY_ANALYST_DATA;
+    const payload = await fetchYahooQuoteSummaryJson(symbol, modules, 'analyst');
+    if (payload.status !== 'ok') return EMPTY_ANALYST_DATA;
+    const data = payload.data as YahooQuoteSummaryResponse | null;
+    if (!data) {
+      recordYahooAnalystEmpty();
+      return EMPTY_ANALYST_DATA;
+    }
 
     const result = data.quoteSummary?.result?.[0];
     if (!result) {

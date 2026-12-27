@@ -11,6 +11,7 @@ import {
   __setYahooQuoteSummaryNowForTests,
   __setYahooQuoteSummaryReporterForTests,
 } from '../server/worldmonitor/market/v1/_yahoo-quote-summary.ts';
+import { yahooGate } from '../server/_shared/constants.ts';
 import {
   requestUrl,
   YAHOO_TEST_COOKIE,
@@ -329,6 +330,78 @@ describe('Yahoo quoteSummary cookie + crumb session', () => {
     assert.equal(reports.length, 1);
   });
 
+  it('treats a financialCurrency-only payload as empty and a low or median target as present', async () => {
+    const reports: unknown[] = [];
+    __setYahooQuoteSummaryReporterForTests(() => { reports.push('sustained'); });
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      const auth = yahooQuoteSummaryAuthResponse(url);
+      if (auth) return auth;
+      return new Response(JSON.stringify({
+        quoteSummary: {
+          result: [{ financialData: { financialCurrency: 'USD' } }],
+        },
+      }), { status: 200 });
+    }) as typeof fetch;
+
+    for (let i = 0; i < 5; i++) {
+      const data = await fetchYahooAnalystData('AAPL');
+      assert.equal(data.fundamentals.financialCurrency, 'USD');
+      assert.equal(data.priceTarget.low, undefined);
+    }
+    assert.equal(reports.length, 1, 'currency-only fundamentals must count as empty');
+
+    __resetYahooQuoteSummaryForTests();
+    reports.length = 0;
+    __setYahooQuoteSummaryReporterForTests(() => { reports.push('sustained'); });
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      const auth = yahooQuoteSummaryAuthResponse(url);
+      if (auth) return auth;
+      return new Response(JSON.stringify({
+        quoteSummary: {
+          result: [{
+            financialData: {
+              targetLowPrice: { raw: 140 },
+              targetMedianPrice: { raw: 180 },
+            },
+          }],
+        },
+      }), { status: 200 });
+    }) as typeof fetch;
+
+    for (let i = 0; i < 5; i++) {
+      const data = await fetchYahooAnalystData('AAPL');
+      assert.equal(data.priceTarget.low, 140);
+      assert.equal(data.priceTarget.median, 180);
+    }
+    assert.equal(reports.length, 0, 'low and median targets must count as present analyst data');
+  });
+
+  it('records HTTP 200 JSON null as empty analyst data without counting a transport failure', async () => {
+    const reports: Array<{ extra?: Record<string, unknown> }> = [];
+    __setYahooQuoteSummaryReporterForTests((_error, opts) => {
+      reports.push({ extra: opts.extra });
+    });
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      const auth = yahooQuoteSummaryAuthResponse(url);
+      if (auth) return auth;
+      return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+
+    for (let i = 0; i < 5; i++) {
+      const data = await fetchYahooAnalystData('AAPL');
+      assert.equal(data.analystConsensus.total, 0);
+    }
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0]?.extra?.consecutiveEmptyAnalyst, 5);
+    assert.equal(reports[0]?.extra?.consecutiveAnalystFailures, 0);
+  });
+
   it('keeps analyst failure counts when a later payout fetch succeeds', async () => {
     const reports: Array<{ extra?: Record<string, unknown> }> = [];
     __setYahooQuoteSummaryReporterForTests((_error, opts) => {
@@ -360,6 +433,7 @@ describe('Yahoo quoteSummary cookie + crumb session', () => {
 
   it('reuses a newer session when a late 401 arrives after another caller refreshed', async () => {
     let cookieCalls = 0;
+    let crumbCalls = 0;
     let summaryCalls = 0;
     let releaseLate: (() => void) | undefined;
     const lateGate = new Promise<void>((resolve) => {
@@ -370,6 +444,10 @@ describe('Yahoo quoteSummary cookie + crumb session', () => {
       const url = requestUrl(input);
       if (url.includes('fc.yahoo.com')) {
         cookieCalls += 1;
+        return yahooQuoteSummaryAuthResponse(url)!;
+      }
+      if (url.includes('/v1/test/getcrumb')) {
+        crumbCalls += 1;
         return yahooQuoteSummaryAuthResponse(url)!;
       }
       const auth = yahooQuoteSummaryAuthResponse(url);
@@ -396,6 +474,13 @@ describe('Yahoo quoteSummary cookie + crumb session', () => {
     for (let i = 0; i < 50 && cookieCalls < 2; i++) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+    // The second cookie fetch starts before bootstrap stores the replacement
+    // session. Wait until the replacement crumb is served, then yield a
+    // macrotask so getSession can publish that session before the late 401.
+    for (let i = 0; i < 50 && crumbCalls < 2; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
     releaseLate?.();
     const [analyst, payout] = await pending;
 
@@ -431,5 +516,84 @@ describe('Yahoo quoteSummary cookie + crumb session', () => {
     const analyst = await fetchYahooAnalystData('AAPL');
     assert.equal(analyst.analystConsensus.total, 0);
     assert.ok(Date.now() - started < 1_000, 'shared deadline must stop a hung Yahoo bootstrap');
+  });
+
+  it('releases a queued Yahoo gate wait when the quoteSummary deadline expires', async () => {
+    const held: Array<Promise<void>> = [];
+    for (let i = 0; i < 80; i++) held.push(yahooGate());
+
+    __setYahooQuoteSummaryBudgetForTests(30);
+    let summaryCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      const auth = yahooQuoteSummaryAuthResponse(url);
+      if (auth) return auth;
+      summaryCalls += 1;
+      return new Response(JSON.stringify(analystPayload), { status: 200 });
+    }) as typeof fetch;
+
+    const started = Date.now();
+    const analyst = await fetchYahooAnalystData('AAPL');
+    const elapsed = Date.now() - started;
+    assert.equal(analyst.analystConsensus.total, 0);
+    assert.equal(summaryCalls, 0);
+    assert.ok(elapsed < 70, `gate wait must honor the caller deadline, waited ${elapsed}ms`);
+
+    await Promise.all(held);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
+  it('lets a joining caller time out without aborting the shared bootstrap', async () => {
+    let cookieCalls = 0;
+    let releaseCookie: (() => void) | undefined;
+    const cookieGate = new Promise<void>((resolve) => {
+      releaseCookie = resolve;
+    });
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestUrl(input);
+      if (url.includes('fc.yahoo.com')) {
+        cookieCalls += 1;
+        return new Promise<Response>((resolve, reject) => {
+          const signal = init?.signal;
+          const onAbort = () => reject(signal?.reason ?? new Error('aborted'));
+          if (signal?.aborted) {
+            onAbort();
+            return;
+          }
+          signal?.addEventListener('abort', onAbort);
+          void cookieGate.then(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(yahooQuoteSummaryAuthResponse(url)!);
+          });
+        });
+      }
+      const auth = yahooQuoteSummaryAuthResponse(url);
+      if (auth) return auth;
+      if (url.includes('modules=recommendationTrend')) {
+        return new Response(JSON.stringify(analystPayload), { status: 200 });
+      }
+      if (url.includes('modules=summaryDetail')) {
+        return new Response(JSON.stringify(payoutPayload), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    __setYahooQuoteSummaryBudgetForTests(40);
+    const first = fetchYahooAnalystData('AAPL');
+    for (let i = 0; i < 50 && cookieCalls < 1; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    __setYahooQuoteSummaryBudgetForTests(400);
+    const second = fetchPayoutRatio('MSFT');
+
+    const firstStarted = Date.now();
+    const analyst = await first;
+    assert.equal(analyst.analystConsensus.total, 0);
+    assert.ok(Date.now() - firstStarted < 500, 'joining caller must use its own deadline');
+
+    releaseCookie?.();
+    assert.equal(await second, 0.42);
+    assert.equal(cookieCalls, 1);
   });
 });
