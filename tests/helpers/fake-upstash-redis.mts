@@ -215,6 +215,10 @@ export function createRedisFetch(
           return { result: redis.get(redisKey) ?? null };
         }
 
+        if (normalizedVerb === 'MGET') {
+          return { result: command.slice(1).map((item) => redis.get(String(item)) ?? null) };
+        }
+
         if (normalizedVerb === 'GETDEL') {
           const value = redis.get(redisKey) ?? null;
           removeKey(redisKey);

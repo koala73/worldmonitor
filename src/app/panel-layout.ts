@@ -1660,6 +1660,11 @@ export class PanelLayoutManager implements AppModule {
     this.responsiveZoneListener = null;
   }
 
+  /** Ask again at once: this tab just joined a team. */
+  reloadTeamDashboards(): void {
+    void this.team.reload({ fresh: true });
+  }
+
   /** Reactively update premium panel gating based on auth state. */
   private updatePanelGating(state: AuthSession): void {
     // Also invalidate requests and queued calls when Telegram has not mounted yet.
@@ -1711,7 +1716,7 @@ export class PanelLayoutManager implements AppModule {
     }
     this.gatingPrincipal = state.user?.id ?? null;
     // Also retries a failed team load for the same user.
-    this.team.setPrincipal(state.user?.id ?? null);
+    this.team.setPrincipal(state.user?.id ?? null, getEntitlementState()?.planKey ?? null);
 
     // KTD8: the tab cap rides the SAME pass, so it re-evaluates on both
     // subscribeAuthState and onEntitlementChange (plus onSubscriptionChange).

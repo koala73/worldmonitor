@@ -682,6 +682,45 @@ export async function getCachedJsonBatch(keys: string[], raw = false, onReadErro
   return result;
 }
 
+const MGET_CHUNK_SIZE = 500;
+
+/**
+ * getCachedJsonBatch billed as one command per 500 keys instead of one per key:
+ * MGET chunks in one pipeline request. A key holding a non-string reads as a
+ * miss. A chunk that fails loses all of its keys, and the warning counts them.
+ */
+export async function getCachedJsonBatchByMget(keys: string[]): Promise<Map<string, unknown>> {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !hasRemoteRedisConfig()) return getCachedJsonBatch(keys);
+
+  const chunks: string[][] = [];
+  for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
+    chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
+  }
+  const reply: unknown = await runRedisPipeline(chunks.map((chunk) => ['MGET', ...chunk]));
+  const replies = Array.isArray(reply) ? (reply as RedisCommandResult[]) : [];
+
+  const result = new Map<string, unknown>();
+  let lost = 0;
+  chunks.forEach((chunk, i) => {
+    const values = replies[i]?.result;
+    if (replies[i]?.error || !Array.isArray(values) || values.length !== chunk.length) {
+      lost += chunk.length;
+      return;
+    }
+    values.forEach((value, j) => {
+      if (typeof value !== 'string') return;
+      try {
+        const parsed = JSON.parse(value);
+        if (parsed !== NEG_SENTINEL) result.set(chunk[j]!, unwrapEnvelope(parsed).data);
+      } catch {
+        // A malformed value is a miss for that key only.
+      }
+    });
+  });
+  if (lost > 0) console.warn(`[redis] getCachedJsonBatchByMget lost ${lost} of ${keys.length} key(s)`);
+  return result;
+}
+
 /**
  * Is there a Redis to talk to at all?
  *
