@@ -211,7 +211,17 @@ function inspectSeedOptions(source, program) {
   const calls = [];
   const mutations = [];
   const copies = [];
+  const invocations = [];
+  const reassigned = new Set();
   const lineOf = (node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+
+  function collectReassignments(node) {
+    if (ts.isIdentifier(node) && ts.isWriteAccess(node)) {
+      reassigned.add(checker.getSymbolAtLocation(node));
+    }
+    ts.forEachChild(node, collectReassignments);
+  }
+  collectReassignments(source);
 
   function possiblyNullish(type) {
     return type !== checker.getNonNullableType(type) || typeMembers(type).some((member) =>
@@ -232,9 +242,11 @@ function inspectSeedOptions(source, program) {
       for (const type of typeMembers(checker.getTypeAtLocation(receiver))) shapes.add(type);
       if (!ts.isIdentifier(receiver)) break;
       seen.add(receiver);
-      const declaration = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
+      const symbol = checker.getSymbolAtLocation(receiver);
+      const declaration = symbol?.valueDeclaration;
       if (!declaration || !ts.isVariableDeclaration(declaration)
-        || !(declaration.parent.flags & ts.NodeFlags.Const) || !declaration.initializer) break;
+        || !(declaration.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let))
+        || reassigned.has(symbol) || !declaration.initializer) break;
       const initializer = ts.skipOuterExpressions(declaration.initializer);
       if (!ts.isIdentifier(initializer)) {
         for (const type of typeMembers(checker.getTypeAtLocation(initializer))) shapes.add(type);
@@ -264,7 +276,12 @@ function inspectSeedOptions(source, program) {
     while (ts.isParenthesizedExpression(output.parent)) output = output.parent;
     const target = ts.isVariableDeclaration(output.parent) ? output.parent.name : output;
     const targets = new Set([...typeMembers(checker.getTypeAtLocation(output)), ...typeMembers(checker.getTypeAtLocation(target))]);
-    copies.push({ node, fields, sources: objectReference(input).shapes, targets });
+    const factory = ts.isReturnStatement(output.parent) ? ts.findAncestor(output.parent, ts.isFunctionLike)
+      : ts.isArrowFunction(output.parent) ? output.parent : undefined;
+    if (factory) {
+      for (const type of typeMembers(checker.getContextualType(output))) targets.add(type);
+    }
+    copies.push({ node, factory, fields, sources: objectReference(input).shapes, targets });
   }
 
   function recordSpreads(node) {
@@ -277,7 +294,8 @@ function inspectSeedOptions(source, program) {
           // Only suppress an earlier read when the later spread copies the field.
           // Members declared on a prototype or only in a type do not prove that.
           const declarations = checker.getPropertyOfType(shape, field)?.getDeclarations();
-          if (declarations?.length && declarations.every((declaration) => ts.isObjectLiteralExpression(declaration.parent))
+          if (declarations?.length && declarations.every((declaration) => ts.isObjectLiteralExpression(declaration.parent)
+            || (ts.isPropertyDeclaration(declaration) && declaration.initializer !== undefined))
             && suppliesField(shape, field, property)) fields.delete(field);
         }
         continue;
@@ -297,6 +315,21 @@ function inspectSeedOptions(source, program) {
       && declaration.name.text === 'freeze' && program.isSourceFileDefaultLibrary(declaration.getSourceFile());
   }
 
+  function recordArguments(node) {
+    const declaration = checker.getResolvedSignature(node)?.getDeclaration();
+    const targetFile = declaration?.getSourceFile();
+    if (!targetFile || targetFile.isDeclarationFile || program.isSourceFileFromExternalLibrary(targetFile)) return;
+    invocations.push({ declaration, node });
+    if (node.arguments.some(ts.isSpreadElement)) return;
+    for (const [index, argument] of node.arguments.entries()) {
+      const parameter = declaration.parameters[index];
+      if (!parameter || parameter.dotDotDotToken || !ts.isIdentifier(parameter.name)) continue;
+      const type = checker.getTypeAtLocation(parameter.name);
+      if (!REQUIRED_SEED_OPTIONS.some((field) => checker.getPropertyOfType(type, field))) continue;
+      copies.push({ node, fields: REQUIRED_SEED_OPTIONS, sources: objectReference(argument).shapes, targets: typeMembers(type) });
+    }
+  }
+
   function visit(node) {
     if (ts.isDeleteExpression(node)) {
       recordMutation(node.expression, node);
@@ -308,8 +341,9 @@ function inspectSeedOptions(source, program) {
     if (ts.isObjectLiteralExpression(node) && node.properties.some(ts.isSpreadAssignment)) recordSpreads(node);
     if (ts.isCallExpression(node) && node.arguments.length === 1 && isFreezeCall(node)) {
       recordCopy(node, node.arguments[0], node);
-    }
-    if (ts.isCallExpression(node) && isRunner(ts.skipOuterExpressions(node.expression))) {
+    } else if (ts.isCallExpression(node) && !isRunner(ts.skipOuterExpressions(node.expression))) {
+      recordArguments(node);
+    } else if (ts.isCallExpression(node)) {
       const key = argumentType(node.arguments, 2);
       const shape = argumentType(node.arguments, 4);
       const missing = REQUIRED_SEED_OPTIONS.filter((field) => !suppliesField(shape, field, node));
@@ -326,7 +360,7 @@ function inspectSeedOptions(source, program) {
     ts.forEachChild(node, visit);
   }
   visit(source);
-  return { calls, mutations, copies };
+  return { calls, mutations, copies, invocations };
 }
 
 function scriptPath(root, filename, paths = path) {
@@ -343,8 +377,9 @@ function seedSources(program, root) {
   const optionReads = new Map();
   const pendingFields = [];
   const copiesByType = new Map();
+  const callsByDeclaration = new Map();
 
-  function trackRead(shapes, node, fields = REQUIRED_SEED_OPTIONS) {
+  function trackRead(shapes, read, fields = REQUIRED_SEED_OPTIONS) {
     for (const type of shapes) {
       if (!optionReads.has(type)) optionReads.set(type, new Map());
       const reads = optionReads.get(type);
@@ -353,7 +388,7 @@ function seedSources(program, root) {
           reads.set(field, new Set());
           pendingFields.push({ type, field });
         }
-        reads.get(field).add(node);
+        reads.get(field).add(read);
       }
     }
   }
@@ -363,7 +398,11 @@ function seedSources(program, root) {
     if (!file || source.isDeclarationFile || program.isSourceFileFromExternalLibrary(source)) continue;
     const inspected = inspectSeedOptions(source, program);
     sources.push({ file, ...inspected });
-    for (const { shapes, node } of inspected.calls) trackRead(shapes, node);
+    for (const call of inspected.calls) trackRead(call.shapes, call);
+    for (const { declaration, node } of inspected.invocations) {
+      if (!callsByDeclaration.has(declaration)) callsByDeclaration.set(declaration, []);
+      callsByDeclaration.get(declaration).push(node);
+    }
     for (const copy of inspected.copies) {
       for (const type of copy.targets) {
         if (!copiesByType.has(type)) copiesByType.set(type, []);
@@ -374,8 +413,8 @@ function seedSources(program, root) {
   // A spread reads the source when the copy is made. Mutating the original
   // later in the same straight-line block cannot change the copy.
   for (const { type, field } of pendingFields) {
-    for (const { sources: inputs, node, fields } of copiesByType.get(type) ?? []) {
-      if (fields.includes(field)) trackRead(inputs, node, [field]);
+    for (const copy of copiesByType.get(type) ?? []) {
+      if (copy.fields.includes(field)) trackRead(copy.sources, copy, [field]);
     }
   }
 
@@ -384,12 +423,20 @@ function seedSources(program, root) {
       ts.isBlock(parent) || ts.isSourceFile(parent) || ts.isFunctionLike(parent) || ts.isIterationStatement(parent, false));
   }
 
-  function mayAffectRead(write, read, allocation) {
+  function mayAffectRead(write, { node: read, factory }, allocation) {
     const block = executionScope(write);
     // A helper can run again with the same captured object, but it allocates
     // an object literal in its own body anew on each call.
     const localObject = allocation && ts.isBlock(block) && ts.isFunctionLike(block.parent)
       && executionScope(allocation) === block;
+    // A direct synchronous factory can copy the object before a later write
+    // in the same straight-line scope. Otherwise keep the conservative check.
+    const invocations = factory && !factory.asteriskToken && !factory.modifiers?.some((modifier) =>
+      modifier.kind === ts.SyntaxKind.AsyncKeyword) && callsByDeclaration.get(factory);
+    if ((ts.isSourceFile(block) || localObject) && invocations?.length
+      && invocations.every((call) => executionScope(call) === block)) {
+      return invocations.some((call) => write.getEnd() <= call.getEnd());
+    }
     return block !== executionScope(read) || !(ts.isSourceFile(block) || localObject) || write.getEnd() <= read.getEnd();
   }
 
@@ -649,6 +696,13 @@ for (const [name, code, expected] of [
     }
     runSeed('d', 'r', 'key', () => [], { ...original, ...new Repair() });
   `, ['declareRecords']],
+  ['initialized instance field in a later spread', `
+    delete original.declareRecords;
+    class Repair {
+      declareRecords = () => 1;
+    }
+    runSeed('d', 'r', 'key', () => [], { ...original, ...new Repair() });
+  `, []],
   ['mutation to a repairing spread', `
     const repair = { declareRecords: () => 1 };
     delete repair.declareRecords;
@@ -667,6 +721,38 @@ for (const [name, code, expected] of [
     const options = original;
     delete original.declareRecords;
     runSeed('d', 'r', 'key', () => [], options);
+  `, ['declareRecords']],
+  ['read through a let alias with no reassignment', `
+    /** @type {Pick<typeof original, keyof typeof original>} */
+    let options = original;
+    delete original.declareRecords;
+    runSeed('d', 'r', 'key', () => [], options);
+  `, ['declareRecords']],
+  ['read through a reassigned let alias', `
+    /** @type {Pick<typeof original, keyof typeof original>} */
+    let options = original;
+    options = { ...original };
+    delete original.declareRecords;
+    runSeed('d', 'r', 'key', () => [], options);
+  `, []],
+  ['copy through a declared factory return type', `
+    /** @returns {Pick<typeof original, keyof typeof original>} */
+    function copy() { return { ...original }; }
+    delete original.declareRecords;
+    runSeed('d', 'r', 'key', () => [], copy());
+  `, ['declareRecords']],
+  ['factory copy before the original is changed', `
+    /** @returns {Pick<typeof original, keyof typeof original>} */
+    function copy() { return { ...original }; }
+    const options = copy();
+    delete original.declareRecords;
+    runSeed('d', 'r', 'key', () => [], options);
+  `, []],
+  ['read through a typed helper parameter', `
+    /** @param {Pick<typeof original, keyof typeof original>} options */
+    function seed(options) { runSeed('d', 'r', 'key', () => [], options); }
+    delete original.declareRecords;
+    seed(original);
   `, ['declareRecords']],
   ['spread read through an annotated alias', `
     /** @type {{ validateFn: Function, declareRecords: Function, ttlSeconds: number,
