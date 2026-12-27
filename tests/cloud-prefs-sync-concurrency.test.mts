@@ -2170,6 +2170,32 @@ describe('sign-in migration with the real feed catalog', () => {
     assert.ok(work < MAX_CAP_SELECTIONS, `sign-in ran ${work} cap selections`);
   });
 
+  it('syncs a new account that kept one source per category without enumerating every rollout state', async () => {
+    let saved: string[] = [];
+    let work = 0;
+    const result = await runHarness(async (cloudPrefs) => {
+      // "Select none", then one source back on in each category. Schema 2 leaves
+      // the list alone because no category is fully disabled.
+      const { FEEDS_META, INTEL_SOURCES_META } = cloudPrefs.catalog;
+      const categories = Object.values(FEEDS_META) as Array<Array<{ name: string }>>;
+      const kept = new Set(categories.map((feeds) => feeds[0]?.name));
+      const all = new Set([...categories.flat(), ...INTEL_SOURCES_META].map((feed) => feed.name));
+      saved = [...all].filter((name) => !kept.has(name));
+      localStorage.setItem(DISABLED_FEEDS, JSON.stringify(saved));
+      cloudPrefs.install('full');
+      resetCapSelections();
+      await cloudPrefs.onSignIn('user-1', 'full');
+      work = capSelections();
+    }, { realCatalog: true });
+
+    assert.equal(result.state, 'synced');
+    assert.equal(result.localSchemaVersion, 13);
+    const uploaded = new Set(JSON.parse(result.acceptedDataByToken['test-token']![DISABLED_FEEDS]!));
+    assert.ok(saved.every((name) => uploaded.has(name)), 'every source the user turned off must stay off');
+    assert.ok(work > 0, 'the counter must observe the sync');
+    assert.ok(work < MAX_CAP_SELECTIONS, `sign-in ran ${work} cap selections`);
+  });
+
   it('gives two accounts in one session the result for their own list', async () => {
     const disabledAfter: Record<string, Set<string>> = {};
     const result = await runHarness(async (cloudPrefs, controls) => {

@@ -203,6 +203,19 @@ export function computeRolloutLegacyDisabledStates(
 
   // Every state contains `initialDisabled`, so the cap never considers those names.
   const candidates = filterFeeds(feedsByCategory, intelSources, (name) => !initialDisabled.has(name));
+  if (matching) {
+    // Only the initial state can match when the list has fewer than `cap` names
+    // outside it (a cap that disables anything keeps exactly `cap`), or when it
+    // holds a name that every cap protects.
+    const protections = [baselineProtectedNames, ...stages.map((stage) => stage.protectedNames)];
+    const holdsProtectedName = protections.every((names) => names.size <= cap)
+      && [...baselineProtectedNames].some((name) => (
+        matching.has(name) && !initialDisabled.has(name) && protections.every((names) => names.has(name))
+      ));
+    if (holdsProtectedName || countNamesOutside(candidates, matching) < cap) {
+      return initialDisabled.size === matching.size ? [new Set(initialDisabled)] : [];
+    }
+  }
   const unreleasedNames = new Set(allIntroducedNames);
   const releasedCatalog = () => filterFeeds(
     candidates.feeds,
