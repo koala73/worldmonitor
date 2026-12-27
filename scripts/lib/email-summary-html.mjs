@@ -35,7 +35,7 @@ import { isRtlLanguage } from '../../shared/ui-languages.js';
  *     the pre-refactor email's 5-paragraph richness).
  *
  * @param {string} html
- * @param {string | { lead?: string; threads?: Array<{tag?: string; teaser?: string}>; signals?: string[] } | null | undefined} summary
+ * @param {string | { lead?: string; threads?: Array<{tag?: string; teaser?: string; lang?: string}>; signals?: string[] } | null | undefined} summary
  * @returns {string}
  */
 export function injectEmailSummary(html, summary, lang = 'en') {
@@ -74,7 +74,8 @@ export function injectEmailSummary(html, summary, lang = 'en') {
         const tag = htmlEscape(t?.tag ?? '');
         const teaser = htmlEscape(t?.teaser ?? '');
         if (!tag || !teaser) return '';
-        return `<div style="font-size:13px;line-height:1.7;color:#ccc;margin:0 0 8px 0;"><b style="color:#f2ede4;">${tag}</b> — ${teaser}</div>`;
+        const english = t.lang === 'en' && lang !== 'en' ? ` lang="en"${isRtlLanguage(lang) ? ' dir="ltr"' : ''}` : '';
+        return `<div${english} style="font-size:13px;line-height:1.7;color:#ccc;margin:0 0 8px 0;"><b style="color:#f2ede4;">${tag}</b> — ${teaser}</div>`;
       }).filter(Boolean).join('')
     : '';
 
