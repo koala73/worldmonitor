@@ -15595,6 +15595,10 @@ button.popup-link {
   text-align: right;
 }
 
+.popup-attribution a {
+  color: inherit;
+}
+
 .flight-photo {
   position: relative;
   margin: 8px 0 4px;
