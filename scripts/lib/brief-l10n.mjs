@@ -402,12 +402,13 @@ const WORD_NUMBERS = {
   ar: [
     [/(?<!\p{L})واحدة?/u, plainNumber(1)],
     [/(?<!\p{L})(?:اثن|اثنت)(?:ين|ان)/u, plainNumber(2)],
-        [/(?<!\p{L})[وفبلك]?ألف(?:ين|ان|ي)/u, scaledNumber(2, 1e3)],
+    [/(?<!\p{L})[وفبلك]?ألف(?:ين|ان|ي)/u, scaledNumber(2, 1e3)],
     [/(?<!\p{L})[وفبلك]?مليون(?:ين|ان|ي)/u, scaledNumber(2, 1e6)],
     [/(?<!\p{L})[وفبلك]?مليار(?:ين|ان|ي)/u, scaledNumber(2, 1e9)],
     [/(?<!\p{L})ثلاثية? الأبعاد/u, plainNumber(3)],
   ].map(([re, number]) => [new RegExp(re.source + AR_NOT_COMPOUND, 'gu'), number]).concat(
-    [[new RegExp(`(?<!\\p{L})[وفبلك]?(?:${AR_DUAL_STEMS})(?:ين|ان)${AR_NO_FRACTION}`, 'gu'), plainNumber(2)]],
+    // "جنديين اثنين" and "قتيلين جنديين" are one number, read from the last word.
+    [[new RegExp(`(?<!\\p{L})[وفبلك]?(?:${AR_DUAL_STEMS})(?:ين|ان)${AR_NO_FRACTION}(?!\\s+(?:اثن|(?:${AR_DUAL_STEMS})(?:ين|ان)(?!\\p{L})))`, 'gu'), plainNumber(2)]],
     AR_DECADES.map((word, i) => [
       new RegExp(`(?<!\\p{L})[وفبلك]?(?:ال)?${word}(?:يات|ات)(?!\\p{L})(?!\\s+القرن\\s+(?!الماضي|العشرين))`, 'gu'),
       { ...plainNumber(1920 + i * 10), decade: true },
@@ -420,9 +421,15 @@ const WORD_NUMBERS = {
   ],
 };
 
+// A digit beside the word is the same number twice: "2 جنديين", "جنديين (2)".
+const DIGIT_BEFORE_RE = /\p{Nd}[)\s]*$/u;
+const DIGIT_AFTER_RE = /^[(\s]*\p{Nd}/u;
+
 /** Numbers the translation writes as words. They may stand for a source number and are never required to. */
 function wordNumbersIn(text, lang) {
-  return (WORD_NUMBERS[lang] ?? []).flatMap(([re, number]) => [...text.matchAll(re)].map(() => number));
+  return (WORD_NUMBERS[lang] ?? []).flatMap(([re, number]) => [...text.matchAll(re)]
+    .filter((m) => !DIGIT_BEFORE_RE.test(text.slice(0, m.index)) && !DIGIT_AFTER_RE.test(text.slice(m.index + m[0].length)))
+    .map(() => number));
 }
 
 const EN_UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
@@ -430,6 +437,8 @@ const EN_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eigh
 const EN_TEN_ORDINALS = ['twentieth', 'thirtieth'];
 // Only after a ten ("twenty-second"): "second" alone is usually not a number.
 const EN_ORDINALS = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'];
+
+const EN_NUMBER_WORDS = new Set([...EN_UNITS, ...EN_TENS, ...EN_TEN_ORDINALS, 'hundred', 'thousand', 'million', 'billion', 'trillion', 'point']);
 
 /**
  * Numbers the English source spells out ("twenty-four", "two thousand
@@ -459,13 +468,23 @@ function spelledNumbersIn(source) {
       end = j;
     }
     if (last === '') continue;
-    const total = thousands + value;
+    // More number words right after it make it part of a longer amount ("two
+    // million five hundred thousand", "one point two million"). Read none of it.
+    let run = end;
+    for (let j = end + 1; j < words.length && /^[- ]$/.test(source.slice(words[j - 1].end, words[j].start)); j += 1) {
+      if (EN_NUMBER_WORDS.has(words[j].word)) run = j;
+      else if (words[j].word !== 'and') break;
+    }
+    const scaleWord = words[end + 1]?.word;
+    if (run > end + (/^(?:million|billion|trillion)$/.test(scaleWord) ? 1 : 0)) { i = run; continue; }
+    const sign = /\b(?:minus|negative) $/i.test(source.slice(0, words[i].start)) ? -1 : 1;
+    const total = sign * (thousands + value);
     const factor = scaleAt(source.slice(words[end].end).replace(/^ /, ''), false)?.factor;
     // "two and a half", "two dozen" and "two-thirds" are other numbers.
     if (/^[- ](?:and (?:a|one) |a )?(?:half|quarters?|thirds?|fourths?|fifths?|tenths?|dozen|score|odd)\b/i.test(source.slice(words[end].end))) { i = end; continue; }
     // "one" alone is usually a pronoun.
     if (factor) out.push(scaledNumber(total, factor));
-    else if (total > 1) out.push(plainNumber(total));
+    else if (total !== 1) out.push(plainNumber(total));
     i = end;
   }
   return out;
@@ -572,8 +591,8 @@ function numbersIn(text, english = false, lang = undefined) {
     // is not a sign.
     const sign = /(?:^|[\s([:=])[-\u2212][$\u20AC\u00A3\u00A5\u20B9]?$/u.test(t.slice(Math.max(0, m.index - 3), m.index).padStart(m.index >= 3 ? 4 : 0, ' ')) ? -1 : 1;
     const decade = english && /^s\b/.test(rest);
-    // "1:30 PM" may become 13:30.
-    const afternoon = english && /^(?:1[01]|[1-9])$/.test(m[0]) && /^(?::\d{2})? ?p\.?m\b/i.test(rest);
+    // "1:30 PM" may become 13:30: the hour only, not the minutes.
+    const afternoon = english && t[m.index - 1] !== ':' && /^(?:1[01]|[1-9])$/.test(m[0]) && /^(?::\d{2})? ?p\.?m\b/i.test(rest);
     for (const parsed of parseNumber(m[0], english)) {
       const mantissas = parsed.map((v) => sign * v);
       const values = known ? mantissas.map((v) => v * factor) : mantissas;

@@ -477,7 +477,10 @@ describe('translate prompt and parser', () => {
         [RIYADH, 'حطام صاروخ تم اعتراضه يقتل امرأتين في العاصمة السعودية مع توجيه الاتهام للحوثيين', 'ar'],
         [KYIV, 'روسيا تقصف كييف بالصواريخ بعد انتهاء هدنة عيد الميلاد، مما أدى إلى مقتل شخص واحد - أسوشيتد برس', 'ar'],
         ['2 terrorists killed in police operation in NW Pakistan', 'مقتل إرهابيين اثنين في عملية للشرطة بشمال غرب باكستان', 'ar'],
+        ['Drone strike kills 2 soldiers near border', 'مقتل جنديين اثنين في ضربة مسيرة قرب الحدود', 'ar'],
         ['Drone strike kills 2 soldiers near border', 'مقتل جنديين في ضربة مسيرة قرب الحدود', 'ar'],
+        ['Attack kills 2 men and 2 children in the city', 'هجوم يقتل رجلين وطفلين في المدينة', 'ar'],
+        ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع قتيلين جنديين في بغداد', 'ar'],
         ['2 drones hit oil depot in Russia', 'طائرتان مسيرتان تصيبان مستودع نفط في روسيا', 'ar'],
         ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عامين من المحادثات', 'ar'],
         ['Flood displaces 2 million people in Sudan', 'فيضانات تشرد مليوني شخص في السودان', 'ar'],
@@ -510,7 +513,14 @@ describe('translate prompt and parser', () => {
         ['Envoy backs two-state solution after 2 meetings', 'المبعوث يؤيد حل الدولتين بعد اجتماعات', 'ar'],
         // Monday is not two.
         ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع قتلى في بغداد يوم الاثنين', 'ar'],
-        // One dual stands for one number.
+        // One dual stands for one number, also with "two" written after it.
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل جنديين اثنين ويصيب آخرين', 'ar'],
+        // Two duals side by side, or a digit beside its word, are one number.
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يوقع قتيلين جنديين ويصيب آخرين', 'ar'],
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل 2 جنديين ويصيب آخرين', 'ar'],
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل ٢ جنديين ويصيب آخرين', 'ar'],
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل جنديين (2) ويصيب آخرين', 'ar'],
+        ['Drones hit 2 ships and 2 depots in the port', 'مسيرات تصيب سفينتين اثنتين ومستودعات في الميناء', 'ar'],
         ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل جنديين ويصيب آخرين', 'ar'],
         [ARTICLE, 'إسقاط فنلندا لصاروخ كروز روسي يختبر مصداقية ردع المادة الرابعة.', 'ar'],
         [ARTICLE, 'إسقاط فنلندا لصاروخ كروز روسي يختبر مصداقية ردع المادة الخامسة والعشرين.', 'ar'],
@@ -536,6 +546,9 @@ describe('translate prompt and parser', () => {
         [COUP, 'أصدر الرئيس عفواً عن ضباط أدينوا بتدبير محاولة انقلاب عنيفة في عام 2022.', 'ar'],
         [COUP, 'Der Präsident hat Offiziere begnadigt, die wegen eines gewaltsamen Putschversuchs im Jahr 2022 verurteilt worden waren.', 'de'],
         ['Sri Lanka marked the twenty-second anniversary of the 2004 tsunami.', 'Sri Lanka beging den 22. Jahrestag des Tsunami von 2004.', 'de'],
+        ['Temperatures fell to minus twenty degrees overnight.', 'Die Temperaturen fielen über Nacht auf -20 Grad.', 'de'],
+        ['The strikes killed two hundred and five people overnight.', 'Bei den Angriffen starben über Nacht 205 Menschen.', 'de'],
+        ['The strikes killed twenty and wounded thirty people overnight.', 'Bei den Angriffen starben über Nacht 20 Menschen, 30 wurden verletzt.', 'de'],
         ['Ukrainian forces fought eighty-nine clashes on December twentieth.', 'Die ukrainischen Kräfte lieferten sich am 20. Dezember 89 Gefechte.', 'de'],
         ['Floods displaced three million people across the region.', 'Überschwemmungen vertrieben 3 Millionen Menschen in der Region.', 'de'],
         ['Russia\u2019s war casualty toll in Ukraine up by 1,015 over past day', 'ارتفاع خسائر روسيا في الحرب بأوكرانيا بواقع 1,015 فرداً خلال الـ 24 ساعة الماضية', 'ar'],
@@ -550,6 +563,14 @@ describe('translate prompt and parser', () => {
         // A half, a dozen or a fraction is lost.
         ['The talks lasted for two and a half years in Geneva.', 'Die Gespräche in Genf dauerten 2 Jahre.', 'de'],
         ['The militia freed two dozen hostages in the desert.', 'Die Miliz ließ 2 Geiseln in der Wüste frei.', 'de'],
+        // Part of a longer spelled amount is not the amount.
+        ['Floods displaced two million five hundred thousand people there.', 'Überschwemmungen vertrieben dort 2 Millionen Menschen.', 'de'],
+        ['Floods displaced two million five hundred thousand people there.', 'Überschwemmungen vertrieben dort 500.000 Menschen.', 'de'],
+        ['Floods displaced two million and five hundred people there.', 'Überschwemmungen vertrieben dort 2 Millionen Menschen.', 'de'],
+        ['Floods displaced one point two million people across the region.', 'Überschwemmungen vertrieben 2 Millionen Menschen in der Region.', 'de'],
+        ['The treaty was signed in nineteen ninety after long talks.', 'Der Vertrag wurde nach langen Gesprächen mit 19 Staaten unterzeichnet.', 'de'],
+        // The sign is part of the number.
+        ['Temperatures fell to minus twenty degrees overnight.', 'Die Temperaturen fielen über Nacht auf 20 Grad.', 'de'],
         // "The last day" is not 24 hours.
         ['Envoys leave on the last day of talks in Geneva.', 'Die Gesandten reisen nach 24 Stunden Gesprächen in Genf ab.', 'de'],
         // The same spelled number cannot license two.
@@ -561,9 +582,15 @@ describe('translate prompt and parser', () => {
       accept([
         [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 13:30 Uhr ET', 'de'],
         [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 1:30 PM ET', 'de'],
+        ['Talks resume at 12:30 PM in Geneva this week', 'Die Gespräche werden diese Woche um 12:30 Uhr in Genf fortgesetzt', 'de'],
+        ['Talks resume at 1:10 PM in Geneva this week', 'Die Gespräche werden diese Woche um 13:10 Uhr in Genf fortgesetzt', 'de'],
       ]);
       reject([
         [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 14:30 Uhr ET', 'de'],
+        // 12 PM stays 12.
+        ['Talks resume at 12:30 PM in Geneva this week', 'Die Gespräche werden diese Woche um 24:30 Uhr in Genf fortgesetzt', 'de'],
+        // Only the hour moves by twelve, never the minutes.
+        ['Talks resume at 1:10 PM in Geneva this week', 'Die Gespräche werden diese Woche um 13:22 Uhr in Genf fortgesetzt', 'de'],
         [TERRAIN.replace('PM', 'AM'), 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 13:30 Uhr ET', 'de'],
       ]);
     });
