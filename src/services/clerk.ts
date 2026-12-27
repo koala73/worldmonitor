@@ -518,6 +518,7 @@ export function toDashboardAuthUnavailableReason(
   if (reason === 'desktop-browser-sign-in') return 'desktop_sign_in_failed';
   if (
     reason === 'ui-components-not-ready'
+    || reason === 'auth-form-not-visible'
     || reason === 'sign-up-escape'
     || reason === 'sign-in-escape'
   ) {
@@ -567,7 +568,7 @@ export interface ClerkSurfaceFailureEffects {
 
 const defaultSurfaceFailureEffects: ClerkSurfaceFailureEffects = {
   notify: (message) => {
-    if (typeof document !== 'undefined') showToast(message, 10_000);
+    if (typeof document !== 'undefined') showToast(message, 10_000, undefined, /* preserveAction */ true);
   },
   capture: captureClerkSurfaceFailure,
   log: (message, err) => console.error(message, err),
@@ -646,7 +647,31 @@ function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
   clerkInstance?.openSignIn({ appearance: getAppearance(), ...signupIntentProps(source) });
 }
 
+const CLERK_MODAL_SELECTOR = '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]';
+
+function hasUsableAuthForm(): boolean {
+  if (clerkInstance?.user) return true;
+  for (const control of document.querySelectorAll<HTMLElement>(
+    `:is(${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton))`,
+  )) {
+    if (control.matches(':disabled') || control.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+    if (!control.getClientRects().length) continue;
+    if (control.checkVisibility && !control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    if (getComputedStyle(control).pointerEvents !== 'none') return true;
+  }
+  return false;
+}
+
+let currentSurfaceAttempt: AbortController | undefined;
+
 function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: SignupIntent): Promise<void> {
+  const attempt = new AbortController();
+  const { signal } = attempt;
+  const activateAttempt = (): void => {
+    if (currentSurfaceAttempt === attempt) return;
+    currentSurfaceAttempt?.abort();
+    currentSurfaceAttempt = attempt;
+  };
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
     if (typeof document !== 'undefined') showToast('Sign-in is not available in this build.', 6000);
@@ -663,9 +688,28 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   // (initClerk rejected: dynamic-import 4xx/5xx, transient network) — querying
   // by `reason` must not mix the two or it dilutes the race alert signal.
   const onFail = (reason: string) => (err: unknown): void => {
+    if (signal.aborted) return;
     reportClerkSurfaceFailure(action, reason, err);
   };
-  const openClerk = (): void => runClerkSurfaceOpen(open, onFail('ui-components-not-ready'));
+  const openAndCheckForm = async (): Promise<void> => {
+    if (signal.aborted) return;
+    let failure: { reason: string; error: unknown } | undefined;
+    const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
+      signal,
+      isOpen: hasUsableAuthForm,
+      onOpenError: error => { failure = { reason: 'ui-components-not-ready', error }; },
+    }).catch(() => false);
+    if (signal.aborted || visible) return;
+    const reportIfStillMissing = (): void => {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', reportIfStillMissing);
+      if (signal.aborted || hasUsableAuthForm()) return;
+      if (failure) onFail(failure.reason)(failure.error);
+      else onFail('auth-form-not-visible')(new Error('Clerk did not display an interactive sign-in form'));
+    };
+    if (document.hidden) document.addEventListener('visibilitychange', reportIfStillMissing, { signal });
+    else reportIfStillMissing();
+  };
   // The resume hook needs the loaded client, so it runs after the force-load too.
   const openSurface = (): void => {
     // Header Sign In is the only account action (#10464), so a mid-signup
@@ -673,22 +717,27 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     // (live, undismissed code only, never a resend) so it cannot trap a
     // returning user away from Clerk's sign-in form.
     const intent = action === 'open-sign-in' ? 'sign-in' : 'sign-up';
+    // Release the header after dispatch. A retry supersedes the readiness check.
+    const openClerk = () => { void openAndCheckForm().catch(onFail('auth-form-not-visible')); };
     if (signUpResumeHook?.(openClerk, intent)) return;
     openClerk();
   };
   // Desktop: passkeys and Google cannot run in the WebView, so sign-in and
   // sign-up happen on www.worldmonitor.app in the default browser, with the
   // in-app card as the fallback.
-  const openForRuntime = (): void => {
+  const openForRuntime = async (): Promise<void> => {
+    if (signal.aborted) return;
     if (PUBLISHABLE_KEY && usesDesktopBrowserSignIn(desktopRelayActive, clerkFapiHost(PUBLISHABLE_KEY))) {
-      void startDesktopBrowserSignIn(openSurface).catch(onFail('desktop-browser-sign-in'));
+      // A duplicate click rejected by the desktop guard must leave the
+      // admitted run's in-app fallback and error reporting intact.
+      void startDesktopBrowserSignIn(openSurface, activateAttempt).catch(onFail('desktop-browser-sign-in'));
       return;
     }
-    openSurface();
+    activateAttempt();
+    return openSurface();
   };
   if (clerkInstance) {
-    openForRuntime();
-    return Promise.resolve();
+    return openForRuntime();
   }
   // Deferred-load fast path: user clicked before the idle callback fired.
   // Force the load, then open once the SDK is live so the click never
@@ -696,17 +745,18 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   // session cookie is visible (#12481); if the load reveals a session anyway,
   // there is nothing to sign in to, and on desktop opening would start a
   // browser sign-in for an account that is already signed in.
+  activateAttempt();
   return initClerk()
     .then(() => {
       if (clerkInstance?.user) return;
-      openForRuntime();
+      return openForRuntime();
     })
     .catch(onFail('clerk-load-failed'));
 }
 
 let desktopBrowserSignIn: ((deps: import('@/services/desktop-browser-sign-in').BrowserSignInDeps) => Promise<unknown>) | null = null;
 
-async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
+async function startDesktopBrowserSignIn(openInApp: () => void, onAdmitted: () => void): Promise<void> {
   const clerk = clerkInstance;
   if (!clerk || !PUBLISHABLE_KEY) return;
   const [{ createSingleFlightSignIn }, { invokeTauri }, { showDesktopSignInWaiting }] = await Promise.all([
@@ -717,7 +767,10 @@ async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
   desktopBrowserSignIn ??= createSingleFlightSignIn(() => showToast('Finish signing in in your browser.', 6000));
   await desktopBrowserSignIn({
     fapiHost: clerkFapiHost(PUBLISHABLE_KEY),
-    start: (fapiHost) => invokeTauri('start_desktop_browser_sign_in', { fapiHost }),
+    start: (fapiHost) => {
+      onAdmitted();
+      return invokeTauri('start_desktop_browser_sign_in', { fapiHost });
+    },
     finish: () => invokeTauri('finish_desktop_browser_sign_in'),
     cancel: () => invokeTauri('cancel_desktop_browser_sign_in'),
     reloadClient: async () => {
@@ -736,7 +789,7 @@ async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
   });
 }
 
-/** Open the Clerk sign-in modal. Resolves once it opened or failed visibly; never rejects. */
+/** Resolves after SDK loading and dispatch. Form readiness is checked in the background. */
 export function openSignIn(source: SignupIntent = 'other'): Promise<void> {
   return openClerkSurface('open-sign-in', source);
 }
@@ -772,9 +825,7 @@ export function isClerkSignInOpen(): boolean {
   // that gap as a cancel.
   if (signUpEscapeSwitch?.inFlight() || signInEscapeSwitch?.inFlight()) return true;
   try {
-    return Boolean(document.querySelector(
-      '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]',
-    ));
+    return Boolean(document.querySelector(CLERK_MODAL_SELECTOR));
   } catch {
     return false;
   }
@@ -799,14 +850,10 @@ function scheduleClerkSurfaceRetry(cb: () => void): void {
 }
 
 export interface WaitForClerkSurfaceOpenOptions {
+  onOpenError?: (err: unknown) => void;
   /** When set, success means this predicate is true, not merely that open() did not throw. */
   isOpen?: () => boolean;
   signal?: AbortSignal;
-}
-
-function abortClerkSurfaceWait(signal?: AbortSignal): never {
-  signal?.throwIfAborted();
-  throw new DOMException('The operation was aborted.', 'AbortError');
 }
 
 /**
@@ -825,85 +872,42 @@ export function waitForClerkSurfaceOpen(
   options?: WaitForClerkSurfaceOpenOptions,
 ): Promise<boolean> {
   return new Promise<boolean>((resolve, reject) => {
+    const { signal, isOpen, onOpenError } = options ?? {};
     let settled = false;
-    let waitCap: ReturnType<typeof setTimeout> | undefined;
     let presencePoll: ReturnType<typeof setTimeout> | undefined;
-    const signal = options?.signal;
-    const isOpen = options?.isOpen;
-
-    const cleanup = (): void => {
-      if (waitCap !== undefined) clearTimeout(waitCap);
-      if (presencePoll !== undefined) clearTimeout(presencePoll);
-      signal?.removeEventListener('abort', onAbort);
-    };
     const finish = (ok: boolean): void => {
       if (settled) return;
       settled = true;
-      cleanup();
-      resolve(ok);
+      clearTimeout(waitCap);
+      clearTimeout(presencePoll);
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve(ok);
     };
-    const failAbort = (): void => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      try {
-        abortClerkSurfaceWait(signal);
-      } catch (error) {
-        reject(error);
-      }
-    };
-    const onAbort = (): void => {
-      failAbort();
-    };
-
-    if (signal?.aborted) {
-      failAbort();
-      return;
-    }
+    const onAbort = () => finish(false);
+    const waitCap = setTimeout(() => finish(false), waitCapMs);
+    if (signal?.aborted) return onAbort();
     signal?.addEventListener('abort', onAbort, { once: true });
 
-    const surfaceReady = (): boolean => !isOpen || isOpen();
-    let opened = false;
-    const tryFinishOpened = (): void => {
-      if (settled || !opened) return;
-      if (surfaceReady()) finish(true);
+    const checkPresence = (): void => {
+      if (settled) return;
+      try {
+        if (!isOpen || isOpen()) finish(true);
+        else presencePoll = setTimeout(checkPresence, CLERK_SURFACE_RETRY_TIMEOUT_MS);
+      } catch {
+        // A failed readiness check must never repeat the SDK open.
+        finish(false);
+      }
     };
-    const pollForPresence = (): void => {
-      if (settled || !isOpen || presencePoll !== undefined) return;
-      presencePoll = setTimeout(() => {
-        presencePoll = undefined;
-        if (settled) return;
-        if (signal?.aborted) {
-          failAbort();
-          return;
-        }
-        tryFinishOpened();
-        if (!settled && opened) pollForPresence();
-      }, CLERK_SURFACE_RETRY_TIMEOUT_MS);
-    };
-
-    waitCap = setTimeout(() => finish(false), waitCapMs);
     runClerkSurfaceOpen(
       () => {
+        if (settled) return;
         open();
-        opened = true;
+        checkPresence();
       },
-      () => finish(false),
-      (retryOpen) => {
-        scheduleRetry(() => {
-          if (settled) return;
-          if (signal?.aborted) {
-            failAbort();
-            return;
-          }
-          retryOpen();
-          tryFinishOpened();
-          if (!settled && opened && isOpen) pollForPresence();
-        });
-      },
+      err => { finish(false); onOpenError?.(err); },
+      scheduleRetry,
     );
-    tryFinishOpened();
-    if (!settled && opened && isOpen) pollForPresence();
   });
 }
 
@@ -918,7 +922,7 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
   } catch {
     return false;
   }
-  if (signal?.aborted) abortClerkSurfaceWait(signal);
+  signal?.throwIfAborted();
   if (!clerkInstance || typeof clerkInstance.openSignIn !== 'function') return false;
   return waitForClerkSurfaceOpen(
     openLoadedClerkSignIn,

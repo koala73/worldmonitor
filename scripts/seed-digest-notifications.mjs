@@ -647,11 +647,19 @@ async function buildSynthesisCtx(rule, nowMs, prefsResult) {
   return { profile, greeting };
 }
 
-function isDue(rule, lastSentAt) {
-  const nowMs = Date.now();
+/**
+ * The due hour is the hour the run started in. A run can cross into the next
+ * hour; reading the clock per rule skipped every user reached after that, and
+ * no later tick matched their hour. The compose and send passes must use the
+ * same runStartMs, or they disagree on who is due.
+ *
+ * The interval stays on the wall clock. lastSentAt is already a run start, so
+ * start-to-start can fall under 23 h on the day clocks go forward.
+ */
+function isDue(rule, lastSentAt, runStartMs) {
   const tz = rule.digestTimezone ?? 'UTC';
   const primaryHour = rule.digestHour ?? 8;
-  const localHour = toLocalHour(nowMs, tz);
+  const localHour = toLocalHour(runStartMs, tz);
   const hourMatches = rule.digestMode === 'twice_daily'
     ? localHour === primaryHour || localHour === (primaryHour + 12) % 24
     : localHour === primaryHour;
@@ -662,7 +670,7 @@ function isDue(rule, lastSentAt) {
     : rule.digestMode === 'twice_daily' ? 11 * 3600000
     : rule.digestMode === 'weekly'      ? 6.5 * 24 * 3600000
     : 0;
-  return (nowMs - lastSentAt) >= minIntervalMs;
+  return (Date.now() - lastSentAt) >= minIntervalMs;
 }
 
 // ── Story helpers ─────────────────────────────────────────────────────────────
@@ -1942,7 +1950,7 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
     for (const rule of candidates) {
       // Brief-only rules are never sent, so they have no last-sent record.
       const lastSentAt = rule.briefOnly ? null : await getLastSentAt(rule);
-      annotated.push({ rule, lastSentAt, due: briefCandidateDue(rule, lastSentAt, isDue) });
+      annotated.push({ rule, lastSentAt, due: briefCandidateDue(rule, lastSentAt, (r, last) => isDue(r, last, nowMs)) });
     }
     annotatedByUser.set(userId, annotated);
   }
@@ -2724,6 +2732,10 @@ async function main() {
 
   let sentCount = 0;
   let sendFailed = 0;
+  // Rules whose only fault is a verified channel without ownership proof.
+  // They count as failures in health, but that state is stored user data
+  // that repeats on every tick, so it never makes a run exit non-zero.
+  let ownershipMissingFailed = 0;
   // Sprint 1 / U2 hardening — track which users we've already warned
   // about a compose-miss so each user gets ONE warn per cron tick, not
   // one per rule iteration. See the briefForUser-missing branch below.
@@ -2804,7 +2816,7 @@ async function main() {
       // High #1 — winner-from-due-candidates pre-condition.
       const lastSentAt = await getLastSentAt(rule);
 
-      if (!isDue(rule, lastSentAt)) continue;
+      if (!isDue(rule, lastSentAt, nowMs)) continue;
 
       const deliveryAccess = await getDigestDeliveryAccess(rule.userId, Date.now());
       if (!deliveryAccess.eligible) {
@@ -2851,6 +2863,7 @@ async function main() {
       if (channels.some(ch => ruleChannelSet.has(ch.channelType) && (ch.ownershipMissing || (eligible(ch) && !owned(ch))))) {
         console.warn('[digest] Verified channel missing ownership proof');
         sendFailed++;
+        ownershipMissingFailed++;
       }
       if (deliverableChannels.length === 0) {
         // A channel linked after the first read belongs to the next tick.
@@ -3507,10 +3520,11 @@ async function main() {
   // Per-rule send failures. A partial failure is recorded as a SEED_ERROR
   // heartbeat but keeps the run green, since the failed rules are retried
   // on the next tick. A tick where no send succeeded still exits non-zero,
-  // so an Upstash or relay outage keeps Railway red.
+  // so an Upstash or relay outage keeps Railway red. Missing ownership
+  // proof alone does not: it would crash every tick with nothing else due.
   if (sendFailed > 0) {
     await writeDigestLastRunMeta(sendPhaseRun);
-    if (sentCount === 0) {
+    if (sentCount === 0 && sendFailed > ownershipMissingFailed) {
       console.warn(`[digest] send: exiting non-zero — all ${sendFailed} attempted rule(s) failed`);
       await flushPendingLlmEvents();
       process.exit(1);

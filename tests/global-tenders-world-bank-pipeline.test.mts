@@ -57,6 +57,7 @@ function fixture(t: TestContext) {
       return 'OK';
     }
     if (op === 'GET') return get(key);
+    if (op === 'STRLEN') return Buffer.byteLength(get(key) ?? '');
     if (op === 'EXISTS') return get(key) == null ? 0 : 1;
     if (op === 'EXPIRE') { if (get(key) == null) return 0; expires.set(key, state.now + Number(value) * 1000); return 1; }
     if (op === 'DEL') return Number(values.delete(key));

@@ -1,5 +1,5 @@
 /**
- * Tiny zero-import pending-marker leaf for Pro Activation Onboarding.
+ * Tiny pending-marker helpers for Pro Activation Onboarding.
  *
  * Kept separate from `pro-activation-state.ts` so the eager dashboard layout
  * can write the checkout-return marker synchronously without pulling the full
@@ -19,21 +19,7 @@ export interface PendingOnboardingMarker {
   createdAt: number;
 }
 
-/**
- * Stable, non-reversible-enough local account scope for activation records.
- * Clerk user ids must not be persisted in origin-readable storage. FNV-1a 64
- * keeps this leaf synchronous/import-free while producing an opaque key from
- * Clerk's high-entropy id. It is an account partition key, never authentication.
- */
-export function deriveActivationAccountKey(userId: string | null | undefined): string | null {
-  if (!userId) return null;
-  let hash = 0xcbf29ce484222325n;
-  for (let i = 0; i < userId.length; i += 1) {
-    hash ^= BigInt(userId.charCodeAt(i));
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
-  }
-  return `acct:${hash.toString(36)}`;
-}
+export { deriveActivationAccountKey } from '../../shared/activation-account-key';
 
 /**
  * Build a marker record; omit `productId` entirely when the plan is unknown and

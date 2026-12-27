@@ -30,6 +30,7 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 
 ### Fixed
 
+- **Scheduled digests are no longer skipped when a run crosses the hour**: the digest job checked each user's hour as it reached them, so a run that started at 13:34 stopped sending to its 13:00 users at 14:00, and they got no digest that day. It now uses the hour the run started in.
 - **News items dated slightly ahead no longer say "in 2,700 seconds"**: the server keeps stories whose feed clock runs up to an hour ahead, and `formatTime` counted the seconds until then. They now read "now".
 - **Relative timestamps no longer say "60 minutes ago" or "24 hours ago"**: `formatTime` chose the unit before rounding, so an item from 59.5 minutes ago read "60 minutes ago" and one from 23.5 hours ago "24 hours ago". It now rounds first and moves to the next unit, so they read "1 hour ago" and "yesterday". The news coverage tooltip in the footer had the same fault and no longer says "from 60 min ago".
 - **Airport closure alerts are no longer lost or repeated** (#12806): a NOTAM closure whose alert could not be queued was saved as already sent, and new closures past the first three in one run never alerted. A failed alert is now retried on the next run, closures past the third alert on later runs, and a closure that already alerted does not alert again while it stays open, even if its source fails to answer in between. One that ends and soon returns alerts again after a quiet period of 4 to 6 hours if it is still open. Aviation disruption alerts follow the same rules.

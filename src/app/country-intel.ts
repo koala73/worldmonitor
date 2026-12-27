@@ -757,6 +757,78 @@ export class CountryIntelManager implements AppModule {
       });
       const militarySummary = this.buildMilitarySummary(code, country);
       page.updateMilitaryActivity?.(militarySummary);
+      // Nothing here needs the signal reads below, which can take seconds.
+      let filteredNews = this.getLoadedCountryNews(country, code);
+      let countryHeadlines: NewsItem[] = [];
+      let drawnNews: string | undefined;
+      const drawNews = () => {
+        const items = [...filteredNews, ...countryHeadlines];
+        // A copy of every field, because fields such as `threat` change in place.
+        const next = JSON.stringify(items);
+        if (next === drawnNews) return;
+        drawnNews = next;
+        page.updateNews(items);
+      };
+      drawNews();
+      const countrySearchTerms = CountryIntelManager.getCountrySearchTerms(country, code);
+      const coverageSignal = this.startCountryCoverageRequest();
+      void import('@/services/country-coverage')
+        .then(({ fetchCountryCoverage }) => fetchCountryCoverage(country, countrySearchTerms, {
+          signal: coverageSignal,
+          countryCode: code,
+          headlineNames: CountryIntelManager.getCountryHeadlineNames(country, code),
+          headlineContextTerms: CountryIntelManager.getCountryHeadlineContextTerms(code),
+          isCountryHeadline: title => CountryIntelManager.isCountryHeadline(title, country, code),
+        }))
+        .then((coverage) => {
+          if (
+            coverageSignal.aborted
+            || token !== this.briefRequestToken
+            || this.ctx.countryBriefPage?.getCode() !== code
+          ) return;
+          countryHeadlines = coverage.headlines.filter(item => (
+            CountryIntelManager.isCountryHeadline(item.title, country, code)
+          ));
+          drawNews();
+          this.currentCoverageEvents = coverage.timelineEvents.filter(event => CountryIntelManager.isCountryMentioned(event.label, country, code));
+          void this.mountCountryTimeline(code, country, this.currentCoverageEvents);
+        })
+        .catch((error) => {
+          if (
+            coverageSignal.aborted
+            || (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError')
+          ) return;
+          console.warn('[CountryBrief] country coverage fetch failed:', error);
+        });
+
+      if (getCountryCentroid(code, ME_STRIKE_BOUNDS)) page.updateInfrastructure(code);
+      const openedWithOutline = isCountryGeometryLoaded();
+      let outlineFailed = false;
+      const drawPlaces = () => {
+        void Promise.all([
+          preloadCountryGeometry(),
+          preloadMilitaryBases().catch(() => []),
+          preloadInfrastructureTables().catch(() => {}),
+        ])
+          .then(() => {
+            if (this.ctx.countryBriefPage?.getCode() === code) {
+              this.ctx.countryBriefPage.updateInfrastructure(code);
+              this.ctx.countryBriefPage.updateMilitaryActivity?.(this.buildMilitarySummary(code, country));
+            }
+          })
+          .catch(() => {});
+        if (openedWithOutline) return;
+        // Events placed only by coordinates need the country outline.
+        void preloadCountryGeometry()
+          .then(() => {
+            outlineFailed = !isCountryGeometryLoaded();
+            if (!outlineFailed && this.isCurrentPresentation(presentation)) return this.refreshOpenTimeline();
+          })
+          .catch(() => {});
+      };
+      void this.mountCountryTimeline(code, country);
+      drawPlaces();
+
       if (signalGeneration === presentation.refreshGeneration) {
         page.updateSignals?.({ ...signals, ...this.getQualifiedMilitaryCounts(code) }, militarySummary.coverageNotes);
         try {
@@ -776,61 +848,11 @@ export class CountryIntelManager implements AppModule {
       }
       if (!this.isCurrentPresentation(presentation)) return;
       this.renderCountryEconomics(presentation);
+      if (outlineFailed) drawPlaces();
 
-      const filteredNews = this.ctx.allNews.filter((item) => (
-        CountryIntelManager.isCountryHeadline(item.title, country, code)
-      )).sort((a, b) => {
-        const severityDelta = this.newsSeverityRank(b) - this.newsSeverityRank(a);
-        if (severityDelta !== 0) return severityDelta;
-        return effectivePubDateMs(b) - effectivePubDateMs(a);
-      });
-      page.updateNews(filteredNews);
-      const countrySearchTerms = CountryIntelManager.getCountrySearchTerms(country, code);
-      const coverageSignal = this.startCountryCoverageRequest();
-      void import('@/services/country-coverage')
-        .then(({ fetchCountryCoverage }) => fetchCountryCoverage(country, countrySearchTerms, {
-          signal: coverageSignal,
-          countryCode: code,
-          headlineNames: CountryIntelManager.getCountryHeadlineNames(country, code),
-          headlineContextTerms: CountryIntelManager.getCountryHeadlineContextTerms(code),
-          isCountryHeadline: title => CountryIntelManager.isCountryHeadline(title, country, code),
-        }))
-        .then((coverage) => {
-          if (
-            coverageSignal.aborted
-            || token !== this.briefRequestToken
-            || this.ctx.countryBriefPage?.getCode() !== code
-          ) return;
-          const countryHeadlines = coverage.headlines.filter(item => (
-            CountryIntelManager.isCountryHeadline(item.title, country, code)
-          ));
-          if (countryHeadlines.length > 0) page.updateNews([...filteredNews, ...countryHeadlines]);
-          this.currentCoverageEvents = coverage.timelineEvents.filter(event => CountryIntelManager.isCountryMentioned(event.label, country, code));
-          void this.mountCountryTimeline(code, country, this.currentCoverageEvents);
-        })
-        .catch((error) => {
-          if (
-            coverageSignal.aborted
-            || (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError')
-          ) return;
-          console.warn('[CountryBrief] country coverage fetch failed:', error);
-        });
-
-      if (getCountryCentroid(code, ME_STRIKE_BOUNDS)) page.updateInfrastructure(code);
-      void Promise.all([
-        preloadCountryGeometry(),
-        preloadMilitaryBases().catch(() => []),
-        preloadInfrastructureTables().catch(() => {}),
-      ])
-        .then(() => {
-          if (this.ctx.countryBriefPage?.getCode() === code) {
-            this.ctx.countryBriefPage.updateInfrastructure(code);
-            this.ctx.countryBriefPage.updateMilitaryActivity?.(this.buildMilitarySummary(code, country));
-          }
-        })
-        .catch(() => {});
-
-      void this.mountCountryTimeline(code, country);
+      // News can load, or change severity, during the signal reads; nothing else redraws it.
+      filteredNews = this.getLoadedCountryNews(country, code);
+      drawNews();
 
       try {
         const context: Record<string, unknown> = {};
@@ -1020,6 +1042,16 @@ export class CountryIntelManager implements AppModule {
     if (!page?.isVisible()) return false;
     const activeCode = page.getCode();
     return !!activeCode && activeCode !== '__loading__' && activeCode !== '__error__';
+  }
+
+  private getLoadedCountryNews(country: string, code: string): NewsItem[] {
+    return this.ctx.allNews.filter((item) => (
+      CountryIntelManager.isCountryHeadline(item.title, country, code)
+    )).sort((a, b) => {
+      const severityDelta = this.newsSeverityRank(b) - this.newsSeverityRank(a);
+      if (severityDelta !== 0) return severityDelta;
+      return effectivePubDateMs(b) - effectivePubDateMs(a);
+    });
   }
 
   private isCurrentPresentation(presentation: CountryPresentation): boolean {

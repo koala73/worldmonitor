@@ -58,6 +58,7 @@ beforeEach(() => {
 });
 
 const checkout = await import('../src/services/checkout-attempt.ts');
+const { restorePendingCheckoutAttempt } = await import('../shared/checkout-attempt-storage.ts');
 const { saveCheckoutAttempt, loadCheckoutAttempt, clearCheckoutAttempt } = checkout;
 
 function attempt(productId: string, startedAt: number) {
@@ -73,6 +74,21 @@ function attempt(productId: string, startedAt: number) {
 }
 
 describe('saveCheckoutAttempt / loadCheckoutAttempt', () => {
+  it('never restores over a newer checkout, across buyers, or after sign-out', () => {
+    const previous = { ...attempt('pdt_X', Date.now()), buyerKey: 'a', returnId: 'first' };
+    for (const current of [
+      { ...previous, returnId: 'newer' },
+      { ...previous, returnId: 'blocked', buyerKey: 'b' },
+    ]) {
+      saveCheckoutAttempt(current);
+      assert.equal(restorePendingCheckoutAttempt(previous, 'blocked'), false);
+      assert.deepEqual(loadCheckoutAttempt(), current);
+    }
+    clearCheckoutAttempt('signout');
+    assert.equal(restorePendingCheckoutAttempt(previous, 'blocked'), false);
+    assert.equal(loadCheckoutAttempt(), null);
+  });
+
   it('round-trips a fresh attempt', () => {
     saveCheckoutAttempt({
       ...attempt('pdt_X', Date.now()),
