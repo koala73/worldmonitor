@@ -82,6 +82,15 @@ const BUILT_IN_FRAMEWORK_NAMES = {
   'red-team': "Red Team Devil's Advocate",
 };
 
+// Cloud preference entries are attacker-controlled JSON, so every element that
+// reaches a prompt must be a non-empty string.
+function normalizeStringList(values, limit) {
+  return values
+    .filter(v => typeof v === 'string' && v.trim())
+    .map(v => v.trim())
+    .slice(0, limit);
+}
+
 function extractUserContext(prefs) {
   const ctx = {
     tickers: [],
@@ -103,8 +112,11 @@ function extractUserContext(prefs) {
 
   const aviation = parsePreferenceValue(prefs['aviation:watchlist:v1']);
   if (aviation && typeof aviation === 'object') {
-    if (Array.isArray(aviation.airports)) ctx.airports = aviation.airports.slice(0, 10);
-    if (Array.isArray(aviation.airlines)) ctx.airlines = aviation.airlines.slice(0, 10);
+    // Keep only non-empty strings: a decoded preference element can be any
+    // JSON value, and formatUserProfile joins these arrays, so an object with
+    // no primitive representation would throw inside the shared relay loop.
+    if (Array.isArray(aviation.airports)) ctx.airports = normalizeStringList(aviation.airports, 10);
+    if (Array.isArray(aviation.airlines)) ctx.airlines = normalizeStringList(aviation.airlines, 10);
   }
 
   const frameworks = parsePreferenceValue(prefs['wm-analysis-frameworks']);

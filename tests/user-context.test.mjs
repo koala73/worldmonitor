@@ -126,6 +126,18 @@ describe('extractUserContext from cloud-synced preference strings', () => {
     assert.equal(ctx.frameworkName, 'toString');
   });
 
+  it('ignores aviation entries that are not non-empty strings', () => {
+    const ctx = extractUserContext({
+      'aviation:watchlist:v1': JSON.stringify({
+        airports: [{ toString: null }, '', '  ', 7, null, ' JFK '],
+        airlines: [{}, ' UAL '],
+      }),
+    });
+    assert.deepEqual(ctx.airports, ['JFK']);
+    assert.deepEqual(ctx.airlines, ['UAL']);
+    assert.doesNotThrow(() => formatUserProfile(ctx, 'aviation'));
+  });
+
   it('treats malformed JSON as missing preferences', () => {
     const ctx = extractUserContext({
       'wm-market-watchlist-v1': '{not json',
