@@ -1,7 +1,7 @@
 // The notice, coverage gaps and source credits shown with ship data on the map.
 // MapContainer owns the element, so the 2D, globe and SVG renderers share it.
 import { getChokepoint } from '@/config/chokepoint-registry';
-import { t } from '@/services/i18n';
+import { getCurrentLanguage, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
 import type { MapLayers } from '@/types';
 import {
@@ -33,6 +33,10 @@ function appendParts(parent: HTMLElement, parts: readonly AisCreditPart[]): void
 
 /** Fill `el` with the notice, then any coverage gap and credits for these feeds. */
 export function fillAisMapNotice(el: HTMLElement, sources: readonly string[]): void {
+  // Layer changes call this too; rebuilding would close open credits and drop focus.
+  const key = `${getCurrentLanguage()}|${sources.join(',')}`;
+  if (el.dataset.aisNoticeKey === key) return;
+  el.dataset.aisNoticeKey = key;
   el.replaceChildren();
 
   const notice = document.createElement('p');
