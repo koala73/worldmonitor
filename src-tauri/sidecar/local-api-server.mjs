@@ -9,7 +9,7 @@ import { isIP } from 'node:net';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { brotliCompress, gunzip, gzipSync } from 'node:zlib';
+import { brotliCompress, constants as zlibConstants, gunzip, gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -90,6 +90,9 @@ const { isAllowedDomain: isAllowedRssDomain } = await import(
 );
 
 const brotliCompressAsync = promisify(brotliCompress);
+// Node defaults to quality 11, which is meant for build-time files and takes
+// about half a second on a 677 KB response.
+const BROTLI_RESPONSE_OPTIONS = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } };
 const gunzipAsync = promisify(gunzip);
 const LOCAL_API_TRANSPORT_HEADER = 'x-worldmonitor-local-token';
 const MAX_REGISTRATION_BODY_BYTES = 16 * 1024;
@@ -828,7 +831,7 @@ async function maybeCompressResponseBody(body, headers, acceptEncoding = '') {
 
   if (acceptEncoding.includes('br')) {
     headers['content-encoding'] = 'br';
-    return brotliCompressAsync(body);
+    return brotliCompressAsync(body, BROTLI_RESPONSE_OPTIONS);
   }
 
   if (acceptEncoding.includes('gzip')) {

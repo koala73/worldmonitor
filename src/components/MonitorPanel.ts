@@ -28,6 +28,48 @@ function keywordPattern(keyword: string): RegExp {
   return new RegExp(`${start}${escaped}${end}`, 'iu');
 }
 
+const ENDS_AT_BOUNDARY = new RegExp(`(?:^|${NON_WORD_CHAR})$`, 'iu');
+const STARTS_WITH_WORD_CHAR = new RegExp(`^${WORD_CHAR}`, 'iu');
+// A case-insensitive pattern treats some pairs of lowercase characters as equal
+// ("ſ" and "s", "ς" and "σ"). These are the rarer member of each pair; the
+// uppercase form leads to the common one. The tests check both lists against
+// the engine.
+const CASE_VARIANTS = /[\u0345\u00b5\u017f\u03c2\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5\u1c80-\u1c88\u1e9b\u1fbe]/g;
+// Pairs that only newer engines treat as equal, so the pattern has to decide.
+const ENGINE_DEPENDENT = /[\u1fd3\u1fe3\ufb05]/;
+const UNPAIRED_SURROGATE = /[\ud800-\udfff]/u;
+
+function foldCaseVariants(lowercase: string): string {
+  return lowercase.replace(CASE_VARIANTS, (character) => character.toUpperCase().toLowerCase());
+}
+
+// Gives the same answer as keywordPattern(keyword).test(lowercaseText).
+// Browsers compile each distinct pattern on its first run, which costs
+// milliseconds per keyword, so almost all keywords use a text search instead.
+export function keywordMatcher(lowercaseText: string): (keyword: string) => boolean {
+  const text = foldCaseVariants(lowercaseText);
+  const textNeedsPattern = ENGINE_DEPENDENT.test(text);
+  return (rawKeyword) => {
+    if (textNeedsPattern || !rawKeyword || rawKeyword !== rawKeyword.toLowerCase()
+      || ENGINE_DEPENDENT.test(rawKeyword) || UNPAIRED_SURROGATE.test(rawKeyword)) {
+      return keywordPattern(rawKeyword).test(lowercaseText);
+    }
+    const keyword = foldCaseVariants(rawKeyword);
+    let index = text.indexOf(keyword);
+    if (index === -1) return false;
+    const characters = Array.from(keyword);
+    const anyStart = UNSPACED_SCRIPT.test(characters[0] ?? '');
+    const anyEnd = UNSPACED_SCRIPT.test(characters[characters.length - 1] ?? '');
+    for (; index !== -1; index = text.indexOf(keyword, index + 1)) {
+      const end = index + keyword.length;
+      // Two code units hold any one neighbouring character.
+      if ((anyStart || ENDS_AT_BOUNDARY.test(text.slice(Math.max(0, index - 2), index)))
+        && (anyEnd || !STARTS_WITH_WORD_CHAR.test(text.slice(end, end + 2)))) return true;
+    }
+    return false;
+  };
+}
+
 export class MonitorPanel extends Panel {
   private monitors: Monitor[] = [];
   private onMonitorsChange?: (monitors: Monitor[]) => void;
@@ -118,11 +160,10 @@ export class MonitorPanel extends Panel {
     news.forEach((item) => {
       // The feed's description is stored in snippet.
       const searchText = `${item.title} ${item.snippet || ''}`.toLowerCase();
+      // Use word boundary matching to avoid false positives like "ai" in "train"
+      const matchesKeyword = keywordMatcher(searchText);
       this.monitors.forEach((monitor) => {
-        const matched = monitor.keywords.some((kw) => {
-          // Use word boundary matching to avoid false positives like "ai" in "train"
-          return keywordPattern(kw).test(searchText);
-        });
+        const matched = monitor.keywords.some((kw) => matchesKeyword(kw));
         if (matched) {
           matchedItems.push({ ...item, monitorColor: monitor.color });
         }
