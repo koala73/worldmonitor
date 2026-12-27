@@ -2078,10 +2078,11 @@ export async function analyzeStock(
     cached = options.now
       ? await fetchFreshAnalysis()
       : await cachedFetchJson<AnalyzeStockResponse>(cacheKey, CACHE_TTL_SECONDS, fetchFreshAnalysis, undefined, {
-          // Worst-case fetcher budget: 2× UPSTREAM_TIMEOUT_MS sequenced (10s+10s for
-          // history/analyst then headlines/dividend) + 20s LLM overlay + small
-          // overhead. 60s safely sits above this so the cache safety net (#3539)
-          // doesn't pre-empt the caller's own per-stage timeouts.
+          // Worst-case fetcher budget: history/analyst then headlines/dividend,
+          // each stage bounded by the 15s Yahoo quoteSummary deadline or
+          // UPSTREAM_TIMEOUT_MS, + 20s LLM overlay + small overhead. 60s sits
+          // above this so the cache safety net (#3539) doesn't pre-empt the
+          // caller's own per-stage timeouts.
           timeoutMs: 60_000,
         });
   } catch (err) {

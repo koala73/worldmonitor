@@ -7,6 +7,7 @@ import {
 } from '../server/worldmonitor/market/v1/analyze-stock.ts';
 import {
   __resetYahooQuoteSummaryForTests,
+  __setYahooQuoteSummaryBudgetForTests,
   __setYahooQuoteSummaryNowForTests,
   __setYahooQuoteSummaryReporterForTests,
 } from '../server/worldmonitor/market/v1/_yahoo-quote-summary.ts';
@@ -326,5 +327,109 @@ describe('Yahoo quoteSummary cookie + crumb session', () => {
       assert.equal(data.analystConsensus.total, 0);
     }
     assert.equal(reports.length, 1);
+  });
+
+  it('keeps analyst failure counts when a later payout fetch succeeds', async () => {
+    const reports: Array<{ extra?: Record<string, unknown> }> = [];
+    __setYahooQuoteSummaryReporterForTests((_error, opts) => {
+      reports.push({ extra: opts.extra });
+    });
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      const auth = yahooQuoteSummaryAuthResponse(url);
+      if (auth) return auth;
+      if (url.includes('modules=recommendationTrend')) {
+        return new Response('unavailable', { status: 502 });
+      }
+      if (url.includes('modules=summaryDetail')) {
+        return new Response(JSON.stringify(payoutPayload), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    for (let i = 0; i < 5; i++) {
+      const analyst = await fetchYahooAnalystData('AAPL');
+      assert.equal(analyst.analystConsensus.total, 0);
+      assert.equal(await fetchPayoutRatio('AAPL'), 0.42);
+    }
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0]?.extra?.consecutiveAnalystFailures, 5);
+    assert.equal(reports[0]?.extra?.consecutivePayoutFailures, 0);
+  });
+
+  it('reuses a newer session when a late 401 arrives after another caller refreshed', async () => {
+    let cookieCalls = 0;
+    let summaryCalls = 0;
+    let releaseLate: (() => void) | undefined;
+    const lateGate = new Promise<void>((resolve) => {
+      releaseLate = resolve;
+    });
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url.includes('fc.yahoo.com')) {
+        cookieCalls += 1;
+        return yahooQuoteSummaryAuthResponse(url)!;
+      }
+      const auth = yahooQuoteSummaryAuthResponse(url);
+      if (auth) return auth;
+      if (url.includes('/v10/finance/quoteSummary/')) {
+        summaryCalls += 1;
+        if (summaryCalls === 1) return new Response('Invalid Crumb', { status: 401 });
+        if (summaryCalls === 2) {
+          await lateGate;
+          return new Response('Invalid Crumb', { status: 401 });
+        }
+        if (url.includes('modules=recommendationTrend')) {
+          return new Response(JSON.stringify(analystPayload), { status: 200 });
+        }
+        return new Response(JSON.stringify(payoutPayload), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    const pending = Promise.all([
+      fetchYahooAnalystData('AAPL'),
+      fetchPayoutRatio('MSFT'),
+    ]);
+    for (let i = 0; i < 50 && cookieCalls < 2; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    releaseLate?.();
+    const [analyst, payout] = await pending;
+
+    assert.equal(analyst.analystConsensus.total, 13);
+    assert.equal(payout, 0.42);
+    assert.equal(cookieCalls, 2);
+  });
+
+  it('aborts a slow cookie+crumb bootstrap when the shared deadline expires', async () => {
+    __setYahooQuoteSummaryBudgetForTests(40);
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestUrl(input);
+      if (url.includes('fc.yahoo.com') || url.includes('/v1/test/getcrumb') || url.includes('/v10/finance/quoteSummary/')) {
+        return new Promise((_resolve, reject) => {
+          const signal = init?.signal;
+          if (!signal) {
+            reject(new Error('missing abort signal'));
+            return;
+          }
+          if (signal.aborted) {
+            reject(signal.reason ?? new Error('aborted'));
+            return;
+          }
+          signal.addEventListener('abort', () => {
+            reject(signal.reason ?? new Error('aborted'));
+          }, { once: 1 });
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    const started = Date.now();
+    const analyst = await fetchYahooAnalystData('AAPL');
+    assert.equal(analyst.analystConsensus.total, 0);
+    assert.ok(Date.now() - started < 1_000, 'shared deadline must stop a hung Yahoo bootstrap');
   });
 });
