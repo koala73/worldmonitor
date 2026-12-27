@@ -149,6 +149,7 @@ function createHarness(allNews: NewsItem[] = [loaded]) {
   };
 }
 
+const last = <T,>(items: T[]) => items[items.length - 1];
 const coverageSignal = (call = 0) => (mocks.coverage.mock.calls[call]![2] as { signal: AbortSignal }).signal;
 const briefContext = () => {
   const call = mocks.premiumFetch.mock.calls.map(([url]) => String(url)).find(url => url.includes('get-country-intel-brief'));
@@ -208,7 +209,7 @@ describe('country headlines during the signal reads', () => {
     await opening;
     expect(log).toContain('signals unavailable');
     expect(news).toHaveLength(2);
-    expect(log.at(-1)).toBe('brief');
+    expect(last(log)).toBe('brief');
   });
 
   it('adds news that loads during the signal reads, beside the fetched headlines', async () => {
@@ -219,7 +220,7 @@ describe('country headlines during the signal reads', () => {
     ctx.allNews = [loaded, late];
     signals.resolve(DETAILS);
     await opening;
-    expect([...news.at(-1)!.titles].sort()).toEqual([fetched.title, late.title, loaded.title].sort());
+    expect([...last(news)!.titles].sort()).toEqual([fetched.title, late.title, loaded.title].sort());
     expect(briefContext()).toContain(late.title);
     expect(briefContext()).toContain(loaded.title);
   });
@@ -266,7 +267,7 @@ describe('country headlines during the signal reads', () => {
     coverage.resolve({ headlines: [fetched], timelineEvents: [] });
     signals.resolve(DETAILS);
     await opening;
-    expect(news.at(-1)!.titles).toEqual([loaded.title, fetched.title]);
+    expect(last(news)!.titles).toEqual([loaded.title, fetched.title]);
   });
 
   it.each([
@@ -288,7 +289,7 @@ describe('country headlines during the signal reads', () => {
     const { open, signals } = createHarness();
     const opening = open();
     const arrived = new Set<string>();
-    const settled = () => vi.waitFor(() => expect(mocks.renders.at(-1)).toEqual([
+    const settled = () => vi.waitFor(() => expect(last(mocks.renders)).toEqual([
       ...(arrived.has('coverage') ? [coverageEvent.label] : []),
       ...(mocks.geometryLoaded ? [QUAKE_LABEL] : []),
     ]));
@@ -301,6 +302,6 @@ describe('country headlines during the signal reads', () => {
       await settled();
     }
     await opening;
-    expect(mocks.renders.at(-1)).toEqual([coverageEvent.label, QUAKE_LABEL]);
+    expect(last(mocks.renders)).toEqual([coverageEvent.label, QUAKE_LABEL]);
   });
 });
