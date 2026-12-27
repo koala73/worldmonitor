@@ -151,7 +151,7 @@ describe('news loader digest sequencing', () => {
       Promise.reject(new Error('digest unavailable')),
       250,
       neverDelay,
-      fallbackDigest,
+      () => fallbackDigest,
     );
 
     assert.deepEqual(initialDigest, { digest: fallbackDigest, pending: false });
@@ -224,7 +224,7 @@ describe('news loader digest sequencing', () => {
       categories: [{ key: 'politics', feeds: ['Reuters'] }],
       categoryConcurrency: 1,
       digestPromise: digest.promise,
-      fallbackDigest: cachedDigest,
+      getFallbackDigest: () => cachedDigest,
       digestGraceMs: 0,
       loadCategory: async (category, digestSnapshot, options) => {
         events.push(`${category.key}:${digestSnapshot?.label ?? 'none'}:${options.recordBaselineSample}`);

@@ -3432,12 +3432,16 @@ async function listWholeFeedDigest(
       responseDeadlineAt,
       null,
     );
-    if (stale) return stale;
-    const revoked = await settleBeforeDeadline(
+    // A served durable snapshot already awaited this same revocation read.
+    const revoked = stale ? await revokedPromise : await settleBeforeDeadline(
       revokedPromise,
       responseDeadlineAt,
       { urls: new Set<string>(), readable: false },
     );
+    // Every degraded response is no-store. Distinguish active withdrawals
+    // so a browser cannot restore a richer, pre-filter copy on the next miss.
+    if (revoked.readable && revoked.urls.size > 0) setResponseHeader(ctx.request, 'X-Digest-Reset-Cache', '1');
+    if (stale) return stale;
     const isolate = serveIsolateFallback(lang, attempt.reason, attempt.at, revoked);
     if (isolate) return isolate;
     if (lang !== DEFAULT_DIGEST_LANG && revoked.readable) {

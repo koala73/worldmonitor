@@ -1,10 +1,42 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { deriveActivationAccountKey } from '../../shared/activation-account-key';
+import { createEntitlementReloadController } from '@/services/entitlement-reload-controller';
 
 import {
   CHECKOUT_SUCCESS_FALLBACK_TOAST,
   CheckoutLoadRetryController,
+  createCheckoutAccessCheck,
   showCheckoutSuccessSafely,
 } from '@/app/checkout-load-retry';
+
+const buyer = vi.hoisted(() => ({ id: 'buyer', active: vi.fn((productId: string) => productId === 'api') }));
+vi.mock('@/services/auth-state', () => ({ getAuthState: () => ({ user: { id: buyer.id } }) }));
+vi.mock('@/services/checkout-access', () => ({ isPurchaseActive: buyer.active }));
+
+describe('checkout reload without a mounted banner', () => {
+  it.each(['buyer', 'other'])('rechecks the purchase when the first session is %s', async first => {
+    buyer.id = first;
+    const reload = vi.fn();
+    const checkoutAccountKey = deriveActivationAccountKey('buyer')!;
+    const purchaseActive = createCheckoutAccessCheck('api', checkoutAccountKey, userId => {
+      controller.handleSnapshot(true, userId);
+    });
+    const guards = new Map<string, string>();
+    const controller = createEntitlementReloadController({
+      returnedFromCheckout: true, checkoutAccountKey, purchaseActive, reload,
+      storage: { getItem: key => guards.get(key) ?? null, setItem: (key, value) => guards.set(key, value) },
+    });
+    expect(controller.handleSnapshot(true, first)).toBe(false);
+    await vi.dynamicImportSettled();
+    expect(purchaseActive()).toBe(first === 'buyer');
+    if (first !== 'buyer') {
+      expect(reload).not.toHaveBeenCalled();
+      buyer.id = 'buyer';
+      controller.handleSnapshot(true, buyer.id);
+    }
+    expect(reload).toHaveBeenCalledOnce();
+  });
+});
 
 describe('CheckoutLoadRetryController', () => {
   afterEach(() => {
@@ -145,6 +177,8 @@ describe('showCheckoutSuccessSafely', () => {
     });
 
     expect(showFallbackToast).toHaveBeenCalledWith(CHECKOUT_SUCCESS_FALLBACK_TOAST);
+    expect(CHECKOUT_SUCCESS_FALLBACK_TOAST).not.toMatch(/payment confirmed/i);
+    expect(CHECKOUT_SUCCESS_FALLBACK_TOAST).toMatch(/refresh/i);
     expect(errorSpy).toHaveBeenCalledWith(
       '[Checkout] Failed to load checkout confirmation banner:',
       expect.any(Error),
