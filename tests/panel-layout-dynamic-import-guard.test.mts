@@ -152,7 +152,7 @@ function assertLazyLoaderHandlesFailedImports(source: string) {
 }
 
 function assertSharedImportPanelGuard(source: string) {
-  const callback = findCallbackBody(source, /return\s+readChunkModule\(importer\(\), \{ retries: [^}]+ \}\)\.then\(\(module\)\s*=>\s*\{/);
+  const callback = findCallbackBody(source, /return\s+readChunkModule\(importer\(\), \{ retries[^}]* \}\)\.then\(\(module\)\s*=>\s*\{/);
   assert.ok(callback, 'importPanel helper must pass the import through readChunkModule and use two-arg .then(onFulfilled, onRejected)');
   assert.match(
     callback.body,

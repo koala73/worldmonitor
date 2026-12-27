@@ -213,11 +213,95 @@ describe('deferred panel whose code cannot be downloaded', () => {
     );
     try {
       await load('a');
+      // On, without a shell yet: a failure gives it one, so it retries too.
+      manager.deferPanelMount('turned-on', null, null, false);
+      manager.ctx.panelSettings['turned-on'] = { name: 'On', enabled: true, priority: 1 };
+      await load('turned-on');
       expect(reloads).toBe(0);
       await load('added-widget');
       expect(reloads).toBe(1);
     } finally {
       localStorage.clear();
+    }
+  });
+
+  // A panel that was off at start-up has no shell until it is turned on.
+  describe('turned on after start-up', () => {
+    function turnOn(load?: () => Promise<Panel | null>) {
+      const context = setup([], load);
+      const { manager } = context;
+      manager.updateAddPanelBlockLabel = manager.syncAllMissionPreviews = () => {};
+      manager.lazyPanelRegistrations.set('a', {});
+      manager.deferPanelMount('a', null, document.getElementById('panelsGrid'), false);
+      manager.ctx.panelSettings.a = { name: 'A', enabled: true, priority: 1 };
+      manager.applyPanelSettings();
+      return context;
+    }
+
+    it('says so offline, and loads when the connection returns', () => {
+      vi.useFakeTimers();
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        const { loadPanel } = turnOn();
+        expect(countdown()).toBe('Retrying... (15s)');
+        expect(loadPanel).not.toHaveBeenCalled();
+
+        onLine.mockReturnValue(true);
+        window.dispatchEvent(new Event('online'));
+        live().slice(-1)[0]!.fire();
+        expect(loadPanel).toHaveBeenCalledTimes(1);
+      } finally {
+        onLine.mockRestore();
+      }
+    });
+
+    it('tries again after a failed download', async () => {
+      vi.useFakeTimers();
+      const { loadPanel } = turnOn(fail);
+      await vi.advanceTimersByTimeAsync(1_000);
+      live()[0]!.fire();
+      expect(loadPanel).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves no shell behind for a panel that is turned off again', async () => {
+      vi.useFakeTimers();
+      const { manager } = turnOn(fail);
+      manager.ctx.panelSettings.a.enabled = false;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(document.querySelector('[data-panel="a"]')).toBeNull();
+    });
+  });
+
+  it('imports nothing when the connection drops while a stylesheet is restored', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = '/assets/grid-disruption-clock-AbC12345.css';
+    const hanging = document.createElement('link');
+    link.cloneNode = () => hanging;
+    vi.useFakeTimers();
+    try {
+      installChunkReloadGuard('build-A', { storages: [], reload: () => {}, fetch: async () => new Response('', { status: 503 }) });
+      document.head.append(link);
+      link.dispatchEvent(new Event('error'));
+      const { manager } = setup([]);
+      delete manager.loadRegisteredPanel;
+      const load = vi.fn(async () => null);
+      manager.lazyPanelRegistrations.set('a', { load, loading: null });
+      const loading = manager.loadRegisteredPanel('a');
+      onLine.mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await loading).toBeNull();
+      expect(load).not.toHaveBeenCalled();
+
+      onLine.mockReturnValue(true);
+      hanging.dispatchEvent(new Event('load'));
+      await manager.loadRegisteredPanel('a');
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      onLine.mockRestore();
+      vi.useRealTimers();
+      hanging.remove();
     }
   });
 

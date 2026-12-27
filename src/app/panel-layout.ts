@@ -341,6 +341,11 @@ function scrollElementTo(element: HTMLElement, top: number): void {
   }
 }
 
+/** The desktop app reads its code from disk, so it needs no connection. */
+function cannotDownloadPanelCode(): boolean {
+  return navigator.onLine === false && !isDesktopRuntime();
+}
+
 function readRowSpanClass(element: HTMLElement): number {
   if (element.classList.contains('span-4')) return 4;
   if (element.classList.contains('span-3')) return 3;
@@ -1337,19 +1342,22 @@ export class PanelLayoutManager implements AppModule {
       deferred.failed = false;
       deferred.retryAttempts = 0;
     }
-    if (!deferred.placeholder) {
-      const grid = this.getPanelMountGrid(key);
-      if (grid) {
-        const placeholder = createDeferredPanelShell(
-          key,
-          this.ctx.panelSettings[key]?.name ?? key,
-          this.getDeferredPanelShellFootprint(key),
-        );
-        applyPanelFontScale(placeholder, this.ctx.panelSettings[key]?.fontScale);
-        this.insertByOrder(grid, placeholder, key);
-        deferred.placeholder = placeholder;
-      }
-    }
+    this.ensureDeferredPanelShell(key, deferred);
+  }
+
+  private ensureDeferredPanelShell(key: string, deferred: DeferredPanelMount): void {
+    if (deferred.placeholder) return;
+    const grid = this.getPanelMountGrid(key);
+    if (!grid) return;
+    const placeholder = createDeferredPanelShell(
+      key,
+      this.ctx.panelSettings[key]?.name ?? key,
+      this.getDeferredPanelShellFootprint(key),
+    );
+    applyPanelFontScale(placeholder, this.ctx.panelSettings[key]?.fontScale);
+    this.insertByOrder(grid, placeholder, key);
+    this.mobilePanelNav?.applyToNewPanel(placeholder);
+    deferred.placeholder = placeholder;
   }
 
   private renderDeferredWarRoomFailureRecovery(key: string, deferred: DeferredPanelMount): void {
@@ -4300,8 +4308,10 @@ export class PanelLayoutManager implements AppModule {
 
   private scheduleDeferredPanelRetry(key: string, deferred: DeferredPanelMount): void {
     if (this.ctx.isDestroyed || deferred.mounted || deferred.failed || deferred.retryTimer !== null) return;
-    if (!deferred.placeholder?.parentNode) return;
     if (!deferred.panel && !this.lazyPanelRegistrations.has(key)) return;
+    // A panel turned on after start-up has no shell to show the error or to retry from.
+    if (this.ctx.panelSettings[key]?.enabled) this.ensureDeferredPanelShell(key, deferred);
+    if (!deferred.placeholder?.parentNode) return;
     if (deferred.retryAttempts >= DEFERRED_PANEL_MAX_RETRY_ATTEMPTS) {
       // Stop the 1s retries after a bounded number of attempts, so a permanently
       // failing dynamic import (offline, stale chunk) cannot spin forever. The
@@ -4381,9 +4391,8 @@ export class PanelLayoutManager implements AppModule {
       deferred.retryTimer = null;
     }
     // Chromium never requests a module again once its import failed, so an import
-    // that cannot succeed would cost this panel until the next page load. The
-    // desktop app reads its code from disk.
-    if (!deferred.panel && navigator.onLine === false && !isDesktopRuntime()) {
+    // that cannot succeed would cost this panel until the next page load.
+    if (!deferred.panel && cannotDownloadPanelCode()) {
       deferred.retryAttempts = DEFERRED_PANEL_MAX_RETRY_ATTEMPTS;
       this.scheduleDeferredPanelRetry(key, deferred);
       return false;
@@ -5919,8 +5928,11 @@ export class PanelLayoutManager implements AppModule {
     exportName: K,
     createPanel: (PanelClass: PanelExport<M, K>, module: M) => ImportedPanel<M, K> | null,
   ): Promise<ImportedPanel<M, K> | null> {
-    // Only a deferred shell retries; a widget or MCP panel is added once.
-    return readChunkModule(importer(), { retries: this.deferredPanelMounts.has(key) }).then((module) => {
+    // Only a panel with a deferred shell, or one that gets a shell when it fails,
+    // retries. A widget or MCP panel is added once.
+    const deferred = this.deferredPanelMounts.get(key);
+    const retries = Boolean(deferred && (deferred.placeholder || this.ctx.panelSettings[key]?.enabled));
+    return readChunkModule(importer(), { retries }).then((module) => {
       const PanelClass = module[exportName];
       if (typeof PanelClass !== 'function') {
         console.error(`[panel] ${exportName} export unavailable for "${key}"`);
@@ -6014,7 +6026,10 @@ export class PanelLayoutManager implements AppModule {
     if (!registration) return null;
     if (!registration.loading) {
       const restoredStyles = restoreFailedStylesheets();
-      registration.loading = (restoredStyles ? restoredStyles.then(() => registration.load()) : registration.load())
+      registration.loading = (restoredStyles
+        // The connection can drop during the wait.
+        ? restoredStyles.then(() => (cannotDownloadPanelCode() ? null : registration.load()))
+        : registration.load())
         .then((panel) => {
           if (panel) {
             this.lazyPanelRegistrations.delete(key);
