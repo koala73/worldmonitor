@@ -8,6 +8,12 @@ World Monitor 的所有重要变更均记录于此。通过 [RSS](https://www.wo
 
 <Update label="Unreleased" description="Unreleased">
 
+最新版本发布后暂无更新。
+
+</Update>
+
+<Update label="v2.11.12 - December 27, 2026" description="v2.11.12">
+
 ### 新增
 
 - **`worldmonitor login`：CLI 可用你的 World Monitor 账户登录**（#12673，npm `worldmonitor` 0.2.3）。`worldmonitor login` 会在浏览器中通过 OAuth 打开 World Monitor 登录，与 Claude 等 MCP 客户端的连接方式相同，之后数据命令都会使用该账户。免费账户可在每日免费额度内使用免费账户工具，例如 `markets`、`conflicts` 和 `news`，因此试用 CLI 不再需要付费 API 密钥。登录信息保存在 `~/.config/worldmonitor/credentials.json`，在 macOS 和 Linux 上仅当前用户可读，会自动续期，且只发送到你登录时使用的 MCP 端点。`worldmonitor logout` 会撤销登录。API 密钥仍然优先。`--no-open` 和 `--port` 让你可以通过 `ssh -L` 在远程机器上登录。
@@ -18,6 +24,7 @@ World Monitor 的所有重要变更均记录于此。通过 [RSS](https://www.wo
 
 ### 安全
 
+- **桌面版依赖更新**（#13065、#13070）。Linux 桌面版现已采用 GLib 0.22.11，修复了 RUSTSEC-2024-0429。桌面版依赖锁定文件也移除了未使用的 `zbus` 和三个不再维护的 Rust 依赖包。
 - **Linux 桌面版现在在 WebKit 的 bubblewrap 沙箱中运行网页内容**（#12229）。此前 AppImage 和其他 Linux 版本从未启用该沙箱，WebKit 漏洞可以获得用户的全部权限。现在只要 bubblewrap 能创建所需的命名空间，应用就会启用沙箱；否则照旧运行，并在 `desktop.log` 中记录原因。设置 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` 可保持关闭。
 - **`worldmonitor web` 不再从搜索当前目录找到的文件夹启动开发服务器**（npm `worldmonitor` 0.2.3）。已安装的 CLI 会从工作目录向上查找，只要某个文件夹的 `package.json` 名为 `world-monitor` 且旁边有 `vite.config.ts`，就在其中运行 `npm run dev`，并传入用户的全部环境变量，包括 `WORLDMONITOR_API_KEY`。现在它只为 CLI 自身所在的仓库克隆启动开发服务器（`node cli/bin/worldmonitor.mjs web`），其他情况一律打开托管版仪表盘。
 
