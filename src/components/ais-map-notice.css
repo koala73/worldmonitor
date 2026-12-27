@@ -1,8 +1,9 @@
-/* Ship-data notice and source credits, bottom-left over every map renderer. */
+/* Ship-data notice and source credits, bottom-right above the tile attribution,
+   clear of the layer panel on the left. */
 .ais-map-notice {
   position: absolute;
-  left: 10px;
-  bottom: 18px;
+  right: 10px;
+  bottom: 30px; /* above the WebGL badge and the tile attribution */
   z-index: 100;
   max-width: min(440px, calc(100% - 20px));
   padding: 4px 8px;
@@ -27,3 +28,7 @@
   overflow-wrap: anywhere;
 }
 .ais-panel-credits a { color: var(--text-dim); text-decoration: underline; }
+/* The phone map puts its Layers and Legend buttons along the bottom edge. */
+@media (max-width: 768px) {
+  .ais-map-notice { bottom: 44px; }
+}

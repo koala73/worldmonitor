@@ -53,8 +53,8 @@ export function fillAisMapNotice(el: HTMLElement, sources: readonly string[]): v
     const details = document.createElement('details');
     details.className = 'ais-map-notice-credits';
     const summary = document.createElement('summary');
-    summary.append(`${t('components.map.aisCredits')} `);
-    appendParts(summary, credit.short);
+    // Plain text, so a tap anywhere on the line opens the list; the links sit in the list.
+    summary.textContent = `${t('components.map.aisCredits')} ${credit.short.map((part) => part.text).join('')}`;
     details.append(summary);
     const list = document.createElement('ul');
     for (const line of credit.full) {

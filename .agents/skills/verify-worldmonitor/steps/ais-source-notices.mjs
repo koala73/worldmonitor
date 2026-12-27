@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { seedProfile, waitForBoot, waitForMap } from './_profile.mjs';
+
+// AIS source credits, the not-for-navigation notice and the "No AIS coverage"
+// label (#11665).
+// CONTROLLED DATA: the vessel snapshot is a stub whose status.sources is
+// WM_VERIFY_AIS_SOURCES (default "pelyr"). The chokepoint status is the JSON
+// file named by WM_VERIFY_CHOKEPOINT_FIXTURE, produced by running the real
+// handler with a stubbed relay and Redis. Neither proves a live feed.
+// WM_VERIFY_MOBILE=1 uses a 390px viewport; WM_VERIFY_HEADED=1 draws deck.gl.
+const SOURCES = (process.env.WM_VERIFY_AIS_SOURCES ?? 'pelyr').split(',').filter(Boolean);
+const FIXTURE = process.env.WM_VERIFY_CHOKEPOINT_FIXTURE;
+
+function vesselSnapshot() {
+  const zone = (id, lat, lon, ships) => ({
+    id, name: id, location: { latitude: lat, longitude: lon }, intensity: 0.6, deltaPct: 0, shipsPerDay: ships, note: '',
+  });
+  return {
+    snapshot: {
+      snapshotAt: Date.now(),
+      sequence: 1,
+      densityZones: [zone('malacca-1', 2.5, 101.5, 120), zone('dover-1', 51.0, 1.5, 90), zone('gibraltar-1', 36.0, -5.4, 70)],
+      disruptions: [],
+      status: { connected: true, vessels: 1200, messages: 50000, sources: SOURCES },
+      candidateReports: [],
+      tankerReports: [],
+    },
+    fetchedAt: Date.now(),
+    dataAvailable: true,
+  };
+}
+
+export default async function ({ page, base, shot, log }) {
+  assert.ok(FIXTURE, 'set WM_VERIFY_CHOKEPOINT_FIXTURE to a chokepoint status JSON file');
+  const chokepoints = JSON.parse(readFileSync(FIXTURE, 'utf8'));
+  const mobile = process.env.WM_VERIFY_MOBILE === '1';
+  await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+
+  await page.route('**/api/maritime/v1/get-vessel-snapshot*', (route) => route.fulfill({ json: vesselSnapshot() }));
+  await page.route('**/api/supply-chain/v1/get-chokepoint-status*', (route) => route.fulfill({ json: chokepoints }));
+  // The basemap hosts allow only production origins; re-serve them with CORS.
+  await page.route(/r2\.dev\/.*\.pmtiles|maps\.worldmonitor\.app\//, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });
+  });
+
+  await seedProfile(page);
+  await page.goto(`${base}/dashboard?layers=ais,military&lat=20&lon=50&zoom=2.4`, { waitUntil: 'domcontentloaded' });
+  await waitForBoot(page);
+  if (mobile) await page.locator('[data-mobile-tab="map"]').click().catch(() => {});
+  const renderer = await waitForMap(page);
+  log('CONTROLLED snapshot', { sources: SOURCES, renderer, mobile, aisSources: chokepoints.aisSources });
+
+  const notice = page.locator('#mapContainer .ais-map-notice');
+  await notice.waitFor({ state: 'visible', timeout: 60_000 });
+  await page.waitForFunction(
+    (want) => {
+      const el = document.querySelector('#mapContainer .ais-map-notice');
+      return !!el && (want ? !!el.querySelector('.ais-map-notice-credits') : !el.querySelector('.ais-map-notice-credits'));
+    },
+    SOURCES.includes('pelyr'),
+    { timeout: 60_000 },
+  );
+  const noticeText = await notice.innerText();
+  log('map notice:', noticeText);
+  assert.match(noticeText, /Ship positions may be incomplete or delayed\. Not for navigation, safety or compliance\./);
+  if (SOURCES.includes('pelyr')) {
+    assert.match(noticeText, /No AIS coverage: Suez Canal, Strait of Hormuz, Bab el-Mandeb|No AIS coverage: Strait of Hormuz, Suez Canal, Bab el-Mandeb/);
+    assert.match(noticeText, /Pelyr/);
+    await shot(`map-notice-${SOURCES.join('+')}-${mobile ? 'mobile' : 'desktop'}-collapsed`);
+    await notice.locator('.ais-map-notice-credits summary').click();
+    const full = await notice.innerText();
+    assert.match(full, /AIS data from Pelyr \(pelyr\.com\), Pelyr Data Licence 2\.0\./);
+    assert.match(full, /Source: Fintraffic \/ digitraffic\.fi, license CC 4\.0 BY\./);
+  } else {
+    assert.doesNotMatch(noticeText, /No AIS coverage|Pelyr/);
+  }
+  await shot(`map-notice-${SOURCES.join('+')}-${mobile ? 'mobile' : 'desktop'}`);
+
+  // A renderer switch empties the map container; the notice must come back.
+  if (renderer === 'deckgl') {
+    await page.locator('.map-dim-btn[data-mode="globe"]').click();
+    await page.waitForFunction(() => document.querySelector('#mapContainer')?.classList.contains('globe-mode'), null, { timeout: 60_000 });
+    await notice.waitFor({ state: 'visible', timeout: 30_000 });
+    await shot(`map-notice-${SOURCES.join('+')}-globe`);
+    await page.locator('.map-dim-btn[data-mode="flat"]').click();
+    await page.waitForFunction(() => document.querySelector('#mapContainer')?.classList.contains('deckgl-mode'), null, { timeout: 60_000 });
+    await notice.waitFor({ state: 'visible', timeout: 30_000 });
+    assert.match(await notice.innerText(), /Not for navigation/);
+  }
+
+  // The supply-chain panel's chokepoint cards.
+  const panel = page.locator('#panelsGrid .panel[data-panel="supply-chain"]');
+  if (mobile) await page.locator('[data-mobile-tab="today"]').first().click().catch(() => {});
+  await panel.waitFor({ state: 'attached', timeout: 60_000 });
+  await panel.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => {
+    const el = document.querySelector('#panelsGrid .panel[data-panel="supply-chain"]');
+    return !!el && /Strait of Hormuz/.test(el.textContent || '');
+  }, null, { timeout: 60_000 });
+  const panelText = await panel.innerText();
+  if (SOURCES.includes('pelyr')) {
+    assert.match(panelText, /No AIS coverage/);
+    assert.match(panelText, /Ship data: Pelyr/);
+  } else {
+    assert.doesNotMatch(panelText, /No AIS coverage|Ship data:/);
+  }
+  await shot(`supply-chain-${SOURCES.join('+')}-${mobile ? 'mobile' : 'desktop'}`);
+  return { renderer, sources: SOURCES };
+}

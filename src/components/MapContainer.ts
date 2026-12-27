@@ -263,7 +263,8 @@ export class MapContainer {
   private rendererDemandRequested = false;
   private releaseRendererDemand: (() => void) | null = null;
   private destroyed = false;
-  private readonly stopAisSourcesWatch = onAisSourcesChange(() => this.renderAisNotice());
+  private aisNotice: HTMLDivElement | null = null;
+  private stopAisSourcesWatch: (() => void) | null = null;
   private pendingCenter: PendingCenter | null = null;
   private pendingViewportActions: PendingViewportAction[] = [];
   private focusOutline: MapFocusOutline | null = null;
@@ -1402,18 +1403,20 @@ export class MapContainer {
 
   // Ship-data notice and AIS source credits, shown while a layer draws AIS positions.
   private renderAisNotice(layers: MapLayers = this.getState().layers): void {
-    let notice = this.container.querySelector<HTMLDivElement>(':scope > .ais-map-notice');
     if (this.destroyed || !showsAisShips(layers)) {
-      notice?.remove();
+      this.aisNotice?.remove();
+      this.aisNotice = null;
       return;
     }
-    if (!notice) {
-      notice = document.createElement('div');
-      notice.className = 'ais-map-notice';
-      notice.setAttribute('role', 'note');
-      this.container.appendChild(notice);
+    if (!this.aisNotice) {
+      this.aisNotice = document.createElement('div');
+      this.aisNotice.className = 'ais-map-notice';
+      this.aisNotice.setAttribute('role', 'note');
     }
-    fillAisMapNotice(notice, getAisSources());
+    // A renderer switch empties the container, so re-attach after one.
+    if (this.aisNotice.parentNode !== this.container) this.container.appendChild(this.aisNotice);
+    this.stopAisSourcesWatch ??= onAisSourcesChange(() => this.renderAisNotice());
+    fillAisMapNotice(this.aisNotice, getAisSources());
   }
 
   private renderUkmtoStatus(enabled = this.getState().layers.ais): void {
@@ -2326,7 +2329,8 @@ export class MapContainer {
   }
 
   public destroy(): void {
-    this.stopAisSourcesWatch();
+    this.stopAisSourcesWatch?.();
+    this.stopAisSourcesWatch = null;
     this.mapControl = null;
     this.emergencyLayer.destroy();
     this.notamAirspaceLayer.destroy();
