@@ -928,8 +928,16 @@ function nearestLabel(text, start, end, lang, tables, spans) {
           const clauseBreak = /[,，、;；]/;
           const gap = (from, to) => text.slice(from, to);
           const immediate = (part) => /^[\s人名人명]*$/u.test(part) || /^[\s]*คน[\s]*$/u.test(part);
-          // Approximation words may sit between a leading role and its count.
-          const leads = (part) => immediate(part.replace(/نحو|حوالي|قرابة|أكثر\s+من|ما\s+لا\s+يقل\s+عن|nearly|about|around|over|approximately|almost|roughly/giu, ' '));
+          // A following clock is not the count a casualty role belongs to.
+          const timeCount = (span) => /^(?::\d{2}|\s*(?:[ap]\.?m\.?|uhr)\b)/i.test(text.slice(span.end));
+          // Approximation words may bridge only when the role starts a clause.
+          // "killed around 3" stays with the earlier count; "ومقتل نحو 3" leads 3.
+          const clauseStart = /(?:^|[,，、;；]|\b(?:and|und|or|oder|et)\s+|[وف]\s*)$/iu.test(text.slice(0, abs));
+          const leads = (part) => {
+            if (timeCount(next)) return Boolean(0);
+            if (immediate(part)) return Boolean(1);
+            return clauseStart && immediate(part.replace(/نحو|حوالي|قرابة|أكثر\s+من|ما\s+لا\s+يقل\s+عن|nearly|about|around|over|approximately|almost|roughly/giu, ' '));
+          };
           const beforeBroken = clauseBreak.test(gap(before.end, abs));
           const afterBroken = clauseBreak.test(gap(absEnd, next.start));
           const leadsNext = leads(gap(absEnd, next.start));

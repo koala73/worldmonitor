@@ -535,14 +535,17 @@ const DIGIT_AFTER_RE = /^[(\s]*\p{Nd}/u;
 function wordNumbersIn(text, lang, source) {
   const byValue = new Map();
   for (const { re, number, spelled, needs } of WORD_NUMBERS[lang] ?? []) {
-    const found = [...text.matchAll(re)]
-      .filter((m) => !DIGIT_BEFORE_RE.test(text.slice(0, m.index)) && !DIGIT_AFTER_RE.test(text.slice(m.index + m[0].length))).length;
-    const entry = byValue.get(number.values[0]) ?? { number, usable: 0, left: -(spelled ? source.match(spelled)?.length ?? 0 : 0) };
-    entry.left += found;
-    if (!needs || needs.test(source)) entry.usable += found;
+    const matches = [...text.matchAll(re)]
+      .filter((m) => !DIGIT_BEFORE_RE.test(text.slice(0, m.index)) && !DIGIT_AFTER_RE.test(text.slice(m.index + m[0].length)));
+    const entry = byValue.get(number.values[0]) ?? { number, spans: [], usable: 0, left: -(spelled ? source.match(spelled)?.length ?? 0 : 0) };
+    entry.spans.push(...matches.map((m) => ({ start: m.index, end: m.index + m[0].length })));
+    entry.left += matches.length;
+    if (!needs || needs.test(source)) entry.usable += matches.length;
     byValue.set(number.values[0], entry);
   }
-  return [...byValue.values()].flatMap(({ number, usable, left }) => new Array(Math.max(0, Math.min(usable, left))).fill(number));
+  return [...byValue.values()].flatMap(({ number, spans, usable, left }) => (
+    spans.slice(0, Math.max(0, Math.min(usable, left))).map((span) => ({ ...number, ...span }))
+  ));
 }
 
 const EN_TEN_ORDINALS = ['twentieth', 'thirtieth'];
@@ -881,8 +884,12 @@ function numbersKept(sourceText, outText, lang) {
   // Source digits still have to appear as digits or WORD_NUMBERS.
   // When the source also spells a number, a recognized spelled output can cover
   // a source digit ("3 children" / "Drei Kinder"), still one-to-one.
+  // The same occurrence must not also enter as a WORD_NUMBERS record: "واحد"
+  // would otherwise cover both source ones in "1 killed and 1 injured".
   // A source with no spelled number still licenses output digits from the whole pool.
-  const coverage = sourceSpelled.length ? [...outputPool, ...outSpelled] : outputPool;
+  const overlapsSpan = (a, b) => a.start != null && b.start != null && a.start < b.end && b.start < a.end;
+  const coverageWords = words.filter((word) => !outSpelled.some((spelled) => overlapsSpan(word, spelled)));
+  const coverage = sourceSpelled.length ? [...got, ...coverageWords, ...outSpelled] : outputPool;
   return allPaired(want, coverage, sameBound)
     && (sourceSpelled.length || allPaired(got, sourcePool, licensesDigit));
 }

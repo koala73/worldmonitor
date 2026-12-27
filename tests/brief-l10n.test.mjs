@@ -1123,6 +1123,7 @@ describe('translate prompt and parser', () => {
       assert.deepEqual(values('二〇二六年', 'zh'), [2026]);
       assert.deepEqual(values('二五人死亡', 'zh'), [25]);
       assert.deepEqual(values('三十人死亡', 'zh'), [30]);
+      // Current parser value for the scale approximation 三四十, unchanged by this check.
       assert.deepEqual(values('三四十人', 'zh'), [40]);
       assert.deepEqual(values('一二个人', 'zh'), []);
       assert.deepEqual(values('قتل ثلاثة أشخاص الأحد.', 'ar'), [3]);
@@ -1139,6 +1140,12 @@ describe('translate prompt and parser', () => {
         ['Five people were killed.', '二五人死亡。', 'zh'],
         ['Seven killed, three injured.', 'مقتل 7 أشخاص ومقتل نحو 3 أشخاص.', 'ar'],
         ['One man reportedly described how several children were pulled from the rubble.', '瓦礫から1人が引き出されたと男性が述べた。', 'ja'],
+        ['1 person was killed and 1 person was injured; three people are missing.', 'قتل شخص واحد، وثلاثة أشخاص مفقودون.', 'ar'],
+        ['7 people were killed around 3 PM.', '7 Menschen wurden verletzt gegen 3 Uhr.', 'de'],
+      ]);
+      accept([
+        ['7 people were killed around 3 PM.', '7 Menschen wurden getötet gegen 3 Uhr.', 'de'],
+        ['3 children and three women were killed in the attack.', 'Drei Kinder und 3 Frauen wurden bei dem Angriff getötet.', 'de'],
       ]);
     });
   });
