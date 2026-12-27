@@ -8,6 +8,11 @@ import { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut } from '@/utils/analytics-op
 import { CLOUD_PREFS_APPLIED_EVENT, CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
 import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
 import {
+  AUTH_FORM_DELAYED_EVENT,
+  AUTH_FORM_PERSISTENT_EVENT,
+  AUTH_FORM_RECOVERED_EVENT,
+  AUTH_FORM_STATUS_DOM_EVENT,
+  type AuthFormStatusDomDetail,
   AUTH_UNAVAILABLE_DOM_EVENT,
   AUTH_UNAVAILABLE_EVENT,
   CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT,
@@ -382,6 +387,9 @@ const EVENTS = {
   'checkout-unavailable': true,
   'checkout-entitlement-timeout': true,
   'auth-unavailable': true,
+  [AUTH_FORM_DELAYED_EVENT]: true,
+  [AUTH_FORM_RECOVERED_EVENT]: true,
+  [AUTH_FORM_PERSISTENT_EVENT]: true,
   'content-handoff': true,
   // API outcome telemetry — closed-vocabulary key lifecycle actions only;
   // never include key names, ids, prompts, or request/user data.
@@ -1924,6 +1932,14 @@ export function handleAuthUnavailableDomEvent(event: Event): void {
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener(AUTH_UNAVAILABLE_DOM_EVENT, handleAuthUnavailableDomEvent);
+  window.addEventListener(AUTH_FORM_STATUS_DOM_EVENT, event => {
+    const detail = (event as CustomEvent<AuthFormStatusDomDetail>).detail;
+    if (!isAuthUnavailableAction(detail?.action)) return;
+    const { action, status } = detail;
+    if (status === 'delayed') trackPrivacyRestricted(AUTH_FORM_DELAYED_EVENT, { action });
+    if (status === 'recovered') trackPrivacyRestricted(AUTH_FORM_RECOVERED_EVENT, { action });
+    if (status === 'persistent') trackPrivacyRestricted(AUTH_FORM_PERSISTENT_EVENT, { action });
+  });
 }
 
 /**
