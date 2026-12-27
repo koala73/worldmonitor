@@ -15,6 +15,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { deriveActivationAccountKey } from '../shared/activation-account-key';
 import { afterEach, describe, it } from 'node:test';
 // A successful web redirect holds the checkout guard until the page leaves
 // or a 15 s timer fires. Return the buyer from the back-forward cache after
@@ -27,6 +28,7 @@ afterEach(() => {
 });
 
 import { build, type Plugin } from 'esbuild';
+import { DODO_PRODUCTS } from '../src/config/products.generated';
 
 interface PendingDialogOptions {
   planDisplayName: string;
@@ -41,6 +43,10 @@ interface HarnessState {
   dialogCalls: PendingDialogOptions[];
   clearAttemptReasons: string[];
   entitlementTimeoutCount: number;
+  existingPro?: boolean;
+  userId?: string;
+  notifyAuth?: () => void;
+  activationPending?: boolean;
   openSignInCalls: number;
   sentryMessages: Array<{ message: string; options: Record<string, unknown> }>;
   signedIn: boolean;
@@ -180,7 +186,7 @@ const stubSources: Record<string, string> = {
   './clerk': `
     export const getCurrentClerkUser = () => (
       globalThis.__pendingDialogHarness.signedIn
-        ? { id: 'user_1', email: 'pro@example.com' }
+        ? { id: globalThis.__pendingDialogHarness.userId ?? 'user_1', email: 'pro@example.com' }
         : null
     );
     export const getClerkToken = async () => 'tok_test';
@@ -219,11 +225,15 @@ const stubSources: Record<string, string> = {
   './auth-state': `
     export const getAuthState = () => ({
       user: globalThis.__pendingDialogHarness.signedIn
-        ? { id: 'user_1', email: 'pro@example.com', name: 'Pro', role: 'free' }
+        ? { id: globalThis.__pendingDialogHarness.userId ?? 'user_1', email: 'pro@example.com', name: 'Pro', role: 'free' }
         : null,
       isPending: false,
     });
-    export const subscribeAuthState = () => () => {};
+    export const subscribeAuthState = (listener) => {
+      const harness = globalThis.__pendingDialogHarness;
+      harness.notifyAuth = () => listener(getAuthState());
+      return () => { harness.notifyAuth = undefined; };
+    };
   `,
   './checkout-attempt': `
     export const saveCheckoutAttempt = () => {};
@@ -257,9 +267,11 @@ const stubSources: Record<string, string> = {
     export const buildCheckoutReportFingerprint = (input) => ['checkout-error', input.surface, input.action, input.code];
   `,
   './entitlements': `
-    export const isEntitled = () => false;
+    export const isEntitled = () => Boolean(globalThis.__pendingDialogHarness.existingPro);
     export const onEntitlementChange = () => () => {};
-    export const getEntitlementState = () => null;
+    export const getEntitlementState = () => globalThis.__pendingDialogHarness.existingPro
+      ? { planKey: 'pro_monthly', features: { desktopKeyAccess: true, apiAccess: false } }
+      : null;
     export const getEntitlementVerificationStatus = () => 'pending';
   `,
   './checkout-banner-state': `
@@ -270,7 +282,7 @@ const stubSources: Record<string, string> = {
     export const CLERK_HYDRATION_RETRY_DELAYS_MS = [2000, 5000];
     export const SIGN_IN_REQUIRED_SETTLE_MS = 2000;
     export const maskEmail = (email) => email ?? null;
-    export const setCheckoutActivationPending = () => {};
+    export const setCheckoutActivationPending = (pending) => { globalThis.__pendingDialogHarness.activationPending = pending; };
   `,
   './referral-capture': `
     export const loadActiveReferral = () => null;
@@ -389,8 +401,11 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     assert.equal(harness.assignedUrls.length, 0, 'cancel does not navigate');
   });
 
-  it('calls trackCheckoutEntitlementTimeout once when showCheckoutSuccess wait times out', async () => {
+  for (const scenario of ['free', 'Pro', 'account switch', 'sign-out']) it(`handles activation while awaiting access (${scenario})`, async () => {
     resetHarness();
+    const harness = globalThis.__pendingDialogHarness;
+    harness.existingPro = scenario === 'Pro';
+    const changingAccount = scenario === 'account switch' || scenario === 'sign-out';
     const checkout = await loadCheckoutModule();
 
     const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -404,6 +419,7 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
       return timers.length;
     };
     win.clearTimeout = () => {};
+    let removed = false;
     const makeEl = () => ({
       id: '',
       className: '',
@@ -414,7 +430,7 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
       setAttribute: () => {},
       addEventListener: () => {},
       appendChild: () => {},
-      remove: () => {},
+      remove: () => { removed = true; },
     });
     Object.defineProperty(globalThis, 'document', {
       configurable: true,
@@ -432,9 +448,26 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     });
 
     try {
-      checkout.showCheckoutSuccess({ waitForEntitlement: true });
+      checkout.showCheckoutSuccess({
+        waitForEntitlement: true,
+        buyerKey: deriveActivationAccountKey('user_1')!,
+        productId: changingAccount ? DODO_PRODUCTS.PRO_MONTHLY : DODO_PRODUCTS.API_STARTER_MONTHLY,
+        email: 'pro@example.com',
+      });
       const timeoutTimer = timers.find((t) => t.ms === 30_000);
       assert.ok(timeoutTimer, '30s entitlement timeout timer must be registered');
+      if (changingAccount) {
+        harness.signedIn = scenario === 'account switch';
+        harness.userId = 'user_2';
+        harness.existingPro = true;
+        harness.notifyAuth!();
+        assert.equal(removed, true);
+        assert.equal(harness.activationPending, false);
+        assert.equal(harness.notifyAuth, undefined);
+        timeoutTimer.fn();
+        assert.equal(harness.entitlementTimeoutCount, 0);
+        return;
+      }
       timeoutTimer.fn();
       assert.equal(globalThis.__pendingDialogHarness.entitlementTimeoutCount, 1);
       const report = globalThis.__pendingDialogHarness.sentryMessages.at(-1);

@@ -124,7 +124,8 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     const unreserved = renderDigestEmailHtml({ stories, nowMs: Date.now() });
     assert.ok(Buffer.byteLength(fillFooter(unreserved.html)) > DIGEST_EMAIL_MAX_HTML_BYTES, 'fixture exceeds the cap without footer reservation');
     const run = runInNewContext(`${sendEmail}\n${main}\nmain`, {
-      Date, Map, Set, AbortSignal, Buffer, createHash, process: { env: {} }, console: { log() {}, warn() {} },
+      Date, Map, Set, AbortSignal, Buffer, createHash, process: { env: {}, exit: (code: number) => assert.equal(code, 1) }, console: { log() {}, warn() {} },
+      flushPendingLlmEvents: async () => {},
       DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor, engagementTagsFor,
       appendUnsubscribeText, listUnsubscribeHeaders, resend: {}, RESEND_FROM: 'brief@example.com',
       withDeliveryReports: async (deliver: () => Promise<unknown>) => deliver(),
@@ -171,5 +172,6 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     assert.equal(channelReads, 1);
     assert.equal(sends, proof === 'verified' ? 1 : 0);
     assert.equal(metadata[0].sentCount, proof === 'verified' ? 1 : 0);
+    assert.equal(metadata[0].status, proof === 'legacy' ? 'error' : undefined);
   });
 }
