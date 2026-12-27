@@ -4696,7 +4696,7 @@ dependencies = [
 
 [[package]]
 name = "world-monitor"
-version = "2.11.11"
+version = "2.11.12"
 dependencies = [
  "base64 0.22.1",
  "dbus-secret-service",
