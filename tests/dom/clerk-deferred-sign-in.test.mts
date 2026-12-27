@@ -194,6 +194,8 @@ describe('Sign In clicked before Clerk loads', () => {
       }));
       expect(fake.openSignIn).toHaveBeenCalledTimes(1);
       expect(document.querySelector('.toast-notification')?.textContent).toContain('Sign in could not open');
+      expect(document.body.textContent).toContain('clerk.worldmonitor.app');
+      expect(document.body.textContent).toContain('support@worldmonitor.app');
       fake.openSignIn.mockImplementation(mountForm);
       const retry = document.querySelector<HTMLButtonElement>('.toast-notification-action')!;
       retry.click();
@@ -386,7 +388,7 @@ describe('Sign In clicked before Clerk loads', () => {
       if (name === 'start_desktop_browser_sign_in') return start;
       if (name === 'cancel_desktop_browser_sign_in') cancel();
     });
-    const toast = vi.fn();
+    const toast = vi.fn((await vi.importActual<typeof import('@/utils/toast')>('@/utils/toast')).showToast);
     vi.doMock('@/config/desktop-runtime', () => ({ isDesktopRuntime: () => true }));
     vi.doMock('@/services/clerk-desktop-relay', () => ({ installClerkDesktopRelay: () => true }));
     vi.doMock('@/services/tauri-bridge', () => ({ invokeTauri: invoke }));
@@ -399,9 +401,18 @@ describe('Sign In clicked before Clerk loads', () => {
       await clerk.openSignIn();
       await vi.waitFor(() => expect(toast).toHaveBeenCalledWith('Finish signing in in your browser.', 6000));
       expect(waiting).toHaveBeenCalledOnce();
+      vi.useFakeTimers();
+      fake.openSignIn.mockImplementationOnce(() => {});
       waiting.mock.calls[0]![0].onInApp();
       expect(fake.openSignIn).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(40_000);
+      document.querySelector<HTMLButtonElement>('.toast-notification-action')!.click();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(fake.openSignIn).toHaveBeenCalledTimes(2);
+      expect(waiting).toHaveBeenCalledOnce();
+      expect(invoke.mock.calls.filter(([name]) => name === 'start_desktop_browser_sign_in')).toHaveLength(1);
     } finally {
+      vi.useRealTimers();
       vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', previousKey);
       vi.doUnmock('@/config/desktop-runtime');
       vi.doUnmock('@/services/clerk-desktop-relay');

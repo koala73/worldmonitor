@@ -733,7 +733,11 @@ const LATE_AUTH_FORM_WAIT_MS = 30_000;
 
 let currentSurfaceAttempt: AbortController | undefined;
 
-function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: SignupIntent): Promise<void> {
+function openClerkSurface(
+  action: 'open-sign-in' | 'open-sign-up',
+  source: SignupIntent,
+  route: 'auto' | 'in-app' = 'auto',
+): Promise<void> {
   const attempt = new AbortController();
   const { signal } = attempt;
   const activateAttempt = (): void => {
@@ -801,7 +805,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
       const reopen = () => {
         if (stale() || document.hidden || hasUsableAuthForm()) return;
         if (isClerkSignInOpen() && performance.now() < deadline) scheduleNextFrame(reopen);
-        else void openClerkSurface(action, source);
+        else void openClerkSurface(action, source, 'in-app');
       };
       scheduleNextFrame(reopen);
     };
@@ -817,8 +821,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
       authFormDiagnostics.set(error, form);
       reportClerkSurfaceFailure(action, 'auth-form-not-visible', error, {
         ...defaultSurfaceFailureEffects,
-        notify: () => showNotice(action === 'open-sign-in' ? 'Sign in could not open.' : 'Create account could not open.',
-          { label: 'Try again', onClick: retry }),
+        notify: message => showNotice(message, { label: 'Try again', onClick: retry }),
       });
     };
     const showNotice = (message: string, button?: ToastAction) => {
@@ -866,7 +869,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   // in-app card as the fallback.
   const openForRuntime = async (): Promise<void> => {
     if (signal.aborted) return;
-    if (PUBLISHABLE_KEY && usesDesktopBrowserSignIn(desktopRelayActive, clerkFapiHost(PUBLISHABLE_KEY))) {
+    if (route === 'auto' && PUBLISHABLE_KEY && usesDesktopBrowserSignIn(desktopRelayActive, clerkFapiHost(PUBLISHABLE_KEY))) {
       // A duplicate click rejected by the desktop guard must leave the
       // admitted run's in-app fallback and error reporting intact.
       void startDesktopBrowserSignIn(openSurface, activateAttempt).catch(onFail('desktop-browser-sign-in'));
