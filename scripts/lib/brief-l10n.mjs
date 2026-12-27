@@ -2,8 +2,11 @@
 // synthesis stay English; this module builds a version-5 sibling plus an
 // in-memory localized synthesis. Shared story text is translated on the
 // default route with a cross-user cache; per-user prose (lead, signals,
-// synthesis threads) goes through that user's routing-policy deps. Any
-// failure returns ok:false and the caller sends the whole brief in English.
+// synthesis threads) goes through that user's routing-policy deps. A story
+// with a text that has no valid translation stays in English as a whole,
+// marked `lang: 'en'`. A failure outside the stories (lead, signals, threads,
+// category labels), or in every story, returns ok:false and the caller sends
+// the whole brief in English.
 
 import { createHash } from 'node:crypto';
 
@@ -1019,6 +1022,8 @@ function batchBySourceChars(texts, maxChars) {
 /**
  * One model call for one batch, plus one more for only the items it got wrong.
  * `map` holds the valid translations, `faults` the check each other text failed.
+ * Never rejects: a call that throws or outlives the deadline fails only the
+ * texts it carried, so what an earlier attempt got right is kept.
  */
 async function translateBatch(batch, { lang, deps, callOpts, deadlineAt }) {
   const map = new Map();
@@ -1026,16 +1031,24 @@ async function translateBatch(batch, { lang, deps, callOpts, deadlineAt }) {
   let pending = batch;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const remainingMs = deadlineAt - Date.now();
-    if (remainingMs < MIN_MODEL_CALL_MS) return { map, faults, timedOut: attempt === 0, retries: 0 };
+    if (remainingMs < MIN_MODEL_CALL_MS) {
+      if (attempt === 0) faults = new Map(pending.map((text) => [text, 'timeout']));
+      return { map, faults, timedOut: attempt === 0, retries: 0 };
+    }
     const items = pending.map((text, i) => ({ id: `t${i}`, text }));
     const { system, user } = buildTranslatePrompt(items, lang);
-    const raw = await deps.callLLM(system, user, {
+    const call = Promise.resolve().then(() => deps.callLLM(system, user, {
       ...callOpts,
       timeoutMs: Math.min(callOpts.timeoutMs, remainingMs),
       deadlineAt,
       allowedProviders: BRIEF_LLM_ALLOWED_PROVIDERS,
       modelOverrides: BRIEF_LLM_MODEL_OVERRIDES,
-    });
+    })).then((raw) => ({ raw }), () => ({ lost: 'error' }));
+    const { raw, lost, timedOut } = await withTimeout(call, remainingMs);
+    if (lost || timedOut) {
+      faults = new Map(pending.map((text) => [text, lost ?? 'timeout']));
+      return { map, faults, timedOut: timedOut === true, retries: attempt };
+    }
     const read = readTranslateOutput(raw, items, lang);
     faults = new Map();
     for (const { id, text } of items) {
@@ -1050,9 +1063,9 @@ async function translateBatch(batch, { lang, deps, callOpts, deadlineAt }) {
 }
 
 /**
- * Translate unique texts. `map` is Map<text, translated>, or null when any
- * text failed; `fresh` holds every newly validated translation, including the
- * good ones beside a failure, so they are still cached.
+ * Translate unique texts. `map` is Map<text, translated> and holds only valid
+ * translations: a text that failed is absent. `fresh` holds the newly
+ * validated ones, to be cached.
  * @param {string[]} texts
  */
 async function translateTexts(texts, { lang, deps, keyFor, callOpts, deadlineAt, batchesFor = (misses) => batchBySourceChars(misses, BATCH_SOURCE_CHARS) }) {
@@ -1075,14 +1088,14 @@ async function translateTexts(texts, { lang, deps, keyFor, callOpts, deadlineAt,
   stats.batches = batches.length;
   const started = Date.now();
   const outcomes = await Promise.all(batches.map((batch) =>
-    translateBatch(batch, { lang, deps, callOpts, deadlineAt }).catch(() => ({ map: new Map(), faults: new Map(batch.map((text) => [text, 'error'])), timedOut: false, retries: 0 }))));
+    translateBatch(batch, { lang, deps, callOpts, deadlineAt })));
   stats.ms = Date.now() - started;
   const fresh = outcomes.flatMap((o) => [...o.map]);
   for (const [text, translated] of fresh) result.set(text, translated);
   const faults = new Map(outcomes.flatMap((o) => [...o.faults]));
   stats.retries = outcomes.reduce((n, o) => n + o.retries, 0);
   const timedOut = outcomes.some((o) => o.timedOut);
-  return { map: faults.size > 0 || timedOut ? null : result, stats, fresh, faults, timedOut };
+  return { map: result, stats, fresh, faults, timedOut };
 }
 
 function uniqueTexts(values) {
@@ -1097,9 +1110,18 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+/** Thrown when text that must be translated has no valid translation. */
+class MissingTranslation extends Error {}
+
+// Never falls back to the source text: English is shown only where it is
+// marked as English.
 function tr(map, value) {
-  return nonEmpty(value) ? map.get(value) ?? value : value;
+  if (!nonEmpty(value)) return value;
+  if (!map.has(value)) throw new MissingTranslation();
+  return map.get(value);
 }
+
+const storyTexts = (story) => uniqueTexts([story.headline, story.description, story.whyMatters]);
 
 function buildLocalizedStory(story, shared) {
   /** @type {Record<string, unknown>} */
@@ -1117,8 +1139,24 @@ function buildLocalizedStory(story, shared) {
   return out;
 }
 
-function translateThreads(threads, user) {
-  return threads.map((t) => ({ tag: tr(user, t.tag), teaser: tr(user, t.teaser) }));
+function translateThreads(threads, map, isEnglish) {
+  return threads.map((t) => (isEnglish(t)
+    ? { tag: t.tag, teaser: t.teaser, lang: 'en' }
+    : { tag: tr(map, t.tag), teaser: tr(map, t.teaser) }));
+}
+
+/**
+ * The outcome fields of the cron's per-brief log line. A brief with some
+ * stories left in English is `partial`, neither `ok` nor `fallback`.
+ * @param {{ ok: boolean, reason?: string, stats?: any }} outcome
+ * @param {number} storyCount
+ */
+export function briefL10nOutcome(outcome, storyCount) {
+  if (!outcome.ok) return `outcome=fallback reason=${outcome.reason}`;
+  const english = outcome.stats?.englishStories ?? 0;
+  return english > 0
+    ? `outcome=partial reason=story-failed english_stories=${english}/${storyCount}`
+    : 'outcome=ok reason=none';
 }
 
 /**
@@ -1150,7 +1188,7 @@ export async function localizeBrief(input) {
   // shared call, an instruction in one story's headline could rewrite another
   // story's translation, and that row is cached for every reader of the
   // language. A story can then only rewrite its own text.
-  const storyGroups = stories.map((s) => uniqueTexts([s.headline, s.description, s.whyMatters]));
+  const storyGroups = stories.map(storyTexts);
   // A text more than one story carries (a copied description), or that is
   // also a category label, has a cache row other stories read. It goes in a
   // call of its own, never next to one story's other fields.
@@ -1261,47 +1299,61 @@ export async function localizeBrief(input) {
     await withTimeout(Promise.all(writes.map((write) => Promise.resolve().then(write).catch(() => {}))), writeBudgetMs);
   }
 
-  if (shared.timedOut || user.timedOut) return { ok: false, reason: 'timeout', stats };
-  if (!shared.map) return { ok: false, reason: 'shared-invalid', stats };
-  if (!user.map) return { ok: false, reason: 'user-invalid', stats };
+  const sharedReason = shared.timedOut ? 'timeout' : 'shared-invalid';
+  // One failed text keeps its whole story in English: never half a story.
+  const translated = storyGroups.map((group) => group.every((text) => shared.map.has(text)));
+  stats.englishStories = translated.filter((ok) => !ok).length;
+  if (stats.englishStories === stories.length) return { ok: false, reason: sharedReason, stats };
+  if (user.faults.size > 0) return { ok: false, reason: user.timedOut ? 'timeout' : 'user-invalid', stats };
 
-  const all = new Map([...shared.map, ...user.map]);
-  const localizedStories = stories.map((s) => buildLocalizedStory(s, shared.map));
-  let threads = deriveThreadsFromOrderedStories(localizedStories);
-  if (threads.length === 0) threads = translateThreads(canonicalThreads, all);
-
-  const localized = {
-    version: BRIEF_LOCALIZED_ENVELOPE_VERSION,
-    lang,
-    issuedAt: envelope.issuedAt,
-    data: {
-      user: data.user,
-      issue: data.issue,
-      date: data.date,
-      dateLong: formatBriefDate(lang, data.date, 'long'),
-      digest: {
-        greeting: briefT(lang, greetingKey(digest.greeting)),
-        lead: tr(all, digest.lead),
-        numbers: digest.numbers,
-        threads,
-        signals: signals.map((s) => tr(all, s)),
-      },
-      stories: localizedStories,
-    },
+  // A thread made from an English story stays in English with it, even when its
+  // text was translated. When several stories carry the text, the thread's tag
+  // (the story's category) says which one it was made from.
+  const isEnglishThread = ({ tag, teaser }) => {
+    const carrying = stories.map((_, i) => i).filter((i) => storyGroups[i].includes(teaser));
+    const tagged = carrying.filter((i) => stories[i].category === tag);
+    const from = tagged.length > 0 ? tagged : carrying;
+    return from.length > 0 && from.every((i) => !translated[i]);
   };
+  const all = new Map([...shared.map, ...user.map]);
+  let localized;
+  let localizedSynthesis = null;
   try {
+    const localizedStories = stories.map((s, i) => (translated[i] ? buildLocalizedStory(s, shared.map) : { ...s, lang: 'en' }));
+    let threads = deriveThreadsFromOrderedStories(localizedStories);
+    if (threads.length === 0) threads = translateThreads(canonicalThreads, all, isEnglishThread);
+    localized = {
+      version: BRIEF_LOCALIZED_ENVELOPE_VERSION,
+      lang,
+      issuedAt: envelope.issuedAt,
+      data: {
+        user: data.user,
+        issue: data.issue,
+        date: data.date,
+        dateLong: formatBriefDate(lang, data.date, 'long'),
+        digest: {
+          greeting: briefT(lang, greetingKey(digest.greeting)),
+          lead: tr(all, digest.lead),
+          numbers: digest.numbers,
+          threads,
+          signals: signals.map((s) => tr(all, s)),
+        },
+        stories: localizedStories,
+      },
+    };
     assertBriefEnvelope(localized);
-  } catch {
-    return { ok: false, reason: 'assert', stats };
-  }
-
-  const localizedSynthesis = synthesis
-    ? {
+    if (synthesis) {
+      localizedSynthesis = {
         lead: tr(all, synthesis.lead),
-        threads: translateThreads(synthThreads, all),
+        threads: translateThreads(synthThreads, all, isEnglishThread),
         signals: synthSignals.map((s) => tr(all, s)),
-      }
-    : null;
+      };
+    }
+  } catch (err) {
+    // A missing translation here is text outside the stories, or the category
+    // label of a translated story: that still costs the whole brief.
+    return { ok: false, reason: err instanceof MissingTranslation ? sharedReason : 'assert', stats };
+  }
 
   return { ok: true, envelope: localized, synthesis: localizedSynthesis, stats };
 }
