@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { briefCandidateDue } from '../scripts/lib/brief-compose.mjs';
+import { mapLimit } from '../scripts/lib/brief-llm.mjs';
 import { claimDigestDelivery, parseLastSentAtRaw, resolveUncachedAccess } from '../scripts/lib/digest-redis-batch.mjs';
 
 const source = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
@@ -60,8 +61,7 @@ async function runTick(startIso, rules, { redis = new Map(), stories = [{ title:
     // The real pre-compose access pass; each lookup takes accessMin.
     runDigestAccessCache: new Map(), resolveUncachedAccess,
     getUserDigestAccessRecord: async () => { clock += accessMin * MIN; return {}; },
-    // Used by composeBriefsForRun once #12954 is merged.
-    BRIEF_COMPOSE_CONCURRENCY: 1, mapLimit: async (items, _limit, each) => { for (const item of items) await each(item); },
+    BRIEF_COMPOSE_CONCURRENCY: 2, mapLimit,
     runLastSentCache: new Map(), parseLastSentAtRaw, claimDigestDelivery,
     upstashRest: async (command, key, value) => {
       if (command === 'GET') return redis.get(key) ?? null;
