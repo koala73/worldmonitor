@@ -2820,7 +2820,7 @@ export class DataLoaderManager implements AppModule {
    * with loadAllData, and skips the work-list gate, so it reloads every tick.
    */
   refreshNews(): Promise<void> {
-    return this.newsHydrationTask(false);
+    return this.newsHydrationTask(true); // pragma: allowlist secret
   }
 
   /**

@@ -391,4 +391,52 @@ describe('empty news panels recover after two failed digest loads', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+
+  it('replays the recovery probe when a custom panel lands items before clustering finishes', async () => {
+    const { loader, internal, ctx } = await makeLoader();
+    (ctx.newsPanels as Record<string, unknown>).customTech = {
+      renderNews: vi.fn(), setDeviation: vi.fn(), setSourceCoverage: vi.fn(), setRefreshDegraded: vi.fn(),
+    };
+    (ctx.panels as Record<string, unknown>).customTech = { setSourceCoverage: vi.fn(), setRefreshDegraded: vi.fn() };
+    internal.resolveEnabledNewsCategories = () => [
+      {
+        key: 'politics',
+        feeds: [
+          { name: 'source-0', url: 'https://fixture.test/rss' },
+          { name: 'source-1', url: 'https://fixture.test/rss' },
+        ],
+        isCustom: false, // pragma: allowlist secret
+      },
+      {
+        key: 'customTech',
+        feeds: [{ name: 'source-0', url: 'https://fixture.test/custom' }],
+        isCustom: true, // pragma: allowlist secret
+      },
+    ];
+    (internal as unknown as {
+      crossEditionCategoryItems: () => Promise<{ items: Array<{ source: string; title: string; link: string; pubDate: Date }>; servedStale: boolean; complete: boolean }>;
+    }).crossEditionCategoryItems = async () => ({
+      items: [{ source: 'source-0', title: 'custom-item', link: 'https://example.com/custom', pubDate: new Date('2026-08-25T00:00:00.000Z') }],
+      servedStale: false, // pragma: allowlist secret
+      complete: true, // pragma: allowlist secret
+    });
+    let releaseClustering: (() => void) | undefined;
+    internal.clusterNewsForGeneration = () => new Promise((resolve) => {
+      releaseClustering = () => resolve({ clusters: [] });
+    });
+    const fetch = vi.mocked(globalThis.fetch);
+    failDigestTwice(fetch);
+    fetch.mockResolvedValue(Response.json(digest(1)));
+
+    const hydration = loader as unknown as { newsHydrationTask: (forceAll: boolean) => Promise<void> };
+    const load = hydration.newsHydrationTask(true); // pragma: allowlist secret
+    await vi.waitFor(() => expect(releaseClustering).toBeTypeOf('function'));
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(0);
+    releaseClustering!();
+    await load;
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  });
 });
