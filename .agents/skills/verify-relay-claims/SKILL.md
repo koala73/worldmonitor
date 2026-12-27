@@ -80,6 +80,7 @@ Not covered:
 - Two faults elsewhere. A failed channel read followed by a failed re-queue `LPUSH` can lose the alert. The relay logs it.
 - Two relays processing the same event.
 - `releaseRealtimeClaim` and `releaseDedupClaim`. Only tripwire alerts release a claim.
+- Shutdown. On SIGTERM the relay finishes the event it is sending, or puts it back on the queue after 40 s; `tests/notification-relay-shutdown.test.mjs` runs the real process.
 - A relay killed mid-event. The popped event is gone, and the one user claimed but not yet sent stays suppressed for the dedup window. `tests/notification-relay-user-concurrency.test.mjs` pins that bound.
 - Quiet hours, digests, other channels and send failures. A failed send keeps its claim, so delivery is at most once.
 
@@ -89,6 +90,6 @@ Not covered:
 |---|---|
 | relay actor | `processEvent`, `readHeldDedupKeys`, `checkDedup`, `requeueAfterChannelsFailure`, `getUserTier`, `cacheUserTier` in `scripts/notification-relay.cjs`; `recordDedupOutcome`, `releaseFailOpenFallback` in `scripts/shared/notification-dedup.cjs` |
 
-**Last confirmed against:** `e34ae72657`, plus the commit that made users take turns to claim and send.
+**Last confirmed against:** `e34ae72657`, plus the commits that made users take turns to claim and send, and that made SIGTERM wait for the event.
 
 When any covered function changes, reread it against the model, rerun the check, and move this line forward only after both pass.

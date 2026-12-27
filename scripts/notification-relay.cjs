@@ -1041,6 +1041,7 @@ async function drainBatchOnWakeDelivery() {
     r.quietHoursEnabled && r.quietHoursOverride === 'batch_on_wake' && !isInQuietHours(r),
   );
   for (const rule of batchRules) {
+    if (shuttingDown) return;
     await drainHeldForUser(rule.userId, rule.variant ?? 'full', rule.channels ?? null, rule.countries ?? null, rule.followedBeats ?? null);
   }
 }
@@ -3444,6 +3445,10 @@ async function deliverToRules(event, outcome) {
   const heldClaims = await readHeldDedupKeys(uniqueUserIds.map(claimKeyFor));
 
   const deliverRule = async (rule, sendTurn) => {
+    if (handedBack) {
+      bump('handedBack');
+      return;
+    }
     const userTier = tierByUser.get(rule.userId) ?? 0;
     if (!freeTierAllowsEvent(userTier, eventSeverity)) {
       bump('freeSeverity');
@@ -3499,6 +3504,10 @@ async function deliverToRules(event, outcome) {
 
     if (quietAction === 'hold') {
       await sendTurn.take();
+      if (handedBack) {
+        bump('handedBack');
+        return;
+      }
       const heldDedupKey = dedupKeyFor(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey);
       const dedupResult = await checkDedup(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey);
       const dedupDecision = recordDedupOutcome(dedupResult, {
@@ -3520,6 +3529,7 @@ async function deliverToRules(event, outcome) {
         bump('dedup');
         return;
       }
+      if (dedupDecision.action === 'fail_open') sentWithoutClaim = true;
       console.log(`[relay] Quiet hours hold for ${rule.userId} — queuing for batch_on_wake`);
       if (!(await holdEvent(rule.userId, rule.variant ?? 'full', JSON.stringify(event)))) {
         console.warn(`[relay] Quiet hours hold failed for ${rule.userId}: the held queue refused the event`);
@@ -3572,6 +3582,10 @@ async function deliverToRules(event, outcome) {
       impactText = sanitizeImpactText(await generateEventImpact(event, rule));
     }
     if (verifiedChannels.length > 0) await sendTurn.take();
+    if (handedBack) {
+      bump('handedBack');
+      return;
+    }
     const claim = {
       key: claimKey,
       token: randomUUID(),
@@ -3598,6 +3612,7 @@ async function deliverToRules(event, outcome) {
       bump('dedup');
       return;
     }
+    if (dedupDecision.action === 'fail_open') sentWithoutClaim = true;
 
     heldClaims.add(claimKey);
     if (verifiedChannels.length === 0) {
@@ -3724,10 +3739,86 @@ async function popNextEvent(pollNumber) {
 // The relay polls RPOP every 1s when idle; processes immediately when messages exist.
 // Advantage over pub/sub: messages survive relay restarts and are not lost.
 
-// Set on SIGTERM so the loop pops nothing it could not log.
+// Set on SIGTERM: the loop pops nothing more and the quiet-hours drain starts
+// no other user.
 let shuttingDown = false;
+// What SIGTERM waits for. The event was popped, so nothing else would send it;
+// a held batch that was sent but not yet removed would be sent again.
+let eventInProgress = Promise.resolve();
+let quietDrainInProgress = Promise.resolve();
+// The event being delivered, as popped, and whether an alert went out for it
+// without a stored claim, which another relay could not see.
+let poppedEvent = null;
+let sentWithoutClaim = false;
+// Set when the event goes back on the queue: this relay starts no more users.
+let handedBack = false;
+
+// With the score-log wait, 55 s of the 60 s Railway gives the service
+// (drainingSeconds). With less than that, SIGKILL lands during the wait and costs what it would without it.
+const SHUTDOWN_FINISH_MS = 40_000;
+const SHUTDOWN_LAST_SEND_MS = 10_000;
+const SHUTDOWN_HAND_BACK_MS = 3000;
 // Bounded, so a stalled Upstash cannot hold a deploy's shutdown.
 const SHUTDOWN_LOG_WAIT_MS = 2000;
+
+async function settlesWithin(work, timeoutMs) {
+  let timer;
+  const timedOut = new Promise((done) => { timer = setTimeout(done, timeoutMs, false); });
+  try {
+    return await Promise.race([work.then(() => true), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Puts an event that is taking too long back on the queue for the next relay.
+// Users who already have it hold a claim and are skipped there. The other event
+// types are left to finish: a flush must not run twice at once, and its alerts
+// stay in the held list if this relay is stopped.
+async function handBackEvent() {
+  if (!poppedEvent) return;
+  const { raw, eventType } = poppedEvent;
+  if (['channel_welcome', 'flush_quiet_held', 'investigation_tripwire_triggered'].includes(eventType)) return;
+  handedBack = true;
+  if (sentWithoutClaim) {
+    console.error(`[relay] Shutdown cut ${eventType} short; not re-queued, because an alert went out without a stored claim`);
+    return;
+  }
+  const requeued = await upstashRequest(['LPUSH', EVENT_QUEUE_KEY, raw], { signal: AbortSignal.timeout(SHUTDOWN_HAND_BACK_MS) }).catch(() => null);
+  if (requeued === null) console.error(`[relay] Shutdown cut ${eventType} short and the re-queue failed`);
+  else console.warn(`[relay] Shutdown cut ${eventType} short; re-queued for the next relay`);
+}
+
+async function shutDown() {
+  if (shuttingDown) process.exit(0);
+  console.log('[relay] SIGTERM received — shutting down');
+  shuttingDown = true;
+  const work = Promise.allSettled([eventInProgress, quietDrainInProgress]);
+  if (!(await settlesWithin(work, SHUTDOWN_FINISH_MS))) {
+    await handBackEvent();
+    if (!(await settlesWithin(work, SHUTDOWN_LAST_SEND_MS))) console.warn('[relay] Exiting with a delivery still in progress');
+  }
+  if (!(await drainShadowLog(SHUTDOWN_LOG_WAIT_MS))) console.warn('[relay] Exiting with score-log writes still in flight');
+  process.exit(0);
+}
+
+// Pops one event and delivers it. False when the queue is empty.
+async function deliverNextEvent(pollNumber) {
+  const result = await popNextEvent(pollNumber);
+  if (!result) return false;
+  console.log('[relay] RPOP dequeued message:', String(result).slice(0, 200));
+  try {
+    const event = JSON.parse(result);
+    poppedEvent = { raw: result, eventType: event.eventType };
+    sentWithoutClaim = false;
+    await processEvent(event);
+  } catch (err) {
+    console.warn('[relay] Failed to parse event:', err.message, '| raw:', String(result).slice(0, 120));
+  } finally {
+    poppedEvent = null;
+  }
+  return true;
+}
 
 async function subscribe() {
   console.log('[relay] Starting notification relay...');
@@ -3743,19 +3834,12 @@ async function subscribe() {
       const nowMs = Date.now();
       if (nowMs - lastDrainMs >= DRAIN_INTERVAL_MS) {
         lastDrainMs = nowMs;
-        drainBatchOnWake().catch(err => console.warn('[relay] drainBatchOnWake error:', err.message));
+        quietDrainInProgress = drainBatchOnWake().catch(err => console.warn('[relay] drainBatchOnWake error:', err.message));
       }
 
-      const result = await popNextEvent(pollNumber++);
-      if (result) {
+      eventInProgress = deliverNextEvent(pollNumber++);
+      if (await eventInProgress) {
         idleCount = 0;
-        console.log('[relay] RPOP dequeued message:', String(result).slice(0, 200));
-        try {
-          const event = JSON.parse(result);
-          await processEvent(event);
-        } catch (err) {
-          console.warn('[relay] Failed to parse event:', err.message, '| raw:', String(result).slice(0, 120));
-        }
       } else {
         idleCount++;
         // Log a heartbeat every 60s so we know the relay is alive and connected
@@ -3784,12 +3868,7 @@ if (require.main === module) {
   // Also once shortly after boot, so redeploys cannot keep pushing the run out.
   setTimeout(runMissAudit, 10 * 60_000).unref();
   setInterval(runMissAudit, MISS_AUDIT_INTERVAL_MS);
-  process.on('SIGTERM', async () => {
-    console.log('[relay] SIGTERM received — shutting down');
-    shuttingDown = true;
-    if (!(await drainShadowLog(SHUTDOWN_LOG_WAIT_MS))) console.warn('[relay] Exiting with score-log writes still in flight');
-    process.exit(0);
-  });
+  process.on('SIGTERM', shutDown);
 
   subscribe().catch(err => {
     console.error('[relay] Fatal error:', err);
