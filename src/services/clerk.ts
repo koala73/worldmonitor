@@ -736,7 +736,7 @@ let currentSurfaceAttempt: AbortController | undefined;
 function openClerkSurface(
   action: 'open-sign-in' | 'open-sign-up',
   source: SignupIntent,
-  route: 'auto' | 'in-app' = 'auto',
+  route: 'auto' | 'in-app-retry' = 'auto',
 ): Promise<void> {
   const attempt = new AbortController();
   const { signal } = attempt;
@@ -770,9 +770,18 @@ function openClerkSurface(
     let wasHidden = document.hidden;
     document.addEventListener('visibilitychange', () => { wasHidden = true; }, { signal, once: true });
     let failure: { reason: string; error: unknown } | undefined;
+    // Absence is a failure only if the modal never appeared. Clerk's
+    // sign-in/sign-up switches count as open during the transition.
+    let mounted = false;
+    const dismissed = (): boolean => {
+      if (isClerkSignInOpen() || document.querySelector('[data-clerk-component="SignUp"]')) mounted = true;
+      else if (mounted) attempt.abort();
+      return signal.aborted;
+    };
+    const readyOrDismissed = () => hasUsableAuthForm() || dismissed();
     const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
       signal,
-      isOpen: hasUsableAuthForm,
+      isOpen: readyOrDismissed,
       onOpenError: error => { failure = { reason: 'ui-components-not-ready', error }; },
     }).catch(() => false);
     if (signal.aborted || visible) return;
@@ -793,8 +802,10 @@ function openClerkSurface(
         }));
       } catch { /* best-effort telemetry */ }
     };
+    let retrying = false;
     const retry = (): void => {
-      if (stale() || document.hidden || hasUsableAuthForm()) return;
+      if (stale() || document.hidden || readyOrDismissed()) return;
+      retrying = true;
       // Clerk may still own the modal even if no controls mounted. Wait for
       // its exit animation before reopening, as for the code-card switches.
       try {
@@ -803,13 +814,15 @@ function openClerkSurface(
       } catch { /* The failed modal may never have mounted. */ }
       const deadline = performance.now() + SIGN_IN_REOPEN_MAX_WAIT_MS;
       const reopen = () => {
-        if (stale() || document.hidden || hasUsableAuthForm()) return;
+        if (stale() || hasUsableAuthForm()) return;
+        if (document.hidden) return whenVisible(reopen);
         if (isClerkSignInOpen() && performance.now() < deadline) scheduleNextFrame(reopen);
-        else void openClerkSurface(action, source, 'in-app');
+        else void openClerkSurface(action, source, 'in-app-retry');
       };
       scheduleNextFrame(reopen);
     };
     const finish = (): void => {
+      if (dismissed()) return;
       const form = describeAuthFormState();
       if (!wasHidden) captureLateAuthForm(action, Math.round(performance.now() - startedAt), form);
       if (form.formState === 'usable') {
@@ -830,8 +843,8 @@ function openClerkSurface(
       signal.addEventListener('abort', () => notice.remove(), { once: true });
       if (button) {
         const dismissIfReady = () => {
-          if (!notice.isConnected) return;
-          if (hasUsableAuthForm()) notice.remove();
+          if (retrying || !notice.isConnected) return;
+          if (readyOrDismissed()) notice.remove();
           else setTimeout(dismissIfReady, 500);
         };
         setTimeout(dismissIfReady, 500);
@@ -839,19 +852,20 @@ function openClerkSurface(
       return notice;
     };
     whenVisible(() => {
-      if (hasUsableAuthForm()) return;
+      if (readyOrDismissed()) return;
       if (failure) return onFail(failure.reason)(failure.error);
       emitStatus('delayed');
       const loading = showNotice(action === 'open-sign-in' ? 'Sign in is still loading…' : 'Create account is still loading…');
       void waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
         signal,
-        isOpen: hasUsableAuthForm,
+        isOpen: readyOrDismissed,
       }).catch(() => false).then(() => {
         loading.remove();
         if (!signal.aborted) whenVisible(finish);
       });
     });
   };
+  const openClerk = () => { void openAndCheckForm().catch(onFail('auth-form-not-visible')); };
   // The resume hook needs the loaded client, so it runs after the force-load too.
   const openSurface = (): void => {
     // Header Sign In is the only account action (#10464), so a mid-signup
@@ -859,8 +873,6 @@ function openClerkSurface(
     // (live, undismissed code only, never a resend) so it cannot trap a
     // returning user away from Clerk's sign-in form.
     const intent = action === 'open-sign-in' ? 'sign-in' : 'sign-up';
-    // Release the header after dispatch. A retry supersedes the readiness check.
-    const openClerk = () => { void openAndCheckForm().catch(onFail('auth-form-not-visible')); };
     if (signUpResumeHook?.(openClerk, intent)) return;
     openClerk();
   };
@@ -869,7 +881,13 @@ function openClerkSurface(
   // in-app card as the fallback.
   const openForRuntime = async (): Promise<void> => {
     if (signal.aborted) return;
-    if (route === 'auto' && PUBLISHABLE_KEY && usesDesktopBrowserSignIn(desktopRelayActive, clerkFapiHost(PUBLISHABLE_KEY))) {
+    // A retry continues the chosen form. Only a new launch chooses between
+    // the browser, the pending verification code and the Clerk modal.
+    if (route === 'in-app-retry') {
+      activateAttempt();
+      return openClerk();
+    }
+    if (PUBLISHABLE_KEY && usesDesktopBrowserSignIn(desktopRelayActive, clerkFapiHost(PUBLISHABLE_KEY))) {
       // A duplicate click rejected by the desktop guard must leave the
       // admitted run's in-app fallback and error reporting intact.
       void startDesktopBrowserSignIn(openSurface, activateAttempt).catch(onFail('desktop-browser-sign-in'));

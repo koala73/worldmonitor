@@ -211,9 +211,41 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
+  it.each([5000, 15000])('stops checking a stalled modal dismissed at %i ms', async elapsed => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementationOnce(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div class="cl-modal"></div>');
+    });
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const failure = vi.fn();
+    const statuses: string[] = [];
+    const record = (event: Event) => statuses.push((event as CustomEvent).detail.status);
+    window.addEventListener('wm:auth-unavailable', failure);
+    window.addEventListener('wm:auth-form-status', record);
+    try {
+      await clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(elapsed);
+      fake.closeSignIn();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(document.querySelector('.toast-notification')).toBeNull();
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(statuses).toEqual(elapsed < 10_000 ? [] : ['delayed']);
+      expect(failure).not.toHaveBeenCalled();
+      expect(document.querySelector('.toast-notification')).toBeNull();
+    } finally {
+      window.removeEventListener('wm:auth-unavailable', failure);
+      window.removeEventListener('wm:auth-form-status', record);
+      vi.useRealTimers();
+    }
+  });
+
   it.each(['retry', 'session', 'form', 'superseded', 'hidden'])('guards a sign-up retry and preserves its intent (%s)', async state => {
     const fake = installFakeClerk(null);
-    fake.openSignUp.mockImplementationOnce(() => {});
+    fake.openSignUp.mockImplementationOnce(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div class="cl-modal"></div>');
+    });
     const clerk = await import('@/services/clerk');
     await clerk.initClerk();
     vi.useFakeTimers();
@@ -235,8 +267,19 @@ describe('Sign In clicked before Clerk loads', () => {
         await clerk.openSignIn();
         expect(retry.isConnected).toBe(false);
       }
+      const resume = vi.fn(() => true);
+      clerk.registerSignUpResumeHook(resume);
+      await vi.advanceTimersByTimeAsync(400);
       retry.click();
+      if (state === 'retry') {
+        hidden.mockReturnValue(true);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(fake.openSignUp).toHaveBeenCalledOnce();
+        hidden.mockReturnValue(false);
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
       await vi.advanceTimersByTimeAsync(100);
+      expect(resume).not.toHaveBeenCalled();
       expect(fake.closeSignUp).toHaveBeenCalledTimes(state === 'retry' ? 1 : 0);
       expect(fake.openSignUp).toHaveBeenCalledTimes(state === 'retry' ? 2 : 1);
       expect(fake.openSignUp.mock.lastCall![0].unsafeMetadata.wmSignupIntent).toBe('follow');
