@@ -1936,9 +1936,9 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     const detail = (event as CustomEvent<AuthFormStatusDomDetail>).detail;
     if (!isAuthUnavailableAction(detail?.action)) return;
     const { action, status } = detail;
-    if (status === 'delayed') track(AUTH_FORM_DELAYED_EVENT, { action });
-    if (status === 'recovered') track(AUTH_FORM_RECOVERED_EVENT, { action });
-    if (status === 'persistent') track(AUTH_FORM_PERSISTENT_EVENT, { action });
+    if (status === 'delayed') trackPrivacyRestricted(AUTH_FORM_DELAYED_EVENT, { action });
+    if (status === 'recovered') trackPrivacyRestricted(AUTH_FORM_RECOVERED_EVENT, { action });
+    if (status === 'persistent') trackPrivacyRestricted(AUTH_FORM_PERSISTENT_EVENT, { action });
   });
 }
 

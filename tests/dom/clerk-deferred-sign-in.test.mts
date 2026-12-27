@@ -325,6 +325,7 @@ describe('Sign In clicked before Clerk loads', () => {
         backdrop.hidden = false;
         await vi.advanceTimersByTimeAsync(500);
         expect(dialog.contains(retry)).toBe(true);
+        expect(document.activeElement).toBe(retry);
         backdrop.hidden = true;
         await vi.advanceTimersByTimeAsync(500);
         expect(retry!.parentElement?.parentElement).toBe(document.body);
@@ -339,6 +340,41 @@ describe('Sign In clicked before Clerk loads', () => {
       expect(fake.openSignUp.mock.lastCall![0].unsafeMetadata.wmSignupIntent).toBe('follow');
     } finally {
       backdrop.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['mounted', 'failed', 'superseded'])('keeps the MCP dismissal watch through a retry gap (%s)', async outcome => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementationOnce(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div class="cl-modal"></div>');
+    }).mockImplementationOnce(() => {
+      if (outcome === 'mounted') setTimeout(mountForm, 1500);
+    });
+    const clerk = await import('@/services/clerk');
+    const { watchSignInDismissal } = await import('@/services/sign-in-dismissal');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const onDismissed = vi.fn();
+    const watch = watchSignInDismissal({ isOpen: clerk.isClerkSignInOpen, onDismissed });
+    try {
+      await clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(40_000);
+      document.querySelector<HTMLButtonElement>('.toast-notification-action')!.click();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(onDismissed).not.toHaveBeenCalled();
+      if (outcome === 'failed') {
+        await vi.advanceTimersByTimeAsync(38_100);
+        expect(onDismissed).not.toHaveBeenCalled();
+      } else {
+        if (outcome === 'superseded') await clerk.openSignIn();
+        expect(document.querySelector('.cl-modal input')).not.toBeNull();
+        document.querySelector('.cl-modal')!.remove();
+      }
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(onDismissed).toHaveBeenCalledExactlyOnceWith('closed');
+    } finally {
+      watch.cancel();
       vi.useRealTimers();
     }
   });
@@ -380,6 +416,16 @@ describe('Sign In clicked before Clerk loads', () => {
     expect(actions.every(action => action.isConnected)).toBe(true);
     expect(actions.filter(action => action.classList.contains('toast-notification--raised'))).toHaveLength(1);
     expect(status.classList.contains('toast-notification--center')).toBe(true);
+  });
+
+  it('reuses the bottom after the first of three preserved actions leaves', async () => {
+    const { showToast } = await import('@/utils/toast');
+    const add = () => showToast('Notice', 4000, { label: 'Retry', onClick: vi.fn() }, true);
+    const bottom = add();
+    add();
+    add();
+    bottom.remove();
+    expect(add().matches('.toast-notification--raised, .toast-notification--center')).toBe(false);
   });
 
   it('keeps a focused preset Undo action available when a late sign-in warning appears', async () => {

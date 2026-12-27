@@ -734,6 +734,7 @@ const authFormDiagnostics = new WeakMap<object, AuthFormDiagnostics>();
 const LATE_AUTH_FORM_WAIT_MS = 30_000;
 
 let currentSurfaceAttempt: AbortController | undefined;
+let pendingRetry: AbortSignal | undefined;
 
 function openClerkSurface(
   action: 'open-sign-in' | 'open-sign-up',
@@ -746,6 +747,10 @@ function openClerkSurface(
     if (currentSurfaceAttempt === attempt) return;
     currentSurfaceAttempt?.abort();
     currentSurfaceAttempt = attempt;
+    pendingRetry = route === 'in-app-retry' ? signal : undefined;
+  };
+  const endRetry = () => {
+    if (pendingRetry === signal) pendingRetry = undefined;
   };
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
@@ -764,6 +769,7 @@ function openClerkSurface(
   // (initClerk rejected: dynamic-import 4xx/5xx, transient network) — querying
   // by `reason` must not mix the two or it dilutes the race alert signal.
   const onFail = (reason: string) => (err: unknown): void => {
+    endRetry();
     if (signal.aborted) return;
     reportClerkSurfaceFailure(action, reason, err);
   };
@@ -777,11 +783,17 @@ function openClerkSurface(
     // sign-in/sign-up switches count as open during the transition.
     let mounted = false;
     const dismissed = (): boolean => {
-      if (isClerkSignInOpen() || document.querySelector(CLERK_SIGN_UP_SELECTOR)) mounted = true;
-      else if (mounted) attempt.abort();
+      if (isClerkModalOpen() || document.querySelector(CLERK_SIGN_UP_SELECTOR)) {
+        mounted = true;
+        endRetry();
+      } else if (mounted) attempt.abort();
       return signal.aborted;
     };
-    const readyOrDismissed = () => hasUsableAuthForm() || dismissed();
+    const readyOrDismissed = () => {
+      if (!hasUsableAuthForm()) return dismissed();
+      endRetry();
+      return true;
+    };
     const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
       signal,
       isOpen: readyOrDismissed,
@@ -793,7 +805,8 @@ function openClerkSurface(
       const check = () => {
         if (document.hidden) return;
         document.removeEventListener('visibilitychange', check);
-        if (!stale()) run();
+        if (stale()) endRetry();
+        else run();
       };
       if (document.hidden) document.addEventListener('visibilitychange', check, { signal });
       else check();
@@ -809,6 +822,7 @@ function openClerkSurface(
     const retry = (): void => {
       if (stale() || document.hidden || readyOrDismissed()) return;
       retrying = true;
+      pendingRetry = signal;
       // Clerk may still own the modal even if no controls mounted. Wait for
       // its exit animation before reopening, as for the code-card switches.
       try {
@@ -817,16 +831,18 @@ function openClerkSurface(
       } catch { /* The failed modal may never have mounted. */ }
       const deadline = performance.now() + SIGN_IN_REOPEN_MAX_WAIT_MS;
       const reopen = () => {
-        if (stale()) return;
+        if (stale()) return endRetry();
         if (document.hidden) return whenVisible(reopen);
         // A control that appears during the exit animation may disappear
         // with the closing modal. Check readiness after that wait.
-        if (isClerkSignInOpen() && performance.now() < deadline) scheduleNextFrame(reopen);
-        else if (!hasUsableAuthForm()) void openClerkSurface(action, source, 'in-app-retry');
+        if (isClerkModalOpen() && performance.now() < deadline) return scheduleNextFrame(reopen);
+        if (hasUsableAuthForm()) return endRetry();
+        void openClerkSurface(action, source, 'in-app-retry');
       };
       scheduleNextFrame(reopen);
     };
     const finish = (): void => {
+      endRetry();
       if (dismissed()) return;
       const form = describeAuthFormState();
       if (!wasHidden) captureLateAuthForm(action, Math.round(performance.now() - startedAt), form);
@@ -853,7 +869,11 @@ function openClerkSurface(
         if (button && readyOrDismissed()) return notice.remove();
         const dialog = document.querySelector<HTMLElement>('.cl-modalBackdrop [aria-modal="true"]');
         const host = dialog && !authControlRejection(dialog) ? dialog : document.body;
-        if (notice.parentElement !== host) host.append(notice);
+        if (notice.parentElement !== host) {
+          const focused = notice.querySelector<HTMLElement>(':focus');
+          host.append(notice);
+          focused?.focus({ preventScroll: true });
+        }
         if (button) setTimeout(placeNotice, 500);
       };
       placeNotice();
@@ -985,8 +1005,12 @@ export function isClerkReady(): boolean {
   return clerkInstance !== null;
 }
 
-/** True when Clerk's sign-in (or other auth) modal is already on screen. */
+/** Dismissal watchers must ignore the gap between closing and retrying. */
 export function isClerkSignInOpen(): boolean {
+  return (!!pendingRetry && !pendingRetry.aborted) || isClerkModalOpen();
+}
+
+function isClerkModalOpen(): boolean {
   if (!clerkInstance || typeof document === 'undefined') return false;
   // Between closing sign-up and opening sign-in no Clerk form is on screen,
   // but sign-in is on its way: dismissal watchers (MCP grant) must not read

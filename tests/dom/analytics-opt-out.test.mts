@@ -90,6 +90,7 @@ describe('product analytics opt-out', () => {
 
   it('sends only known dashboard form outcomes and respects opt-out', () => {
     const umami = installTracker();
+    sessionStorage.setItem('wm-content-attribution-v1', JSON.stringify({ campaign: 'fixture', capturedAt: Date.now() }));
     const emit = (status: string, action = 'open-sign-in') =>
       window.dispatchEvent(new CustomEvent('wm:auth-form-status', { detail: { status, action } }));
     emit('delayed');
@@ -97,6 +98,7 @@ describe('product analytics opt-out', () => {
     emit('persistent', 'open-sign-up');
     emit('unknown');
     emit('persistent', 'unknown');
+    sessionStorage.removeItem('wm-content-attribution-v1');
     setAnalyticsOptOut(true);
     emit('delayed');
     expect(umami.track.mock.calls).toEqual([

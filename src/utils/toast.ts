@@ -6,6 +6,7 @@ export interface ToastAction {
 const preservedActions = new WeakSet<Element>();
 const toastClass = 'toast-notification';
 const raised = `${toastClass}--raised`;
+const center = `${toastClass}--center`;
 const actionClass = `${toastClass}--action`;
 
 /**
@@ -22,10 +23,10 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction, 
   document.querySelectorAll(`.${toastClass}`).forEach(toast => {
     if (preservedActions.has(toast) || (preserveAction && toast.classList.contains(actionClass))) {
       if (toast.classList.contains(raised)) topOccupied = true;
-      else bottomOccupied = true;
+      else if (!toast.classList.contains(center)) bottomOccupied = true;
     } else toast.remove();
   });
-  if (bottomOccupied) el.classList.add(topOccupied ? `${toastClass}--center` : raised);
+  if (bottomOccupied) el.classList.add(topOccupied ? center : raised);
   if (preserveAction && action) preservedActions.add(el);
   el.setAttribute('role', 'status');
 
