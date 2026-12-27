@@ -9,10 +9,11 @@
  */
 
 import { loadEnvFile, CHROME_UA, getRedisCredentials, logSeedResult, extendExistingTtl } from './_seed-utils.mjs';
+import { resolveWarmPingApiBase, warmPingSkipReason } from './lib/warm-ping-api.mjs';
 
 loadEnvFile(import.meta.url);
 
-const RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1/list-service-statuses';
+const RPC_URL = `${resolveWarmPingApiBase()}/api/infrastructure/v1/list-service-statuses`;
 const CANONICAL_KEY = 'infra:service-statuses:v1';
 
 // Defense-in-depth auth — see seed-infra.mjs for the same pattern + rationale.
@@ -31,6 +32,11 @@ function warmPingHeaders() {
 }
 
 async function warmPing() {
+  const skipReason = warmPingSkipReason();
+  if (skipReason) {
+    console.log(`SKIP: ${skipReason}`);
+    process.exit(0);
+  }
   const startMs = Date.now();
   console.log('=== infra:service-statuses Warm Ping ===');
   console.log(`  Key:     ${CANONICAL_KEY}`);

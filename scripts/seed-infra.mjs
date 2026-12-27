@@ -19,10 +19,11 @@
  */
 
 import { loadEnvFile, CHROME_UA } from './_seed-utils.mjs';
+import { resolveWarmPingApiBase, warmPingSkipReason } from './lib/warm-ping-api.mjs';
 
 loadEnvFile(import.meta.url);
 
-const API_BASE = 'https://api.worldmonitor.app';
+const API_BASE = resolveWarmPingApiBase();
 const TIMEOUT = 30_000;
 
 // Defense-in-depth auth — Origin-trust alone broke globally on 2026-05-02
@@ -69,6 +70,11 @@ async function warmPing(name, path, headers = {}) {
 }
 
 async function main() {
+  const skipReason = warmPingSkipReason();
+  if (skipReason) {
+    console.log(`SKIP: ${skipReason}`);
+    process.exit(0);
+  }
   console.log('=== Infrastructure Warm-Ping Seed ===');
   const start = Date.now();
 

@@ -69,6 +69,10 @@ if [ -f "$OVERRIDE" ]; then
   . "$_env_tmp"
   rm -f "$_env_tmp"
 fi
+# Host-side seeders call the local stack by default; without a local target,
+# warm-ping seeders would skip production when WORLDMONITOR_RELAY_KEY is unset.
+API_BASE_URL="${API_BASE_URL:-http://localhost:${WM_PORT:-3000}}"
+export API_BASE_URL
 # Per-seeder wall-clock cap for STANDALONE seeders. They run sequentially, so a
 # single upstream that hangs (e.g. a slow NOAA/NSIDC fetch that doesn't honour its
 # own AbortSignal and keeps the node process alive for an hour) would burn the rest
