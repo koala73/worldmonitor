@@ -8,6 +8,7 @@ import {
   waitForStartup,
 } from './bootstrap-request-budget-fixtures';
 import { settleAfterInitialFanout } from './helpers/initial-fanout-settle';
+import { INITIAL_PANEL_MOUNT_BUDGET_DESKTOP } from '../src/app/panel-mount-deferral';
 
 const DEMOTED_ON_DEMAND_KEYS = ['flightDelays', 'wsbTickers'] as const;
 
@@ -171,13 +172,14 @@ test.describe('deferred panel lookahead (#13039)', () => {
           .map((shell) => ({ key: shell.dataset.panel!, gap: shell.getBoundingClientRect().top - bottom }))
           .filter(({ gap }) => gap > 1)
           .sort((a, b) => a.gap - b.gap);
+        const mounted = document.querySelectorAll('#panelsGrid > .panel:not(.panel-deferred-shell, .hidden)').length;
         // Bring the nearest one to 200px below the fold, still out of sight.
-        const target = below[0]!;
-        const waiting = below.length;
-        root.scrollTop = Math.max(1, target.gap - 200);
-        return { key: target.key, waiting };
+        const target = below[0];
+        if (target) root.scrollTop = Math.max(1, target.gap - 200);
+        return { key: target?.key, mounted };
       }, scroller);
-      expect(next.waiting, 'start-up leaves the below-fold panels as shells').toBeGreaterThanOrEqual(5);
+      expect(next.mounted, 'start-up mounts its budget and nothing more').toBe(INITIAL_PANEL_MOUNT_BUDGET_DESKTOP);
+      expect(next.key, 'a panel is waiting below the fold').toBeTruthy();
 
       const panel = page.locator(`#panelsGrid > [data-panel="${next.key}"]`);
       await expect(panel).not.toHaveClass(/panel-deferred-shell/, { timeout: 15_000 });
