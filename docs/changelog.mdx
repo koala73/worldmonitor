@@ -8,6 +8,12 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 
 <Update label="Unreleased" description="Unreleased">
 
+No changes since the latest release yet.
+
+</Update>
+
+<Update label="v2.11.12 - December 27, 2026" description="v2.11.12">
+
 ### Added
 
 - **`worldmonitor login`: the CLI signs in with your World Monitor account** (#12673, npm `worldmonitor` 0.2.3). `worldmonitor login` opens World Monitor sign-in in your browser over OAuth, the same way MCP clients such as Claude connect, and data commands then use that account. A free account covers the free-account tools, such as `markets`, `conflicts` and `news`, within the free daily allowance, so trying the CLI no longer needs a paid API key. The sign-in is saved to `~/.config/worldmonitor/credentials.json`, readable only by your user on macOS and Linux, renewed on its own, and sent only to the MCP endpoint you signed in to. `worldmonitor logout` revokes it. An API key still takes precedence. `--no-open` and `--port` let you sign in on a remote machine through `ssh -L`.
@@ -19,6 +25,7 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 
 ### Security
 
+- **Desktop dependency updates** (#13065, #13070). The Linux app now uses GLib 0.22.11, which fixes RUSTSEC-2024-0429. The desktop lockfile also drops the unused `zbus` dependency and three unmaintained crates.
 - **The Linux desktop app runs web content in WebKit's bubblewrap sandbox** (#12229). The AppImage and other Linux builds never enabled it, so a WebKit exploit ran with the user's full access. The app now turns it on when bubblewrap can create the namespaces it needs, and otherwise runs as before and records why in `desktop.log`. Setting `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` keeps it off.
 - **`worldmonitor web` no longer runs a dev server from a folder it finds by searching the current directory** (npm `worldmonitor` 0.2.3). The installed CLI walked up from the working directory and ran `npm run dev` in any folder whose `package.json` was named `world-monitor` next to a `vite.config.ts`, with the user's full environment, including `WORLDMONITOR_API_KEY`. It now starts a dev server only for the checkout the CLI itself runs from (`node cli/bin/worldmonitor.mjs web`) and opens the hosted dashboard everywhere else.
 
