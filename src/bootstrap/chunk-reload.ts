@@ -344,7 +344,7 @@ let stylesheetRestore: Promise<unknown> | null = null;
 let stylesheetRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let stylesheetFailures = 0;
 
-/** Its panel may have mounted without it, so nothing else would ask again. */
+/** Its panel may have mounted without it, or it has none, so nothing else would ask again. */
 function scheduleStylesheetRetry(): void {
   if (stylesheetRetryTimer !== null) return;
   stylesheetRetryTimer = setTimeout(() => {
@@ -370,7 +370,6 @@ export function restoreFailedStylesheets(): Promise<unknown> | null {
     });
     fresh.addEventListener('error', () => {
       void handleChunkFailure(new Error(`Unable to preload CSS for ${link.href}`), true);
-      scheduleStylesheetRetry();
       resolve();
     });
     link.replaceWith(fresh);
@@ -387,6 +386,7 @@ function trackFailedStylesheets(): void {
   window.addEventListener('error', ({ target }) => {
     if (target instanceof HTMLLinkElement && target.rel === 'stylesheet' && target.href.includes('/assets/')) {
       failedStylesheets.add(target);
+      scheduleStylesheetRetry();
     }
   }, true);
   window.addEventListener('online', () => { void restoreFailedStylesheets(); });

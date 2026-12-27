@@ -277,6 +277,16 @@ describe('deferred panel whose code cannot be downloaded', () => {
       expect(loadPanel).toHaveBeenCalledTimes(2);
     });
 
+    it('loads Live News at once when channels arrive after it gave up', async () => {
+      const { manager, loadPanel } = await failUntilGivenUp(fail);
+      const deferred = manager.deferredPanelMounts.get('a');
+      manager.deferredPanelMounts.set('live-news', deferred);
+      manager.lazyPanelRegistrations.set('live-news', {});
+      expect(countdown()).toBe('Retrying... (14s)');
+      manager.mountLiveNewsIfReady();
+      expect(loadPanel).toHaveBeenLastCalledWith('live-news');
+    });
+
     it('reserves the locked size for a locked panel', async () => {
       vi.useFakeTimers();
       turnOn(fail, true);
@@ -321,6 +331,8 @@ describe('deferred panel whose code cannot be downloaded', () => {
       expect(load).toHaveBeenCalledTimes(1);
     } finally {
       onLine.mockRestore();
+      // The retry timer is module state that the next test would inherit.
+      await vi.runOnlyPendingTimersAsync();
       vi.useRealTimers();
       hanging.remove();
     }
@@ -414,6 +426,28 @@ describe('lazy stylesheet that failed to download', () => {
       expect(loaded).not.toBe(second);
       await vi.advanceTimersByTimeAsync(300_000);
       expect(current()).toBe(loaded);
+    } finally {
+      settings.handleDisabledFileLoadingAsSuccess = false;
+      current()?.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  // The Happy theme is a stylesheet of its own, with no panel to ask for it again.
+  it('is requested again when nothing else asks for it', async () => {
+    const { settings } = (window as unknown as { happyDOM: { settings: { handleDisabledFileLoadingAsSuccess: boolean } } }).happyDOM;
+    const current = () => document.head.querySelector('link[href*="happy-theme"]');
+    vi.useFakeTimers();
+    try {
+      installChunkReloadGuard('build-A', { storages: [], reload: () => {}, fetch: async () => new Response('', { status: 503 }) });
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '/assets/happy-theme-AbC12345.css';
+      settings.handleDisabledFileLoadingAsSuccess = false;
+      document.head.append(link);
+      settings.handleDisabledFileLoadingAsSuccess = true;
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(current()).not.toBe(link);
     } finally {
       settings.handleDisabledFileLoadingAsSuccess = false;
       current()?.remove();
