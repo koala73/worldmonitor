@@ -893,9 +893,15 @@ export class EventHandlerManager implements AppModule {
 
   private syncPanelName(id: string, title: string): void {
     const config = this.ctx.panelSettings[id];
-    if (!config || config.name === title) return;
+    if (!config) return;
     config.name = title;
-    saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+    // Re-read preferences in case another window saved them before its storage event arrived.
+    // Compare the persisted name so a repeat edit retries a failed write.
+    const stored = loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
+    const panel = stored[id];
+    if (!panel || panel.name === title) return;
+    panel.name = title;
+    saveToStorage(STORAGE_KEYS.panels, stored);
   }
 
   private setupEventListeners(): void {
@@ -1147,7 +1153,10 @@ export class EventHandlerManager implements AppModule {
       void import('@/components/McpConnectModal').then((m) => m.openMcpConnectModal({
         existingSpec: spec,
         onComplete: (updated) => {
-          saveMcpPanel(updated);
+          if (!saveMcpPanel(updated)) {
+            showToast(t('widgets.saveFailed'));
+            return;
+          }
           this.syncPanelName(updated.id, updated.title);
           (this.ctx.panels[updated.id] as McpDataPanel | undefined)?.updateSpec(updated);
         },
