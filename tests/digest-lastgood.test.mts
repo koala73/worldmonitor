@@ -974,6 +974,31 @@ describe('durable last-good wiring (#7084)', () => {
     assert.equal(mod.__testing__.shouldStartDigestAttempt(cacheKey, expiresAt), true);
   });
 
+  for (const tier of ['durable', 'isolate']) {
+    it(`signals invalidation when the ${tier} replay filters a withdrawn URL`, async () => {
+      reset();
+      stub.fetchMeta = { data: null, source: 'cache', leader: false };
+      stub.pipeline = async (cmds) => cmds.some((c: any) => c[0] === 'SMEMBERS')
+        ? [{ result: ['https://a/1'] }] : [{ result: [] }];
+      const data = body(['https://a/1', 'https://a/2'], COVERAGE);
+      const acceptedAt = Date.now() - 60_000;
+      if (tier === 'durable') {
+        stub.reads.set(lastGoodKey('full', 'en'), {
+          status: 'hit', value: { data, acceptedAt, categoryCount: 1, itemCount: 2 },
+        });
+      } else {
+        stub.reads.set(lastGoodKey('full', 'en'), { status: 'miss' });
+        mod.__testing__.fallbackDigestCache.set('full:en', { data, ts: acceptedAt });
+      }
+      const c = ctx();
+      const out = await mod.listFeedDigest(c, { variant: 'full', lang: 'en' });
+      assert.equal(out.coverage.state, 'stale');
+      assert.deepEqual(out.categories.politics.items.map((item: any) => item.link), ['https://a/2']);
+      assert.equal(stub.responseHeaders.get(c.request)?.['X-Digest-Reset-Cache'], '1');
+      assert.equal(smembersCalls().length, 1);
+    });
+  }
+
   it('a degraded request pays for exactly ONE revocation read across both replay tiers', async () => {
     // Two serial pipeline reads (durable tier, then isolate tier) were part
     // of the worst case that pushed an already-degraded request past the 25s
@@ -985,7 +1010,9 @@ describe('durable last-good wiring (#7084)', () => {
       data: body(['https://a/1'], COVERAGE),
       ts: Date.now() - 60_000,
     });
-    const out = await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+    const c = ctx();
+    const out = await mod.listFeedDigest(c, { variant: 'full', lang: 'en' });
+    assert.equal(stub.responseHeaders.get(c.request)?.['X-Digest-Reset-Cache'], undefined);
     assert.equal(out.coverage.state, 'stale', 'the isolate tier must still serve');
     assert.equal(smembersCalls().length, 1, 'one revocation read, shared by both tiers');
     assert.equal(
@@ -1032,8 +1059,10 @@ describe('durable last-good wiring (#7084)', () => {
       data: body(['https://a/1'], COVERAGE),
       ts: Date.now() - 60_000,
     });
-    const out = await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'en' });
+    const c = ctx();
+    const out = await mod.listFeedDigest(c, { variant: 'full', lang: 'en' });
     assert.equal(out.coverage.state, 'unavailable');
+    assert.equal(stub.responseHeaders.get(c.request)?.['X-Digest-Reset-Cache'], '1');
   });
 
   it('a cache hit does not re-age the isolate entry -- its clock is the content clock', async () => {

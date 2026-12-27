@@ -211,6 +211,12 @@ describe('isAllowedOrigin — Vercel preview origins', () => {
   }
 });
 
+it('exposes the digest cache reset to cross-origin readers', () => {
+  for (const [label, build] of CORS_SURFACES) {
+    assert.ok(exposedHeaders(build()).includes('X-Digest-Reset-Cache'), label);
+  }
+});
+
 /**
  * #5622: every billing-verification denial sets `X-Billing-Verification`
  * (server/_shared/entitlement-check.ts) and the public docs tell clients to

@@ -361,6 +361,20 @@ describe('seed-media-framing', () => {
     assert.equal(candidates.VA?.length, 1);
   });
 
+  it('normalizes each headline once, however many subjects read it', () => {
+    const rows = Array.from({ length: 20 }, (_, index) => row('BBC World', `Markets slide on day ${index}`));
+    const realNormalize = String.prototype.normalize;
+    let calls = 0;
+    String.prototype.normalize = function normalize(...args) { calls++; return realNormalize.apply(this, args); };
+    try {
+      selectFramingCandidates({ feedRows: [{ source: 'BBC World', rows }], subjects: mediaFramingSubjects(), now: NOW });
+    } finally {
+      String.prototype.normalize = realNormalize;
+    }
+    // One per headline, plus the display name each subject's terms are built from.
+    assert.ok(calls <= rows.length + mediaFramingSubjects().length, `${calls} normalizations`);
+  });
+
   it('marks headline text as untrusted in the prompt', () => {
     const prompt = buildFramingPrompt('IR', [{ title: 'Iran "wins"\nnew line', language: 'fa' }]);
     assert.match(prompt, /^1\. \[fa\] "Iran \\"wins\\"\\nnew line"$/m, 'each title is one JSON string on one line');

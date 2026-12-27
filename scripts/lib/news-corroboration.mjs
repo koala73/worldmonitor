@@ -4,7 +4,7 @@
 // check, against the critical and high headlines the relay labelled in the
 // last 12 hours from every edition. Any failure, or a spent budget, adds nothing.
 
-import { cosineSimilarity, embedBatch, normalizeForEmbedding } from './brief-embedding.mjs';
+import { cacheKeyFor, cosineSimilarity, embedBatch, normalizeForEmbedding } from './brief-embedding.mjs';
 import { defaultRedisPipeline } from './_upstash-pipeline.mjs';
 import { publisherFamilyFor } from '../shared/publisher-families.js';
 import { foldWireReprints } from '../shared/wire-reprints.js';
@@ -137,7 +137,31 @@ export async function defaultJudge(systemPrompt, userPrompt, { deadlineAt, allow
   throw err;
 }
 
-const defaultEmbed = (titles) => embedBatch(titles, { wallClockMs: 4_000 });
+// Each check compares its headline with the same last 12 hours of wordings, so
+// the relay keeps their vectors under the Redis cache key, the least recently
+// used first. Read-only, and plain arrays: cosineSimilarity scores anything else 0.
+const EMBED_MEMO_MAX = 1_000;
+const embedMemo = new Map();
+
+async function defaultEmbed(titles) {
+  const keys = titles.map(cacheKeyFor);
+  const vectors = keys.map(key => embedMemo.get(key));
+  const missing = [...keys.keys()].filter(i => !vectors[i]);
+  if (missing.length) {
+    // Throws unless every vector came back, so a failed batch stores nothing.
+    const fetched = await embedBatch(missing.map(i => titles[i]), { wallClockMs: 4_000 });
+    missing.forEach((i, n) => { vectors[i] = fetched[n]; });
+  }
+  keys.forEach((key, i) => {
+    embedMemo.delete(key);
+    embedMemo.set(key, vectors[i]);
+  });
+  for (const key of embedMemo.keys()) {
+    if (embedMemo.size <= EMBED_MEMO_MAX) break;
+    embedMemo.delete(key);
+  }
+  return vectors;
+}
 
 async function readSightings(now, pipeline) {
   const rows = await pipeline([

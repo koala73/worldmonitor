@@ -2,6 +2,7 @@
 // source: worldmonitor/orbital/v1/service.proto
 
 export interface ListImagingSatellitesRequest {
+  profileId: string;
 }
 
 export interface ListImagingSatellitesResponse {
@@ -263,9 +264,11 @@ export class OrbitalServiceClient {
     this.defaultHeaders = { ...options?.defaultHeaders };
   }
 
-  async listImagingSatellites(_req: ListImagingSatellitesRequest, options?: OrbitalServiceCallOptions): Promise<ListImagingSatellitesResponse> {
+  async listImagingSatellites(req: ListImagingSatellitesRequest, options?: OrbitalServiceCallOptions): Promise<ListImagingSatellitesResponse> {
     let path = "/api/orbital/v1/list-imaging-satellites";
-    const url = this.baseURL + path;
+    const params = new URLSearchParams();
+    if (req.profileId != null && req.profileId !== "") params.set("profile_id", String(req.profileId));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
