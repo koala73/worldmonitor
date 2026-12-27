@@ -12,6 +12,7 @@ import { parse } from 'yaml';
 
 const root = resolve(import.meta.dirname, '..');
 const workflow = parse(readFileSync(join(root, '.github/workflows/lint-code.yml'), 'utf8'));
+const typecheck = parse(readFileSync(join(root, '.github/workflows/typecheck.yml'), 'utf8'));
 const CLASSIFIER = join(root, '.github/scripts/lint-code-changes.sh');
 
 function diffStep(job) {
@@ -30,6 +31,7 @@ function classify(files, {
   prBase = eventBase,
   filePayload,
   ghMode = 'success',
+  silent = false,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'wm-lint-code-selection-'));
   try {
@@ -39,6 +41,11 @@ function classify(files, {
     writeFileSync(join(dir, 'pr.json'), JSON.stringify({
       changed_files: changedFiles ?? listedCount,
       head: { sha: prHead },
+      base: { sha: prBase },
+    }));
+    writeFileSync(join(dir, 'moved-pr.json'), JSON.stringify({
+      changed_files: listedCount,
+      head: { sha: 'moved-head' },
       base: { sha: prBase },
     }));
     writeFileSync(join(dir, 'files.json'), filePayload ?? JSON.stringify(filePages));
@@ -52,6 +59,9 @@ case "$2" in
     cat "$FIXTURE/files.json"
     if [ "$GH_MODE" = "partial-files-failure" ]; then
       exit 1
+    fi
+    if [ "$GH_MODE" = "head-moves-during-files" ]; then
+      mv "$FIXTURE/moved-pr.json" "$FIXTURE/pr.json"
     fi
     ;;
   *)
@@ -90,6 +100,7 @@ esac
       },
     });
     assert.equal(result.status, 0, result.stderr);
+    if (silent) assert.equal(result.stderr, '');
     return Object.fromEntries(
       readFileSync(join(dir, 'output'), 'utf8').trim().split('\n').map((line) => line.split('=')),
     );
@@ -103,7 +114,7 @@ function assertFailsOpen(result) {
 }
 
 test('doc-anchors runs for every repository input that can change rendered anchors', () => {
-  const docsOnly = classify(['docs/about.mdx']);
+  const docsOnly = classify(['docs/about.mdx'], { silent: true });
   assert.equal(docsOnly.code, 'false');
   assert.equal(docsOnly.markdown, 'false');
   assert.equal(docsOnly.docs, 'true');
@@ -133,6 +144,15 @@ test('doc-anchors counts both sides of renames and deleted docs', () => {
   assert.equal(classify([{ filename: 'docs/deleted.mdx', status: 'removed' }]).docs, 'true');
 });
 
+test('code checks run when a source file moves to a docs-only path', () => {
+  assert.equal(classify([{
+    filename: 'docs/retired.md',
+    previous_filename: 'src/config/retired.ts',
+    status: 'renamed',
+  }]).code, 'true');
+  assertFailsOpen(classify([{ filename: 'docs/retired.md', status: 'renamed' }]));
+});
+
 test('an unreadable PR file list fails open', () => {
   assertFailsOpen(classify(['src/app/App.ts'], { ghMode: 'fail' }));
 });
@@ -156,6 +176,10 @@ test('an incomplete file list fails open when changed_files is larger', () => {
 test('stale PR head or base metadata fails open', () => {
   assertFailsOpen(classify(['src/app/App.ts'], { prHead: 'stale-head' }));
   assertFailsOpen(classify(['src/app/App.ts'], { prBase: 'stale-base' }));
+});
+
+test('a push during pagination cannot make code checks skip on a stale revision', () => {
+  assertFailsOpen(classify(['docs/readme.md'], { ghMode: 'head-moves-during-files' }));
 });
 
 test('the GitHub 3000-file cap fails open', () => {
@@ -203,6 +227,18 @@ test('both Lint Code jobs run the same classifier before any check', () => {
   assert.equal(biomeCheck.if, "steps.diff.outputs.code == 'true'");
   const markdown = workflow.jobs['docs-lint'].steps.find((step) => step.name === 'Markdown lint');
   assert.equal(markdown.if, "${{ !cancelled() && steps.diff.outputs.markdown == 'true' }}");
+});
+
+test('Typecheck shares the same classifier and runs the worker compiler on code changes', () => {
+  const job = typecheck.jobs.typecheck;
+  const [checkout, diff] = job.steps;
+  assert.ok(checkout.uses.startsWith('actions/checkout@'));
+  assert.deepEqual(diff, diffStep('biome'));
+  assert.equal(job.permissions['pull-requests'], 'read');
+  const compile = job.steps.find((step) => step.name === 'Run typechecks');
+  assert.equal(compile.if, "steps.diff.outputs.code == 'true'");
+  assert.equal(compile['continue-on-error'], undefined);
+  assert.match(compile.run, /(?:^|\s)typecheck:workers(?:\s|$)/);
 });
 
 test('a classifier change reruns the docs anchor export', () => {

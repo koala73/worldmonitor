@@ -68,13 +68,16 @@ describe('ais-relay gscpiMonthsBehind', () => {
   });
 });
 
-function relaySeeder(csvText) {
+const NOW = Date.UTC(2026, 11, 8);
+
+function relaySeeder(csvText, { accepted = true } = {}) {
   const writes = [];
+  const metadataWrites = [];
   const expires = [];
   const retries = [];
   const seedGscpi = Function(
     'deps',
-    `const { fetch, envelopeWrite, upstashSet, upstashExpire, setTimeout, clearTimeout, console } = deps;
+    `const { fetch, envelopeWrite, upstashSet, upstashExpire, setTimeout, clearTimeout, console, Date } = deps;
     const CHROME_UA = 'test', PROXY_URL = '', GSCPI_CSV_URL = 'https://example.test/gscpi.csv';
     const GSCPI_REDIS_KEY = 'economic:fred:v1:GSCPI:0', GSCPI_SEED_TTL = 1, GSCPI_RETRY_MS = 1;
     ${RELAY_SOURCE.match(/const GSCPI_MAX_MONTHS_BEHIND = \d+;/)[0]}
@@ -85,20 +88,24 @@ function relaySeeder(csvText) {
     return seedGscpi;`,
   )({
     fetch: async () => ({ ok: true, text: async () => csvText }),
-    envelopeWrite: async (key, payload) => { writes.push({ key, payload }); },
-    upstashSet: async () => {},
+    envelopeWrite: async (key, payload, _ttl, meta) => {
+      writes.push({ key, payload, meta });
+      return accepted;
+    },
+    upstashSet: async (...args) => { metadataWrites.push(args); },
     upstashExpire: async (key) => { expires.push(key); },
     setTimeout: (fn) => { retries.push(fn); return 1; },
     clearTimeout: () => {},
     console: { log() {}, warn() {} },
+    Date: class extends Date { static now() { return NOW; } },
   });
-  return { seedGscpi, writes, expires, retries };
+  return { seedGscpi, writes, metadataWrites, expires, retries };
 }
 
 const GSCPI_MAX_MONTHS_BEHIND = Number(RELAY_SOURCE.match(/const GSCPI_MAX_MONTHS_BEHIND = (\d+);/)[1]);
 
 function nyFedDate(monthsAgo) {
-  const d = new Date();
+  const d = new Date(NOW);
   d.setUTCDate(1);
   d.setUTCMonth(d.getUTCMonth() - monthsAgo);
   const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
@@ -128,6 +135,32 @@ describe('ais-relay seedGscpi freshness gate', () => {
     const { seedGscpi, writes, expires, retries } = relaySeeder('Date,v\n30-Sep-97,-0.5\n31-Dec-99,-0.25');
     await seedGscpi();
     assert.equal(writes.length, 0);
+    assert.deepEqual(expires, ['economic:fred:v1:GSCPI:0']);
+    assert.equal(retries.length, 1);
+  });
+
+  it('publishes only complete finite values and uses the last valid vintage', async () => {
+    const { seedGscpi, writes, metadataWrites } = relaySeeder(`Date,prior,latest\n${nyFedDate(1)},,1e999\n${nyFedDate(0)},-2.5e-1,0.9junk`);
+    await seedGscpi();
+    assert.deepEqual(writes[0]?.payload.series.observations, [{ date: '2026-12-01', value: -0.25 }]);
+    assert.equal(writes[0].meta.fetchedAt, NOW);
+    assert.deepEqual(metadataWrites, [['seed-meta:economic:gscpi', { fetchedAt: NOW, recordCount: 1 }, 604800]]);
+  });
+
+  it('preserves last-good data and its freshness when the newest parsed month is in the future', async () => {
+    const { seedGscpi, writes, metadataWrites, expires, retries } = relaySeeder(`Date,v\n${nyFedDate(0)},0.5\n${nyFedDate(-1)},0.9`);
+    await seedGscpi();
+    assert.deepEqual(writes, []);
+    assert.deepEqual(metadataWrites, []);
+    assert.deepEqual(expires, ['economic:fred:v1:GSCPI:0']);
+    assert.equal(retries.length, 1);
+  });
+
+  it('preserves last-good data and its freshness when Redis rejects the series write', async () => {
+    const { seedGscpi, writes, metadataWrites, expires, retries } = relaySeeder(`Date,v\n${nyFedDate(0)},0.5`, { accepted: false });
+    await seedGscpi();
+    assert.equal(writes.length, 1);
+    assert.deepEqual(metadataWrites, []);
     assert.deepEqual(expires, ['economic:fred:v1:GSCPI:0']);
     assert.equal(retries.length, 1);
   });

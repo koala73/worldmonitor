@@ -1824,6 +1824,16 @@ describe('CI workflow coverage', () => {
     assert.equal(steps[testIndex]['continue-on-error'], undefined, 'publisher regression failure must fail CI');
   });
 
+  it('compiles the production consumer-prices package before running its tests', () => {
+    const steps = YAML.parse(testWorkflow).jobs['consumer-prices'].steps;
+    const installIndex = steps.findIndex((step: { run?: string }) => step.run === 'npm ci --prefix consumer-prices-core');
+    const buildIndex = steps.findIndex((step: { run?: string }) => step.run === 'npm run build --prefix consumer-prices-core');
+    const testIndex = steps.findIndex((step: { run?: string }) => step.run === 'npm test --prefix consumer-prices-core');
+    assert.ok(installIndex >= 0 && installIndex < buildIndex && buildIndex < testIndex);
+    assert.equal(steps[buildIndex].if, undefined, 'compile on every consumer-prices job run');
+    assert.equal(steps[buildIndex]['continue-on-error'], undefined, 'compile errors must fail the job');
+  });
+
   it('gives the consumer-prices tests a real Postgres for the chained-index proof', () => {
     const job = YAML.parse(testWorkflow).jobs['consumer-prices'];
     assert.match(job.services?.postgres?.image ?? '', /^mirror\.gcr\.io\/library\/postgres:17-alpine@sha256:[0-9a-f]{64}$/);
