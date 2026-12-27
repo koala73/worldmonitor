@@ -10,6 +10,11 @@ import { seedProfile, waitForBoot, waitForMap } from './_profile.mjs';
 // handler with a stubbed relay and Redis. Neither proves a live feed.
 // WM_VERIFY_MOBILE=1 uses a 390px viewport; WM_VERIFY_HEADED=1 draws deck.gl.
 const SOURCES = (process.env.WM_VERIFY_AIS_SOURCES ?? 'pelyr').split(',').filter(Boolean);
+// Mirrors AIS_COVERAGE_GAPS in shared/ais-source-notices.ts: the gap shows only
+// while every active source lacks coverage; credits show whenever Pelyr is active.
+const GAP_PROVIDERS = new Set(['pelyr']);
+const CREDITED = SOURCES.includes('pelyr');
+const GAP = SOURCES.length > 0 && SOURCES.every((source) => GAP_PROVIDERS.has(source));
 const FIXTURE = process.env.WM_VERIFY_CHOKEPOINT_FIXTURE;
 
 function vesselSnapshot() {
@@ -59,14 +64,15 @@ export default async function ({ page, base, shot, log }) {
       const el = document.querySelector('#mapContainer .ais-map-notice');
       return !!el && (want ? !!el.querySelector('.ais-map-notice-credits') : !el.querySelector('.ais-map-notice-credits'));
     },
-    SOURCES.includes('pelyr'),
+    CREDITED,
     { timeout: 60_000 },
   );
   const noticeText = await notice.innerText();
   log('map notice:', noticeText);
   assert.match(noticeText, /Ship positions may be incomplete or delayed\. Not for navigation, safety or compliance\./);
-  if (SOURCES.includes('pelyr')) {
-    assert.match(noticeText, /No AIS coverage: Suez Canal, Strait of Hormuz, Bab el-Mandeb|No AIS coverage: Strait of Hormuz, Suez Canal, Bab el-Mandeb/);
+  if (GAP) assert.match(noticeText, /No AIS coverage: (Suez Canal, Strait of Hormuz|Strait of Hormuz, Suez Canal), Bab el-Mandeb/);
+  else assert.doesNotMatch(noticeText, /No AIS coverage/);
+  if (CREDITED) {
     assert.match(noticeText, /Pelyr/);
     await shot(`map-notice-${SOURCES.join('+')}-${mobile ? 'mobile' : 'desktop'}-collapsed`);
     await notice.locator('.ais-map-notice-credits summary').click();
@@ -74,7 +80,7 @@ export default async function ({ page, base, shot, log }) {
     assert.match(full, /AIS data from Pelyr \(pelyr\.com\), Pelyr Data Licence 2\.0\./);
     assert.match(full, /Source: Fintraffic \/ digitraffic\.fi, license CC 4\.0 BY\./);
   } else {
-    assert.doesNotMatch(noticeText, /No AIS coverage|Pelyr/);
+    assert.doesNotMatch(noticeText, /Pelyr/);
   }
   await shot(`map-notice-${SOURCES.join('+')}-${mobile ? 'mobile' : 'desktop'}`);
 
@@ -100,12 +106,10 @@ export default async function ({ page, base, shot, log }) {
     return !!el && /Strait of Hormuz/.test(el.textContent || '');
   }, null, { timeout: 60_000 });
   const panelText = await panel.innerText();
-  if (SOURCES.includes('pelyr')) {
-    assert.match(panelText, /No AIS coverage/);
-    assert.match(panelText, /Ship data: Pelyr/);
-  } else {
-    assert.doesNotMatch(panelText, /No AIS coverage|Ship data:/);
-  }
+  if (GAP) assert.match(panelText, /No AIS coverage/);
+  else assert.doesNotMatch(panelText, /No AIS coverage/);
+  if (CREDITED) assert.match(panelText, /Ship data: Pelyr/);
+  else assert.doesNotMatch(panelText, /Ship data:/);
   await shot(`supply-chain-${SOURCES.join('+')}-${mobile ? 'mobile' : 'desktop'}`);
   return { renderer, sources: SOURCES };
 }
