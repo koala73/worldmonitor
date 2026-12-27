@@ -1004,7 +1004,7 @@
       "coverageTransits": "tranzity {{date}}",
       "coverageFlow": "tok {{date}}",
       "coverageStatus": "stav {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Žádné pokrytí AIS"
     },
     "tradePolicy": {
       "tariffs": "Cla",
@@ -2251,9 +2251,9 @@
       "hideMap": "Skrýt mapu",
       "clearTrails": "Vymazat stopy",
       "locate": "Zobrazit moji polohu",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Polohy plavidel mohou být neúplné nebo zpožděné. Není určeno pro navigaci, bezpečnost nebo compliance.",
+      "aisNoCoverage": "Žádné pokrytí AIS: {{names}}",
+      "aisCredits": "Data o plavidlech:"
     },
     "mapLocate": {
       "locating": "Zjišťování polohy…",

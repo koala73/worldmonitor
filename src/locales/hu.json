@@ -1115,7 +1115,7 @@
       "coverageTransits": "tranzitok {{date}}",
       "coverageFlow": "forgalom {{date}}",
       "coverageStatus": "állapot {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Nincs AIS lefedettség"
     },
     "tradePolicy": {
       "overview": "Áttekintés",
@@ -2610,9 +2610,9 @@
       "hideMap": "Térkép elrejtése",
       "clearTrails": "Nyomok törlése",
       "locate": "Saját helyzet megjelenítése",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "A hajópozíciók hiányosak vagy késleltetett adatok lehetnek. Nem használható navigációhoz, biztonsági vagy megfelelőségi célokra.",
+      "aisNoCoverage": "Nincs AIS lefedettség: {{names}}",
+      "aisCredits": "Hajóadatok:"
     },
     "mapLocate": {
       "locating": "Helymeghatározás…",

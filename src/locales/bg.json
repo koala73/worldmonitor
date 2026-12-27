@@ -1008,7 +1008,7 @@
       "coverageTransits": "преходи {{date}}",
       "coverageFlow": "поток {{date}}",
       "coverageStatus": "статус {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Няма AIS покритие"
     },
     "tradePolicy": {
       "tariffs": "Митнически такси",
@@ -2240,9 +2240,9 @@
       "hideMap": "Скриване на карта",
       "clearTrails": "Очистване на маршрутите",
       "locate": "Покажи местоположението ми",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Позициите на кораби може да са непълни или със закъснение. Не е за навигация, безопасност или съответствие.",
+      "aisNoCoverage": "Няма AIS покритие: {{names}}",
+      "aisCredits": "Данни за кораби:"
     },
     "mapLocate": {
       "locating": "Определяне на местоположението…",

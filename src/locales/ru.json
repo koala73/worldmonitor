@@ -1016,7 +1016,7 @@
       "coverageTransits": "транзиты {{date}}",
       "coverageFlow": "поток {{date}}",
       "coverageStatus": "статус {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Нет покрытия AIS"
     },
     "tradePolicy": {
       "tariffs": "Тарифы",
@@ -2272,9 +2272,9 @@
       "hideMap": "Скрыть карту",
       "clearTrails": "Очистить следы",
       "locate": "Показать моё местоположение",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Позиции судов могут быть неполными или отсроченными. Не использовать для навигации, безопасности или соответствия требованиям.",
+      "aisNoCoverage": "Нет покрытия AIS: {{names}}",
+      "aisCredits": "Данные о судах:"
     },
     "mapLocate": {
       "locating": "Определение местоположения…",

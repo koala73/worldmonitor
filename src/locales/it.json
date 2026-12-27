@@ -1000,7 +1000,7 @@
       "coverageTransits": "transiti {{date}}",
       "coverageFlow": "flusso {{date}}",
       "coverageStatus": "stato {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Nessuna copertura AIS"
     },
     "tradePolicy": {
       "tariffs": "Dazi",
@@ -2256,9 +2256,9 @@
       "hideMap": "Nascondi mappa",
       "clearTrails": "Cancella tracce",
       "locate": "Mostra la mia posizione",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Le posizioni delle navi potrebbero essere incomplete o ritardate. Non idoneo per la navigazione, la sicurezza o la conformità.",
+      "aisNoCoverage": "Nessuna copertura AIS: {{names}}",
+      "aisCredits": "Dati delle navi:"
     },
     "mapLocate": {
       "locating": "Localizzazione…",

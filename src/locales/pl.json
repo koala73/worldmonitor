@@ -2244,7 +2244,7 @@
       "coverageTransits": "tranzyty {{date}}",
       "coverageFlow": "przepływ {{date}}",
       "coverageStatus": "status {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Brak zasięgu AIS"
     },
     "positiveNewsFeed": {
       "noStories": "Brak artykułów w tej kategorii"
@@ -2272,9 +2272,9 @@
       "hideMap": "Ukryj mapę",
       "clearTrails": "Wyczyść trasy",
       "locate": "Pokaż moją lokalizację",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Pozycje statków mogą być niekompletne lub opóźnione. Nie do celów nawigacyjnych, bezpieczeństwa ani zgodności.",
+      "aisNoCoverage": "Brak zasięgu AIS: {{names}}",
+      "aisCredits": "Dane statków:"
     },
     "mapLocate": {
       "locating": "Ustalanie lokalizacji…",

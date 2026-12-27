@@ -996,7 +996,7 @@
       "coverageTransits": "Transite {{date}}",
       "coverageFlow": "Fluss {{date}}",
       "coverageStatus": "Status {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Keine AIS-Abdeckung"
     },
     "tradePolicy": {
       "tariffs": "Zölle",
@@ -2219,9 +2219,9 @@
       "hideMap": "Karte ausblenden",
       "clearTrails": "Spuren löschen",
       "locate": "Meinen Standort anzeigen",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Schiffspositionen können unvollständig oder verzögert sein. Nicht für Navigation, Sicherheit oder Compliance geeignet.",
+      "aisNoCoverage": "Keine AIS-Abdeckung: {{names}}",
+      "aisCredits": "Schiffsdaten:"
     },
     "mapLocate": {
       "locating": "Standort wird ermittelt…",

@@ -1793,7 +1793,7 @@
       "coverageTransits": "passages {{date}}",
       "coverageFlow": "stroom {{date}}",
       "coverageStatus": "status {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Geen AIS-dekking"
     },
     "positiveNewsFeed": {
       "noStories": "Nog geen verhalen in deze categorie"
@@ -1821,9 +1821,9 @@
       "hideMap": "Kaart verbergen",
       "clearTrails": "Sporen wissen",
       "locate": "Mijn locatie tonen",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Scheepsposities kunnen onvolledig of vertraagd zijn. Niet geschikt voor navigatie, veiligheid of naleving.",
+      "aisNoCoverage": "Geen AIS-dekking: {{names}}",
+      "aisCredits": "Scheepsgegevens:"
     },
     "mapLocate": {
       "locating": "Locatie bepalen…",

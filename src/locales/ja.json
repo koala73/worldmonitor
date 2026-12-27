@@ -1004,7 +1004,7 @@
       "coverageTransits": "通過 {{date}}",
       "coverageFlow": "フロー {{date}}",
       "coverageStatus": "ステータス {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "AIS信号カバレッジなし"
     },
     "tradePolicy": {
       "tariffs": "関税",
@@ -2224,9 +2224,9 @@
       "hideMap": "地図を非表示",
       "clearTrails": "トレイルをクリア",
       "locate": "現在地を表示",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "船舶位置情報が不完全または遅延している場合があります。航海、安全、またはコンプライアンス用途には使用できません。",
+      "aisNoCoverage": "AIS信号カバレッジなし: {{names}}",
+      "aisCredits": "船舶データ:"
     },
     "mapLocate": {
       "locating": "現在地を取得中…",

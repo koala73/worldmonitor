@@ -1115,7 +1115,7 @@
       "coverageTransits": "ترانزیت‌ها {{date}}",
       "coverageFlow": "جریان {{date}}",
       "coverageStatus": "وضعیت {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "بدون پوشش AIS"
     },
     "tradePolicy": {
       "overview": "نمای کلی",
@@ -2613,9 +2613,9 @@
       "hideMap": "پنهان کردن نقشه",
       "clearTrails": "پاک کردن ردها",
       "locate": "نمایش موقعیت من",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "موقعیت کشتی‌ها ممکن است ناقص یا تأخیری باشد. برای ناوبری، ایمنی یا انطباق قابل استفاده نیست.",
+      "aisNoCoverage": "بدون پوشش AIS: {{names}}",
+      "aisCredits": "داده‌های کشتی:"
     },
     "mapLocate": {
       "locating": "در حال یافتن موقعیت…",

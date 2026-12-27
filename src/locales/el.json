@@ -1008,7 +1008,7 @@
       "coverageTransits": "διελεύσεις {{date}}",
       "coverageFlow": "ροή {{date}}",
       "coverageStatus": "κατάσταση {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Χωρίς κάλυψη AIS"
     },
     "tradePolicy": {
       "tariffs": "Δασμοί",
@@ -2240,9 +2240,9 @@
       "hideMap": "Απόκρυψη χάρτη",
       "clearTrails": "Εκκαθάριση ιχνών",
       "locate": "Εμφάνιση της τοποθεσίας μου",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Οι θέσεις των πλοίων ενδέχεται να είναι ελλιπείς ή καθυστερημένες. Δεν προορίζεται για πλοήγηση, ασφάλεια ή συμμόρφωση.",
+      "aisNoCoverage": "Χωρίς κάλυψη AIS: {{names}}",
+      "aisCredits": "Δεδομένα πλοίων:"
     },
     "mapLocate": {
       "locating": "Εντοπισμός…",

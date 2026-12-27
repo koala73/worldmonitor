@@ -1012,7 +1012,7 @@
       "coverageTransits": "tranzite {{date}}",
       "coverageFlow": "flux {{date}}",
       "coverageStatus": "stare {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Nicio acoperire AIS"
     },
     "tradePolicy": {
       "tariffs": "Tarife vamale",
@@ -2256,9 +2256,9 @@
       "hideMap": "Ascunde harta",
       "clearTrails": "Șterge urmele",
       "locate": "Arată locația mea",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Pozițiile navelor pot fi incomplete sau întârziate. Nu se folosește pentru navigație, siguranță sau conformitate.",
+      "aisNoCoverage": "Nicio acoperire AIS: {{names}}",
+      "aisCredits": "Date nave:"
     },
     "mapLocate": {
       "locating": "Se determină locația…",

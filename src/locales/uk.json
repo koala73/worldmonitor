@@ -1123,7 +1123,7 @@
       "coverageTransits": "транзити {{date}}",
       "coverageFlow": "потік {{date}}",
       "coverageStatus": "статус {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Немає покриття AIS"
     },
     "tradePolicy": {
       "overview": "Огляд",
@@ -2647,9 +2647,9 @@
       "hideMap": "Сховати карту",
       "clearTrails": "Очистити траси",
       "locate": "Показати моє місцезнаходження",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Позиції суден можуть бути неповними або затриманими. Не для навігації, безпеки або відповідності вимогам.",
+      "aisNoCoverage": "Немає покриття AIS: {{names}}",
+      "aisCredits": "Дані суден:"
     },
     "mapLocate": {
       "locating": "Визначення місцезнаходження…",

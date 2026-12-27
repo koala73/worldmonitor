@@ -1004,7 +1004,7 @@
       "coverageTransits": "การผ่าน {{date}}",
       "coverageFlow": "ปริมาณการไหล {{date}}",
       "coverageStatus": "สถานะ {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "ไม่มีความครอบคลุม AIS"
     },
     "tradePolicy": {
       "tariffs": "ภาษีศุลกากร",
@@ -2224,9 +2224,9 @@
       "hideMap": "ซ่อนแผนที่",
       "clearTrails": "ล้างรอยทาง",
       "locate": "แสดงตำแหน่งของฉัน",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "ตำแหน่งเรือืออาจไม่สมบูรณ์หรือล่าช้า ไม่ใช้สำหรับการเดินเรือ ความปลอดภัย หรือการปฏิบัติตามข้อกำหนด",
+      "aisNoCoverage": "ไม่มีความครอบคลุม AIS: {{names}}",
+      "aisCredits": "ข้อมูลเรือ:"
     },
     "mapLocate": {
       "locating": "กำลังระบุตำแหน่ง…",

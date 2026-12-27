@@ -1122,7 +1122,7 @@
       "coverageTransits": "tranziti {{date}}",
       "coverageFlow": "protok {{date}}",
       "coverageStatus": "status {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Nema AIS pokrivanja"
     },
     "tradePolicy": {
       "overview": "Pregled",
@@ -2630,9 +2630,9 @@
       "hideMap": "Sakrij mapu",
       "clearTrails": "Očisti tragove",
       "locate": "Prikaži moju lokaciju",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Pozicije broda mogu biti nepotpune ili odgođene. Nije za navigaciju, sigurnost ili usklađenost.",
+      "aisNoCoverage": "Nema AIS pokrivanja: {{names}}",
+      "aisCredits": "Podaci o brodovima:"
     },
     "mapLocate": {
       "locating": "Određivanje lokacije…",

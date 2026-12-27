@@ -1115,7 +1115,7 @@
       "coverageTransits": "mapito {{date}}",
       "coverageFlow": "mtiririko {{date}}",
       "coverageStatus": "hali {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Hakuna kufuatilia AIS"
     },
     "tradePolicy": {
       "overview": "Muhtasari",
@@ -2613,9 +2613,9 @@
       "hideMap": "Ficha Ramani",
       "clearTrails": "Njia wazi",
       "locate": "Onyesha mahali nilipo",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Nafasi za meli zinaweza kuwa isiyo kamili au kuwa na kuchelewa. Haisemi kwa urambazaji, usalama au kufuata sheria.",
+      "aisNoCoverage": "Hakuna kufuatilia AIS: {{names}}",
+      "aisCredits": "Data ya meli:"
     },
     "mapLocate": {
       "locating": "Inatafuta mahali…",

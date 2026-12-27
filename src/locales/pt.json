@@ -1807,7 +1807,7 @@
       "coverageTransits": "trânsitos {{date}}",
       "coverageFlow": "fluxo {{date}}",
       "coverageStatus": "status {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Sem cobertura AIS"
     },
     "positiveNewsFeed": {
       "noStories": "Ainda não há histórias nesta categoria"
@@ -1835,9 +1835,9 @@
       "hideMap": "Ocultar mapa",
       "clearTrails": "Limpar rastros",
       "locate": "Mostrar minha localização",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "As posições dos navios podem estar incompletas ou atrasadas. Não é para navegação, segurança ou conformidade.",
+      "aisNoCoverage": "Sem cobertura AIS: {{names}}",
+      "aisCredits": "Dados de navios:"
     },
     "mapLocate": {
       "locating": "Localizando…",

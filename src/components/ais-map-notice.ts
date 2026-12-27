@@ -37,9 +37,7 @@ export function fillAisMapNotice(el: HTMLElement, sources: readonly string[]): v
 
   const notice = document.createElement('p');
   notice.className = 'ais-map-notice-line';
-  notice.textContent = t('components.map.aisNotice', {
-    defaultValue: 'Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.',
-  });
+  notice.textContent = t('components.map.aisNotice');
   el.append(notice);
 
   const gapNames = chokepointsWithoutAisCoverage(sources)
@@ -47,12 +45,7 @@ export function fillAisMapNotice(el: HTMLElement, sources: readonly string[]): v
   if (gapNames.length > 0) {
     const gap = document.createElement('p');
     gap.className = 'ais-map-notice-gap';
-    gap.textContent = t('components.map.aisNoCoverage', {
-      names: gapNames.join(', '),
-      // English first paint has only en.shell.json, and the raw-key healer
-      // cannot restore an interpolated string.
-      defaultValue: 'No AIS coverage: {{names}}',
-    });
+    gap.textContent = t('components.map.aisNoCoverage', { names: gapNames.join(', ') });
     el.append(gap);
   }
 
@@ -60,7 +53,7 @@ export function fillAisMapNotice(el: HTMLElement, sources: readonly string[]): v
     const details = document.createElement('details');
     details.className = 'ais-map-notice-credits';
     const summary = document.createElement('summary');
-    summary.append(`${t('components.map.aisCredits', { defaultValue: 'Ship data:' })} `);
+    summary.append(`${t('components.map.aisCredits')} `);
     appendParts(summary, credit.short);
     details.append(summary);
     const list = document.createElement('ul');
@@ -81,5 +74,5 @@ export function aisPanelCreditsHtml(sources: readonly string[] | undefined): str
   const html = credits.map((credit) => credit.short.map((part) => (part.href
     ? `<a href="${escapeHtml(part.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(part.text)}</a>`
     : escapeHtml(part.text))).join('')).join(' · ');
-  return `<div class="ais-panel-credits">${escapeHtml(t('components.map.aisCredits', { defaultValue: 'Ship data:' }))} ${html}</div>`;
+  return `<div class="ais-panel-credits">${escapeHtml(t('components.map.aisCredits'))} ${html}</div>`;
 }

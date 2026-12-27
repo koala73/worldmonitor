@@ -1008,7 +1008,7 @@
       "coverageTransits": "geçişler {{date}}",
       "coverageFlow": "akış {{date}}",
       "coverageStatus": "durum {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "AIS kapsaması yok"
     },
     "tradePolicy": {
       "tariffs": "Gümrük Tarifeleri",
@@ -2240,9 +2240,9 @@
       "hideMap": "Haritayı Gizle",
       "clearTrails": "İzleri Temizle",
       "locate": "Konumumu göster",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Gemi konumları eksik veya gecikmeli olabilir. Navigasyon, güvenlik veya uyum için kullanılmaz.",
+      "aisNoCoverage": "AIS kapsaması yok: {{names}}",
+      "aisCredits": "Gemi verileri:"
     },
     "mapLocate": {
       "locating": "Konum bulunuyor…",

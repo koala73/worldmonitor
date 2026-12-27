@@ -1793,7 +1793,7 @@
       "coverageTransits": "transiteringar {{date}}",
       "coverageFlow": "flöde {{date}}",
       "coverageStatus": "status {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Ingen AIS-täckning"
     },
     "positiveNewsFeed": {
       "noStories": "Inga berättelser i denna kategori ännu"
@@ -1821,9 +1821,9 @@
       "hideMap": "Dölj karta",
       "clearTrails": "Rensa spår",
       "locate": "Visa min plats",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Fartygspositioner kan vara ofullständiga eller försenade. Inte avsett för navigation, säkerhet eller regelefterlevnad.",
+      "aisNoCoverage": "Ingen AIS-täckning: {{names}}",
+      "aisCredits": "Fartygsdata:"
     },
     "mapLocate": {
       "locating": "Hämtar plats…",

@@ -1003,7 +1003,8 @@
       "flowVsNormal": "~{{current}} 百萬桶/天（正常值 {{baseline}} 百萬桶/天的 {{pct}}%）",
       "coverageTransits": "過境 {{date}}",
       "coverageFlow": "流量 {{date}}",
-      "coverageStatus": "狀態 {{date}}"
+      "coverageStatus": "狀態 {{date}}",
+      "noAisCoverage": "無AIS覆蓋"
     },
     "tradePolicy": {
       "tariffs": "關稅",
@@ -2222,7 +2223,10 @@
       "showMap": "顯示地圖",
       "hideMap": "隱藏地圖",
       "clearTrails": "清除軌跡",
-      "locate": "顯示我的位置"
+      "locate": "顯示我的位置",
+      "aisNotice": "船舶位置可能不完整或延遲。不用於導航、安全或合規。",
+      "aisNoCoverage": "無AIS覆蓋：{{names}}",
+      "aisCredits": "船舶資料："
     },
     "mapLocate": {
       "locating": "正在定位…",

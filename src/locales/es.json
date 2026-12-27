@@ -1000,7 +1000,7 @@
       "coverageTransits": "tránsitos {{date}}",
       "coverageFlow": "flujo {{date}}",
       "coverageStatus": "estado {{date}}",
-      "noAisCoverage": "No AIS coverage"
+      "noAisCoverage": "Sin cobertura AIS"
     },
     "tradePolicy": {
       "tariffs": "Aranceles",
@@ -2256,9 +2256,9 @@
       "hideMap": "Ocultar mapa",
       "clearTrails": "Borrar rastros",
       "locate": "Mostrar mi ubicación",
-      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
-      "aisNoCoverage": "No AIS coverage: {{names}}",
-      "aisCredits": "Ship data:"
+      "aisNotice": "Las posiciones de buques pueden estar incompletas o retrasadas. No apto para navegación, seguridad ni cumplimiento normativo.",
+      "aisNoCoverage": "Sin cobertura AIS: {{names}}",
+      "aisCredits": "Datos de buques:"
     },
     "mapLocate": {
       "locating": "Localizando…",
