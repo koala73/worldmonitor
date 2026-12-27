@@ -243,12 +243,21 @@ describe('country headlines during the signal reads', () => {
     expect(context.indexOf(promoted.title)).toBeLessThan(context.indexOf(loaded.title));
   });
 
-  it('redraws a lone headline when only its severity changes', async () => {
+  it.each<[string, Partial<NewsItem>]>([
+    ['severity', { threat: { level: 'critical', category: 'conflict', confidence: 0.9, source: 'llm' } }],
+    ['source', { source: 'Other wire' }],
+    ['publisher', { publisher: 'Reuters' }],
+    ['original publisher', { originPublisher: 'Reuters' }],
+    ['source tier', { tier: 1 }],
+    ['link', { link: 'https://example.com/moved' }],
+    ['date', { pubDate: new Date(Date.now() - 3_600_000) }],
+    ['missing date flag', { pubDateMissing: true }],
+  ])('redraws a lone headline when only its %s changes', async (_field, change) => {
     const only = newsItem('Chile port closes after blast');
     const { open, news, signals } = createHarness([only]);
     const opening = open();
     await vi.waitFor(() => expect(news).toHaveLength(1));
-    only.threat = { level: 'critical', category: 'conflict', confidence: 0.9, source: 'llm' };
+    Object.assign(only, change);
     signals.resolve(DETAILS);
     await opening;
     expect(news).toHaveLength(2);

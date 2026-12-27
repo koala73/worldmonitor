@@ -763,10 +763,8 @@ export class CountryIntelManager implements AppModule {
       let drawnNews: string | undefined;
       const drawNews = () => {
         const items = [...filteredNews, ...countryHeadlines];
-        // A copy, because the AI classifier changes an item's threat in place.
-        const next = JSON.stringify(items.map(item => [
-          item.title, item.link, item.source, item.publisher, effectivePubDateMs(item), item.threat?.level,
-        ]));
+        // A copy of every field, because fields such as `threat` change in place.
+        const next = JSON.stringify(items);
         if (next === drawnNews) return;
         drawnNews = next;
         page.updateNews(items);
