@@ -285,6 +285,21 @@ test('reports a downgraded ownership flag but skips unverified and newly linked 
   await result.run();
   assert.deepEqual(result.delivered, []);
   assert.equal(result.metadata[0].errorReason, 'send_failed:1:sent:0');
+  // Missing ownership is stored user data, not an outage: it repeats on
+  // every tick, so it is reported in health but must not crash the cron.
+  assert.deepEqual(result.exits, []);
+});
+
+test('a tick with no other sends stays green when its only failure is missing ownership', async () => {
+  const result = runDigest({ failingUsers: new Set(), channelResponse: user =>
+    user === 'first'
+      ? Response.json([{ channelType: 'email', verified: false, ownershipMissing: true }])
+      : Response.json([]) });
+  await result.run();
+  assert.deepEqual(result.delivered, []);
+  assert.deepEqual(result.exits, []);
+  assert.deepEqual(result.metadata.map(m => m.status), ['error', 'error']);
+  assert.deepEqual(result.metadata.map(m => m.errorReason), ['send_failed:1:sent:0', 'send_failed:1:sent:0']);
 });
 
 test('a clean tick records a healthy run', async () => {

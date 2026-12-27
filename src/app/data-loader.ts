@@ -4970,6 +4970,7 @@ export class DataLoaderManager implements AppModule {
       const { fetchIranEvents } = await import('@/services/conflict');
       const events = await fetchIranEvents();
       this.ctx.intelligenceCache.iranEvents = events;
+      this.callbacks.refreshOpenCountryTimeline?.();
       this.ctx.map?.setIranEvents(events);
       this.ctx.map?.setLayerReady('iranAttacks', events.length > 0);
       const coerced = events.map(e => ({ ...e, timestamp: Number(e.timestamp) || 0 }));

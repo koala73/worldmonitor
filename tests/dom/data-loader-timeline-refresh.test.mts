@@ -7,6 +7,9 @@ import { dataFreshness } from '@/services/data-freshness';
 import type { Earthquake } from '@/services/earthquakes';
 import type { ExposureCoverage, PopulationExposure, SocialUnrestEvent } from '@/types';
 
+// data-loader reads this flag once, when it is imported.
+vi.hoisted(() => { vi.stubEnv('VITE_ENABLE_IRAN_ATTACKS', 'true'); });
+
 const mocks = vi.hoisted(() => ({
   fetchEarthquakes: vi.fn(),
   fetchNaturalEvents: vi.fn(),
@@ -14,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   fetchProtestEvents: vi.fn(),
   getProtestStatus: vi.fn(() => ({ acledConfigured: true, gdeltAvailable: true })),
   fetchConflictEvents: vi.fn(),
+  fetchIranEvents: vi.fn(),
   fetchUcdpEvents: vi.fn(),
   fetchMilitaryFlights: vi.fn(),
   getMilitaryVesselsModule: vi.fn(),
@@ -55,6 +59,7 @@ vi.mock('@/services/unrest', async (importOriginal) => ({
 vi.mock('@/services/conflict', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/conflict')>(),
   fetchConflictEvents: mocks.fetchConflictEvents,
+  fetchIranEvents: mocks.fetchIranEvents,
   fetchUcdpEvents: mocks.fetchUcdpEvents,
 }));
 
@@ -366,6 +371,20 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
 
     expect(refreshOpenCountryTimeline).toHaveBeenCalledOnce();
     expect(ctx.intelligenceCache.earthquakes).toEqual([earthquake]);
+  });
+
+  it('invokes refreshOpenCountryTimeline after loadIranEvents assigns cache', async () => {
+    const strike = { id: 'strike-1', latitude: 32, longitude: 53, timestamp: 1 };
+    mocks.fetchIranEvents.mockResolvedValueOnce([strike]);
+    const { loader, ctx, refreshOpenCountryTimeline } = await makeLoader();
+    Object.assign(ctx.map!, { setIranEvents: vi.fn() });
+    refreshOpenCountryTimeline.mockImplementation(() => {
+      expect(ctx.intelligenceCache.iranEvents).toEqual([strike]);
+    });
+
+    await loader.loadIranEvents();
+
+    expect(refreshOpenCountryTimeline).toHaveBeenCalledOnce();
   });
 
   it('invokes refreshOpenCountryTimeline after loadProtests assigns cache', async () => {
