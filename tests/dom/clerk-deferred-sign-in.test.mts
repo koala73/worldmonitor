@@ -227,7 +227,7 @@ describe('Sign In clicked before Clerk loads', () => {
     try {
       await clerk.openSignIn();
       await vi.advanceTimersByTimeAsync(elapsed);
-      fake.closeSignIn();
+      document.querySelector('.cl-modal')!.remove();
       await vi.advanceTimersByTimeAsync(100);
       expect(document.querySelector('.toast-notification')).toBeNull();
       await vi.advanceTimersByTimeAsync(40_000);
