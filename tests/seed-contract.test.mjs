@@ -213,21 +213,36 @@ function inspectSeedOptions(source, program) {
   const copies = [];
   const lineOf = (node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 
+  function possiblyNullish(type) {
+    return typeMembers(type).some((member) =>
+      member.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void
+        | ts.TypeFlags.Any | ts.TypeFlags.Unknown));
+  }
+
+  function suppliesField(shape, field, node) {
+    const property = shape && checker.getPropertyOfType(shape, field);
+    return property && !(property.flags & ts.SymbolFlags.Optional)
+      && !possiblyNullish(checker.getTypeOfSymbolAtLocation(property, node));
+  }
+
   function receiverOf(expression) {
     let receiver = ts.skipOuterExpressions(expression);
     const seen = new Set();
-    while (ts.isIdentifier(receiver) && !seen.has(receiver)) {
+    const shapes = new Set(typeMembers(checker.getTypeAtLocation(expression)));
+    while (!seen.has(receiver)) {
+      for (const type of typeMembers(checker.getTypeAtLocation(receiver))) shapes.add(type);
+      if (!ts.isIdentifier(receiver)) break;
       seen.add(receiver);
       const declaration = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
       if (!declaration || !ts.isVariableDeclaration(declaration)
         || !(declaration.parent.flags & ts.NodeFlags.Const) || !declaration.initializer) break;
       const initializer = ts.skipOuterExpressions(declaration.initializer);
       if (!ts.isIdentifier(initializer)) {
-        return { receiver, allocation: ts.isObjectLiteralExpression(initializer) ? initializer : undefined };
+        return { shapes, allocation: ts.isObjectLiteralExpression(initializer) ? initializer : undefined };
       }
       receiver = initializer;
     }
-    return { receiver };
+    return { shapes };
   }
 
   function recordMutation(target, node, value) {
@@ -240,12 +255,8 @@ function inspectSeedOptions(source, program) {
       if (key.isStringLiteral()) field = key.value;
     }
     if (!REQUIRED_SEED_OPTIONS.includes(field)) return;
-    if (value && !typeMembers(checker.getTypeAtLocation(value)).some((type) =>
-      type.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void
-        | ts.TypeFlags.Any | ts.TypeFlags.Unknown))) return;
-    const { receiver, allocation } = receiverOf(operand.expression);
-    const shape = checker.getTypeAtLocation(receiver);
-    mutations.push({ node, line: lineOf(node), field, shape, allocation,
+    if (value && !possiblyNullish(checker.getTypeAtLocation(value))) return;
+    mutations.push({ node, line: lineOf(node), field, ...receiverOf(operand.expression),
       action: value ? 'assign a possibly nullish value to' : 'delete' });
   }
 
@@ -260,6 +271,10 @@ function inspectSeedOptions(source, program) {
     for (const property of [...node.properties].reverse()) {
       if (ts.isSpreadAssignment(property)) {
         recordCopy(property, property.expression, node, [...fields]);
+        const shape = checker.getTypeAtLocation(property.expression);
+        for (const field of fields) {
+          if (suppliesField(shape, field, property)) fields.delete(field);
+        }
         continue;
       }
       const name = property.name;
@@ -292,12 +307,7 @@ function inspectSeedOptions(source, program) {
     if (ts.isCallExpression(node) && isRunner(ts.skipOuterExpressions(node.expression))) {
       const key = argumentType(node.arguments, 2);
       const shape = argumentType(node.arguments, 4);
-      const missing = REQUIRED_SEED_OPTIONS.filter((field) => {
-        const property = shape && checker.getPropertyOfType(shape, field);
-        if (!property || property.flags & ts.SymbolFlags.Optional) return true;
-        const value = checker.getTypeOfSymbolAtLocation(property, node);
-        return value !== checker.getNonNullableType(value);
-      });
+      const missing = REQUIRED_SEED_OPTIONS.filter((field) => !suppliesField(shape, field, node));
       calls.push({
         node,
         key: key?.isStringLiteral() ? key.value : undefined,
@@ -379,7 +389,7 @@ function seedSources(program, root) {
   return sources.map(({ file, calls, mutations }) => ({
     file,
     calls,
-    mutations: mutations.filter(({ shape, field, node, allocation }) => typeMembers(shape).some((type) =>
+    mutations: mutations.filter(({ shapes, field, node, allocation }) => [...shapes].some((type) =>
       checker.getPropertyOfType(type, field)
         && [...(optionReads.get(type)?.get(field) ?? [])].some((read) => mayAffectRead(node, read, allocation)))),
   }));
@@ -408,6 +418,8 @@ test('seeder option scan sees renamed and namespace calls, named options and spr
     import * as utils from './_seed-utils.mjs';
     const alias = seed;
     const { runSeed: fromNamespace } = utils;
+    const validateFn = () => true;
+    const declareRecords = () => 1;
     const options = Object.freeze({
       validateFn, declareRecords, ttlSeconds: 60,
       sourceVersion: 'v1', schemaVersion: 1, maxStaleMin: 30,
@@ -432,11 +444,14 @@ test('seeder option scan rejects nullish values from shorthand and later spreads
       sourceVersion: 'v1', schemaVersion: 1, maxStaleMin: 30 };
     const declareRecords = undefined;
     runSeed('d', 'r', 'key', fetchData, { ...options, declareRecords });
+    runSeed('d', 'r', 'key', fetchData, { ...options, declareRecords: JSON.parse('null') });
+    delete options.declareRecords;
+    runSeed('d', 'r', 'key', fetchData, { ...options, declareRecords: JSON.parse('null') });
     function main(overrides = { declareRecords: undefined }) {
       runSeed('d', 'r', 'key', fetchData, { ...options, ...overrides });
       runSeed('d', 'r', 'key', fetchData, { ...options, ...overrides, declareRecords: () => 1 });
     }
-  `), [['declareRecords'], ['declareRecords'], []]);
+  `), [['declareRecords'], ['declareRecords'], ['declareRecords'], ['declareRecords'], []]);
 });
 
 test('seeder option scan checks dependency-injected calls with runSeed as the default', () => {
@@ -586,6 +601,28 @@ for (const [name, code, expected] of [
     delete original.validateFn;
     runSeed('d', 'r', 'key', () => [], { ...original, declareRecords: () => 1 });
   `, ['validateFn']],
+  ['required repairing spread', `
+    delete original.declareRecords;
+    const repair = { declareRecords: () => 1 };
+    runSeed('d', 'r', 'key', () => [], { ...original, ...repair });
+  `, []],
+  ['optional repairing spread', `
+    delete original.declareRecords;
+    const repair = Math.random() < 0.5 ? { declareRecords: () => 1 } : {};
+    runSeed('d', 'r', 'key', () => [], { ...original, ...repair });
+  `, ['declareRecords']],
+  ['mutation to a repairing spread', `
+    const repair = { declareRecords: () => 1 };
+    delete repair.declareRecords;
+    runSeed('d', 'r', 'key', () => [], { ...original, ...repair });
+  `, ['declareRecords']],
+  ['mutation through an annotated alias', `
+    /** @type {{ validateFn: Function, declareRecords: Function, ttlSeconds: number,
+     * sourceVersion: string, schemaVersion: number, maxStaleMin: number }} */
+    const options = original;
+    delete options.declareRecords;
+    runSeed('d', 'r', 'key', () => [], options);
+  `, ['declareRecords']],
   ['object captured across helper invocations', `
     function seed() {
       const options = { ...original };
