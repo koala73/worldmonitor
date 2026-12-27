@@ -119,7 +119,6 @@ services:
       # Do not depends_on worldmonitor here — the app already depends_on ais-relay.
       # Transient connection retries cover the compose boot race instead.
       API_BASE_URL: "${API_BASE_URL:-http://worldmonitor:8080}"
-      WORLDMONITOR_RELAY_KEY: "${WORLDMONITOR_RELAY_KEY:-}"
       PORT: "3004"
     depends_on:
       redis-rest:
@@ -141,6 +140,8 @@ services:
       # Seeder API calls target this stack, not production (warm-ping seeders
       # would otherwise skip without WORLDMONITOR_RELAY_KEY).
       API_BASE_URL: "${API_BASE_URL:-http://worldmonitor:8080}"
+      # Warm-ping seeders need this key; without it the gateway answers 401.
+      WORLDMONITOR_RELAY_KEY: "${WORLDMONITOR_RELAY_KEY:-}"
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
       REDIS_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       SEED_INTERVAL_SECONDS: "${SEED_INTERVAL_SECONDS:-1800}"
