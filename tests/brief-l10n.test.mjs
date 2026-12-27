@@ -879,7 +879,7 @@ describe('localizeBrief', () => {
     return JSON.stringify(arr);
   };
 
-  it('a rejected item is sent once more, alone, and the brief is localized', async () => {
+  it('a rejected item is sent once more, without the ones that passed, and the brief is localized', async () => {
     const shared = makeDeps(dropFirstItem(1));
     const { result } = await run({ shared });
     assert.equal(result.ok, true);
