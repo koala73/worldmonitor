@@ -758,10 +758,20 @@ export class CountryIntelManager implements AppModule {
       const militarySummary = this.buildMilitarySummary(code, country);
       page.updateMilitaryActivity?.(militarySummary);
       // Nothing here needs the signal reads below, which can take seconds.
-      const loadedNews = this.ctx.allNews;
       let filteredNews = this.getLoadedCountryNews(country, code);
       let countryHeadlines: NewsItem[] = [];
-      page.updateNews(filteredNews);
+      let drawnNews: string | undefined;
+      const drawNews = () => {
+        const items = [...filteredNews, ...countryHeadlines];
+        // A copy, because the AI classifier changes an item's threat in place.
+        const next = JSON.stringify(items.map(item => [
+          item.title, item.link, item.source, item.publisher, effectivePubDateMs(item), item.threat?.level,
+        ]));
+        if (next === drawnNews) return;
+        drawnNews = next;
+        page.updateNews(items);
+      };
+      drawNews();
       const countrySearchTerms = CountryIntelManager.getCountrySearchTerms(country, code);
       const coverageSignal = this.startCountryCoverageRequest();
       void import('@/services/country-coverage')
@@ -781,7 +791,7 @@ export class CountryIntelManager implements AppModule {
           countryHeadlines = coverage.headlines.filter(item => (
             CountryIntelManager.isCountryHeadline(item.title, country, code)
           ));
-          if (countryHeadlines.length > 0) page.updateNews([...filteredNews, ...countryHeadlines]);
+          drawNews();
           this.currentCoverageEvents = coverage.timelineEvents.filter(event => CountryIntelManager.isCountryMentioned(event.label, country, code));
           void this.mountCountryTimeline(code, country, this.currentCoverageEvents);
         })
@@ -837,11 +847,9 @@ export class CountryIntelManager implements AppModule {
       if (!this.isCurrentPresentation(presentation)) return;
       this.renderCountryEconomics(presentation);
 
-      if (this.ctx.allNews !== loadedNews) {
-        // News that loaded during the signal reads; nothing else redraws it.
-        filteredNews = this.getLoadedCountryNews(country, code);
-        page.updateNews([...filteredNews, ...countryHeadlines]);
-      }
+      // News can load, or change severity, during the signal reads; nothing else redraws it.
+      filteredNews = this.getLoadedCountryNews(country, code);
+      drawNews();
 
       try {
         const context: Record<string, unknown> = {};

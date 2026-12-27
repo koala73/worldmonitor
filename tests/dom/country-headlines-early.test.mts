@@ -225,6 +225,45 @@ describe('country headlines during the signal reads', () => {
     expect(briefContext()).toContain(loaded.title);
   });
 
+  it('uses a severity the AI classifier raises in place during the signal reads', async () => {
+    const promoted = newsItem('Chile port closes after blast');
+    promoted.pubDate = new Date(loaded.pubDate.getTime() - 60_000);
+    const { open, news, signals } = createHarness([loaded, promoted]);
+    const opening = open();
+    coverage.resolve({ headlines: [fetched], timelineEvents: [] });
+    await vi.waitFor(() => expect(last(news)!.titles).toEqual([loaded.title, promoted.title, fetched.title]));
+    promoted.threat = { level: 'critical', category: 'conflict', confidence: 0.9, source: 'llm' };
+    promoted.isAlert = true;
+    signals.resolve(DETAILS);
+    await opening;
+    expect(last(news)!.titles).toEqual([promoted.title, loaded.title, fetched.title]);
+    expect(news).toHaveLength(3);
+    const context = briefContext();
+    expect(context.indexOf(promoted.title)).toBeGreaterThan(-1);
+    expect(context.indexOf(promoted.title)).toBeLessThan(context.indexOf(loaded.title));
+  });
+
+  it('redraws a lone headline when only its severity changes', async () => {
+    const only = newsItem('Chile port closes after blast');
+    const { open, news, signals } = createHarness([only]);
+    const opening = open();
+    await vi.waitFor(() => expect(news).toHaveLength(1));
+    only.threat = { level: 'critical', category: 'conflict', confidence: 0.9, source: 'llm' };
+    signals.resolve(DETAILS);
+    await opening;
+    expect(news).toHaveLength(2);
+  });
+
+  it('does not redraw when a news refresh brings the same headlines', async () => {
+    const { ctx, open, news, signals } = createHarness();
+    const opening = open();
+    await vi.waitFor(() => expect(news).toHaveLength(1));
+    ctx.allNews = [{ ...loaded }];
+    signals.resolve(DETAILS);
+    await opening;
+    expect(news).toHaveLength(1);
+  });
+
   it('cancels the headline request when another country opens', async () => {
     const { open, news, signals } = createHarness();
     const first = open('CL');
