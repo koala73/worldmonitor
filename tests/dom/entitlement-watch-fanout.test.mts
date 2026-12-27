@@ -40,6 +40,8 @@ vi.mock('@/services/convex-client', () => ({
 vi.mock('@/services/clerk', () => ({
   getCurrentClerkUser: () => ({ id: watchUserId }),
 }));
+vi.mock('@/services/desktop-runtime', () => ({ isDesktopRuntime: vi.fn(() => false) }));
+vi.mock('@/services/external-navigation', () => ({ openExternalUrl: vi.fn() }));
 
 const {
   initEntitlementSubscription,
@@ -77,6 +79,20 @@ function subscribe(fn: (state: Snapshot) => void): void {
 }
 
 describe('Convex watch fan-out (#5632)', () => {
+  it('opens web notification settings instead of the desktop settings fallback', async () => {
+    const { isDesktopRuntime } = await import('@/services/desktop-runtime');
+    const { openExternalUrl } = await import('@/services/external-navigation');
+    const { mountTelegramReconnectNotice } = await import('@/app/telegram-reconnect-notice');
+    const root = document.createElement('div');
+    const open = vi.fn();
+    cleanup.push(mountTelegramReconnectNotice(root, open));
+    captured!({ ...PRO!, telegramReconnectRequired: true });
+    vi.mocked(isDesktopRuntime).mockReturnValueOnce(true);
+    root.querySelector('button')!.click();
+    expect(openExternalUrl).toHaveBeenCalledWith('https://worldmonitor.app/dashboard?settings=notifications');
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it('localizes the Telegram reminder and its accessible label', async () => {
     const { i18nEngine } = await import('@/services/i18n');
     const { mountTelegramReconnectNotice } = await import('@/app/telegram-reconnect-notice');

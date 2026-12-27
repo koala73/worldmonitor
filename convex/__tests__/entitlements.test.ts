@@ -55,6 +55,12 @@ describe("entitlement query", () => {
       });
     });
     expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
+    // A digest trial enables daily briefs but does not grant Telegram pairing.
+    await t.run(ctx => ctx.db.insert("digestTrials", {
+      userId, source: "settings", startedAt: NOW, endsAt: FUTURE,
+    }));
+    expect(await snapshot()).toHaveProperty("digestTrialEndsAt", FUTURE);
+    expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
     await seedEntitlement(t);
     expect(await snapshot()).toHaveProperty("telegramReconnectRequired", true);
     await seedEntitlement(t, { userId: "other" });

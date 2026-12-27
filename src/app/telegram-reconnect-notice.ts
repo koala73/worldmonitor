@@ -1,4 +1,7 @@
+import { WEB_APP_ORIGIN } from '@/config/web-origin';
+import { isDesktopRuntime } from '@/services/desktop-runtime';
 import { onEntitlementChange } from '@/services/entitlements';
+import { openExternalUrl } from '@/services/external-navigation';
 import { t } from '@/services/i18n';
 
 export function mountTelegramReconnectNotice(container: HTMLElement, openSettings: () => void): () => void {
@@ -22,7 +25,14 @@ export function mountTelegramReconnectNotice(container: HTMLElement, openSetting
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = t('telegramReconnect.action', { defaultValue: 'Reconnect Telegram' });
-    button.addEventListener('click', openSettings);
+    button.addEventListener('click', () => {
+      // The desktop Settings window has no Notifications section.
+      if (isDesktopRuntime()) {
+        void openExternalUrl(`${WEB_APP_ORIGIN}/dashboard?settings=notifications`);
+      } else {
+        openSettings();
+      }
+    });
     notice.append(message, button);
     const header = container.querySelector('.header');
     if (header) header.after(notice);
