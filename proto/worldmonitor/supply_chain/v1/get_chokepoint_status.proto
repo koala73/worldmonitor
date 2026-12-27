@@ -9,7 +9,7 @@ message GetChokepointStatusRequest {}
 message GetChokepointStatusResponse {
   // Chokepoints from the last good snapshot.
   repeated ChokepointInfo chokepoints = 1;
-  // ISO-8601 fetch time; empty with upstream_unavailable=true when degraded.
+  // ISO-8601 fetch time; empty only if unavailable (degraded).
   string fetched_at = 2;
   // True when upstream data is unavailable or partial; an empty chokepoints
   // array is then degradation, not confirmed zero data.

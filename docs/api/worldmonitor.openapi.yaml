@@ -35298,7 +35298,7 @@ paths:
                                     - "activeWarnings": 1
                                       "affectedRoutes":
                                           - "example"
-                                      "aisCoverageGap": true
+                                      "aisCoverageGap": false
                                       "aisDisruptions": 1
                                       "aisSnapshotAvailable": true
                                 "fetchedAt": "2026-01-15T12:00:00Z"
@@ -67098,7 +67098,7 @@ components:
                         $ref: '#/components/schemas/worldmonitor_supply_chain_v1_ChokepointInfo'
                 fetchedAt:
                     type: string
-                    description: ISO-8601 fetch time; empty with upstream_unavailable=true when degraded.
+                    description: ISO-8601 fetch time; empty only if unavailable (degraded).
                 upstreamUnavailable:
                     type: boolean
                     description: |-

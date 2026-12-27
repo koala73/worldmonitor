@@ -26,7 +26,7 @@
           "affectedRoutes": [
             "example"
           ],
-          "aisCoverageGap": true,
+          "aisCoverageGap": false,
           "aisDisruptions": 1,
           "aisSnapshotAvailable": true
         }
