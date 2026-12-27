@@ -15,6 +15,11 @@ import { cachedFetchJson, getCachedJson } from '../../../_shared/redis';
 import { markLlmProviderAccepted } from '../../../_shared/response-headers';
 import { CHROME_UA, yahooGate } from '../../../_shared/constants';
 import { UPSTREAM_TIMEOUT_MS, sanitizeSymbol } from './_shared';
+import {
+  fetchYahooQuoteSummaryJson,
+  recordYahooAnalystEmpty,
+  recordYahooAnalystPresent,
+} from './_yahoo-quote-summary';
 import { storeStockAnalysisSnapshot } from './premium-stock-store';
 import { searchRecentStockHeadlines } from './stock-news-search';
 import { anyAbortSignal } from '../../../../api/_abort-signal.js';
@@ -229,16 +234,10 @@ type YahooSummaryDetailResponse = {
   };
 };
 
-async function fetchPayoutRatio(symbol: string): Promise<number | undefined> {
+export async function fetchPayoutRatio(symbol: string): Promise<number | undefined> {
   try {
-    await yahooGate();
-    const url = `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}?modules=summaryDetail`;
-    const response = await fetch(url, {
-      headers: { 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-    if (!response.ok) return undefined;
-    const data = await response.json() as YahooSummaryDetailResponse;
+    const data = await fetchYahooQuoteSummaryJson(symbol, 'summaryDetail', 'payout') as YahooSummaryDetailResponse | null;
+    if (!data) return undefined;
     const raw = data.quoteSummary?.result?.[0]?.summaryDetail?.payoutRatio?.raw;
     if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return undefined;
     return raw;
@@ -1009,20 +1008,26 @@ const EMPTY_ANALYST_DATA: AnalystData = {
   fundamentals: {},
 };
 
+function analystDataIsEmpty(data: AnalystData): boolean {
+  return data.analystConsensus.total === 0
+    && data.priceTarget.numberOfAnalysts === 0
+    && data.priceTarget.mean === undefined
+    && data.priceTarget.high === undefined
+    && data.recentUpgrades.length === 0
+    && Object.values(data.fundamentals).every((value) => value === undefined);
+}
+
 export async function fetchYahooAnalystData(symbol: string): Promise<AnalystData> {
   try {
-    await yahooGate();
     const modules = 'recommendationTrend,financialData,upgradeDowngradeHistory';
-    const url = `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}?modules=${modules}`;
-    const response = await fetch(url, {
-      headers: { 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-    if (!response.ok) return EMPTY_ANALYST_DATA;
+    const data = await fetchYahooQuoteSummaryJson(symbol, modules, 'analyst') as YahooQuoteSummaryResponse | null;
+    if (!data) return EMPTY_ANALYST_DATA;
 
-    const data = await response.json() as YahooQuoteSummaryResponse;
     const result = data.quoteSummary?.result?.[0];
-    if (!result) return EMPTY_ANALYST_DATA;
+    if (!result) {
+      recordYahooAnalystEmpty();
+      return EMPTY_ANALYST_DATA;
+    }
 
     const currentPeriod = result.recommendationTrend?.trend?.find((t) => t.period === '0m') || result.recommendationTrend?.trend?.[0];
     const analystConsensus: AnalystConsensus = currentPeriod ? {
@@ -1075,7 +1080,10 @@ export async function fetchYahooAnalystData(symbol: string): Promise<AnalystData
       financialCurrency: optionalFinancialCurrency(fd.financialCurrency),
     } : {};
 
-    return { analystConsensus, priceTarget, recentUpgrades, fundamentals };
+    const parsed = { analystConsensus, priceTarget, recentUpgrades, fundamentals };
+    if (analystDataIsEmpty(parsed)) recordYahooAnalystEmpty();
+    else recordYahooAnalystPresent();
+    return parsed;
   } catch {
     return EMPTY_ANALYST_DATA;
   }

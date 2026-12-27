@@ -23,6 +23,8 @@ import {
 } from '../server/worldmonitor/market/v1/analyze-stock.ts';
 import { drainLlmProviderAccepted } from '../server/_shared/response-headers.ts';
 import { MarketServiceClient } from '../src/generated/client/worldmonitor/market/v1/service_client.ts';
+import { withYahooQuoteSummaryAuth } from './helpers/yahoo-quote-summary-auth.mts';
+import { __resetYahooQuoteSummaryForTests } from '../server/worldmonitor/market/v1/_yahoo-quote-summary.ts';
 
 // The gateway always hands the handler its Request; the handler marks
 // provider acceptance on it for the direct-LLM quota.
@@ -121,6 +123,7 @@ const mockNewsXml = `<?xml version="1.0" encoding="UTF-8"?>
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  __resetYahooQuoteSummaryForTests();
   delete process.env.OPENROUTER_API_KEY;
   delete process.env.OLLAMA_API_URL;
   delete process.env.OLLAMA_MODEL;
@@ -131,7 +134,7 @@ afterEach(() => {
 
 describe('analyzeStock handler', () => {
   it('builds a structured fallback report from Yahoo history and RSS headlines', async () => {
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('query1.finance.yahoo.com/v8/finance/chart')) {
         return new Response(JSON.stringify(mockChartPayload), { status: 200 });
@@ -143,7 +146,7 @@ describe('analyzeStock handler', () => {
         return new Response(mockNewsXml, { status: 200 });
       }
       throw new Error(`Unexpected URL: ${url}`);
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const response = await analyzeStock(handlerCtx(), {
       symbol: 'AAPL',
@@ -216,7 +219,7 @@ describe('analyzeStock handler', () => {
       if (ex === 'EX') writes.push({ key, payload, ttlSeconds: Number(ttl) });
     };
     let historyRequests = 0;
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.startsWith('https://redis.test/get/')) {
         const key = decodeURIComponent(url.slice('https://redis.test/get/'.length));
@@ -236,7 +239,7 @@ describe('analyzeStock handler', () => {
         throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
       }
       return new Response(JSON.stringify(mockQuoteSummaryPayload), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     // No `now` option, so both calls go through the production cache path.
     const request = { symbol: 'TMOUT', name: 'TMOUT', includeNews: false };
@@ -269,9 +272,9 @@ describe('analyzeStock handler', () => {
 
 describe('fetchYahooHistoryOutcome', () => {
   it('classifies a rejected request as a failed request, not an invalid symbol', async () => {
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       throw new TypeError('fetch failed');
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     assert.deepEqual(await fetchYahooHistoryOutcome('AAPL'), { status: 'request-failed' });
   });
@@ -279,9 +282,9 @@ describe('fetchYahooHistoryOutcome', () => {
 
 describe('fetchYahooAnalystData', () => {
   it('extracts recommendation trend, price target, and upgrade history', async () => {
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify(mockQuoteSummaryPayload), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const data = await fetchYahooAnalystData('AAPL');
 
@@ -323,9 +326,9 @@ describe('fetchYahooAnalystData', () => {
   });
 
   it('returns empty data on HTTP error', async () => {
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response('Not Found', { status: 404 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const data = await fetchYahooAnalystData('INVALID');
     assert.equal(data.analystConsensus.total, 0);
@@ -334,9 +337,9 @@ describe('fetchYahooAnalystData', () => {
   });
 
   it('returns empty data on network failure', async () => {
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       throw new Error('Network error');
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const data = await fetchYahooAnalystData('AAPL');
     assert.equal(data.analystConsensus.total, 0);
@@ -345,11 +348,11 @@ describe('fetchYahooAnalystData', () => {
   });
 
   it('handles missing modules gracefully', async () => {
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify({
         quoteSummary: { result: [{}] },
       }), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const data = await fetchYahooAnalystData('AAPL');
     assert.equal(data.analystConsensus.total, 0);
@@ -358,7 +361,7 @@ describe('fetchYahooAnalystData', () => {
   });
 
   it('uses typeof guards for upstream numeric fields and omits invalid targets', async () => {
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify({
         quoteSummary: {
           result: [{
@@ -376,7 +379,7 @@ describe('fetchYahooAnalystData', () => {
           }],
         },
       }), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const data = await fetchYahooAnalystData('AAPL');
     assert.equal(data.analystConsensus.strongBuy, 0);
@@ -397,7 +400,7 @@ describe('fetchYahooAnalystData', () => {
   });
 
   it('returns undefined price target fields when financialData is entirely absent', async () => {
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify({
         quoteSummary: {
           result: [{
@@ -407,7 +410,7 @@ describe('fetchYahooAnalystData', () => {
           }],
         },
       }), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const data = await fetchYahooAnalystData('AAPL');
     assert.equal(data.analystConsensus.total, 10);
@@ -425,7 +428,7 @@ describe('fetchYahooAnalystData', () => {
       messages?: Array<{ role?: string; content?: string }>;
     } | undefined;
 
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('query1.finance.yahoo.com/v8/finance/chart')) {
         return new Response(JSON.stringify(mockChartPayload), { status: 200 });
@@ -474,7 +477,7 @@ describe('fetchYahooAnalystData', () => {
         }), { status: 200 });
       }
       throw new Error(`Unexpected URL: ${url}`);
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const request = new Request('https://www.worldmonitor.app/api/market/v1/analyze-stock?symbol=BABA');
     const response = await analyzeStock({ request } as never, {
@@ -542,7 +545,7 @@ describe('fetchYahooAnalystData', () => {
           riskFactors: ['Model risk factor'],
         };
 
-        globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
           const parsedUrl = new URL(url);
           if (parsedUrl.hostname === 'query1.finance.yahoo.com' && parsedUrl.pathname.startsWith('/v8/finance/chart/')) {
@@ -573,7 +576,7 @@ describe('fetchYahooAnalystData', () => {
               finish_reason: 'stop',
             }],
           }), { status: 200 });
-        }) as typeof fetch;
+        })) as typeof fetch;
 
         const response = await analyzeStock(handlerCtx(), {
           symbol: 'BABA',
@@ -617,7 +620,7 @@ describe('fetchYahooAnalystData', () => {
       const narrative = { summary: 'Model summary.', action: 'Model action.' };
       const reply = JSON.stringify({ technical: narrative, rating: narrative, newsSentiment: 0.2 });
 
-      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
         if (url.hostname === 'query1.finance.yahoo.com') {
           const payload = url.pathname.startsWith('/v8/finance/chart/') ? mockChartPayload : mockQuoteSummaryPayload;
@@ -635,7 +638,7 @@ describe('fetchYahooAnalystData', () => {
           }],
           usage: { completion_tokens: truncated ? maxTokens : 1_000 },
         }), { status: 200 });
-      }) as typeof fetch;
+      })) as typeof fetch;
 
       const warnings: string[] = [];
       const originalWarn = console.warn;
@@ -660,7 +663,7 @@ describe('fetchYahooAnalystData', () => {
     process.env.LLM_MODEL = 'test-generic-model';
     const llmPostUrls: string[] = [];
 
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('query1.finance.yahoo.com/v8/finance/chart')) {
         return new Response(JSON.stringify(mockChartPayload), { status: 200 });
@@ -695,7 +698,7 @@ describe('fetchYahooAnalystData', () => {
         }],
         usage: { total_tokens: 20, prompt_tokens: 15, completion_tokens: 5 },
       }), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const response = await analyzeStock(handlerCtx(), {
       symbol: 'BABA',
@@ -715,10 +718,10 @@ describe('fetchYahooAnalystData', () => {
 describe('MarketServiceClient analyzeStock', () => {
   it('serializes the analyze-stock query parameters using generated names', async () => {
     let requestedUrl = '';
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL) => {
       requestedUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       return new Response(JSON.stringify({ available: false }), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const client = new MarketServiceClient('');
     await client.analyzeStock({ symbol: 'MSFT', name: 'Microsoft', includeNews: true });
@@ -860,7 +863,7 @@ describe('risk analytics helpers', () => {
     const values = Array.from({ length: count }, (_, index) => 100 + index);
     const withZero = [...values];
     withZero[15] = 0;
-    globalThis.fetch = (async () => new Response(JSON.stringify({
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => new Response(JSON.stringify({
       chart: {
         result: [{
           meta: { currency: 'USD' },
@@ -876,7 +879,7 @@ describe('risk analytics helpers', () => {
           },
         }],
       },
-    }), { status: 200 })) as typeof fetch;
+    }), { status: 200 }))) as typeof fetch;
 
     const history = await fetchYahooHistory('AAPL');
     assert.ok(history);
@@ -1192,7 +1195,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
   const regularSession = new Date('2026-07-20T17:00:00Z');
 
   it('surfaces fundamentalScore and compositeScore when Yahoo returns fundamentals', async () => {
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('query1.finance.yahoo.com/v10/finance/quoteSummary')) {
         return new Response(JSON.stringify(strongFundamentalsPayload), { status: 200 });
@@ -1201,7 +1204,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
         return new Response(JSON.stringify(mockChartPayload), { status: 200 });
       }
       return new Response('{}', { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const response = await analyzeStock(handlerCtx(), { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
 
@@ -1214,7 +1217,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
   });
 
   it('keeps legacy technical fields paired while the additive rating uses weak fundamentals', async () => {
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('query1.finance.yahoo.com/v10/finance/quoteSummary')) {
         return new Response(JSON.stringify(weakFundamentalsPayload), { status: 200 });
@@ -1223,7 +1226,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
         return new Response(JSON.stringify(mockChartPayload), { status: 200 });
       }
       return new Response('{}', { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const response = await analyzeStock(handlerCtx(), { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
     const trendStatus = response.trendStatus as Parameters<typeof deriveSignal>[1];
@@ -1254,7 +1257,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
   });
 
   it('omits fundamentalScore and sets compositeScore = signalScore when fundamentals are absent', async () => {
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('query1.finance.yahoo.com/v10/finance/quoteSummary')) {
         return new Response(JSON.stringify({ quoteSummary: { result: [{ financialData: {} }] } }), { status: 200 });
@@ -1263,7 +1266,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
         return new Response(JSON.stringify(mockChartPayload), { status: 200 });
       }
       return new Response('{}', { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
 
     const response = await analyzeStock(handlerCtx(), { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
 

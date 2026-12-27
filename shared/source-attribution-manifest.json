@@ -5940,6 +5940,9 @@
       "references": [
         {
           "path": "scripts/_yahoo-sector-valuations.cjs"
+        },
+        {
+          "path": "server/worldmonitor/market/v1/_yahoo-quote-summary.ts"
         }
       ]
     },
@@ -11781,6 +11784,9 @@
         },
         {
           "path": "scripts/seed-market-quotes.mjs"
+        },
+        {
+          "path": "server/worldmonitor/market/v1/_yahoo-quote-summary.ts"
         },
         {
           "path": "server/worldmonitor/market/v1/analyze-stock.ts"
