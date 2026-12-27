@@ -5,8 +5,10 @@
 //   latencyMs: { redis, convex, llm }  mean wait; each request gets 0.5x to 1.5x of it
 //   now: epoch ms; frozen: true pins the clock there; clockSpeed runs it faster
 //   jumpMs: moves the clock by this much once, when the first brief is stored
+//   translateMs: moves the clock by this much once per language translated, as its calls run together
 //   failStore: [userId]   failLlmOnce: [stage]
 //   failConvex: { userId: 429 | 'timeout' }  for that user's preferences and follows
+//   channels: { userId: 'unowned' | 500 }  a channel without ownership proof, or a failed lookup
 // Writes the counters and every stored brief to STUB_STATS_FILE on exit.
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -14,7 +16,7 @@ import Module from 'node:module';
 
 const F = JSON.parse(process.env.STUB_FIXTURE);
 const sha = (text) => createHash('sha256').update(text).digest('hex');
-const stats = { llm: {}, convex: {}, redis: 0, emails: {}, briefs: {}, storedAt: {}, passMs: [], maxLlm: 0, maxComposing: 0 };
+const stats = { llm: {}, convex: {}, redis: 0, emails: {}, briefs: {}, storedAt: {}, runMeta: null, passMs: [], maxLlm: 0, maxComposing: 0 };
 
 const RealDate = Date;
 const realStart = RealDate.now();
@@ -31,7 +33,7 @@ Module._load = function (request, ...rest) {
   if (request !== 'resend') return load.call(this, request, ...rest);
   return { Resend: class {
     emails = { send: async ({ to, subject, html, text }) => {
-      stats.emails[to] = sha(JSON.stringify([subject, html, text]));
+      (stats.emails[to] ??= []).push(sha(JSON.stringify([subject, html, text])));
       return { data: { id: 'sent' } };
     } };
   } };
@@ -110,7 +112,10 @@ function redis([name, key, ...args]) {
     store.set(key, args[1]);
     return 'OK';
   }
-  if (command === 'SET') store.set(key, args[0]);
+  if (command === 'SET') {
+    store.set(key, args[0]);
+    if (key.startsWith('seed-meta:') && key.includes('digest')) stats.runMeta = JSON.parse(args[0]);
+  }
   return 'OK';
 }
 
@@ -158,7 +163,8 @@ function convex(path, body) {
   if (path === '/relay/followed-beats') return { beats: user.beats ?? [] };
   if (path === '/relay/ai-routing-policy') return { policy: null };
   if (path === '/relay/channels') {
-    return [{ userId: user.id, channelType: 'email', email: `${user.id}@example.com`, verified: true, emailOwnership: 'verified_account' }];
+    const proof = F.channels?.[user.id] === 'unowned' ? { ownershipMissing: true } : { emailOwnership: 'verified_account' };
+    return [{ userId: user.id, channelType: 'email', email: `${user.id}@example.com`, verified: true, ...proof }];
   }
   if (path === '/relay/user-preferences') {
     const data = user.ticker ? { 'wm-market-watchlist-v1': [{ symbol: user.ticker }] } : null;
@@ -173,6 +179,7 @@ const wait = (kind, seed) => new Promise((resolve) => {
   setTimeout(resolve, (F.latencyMs?.[kind] ?? 0) * (0.5 + parseInt(sha(seed).slice(0, 4), 16) / 65_536));
 });
 let llmInFlight = 0;
+const translated = new Set();
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(input);
   const text = init.body ? String(init.body) : '';
@@ -190,6 +197,7 @@ globalThis.fetch = async (input, init = {}) => {
     stats.convex[url.pathname] = (stats.convex[url.pathname] ?? 0) + 1;
     await wait('convex', url.pathname + text);
     const failure = /preferences|followed/.test(url.pathname) && F.failConvex?.[body?.userId];
+    if (url.pathname === '/relay/channels' && F.channels?.[body.userId] === 500) return json({ error: 'failed' }, 500);
     if (failure === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     if (failure) return json({ error: 'rate limited' }, failure);
     return json(convex(url.pathname, body));
@@ -206,6 +214,11 @@ globalThis.fetch = async (input, init = {}) => {
     const content = chat(JSON.parse(text));
     await wait('llm', text);
     llmInFlight--;
+    const system = JSON.parse(text).messages[0].content;
+    if (F.translateMs && system.includes('professional news translator') && !translated.has(system)) {
+      translated.add(system);
+      jumpedMs += F.translateMs;
+    }
     if (content === null) return json({ error: 'overloaded' }, 429);
     return json({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: {} });
   }

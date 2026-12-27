@@ -46,7 +46,9 @@ async function run(fixture, env = {}, expectedCode = 0) {
       child.on('close', (exitCode) => { clearTimeout(timer); resolve({ code: exitCode, out: text }); });
     });
     assert.equal(code, expectedCode, out);
-    return { out, stats: JSON.parse(await readFile(statsFile, 'utf8')) };
+    const stats = JSON.parse(await readFile(statsFile, 'utf8'));
+    for (const [to, sends] of Object.entries(stats.emails)) assert.equal(sends.length, 1, `${to} mailed once`);
+    return { out, stats };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -115,6 +117,34 @@ test('a run that crosses the hour while users compose together judges everyone b
   assert.match(late.out, /Cron run complete: 5 digest\(s\) sent/);
 });
 
+test('a user without channel ownership neither crashes the tick nor changes the user composed beside them', async () => {
+  const user = (name, due) => ({ id: `user_${name}`, tz: 'UTC', ticker: name, prior: 'reuse', rules: [{ variant: 'full', sensitivity: 'high', due, lastSentHoursAgo: 24 }] });
+  const quiet = [user('unowned', true), user('b', false)];
+  const busy = [user('unowned', true), user('b', true), user('c', true)];
+  const channels = { user_unowned: 'unowned' };
+  const [quietOk, quietRun, busyOk, busyRun, outage] = await Promise.all([
+    run({ users: quiet }), run({ users: quiet, channels }),
+    run({ users: busy }), run({ users: busy, channels }),
+    run({ users: quiet.map((u) => ({ ...u, rules: [{ ...u.rules[0], due: true }] })), channels: { ...channels, user_b: 500 } }, {}, 1),
+  ]);
+  for (const { stats } of [quietRun, busyRun, outage]) assert.equal(stats.maxComposing, 2);
+
+  // Nobody else due: the tick stays green and health still reports the user.
+  assert.deepEqual(quietRun.stats.briefs, quietOk.stats.briefs);
+  assert.deepEqual(quietRun.stats.emails, {});
+  assert.equal(quietRun.stats.runMeta.errorReason, 'send_failed:1:sent:0');
+
+  // Others due: each gets the mail they would have got, and is counted once.
+  assert.deepEqual(busyRun.stats.briefs, busyOk.stats.briefs);
+  const { 'user_unowned@example.com': unsent, ...others } = busyOk.stats.emails;
+  assert.ok(unsent);
+  assert.deepEqual(busyRun.stats.emails, others);
+  assert.equal(busyRun.stats.runMeta.errorReason, 'send_failed:1:sent:2');
+
+  // A real failure beside it still fails a tick that sent nothing.
+  assert.equal(outage.stats.runMeta.errorReason, 'send_failed:2:sent:0');
+});
+
 test('one user\'s failed store leaves the others unchanged and is counted', async () => {
   // 1 failure in 8 is over the run's failure threshold, so it exits 1 as before.
   const [ok, failed] = await Promise.all([run({ users: USERS }), run({ users: USERS, failStore: ['user_c'] }, {}, 1)]);
@@ -181,9 +211,9 @@ test('a spent localization budget still ships every brief, in English', async ()
 
 test('readers of different languages do not spend the same remaining budget twice', async () => {
   const users = ['fr', 'es'].map((briefLanguage) => ({ id: `user_${briefLanguage}`, briefOnly: true, tz: 'UTC', prior: 'reuse', briefLanguage }));
-  // A translation starts only with 3 s of budget left and takes about 0.6 s
-  // here, so in 3.6 s the first reader's fits and the second reader's does not.
-  const { out, stats } = await run({ users, frozen: false, latencyMs: { redis: 0, convex: 0, llm: 400 } }, { BRIEF_L10N_PASS_BUDGET_MS: '3600' });
+  // A translation starts only with 3 s of budget left. The clock is frozen except
+  // that each language takes 7.5 s, so 10 s fits one reader and not the other.
+  const { out, stats } = await run({ users, translateMs: 7_500 }, { BRIEF_L10N_PASS_BUDGET_MS: '10000' });
   const outcomes = [...out.matchAll(/brief l10n user=\S+ lang=\S+ outcome=(\w+)/g)].map((match) => match[1]);
   assert.deepEqual(outcomes, ['ok', 'fallback']);
   assert.equal(Object.keys(stats.briefs).length, 2);
