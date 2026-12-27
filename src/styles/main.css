@@ -425,7 +425,7 @@ canvas,
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-body);
   line-height: 1.4;
 }
 
@@ -433,11 +433,11 @@ canvas,
   flex: none;
   padding: 7px 10px;
   border: 1px solid currentColor;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   cursor: pointer;
 }
 
