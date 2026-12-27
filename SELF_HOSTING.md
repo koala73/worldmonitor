@@ -195,7 +195,9 @@ LLM_API_KEY=
 LLM_MODEL=
 
 # Lets the relay's classify job read this install's news digest (#7437).
-# Compose passes it to both the app and the relay. Generate: openssl rand -hex 32
+# Compose passes it to the app and the relay.
+# Use a new value, not a WORLDMONITOR_VALID_KEYS entry or another secret.
+# Generate: openssl rand -hex 32
 WORLDMONITOR_RELAY_KEY=
 ```
 
@@ -268,6 +270,18 @@ The seed scripts fetch upstream data and write it to Redis. They run **on the ho
 ./scripts/run-seeders.sh
 ```
 
+The script points the seeders at this stack's own API, `http://localhost:3000` (or your `WM_PORT`), instead of production. If the API answers elsewhere, set the address for that run only:
+
+```bash
+API_BASE_URL=https://monitor.example.com ./scripts/run-seeders.sh
+```
+
+Use `https://` for an address on another host: some seeders send your operator key to it.
+
+Do not put `API_BASE_URL` in `.env`. Compose also passes that value to the `ais-relay` and `seeders` containers, where `localhost` is the container itself, and `ais-relay` sends `WORLDMONITOR_RELAY_KEY` to that address.
+
+Three seeders (`seed-infra.mjs`, `seed-military-maritime-news.mjs` and `seed-service-statuses.mjs`) only ask the API to refresh its own caches. They need no key on a self-hosted install: they use the same anonymous session as the dashboard. `seed-insights.mjs` reads the news digest the same way.
+
 **⚠️ Important:** Redis data persists across container restarts via the `redis-data` volume, but is lost on `docker compose down -v`. Re-run the seeders if you remove volumes or see stale data. Redis is capped at 256 MB (`--maxmemory 256mb --maxmemory-policy allkeys-lru` in `docker-compose.yml`), so when it fills, the least recently used keys are evicted; raise the cap there if panels lose data between seeder runs.
 
 To automate, add a cron job:
@@ -287,7 +301,7 @@ Instead of the host cron, the `seeders` profile runs the same `./scripts/run-see
 docker compose --profile seeders up -d
 ```
 
-It starts a pass at once, then another `SEED_INTERVAL_SECONDS` (default `1800`) after each pass began; a pass that takes longer starts the next one late rather than in parallel. `SEED_TIMEOUT` caps each standalone seeder as above. Compose passes it `REDIS_TOKEN` and the API keys `run-seeders.sh` reads; a key that only `docker-compose.override.yml` holds has to be added to the `seeders` service there too. Use the profile or the host cron, not both. Follow it with `docker compose logs -f seeders`.
+It starts a pass at once, then another `SEED_INTERVAL_SECONDS` (default `1800`) after each pass began; a pass that takes longer starts the next one late rather than in parallel. `SEED_TIMEOUT` caps each standalone seeder as above. Compose passes it `REDIS_TOKEN` and the API keys `run-seeders.sh` reads, and points `API_BASE_URL` at `http://worldmonitor:8080`; a key that only `docker-compose.override.yml` holds has to be added to the `seeders` service there too. Use the profile or the host cron, not both. Follow it with `docker compose logs -f seeders`.
 
 **Per-seeder timeout (`SEED_TIMEOUT`):** standalone seeders are each wrapped in a
 wall-clock cap so one hung upstream can't starve the rest of the run. It defaults

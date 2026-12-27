@@ -1967,25 +1967,16 @@
           "path": "scripts/freeze-resilience-ranking.mjs"
         },
         {
+          "path": "scripts/lib/warm-ping-api.mjs"
+        },
+        {
           "path": "scripts/openapi-inject-servers.mjs"
         },
         {
           "path": "scripts/seed-china-decision-signals.mjs"
         },
         {
-          "path": "scripts/seed-infra.mjs"
-        },
-        {
-          "path": "scripts/seed-insights.mjs"
-        },
-        {
-          "path": "scripts/seed-military-maritime-news.mjs"
-        },
-        {
           "path": "scripts/seed-resilience-scores.mjs"
-        },
-        {
-          "path": "scripts/seed-service-statuses.mjs"
         },
         {
           "path": "scripts/shared/news-catalog.json"
@@ -16247,18 +16238,6 @@
         },
         {
           "path": "scripts/seed-hyperliquid-flow.mjs"
-        },
-        {
-          "path": "scripts/seed-infra.mjs"
-        },
-        {
-          "path": "scripts/seed-insights.mjs"
-        },
-        {
-          "path": "scripts/seed-military-maritime-news.mjs"
-        },
-        {
-          "path": "scripts/seed-service-statuses.mjs"
         },
         {
           "path": "scripts/seed-wb-indicators.mjs"
