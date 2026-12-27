@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { setTimeout: sleep } = require('node:timers/promises');
 const test = require('node:test');
+const { WebSocketServer } = require('ws');
 // Node 24 loads the shared TypeScript module directly (type stripping), so the
 // emergency codes have one source of truth across TS, ESM and CommonJS.
 const { EMERGENCY_CODES } = require('../shared/aircraft-emergencies.ts');
@@ -1127,14 +1128,30 @@ test('theater-posture rejects Wingbits rows without usable theater coordinates',
 
 test('theater-posture publishes valid vessel-only evidence', async () => {
   const upstash = await createUpstashMock();
+  // Vessel counts need a live feed: contacts kept from before an outage are not scored.
+  const aisstream = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await once(aisstream, 'listening');
+  aisstream.on('connection', (socket) => socket.on('message', () => socket.send(JSON.stringify({
+    MessageType: 'PositionReport',
+    MetaData: { MMSI: 338123456, ShipName: 'USS TEST', latitude: 30, longitude: 45 },
+    Message: { PositionReport: { Latitude: 30, Longitude: 45, TrueHeading: 90, Sog: 12, Cog: 91 } },
+  }))));
   const { child, ready } = spawnRelay({
     RELAY_TEST_ADSB_MODE_SEQUENCE: 'empty',
-    RELAY_TEST_THEATER_VESSEL: '1',
+    AIS_FEED_PROVIDER: 'aisstream',
+    AIS_SECONDARY_FEED_PROVIDER: '',
+    AISSTREAM_API_KEY: 'as_test',
+    AISSTREAM_URL: `ws://127.0.0.1:${aisstream.address().port}`,
     ...upstash.env,
   });
 
   try {
     const { port } = await ready;
+    const deadline = Date.now() + 10_000;
+    while (!JSON.parse((await get(port, '/ais/snapshot')).body).status?.currentPositionReady) {
+      assert.ok(Date.now() < deadline, 'the relay never saw the mock AIS position');
+      await sleep(25);
+    }
     const trigger = await get(port, '/__test/seed-theater-posture');
     assert.equal(trigger.status, 200, `trigger failed: ${trigger.body}`);
 
@@ -1156,6 +1173,8 @@ test('theater-posture publishes valid vessel-only evidence', async () => {
     assert.deepEqual(metrics.theaterPosture.sourceCountsSinceBoot, { opensky: 0, adsbLol: 0, wingbits: 0, vesselOnly: 1 });
   } finally {
     await stop(child);
+    for (const socket of aisstream.clients) socket.terminate();
+    await new Promise((resolve) => aisstream.close(resolve));
     await upstash.close();
   }
 });

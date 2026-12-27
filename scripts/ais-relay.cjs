@@ -17484,16 +17484,6 @@ server.listen(PORT, RELAY_BIND_HOST, () => {
   relayBoundPort = listeningPort;
   console.log(`[Relay] WebSocket relay on port ${listeningPort}, host ${server.address()?.address} (OpenSky route: ${OPENSKY_ROUTE}${OPENSKY_ROUTE_REQUESTED !== OPENSKY_ROUTE ? ` — "${OPENSKY_ROUTE_REQUESTED}" requested but unconfigured` : ''})`);
   if (RELAY_TEST_MODE) {
-    if (process.env.RELAY_TEST_THEATER_VESSEL === '1') {
-      candidateReports.set('test-military-vessel', {
-        mmsi: 'test-military-vessel',
-        name: 'USS TEST',
-        lat: 30,
-        lon: 45,
-        shipType: 35,
-        timestamp: Date.now(),
-      });
-    }
     // Opt-in seam: background loops stay off by default in test mode, but the
     // curated Telegram poll had no coverage at all as a result — including its
     // pacing, which is the property that keeps a shared MTProto account below
