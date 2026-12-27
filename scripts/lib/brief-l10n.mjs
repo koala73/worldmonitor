@@ -462,30 +462,29 @@ const EN_TEN_ORDINALS = ['twentieth', 'thirtieth'];
 const EN_ORDINALS = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'];
 const EN_SCALES = { million: 1e6, billion: 1e9, trillion: 1e12 };
 const EN_NUMBER_WORDS = new Set([...EN_UNITS, ...EN_TENS, ...EN_TEN_ORDINALS, ...Object.keys(EN_SCALES), 'hundred', 'thousand', 'point']);
-// Words that join two numbers into one amount, a range or a ratio.
+// Words that join two numbers into one amount, a range, a ratio or a list.
 const EN_NUMBER_JOINS = new Set(['and', 'to', 'or', 'in', 'of', 'out']);
 const EN_JOIN_RE = /^(?:,? |[-\u2010-\u2015])$/;
+// Between two whole numbers these make a list ("killed two and three were wounded").
+const EN_LIST_RE = /^(?:, |,? and )$/i;
 // "two and a half", "two dozen", "two-thirds", "two crore" and "seven p.m." are other numbers.
 const EN_NOT_WHOLE_RE = /^[- ](?:(?:and (?:a|one) |a )?(?:half|quarters?|thirds?|(?:four|fif|six|seven|eigh|nin|ten|hundred|thousand)ths?)|dozen|score|odd|plus|some|something|lakh|crore|bn|tn|mn|[ap]\.?m)\b/i;
 
 /**
  * Numbers the English source spells out ("twenty-four", "two thousand
- * twenty-two", "three million"), which a translation may write in digits. A run
- * of number words that is not one whole number gives none ("two to three",
- * "one point two million", "two million five hundred thousand").
+ * twenty-two", "three million"), which a translation may write in digits, in
+ * groups: numbers joined by "and" or a comma may be separate counts or parts
+ * of one amount, so they count only together. A run of number words that is
+ * neither gives none ("two to three", "one point two million", "two million
+ * five hundred thousand").
  */
 function spelledNumbersIn(source) {
   // "The past day" may become 24, but only as hours.
-  const out = /\bpast day\b/i.test(source) ? [{ ...plainNumber(24), hours: true }] : [];
+  const out = /\bpast day\b/i.test(source) ? [[{ ...plainNumber(24), hours: true }]] : [];
   const words = [...source.matchAll(/[a-z]+/gi)].map((m) => ({ word: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length }));
   const joined = (j, re) => j < words.length && re.test(source.slice(words[j - 1].end, words[j].start));
-  for (let i = 0; i < words.length; i += 1) {
-    if (!EN_NUMBER_WORDS.has(words[i].word)) continue;
-    let run = i;
-    for (let j = i + 1; joined(j, EN_JOIN_RE); j += 1) {
-      if (EN_NUMBER_WORDS.has(words[j].word)) run = j;
-      else if (!EN_NUMBER_JOINS.has(words[j].word)) break;
-    }
+  // The whole number that starts at word i, and its last word; null when there is none.
+  const numberAt = (i) => {
     let thousands = 0;
     let value = 0;
     let last = '';
@@ -505,16 +504,34 @@ function spelledNumbersIn(source) {
       else break;
       end = j;
     }
+    if (last === '') return null;
     // Whole words only: "two millionaires" is not two million.
-    const factor = last !== '' && joined(end + 1, /^[- ]$/) ? EN_SCALES[words[end + 1].word] : undefined;
+    const factor = joined(end + 1, /^[- ]$/) ? EN_SCALES[words[end + 1].word] : undefined;
     if (factor) end += 1;
+    if (EN_NOT_WHOLE_RE.test(source.slice(words[end].end))) return null;
     const sign = /\b(?:minus|negative)[- ]$/i.test(source.slice(0, words[i].start)) ? -1 : 1;
     const total = sign * (thousands + value);
-    // "one" alone is usually a pronoun.
-    if (last !== '' && end >= run && !EN_NOT_WHOLE_RE.test(source.slice(words[end].end)) && (factor || total !== 1)) {
-      out.push(factor ? scaledNumber(total, factor) : plainNumber(total));
+    return { end, number: factor ? scaledNumber(total, factor) : plainNumber(total) };
+  };
+  for (let i = 0; i < words.length; i += 1) {
+    if (!EN_NUMBER_WORDS.has(words[i].word)) continue;
+    let run = i;
+    for (let j = i + 1; joined(j, EN_JOIN_RE); j += 1) {
+      if (EN_NUMBER_WORDS.has(words[j].word)) run = j;
+      else if (!EN_NUMBER_JOINS.has(words[j].word)) break;
     }
-    i = Math.max(run, end);
+    const group = [];
+    let at = numberAt(i);
+    while (at) {
+      group.push(at.number);
+      i = at.end;
+      if (i >= run) break;
+      const next = words[i + 1].word === 'and' ? i + 2 : i + 1;
+      at = EN_LIST_RE.test(source.slice(words[i].end, words[next].start)) ? numberAt(next) : null;
+    }
+    // "one" alone is usually a pronoun.
+    if (at && (group.length > 1 || group[0].values[0] !== 1)) out.push(group);
+    i = Math.max(run, i);
   }
   return out;
 }
@@ -593,6 +610,29 @@ function parseNumber(token, english) {
   return grouped ? [[Number(parts.join(''))]] : parts.map((p) => [Number(p)]);
 }
 
+// "24 hours" of each brief language, for "the past day": the hour word right
+// after the number, or with the one word that may stand between them. Any other
+// word may be what the 24 counts ("24 Tote Stunden später"). Thai, Chinese,
+// Japanese and Korean attach the next word.
+const HOURS_AFTER = {
+  bg: 'час(?:а|ове|овете)?', cs: 'hodin(?:y|ách|ami|ám)?', fr: '(?:dernières )?heures', de: 'Stunden',
+  el: '(?:ώρες|ωρών|[ωώ]ρο|ώρου)', es: '(?:últimas )?horas', hr: 'sat(?:a|i|ima)', hu: 'ór(?:a|ában|ája|ás)',
+  it: '(?:ultime )?ore', pl: 'godzin(?:y|ach|ami|om)?', pt: '(?:últimas )?horas', nl: 'uur', sv: 'timm(?:ar|arna|arnas)',
+  ru: 'час(?:а|ов|ам|ами|ах)', uk: 'годин(?:и|ам|ами|ах)?', ar: 'ساعة\\p{M}?', fa: 'ساعت', ro: '(?:de )?ore',
+  tr: 'saat(?:te|teki|lik|in|i|ler|lerde)?', vi: 'giờ', hi: 'घंट(?:े|ों)',
+};
+const HOURS_ATTACHED = { zh: '[个個]?小[时時]', 'zh-TW': '[个個]?小[时時]', ja: '時間', ko: '시간', th: 'ชั่วโมง' };
+const HOURS_RE = Object.fromEntries([
+  ...Object.entries(HOURS_AFTER).map(([lang, word]) => [lang, `${word}(?![\\p{L}\\p{M}])`]),
+  ...Object.entries(HOURS_ATTACHED),
+].map(([lang, word]) => [lang, new RegExp(`^[-\\u00A0\\u202F ]?${word}`, 'iu')]));
+
+/** Whether the number between `before` and `rest` counts hours in the language. */
+function countsHours(before, rest, lang) {
+  // Swahili puts the noun first: "saa 24".
+  return lang === 'sw' ? /(?<!\p{L})(?:ma)?saa $/iu.test(before) : Boolean(HOURS_RE[lang]?.test(rest));
+}
+
 /**
  * Every number in the text: its possible values, its coefficients, whether a
  * scale follows it and whether that scale's value is known. "3 million" and
@@ -622,7 +662,7 @@ function numbersIn(text, english = false, lang = undefined) {
     // "1:30 PM" may become 13:30: the hour only, with the same minutes after it.
     const clock = t[m.index - 1] === ':' ? undefined : rest.match(/^:\d{2}(?!\d)/)?.[0];
     const afternoon = english && clock && /^(?:1[01]|[1-9])$/.test(m[0]) && /^:\d{2} ?p\.?m\b/i.test(rest);
-    const hours = /^[- ](?:ساعة|Stunden)(?!\p{L})/u.test(rest);
+    const hours = countsHours(t.slice(0, m.index), rest, lang);
     for (const parsed of parseNumber(m[0], english)) {
       const mantissas = parsed.map((v) => sign * v);
       const values = known ? mantissas.map((v) => v * factor) : mantissas;
@@ -670,8 +710,8 @@ function allPaired(from, to, same) {
  *
  * Digits in the source must appear as digits or as a word listed in
  * WORD_NUMBERS. Digits in the output must come from digits in the source, from
- * a number it spells out ("twenty-four" -> 24) or from a month name (April 18
- * -> 4月18日).
+ * a number it spells out ("twenty-four" -> 24; of "two and three" both or
+ * neither) or from a month name (April 18 -> 4月18日).
  */
 function numbersKept(sourceText, outText, lang) {
   // The numbers of a link are not the text's; URLs are compared on their own.
@@ -679,9 +719,11 @@ function numbersKept(sourceText, outText, lang) {
   const want = numbersIn(source, true);
   const got = numbersIn(text, false, lang);
   const months = [...source.matchAll(MONTH_RE)].map((m) => plainNumber(MONTH_NUMBER[m[1].slice(0, 3).toLowerCase()]));
+  // Several numbers in one group: the output must have all of them beside the source's digits.
+  const spelled = spelledNumbersIn(source).filter((group) => group.length === 1 || allPaired([...want, ...group], got, sameNumber)).flat();
   // When each side's required numbers can be paired, one pairing covers both.
   return allPaired(want, [...got, ...wordNumbersIn(text, lang, source)], sameNumber)
-    && allPaired(got, [...want, ...months, ...spelledNumbersIn(source)], (o, w) => sameNumber(w, o));
+    && allPaired(got, [...want, ...months, ...spelled], (o, w) => sameNumber(w, o));
 }
 
 function countOf(text, ch) {
