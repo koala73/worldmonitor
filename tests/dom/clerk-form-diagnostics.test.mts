@@ -59,12 +59,16 @@ describe('describeAuthFormState', () => {
     hiddenWrap.append(control('input', true));
     const noPointer = control('button', true);
     noPointer.style.pointerEvents = 'none';
-    modal(disabled, hiddenWrap, control('input', false), noPointer);
+    const transparent = control('input', true);
+    const checkVisibility = vi.fn(() => false);
+    Object.defineProperty(transparent, 'checkVisibility', { value: checkVisibility });
+    modal(disabled, hiddenWrap, control('input', false), transparent, noPointer);
     expect(describeAuthFormState()).toMatchObject({
       formState: 'controls-rejected',
-      controlCount: 4,
-      rejected: { disabled: 1, hiddenAncestor: 1, noBox: 1, cssHidden: 0, noPointer: 1 },
+      controlCount: 5,
+      rejected: { disabled: 1, hiddenAncestor: 1, noBox: 1, cssHidden: 1, noPointer: 1 },
     });
+    expect(checkVisibility).toHaveBeenCalledWith({ checkOpacity: true, checkVisibilityCSS: true });
   });
 
   it('reports a usable form', async () => {
