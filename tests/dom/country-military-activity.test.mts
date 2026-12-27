@@ -191,6 +191,24 @@ describe('AIS ship positions withheld from this connection', () => {
     expect(summary.coverageNotes.join(' ')).not.toContain('relay sample of up to 1,500 candidates');
     expect(summary.qualified.observations.map(row => row.id)).toContain('withheld-disruption');
     expect(summary.qualified.observations.map(row => row.id)).not.toContain('country-vessels');
+  });  it('keeps the AIS disruption family observed when flights fail and positions are withheld', async () => {
+    const reader = source(vi.fn().mockRejectedValue(new Error('flights down')));
+    reader.vessels.getVesselSnapshot = vi.fn().mockResolvedValue(withheldSnapshot());
+    reader.military.getUSNIFleetReport = vi.fn().mockResolvedValue({ report: { vessels: [], articleDate: '2026-12-20', timestamp: Date.now() } });
+    const summary = await loadHostCountryMilitaryActivity(reader, 'US', 'United States', new AbortController().signal);
+    expect(summary.signalCounts.militaryVessels).toBeNull();
+    expect(summary.qualified.state).toBe('observed');
+    expect(summary.qualified.observations.map(row => row.id)).toEqual(['withheld-disruption']);
+    expect(() => projectQualifiedCountrySignals('US', [summary.qualified])).not.toThrow();
+  });
+  it('keeps vessel counts withheld when the withheld snapshot itself is degraded', async () => {
+    const reader = source(vi.fn().mockResolvedValue({ flights: [flight('own')], pagination: { nextCursor: '' } }));
+    reader.vessels.getVesselSnapshot = vi.fn().mockResolvedValue({ dataAvailable: false, positionsWithheld: true, fetchedAt: 0 });
+    reader.military.getUSNIFleetReport = vi.fn().mockResolvedValue({ report: { vessels: [], articleDate: '2026-12-20', timestamp: Date.now() } });
+    const summary = await loadHostCountryMilitaryActivity(reader, 'US', 'United States', new AbortController().signal);
+    expect(summary.signalCounts).toMatchObject({ militaryVessels: null, militaryVesselsInCountry: null });
+    expect(summary.deniedSignalFields).toEqual(['militaryVessels', 'militaryVesselsInCountry']);
+    expect(summary.coverage).toBe('partial');
   });
 });
 

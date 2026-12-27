@@ -23328,11 +23328,7 @@ paths:
                                 "positionsWithheld": true
                                 "snapshot":
                                     "candidateReports":
-                                        - "course": 1
-                                          "heading": 1
-                                          "lat": 40.7128
-                                          "lon": -74.006
-                                          "mmsi": "123456789"
+                                        []
                                     "densityZones":
                                         - "deltaPct": 1.5
                                           "id": "example-id"
