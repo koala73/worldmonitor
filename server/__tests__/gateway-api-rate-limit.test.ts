@@ -125,6 +125,7 @@ beforeEach(() => {
   prefetch.mockReset().mockResolvedValue(null);
   endpointPolicy = false;
   globalDenialKnown = false;
+  delete process.env.API_RATE_LIMIT_ENFORCE;
   entitlement = STARTER;
   checkBurst.mockReset().mockResolvedValue({ ok: true });
   reserveDailyMeter.mockReset().mockResolvedValue({
