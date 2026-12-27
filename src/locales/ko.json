@@ -4886,6 +4886,11 @@
       "tabbedComparison": "지역별 분쟁 이벤트 탭 비교"
     }
   },
+  "telegramReconnect": {
+    "label": "텔레그램 알림",
+    "message": "텔레그램 요약 전송이 일시 중지되었습니다. 알림 설정에서 채팅을 확인하세요.",
+    "action": "텔레그램 다시 연결"
+  },
   "connectivity": {
     "offlineCached": "오프라인 — {{freshness}}의 캐시된 데이터를 표시 중입니다.",
     "offlineUnavailable": "오프라인 — 실시간 데이터를 현재 사용할 수 없습니다.",

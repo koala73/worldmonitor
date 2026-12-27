@@ -4850,6 +4850,11 @@
     "all": "Wote",
     "dismiss": "Funga"
   },
+  "telegramReconnect": {
+    "label": "Arifa za Telegram",
+    "message": "Utumaji wa mihtasari kwenye Telegram umesitishwa kwa muda. Thibitisha gumzo lako kwenye mipangilio ya arifa.",
+    "action": "Unganisha Telegram tena"
+  },
   "connectivity": {
     "offlineCached": "Nje ya mtandao — inaonyesha data iliyohifadhiwa kutoka kwa {{freshness}}.",
     "offlineUnavailable": "Nje ya mtandao - data ya moja kwa moja haipatikani kwa sasa.",

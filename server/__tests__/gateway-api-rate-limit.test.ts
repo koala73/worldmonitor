@@ -84,6 +84,7 @@ vi.mock("../_shared/user-api-key", () => ({
 }));
 
 import { createDomainGateway } from "../gateway";
+import { validateUserApiKeyPrincipal } from "../_shared/user-api-key";
 import { hashKeySync } from "../_shared/usage-identity";
 import { OPERATOR_KEY_DAILY_CEILINGS } from "../_shared/high-usage-alarm";
 
@@ -320,6 +321,61 @@ describe("#3199 U4 — gateway per-account rate-limit wiring", () => {
     const res = await gateway(new Request("https://www.worldmonitor.app" + path, userKeyRequest()), ctx);
     expect(res.status).toBe(429);
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  describe.each([
+    "/api/military/v1/get-usni-fleet-report",
+    "/api/military/v1/get-theater-posture",
+    "/api/natural/v1/list-natural-events",
+  ])("overlap route %s", (path) => {
+    const start = (handler: () => Promise<Response>) =>
+      createDomainGateway([{ method: "GET", path, handler }])(
+        new Request("https://www.worldmonitor.app" + path, userKeyRequest()),
+        ctx,
+      );
+
+    test("shadow: the handler waits for the account check, then runs beside the global check and is discarded on its 429", async () => {
+      const burst = Promise.withResolvers<{ ok: true }>();
+      const global = Promise.withResolvers<Response | null>();
+      const rollback = vi.fn(async () => {});
+      checkBurst.mockReturnValueOnce(burst.promise);
+      checkRateLimit.mockReturnValueOnce(global.promise);
+      reserveDailyMeter.mockResolvedValueOnce({ count: 1, overLimit: false, metered: true, retryAfterSec: 1, rollback });
+      const handler = vi.fn(async () => Response.json({ secret: "seeded" }));
+      const pending = start(handler);
+      await vi.waitFor(() => expect(checkRateLimit).toHaveBeenCalledOnce());
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(handler).not.toHaveBeenCalled();
+      burst.resolve({ ok: true });
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+      global.resolve(new Response("fallback", { status: 429 }));
+      const res = await pending;
+      expect(res.status).toBe(429);
+      expect(await res.text()).toBe("fallback");
+      expect(checkRateLimit).toHaveBeenCalledOnce();
+      expect(rollback).toHaveBeenCalledOnce();
+    });
+
+    test("enforce: the handler runs beside the account check and is discarded on its 429", async () => {
+      process.env.API_RATE_LIMIT_ENFORCE = "true";
+      // Earlier tests leave acct_starter remembered as denied, which starts no handler.
+      vi.mocked(validateUserApiKeyPrincipal).mockResolvedValueOnce({
+        userId: "acct_overlap", keyId: "k2", keyKind: "api", keyHash: "h".repeat(64), activeKeyRank: 0,
+      });
+      const burst = Promise.withResolvers<{ ok: false; limit: number; reset: number }>();
+      checkBurst.mockReturnValueOnce(burst.promise);
+      const handler = vi.fn(async () => Response.json({ secret: "seeded" }));
+      const pending = start(handler);
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+      expect(checkRateLimit).not.toHaveBeenCalled();
+      // Already past, so no denial is remembered for the next case.
+      burst.resolve({ ok: false, limit: 60, reset: Date.now() - 1 });
+      const res = await pending;
+      expect(res.status).toBe(429);
+      expect(await res.text()).not.toContain("seeded");
+      expect(reserveDailyMeter).not.toHaveBeenCalled();
+      expect(checkRateLimit).not.toHaveBeenCalled();
+    });
   });
 
   test("ENFORCE + over daily limit → 429, meter rolled back, per-IP bypassed", async () => {

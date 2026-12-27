@@ -4952,6 +4952,11 @@
       "tabbedComparison": "Comparație cu file a evenimentelor de conflict după regiune"
     }
   },
+  "telegramReconnect": {
+    "label": "Notificări Telegram",
+    "message": "Trimiterea rezumatelor pe Telegram este suspendată. Confirmă conversația în setările de notificare.",
+    "action": "Reconectează Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — afișare date cache din {{freshness}}.",
     "offlineUnavailable": "Offline — datele live sunt indisponibile în acest moment.",

@@ -4952,6 +4952,11 @@
       "tabbedComparison": "Comparação com abas de eventos de conflito por região"
     }
   },
+  "telegramReconnect": {
+    "label": "Notificações do Telegram",
+    "message": "O envio de resumos pelo Telegram está pausado. Confirme sua conversa nas configurações de notificações.",
+    "action": "Reconectar o Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — exibindo dados em cache de {{freshness}}.",
     "offlineUnavailable": "Offline — dados ao vivo não estão disponíveis no momento.",

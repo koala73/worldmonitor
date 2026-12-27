@@ -4916,6 +4916,11 @@
     "all": "Усе",
     "dismiss": "Сховати"
   },
+  "telegramReconnect": {
+    "label": "Сповіщення в Telegram",
+    "message": "Надсилання зведень у Telegram призупинено. Підтвердьте чат у налаштуваннях сповіщень.",
+    "action": "Підключити Telegram знову"
+  },
   "connectivity": {
     "offlineCached": "Автономно — показано кешовані дані від {{freshness}}.",
     "offlineUnavailable": "Автономно — живі дані зараз недоступні.",

@@ -4886,6 +4886,11 @@
       "tabbedComparison": "地域別紛争イベントのタブ付き比較"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegramの通知",
+    "message": "Telegramへのダイジェスト配信は一時停止中です。通知設定でチャットを確認してください。",
+    "action": "Telegramを再接続"
+  },
   "connectivity": {
     "offlineCached": "オフライン — {{freshness}}からのキャッシュデータを表示しています。",
     "offlineUnavailable": "オフライン — ライブデータは現在利用できません。",

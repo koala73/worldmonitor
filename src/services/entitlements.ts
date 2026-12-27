@@ -96,6 +96,7 @@ export interface EntitlementState {
     allowUnscopedDigest?: boolean;
   };
   validUntil: number;
+  telegramReconnectRequired?: boolean;
   digestTrialStartedAt?: number;
   digestTrialEndsAt?: number;
   /** The trial switched the user's real-time alert rule to the digest until it ends. */

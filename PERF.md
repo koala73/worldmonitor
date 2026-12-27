@@ -48,6 +48,7 @@ Redis HTTP calls fell from 2,275 to 1,205 per run. Commands fell from 2,738 to 1
 
 - A routing hint lets the gateway read the current API key and entitlement together while the validation guard runs. A denial returns immediately even when the optional read is pending.
 - Only ACLED, UCDP, unrest and news can start while rate checks run. Military viewport writes and PizzINT source selection wait for admission. Burst checks still precede daily reservations.
+  Added 2026-12-27, not part of the measurement above: the USNI fleet report, theater posture and natural events also start while rate checks run. Each reads one to three small Redis keys and calls nothing else. Internal displacement (120 KB per read) and commodity quotes (58 KB) wait: they read Redis on every call, so each over-limit call that arrives before the denial is known would download that much.
 - Conflict and unrest handlers reuse indexed snapshots for up to 30 seconds. The military handler scopes metadata by dataset version, caps local viewport storage and combines the shared viewport lookup with geographic searches. Failed searches and incomplete metadata reads bypass viewport caching.
 - PizzINT checks source deadlines before reusing a 15-second local result. RSS feed-only reads can reuse decoded rows for 15 seconds. Paired feed and country reads bypass this cache. Failed batches prevent shared caching of partial news responses.
 
