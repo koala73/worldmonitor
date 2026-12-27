@@ -879,8 +879,11 @@ function numbersKept(sourceText, outText, lang) {
     if (!assignSpelledAndDigits(outSpelled, got, spelledSource, sourcePool, licensesDigit)) return false; // pragma: allowlist secret
   }
   // Source digits still have to appear as digits or WORD_NUMBERS.
+  // When the source also spells a number, a recognized spelled output can cover
+  // a source digit ("3 children" / "Drei Kinder"), still one-to-one.
   // A source with no spelled number still licenses output digits from the whole pool.
-  return allPaired(want, outputPool, sameBound)
+  const coverage = sourceSpelled.length ? [...outputPool, ...outSpelled] : outputPool;
+  return allPaired(want, coverage, sameBound)
     && (sourceSpelled.length || allPaired(got, sourcePool, licensesDigit));
 }
 

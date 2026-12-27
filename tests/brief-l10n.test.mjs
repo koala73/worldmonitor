@@ -1117,6 +1117,30 @@ describe('translate prompt and parser', () => {
         ['Seven killed, three injured.', '死亡7人，死亡3人。', 'zh'],
       ]);
     });
+
+    it('keeps Sunday, positional CJK years, and mixed spelled coverage from review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      assert.deepEqual(values('二〇二六年', 'zh'), [2026]);
+      assert.deepEqual(values('二五人死亡', 'zh'), [25]);
+      assert.deepEqual(values('三十人死亡', 'zh'), [30]);
+      assert.deepEqual(values('三四十人', 'zh'), [40]);
+      assert.deepEqual(values('一二个人', 'zh'), []);
+      assert.deepEqual(values('قتل ثلاثة أشخاص الأحد.', 'ar'), [3]);
+      assert.deepEqual(values('أحد عشر شخصا', 'ar'), [11]);
+      accept([
+        ['Three people were killed on Sunday.', 'قتل ثلاثة أشخاص الأحد.', 'ar'],
+        ['3 children and three women were killed in the attack.', 'Drei Kinder und 3 Frauen wurden bei dem Angriff getötet.', 'de'],
+        ['Seven killed, three injured.', 'مقتل 7 أشخاص وإصابة نحو 3 أشخاص.', 'ar'],
+        ['Seven killed, three injured.', '死亡7人，受伤3人。', 'zh'],
+        ['One man was killed.', '1人が死亡した。', 'ja'],
+        ['One man was also killed.', '1人が死亡した。', 'ja'],
+      ]);
+      reject([
+        ['Five people were killed.', '二五人死亡。', 'zh'],
+        ['Seven killed, three injured.', 'مقتل 7 أشخاص ومقتل نحو 3 أشخاص.', 'ar'],
+        ['One man reportedly described how several children were pulled from the rubble.', '瓦礫から1人が引き出されたと男性が述べた。', 'ja'],
+      ]);
+    });
   });
 
   it('translationFault names the failing check', () => {

@@ -32,6 +32,10 @@ const COUNT_NOUNS = new Set([
 
 const ONE_SKIP_AFTER = /^(?:of|another|another's|another’s|and|or|to|in|out|dozen|half|point)\b/i;
 const ONE_AUXILIARIES = new Set(['has', 'have', 'had', 'was', 'were', 'is', 'are', 'been', 'being']);
+const SPEECH_ADVERBS = new Set([
+  'reportedly', 'allegedly', 'later', 'earlier', 'publicly', 'briefly', 'also',
+  'separately', 'repeatedly', 'privately',
+]);
 
 /** Event and entity stems, scoped to the language being read. */
 const ROLE_EVENTS = {
@@ -544,6 +548,15 @@ function tokenizeLatin(text) {
 }
 
 function parseCjkNumber(run) {
+  // A run with no scale is positional: 二五 is 25 and 二〇二六 is 2026.
+  // Consecutive pairs such as 一二 are approximations, not one count.
+  if (![...run].some((ch) => ch in CJK_SCALES)) {
+    const digits = [...run];
+    if (!digits.length || digits.some((ch) => !(ch in CJK_DIGITS))) return null;
+    if (digits.length === 2 && digits.every((ch) => CJK_DIGITS[ch] > 0)
+      && Math.abs(CJK_DIGITS[digits[0]] - CJK_DIGITS[digits[1]]) === 1) return null;
+    return Number(digits.map((ch) => CJK_DIGITS[ch]).join(''));
+  }
   // Keep completed 万/億/兆 groups in `total`. Multiplying the running sum
   // again on a later large scale turned 一億二千万 into 1,000,020,010,000.
   let total = 0;
@@ -691,8 +704,10 @@ function tokenValue(spec, token) {
   // Arabic accusative alef and attached و/ف/ب/ل/ك/ال. Fold first so tanween is gone.
   const acc = folded.replace(/ا$/u, '');
   if (acc !== folded && spec.map.has(acc)) return spec.map.get(acc);
-  // Monday is الاثنين ("the two"), so that token is never a count.
-  if (/^الاثنين$|^الاثنان$/u.test(folded)) return undefined;
+  // Weekdays are not counts: الأحد is Sunday, and الاثنين is Monday ("the two").
+  const weekday = folded.replace(/^[وفبلك]/u, '');
+  if (/^(?:ال)?(?:أحد|احد|اثنين|إثنين|ثلاثاء|أربعاء|اربعاء|خميس|جمعة|سبت)$/u.test(weekday)
+    && /ال/u.test(weekday)) return undefined;
   const noAl = folded.replace(/^ال/u, '');
   if (noAl !== folded && spec.map.has(noAl)) return spec.map.get(noAl);
   const proclitic = folded.replace(/^[وفبلك]/u, '');
@@ -913,9 +928,11 @@ function nearestLabel(text, start, end, lang, tables, spans) {
           const clauseBreak = /[,，、;；]/;
           const gap = (from, to) => text.slice(from, to);
           const immediate = (part) => /^[\s人名人명]*$/u.test(part) || /^[\s]*คน[\s]*$/u.test(part);
+          // Approximation words may sit between a leading role and its count.
+          const leads = (part) => immediate(part.replace(/نحو|حوالي|قرابة|أكثر\s+من|ما\s+لا\s+يقل\s+عن|nearly|about|around|over|approximately|almost|roughly/giu, ' '));
           const beforeBroken = clauseBreak.test(gap(before.end, abs));
           const afterBroken = clauseBreak.test(gap(absEnd, next.start));
-          const leadsNext = immediate(gap(absEnd, next.start));
+          const leadsNext = leads(gap(absEnd, next.start));
           const followsPrev = immediate(gap(before.end, abs));
           let owner = before;
           if (afterBroken && !beforeBroken) owner = before;
@@ -978,7 +995,7 @@ export function isCountedOne(source, start, end) {
   // "One man described" / "one man has described" is a speaker, not a casualty count.
   if (next && COUNT_NOUNS.has(next)) {
     let k = i + 2;
-    while (words[k] && ONE_AUXILIARIES.has(words[k].word)) k += 1;
+    while (words[k] && (ONE_AUXILIARIES.has(words[k].word) || SPEECH_ADVERBS.has(words[k].word))) k += 1;
     return !(words[k] && SPEECH_VERBS.has(words[k].word));
   }
   if (next === 'of' ) return Boolean(0);
