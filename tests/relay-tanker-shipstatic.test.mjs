@@ -208,8 +208,8 @@ describe('vesselMeta retention', () => {
 });
 
 describe('two feeds side by side', () => {
-  const PRIMARY = { id: 'aisstream', lastObservedMono: 0 };
-  const SECONDARY = { id: 'openwaters', lastObservedMono: 0 };
+  const PRIMARY = { id: 'aisstream', enabled: true, lastObservedMono: 0 };
+  const SECONDARY = { id: 'openwaters', enabled: true, lastObservedMono: 0 };
   const MMSI = 211123430;
   const fix = (h, feed, lon, ts) => h.processAisPosition(buildAisRecord({ mmsi: MMSI, lat: 25.2, lon, ts }), feed);
   const type = (h, feed, shipType, name) => h.processAisStatic(buildAisRecord({ mmsi: MMSI, shipType, name }), feed);
@@ -249,6 +249,14 @@ describe('two feeds side by side', () => {
       assert.equal(reports.has(String(MMSI)), false, 'the old position must not be served');
       h.clock.now += 1_000;
     }
+  });
+
+  it('keeps delivery order while the second feed has no key', () => {
+    const h = harness({ feeds: [PRIMARY, { ...SECONDARY, enabled: false }] });
+    const now = h.clock.now;
+    fix(h, PRIMARY, 55.1, now - 1_000);
+    fix(h, PRIMARY, 55.2, now - 2_000);
+    assert.equal(h.vessels.get(String(MMSI)).lon, 55.2);
   });
 
   it('ignores a delayed older fix from the feed that already owns the row', () => {

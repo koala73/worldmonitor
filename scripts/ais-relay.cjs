@@ -11854,10 +11854,11 @@ function processAisPosition(record, feed) {
   }
 
   // Two feeds can report one ship. The newest fix wins, and an older one still
-  // proves its feed is alive. A single feed keeps its own delivery order.
+  // proves its feed is alive. A single feed keeps its own delivery order, also
+  // when a second one is named but has no key.
   const fixAt = Math.min(record.ts ?? now, now);
   const current = vessels.get(mmsi);
-  if (current && aisFeeds.length > 1 && fixAt < current.fixAt) return true;
+  if (current && aisFeeds.every((item) => item.enabled) && aisFeeds.length > 1 && fixAt < current.fixAt) return true;
 
   // Position frames rarely carry a ship type or name, so both resolve through the
   // static-data cache once, and every consumer below shares the result.
