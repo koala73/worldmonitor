@@ -21,7 +21,6 @@ import {
   countryFactsSeedKey,
   displayCountryName,
   hasWikidataFacts,
-  isUsableWikiResult,
   normalizeWikiResult,
   parseWikidataFacts,
   selectWikidataEntityIdForM49,
@@ -97,17 +96,12 @@ export async function getCountryFacts(
 
 async function readSeededWikidata(code: string): Promise<WikiResult | null> {
   const cached = await getCachedJson(countryFactsSeedKey(code), true);
-  if (!isUsableWikiResult(cached)) return null;
-  const normalized = normalizeWikiResult(code, cached);
-  if (hasWikidataFacts(normalized)) return normalized;
-  return (await readLastGoodWikidata(code)) ?? normalized;
+  return hasWikidataFacts(cached) ? normalizeWikiResult(code, cached) : null;
 }
 
 async function readLastGoodWikidata(code: string): Promise<WikiResult | null> {
   const cached = await getCachedJson(countryFactsLastGoodKey(code));
-  if (!isUsableWikiResult(cached)) return null;
-  const normalized = normalizeWikiResult(code, cached);
-  return hasWikidataFacts(normalized) ? normalized : null;
+  return hasWikidataFacts(cached) ? normalizeWikiResult(code, cached) : null;
 }
 
 async function fetchWikidata(code: string): Promise<{ data: WikiResult | null; failed: boolean }> {
@@ -126,9 +120,10 @@ async function fetchWikidata(code: string): Promise<{ data: WikiResult | null; f
         const deadline = Date.now() + WIKIDATA_BUDGET_MS;
         const entityId = await resolveWikidataEntityId(code, signal, deadline);
         if (!entityId) return null;
-        const result = parseWikidataFacts(await queryWikidata(wikidataFactsQuery(entityId, code), signal, deadline));
-        if (!result) return null;
-        return normalizeWikiResult(code, result);
+        const bindings = await queryWikidata(wikidataFactsQuery(entityId, code), signal, deadline);
+        const result = parseWikidataFacts(bindings);
+        if (!result && bindings.length > 0) throw new Error('Wikidata answered without readable labels');
+        return result && normalizeWikiResult(code, result);
       },
       NEGATIVE_TTL,
       { cacheFetcherErrors: false, timeoutMs: WIKIDATA_BUDGET_MS },

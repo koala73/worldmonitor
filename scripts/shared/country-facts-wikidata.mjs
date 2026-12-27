@@ -93,8 +93,15 @@ function uniqueLabels(values) {
   return labels;
 }
 
+const LABEL_FIELDS = ['countryLabel', 'headLabel', 'officeLabel', 'capitalLabel', 'languageLabel', 'currencyLabel'];
+
 export function parseWikidataFacts(bindings) {
   if (!Array.isArray(bindings) || bindings.length === 0) return null;
+
+  // Without its label service, Wikidata answers with Q-IDs and valid numbers.
+  // Such a response must not replace readable facts.
+  const labels = bindings.flatMap((binding) => LABEL_FIELDS.map((field) => binding?.[field]?.value)).filter(Boolean);
+  if (labels.length > 0 && !labels.some(cleanLabel)) return null;
 
   const firstLabel = (field) => {
     for (const binding of bindings) {
@@ -135,19 +142,6 @@ export function normalizeWikiResult(code, result) {
   return {
     ...result,
     countryName: displayCountryName(code) || result.countryName,
-  };
-}
-
-export function emptyWikiResult(code) {
-  return {
-    headOfState: '',
-    headOfStateTitle: '',
-    population: 0,
-    areaSqKm: 0,
-    capital: '',
-    languages: [],
-    currencies: [],
-    countryName: displayCountryName(code),
   };
 }
 

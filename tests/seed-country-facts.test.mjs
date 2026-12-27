@@ -241,12 +241,19 @@ describe('seed-country-facts', () => {
       }
       const entries = [...sparql.matchAll(/\(wd:(Q\d+)\s+"([A-Z]{2})"\)/g)]
         .map((m) => ({ entityId: m[1], code: m[2] }));
-      // Return only a stripped Q-ID label for DE so parseWikidataFacts yields no facts.
+      // Without its label service, Wikidata returns Q-IDs next to valid numbers.
       return new Response(JSON.stringify({
         results: {
           bindings: entries.map(({ code, entityId }) => (
             code === 'DE'
-              ? { country: { value: `http://www.wikidata.org/entity/${entityId}` }, countryLabel: { value: entityId } }
+              ? makeFactRow(code, entityId, {
+                  countryLabel: { value: entityId },
+                  headLabel: { value: 'Q567' },
+                  officeLabel: { value: 'Q25223' },
+                  capitalLabel: { value: 'Q64' },
+                  languageLabel: { value: 'Q188' },
+                  currencyLabel: { value: 'Q4916' },
+                })
               : makeFactRow(code, entityId, { capitalLabel: { value: `Fresh Capital ${code}` } })
           )),
         },
@@ -267,6 +274,11 @@ describe('seed-country-facts', () => {
     assert.equal(result.countries.DE.population, 2_000_000);
     assert.equal(result.countries.DE.capital, 'Prior Capital DE');
     assert.equal(result.countries.TR.capital, 'Fresh Capital TR');
+
+    // Without prior facts there is no entry that could overwrite a published key.
+    const first = await fetchCountryFactsCorpus({ fetchImpl, sleepFn: async () => {}, readPrevious: async () => null });
+    assert.equal('US' in first.countries, false);
+    assert.equal('DE' in first.countries, false);
 
     // Empty bindings across every batch must also count 0 populated fresh countries and mark nonRetryable.
     await assert.rejects(

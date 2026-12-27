@@ -1066,7 +1066,14 @@ describe('getCountryFacts provider contract', () => {
           }));
         }
         return new Response(JSON.stringify({
-          results: { bindings: [{ countryLabel: wikidataValue('Q43') }] },
+          results: {
+            bindings: [{
+              countryLabel: wikidataValue('Q43'),
+              capitalLabel: wikidataValue('Q3640'),
+              population: wikidataValue('90000000'),
+              area: wikidataValue('783562'),
+            }],
+          },
         }));
       }
       throw new Error(`Unexpected country-facts request: ${raw}`);
@@ -1081,9 +1088,17 @@ describe('getCountryFacts provider contract', () => {
     const storedLastGood = JSON.parse(redis.get('intel:country-facts:wikidata:last-good:v1:TR') ?? '{}');
     assert.equal(storedLastGood.population, 85_372_377);
     assert.equal(writes.some((body) => body.includes('last-good')), false);
+
+    // Without retained facts, the answer stays out of the CDN and out of Redis.
+    redis.delete('intel:country-facts:wikidata:last-good:v1:TR');
+    __clearLocalUnavailableBackoffForTests();
+    const unlabelled = await getCountryFactsWithCacheMarker('TR');
+    assert.equal(unlabelled.noCache, true);
+    assert.equal(unlabelled.result.population, 0);
+    assert.equal(wikidataCacheWrites(writes).length, 0);
   });
 
-  it('backfills last-good from a warm v7 cache hit before the first daily seed run', async () => {
+  it('backfills last-good from a warm v7 cache hit when the seed has no facts', async () => {
     configureRemoteRedis();
     const redis = new Map<string, string>();
     const warmFacts = {
@@ -1097,6 +1112,16 @@ describe('getCountryFacts provider contract', () => {
       countryName: 'France',
     };
     redis.set('intel:country-facts:wikidata:v7:FR', JSON.stringify(warmFacts));
+    redis.set(countryFactsSeedKey('FR'), JSON.stringify({
+      ...warmFacts,
+      headOfState: '',
+      headOfStateTitle: '',
+      population: 0,
+      areaSqKm: 0,
+      capital: '',
+      languages: [],
+      currencies: [],
+    }));
     redis.set('intel:country-facts:wikisummary:FR', JSON.stringify({ extract: 'France summary.', thumbnailUrl: '' }));
 
     let wikidataCalls = 0;

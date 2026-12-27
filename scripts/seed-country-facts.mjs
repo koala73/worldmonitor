@@ -25,10 +25,8 @@ import {
   WIKIMEDIA_UA,
   buildIso2ToM49,
   countryFactsSeedKey,
-  emptyWikiResult,
   extractWikidataEntityId,
   hasWikidataFacts,
-  isUsableWikiResult,
   normalizeWikiResult,
   parseWikidataFacts,
   selectWikidataEntityIdForM49,
@@ -190,11 +188,7 @@ export async function fetchCountryFactsCorpus({
   const factEntries = [];
   const freshResults = new Map();
   for (const [code, entityId] of entityByCode) {
-    if (entityId) {
-      factEntries.push({ code, entityId });
-    } else {
-      freshResults.set(code, emptyWikiResult(code));
-    }
+    if (entityId) factEntries.push({ code, entityId });
   }
 
   await runBatchesWithBisection(
@@ -214,7 +208,7 @@ export async function fetchCountryFactsCorpus({
       }
       for (const { code, entityId } of batchEntries) {
         const parsed = parseWikidataFacts(byEntity.get(entityId) ?? []);
-        freshResults.set(code, parsed ? normalizeWikiResult(code, parsed) : emptyWikiResult(code));
+        if (parsed) freshResults.set(code, normalizeWikiResult(code, parsed));
       }
     },
     {
@@ -232,21 +226,12 @@ export async function fetchCountryFactsCorpus({
   for (const code of codes) {
     const fresh = freshResults.get(code);
     const prior = previousCountries[code];
-    if (freshResults.has(code) && !failedCodes.has(code)) {
-      if (hasWikidataFacts(fresh)) {
-        countries[code] = fresh;
-        freshCount += 1;
-        continue;
-      }
-      if (hasWikidataFacts(prior)) {
-        countries[code] = normalizeWikiResult(code, prior);
-        retainedCount += 1;
-        continue;
-      }
+    // A country without facts gets no entry, so an empty refresh cannot
+    // overwrite the facts that an interrupted run has already published.
+    if (hasWikidataFacts(fresh) && !failedCodes.has(code)) {
       countries[code] = fresh;
-      continue;
-    }
-    if (isUsableWikiResult(prior)) {
+      freshCount += 1;
+    } else if (hasWikidataFacts(prior)) {
       countries[code] = normalizeWikiResult(code, prior);
       retainedCount += 1;
     }

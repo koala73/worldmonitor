@@ -49,6 +49,5 @@ export declare function selectWikidataEntityIdForM49(expectedM49: string | undef
 export declare function parseWikidataFacts(bindings: WikidataBinding[]): WikiResult | null;
 export declare function displayCountryName(code: string): string;
 export declare function normalizeWikiResult(code: string, result: WikiResult): WikiResult;
-export declare function emptyWikiResult(code: string): WikiResult;
 export declare function isUsableWikiResult(value: unknown): value is WikiResult;
 export declare function hasWikidataFacts(value: unknown): value is WikiResult;
