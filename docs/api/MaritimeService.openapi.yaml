@@ -854,7 +854,7 @@ components:
                     type: array
                     items:
                         type: string
-                        description: AIS providers the vessel data came from, e.g. "aisstream".
+                        description: AIS providers heard from in the last 2 h, e.g. "aisstream".
             description: AisSnapshotStatus reports relay health at the time of the snapshot.
         SnapshotCandidateReport:
             type: object
