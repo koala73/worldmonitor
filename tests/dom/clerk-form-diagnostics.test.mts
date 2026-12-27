@@ -132,7 +132,7 @@ describe('late form recheck', () => {
     document.dispatchEvent(new Event('visibilitychange'));
   };
 
-  async function timeOutSignIn(duringWait?: () => void) {
+  async function timeOutSignIn(duringWait?: (clerk: typeof import('@/services/clerk')) => void) {
     const captureException = vi.fn();
     const captureMessage = vi.fn();
     vi.doMock('@/bootstrap/sentry-defer', () => ({
@@ -152,7 +152,7 @@ describe('late form recheck', () => {
     vi.useFakeTimers();
     void clerk.openSignIn();
     await vi.advanceTimersByTimeAsync(5_000);
-    duringWait?.();
+    duringWait?.(clerk);
     await vi.advanceTimersByTimeAsync(5_100);
     expect(captureException).toHaveBeenCalledOnce();
     expect(captureMessage).not.toHaveBeenCalled();
@@ -205,6 +205,14 @@ describe('late form recheck', () => {
 
   it('stays silent when the tab was hidden before the timeout', async () => {
     const { captureMessage } = await timeOutSignIn(() => { setHidden(true); setHidden(false); });
+    modal(control('input', true));
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  it('stays silent when WebMCP opened Clerk before the timeout', async () => {
+    const { fake, captureMessage } = await timeOutSignIn(clerk => { void clerk.openSignInAndWait(); });
+    expect(fake.openSignIn).toHaveBeenCalledTimes(2);
     modal(control('input', true));
     await vi.advanceTimersByTimeAsync(31_000);
     expect(captureMessage).not.toHaveBeenCalled();

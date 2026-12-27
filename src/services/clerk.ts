@@ -774,7 +774,9 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     let wasHidden = document.hidden;
     document.addEventListener('visibilitychange', () => { wasHidden = true; }, { signal, once: true });
     let failure: { reason: string; error: unknown } | undefined;
-    const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
+    let ownOpen = surfaceOpens;
+    const openOwn = (): void => { open(); ownOpen = surfaceOpens; };
+    const visible = await waitForClerkSurfaceOpen(openOwn, 10_000, scheduleClerkSurfaceRetry, {
       signal,
       isOpen: hasUsableAuthForm,
       onOpenError: error => { failure = { reason: 'ui-components-not-ready', error }; },
@@ -782,14 +784,13 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     if (signal.aborted || visible) return;
     const recheckLateForm = async (): Promise<void> => {
       // Only watch; never open Clerk again.
-      const opensBefore = surfaceOpens;
       await waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
         signal,
         isOpen: hasUsableAuthForm,
       }).catch(() => false);
       // Another open or a session is not this form arriving, and a background
       // tab pauses timers, so its wait would be wrong.
-      if (signal.aborted || surfaceOpens !== opensBefore || wasHidden || clerkInstance?.user) return;
+      if (signal.aborted || surfaceOpens !== ownOpen || wasHidden || clerkInstance?.user) return;
       captureLateAuthForm(action, Math.round(performance.now() - startedAt));
     };
     const reportIfStillMissing = (): void => {
