@@ -166,6 +166,10 @@ function networkErrorDetail(err) {
   return '';
 }
 
+// Statuses that can mean "this route does not take that request field": a bad
+// request, and OpenRouter's 404 for no endpoint that supports the parameter.
+const FORMAT_REJECTED = new Set([400, 404, 422]);
+
 /**
  * Call an LLM using the Ollama → paid OpenRouter → fixed free OpenRouter model.
  *
@@ -185,6 +189,9 @@ function networkErrorDetail(err) {
  *   attempt after the provider's own (e.g. `reasoning`, `response_format`). Not sent to `invoke` providers.
  * @param {Record<string, unknown>} [opts.jsonSchema] - JSON schema for the reply, sent to `invoke`
  *   providers (anthropic) as structured output. OpenAI-compatible attempts take theirs from `extraBody`.
+ * @param {boolean} [opts.formatOptional] - The caller can read a reply that ignores the format
+ *   (`extraBody.response_format`, `jsonSchema`). A route that rejects the request while it carries
+ *   one is asked once more without it, before the same deadline.
  * @param {number[]} [opts.networkRetryDelaysMs] - Waits before retrying the same provider when an
  *   attempt gets no HTTP response (DNS, refused, reset). One retry per entry; none by default.
  *   HTTP errors, timeouts (connect timeouts included) and bad replies are never retried. A wait
@@ -208,6 +215,7 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
     jsonSchema,
     stage = 'llm-chain',
     onAttempt,
+    formatOptional = false,
     networkRetryDelaysMs = [],
   } = opts;
   const allowedSet = allowedProviders ? new Set(allowedProviders) : null;
@@ -258,7 +266,7 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
 
     // Skipped/unconfigured providers never sent the prompt — only real
     // attempts get an event and advance the fallback index.
-    const t0 = Date.now();
+    let t0 = Date.now();
     const record = (ok, extra = {}) => {
       events.push(buildLlmCallEvent({
         provider: provider.name, model, stage, ok,
@@ -270,10 +278,34 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
       try { onAttempt?.({ provider: provider.name, ok, reason: extra.reason }); } catch { /* the caller's hook */ }
     };
 
+    // `send(true)` sends the reply format, `send(false)` leaves it out.
+    const sendWithFormat = async (hasFormat, send) => {
+      let result;
+      let error;
+      try {
+        result = await sendWithRetry(() => send(true));
+      } catch (err) {
+        error = err;
+      }
+      const status = error ? error.status : result.status;
+      const left = Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Infinity;
+      if (!formatOptional || !hasFormat || !FORMAT_REJECTED.has(status) || left <= 0) {
+        if (error) throw error;
+        return result;
+      }
+      console.warn(`[llm-chain] ${provider.name} API error: ${status} with a reply format, asking without it`);
+      record(false, { reason: `http_${status}` });
+      // The hook in `record` may have taken time.
+      leftMs = Number.isFinite(deadlineAt) ? Math.max(1, deadlineAt - Date.now()) : Infinity;
+      timeout = Math.min(timeoutMs ?? provider.timeout, leftMs);
+      t0 = Date.now();
+      return sendWithRetry(() => send(false));
+    };
+
     try {
       if (provider.invoke) {
-        const result = await sendWithRetry(() => provider.invoke({
-          apiKey: envVal, model, systemPrompt, userPrompt, maxTokens, timeout, jsonSchema, deadlineAt,
+        const result = await sendWithFormat(Boolean(jsonSchema), (withFormat) => provider.invoke({
+          apiKey: envVal, model, systemPrompt, userPrompt, maxTokens, timeout, jsonSchema: withFormat ? jsonSchema : undefined, deadlineAt,
         }));
         // The deadline passed before the request was sent: nothing was
         // attempted, and no later provider may start either.
@@ -295,7 +327,8 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
         return text;
       }
 
-      const resp = await sendWithRetry(() => fetch(apiUrl, {
+      const { response_format: responseFormat, ...plainBody } = { ...provider.extraBody, ...extraBody };
+      const resp = await sendWithFormat(Boolean(responseFormat), (withFormat) => fetch(apiUrl, {
         method: 'POST',
         headers: provider.headers(envVal),
         body: JSON.stringify({
@@ -306,8 +339,8 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
           ],
           max_tokens: maxTokens,
           temperature,
-          ...provider.extraBody,
-          ...extraBody,
+          ...plainBody,
+          ...(withFormat && responseFormat ? { response_format: responseFormat } : {}),
         }),
         signal: AbortSignal.timeout(timeout),
       }));
