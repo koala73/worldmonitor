@@ -30,3 +30,13 @@ describe('fillAisMapNotice', () => {
     expect(el.textContent).toContain('components.map.aisNotice');
   });
 });
+
+describe('the notice as map chrome', () => {
+  it('counts as a map control, so presses and drags on it leave the map alone', async () => {
+    const { isMapControlTarget } = await import('../../src/utils/long-press');
+    const el = document.createElement('div');
+    el.className = 'ais-map-notice';
+    fillAisMapNotice(el, ['pelyr']);
+    expect(isMapControlTarget(el.querySelector('li'))).toBe(true);
+  });
+});

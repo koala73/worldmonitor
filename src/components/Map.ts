@@ -1302,7 +1302,7 @@ export class MapComponent {
       'wheel',
       (e) => {
         // Let open overlays such as the layer list scroll instead of zooming the map.
-        if (e.target instanceof Element && e.target.closest('.layer-toggles, .map-legend, .layer-help-popup, .layer-explanation-popup, .map-popup')) return;
+        if (e.target instanceof Element && e.target.closest('.layer-toggles, .map-legend, .ais-map-notice, .layer-help-popup, .layer-explanation-popup, .map-popup')) return;
         e.preventDefault();
 
         // Check if this is a pinch gesture (ctrlKey is set for trackpad pinch)

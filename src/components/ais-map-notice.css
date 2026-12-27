@@ -31,4 +31,7 @@
 /* The phone map puts its Layers and Legend buttons along the bottom edge. */
 @media (max-width: 768px) {
   .ais-map-notice { bottom: 44px; }
+  /* The globe's time slider sits at bottom: 34px and, with its UKMTO status
+     line, is about 67px tall. */
+  .globe-mode > .ais-map-notice { bottom: 112px; }
 }
