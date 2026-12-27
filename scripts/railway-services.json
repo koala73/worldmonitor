@@ -263,7 +263,7 @@
     "entry": "scripts/notification-relay.cjs",
     "deployMode": "nixpacks-root-scripts",
     "service": "notification-relay",
-    "startCommand": "npm run notification-relay",
+    "startCommand": "node notification-relay.cjs",
     "requiredEnv": [
       "UPSTASH_REDIS_REST_URL",
       "UPSTASH_REDIS_REST_TOKEN",

@@ -2,6 +2,7 @@
 // process, signals it, and reads what was sent, claimed and left on the queue.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -130,4 +131,11 @@ test('a quiet-hours batch being sent is taken off the held list, and no other ba
   const { sent, held: left } = await runRelay({ rules: users(2).map((u) => rule(u, awake)), held, sendMs: 200 }, once('sending'));
   assert.deepEqual(sent, ['u0']);
   assert.deepEqual(Object.values(left).map((items) => items.length), [0, 1]);
+});
+
+test('Railway runs node directly', () => {
+  // Under `npm run`, npm signals its shell, which dies without passing SIGTERM to node.
+  const services = JSON.parse(readFileSync(file('../scripts/railway-services.json'), 'utf8'));
+  const relay = services.find(({ service }) => service === 'notification-relay');
+  assert.equal(relay.startCommand, 'node notification-relay.cjs');
 });
