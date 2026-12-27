@@ -4985,6 +4985,11 @@
       "tabbedComparison": "Porównanie wydarzeń konfliktowych w kartach według regionów"
     }
   },
+  "telegramReconnect": {
+    "label": "Powiadomienia w Telegramie",
+    "message": "Wysyłanie podsumowań w Telegramie jest wstrzymane. Potwierdź czat w ustawieniach powiadomień.",
+    "action": "Połącz ponownie z Telegramem"
+  },
   "connectivity": {
     "offlineCached": "Offline — wyświetlanie danych z pamięci podręcznej z {{freshness}}.",
     "offlineUnavailable": "Offline — dane na żywo są obecnie niedostępne.",

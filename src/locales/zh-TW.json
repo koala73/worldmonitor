@@ -4886,6 +4886,11 @@
       "tabbedComparison": "按地區分類的衝突事件選項卡式對比"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegram 通知",
+    "message": "已暫停傳送 Telegram 摘要。請在通知設定中確認聊天。",
+    "action": "重新連線 Telegram"
+  },
   "connectivity": {
     "offlineCached": "離線——顯示來自 {{freshness}} 的快取資料。",
     "offlineUnavailable": "離線——即時資料目前不可用。",

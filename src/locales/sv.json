@@ -4919,6 +4919,11 @@
       "tabbedComparison": "Tabbad jämförelse av konflikthändelser efter region"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegram-aviseringar",
+    "message": "Utskicket av sammanfattningar via Telegram är pausat. Bekräfta chatten i aviseringsinställningarna.",
+    "action": "Anslut Telegram igen"
+  },
   "connectivity": {
     "offlineCached": "Offline — visar cachad data från {{freshness}}.",
     "offlineUnavailable": "Offline — livedata är för närvarande otillgänglig.",

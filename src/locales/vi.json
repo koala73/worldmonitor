@@ -4886,6 +4886,11 @@
       "tabbedComparison": "So sánh theo tab các sự kiện xung đột theo khu vực"
     }
   },
+  "telegramReconnect": {
+    "label": "Thông báo Telegram",
+    "message": "Đã tạm dừng gửi bản tin tổng hợp qua Telegram. Hãy xác nhận cuộc trò chuyện trong phần cài đặt thông báo.",
+    "action": "Kết nối lại Telegram"
+  },
   "connectivity": {
     "offlineCached": "Ngoại tuyến — hiển thị dữ liệu đã lưu từ {{freshness}}.",
     "offlineUnavailable": "Ngoại tuyến — dữ liệu trực tiếp hiện không khả dụng.",

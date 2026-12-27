@@ -4952,6 +4952,11 @@
       "tabbedComparison": "Comparaison par onglets des événements de conflit par région"
     }
   },
+  "telegramReconnect": {
+    "label": "Notifications Telegram",
+    "message": "Les envois de synthèses sur Telegram sont suspendus. Confirmez votre discussion dans les paramètres de notification.",
+    "action": "Reconnecter Telegram"
+  },
   "connectivity": {
     "offlineCached": "Hors ligne — affichage des données en cache de {{freshness}}.",
     "offlineUnavailable": "Hors ligne — les données en direct ne sont pas disponibles.",

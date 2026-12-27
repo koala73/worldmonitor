@@ -1,4 +1,5 @@
 import { onEntitlementChange } from '@/services/entitlements';
+import { t } from '@/services/i18n';
 
 export function mountTelegramReconnectNotice(container: HTMLElement, openSettings: () => void): () => void {
   let notice: HTMLElement | undefined;
@@ -12,12 +13,15 @@ export function mountTelegramReconnectNotice(container: HTMLElement, openSetting
 
     notice = document.createElement('aside');
     notice.className = 'telegram-reconnect';
-    notice.setAttribute('aria-label', 'Telegram notifications');
+    // The account snapshot can arrive before the full English catalog.
+    notice.setAttribute('aria-label', t('telegramReconnect.label', { defaultValue: 'Telegram notifications' }));
     const message = document.createElement('span');
-    message.textContent = 'Telegram digests are paused. Confirm your chat in notification settings.';
+    message.textContent = t('telegramReconnect.message', {
+      defaultValue: 'Telegram digests are paused. Confirm your chat in notification settings.',
+    });
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = 'Reconnect Telegram';
+    button.textContent = t('telegramReconnect.action', { defaultValue: 'Reconnect Telegram' });
     button.addEventListener('click', openSettings);
     notice.append(message, button);
     const header = container.querySelector('.header');

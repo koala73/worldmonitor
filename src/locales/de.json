@@ -4919,6 +4919,11 @@
       "tabbedComparison": "Tabbasierte Vergleich von Konfliktereignissen nach Region"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegram-Benachrichtigungen",
+    "message": "Die Telegram-Zusammenfassungen sind pausiert. Bestätigen Sie Ihren Chat in den Benachrichtigungseinstellungen.",
+    "action": "Telegram erneut verbinden"
+  },
   "connectivity": {
     "offlineCached": "Offline – gecacherte Daten von {{freshness}} werden angezeigt.",
     "offlineUnavailable": "Offline – Live-Daten sind derzeit nicht verfügbar.",

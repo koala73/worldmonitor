@@ -4850,6 +4850,11 @@
     "all": "Összes",
     "dismiss": "Bezárás"
   },
+  "telegramReconnect": {
+    "label": "Telegram-értesítések",
+    "message": "A Telegram-összefoglalók küldése szünetel. Erősítse meg a csevegést az értesítési beállításokban.",
+    "action": "Telegram újracsatlakoztatása"
+  },
   "connectivity": {
     "offlineCached": "Offline — {{freshness}} időpontjából származó gyorsítótárazott adatok megjelenítése.",
     "offlineUnavailable": "Offline — az élő adatok jelenleg nem érhetők el.",

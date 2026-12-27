@@ -4952,6 +4952,11 @@
       "tabbedComparison": "Confronto a schede degli eventi di conflitto per regione"
     }
   },
+  "telegramReconnect": {
+    "label": "Notifiche di Telegram",
+    "message": "L’invio dei riepiloghi su Telegram è sospeso. Conferma la chat nelle impostazioni delle notifiche.",
+    "action": "Ricollega Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — visualizzazione dati in cache da {{freshness}}.",
     "offlineUnavailable": "Offline — i dati in tempo reale non sono attualmente disponibili.",

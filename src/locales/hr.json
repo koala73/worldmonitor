@@ -4893,6 +4893,11 @@
     "all": "Sve",
     "dismiss": "Zatvori"
   },
+  "telegramReconnect": {
+    "label": "Obavijesti na Telegramu",
+    "message": "Slanje sažetaka na Telegram privremeno je zaustavljeno. Potvrdite razgovor u postavkama obavijesti.",
+    "action": "Ponovno poveži Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — prikazujem memorizirane podatke od {{freshness}}.",
     "offlineUnavailable": "Offline — podaci uživo nisu dostupni.",

@@ -77,6 +77,22 @@ function subscribe(fn: (state: Snapshot) => void): void {
 }
 
 describe('Convex watch fan-out (#5632)', () => {
+  it('localizes the Telegram reminder and its accessible label', async () => {
+    const { i18nEngine } = await import('@/services/i18n');
+    const { mountTelegramReconnectNotice } = await import('@/app/telegram-reconnect-notice');
+    const { telegramReconnect } = (await import('@/locales/es.json')).default;
+    const previous = i18nEngine.language;
+    i18nEngine.addResourceBundle('es', { telegramReconnect }, true, true);
+    i18nEngine.changeLanguage('es');
+    cleanup.push(() => i18nEngine.changeLanguage(previous));
+    const root = document.createElement('div');
+    cleanup.push(mountTelegramReconnectNotice(root, vi.fn()));
+    captured!({ ...PRO!, telegramReconnectRequired: true });
+    expect(root.querySelector('aside')?.getAttribute('aria-label')).toBe(telegramReconnect.label);
+    expect(root.querySelector('span')?.textContent).toBe(telegramReconnect.message);
+    expect(root.querySelector('button')?.textContent).toBe(telegramReconnect.action);
+  });
+
   it('shows one Telegram reminder, opens settings and clears on pairing, logout or teardown', async () => {
     const { mountTelegramReconnectNotice } = await import('@/app/telegram-reconnect-notice');
     const root = document.createElement('div');

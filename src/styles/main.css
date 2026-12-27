@@ -417,6 +417,7 @@ canvas,
 
 .telegram-reconnect {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   flex: none;
@@ -427,10 +428,13 @@ canvas,
   color: var(--text);
   font-size: var(--fs-body);
   line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .telegram-reconnect button {
   flex: none;
+  max-width: 100%;
   padding: 7px 10px;
   border: 1px solid currentColor;
   border-radius: var(--radius-sm);
