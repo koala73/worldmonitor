@@ -4876,6 +4876,183 @@ test('Docker mode exempts configured UPSTASH_REDIS_REST_URL from upstream semaph
   }
 });
 
+// A server that holds every response until release(), so a test can count how
+// many requests are in flight at once. It answers the anonymous session mint.
+async function setupHeldServer() {
+  const held = [];
+  const server = createServer((req, res) => {
+    if (answerSessionMint(req, res)) return;
+    held.push(res);
+  });
+  const origin = `http://127.0.0.1:${await listen(server)}`;
+  return {
+    origin,
+    held,
+    release() {
+      for (const res of held.splice(0)) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+      }
+    },
+    close: () => new Promise((resolve, reject) => {
+      server.closeAllConnections();
+      server.close((error) => (error ? reject(error) : resolve()));
+    }),
+  };
+}
+
+const fetchHandlerSource = (url) => `
+  export default async function handler() {
+    const upstream = await fetch(${JSON.stringify(url)});
+    return new Response(await upstream.text(), { status: upstream.status });
+  }
+`;
+
+test('cloud calls and external fetches do not wait for each other in the upstream semaphore', async () => {
+  // The dashboard opens with 24-29 cloud calls in flight. Queued behind six
+  // slots, the wait counts against each call's 3s deadline, and a call that
+  // misses it falls back to a local handler with no data (503/401/empty 200).
+  const cloud = await setupHeldServer();
+  const external = await setupHeldServer();
+  const localApi = await setupApiDir({ 'external.js': fetchHandlerSource(`${external.origin}/slow`) });
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    remoteBase: `${cloud.origin}/`,
+    cloudFallback: 'true',
+    allowPrivateRemoteBase: true,
+    allowPrivateFetchOrigins: [external.origin],
+    logger: { log() { }, warn() { }, error() { } },
+  });
+  const { port } = await app.start();
+  const pending = [];
+  const get = (name) => pending.push(getJsonViaHttp(`http://127.0.0.1:${port}/api/${name}`));
+
+  try {
+    // 20 cloud calls in flight, and external fetches still get their own six slots.
+    for (let i = 0; i < 20; i += 1) get(`cloud-only-${i}`);
+    await waitForCondition(() => cloud.held.length === 20, 'all 20 cloud calls in flight at once');
+    for (let i = 0; i < 8; i += 1) get('external');
+    await waitForCondition(() => external.held.length === 6, 'six external fetches in flight during the cloud burst');
+
+    // Six stalled external fetches, two more queued: another cloud call still leaves at once.
+    get('cloud-only-late');
+    await waitForCondition(() => cloud.held.length === 21, 'a cloud call sent while external slots are full');
+
+    // Another origin on the same host keeps the six-slot limit.
+    assert.equal(external.held.length, 6);
+    cloud.release();
+    external.release();
+    await waitForCondition(() => external.held.length === 2, 'queued external fetches sent once slots free up');
+    external.release();
+    for (const response of await Promise.all(pending)) {
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.json, { ok: true });
+    }
+  } finally {
+    await app.close();
+    await localApi.cleanup();
+    await Promise.all([cloud.close(), external.close()]);
+    await Promise.allSettled(pending);
+  }
+});
+
+test('the cloud origin holds upstream slots when cloud fallback is off or its server has closed', async () => {
+  const cloud = await setupHeldServer();
+  const localApi = await setupApiDir({ 'fetches-cloud.js': fetchHandlerSource(`${cloud.origin}/api/data`) });
+  const options = {
+    port: 0,
+    apiDir: localApi.apiDir,
+    remoteBase: cloud.origin,
+    allowPrivateRemoteBase: true,
+    logger: { log() { }, warn() { }, error() { } },
+  };
+  // Opens and closes a server that registers the exemption.
+  const closed = await createLocalApiServer({ ...options, cloudFallback: 'true' });
+  await closed.start();
+  await closed.close();
+
+  try {
+    // Docker mode turns cloud fallback off even when it is requested.
+    for (const mode of [{ cloudFallback: 'false' }, { cloudFallback: 'true', mode: 'docker' }]) {
+      const app = await createLocalApiServer({ ...options, ...mode });
+      const { port } = await app.start();
+      const pending = Array.from({ length: 8 }, () => getJsonViaHttp(`http://127.0.0.1:${port}/api/fetches-cloud`));
+      try {
+        await waitForCondition(() => cloud.held.length === 6, 'six cloud fetches in flight');
+        await sleep(100);
+        assert.equal(cloud.held.length, 6, JSON.stringify(mode));
+        cloud.release();
+        await waitForCondition(() => cloud.held.length === 2, 'the two queued cloud fetches');
+        cloud.release();
+        for (const response of await Promise.all(pending)) assert.equal(response.status, 200);
+      } finally {
+        await app.close();
+        await Promise.race([Promise.allSettled(pending), sleep(1000)]);
+      }
+    }
+  } finally {
+    await localApi.cleanup();
+    await cloud.close();
+  }
+});
+
+test('slot-exempt cloud calls still resolve, check and pin the cloud host', async (t) => {
+  const dispatched = [];
+  t.mock.method(https, 'request', (options, onResponse) => {
+    const req = new EventEmitter();
+    req.setTimeout = () => {};
+    req.write = () => {};
+    req.destroy = () => {};
+    req.end = () => {
+      options.lookup(options.hostname, { family: 4 }, (error, address) => {
+        dispatched.push({ hostname: options.hostname, address, respond() {
+          const res = new EventEmitter();
+          Object.assign(res, { statusCode: 200, statusMessage: 'OK', headers: { 'content-type': 'application/json' } });
+          onResponse(res);
+          res.emit('data', Buffer.from(options.path === '/api/wm-session'
+            ? JSON.stringify({ token: 'wms_test', exp: Date.now() + 3_600_000 })
+            : '{"source":"cloud"}'));
+          res.emit('end');
+        } });
+        if (options.path === '/api/wm-session') dispatched.pop().respond();
+      });
+    };
+    return req;
+  });
+  let resolved = '93.184.216.34';
+  t.mock.method(dns, 'resolve4', async () => [resolved]);
+  t.mock.method(dns, 'resolve6', async () => []);
+
+  const localApi = await setupApiDir({});
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    remoteBase: 'https://cloud.example',
+    cloudFallback: 'true',
+    logger: { log() { }, warn() { }, error() { } },
+  });
+  const { port } = await app.start();
+  try {
+    const pending = Array.from({ length: 8 }, () => getJsonViaHttp(`http://127.0.0.1:${port}/api/cloud-only`));
+    await waitForCondition(() => dispatched.length === 8, 'eight cloud calls dispatched at once');
+    for (const call of dispatched.splice(0)) {
+      assert.equal(call.hostname, 'cloud.example');
+      assert.equal(call.address, '93.184.216.34');
+      call.respond();
+    }
+    for (const response of await Promise.all(pending)) assert.deepEqual(response.json, { source: 'cloud' });
+
+    resolved = '10.0.0.5';
+    const blocked = await getJsonViaHttp(`http://127.0.0.1:${port}/api/cloud-only`);
+    assert.equal(blocked.status, 502);
+    assert.equal(dispatched.length, 0, 'a cloud host that resolves to a private address is never contacted');
+  } finally {
+    await app.close();
+    await localApi.cleanup();
+  }
+});
+
 test('releases the upstream fetch semaphore when a connection goes silent forever (#5441 follow-up)', async () => {
   // Accepts the connection and never writes anything, never closes -- no
   // FIN/RST, no data. None of res 'error'/'aborted'/'end' or req 'error'/

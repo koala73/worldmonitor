@@ -122,6 +122,10 @@ const sidecarAllowedPrivateFetchOrigins = new Set();
 //   fail-closed rate-limit check and cache read depends on local Redis, so
 //   queuing it behind slow external RSS/API fetches starves the 1s non-Lua
 //   rate-limit fallback into HTTP 503s while redis-rest itself is idle (#12452).
+// - The configured cloud origin, only while cloud fallback is on: a dashboard
+//   load has 24-29 cloud calls in flight, and time spent queued for a slot
+//   counts against each call's deadline (CLOUD_PROXY_TIMEOUT_MS), so queued
+//   calls fell back to local handlers that have no data.
 const sidecarSlotExemptOrigins = new Set();
 
 function normalizeRequestBody(body) {
@@ -3309,6 +3313,9 @@ export async function createLocalApiServer(options = {}) {
         for (const envKey of ['LLM_API_URL', 'OLLAMA_API_URL']) {
           addConfiguredPrivateOrigin(envKey, 'LLM calls will be SSRF-blocked');
         }
+      }
+      if (context.cloudFallback) {
+        try { extraSlotExemptOrigins.push(new URL(context.remoteBase).origin); } catch {}
       }
       if (context.allowPrivateRemoteBase) {
         try { extraAllowedPrivateOrigins.push(new URL(context.remoteBase).origin); } catch {}
