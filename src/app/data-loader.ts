@@ -1134,10 +1134,10 @@ export class DataLoaderManager implements AppModule {
 
   private aDr(generation: number, cacheKey: string): void {
     if (this.drU || this.drT) return;
-    const fire = (): void => { this.rDr(generation, cacheKey); };
+    const fire = (): void => this.rDr(generation, cacheKey);
     this.drO = fire;
     window.addEventListener('online', fire);
-    this.drT = setTimeout(fire, 30_000 + Math.random() * 30_000);
+    this.drT = setTimeout(fire, 30_000 * (1 + Math.random()));
   }
 
   private rDr(generation: number, cacheKey: string): void {
@@ -1147,10 +1147,11 @@ export class DataLoaderManager implements AppModule {
       return;
     }
     this.sDr();
-    if (cacheKey !== this.digestCacheKey() || isPageUnloading() || !this.isCurrentNewsLoad(generation)) return;
-    this.drU = 1;
-    this.digestBreaker.state = 'half-open';
-    void this.refreshNews();
+    if (cacheKey === this.digestCacheKey() && !isPageUnloading() && this.isCurrentNewsLoad(generation)) {
+      this.drU = 1;
+      this.digestBreaker.state = 'half-open';
+      void this.refreshNews();
+    }
   }
 
   /**
@@ -2903,7 +2904,7 @@ export class DataLoaderManager implements AppModule {
         }
         const replay = this.newsHydrationReplay;
         this.newsHydrationReplay = null;
-        if (replay && !this.ctx.isDestroyed && this.shouldHydrateNews(replay.forceAll)) {
+        if (replay && !this.ctx.isDestroyed && !isPageUnloading() && this.shouldHydrateNews(replay.forceAll)) {
           void this.newsHydrationTask(replay.forceAll);
         }
       }
