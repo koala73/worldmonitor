@@ -672,7 +672,9 @@ function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
 
 const CLERK_MODAL_SELECTOR = '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]';
 
-const CLERK_AUTH_CONTROL_SELECTOR = `:is(${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton, .toast-notification-action))`;
+const CLERK_SIGN_UP_SELECTOR = '[data-clerk-component="SignUp"]';
+const CLERK_AUTH_SURFACE_SELECTOR = `${CLERK_MODAL_SELECTOR}, ${CLERK_SIGN_UP_SELECTOR}`;
+const CLERK_AUTH_CONTROL_SELECTOR = `:is(${CLERK_AUTH_SURFACE_SELECTOR}) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton, .toast-notification-action))`;
 
 type AuthControlRejection = 'disabled' | 'hiddenAncestor' | 'noBox' | 'cssHidden' | 'noPointer';
 
@@ -708,7 +710,7 @@ export interface AuthFormDiagnostics {
 /** Exported for testing. */
 export function describeAuthFormState(doc: Document = document): AuthFormDiagnostics {
   const rejected: Record<AuthControlRejection, number> = { disabled: 0, hiddenAncestor: 0, noBox: 0, cssHidden: 0, noPointer: 0 };
-  const modalCount = doc.querySelectorAll(`${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]`).length;
+  const modalCount = doc.querySelectorAll(CLERK_AUTH_SURFACE_SELECTOR).length;
   const controls = doc.querySelectorAll<HTMLElement>(CLERK_AUTH_CONTROL_SELECTOR);
   let usable = 0;
   for (const control of controls) {
@@ -774,7 +776,7 @@ function openClerkSurface(
     // sign-in/sign-up switches count as open during the transition.
     let mounted = false;
     const dismissed = (): boolean => {
-      if (isClerkSignInOpen() || document.querySelector('[data-clerk-component="SignUp"]')) mounted = true;
+      if (isClerkSignInOpen() || document.querySelector(CLERK_SIGN_UP_SELECTOR)) mounted = true;
       else if (mounted) attempt.abort();
       return signal.aborted;
     };
