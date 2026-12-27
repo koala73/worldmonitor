@@ -366,6 +366,7 @@ async function runHarness(
     resolveStarted: () => void;
   } | null = null;
 
+  const timers: Array<ReturnType<typeof setTimeout>> = [];
   globalThis.setTimeout = ((callback: TimerHandler, delay?: number, ...args: unknown[]) => {
     if (captureSignInRetryTimer && (delay ?? 0) >= 1000) {
       captureSignInRetryTimer = false;
@@ -374,7 +375,9 @@ async function runHarness(
       };
       return 987_654 as unknown as ReturnType<typeof setTimeout>;
     }
-    return originalSetTimeout(callback, delay, ...args);
+    const timer = originalSetTimeout(callback, delay, ...args);
+    timers.push(timer);
+    return timer;
   }) as typeof setTimeout;
 
   AbortSignal.timeout = ((_delay: number) => {
@@ -567,6 +570,8 @@ async function runHarness(
     };
   } finally {
     Reflect.deleteProperty(globalThis, '__cloudPrefsTokenHold');
+    // A queued upload must not fire into the next test's storage and server.
+    for (const timer of timers) clearTimeout(timer);
     globalThis.fetch = originalFetch;
     globalThis.setTimeout = originalSetTimeout;
     AbortSignal.timeout = originalAbortSignalTimeout;
