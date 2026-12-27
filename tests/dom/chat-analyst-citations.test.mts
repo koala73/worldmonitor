@@ -69,6 +69,26 @@ afterEach(() => {
 });
 
 describe('ChatAnalystPanel citations (#11958)', () => {
+  it.each(['data: {broken', 'data: {"text":"not "}', 'data: {"delta":42}', ''])('rejects a damaged or missing delta (%s) and keeps it out of history', async middle => {
+    vi.mocked(premiumFetch).mockResolvedValueOnce(new Response([
+      'data: {"delta":"is "}', middle, 'data: {"delta":"open"}', 'data: {"done":true,"deltaCount":3}', '',
+    ].join('\n'))).mockResolvedValueOnce(streamOf({ delta: 'OK' }, { done: true }));
+    const panel = mountPanel();
+    await panel.send('status');
+    expect(lastBubble(panel).textContent).toContain('Response damaged');
+    await panel.send('again');
+    expect(JSON.parse(String(vi.mocked(premiumFetch).mock.calls[1]?.[1]?.body)).history).toEqual([]);
+    panel.destroy();
+  });
+
+  it('accepts SSE without a space and a matching count', async () => {
+    vi.mocked(premiumFetch).mockResolvedValueOnce(new Response('data:{"delta":"not open"}\ndata:{"done":true,"deltaCount":1}\n'));
+    const panel = mountPanel();
+    await panel.send('status');
+    expect(lastBubble(panel).textContent).toContain('not open');
+    panel.destroy();
+  });
+
   it('links markers to the server list and lists only the cited articles under the answer', async () => {
     vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
       { meta: { sources: ['Articles', 'Markets'], degraded: false, citations: CITATIONS } },

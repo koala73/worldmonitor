@@ -27,6 +27,7 @@ function command(cmd) {
   commands.push(cmd);
   const [op, key, value] = cmd;
   if (op === 'GET') return { result: cache.get(key)?.value ?? null };
+  if (op === 'STRLEN') return { result: Buffer.byteLength(cache.get(key)?.value ?? '') };
   if (op === 'SET') {
     const ex = cmd.indexOf('EX');
     const px = cmd.indexOf('PX');

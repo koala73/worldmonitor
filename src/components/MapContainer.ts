@@ -139,6 +139,10 @@ function loadMapLibreCss(): Promise<unknown> {
   return mapLibreCssPromise;
 }
 
+// Protects the dashboard's first paint. The map embed (`chrome: false`) shows
+// only the map, so it skips this delay. In a cross-site iframe Chrome also holds
+// an idle callback requested after load until its timeout, so waiting there costs
+// both.
 const DECK_RENDERER_VISIBLE_IDLE_DELAY_MS = 3_500;
 const DECK_RENDERER_IDLE_TIMEOUT_MS = 5_000;
 const DECK_RENDERER_NO_OBSERVER_DELAY_MS = 4_500;
@@ -664,7 +668,7 @@ export class MapContainer {
         visibleDelayId = window.setTimeout(() => {
           visibleDelayId = null;
           requestIdle();
-        }, DECK_RENDERER_VISIBLE_IDLE_DELAY_MS);
+        }, this.chrome ? DECK_RENDERER_VISIBLE_IDLE_DELAY_MS : 0);
       };
 
       cancelDemand = cancel;

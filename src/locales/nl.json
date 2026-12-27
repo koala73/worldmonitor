@@ -267,7 +267,10 @@
       "searchAllIntel": "Zoek in alle intel",
       "countryBrief": "Landenoverzicht",
       "oilEnergy": "Olie en energie",
-      "popularSearches": "Populaire zoekopdrachten"
+      "popularSearches": "Populaire zoekopdrachten",
+      "historyUnavailable": "De geschiedenis van nieuwsberichten is niet beschikbaar. Andere resultaten blijven zichtbaar.",
+      "historyLimited": "Alleen koppen uit de afgelopen {{hours}} uur zijn beschikbaar.",
+      "noPartialMatches": "Geen overeenkomsten in de beschikbare resultaten"
     },
     "signal": {
       "source": "Source",

@@ -7,6 +7,9 @@ import { dataFreshness } from '@/services/data-freshness';
 import type { Earthquake } from '@/services/earthquakes';
 import type { ExposureCoverage, PopulationExposure, SocialUnrestEvent } from '@/types';
 
+// data-loader reads this flag once, when it is imported.
+vi.hoisted(() => { vi.stubEnv('VITE_ENABLE_IRAN_ATTACKS', 'true'); });
+
 const mocks = vi.hoisted(() => ({
   fetchEarthquakes: vi.fn(),
   fetchNaturalEvents: vi.fn(),
@@ -14,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   fetchProtestEvents: vi.fn(),
   getProtestStatus: vi.fn(() => ({ acledConfigured: true, gdeltAvailable: true })),
   fetchConflictEvents: vi.fn(),
+  fetchIranEvents: vi.fn(),
   fetchUcdpEvents: vi.fn(),
   fetchMilitaryFlights: vi.fn(),
   getMilitaryVesselsModule: vi.fn(),
@@ -55,6 +59,7 @@ vi.mock('@/services/unrest', async (importOriginal) => ({
 vi.mock('@/services/conflict', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/conflict')>(),
   fetchConflictEvents: mocks.fetchConflictEvents,
+  fetchIranEvents: mocks.fetchIranEvents,
   fetchUcdpEvents: mocks.fetchUcdpEvents,
 }));
 
@@ -274,6 +279,87 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
     vi.unstubAllGlobals();
   });
 
+  it('can recover omitted earthquakes while the partial bootstrap write is still pending', async () => {
+    const { loader, ctx } = await makeLoader();
+    const bootstrap = await import('@/services/bootstrap');
+    const ingest = vi.spyOn(await import('@/services/geo-convergence'), 'ingestEarthquakes');
+    const storage = await import('@/services/persistent-cache');
+    const saved = { ...earthquake, id: 'pending' };
+    const read = vi.spyOn(storage, 'getPersistentCache').mockResolvedValue(null).mockResolvedValueOnce({
+      key: 'bootstrap:tier:fast:v2', updatedAt: Date.now(), data: { earthquakes: { earthquakes: [saved] } },
+    });
+    let finish!: () => void;
+    vi.spyOn(storage, 'setPersistentCache').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ data: { outages: { items: [] } }, missing: ['earthquakes'] }));
+    try {
+      await bootstrap.fetchBootstrapData();
+      await loader.loadNatural();
+      expect(ctx.map!.setEarthquakes).toHaveBeenCalledWith([saved]);
+      expect(ingest).toHaveBeenCalledWith([saved]);
+      expect(read.mock.calls.filter(([key]) => key.startsWith('bootstrap:tier:fast'))).toHaveLength(1);
+    } finally {
+      finish?.();
+      bootstrap.__testing__.resetBootstrapForTests();
+    }
+  });
+
+  it.each([
+    { hours: 1, desktop: false, suffix: '', usable: true },
+    { hours: 25, desktop: false, suffix: '', usable: false },
+    // The desktop bridge is unavailable in this fixture. Browser storage can
+    // supply the current tier but cannot prove a legacy copy is safe to use.
+    { hours: 1, desktop: true, suffix: ':v2', usable: true },
+    { hours: 1, desktop: true, suffix: '', usable: false },
+  ])('checks saved earthquakes after RPC failure ($hours hours, desktop=$desktop, tier=fast$suffix)', async ({ hours, desktop, suffix, usable }) => {
+    mocks.isDesktopRuntime.mockReturnValue(desktop);
+    const { loader, ctx } = await makeLoader();
+    const tier = 'bootstrap:tier:fast' + suffix;
+    const key = 'worldmonitor-persistent-cache:' + tier;
+    const now = Date.now();
+    const saved = { ...earthquake, id: 'cached' };
+    const update = vi.spyOn(dataFreshness, 'recordUpdate');
+    const error = vi.spyOn(dataFreshness, 'recordError');
+    vi.stubGlobal('indexedDB', undefined);
+    localStorage.setItem(key, JSON.stringify({
+      key: tier, updatedAt: now - 26 * 3600_000,
+      data: { earthquakes: { earthquakes: [saved] }, __wmKeyUpdatedAt: { earthquakes: now - hours * 3600_000 } },
+    }));
+    try {
+      await loader.loadNatural();
+      const expected = usable ? [saved] : [];
+      expect(ctx.map!.setEarthquakes).toHaveBeenLastCalledWith(expected);
+      expect(ctx.intelligenceCache.earthquakes).toEqual(expected);
+      expect(ctx.statusPanel!.updateApi).toHaveBeenCalledWith('USGS', expect.objectContaining({
+        status: usable ? 'warning' : 'error',
+      }));
+      expect(error).toHaveBeenCalledWith('usgs', expect.any(String));
+      expect(update).not.toHaveBeenCalledWith('usgs', expect.any(Number));
+      mocks.fetchEarthquakes.mockResolvedValueOnce([]);
+      await loader.loadNatural();
+      expect(ctx.map!.setEarthquakes).toHaveBeenLastCalledWith([]);
+      expect(ctx.statusPanel!.updateApi).toHaveBeenCalledWith('USGS', expect.objectContaining({ status: 'ok' }));
+      expect(update).toHaveBeenCalledWith('usgs', 0);
+      await loader.loadNatural();
+      expect(ctx.map!.setEarthquakes).toHaveBeenLastCalledWith([]);
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
+  it('does not let a late earthquake outage replace a newer live result', async () => {
+    const { loader, ctx } = await makeLoader();
+    let fail!: (reason: Error) => void;
+    mocks.fetchEarthquakes.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    const earlier = loader.loadNatural();
+    await vi.waitFor(() => expect(mocks.fetchEarthquakes).toHaveBeenCalledOnce());
+    mocks.fetchEarthquakes.mockResolvedValueOnce([earthquake]);
+    await loader.loadNatural();
+    fail(new Error('late outage'));
+    await earlier;
+    expect(ctx.intelligenceCache.earthquakes).toEqual([earthquake]);
+    expect(ctx.map!.setEarthquakes).toHaveBeenCalledOnce();
+  });
+
   it('invokes refreshOpenCountryTimeline after loadNatural assigns earthquakes', async () => {
     mocks.fetchEarthquakes.mockResolvedValueOnce([earthquake]);
     const { loader, ctx, refreshOpenCountryTimeline } = await makeLoader();
@@ -285,6 +371,20 @@ describe('DataLoaderManager cache-to-timeline callbacks', () => {
 
     expect(refreshOpenCountryTimeline).toHaveBeenCalledOnce();
     expect(ctx.intelligenceCache.earthquakes).toEqual([earthquake]);
+  });
+
+  it('invokes refreshOpenCountryTimeline after loadIranEvents assigns cache', async () => {
+    const strike = { id: 'strike-1', latitude: 32, longitude: 53, timestamp: 1 };
+    mocks.fetchIranEvents.mockResolvedValueOnce([strike]);
+    const { loader, ctx, refreshOpenCountryTimeline } = await makeLoader();
+    Object.assign(ctx.map!, { setIranEvents: vi.fn() });
+    refreshOpenCountryTimeline.mockImplementation(() => {
+      expect(ctx.intelligenceCache.iranEvents).toEqual([strike]);
+    });
+
+    await loader.loadIranEvents();
+
+    expect(refreshOpenCountryTimeline).toHaveBeenCalledOnce();
   });
 
   it('invokes refreshOpenCountryTimeline after loadProtests assigns cache', async () => {

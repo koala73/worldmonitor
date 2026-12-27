@@ -98,7 +98,7 @@ import {
   resolveCheckoutReturnRouting,
 } from '@/services/checkout-return';
 import { consumePostCheckoutFlag } from '@/services/checkout-boot-state';
-import { showCheckoutSuccessSafely } from '@/app/checkout-load-retry';
+import { createCheckoutAccessCheck, showCheckoutSuccessSafely } from '@/app/checkout-load-retry';
 import { clearCheckoutAttempt, loadCheckoutAttempt } from '@/services/checkout-attempt';
 import {
   markProActivationPending,
@@ -539,6 +539,8 @@ export class PanelLayoutManager implements AppModule {
   private panelDragCleanupHandlers: Array<() => void> = [];
   private variantPlacementCleanup: (() => void) | null = null;
   private deferredPanelMounts: Map<string, DeferredPanelMount> = new Map();
+  private dashboardScrolled = false;
+  private loadsAhead = false;
   private lazyPanelRegistrations: Map<string, LazyPanelRegistration> = new Map();
   private observedHydrationPanels = new WeakSet<Panel>();
   private initiallyMountedEnabledPanelCount = 0;
@@ -650,8 +652,16 @@ export class PanelLayoutManager implements AppModule {
     // Boot shim only — the controller, prompt, and passkey services load on
     // demand, keeping ~12 KB out of the first-paint chunk (see #7353 follow-up).
     this.passkeyOfferController = new PasskeyOfferBoot(ctx);
+    let purchaseActive: (() => boolean) | undefined;
+    let checkoutAccountKey: string | undefined;
     if (returnedFromCheckout) {
       const attempt = loadCheckoutAttempt();
+      if (returnedFromAccountCheckout && attempt?.buyerKey) {
+        checkoutAccountKey = attempt.buyerKey;
+        purchaseActive = createCheckoutAccessCheck(attempt.productId, checkoutAccountKey, userId => {
+          if (!this.ctx.isDestroyed) entitlementReloadController.handleSnapshot(true, userId);
+        });
+      }
       const pendingAttribution = peekPendingMissionAttribution();
       const checkoutContext: CheckoutContext | null = attempt?.context ?? (
         pendingAttribution
@@ -694,8 +704,7 @@ export class PanelLayoutManager implements AppModule {
         // carry no attempt record → the marker omits productId and the boot
         // hook falls back to the live entitlement snapshot for plan identity
         // (never a write-time frozen fallback — see decideActivationMount).
-        const activationProductId = loadCheckoutAttempt()?.productId ?? null;
-        markProActivationPending(activationProductId);
+        markProActivationPending(attempt?.productId ?? null, Date.now(), checkoutAccountKey);
         // Full-page return cleared its URL params; belt-and-braces clear
         // of the attempt record here catches the success path where the
         // overlay handler never ran (direct Dodo redirect).
@@ -717,6 +726,8 @@ export class PanelLayoutManager implements AppModule {
           // account. Keep that path informational instead of waiting on (or
           // displaying) another browser identity's entitlement.
           waitForEntitlement: !returnedFromDesktopBrowser,
+          productId: returnedFromDesktopBrowser ? undefined : attempt?.productId,
+          buyerKey: checkoutAccountKey,
           accountAgnostic: returnedFromDesktopBrowser,
           email: returnedFromDesktopBrowser ? null : currentEmail,
           returnTrigger: returnResult.kind === 'success' ? returnResult.trigger : 'overlay-flag',
@@ -725,15 +736,16 @@ export class PanelLayoutManager implements AppModule {
         isDestroyed: () => this.ctx.isDestroyed,
         showFallbackToast: (message) => showToast(message),
       });
-    } else if (returnResult.kind === 'failed') {
-      trackCheckoutFailed(returnResult.rawStatus);
+    } else if (returnResult.kind === 'failed' || returnResult.kind === 'pending') {
+      // A new checkout can start while the banner chunk is loading.
+      const attempt = returnResult.unmatchedAttempt ? null : loadCheckoutAttempt();
+      if (returnResult.kind === 'failed') trackCheckoutFailed(returnResult.rawStatus);
       void import('@/components/checkout-failure-banner')
-        .then(({ showCheckoutFailureBanner }) => showCheckoutFailureBanner(returnResult.rawStatus))
-        .catch(() => {});
-    } else if (returnResult.kind === 'pending') {
-      void import('@/components/checkout-failure-banner')
-        .then(({ showCheckoutPendingBanner }) => showCheckoutPendingBanner())
-        .catch(() => {});
+        .then(banners => {
+          if (returnResult.kind === 'failed') banners.showCheckoutFailureBanner(returnResult.rawStatus, attempt);
+          else banners.showCheckoutPendingBanner(returnResult.missingAttempt || returnResult.unmatchedAttempt, attempt);
+        })
+        .catch(() => showToast(t('components.checkoutPendingBanner.message')));
     }
     if (!returnedFromCheckout) {
       // #4934 round-2 F2: the entitlement watcher reloads the page the
@@ -819,6 +831,8 @@ export class PanelLayoutManager implements AppModule {
     // one-navigation invariant from the daypesta customer recording.
     const entitlementReloadController = createEntitlementReloadController({
       returnedFromCheckout: returnedFromAccountCheckout,
+      checkoutAccountKey,
+      purchaseActive,
       onSnapshot: () => this.updatePanelGating(getAuthState()),
       reload: () => {
         console.log('[entitlements] Subscription activated — reloading once to unlock panels');
@@ -4234,13 +4248,35 @@ export class PanelLayoutManager implements AppModule {
       return;
     }
 
+    // rootMargin grows only the viewport, but the dashboard scrolls inside an
+    // element that clips the shell first; scrollMargin grows that element. It
+    // waits for the first scroll so start-up mounts and requests nothing extra.
+    // 450px, not 900: more panels at once made each load later on a cold cache.
     const rootMargin = this.ctx.isMobile ? '700px 0px' : '900px 0px';
     deferred.observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
         this.mountDeferredPanel(key);
       }
-    }, { rootMargin });
+    }, this.loadsAhead ? { rootMargin, scrollMargin: '450px 0px' } : { rootMargin });
     deferred.observer.observe(placeholder);
+  }
+
+  /**
+   * Load shells before they are on screen, from the first dashboard scroll on.
+   * Offline, a failed import reloads the page and loses the dashboard, so only a
+   * panel on screen may try one.
+   */
+  updatePanelLookahead(scrolled = false): void {
+    this.dashboardScrolled ||= scrolled;
+    const ahead = this.dashboardScrolled && navigator.onLine;
+    if (this.loadsAhead === ahead) return;
+    this.loadsAhead = ahead;
+    for (const [key, deferred] of this.deferredPanelMounts) {
+      // No observer means the panel is loading, waiting to retry or given up.
+      if (!deferred.observer) continue;
+      deferred.observer.disconnect();
+      this.observeDeferredPanelShell(key, deferred);
+    }
   }
 
   private getPanelMountGrid(key: string): HTMLElement | null {

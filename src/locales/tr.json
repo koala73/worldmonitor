@@ -686,7 +686,10 @@
       "searchAllIntel": "Tüm verilerde ara",
       "countryBrief": "Ülke özeti",
       "oilEnergy": "Petrol ve enerji",
-      "popularSearches": "Popüler aramalar"
+      "popularSearches": "Popüler aramalar",
+      "historyUnavailable": "Haber başlığı geçmişi kullanılamıyor. Diğer sonuçlar gösterilmeye devam ediyor.",
+      "historyLimited": "Başlık geçmişi son {{hours}} saatle sınırlı.",
+      "noPartialMatches": "Mevcut sonuçlarda eşleşme yok"
     },
     "signal": {
       "title": "İSTİHBARAT BULGULARI",

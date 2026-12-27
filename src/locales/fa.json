@@ -755,7 +755,10 @@
       "searchAllIntel": "جستجو در همه اطلاعات",
       "countryBrief": "گزارش کشور",
       "oilEnergy": "نفت و انرژی",
-      "popularSearches": "جستجوهای پرطرفدار"
+      "popularSearches": "جستجوهای پرطرفدار",
+      "historyUnavailable": "تاریخچهٔ تیترها در دسترس نیست. سایر نتایج همچنان نمایش داده می‌شوند.",
+      "historyLimited": "تاریخچهٔ تیترها به {{hours}} ساعت گذشته محدود است.",
+      "noPartialMatches": "در نتایج موجود موردی یافت نشد"
     },
     "signal": {
       "title": "یافته اطلاعاتی",

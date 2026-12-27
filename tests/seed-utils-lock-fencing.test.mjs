@@ -51,6 +51,7 @@ function makeRedis() {
   const call = (verb, args) => {
     switch (String(verb).toUpperCase()) {
       case 'GET': return live(args[0])?.value ?? null;
+      case 'STRLEN': return Buffer.byteLength(live(args[0])?.value ?? '');
       case 'SET': {
         const [key, value, ...rest] = args.map(String);
         const flags = rest.map((r) => r.toUpperCase());

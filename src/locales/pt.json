@@ -268,7 +268,10 @@
       "searchAllIntel": "Pesquisar em toda a intel",
       "countryBrief": "Resumo do país",
       "oilEnergy": "Petróleo e energia",
-      "popularSearches": "Pesquisas populares"
+      "popularSearches": "Pesquisas populares",
+      "historyUnavailable": "O histórico de manchetes está indisponível. Os outros resultados continuam visíveis.",
+      "historyLimited": "O histórico de manchetes está limitado às últimas {{hours}} horas.",
+      "noPartialMatches": "Nenhuma correspondência nos resultados disponíveis"
     },
     "signal": {
       "source": "Source",

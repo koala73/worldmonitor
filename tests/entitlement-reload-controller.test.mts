@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { deriveActivationAccountKey } from '../shared/activation-account-key';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
@@ -265,6 +266,42 @@ describe('entitlement reload controller', () => {
     controller.handleSnapshot(true, 'daypesta');
 
     assert.equal(reloads, 0, 'each account must establish its own first real entitlement snapshot');
+  });
+
+  it('reserves a checkout reload for the buyer even when another paid session hydrates first', () => {
+    let reloads = 0;
+    const controller = createEntitlementReloadController({
+      storage: new MemoryStorage(),
+      returnedFromCheckout: true,
+      checkoutAccountKey: deriveActivationAccountKey('buyer')!,
+      purchaseActive: () => true,
+      reload: () => { reloads++; },
+    });
+    assert.equal(controller.handleSnapshot(true, 'other'), false);
+    assert.equal(controller.handleSnapshot(true, 'buyer'), true);
+    assert.equal(reloads, 1);
+  });
+
+  it('preserves the checkout wait until the purchased add-on arrives', () => {
+    let apiAccess = false;
+    let reloads = 0;
+    let gates = 0;
+    const controller = createEntitlementReloadController({
+      returnedFromCheckout: true,
+      purchaseActive: () => apiAccess,
+      storage: new MemoryStorage(),
+      reload: () => { reloads++; },
+      onSnapshot: () => { gates++; },
+    });
+    controller.handleSnapshot(true, 'buyer');
+    controller.handleSnapshot(null, 'buyer');
+    controller.handleSnapshot(true, 'buyer');
+    assert.equal(reloads, 0);
+    apiAccess = true;
+    controller.handleSnapshot(true, 'buyer');
+    controller.handleSnapshot(true, 'buyer');
+    assert.equal(reloads, 1);
+    assert.equal(gates, 5);
   });
 
   it('wires the guarded controller into the live panel entitlement watcher', async () => {

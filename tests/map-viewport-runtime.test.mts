@@ -130,6 +130,7 @@ before(async () => {
             initialState: { view: 'global', zoom: 2, pan: { x: 0, y: 0 }, layers: {}, timeRange: '24h' },
             useGlobe: false,
             useDeckGL: true,
+            chrome: true,
             globeMap: null,
             svgMap: null,
             deckGLMap: null,
@@ -319,8 +320,13 @@ describe('concrete renderer startup', () => {
 });
 
 describe('desktop renderer scheduling', () => {
-  for (const signal of ['pointerdown', 'wheel', 'touchstart', 'keydown', 'visible idle', 'backstop', 'cancel'] as const) {
-    it(`holds construction until ${signal} and clears the demand resources`, async (t) => {
+  // The map embed (`chrome: false`) shows only the map, so once visible it skips
+  // the dashboard's first-paint delay. Every other demand rule is shared.
+  for (const { surface, chrome, visibleDelay } of [
+    { surface: 'dashboard map', chrome: true, visibleDelay: 3500 },
+    { surface: 'map embed', chrome: false, visibleDelay: 0 },
+  ]) for (const signal of ['pointerdown', 'wheel', 'touchstart', 'keydown', 'visible idle', 'backstop', 'cancel', 'cancel while idle'] as const) {
+    it(`${surface}: holds construction until ${signal} and clears the demand resources`, async (t) => {
       const descriptors = ['window', 'IntersectionObserver'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
       const timers = new Map<number, { callback: () => void; delay: number }>();
       const idle = new Map<number, () => void>();
@@ -350,6 +356,7 @@ describe('desktop renderer scheduling', () => {
         addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
         removeEventListener: (name: string) => listeners.delete(name),
       });
+      internals.chrome = chrome;
       let constructed = false;
       internals.showRendererShell = () => {};
       internals.startResizeObserver = () => {};
@@ -366,20 +373,28 @@ describe('desktop renderer scheduling', () => {
       };
       if (signal === 'visible idle') {
         visibility([{ isIntersecting: true }]);
-        fireTimer(3500);
+        fireTimer(visibleDelay);
         assert.equal(constructed, false);
         visibility([{ isIntersecting: false }]);
         assert.equal(idle.size, 0, 'leaving the viewport cancels idle demand');
         visibility([{ isIntersecting: true }]);
-        fireTimer(3500);
+        fireTimer(visibleDelay);
         assert.equal(idle.size, 1);
         const callback = [...idle.values()][0]!;
         idle.clear(); callback();
-      } else if (signal === 'backstop') fireTimer(12000);
-      else if (signal === 'cancel') (internals.rendererDemandCleanup as () => void)();
-      else listeners.get(signal)!();
+      } else if (signal === 'backstop') {
+        visibility([{ isIntersecting: false }]);
+        assert.deepEqual([...timers.values()].map(timer => timer.delay), [12000], 'an off-screen map arms only the backstop');
+        fireTimer(12000);
+      } else if (signal === 'cancel') (internals.rendererDemandCleanup as () => void)();
+      else if (signal === 'cancel while idle') {
+        visibility([{ isIntersecting: true }]);
+        fireTimer(visibleDelay);
+        assert.equal(idle.size, 1);
+        (internals.rendererDemandCleanup as () => void)();
+      } else listeners.get(signal)!();
       await initialization;
-      assert.equal(constructed, signal !== 'cancel');
+      assert.equal(constructed, !signal.startsWith('cancel'));
       assert.equal(timers.size, 0);
       assert.equal(idle.size, 0);
       assert.equal(listeners.size, 0);
