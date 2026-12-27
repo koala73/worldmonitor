@@ -11,6 +11,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/maritime/v1/service_server';
 
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
+import { wereVesselPositionsWithheld } from '../../../_shared/vessel-position-access';
 
 // ========================================================================
 // Helpers
@@ -319,9 +320,12 @@ function extractAndValidateBbox(req: GetVesselSnapshotRequest): { swLat: number;
 }
 
 export async function getVesselSnapshot(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: GetVesselSnapshotRequest,
 ): Promise<GetVesselSnapshotResponse> {
+  // The gateway already removed the position parameters for a caller outside
+  // our own apps (#11665); this only reports that it did.
+  const positionsWithheld = wereVesselPositionsWithheld(ctx?.request);
   try {
     const bbox = extractAndValidateBbox(req);
     const snapshot = await fetchVesselSnapshot(
@@ -333,11 +337,12 @@ export async function getVesselSnapshot(
       snapshot,
       fetchedAt: snapshot?.snapshotAt ?? 0,
       dataAvailable: Boolean(snapshot),
+      positionsWithheld,
     };
   } catch (err) {
     // BboxValidationError carries statusCode=400; rethrowing lets the
     // gateway error-mapper surface it as HTTP 400 with the reason string.
     if (err instanceof BboxValidationError) throw err;
-    return { snapshot: undefined, fetchedAt: 0, dataAvailable: false };
+    return { snapshot: undefined, fetchedAt: 0, dataAvailable: false, positionsWithheld };
   }
 }

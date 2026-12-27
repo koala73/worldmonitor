@@ -169,6 +169,31 @@ describe('shared country military observations', () => {
 
 });
 
+// #11665: an API-key, operator or MCP connection gets the AIS snapshot without
+// ship positions. Its empty candidate list is "withheld", not "no ships".
+describe('AIS ship positions withheld from this connection', () => {
+  const disruption = { id: 'withheld-disruption', description: 'AIS gap near the coast', location: { latitude: 38, longitude: -77 }, severity: 'AIS_DISRUPTION_SEVERITY_HIGH' };
+  const withheldSnapshot = () => ({ dataAvailable: true, positionsWithheld: true, snapshot: { snapshotAt: Date.now(), status: { connected: true }, candidateReports: [], disruptions: [disruption] } });
+  it.each([
+    { name: 'with the fleet report', fleet: { report: { vessels: [], articleDate: '2026-12-20', timestamp: Date.now() } } },
+    { name: 'without the fleet report', fleet: null },
+  ])('reports vessel counts as unavailable, not zero, $name', async ({ fleet }) => {
+    const reader = source(vi.fn().mockResolvedValue({ flights: [flight('own')], pagination: { nextCursor: '' } }));
+    reader.vessels.getVesselSnapshot = vi.fn().mockResolvedValue(withheldSnapshot());
+    reader.military.getUSNIFleetReport = fleet ? vi.fn().mockResolvedValue(fleet) : vi.fn().mockRejectedValue(new Error('fleet down'));
+    const summary = await loadHostCountryMilitaryActivity(reader, 'US', 'United States', new AbortController().signal);
+    expect(summary.signalCounts).toEqual({ militaryFlights: 1, militaryFlightsInCountry: 1, militaryVessels: null, militaryVesselsInCountry: null });
+    expect(summary.nearbyVessels).toBeNull();
+    expect(summary.foreignPresence).toBeNull();
+    expect(summary.coverage).toBe('partial');
+    expect(summary.deniedSignalFields).toEqual(['militaryVessels', 'militaryVesselsInCountry']);
+    expect(summary.coverageNotes.join(' ')).toContain('Live ship positions are withheld on this connection');
+    expect(summary.coverageNotes.join(' ')).not.toContain('relay sample of up to 1,500 candidates');
+    expect(summary.qualified.observations.map(row => row.id)).toContain('withheld-disruption');
+    expect(summary.qualified.observations.map(row => row.id)).not.toContain('country-vessels');
+  });
+});
+
 it('keeps verified country empty flights observed and reports authorization loss for refresh retention', async () => {
   const reader = source(vi.fn().mockResolvedValue({ flights: [], pagination: { nextCursor: '' } }));
   const empty = await loadHostCountryMilitaryActivity(reader, 'US', 'United States', new AbortController().signal);

@@ -16,14 +16,10 @@ message GetVesselSnapshotRequest {
   // South-west corner longitude of bounding box.
   double sw_lon = 4 [(sebuf.http.query) = { name: "sw_lon" }];
   // When true, populate VesselSnapshot.candidate_reports with per-vessel
-  // position reports. Clients with no position callbacks should leave this
-  // false to keep responses small.
+  // position reports. World Monitor apps only; see positions_withheld.
   bool include_candidates = 5 [(sebuf.http.query) = { name: "include_candidates" }];
-  // When true, populate VesselSnapshot.tanker_reports with per-vessel
-  // position reports for AIS ship-type 80-89 (tanker class). Used by the
-  // Energy Atlas live-tanker map layer. Stored separately from
-  // candidate_reports (which is military-only) so consumers self-select
-  // via this flag rather than the response field changing meaning.
+  // When true, populate VesselSnapshot.tanker_reports with position reports
+  // for AIS ship-type 80-89 (tankers). World Monitor apps only.
   bool include_tankers = 6 [(sebuf.http.query) = { name: "include_tankers" }];
 }
 
@@ -40,4 +36,9 @@ message GetVesselSnapshotResponse {
   // True when snapshot is populated. False means an absent snapshot is
   // graceful degradation because the relay snapshot is unavailable.
   bool data_available = 3;
+
+  // True when ship positions were asked for and withheld. Individual ship
+  // positions appear only in the World Monitor apps; the API returns counts,
+  // density and disruptions.
+  bool positions_withheld = 4;
 }
