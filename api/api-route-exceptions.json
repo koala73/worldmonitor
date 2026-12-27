@@ -1067,6 +1067,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/aviation/v1/track-aircraft.ts",
+      "category": "internal-helper",
+      "reason": "Vercel placement only. Re-exports the aviation sebuf gateway for the existing track-aircraft RPC so it runs in Virginia or Ohio, near Redis and the relay. Delete this entry and the file to undo.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/news/v1/list-feed-digest.ts",
       "category": "internal-helper",
       "reason": "Vercel placement only. Re-exports the news sebuf gateway for the existing digest RPC. Remove with the exact route if the Virginia experiment ends.",
