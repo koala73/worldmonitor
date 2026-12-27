@@ -3,8 +3,8 @@
 // export without losing docs changes, renames, deletions, or renderer canaries.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -217,7 +217,7 @@ test('both Lint Code jobs run the same classifier before any check', () => {
   for (const job of ['biome', 'docs-lint']) {
     const steps = workflow.jobs[job].steps;
     const step = diffStep(job);
-    assert.equal(step.run, 'bash .github/scripts/lint-code-changes.sh');
+    assert.equal(step.run, diffStep('biome').run);
     assert.deepEqual(step.env, diffStep('biome').env, `${job} must classify with the same inputs`);
     assert.equal(workflow.jobs[job].permissions['pull-requests'], 'read');
     assert.ok(steps[0].uses.startsWith('actions/checkout@'), `${job} checks out the classifier first`);
@@ -227,6 +227,42 @@ test('both Lint Code jobs run the same classifier before any check', () => {
   assert.equal(biomeCheck.if, "steps.diff.outputs.code == 'true'");
   const markdown = workflow.jobs['docs-lint'].steps.find((step) => step.name === 'Markdown lint');
   assert.equal(markdown.if, "${{ !cancelled() && steps.diff.outputs.markdown == 'true' }}");
+});
+
+test('workflow executes the classifier only when its contents match the PR base', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wm-lint-code-base-'));
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    const path = '.github/scripts/lint-code-changes.sh';
+    const classifier = "printf '%s\\n' code=false markdown=false docs=false >> \"$GITHUB_OUTPUT\"\n";
+    mkdirSync(join(dir, '.github/scripts'), { recursive: true });
+    writeFileSync(join(dir, path), classifier);
+    git('init', '--quiet');
+    git('add', path);
+    git('-c', 'user.name=CI fixture', '-c', 'user.email=ci@example.invalid',
+      '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'base classifier');
+    git('remote', 'add', 'origin', dir);
+    const base = git('rev-parse', 'HEAD');
+    const output = join(dir, 'output');
+
+    function run(prBaseSha = base) {
+      writeFileSync(output, '');
+      execFileSync('bash', ['-eo', 'pipefail', '-c', diffStep('biome').run], {
+        cwd: dir, stdio: 'pipe',
+        env: { ...process.env, EVENT_NAME: 'pull_request', PR_BASE_SHA: prBaseSha, GITHUB_OUTPUT: output },
+      });
+      return readFileSync(output, 'utf8');
+    }
+
+    const runAll = 'code=true\nmarkdown=true\ndocs=true\n';
+    assert.equal(run(), 'code=false\nmarkdown=false\ndocs=false\n');
+    writeFileSync(join(dir, path), classifier + '# Changed in this PR\n');
+    assert.equal(run(), runAll);
+    writeFileSync(join(dir, path), classifier);
+    assert.equal(run('0'.repeat(40)), runAll);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('Typecheck shares the same classifier and runs the worker compiler on code changes', () => {
