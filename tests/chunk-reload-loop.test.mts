@@ -504,12 +504,12 @@ describe('a chunk that failed for another reason than a deploy', () => {
       fetch: (input) => { state.asked.push(String(input)); return state.respond(); },
     });
     const paths = {
-      preloadError: async () => {
-        target.dispatchEvent(Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: failure() }));
+      preloadError: async (error = failure()) => {
+        target.dispatchEvent(Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: error }));
         await settle();
         await settle();
       },
-      readChunkModule: () => assert.rejects(readChunkModule(Promise.reject(failure()), { retries: true })),
+      readChunkModule: (error = failure()) => assert.rejects(readChunkModule(Promise.reject(error), { retries: true })),
     };
     return { state, paths, readChunkModule };
   }
@@ -548,19 +548,32 @@ describe('a chunk that failed for another reason than a deploy', () => {
       for (let i = 0; i < 3; i += 1) await paths[path]();
       assert.equal(state.reloads, 1);
     });
-
-    it(`${path}: a dropped download is left to the retry, and reloads once if it keeps failing`, async (t) => {
-      t.mock.timers.enable({ apis: ['Date'] });
-      const { state, paths } = await guarded(script);
-      await paths[path]();
-      await paths[path]();
-      assert.equal(state.reloads, 0);
-      t.mock.timers.tick(2_500);
-      await paths[path]();
-      await paths[path]();
-      assert.equal(state.reloads, 1);
-    });
   }
+
+  // Vite reports a failure as an event, then rejects the import with the same error.
+  it('a dropped download is left to a caller that retries, and reloads once if it keeps failing', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'] });
+    const { state, paths } = await guarded(script);
+    const fail = async () => {
+      const error = failure();
+      const event = paths.preloadError(error);
+      await paths.readChunkModule(error);
+      await event;
+    };
+    await fail();
+    await fail();
+    assert.equal(state.reloads, 0);
+    t.mock.timers.tick(2_500);
+    await fail();
+    await fail();
+    assert.equal(state.reloads, 1);
+  });
+
+  it('a dropped download reloads at once when no caller retries, like the map fallback', async () => {
+    const { state, paths } = await guarded(script);
+    await paths.preloadError();
+    assert.equal(state.reloads, 1);
+  });
 
   // The module map keeps a parse or link error, so every import rejects with it.
   it('reloads for a chunk that keeps rejecting with one cached error', async (t) => {

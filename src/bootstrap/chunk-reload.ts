@@ -337,6 +337,18 @@ export async function readChunkModule<T>(load: Promise<T>, { retries = false } =
 
 const failedStylesheets = new Set<HTMLLinkElement>();
 let stylesheetRestore: Promise<unknown> | null = null;
+let stylesheetRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let stylesheetFailures = 0;
+
+/** Its panel may have mounted without it, so nothing else would ask again. */
+function scheduleStylesheetRetry(): void {
+  if (stylesheetRetryTimer !== null) return;
+  stylesheetRetryTimer = setTimeout(() => {
+    stylesheetRetryTimer = null;
+    void restoreFailedStylesheets();
+  }, Math.min(15 * 2 ** stylesheetFailures, 180) * 1_000);
+  stylesheetFailures += 1;
+}
 
 /**
  * Request lazy stylesheets that failed again. Vite asks for each stylesheet
@@ -348,9 +360,13 @@ export function restoreFailedStylesheets(): Promise<unknown> | null {
   failedStylesheets.clear();
   const loads = links.map((link) => new Promise<void>((resolve) => {
     const fresh = link.cloneNode() as HTMLLinkElement;
-    fresh.addEventListener('load', () => resolve());
+    fresh.addEventListener('load', () => {
+      stylesheetFailures = 0;
+      resolve();
+    });
     fresh.addEventListener('error', () => {
       void handleChunkFailure(new Error(`Unable to preload CSS for ${link.href}`), true);
+      scheduleStylesheetRetry();
       resolve();
     });
     link.replaceWith(fresh);
@@ -388,7 +404,8 @@ export function installChunkReloadGuard(version: string, options: ChunkReloadGua
       if (event.defaultPrevented) return;
       if (isMarkedSentryChunkClaim(event)) return;
       if (consumePrefetchFailure(event)) return;
-      void handleChunkFailure((event as ChunkPreloadEvent).payload, true);
+      // A caller that retries has already claimed this error in readChunkModule.
+      void handleChunkFailure((event as ChunkPreloadEvent).payload, false);
     }, 0);
   });
 }

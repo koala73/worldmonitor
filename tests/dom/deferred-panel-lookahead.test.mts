@@ -216,6 +216,7 @@ describe('deferred panel whose code cannot be downloaded', () => {
 
 describe('lazy stylesheet that failed to download', () => {
   it('is requested again until it loads, without blocking the import on another failure', async () => {
+    vi.useFakeTimers();
     const { settings } = (window as unknown as { happyDOM: { settings: { handleDisabledFileLoadingAsSuccess: boolean } } }).happyDOM;
     const loadsSucceed = (value: boolean) => { settings.handleDisabledFileLoadingAsSuccess = value; };
     const current = () => document.head.querySelector('link[href*="grid-disruption-clock"]');
@@ -237,8 +238,44 @@ describe('lazy stylesheet that failed to download', () => {
       expect(current()).not.toBe(second);
       expect(restoreFailedStylesheets()).toBeNull();
     } finally {
+      await vi.runOnlyPendingTimersAsync();
+      vi.useRealTimers();
       loadsSucceed(false);
       current()?.remove();
+    }
+  });
+
+  // The panel is already mounted then, so no import asks for the stylesheet again.
+  it('is requested again after its panel mounted, without an online event', async () => {
+    const { settings } = (window as unknown as { happyDOM: { settings: { handleDisabledFileLoadingAsSuccess: boolean } } }).happyDOM;
+    const current = () => document.head.querySelector('link[href*="grid-disruption-clock"]');
+    vi.useFakeTimers();
+    try {
+      installChunkReloadGuard('build-A', { storages: [], reload: () => {}, fetch: async () => new Response('', { status: 503 }) });
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '/assets/grid-disruption-clock-AbC12345.css';
+      settings.handleDisabledFileLoadingAsSuccess = false;
+      document.head.append(link);
+      void restoreFailedStylesheets();
+      const unstyled = current();
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(current()).toBe(unstyled);
+
+      await vi.advanceTimersByTimeAsync(1_500);
+      const second = current();
+      expect(second).not.toBe(unstyled);
+
+      settings.handleDisabledFileLoadingAsSuccess = true;
+      await vi.advanceTimersByTimeAsync(30_000);
+      const loaded = current();
+      expect(loaded).not.toBe(second);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(current()).toBe(loaded);
+    } finally {
+      settings.handleDisabledFileLoadingAsSuccess = false;
+      current()?.remove();
+      vi.useRealTimers();
     }
   });
 
