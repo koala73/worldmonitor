@@ -505,9 +505,9 @@ export class DataLoaderManager implements AppModule {
 
   private digestBreaker = { state: 'closed' as 'closed' | 'open' | 'half-open', failures: 0, cooldownUntil: 0 };
   // One empty-panel digest retry: pending timer, online handler, and whether it already ran.
-  private drTimer: ReturnType<typeof setTimeout> | 0 = 0;
-  private drOnline: (() => void) | 0 = 0;
-  private drUsed = 0;
+  private drT: ReturnType<typeof setTimeout> | 0 = 0;
+  private drO: (() => void) | 0 = 0;
+  private drU = 0;
   // Notification freshness belongs to the exact news generation committed to
   // ctx.allNews. Fetches carry their own selection state until that commit, so
   // a late stale or obsolete-language response cannot re-mute newer fresh data.
@@ -668,7 +668,7 @@ export class DataLoaderManager implements AppModule {
     clearTimeout(this.cableHealthExpiry);
     this.cancelActiveNewsLoadLease?.();
     this.cancelActiveNewsLoadLease = null;
-    this.stopDr();
+    this.sDr();
     this.newsLoadGeneration += 1;
     this.geoEarthquakeGeneration += 1;
     this.geoProtestGeneration += 1;
@@ -1034,7 +1034,7 @@ export class DataLoaderManager implements AppModule {
         this.persistDigest(requestKey, data);
       }
       this.digestBreaker = { state: 'closed', failures: 0, cooldownUntil: 0 };
-      this.drUsed = 0;
+      this.drU = 0;
 
       const currentKey = this.digestCacheKey();
       if (currentKey !== requestKey) {
@@ -1123,24 +1123,29 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
-  private stopDr(): void {
-    clearTimeout(this.drTimer);
-    if (this.drOnline) window.removeEventListener('online', this.drOnline);
-    this.drTimer = 0;
+  private sDr(): void {
+    clearTimeout(this.drT);
+    window.removeEventListener('online', this.drO as () => void);
+    this.drT = 0;
   }
 
-  private armDr(generation: number, cacheKey: string): void {
-    if (this.drUsed || this.drTimer) return;
-    const fire = (): void => { this.runDr(generation, cacheKey); };
-    this.drOnline = fire;
+  private aDr(generation: number, cacheKey: string): void {
+    if (this.drU || this.drT) return;
+    const fire = (): void => { this.rDr(generation, cacheKey); };
+    this.drO = fire;
     window.addEventListener('online', fire);
-    this.drTimer = setTimeout(fire, 30_000 + Math.random() * 30_000);
+    this.drT = setTimeout(fire, 30_000 + Math.random() * 30_000);
   }
 
-  private runDr(generation: number, cacheKey: string): void {
-    this.stopDr();
+  private rDr(generation: number, cacheKey: string): void {
+    if (!navigator.onLine) {
+      clearTimeout(this.drT);
+      this.drT = 0;
+      return;
+    }
+    this.sDr();
     if (cacheKey !== this.digestCacheKey() || isPageUnloading() || !this.isCurrentNewsLoad(generation)) return;
-    this.drUsed = 1;
+    this.drU = 1;
     this.digestBreaker.cooldownUntil = 0;
     void this.refreshNews();
   }
@@ -2718,7 +2723,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   private beginNewsLoad(): number {
-    this.stopDr();
+    this.sDr();
     this.newsLoadGeneration += 1;
     return this.newsLoadGeneration;
   }
@@ -3009,7 +3014,9 @@ export class DataLoaderManager implements AppModule {
     // the outage fallback have independent latency. It must not replace the
     // newer request's data or the notification freshness paired with it.
     if (!this.isCurrentNewsLoad(generation)) return;
-    if (!newsPass.finalDigest) this.armDr(generation, fallbackKey);
+    const previewStoodAlone = headlinesPreview !== null && savedDigest === null
+      && (!newsPass.finalDigest || newsPass.finalDigest.digest === headlinesPreview);
+    if (!newsPass.finalDigest || previewStoodAlone) this.aDr(generation, fallbackKey);
 
     const collectedNews: NewsItem[] = [];
     for (const { key } of categories) {
@@ -3055,8 +3062,6 @@ export class DataLoaderManager implements AppModule {
     // came from it directly (digest failed within the grace window) or as the
     // panel's stale items (failed after). Neither counts, so the next trigger
     // retries instead of leaving every other panel empty until the 20-minute tick.
-    const previewStoodAlone = headlinesPreview !== null && savedDigest === null
-      && (!newsPass.finalDigest || newsPass.finalDigest.digest === headlinesPreview);
     const digestCategories = newsPass.finalDigest?.digest.categories ?? {};
     const digestCovered = !previewStoodAlone
       && categories.some(({ key, isCustom }) => !isCustom && key in digestCategories);

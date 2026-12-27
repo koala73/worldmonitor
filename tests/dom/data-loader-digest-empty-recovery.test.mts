@@ -5,11 +5,17 @@ import type { ListFeedDigestResponse } from '@/generated/client/worldmonitor/new
 
 const mocks = vi.hoisted(() => ({
   getCurrentLanguage: vi.fn(() => 'en'),
+  preview: { value: null as ListFeedDigestResponse | null },
 }));
 
 vi.mock('@/services/i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/i18n')>(),
   getCurrentLanguage: mocks.getCurrentLanguage,
+}));
+
+vi.mock('@/services/first-headlines-prefetch', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/first-headlines-prefetch')>(),
+  primedFirstHeadlines: () => mocks.preview.value,
 }));
 
 function digest(itemCount = 2): ListFeedDigestResponse {
@@ -115,6 +121,7 @@ function failDigestTwice(fetch: ReturnType<typeof vi.fn>): void {
 
 describe('empty news panels recover after two failed digest loads', () => {
   beforeEach(() => {
+    mocks.preview.value = null;
     mocks.getCurrentLanguage.mockReset();
     mocks.getCurrentLanguage.mockReturnValue('en');
     vi.stubGlobal('fetch', vi.fn());
@@ -265,5 +272,70 @@ describe('empty news panels recover after two failed digest loads', () => {
     await vi.runOnlyPendingTimersAsync();
 
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('arms recovery when only the primed headlines preview remains after two fast digest failures', async () => {
+    mocks.preview.value = digest(1);
+    const { loader, internal, renderNews, ctx } = await makeLoader();
+    const techRender = vi.fn();
+    (ctx.newsPanels as Record<string, unknown>).tech = {
+      renderNews: techRender, setDeviation: vi.fn(), setSourceCoverage: vi.fn(), setRefreshDegraded: vi.fn(),
+    };
+    (ctx.panels as Record<string, unknown>).tech = { setSourceCoverage: vi.fn(), setRefreshDegraded: vi.fn() };
+    internal.resolveEnabledNewsCategories = () => ['politics', 'tech'].map((key) => ({
+      key,
+      feeds: [
+        { name: 'source-0', url: 'https://fixture.test/rss' },
+        { name: 'source-1', url: 'https://fixture.test/rss' },
+      ],
+      isCustom: false, // pragma: allowlist secret
+    }));
+    const fetch = vi.mocked(globalThis.fetch);
+    failDigestTwice(fetch);
+    const recovered = digest(2);
+    recovered.categories.tech = recovered.categories.politics!;
+    fetch.mockResolvedValueOnce(Response.json(recovered));
+
+    await loader.loadNews();
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(renderNews).toHaveBeenCalled();
+    expect(techRender).toHaveBeenLastCalledWith([]);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.runOnlyPendingTimersAsync();
+
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(renderNews).toHaveBeenLastCalledWith([
+      expect.objectContaining({ title: 'item-0' }),
+      expect.objectContaining({ title: 'item-1' }),
+    ]);
+    expect(techRender).toHaveBeenLastCalledWith([
+      expect.objectContaining({ title: 'item-0' }),
+      expect.objectContaining({ title: 'item-1' }),
+    ]);
+  });
+
+  it('keeps the reconnect listener when the recovery timer fires offline', async () => {
+    const { loader, renderNews } = await makeLoader();
+    const fetch = vi.mocked(globalThis.fetch);
+    failDigestTwice(fetch);
+    fetch.mockResolvedValueOnce(Response.json(digest(1)));
+    const online = vi.spyOn(navigator, 'onLine', 'get');
+
+    await loader.loadNews();
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    online.mockReturnValue(false); // pragma: allowlist secret
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.runOnlyPendingTimersAsync();
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    online.mockReturnValue(true); // pragma: allowlist secret
+    window.dispatchEvent(new Event('online'));
+    await vi.runOnlyPendingTimersAsync();
+
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(renderNews).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'item-0' })]);
   });
 });
