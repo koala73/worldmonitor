@@ -570,14 +570,15 @@ function captureClerkSurfaceFailure(action: string, err: unknown, reason: string
  * record whether the form turned up later (slow) or not at all (#13048). Sent
  * as its own event because the user may leave before the answer is known.
  */
-function captureLateAuthForm(action: string, arrived: boolean, waitedMs: number): void {
+function captureLateAuthForm(action: string, waitedMs: number): void {
+  // One snapshot decides both tags: the wait can end between two polls.
   const form = describeAuthFormState();
   enqueueSentryCall((Sentry) => {
     Sentry.captureMessage('Clerk form recheck after the sign-in timeout', {
       level: 'info',
       tags: {
         surface: 'clerk', action, kind: 'auth_form_recheck',
-        form_late: arrived ? 'arrived' : 'never',
+        form_late: form.formState === 'usable' ? 'arrived' : 'never',
         form_state: form.formState, page_translated: form.translated ? 'yes' : 'no',
       },
       contexts: { clerk_form: { ...form, waitedMs } },
@@ -664,9 +665,12 @@ export function runClerkSurfaceOpen(
 // The two code-card escape actions reopen the opposite form. Each new
 // launcher resets the context, including an ordinary header sign-in.
 let modalIntent: SignupIntent = 'other';
+// Lets the late-form recheck see that something else opened Clerk meanwhile.
+let surfaceOpens = 0;
 
 function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
   modalIntent = source;
+  surfaceOpens += 1;
   // Never pass withSignUp here. Under strict enumeration protection the served
   // Clerk UI turns an unknown email into a "no account found" notice instead of a
   // sign-up, and hides the footer Sign up link that new visitors need.
@@ -753,6 +757,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     ? () => openLoadedClerkSignIn(source)
     : () => {
       modalIntent = source;
+      surfaceOpens += 1;
       clerkInstance?.openSignUp({ appearance: getAppearance(), ...signupIntentProps(source) });
     };
   // Distinct reasons so Sentry can tell the "components not attached" race
@@ -766,6 +771,8 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   const openAndCheckForm = async (): Promise<void> => {
     if (signal.aborted) return;
     const startedAt = performance.now();
+    let wasHidden = document.hidden;
+    document.addEventListener('visibilitychange', () => { wasHidden = true; }, { signal, once: true });
     let failure: { reason: string; error: unknown } | undefined;
     const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
       signal,
@@ -774,14 +781,16 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     }).catch(() => false);
     if (signal.aborted || visible) return;
     const recheckLateForm = async (): Promise<void> => {
-      // Clerk is already open or failed; only watch, never open it again.
-      const arrived = await waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
+      // Only watch; never open Clerk again.
+      const opensBefore = surfaceOpens;
+      await waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
         signal,
         isOpen: hasUsableAuthForm,
       }).catch(() => false);
-      // A retry, a session, or a tab the user left says nothing about this form.
-      if (signal.aborted || clerkInstance?.user || (!arrived && document.hidden)) return;
-      captureLateAuthForm(action, arrived, Math.round(performance.now() - startedAt));
+      // Another open or a session is not this form arriving, and a background
+      // tab pauses timers, so its wait would be wrong.
+      if (signal.aborted || surfaceOpens !== opensBefore || wasHidden || clerkInstance?.user) return;
+      captureLateAuthForm(action, Math.round(performance.now() - startedAt));
     };
     const reportIfStillMissing = (): void => {
       if (document.hidden) return;

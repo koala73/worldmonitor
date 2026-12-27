@@ -127,7 +127,12 @@ describe('auth-form-not-visible Sentry event', () => {
 });
 
 describe('late form recheck', () => {
-  async function timeOutSignIn() {
+  const setHidden = (hidden: boolean) => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  async function timeOutSignIn(duringWait?: () => void) {
     const captureException = vi.fn();
     const captureMessage = vi.fn();
     vi.doMock('@/bootstrap/sentry-defer', () => ({
@@ -146,7 +151,9 @@ describe('late form recheck', () => {
     await clerk.initClerk();
     vi.useFakeTimers();
     void clerk.openSignIn();
-    await vi.advanceTimersByTimeAsync(10_100);
+    await vi.advanceTimersByTimeAsync(5_000);
+    duringWait?.();
+    await vi.advanceTimersByTimeAsync(5_100);
     expect(captureException).toHaveBeenCalledOnce();
     expect(captureMessage).not.toHaveBeenCalled();
     return { fake, clerk, captureException, captureMessage };
@@ -185,15 +192,48 @@ describe('late form recheck', () => {
     expect(captureMessage.mock.calls[0]![1].tags).toMatchObject({ form_late: 'never', form_state: 'no-modal' });
   });
 
-  it.each(['session', 'hidden tab', 'retry'])('stays silent when the outcome says nothing about the form (%s)', async (why) => {
+  it('counts a form that appears after the last poll as arrived', async () => {
+    const { captureMessage } = await timeOutSignIn();
+    // The recheck started at 10 s, so it ends at 40 s; its last poll is at 39.95 s.
+    await vi.advanceTimersByTimeAsync(29_880);
+    expect(captureMessage).not.toHaveBeenCalled();
+    modal(control('input', true));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(captureMessage).toHaveBeenCalledOnce();
+    expect(captureMessage.mock.calls[0]![1].tags).toMatchObject({ form_late: 'arrived', form_state: 'usable' });
+  });
+
+  it('stays silent when the tab was hidden before the timeout', async () => {
+    const { captureMessage } = await timeOutSignIn(() => { setHidden(true); setHidden(false); });
+    modal(control('input', true));
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'session', 'hidden at the end', 'arrived while hidden', 'hidden then visible', 'retry', 'resumed sign-up code', 'opened by WebMCP',
+  ])('stays silent when the outcome says nothing about the form (%s)', async (why) => {
     const { fake, clerk, captureMessage } = await timeOutSignIn();
+    const mount = () => { modal(control('input', true)); };
     if (why === 'session') fake.user = { id: 'fixture' };
-    if (why === 'hidden tab') vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    if (why === 'hidden at the end') setHidden(true);
+    if (why === 'arrived while hidden') { setHidden(true); mount(); }
+    if (why === 'hidden then visible') { setHidden(true); setHidden(false); mount(); }
     if (why === 'retry') {
-      fake.openSignIn.mockImplementation(() => { modal(control('input', true)); });
+      fake.openSignIn.mockImplementation(mount);
       void clerk.openSignIn();
     }
+    if (why === 'resumed sign-up code') {
+      // The retry shows our own code card, so Clerk is not opened again.
+      clerk.registerSignUpResumeHook(() => true);
+      void clerk.openSignIn();
+    }
+    if (why === 'opened by WebMCP') {
+      fake.openSignIn.mockImplementation(mount);
+      void clerk.openSignInAndWait();
+    }
     await vi.advanceTimersByTimeAsync(31_000);
+    if (why === 'retry' || why === 'opened by WebMCP') expect(fake.openSignIn).toHaveBeenCalledTimes(2);
     expect(captureMessage).not.toHaveBeenCalled();
   });
 });
