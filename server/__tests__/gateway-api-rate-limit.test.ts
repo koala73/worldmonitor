@@ -28,12 +28,14 @@ vi.mock("../_shared/api-key-rate-limit", () => ({
 // --- Stub the global fallback layer: spy whether checkRateLimit runs --------
 let endpointPolicy = false;
 const checkRateLimit = vi.fn().mockResolvedValue(null);
+let globalDenialKnown = false;
 const checkFailClosedScopedIpRateLimit = vi.fn().mockResolvedValue(null);
 vi.mock("../_shared/rate-limit", async (importActual) => {
   const actual = await importActual<typeof import("../_shared/rate-limit")>();
   return {
     ...actual,
     checkRateLimit: (...a: unknown[]) => checkRateLimit(...a),
+    isGlobalRateLimitDenialKnown: () => globalDenialKnown,
     checkFailClosedScopedIpRateLimit: (...a: unknown[]) => checkFailClosedScopedIpRateLimit(...a),
     checkEndpointRateLimit: vi.fn().mockResolvedValue(null),
     hasEndpointRatePolicy: () => endpointPolicy,
@@ -122,6 +124,7 @@ const ORIGINAL_ENV = { ...process.env };
 beforeEach(() => {
   prefetch.mockReset().mockResolvedValue(null);
   endpointPolicy = false;
+  globalDenialKnown = false;
   entitlement = STARTER;
   checkBurst.mockReset().mockResolvedValue({ ok: true });
   reserveDailyMeter.mockReset().mockResolvedValue({
@@ -302,6 +305,20 @@ describe("#3199 U4 — gateway per-account rate-limit wiring", () => {
     expect(await res.text()).toBe("fallback");
     expect(rollback).toHaveBeenCalledOnce();
     expect(checkRateLimit).toHaveBeenCalledOnce();
+  });
+
+  test("shadow: a global denial recorded during the account check keeps an overlap route's handler from running", async () => {
+    const path = "/api/conflict/v1/list-acled-events";
+    const handler = vi.fn(async () => Response.json({ ok: true }));
+    checkRateLimit.mockResolvedValue(new Response("fallback", { status: 429 }));
+    checkBurst.mockImplementationOnce(async () => {
+      globalDenialKnown = true;
+      return { ok: true };
+    });
+    const gateway = createDomainGateway([{ method: "GET", path, handler }]);
+    const res = await gateway(new Request("https://www.worldmonitor.app" + path, userKeyRequest()), ctx);
+    expect(res.status).toBe(429);
+    expect(handler).not.toHaveBeenCalled();
   });
 
   test("ENFORCE + over daily limit → 429, meter rolled back, per-IP bypassed", async () => {
