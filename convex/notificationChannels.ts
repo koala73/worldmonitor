@@ -198,7 +198,7 @@ async function readChannelsForDelivery(ctx: Pick<QueryCtx, "db">, userId: string
     .collect();
   return channels.map(channel => (channel.channelType === "email" && channel.emailOwnership !== "verified_account")
       || (channel.channelType === "telegram" && channel.telegramOwnership !== "verified_callback")
-      ? { ...channel, verified: false } : channel);
+      ? { ...channel, verified: false, ...(channel.verified ? { ownershipMissing: true } : {}) } : channel);
 }
 
 export const beginChannelDeliveries = internalMutation({

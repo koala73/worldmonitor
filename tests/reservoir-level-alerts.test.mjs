@@ -228,7 +228,7 @@ async function deliveries(rules, event, { tiers = {}, held = [] } = {}) {
     if (parsed.hostname === 'api.telegram.org') {
       chats.push(body?.chat_id);
       texts.push(body?.text);
-      return { status: 200, ok: true, json: async () => ({ ok: true }) };
+      return { status: 200, ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
     }
     if (path.startsWith('/RPUSH/')) { held.push(decodeURIComponent(path.split('/')[3])); return { ok: true, json: async () => ({ result: held.length }) }; }
     if (path.startsWith('/LLEN/')) return { ok: true, json: async () => ({ result: held.length }) };

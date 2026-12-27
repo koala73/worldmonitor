@@ -692,7 +692,10 @@
       "searchAllIntel": "Hledat ve všech datech",
       "countryBrief": "Přehled země",
       "oilEnergy": "Ropa a energie",
-      "popularSearches": "Oblíbená hledání"
+      "popularSearches": "Oblíbená hledání",
+      "historyUnavailable": "Historie titulků není dostupná. Ostatní výsledky se stále zobrazují.",
+      "historyLimited": "Historie titulků zahrnuje pouze posledních {{hours}} hodin.",
+      "noPartialMatches": "V dostupných výsledcích nejsou žádné shody"
     },
     "signal": {
       "title": "ZPRAVODAJSKÉ ZJIŠTĚNÍ",
