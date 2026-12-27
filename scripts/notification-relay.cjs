@@ -3833,7 +3833,7 @@ async function subscribe() {
         quietDrainInProgress = Promise.all([
           quietDrainInProgress,
           drainBatchOnWake().catch(err => console.warn('[relay] drainBatchOnWake error:', err.message)),
-        ]);
+        ]).then(() => {});
       }
 
       eventInProgress = deliverNextEvent(pollNumber++);
