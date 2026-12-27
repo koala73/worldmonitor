@@ -352,7 +352,7 @@ const LOCAL_SCALES = [
   [/^(?:million|millió|millón|millones|milione|milioni|milioan|milh[aã]o|milh[oõ]es|miljoen|miljon|milijun|milion|milyon|mln|mio|миллион|млн|мільйон|милион|εκατομμ|εκατ(?:\.|(?!\p{L}))|ล้าน|مليون|ملايين|میلیون|triệu|juta)/iu, 1e6],
   [/^แสน/u, 1e5],
   [/^หมื่น/u, 1e4],
-  [/^(?:tausend|tsd\.|mille(?!\p{L})|mila(?!\p{L})|mil(?!\p{L})|duizend|tusen|tusind|tys\.|tysi[aą]c|tysi[eę]cy|tis\.|tisíc|tisuć|ezer|mii(?!\p{L})|bin(?!\p{L})|тысяч|тыс\.|тисяч|хиляд|χιλιάδ|ألف|آلاف|هزار|हज़ार|हजार|nghìn|ngàn|ribu|พัน)/iu, 1e3],
+  [/^(?:tausend|tsd\.|mille(?!\p{L})|mila(?!\p{L})|mil(?!\p{L})|duizend|tusen|tusind|tys\.|tysi[aą]c|tysi[eę]cy|tis\.|tisíc|tisuć|ezer|тис\.|хил\.|mii(?!\p{L})|bin(?!\p{L})|тысяч|тыс\.|тисяч|хиляд|χιλιάδ|ألف|آلاف|هزار|हज़ार|हजार|nghìn|ngàn|ribu|พัน)/iu, 1e3],
 ];
 // Scale words whose value depends on the language: in the long scale a
 // "billion" is 1e12 (Billion, billion, bilion, billón, biljoen...), in Swahili
@@ -378,10 +378,20 @@ const SCALE_WORD_RE = /^(?:bilion|billón|billones|bili[aã]o|bili[oõ]es|bilj|b
 const CURRENCY_BEFORE_RE = /[$\u20AC\u00A3\u00A5\u20B9][\u00A0\u202F ]?$/u;
 const MONEY_SUFFIX_RE = /^([kmb])(?![\p{L}\p{N}])/iu;
 const MONEY_SUFFIX_BEFORE_SYMBOL_RE = /^[\u00A0\u202F ]?(k|Md|M)[\u00A0\u202F ]?(?:US)?[$\u20AC\u00A3\u00A5\u20B9]/u;
+// "5k dollari", "100M di dollari".
+const MONEY_SUFFIX_BEFORE_WORD_RE = /^([kmb])(?= (?:d[ei] )?(?:d[oó]l|eur))/iu;
 const MONEY_SUFFIXES = { k: 1e3, m: 1e6, b: 1e9, md: 1e9 };
 
+// Swahili puts the scale first: "dola milioni 700".
+const SW_SCALE_BEFORE_RE = /(?<!\p{L})(elfu|laki|milioni|bilioni|trilioni) $/iu;
+const SW_SCALES = { elfu: 1e3, laki: 1e5, milioni: 1e6, bilioni: 1e9, trilioni: 1e12 };
+
+function swahiliScale(before) {
+  return SW_SCALES[before.match(SW_SCALE_BEFORE_RE)?.[1].toLowerCase()];
+}
+
 function moneyScale(before, after) {
-  const m = (CURRENCY_BEFORE_RE.test(before) && after.match(MONEY_SUFFIX_RE)) || after.match(MONEY_SUFFIX_BEFORE_SYMBOL_RE);
+  const m = (CURRENCY_BEFORE_RE.test(before) && after.match(MONEY_SUFFIX_RE)) || after.match(MONEY_SUFFIX_BEFORE_SYMBOL_RE) || after.match(MONEY_SUFFIX_BEFORE_WORD_RE);
   return m ? MONEY_SUFFIXES[m[1].toLowerCase()] : undefined;
 }
 
@@ -514,7 +524,8 @@ function spelledNumbersIn(source) {
     return { end, number: factor ? scaledNumber(total, factor) : plainNumber(total) };
   };
   for (let i = 0; i < words.length; i += 1) {
-    if (!EN_NUMBER_WORDS.has(words[i].word)) continue;
+    // "No one" is nobody.
+    if (!EN_NUMBER_WORDS.has(words[i].word) || (words[i].word === 'one' && words[i - 1]?.word === 'no')) continue;
     let run = i;
     for (let j = i + 1; joined(j, EN_JOIN_RE); j += 1) {
       if (EN_NUMBER_WORDS.has(words[j].word)) run = j;
@@ -529,8 +540,7 @@ function spelledNumbersIn(source) {
       const next = words[i + 1].word === 'and' ? i + 2 : i + 1;
       at = EN_LIST_RE.test(source.slice(words[i].end, words[next].start)) ? numberAt(next) : null;
     }
-    // "one" alone is usually a pronoun.
-    if (at && (group.length > 1 || group[0].values[0] !== 1)) out.push(group);
+    if (at) out.push(group);
     i = Math.max(run, i);
   }
   return out;
@@ -649,8 +659,9 @@ function numbersIn(text, english = false, lang = undefined) {
   for (const m of t.matchAll(NUMBER_RE)) {
     const rest = t.slice(m.index + m[0].length);
     // Romanian puts "de" before the scale: "700 de milioane", but "20 de milionari" are millionaires.
-    const after = rest.replace(lang === 'ro' ? /^[\u00A0\u202F ](?:de (?=(?:mii|milioane|miliarde)(?!\p{L})))?/u : /^[\u00A0\u202F ]/, '');
-    const factor = moneyScale(t.slice(0, m.index), rest) ?? scaleAt(after, true, lang)?.factor;
+    const after = rest.replace(lang === 'ro' ? /^[\u00A0\u202F ](?:de (?=(?:mii|milioane|miliarde)(?!\p{L})))?/u : /^[\u00A0\u202F -]/, '');
+    const factor = moneyScale(t.slice(0, m.index), rest) ?? scaleAt(after, true, lang)?.factor
+      ?? (lang === 'sw' ? swahiliScale(t.slice(0, m.index)) : undefined);
     const known = factor != null;
     const scaled = known || SCALE_WORD_RE.test(after);
     // A minus sign right before the number or its currency symbol (-10,

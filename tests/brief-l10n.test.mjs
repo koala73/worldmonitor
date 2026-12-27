@@ -579,6 +579,53 @@ describe('translate prompt and parser', () => {
       ]);
     });
 
+    it('accepts 1 for a spelled "one", which Japanese, Korean, Thai and Chinese write as a digit', () => {
+      const ONE = 'A missile strike on Kyiv killed at least one person after the truce.';
+      accept([
+        [ONE, '停戦後、キーウへのミサイル攻撃で少なくとも1人が死亡した。', 'ja'],
+        [ONE, '휴전 이후 키이우에 대한 미사일 공격으로 최소 1명이 사망했다.', 'ko'],
+        [ONE, 'การโจมตีด้วยขีปนาวุธในกรุงเคียฟหลังการหยุดยิงทำให้มีผู้เสียชีวิตอย่างน้อย 1 ราย', 'th'],
+        [ONE, '停火结束后，基辅遭导弹袭击，造成至少 1 人死亡。', 'zh'],
+      ]);
+      reject([
+        [ONE, '停戦後、キーウへのミサイル攻撃で少なくとも2人が死亡した。', 'ja'],
+        [ONE, '停戦後、キーウへのミサイル攻撃で1人が死亡、1人が負傷した。', 'ja'],
+        [ONE, '휴전 이후 키이우에 대한 미사일 공격으로 최소 11명이 사망했다.', 'ko'],
+        ['No one was killed in the missile strike on Kyiv.', 'キーウへのミサイル攻撃で1人が死亡した。', 'ja'],
+        ['The talks lasted one and a half days in Geneva.', 'ジュネーブでの協議は1日間続いた。', 'ja'],
+        ['The militia freed one dozen hostages in the desert.', '民兵は砂漠で人質1人を解放した。', 'ja'],
+      ]);
+    });
+
+    it('reads money the way each language writes its scale', () => {
+      const M700 = 'Fire causes $700m in damage at the port';
+      const K5 = 'Smugglers paid $5k per person to cross the border';
+      accept([
+        [M700, 'Moto unasababisha uharibifu wa dola milioni 700 kwenye bandari', 'sw'],
+        ['The company cut $1.2B in costs this year.', 'Kampuni ilipunguza gharama kwa dola bilioni 1.2 mwaka huu.', 'sw'],
+        ['Rally draws 1.5 million people in the capital', 'Mkutano wa hadhara wavuta watu milioni 1.5 katika mji mkuu', 'sw'],
+        [K5, 'Wasafirishaji walilipwa dola elfu 5 kwa kila mtu kuvuka mpaka', 'sw'],
+        [K5, 'Трафикантите са платили по 5 хил. долара на човек за преминаване на границата', 'bg'],
+        [K5, 'Контрабандисти платили по 5 тис. доларів за людину за перетин кордону', 'uk'],
+        [K5, 'I passatori hanno pagato 5k dollari a persona per attraversare il confine', 'it'],
+        [M700, 'Un incendio provoca danni per 700M di dollari nel porto', 'it'],
+        ['Lottery winner takes $1m prize in Ohio', 'Lottogewinner holt 1-Mio.-$-Preis in Ohio', 'de'],
+      ]);
+      reject([
+        [M700, 'Moto unasababisha uharibifu wa dola bilioni 700 kwenye bandari', 'sw'],
+        [M700, 'Moto unasababisha uharibifu wa dola milioni 70 kwenye bandari', 'sw'],
+        [M700, 'Moto unasababisha uharibifu wa dola 700 kwenye bandari', 'sw'],
+        ['Strike injures 5 people near the hospital', 'Shambulio lajeruhi watu milioni 5 karibu na hospitali', 'sw'],
+        [K5, 'Трафикантите са платили по 5 млн. долара на човек за преминаване на границата', 'bg'],
+        [K5, 'Контрабандисти платили по 5 доларів за людину за перетин кордону', 'uk'],
+        [K5, 'I passatori hanno pagato 5M dollari a persona per attraversare il confine', 'it'],
+        [K5, 'I passatori hanno pagato 5 dollari a persona per attraversare il confine', 'it'],
+        // Metres, not millions of dollars.
+        [M700, 'Un incendio provoca danni per 700m nel porto di sera', 'it'],
+        ['Lottery winner takes $1m prize in Ohio', 'Lottogewinner holt 1-Mrd.-$-Preis in Ohio', 'de'],
+      ]);
+    });
+
     it('reads the past day as 24 hours in every brief language, and only as hours', () => {
       const PAST_DAY = 'Attacks rose over the past day.';
       const HOURS = {
