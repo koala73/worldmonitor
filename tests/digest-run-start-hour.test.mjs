@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { briefCandidateDue } from '../scripts/lib/brief-compose.mjs';
-import { resolveUncachedAccess } from '../scripts/lib/digest-redis-batch.mjs';
+import { claimDigestDelivery, parseLastSentAtRaw, resolveUncachedAccess } from '../scripts/lib/digest-redis-batch.mjs';
 
 const source = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
 function fn(signature) {
@@ -20,19 +20,21 @@ function fn(signature) {
 
 const MIN = 60_000;
 const at = (iso) => Date.parse(iso);
+const lastSentKey = (userId) => `digest:last-sent:v1:${userId}:full`;
 
 /**
  * One cron run. `composeMin` and `perUserMin` are how long the compose pass
- * and each attempted send take. Returns who compose saw as due and who was
- * sent; a send stamps last-sent with the run start, as production does.
+ * and each send take. Returns who compose saw as due and who got a message.
+ * `redis` changes only through the script's own reads and writes.
  */
-async function runTick(startIso, rules, { lastSent = new Map(), composeMin = 0, annotateMin = 0, accessMin = 0, perUserMin = 0, access = () => true } = {}) {
+async function runTick(startIso, rules, { redis = new Map(), stories = [{ title: 'Synthetic' }], composeMin = 0, annotateMin = 0, accessMin = 0, perUserMin = 0, access = () => true } = {}) {
   let clock = at(startIso);
   class FakeDate extends Date {
     constructor(...args) { super(...(args.length ? args : [clock])); }
     static now() { return clock; }
   }
   const composedDue = [];
+  const askedForStories = [];
   const sent = [];
   const context = {
     Date: FakeDate, Map, Set, Intl, Math, Number, parseInt, AbortSignal,
@@ -49,11 +51,8 @@ async function runTick(startIso, rules, { lastSent = new Map(), composeMin = 0, 
     loadBriefL10nConfigOnce: async () => {},
     readRawJsonFromUpstash: async () => null,
     createDigestMemo: () => ({ get: async (rule) => {
-      // The send pass asks for stories only after isDue and access passed.
-      sent.push(rule.userId);
-      lastSent.set(rule.userId, at(startIso));
-      clock += perUserMin * MIN;
-      return null;
+      askedForStories.push(rule.userId);
+      return stories;
     } }),
     createStoryDescriptionMemo: () => null, briefLlmDeps: {}, buildDigest: null,
     groupEligibleRulesByUser: (all) => all.map((rule) => [rule.userId, [rule]]),
@@ -63,7 +62,25 @@ async function runTick(startIso, rules, { lastSent = new Map(), composeMin = 0, 
     getUserDigestAccessRecord: async () => { clock += accessMin * MIN; return {}; },
     // Used by composeBriefsForRun once #12954 is merged.
     BRIEF_COMPOSE_CONCURRENCY: 1, mapLimit: async (items, _limit, each) => { for (const item of items) await each(item); },
-    getLastSentAt: async (rule) => lastSent.get(rule.userId) ?? null,
+    runLastSentCache: new Map(), parseLastSentAtRaw, claimDigestDelivery,
+    upstashRest: async (command, key, value) => {
+      if (command === 'GET') return redis.get(key) ?? null;
+      assert.equal(command, 'SET');
+      redis.set(key, value);
+      return 'OK';
+    },
+    redisPipeline: async () => [{ result: 1 }],
+    fetch: async () => Response.json([{ channelType: 'slack', verified: true, webhookEnvelope: 'fake' }]),
+    AI_DIGEST_ENABLED: false, DIGEST_EMAIL_MAX_HTML_BYTES: 100_000,
+    selectDigestChannelContent: () => ({}),
+    buildDigestDeliveryPlan: ({ rawStories }) => ({
+      formatterStories: rawStories, canonicalFormatterStories: rawStories, cooldownIterableStories: [], sourceCountByClusterId: new Map(),
+    }),
+    formatDigest: () => 'digest', buildChannelBodies: () => ({ slackText: 'digest' }),
+    renderDigestEmailHtml: () => ({ html: '', truncated: false, bytes: 0, shownStories: 1 }),
+    subjectForBrief: () => 'digest', issueSlotInTz: () => '2026-12-24-1300', emitCooldownShadowLog() {},
+    withDeliveryReports: async (deliver) => deliver(),
+    sendSlack: async (userId) => { sent.push(userId); clock += perUserMin * MIN; return true; },
     getDigestDeliveryAccess: async (userId, nowMs) => ({ eligible: access(userId, nowMs), isPro: true }),
     briefCandidateDue,
     composeAndStoreBriefForUser: async (userId, annotated) => {
@@ -80,13 +97,13 @@ async function runTick(startIso, rules, { lastSent = new Map(), composeMin = 0, 
   };
   await runInNewContext([
     'let digestRunStartedAtMs;',
-    fn('function toLocalHour('), fn('function isDue('), fn('async function composeBriefsForRun('), fn('async function main() {'),
+    fn('function toLocalHour('), fn('function isDue('), fn('async function getLastSentAt('), fn('async function composeBriefsForRun('), fn('async function main() {'),
     'main()',
   ].join('\n'), context);
-  return { composedDue, sent, lastSent, endedAt: clock };
+  return { composedDue, askedForStories, sent };
 }
 
-const daily = (userId, digestHour, digestTimezone = 'UTC') => ({ userId, variant: 'full', digestMode: 'daily', digestHour, digestTimezone });
+const daily = (userId, digestHour, digestTimezone = 'UTC') => ({ userId, variant: 'full', digestMode: 'daily', digestHour, digestTimezone, channels: ['slack'] });
 
 test('a run that crosses the hour still sends to every user due when it started', async () => {
   const rules = [daily('a', 13), daily('next', 14), daily('b', 13), daily('c', 13)];
@@ -109,21 +126,30 @@ test('the compose pass and the send pass agree when the clock crosses the hour b
 test('a late send is not repeated by later ticks, and the next day still sends', async () => {
   for (const mode of ['daily', 'twice_daily', 'weekly']) {
     const rules = [{ ...daily('u', 13), digestMode: mode }];
-    const lastSent = new Map();
+    const redis = new Map();
     const sentAt = [];
-    // Every half-hour tick for 8 days; each send starts after the hour turned.
-    for (let t = at('2026-12-24T13:04:00Z'); t < at('2027-01-01T13:00:00Z'); t += 30 * MIN) {
+    // Every half-hour tick for 8 days. The first run starts at 13:50 and sends
+    // at 14:18; the later ones are served by the :20 tick.
+    for (let t = at('2026-12-24T13:50:00Z'); t < at('2027-01-01T13:00:00Z'); t += 30 * MIN) {
       const iso = new Date(t).toISOString();
-      const { sent } = await runTick(iso, rules, { lastSent, composeMin: 28 });
+      const { sent } = await runTick(iso, rules, { redis, composeMin: 28 });
       if (sent.length) sentAt.push(iso.slice(5, 16));
     }
+    const every = (hours, count) => Array.from({ length: count }, (_, i) =>
+      new Date(at('2026-12-24T13:20:00Z') + (i + 1) * hours * 60 * MIN).toISOString().slice(5, 16));
     const expected = {
-      daily: Array.from({ length: 8 }, (_, d) => new Date(at('2026-12-24T13:04:00Z') + d * 86_400_000).toISOString().slice(5, 16)),
-      twice_daily: Array.from({ length: 16 }, (_, d) => new Date(at('2026-12-24T13:04:00Z') + d * 43_200_000).toISOString().slice(5, 16)),
-      weekly: ['12-24T13:04', '12-31T13:04'],
+      daily: ['12-24T13:50', ...every(24, 7)],
+      twice_daily: ['12-24T13:50', ...every(12, 15)],
+      weekly: ['12-24T13:50', '12-31T13:20'],
     }[mode];
     assert.deepEqual(sentAt, expected, mode);
   }
+});
+
+test('a due user with no stories gets no message and stays unsent', async () => {
+  const redis = new Map();
+  const { askedForStories, sent } = await runTick('2026-12-24T13:34:00Z', [daily('u', 13)], { redis, stories: null, composeMin: 28 });
+  assert.deepEqual([askedForStories, sent, redis.size], [['u'], [], 0]);
 });
 
 test('half-hour and 45-minute timezones use their own local hour at the run start', async () => {
@@ -137,20 +163,20 @@ test('half-hour and 45-minute timezones use their own local hour at the run star
 test('clock changes neither repeat nor drop a digest', async () => {
   const ny = 'America/New_York';
   // Fall back, 2026-11-01: 01:00-01:59 local happens at 05:00Z and again at 06:00Z.
-  const lastSent = new Map();
+  const redis = new Map();
   const fall = [];
   for (const iso of ['2026-11-01T05:34:00Z', '2026-11-01T06:04:00Z', '2026-11-01T06:34:00Z']) {
-    fall.push(...(await runTick(iso, [daily('u', 1, ny)], { lastSent, composeMin: 28 })).sent);
+    fall.push(...(await runTick(iso, [daily('u', 1, ny)], { redis, composeMin: 28 })).sent);
   }
   assert.deepEqual(fall, ['u']);
 
   // Spring forward, 2027-03-14: 08:00 local comes 23 h after the day before.
   // Saturday was served by the :34 tick, so the start-to-start gap is under
   // 23 h. The interval stays on the wall clock so Sunday's send survives.
-  const saturday = new Map([['u', at('2027-03-13T13:34:00Z')]]);
+  const saturday = new Map([[lastSentKey('u'), JSON.stringify({ sentAt: at('2027-03-13T13:34:00Z') })]]);
   const sunday = [];
   for (const iso of ['2027-03-14T12:02:00Z', '2027-03-14T12:32:00Z']) {
-    sunday.push(...(await runTick(iso, [daily('u', 8, ny)], { lastSent: saturday, composeMin: 20 })).sent);
+    sunday.push(...(await runTick(iso, [daily('u', 8, ny)], { redis: saturday, composeMin: 20 })).sent);
   }
   assert.deepEqual(sunday, ['u']);
 });
