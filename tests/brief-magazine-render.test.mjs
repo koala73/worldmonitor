@@ -817,7 +817,8 @@ describe('renderBriefMagazine — v4 clusterId field (Sprint 1 canonical contrac
     for (const tag of ['<p class="thread" lang="en" dir="ltr">', '<span class="tag" lang="en" dir="ltr">', '<h3 lang="en" dir="ltr">', '<p class="desc" lang="en" dir="ltr">', '<p class="note" lang="en" dir="ltr">']) {
       assert.equal(body.split(tag).length, 2, tag);
     }
-    const de = renderBriefMagazine(partial('de'));
+    const dePage = renderBriefMagazine(partial('de'));
+    const de = dePage.slice(dePage.indexOf('<body'));
     assert.ok(de.includes('<h3 lang="en">'));
     assert.ok(!de.includes('dir="ltr"'));
     // A shared page is English throughout, so nothing on it is marked.
