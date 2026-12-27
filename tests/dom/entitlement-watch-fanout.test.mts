@@ -79,6 +79,29 @@ function subscribe(fn: (state: Snapshot) => void): void {
 }
 
 describe('Convex watch fan-out (#5632)', () => {
+  it('retires the reminder at the latest expiry without another watch update', async () => {
+    const { mountTelegramReconnectNotice } = await import('@/app/telegram-reconnect-notice');
+    vi.useFakeTimers();
+    try {
+      const root = document.createElement('div');
+      const dispose = mountTelegramReconnectNotice(root, vi.fn());
+      cleanup.push(dispose);
+      const pending = { ...PRO!, telegramReconnectRequired: true };
+      captured!({ ...pending, validUntil: Date.now() + 100 });
+      const month = 30 * 86_400_000;
+      captured!({ ...pending, validUntil: Date.now() + month });
+      vi.advanceTimersByTime(month);
+      expect(root.childElementCount).toBe(1);
+      vi.advanceTimersByTime(1);
+      expect(root.childElementCount).toBe(0);
+      captured!({ ...pending, validUntil: Date.now() + 100 });
+      dispose();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('opens web notification settings instead of the desktop settings fallback', async () => {
     const { isDesktopRuntime } = await import('@/services/desktop-runtime');
     const { openExternalUrl } = await import('@/services/external-navigation');

@@ -1,17 +1,22 @@
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/services/desktop-runtime';
-import { onEntitlementChange } from '@/services/entitlements';
+import { onEntitlementChange, type EntitlementState } from '@/services/entitlements';
 import { openExternalUrl } from '@/services/external-navigation';
 import { t } from '@/services/i18n';
 
 export function mountTelegramReconnectNotice(container: HTMLElement, openSettings: () => void): () => void {
   let notice: HTMLElement | undefined;
-  const unsubscribe = onEntitlementChange((state) => {
-    if (!state?.telegramReconnectRequired || state.validUntil < Date.now()) {
+  let expiryTimer: number | undefined;
+  function render(state: EntitlementState | null): void {
+    window.clearTimeout(expiryTimer);
+    const now = Date.now();
+    if (!state?.telegramReconnectRequired || state.validUntil < now) {
       notice?.remove();
       notice = undefined;
       return;
     }
+    // Time alone does not trigger a Convex update. Long plans exceed the browser timer limit.
+    expiryTimer = window.setTimeout(() => render(state), Math.min(state.validUntil - now + 1, 2_147_483_647));
     if (notice) return;
 
     notice = document.createElement('aside');
@@ -37,9 +42,11 @@ export function mountTelegramReconnectNotice(container: HTMLElement, openSetting
     const header = container.querySelector('.header');
     if (header) header.after(notice);
     else container.prepend(notice);
-  });
+  }
+  const unsubscribe = onEntitlementChange(render);
   return () => {
     unsubscribe();
+    window.clearTimeout(expiryTimer);
     notice?.remove();
   };
 }
