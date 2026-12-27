@@ -2641,6 +2641,26 @@ export function createDomainGateway(
       // carry no entitlement and use hardcoded limits.
       let governedByApiKeyLayer = false;
 
+      const startGlobalRateLimit = () => {
+        // WORLDMONITOR-12A: scope the bucket to the credential, not just the
+        // user. An API key and a browser session resolve to the same Clerk id,
+        // so without this a customer's own scraper drains the 600/min budget
+        // and their dashboard 429s. In production on 2026-09-11 that was 598
+        // scraper successes against 2 for the same person's browser.
+        const rateLimitOptions: RateLimitOptions = rateLimitPrincipalUserId
+          ? {
+              principalUserId: rateLimitPrincipalUserId,
+              principalScope: isUserApiKey ? 'api_key' : 'session',
+            }
+          : {};
+        // Read before checkRateLimit, which may record a new denial.
+        const denialKnown = isGlobalRateLimitDenialKnown(request, rateLimitOptions);
+        const check = checkRateLimit(request, corsHeaders, rateLimitOptions);
+        void check.catch(() => {});
+        return { denialKnown, check };
+      };
+      let startedGlobalRateLimit: ReturnType<typeof startGlobalRateLimit> | null = null;
+
       // ── Per-account desktop-key meter (plan 2026-10-25-001, KTD6) ────────
       // One counter per OWNER per UTC day plus a per-minute burst bucket, so
       // two keys share one allowance and revoke-and-recreate cannot reset it.
@@ -2868,6 +2888,13 @@ export function createDomainGateway(
             && !hasIdempotencyKey
             && !isCountryHistoryRpc;
 
+          // In shadow mode the account check never denies and never replaces the
+          // global fallback below, so both always run, on separate counters.
+          // Starting them together saves one Redis round trip.
+          if (!enforce && !isServerSubRequest && !hasEndpointRatePolicy(pathname)) {
+            startedGlobalRateLimit = startGlobalRateLimit();
+          }
+
           if (canOverlapApiKeyLimit) {
             pendingApiKeyRateLimit = runApiKeyLimit();
             void pendingApiKeyRateLimit.catch(() => {});
@@ -2882,20 +2909,7 @@ export function createDomainGateway(
       }
 
       if (!isServerSubRequest && !governedByApiKeyLayer && !hasEndpointRatePolicy(pathname)) {
-        // WORLDMONITOR-12A: scope the bucket to the credential, not just the
-        // user. An API key and a browser session resolve to the same Clerk id,
-        // so without this a customer's own scraper drains the 600/min budget
-        // and their dashboard 429s. In production on 2026-09-11 that was 598
-        // scraper successes against 2 for the same person's browser.
-        const rateLimitOptions: RateLimitOptions = rateLimitPrincipalUserId
-          ? {
-              principalUserId: rateLimitPrincipalUserId,
-              principalScope: isUserApiKey ? 'api_key' : 'session',
-            }
-          : {};
-        // Read before checkRateLimit, which may record a new denial.
-        const denialKnown = isGlobalRateLimitDenialKnown(request, rateLimitOptions);
-        const rateLimitCheck = checkRateLimit(request, corsHeaders, rateLimitOptions);
+        const { denialKnown, check: rateLimitCheck } = startedGlobalRateLimit ?? startGlobalRateLimit();
         // All remaining pre-handler gates must be inactive before speculating.
         // A caller already denied in this window waits, so its handler never
         // runs: repeat 429s cost no handler Redis reads. Unauthenticated
@@ -2905,7 +2919,6 @@ export function createDomainGateway(
           && !isPublicNoAuthRpc
           && !pendingPostToGetCompatError && !requiresDirectLlmQuota && !hasIdempotencyKey && !isCountryHistoryRpc) {
           pendingGlobalRateLimit = rateLimitCheck;
-          void pendingGlobalRateLimit.catch(() => {});
         }
         const rateLimitResponse = pendingGlobalRateLimit ? null : await rateLimitCheck;
         if (rateLimitResponse) {

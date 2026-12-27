@@ -262,6 +262,48 @@ describe("#3199 U4 — gateway per-account rate-limit wiring", () => {
     ); // protection retained in shadow, isolated by the validated key owner
   });
 
+  test.each([
+    { name: "shadow", enforce: false, policy: false, early: 1, total: 1 },
+    { name: "enforce", enforce: true, policy: false, early: 0, total: 0 },
+    { name: "shadow with an endpoint policy", enforce: false, policy: true, early: 0, total: 0 },
+  ])("$name: global fallback calls started while the burst check is pending: $early", async ({ enforce, policy, early, total }) => {
+    if (enforce) process.env.API_RATE_LIMIT_ENFORCE = "true";
+    endpointPolicy = policy;
+    const burst = Promise.withResolvers<{ ok: true }>();
+    checkBurst.mockReturnValueOnce(burst.promise);
+    const handler = vi.fn(async () => Response.json({ ok: true }));
+    const path = "/api/news/v1/list-feed-digest";
+    const pending = createDomainGateway([{ method: "GET", path, handler }])(userKeyRequest(), ctx);
+    await vi.waitFor(() => expect(checkBurst).toHaveBeenCalledOnce());
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(checkRateLimit).toHaveBeenCalledTimes(early);
+    expect(reserveDailyMeter).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+    burst.resolve({ ok: true });
+    expect((await pending).status).toBe(200);
+    expect(checkRateLimit).toHaveBeenCalledTimes(total);
+    expect(reserveDailyMeter).toHaveBeenCalledOnce();
+  });
+
+  test("shadow: a global denial that lands first still waits for the meter and releases it", async () => {
+    const meter = Promise.withResolvers<unknown>();
+    const rollback = vi.fn(async () => {});
+    reserveDailyMeter.mockReturnValueOnce(meter.promise);
+    checkRateLimit.mockResolvedValue(new Response("fallback", { status: 429 }));
+    let settled = false;
+    const pending = makeGateway()(userKeyRequest(), ctx).finally(() => { settled = true; });
+    await vi.waitFor(() => expect(reserveDailyMeter).toHaveBeenCalledOnce());
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(checkRateLimit).toHaveBeenCalledOnce();
+    expect(settled).toBe(false);
+    meter.resolve({ count: 1, overLimit: false, metered: true, retryAfterSec: 1, rollback });
+    const res = await pending;
+    expect(res.status).toBe(429);
+    expect(await res.text()).toBe("fallback");
+    expect(rollback).toHaveBeenCalledOnce();
+    expect(checkRateLimit).toHaveBeenCalledOnce();
+  });
+
   test("ENFORCE + over daily limit → 429, meter rolled back, per-IP bypassed", async () => {
     process.env.API_RATE_LIMIT_ENFORCE = "true";
     const rollback = vi.fn(async () => {});
