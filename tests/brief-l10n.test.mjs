@@ -26,6 +26,7 @@ import {
 import { UI_LANGUAGES } from '../shared/ui-languages.js';
 import { assertBriefEnvelope } from '../server/_shared/brief-render.js';
 import { BRIEF_LLM_ALLOWED_PROVIDERS } from '../scripts/lib/brief-llm.mjs';
+import { extractSpelledNumbers } from '../scripts/lib/brief-number-words.mjs';
 import { createRequire } from 'node:module';
 
 const { withAiRoutingPolicy } = createRequire(import.meta.url)('../scripts/lib/ai-routing-policy.cjs');
@@ -953,6 +954,328 @@ describe('translate prompt and parser', () => {
         ['Strike kills 1 as one million people flee the region', 'ضربة تقتل شخص واحد مع فرار مليون شخص من المنطقة', 'ar'],
         ['Program opens to 7-year-olds after seven hundred appeals', 'Programm öffnet nach 700 Anträgen für siebenjährige Kinder', 'de'],
         ['Toll rises to 2 dead after the strike', 'ارتفاع الحصيلة إلى قتيلين بعد الضربة', 'ar'],
+      ]);
+    });
+
+    it('binds each spelled or digit count to what it counts, including word-for-word numbers (#13060)', () => {
+      const SPELLED = 'Three killed and seven injured in Damascus car bombing';
+      const DIGITS = '3 killed and 7 injured in Damascus car bombing';
+      const SEVENTY_ONE = 'The strike injured seventy-one others over the past day.';
+      const ONE_PERSON = 'One person was killed in the strike on the port.';
+      accept([
+        [SPELLED, 'Drei Tote und sieben Verletzte bei Autobombe in Damaskus', 'de'],
+        [SPELLED, '3 Tote und 7 Verletzte bei Autobombe in Damaskus', 'de'],
+        [DIGITS, '3 Tote und 7 Verletzte bei Autobombe in Damaskus', 'de'],
+        [SEVENTY_ONE, 'أصابت الضربة واحداً وسبعين آخرين خلال الـ 24 ساعة الماضية.', 'ar'],
+        ['killed seventy-one people in the overnight strike', 'قتل واحداً وسبعين شخصاً في الضربة الليلية', 'ar'],
+        [ONE_PERSON, '攻撃で1人が死亡した。港への攻撃。', 'ja'],
+        [ONE_PERSON, '항구 공격으로 1명이 사망했다.', 'ko'],
+        [ONE_PERSON, 'การโจมตีท่าเรือทำให้ 1 คนเสียชีวิต', 'th'],
+        [ONE_PERSON, '港口遇袭造成1人死亡。', 'zh'],
+        [ONE_PERSON, '港口遇襲造成1人死亡。', 'zh-TW'],
+      ]);
+      reject([
+        // A digit is not licensed just because the source spells that number somewhere.
+        [SPELLED, 'Drei Tote und 3 Verletzte bei Autobombe in Damaskus', 'de'],
+        [SPELLED, '7 Tote und 3 Verletzte bei Autobombe in Damaskus', 'de'],
+        [DIGITS, '7 Tote und 3 Verletzte bei Autobombe in Damaskus', 'de'],
+        [SPELLED, 'Sieben Tote und drei Verletzte bei Autobombe in Damaskus', 'de'],
+        // Numbers written as words on both sides are compared.
+        [SEVENTY_ONE, 'أصابت الضربة سبعين آخرين خلال الـ 24 ساعة الماضية.', 'ar'],
+        ['killed seventy-one people in the overnight strike', 'قتل سبعين شخصاً في الضربة الليلية', 'ar'],
+        // A counted "one" may become 1人; a speaker or pronoun may not.
+        ['One official said several people were killed in the strike on the port.', '当局者によると、港への攻撃で1人が死亡した。', 'ja'],
+        ['One official said several people were killed in the strike on the port.', '관계자에 따르면 항구 공격으로 1명이 사망했다.', 'ko'],
+        ['One official said several people were killed in the strike on the port.', 'เจ้าหน้าที่กล่าวว่ามีผู้เสียชีวิต 1 คนจากการโจมตีท่าเรือ', 'th'],
+        ['One official said several people were killed in the strike on the port.', '一名官员说港口遇袭造成1人死亡。', 'zh'],
+        ['One official said several people were killed in the strike on the port.', '一名官員說港口遇襲造成1人死亡。', 'zh-TW'],
+        ['One man described how several children were pulled from the rubble.', '瓦礫から1人が引き出されたと男性が述べた。', 'ja'],
+        ['One man described how several children were pulled from the rubble.', '잔해에서 1명이 구조됐다고 남성이 말했다.', 'ko'],
+        ['One man described how several children were pulled from the rubble.', 'ชายคนหนึ่งเล่าว่ามี 1 คนถูกดึงออกจากซากปรักหักพัง', 'th'],
+        ['One man described how several children were pulled from the rubble.', '一名男子描述如何从废墟中救出1人。', 'zh'],
+        ['One man described how several children were pulled from the rubble.', '一名男子描述如何從廢墟中救出1人。', 'zh-TW'],
+      ]);
+    });
+
+    it('keeps spelled values, roles, and compounds from the #13074 review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      assert.deepEqual(
+        ['dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn'].map((w) => values(w, 'de')[0]),
+        [13, 14, 15, 16, 17, 18, 19],
+      );
+      assert.equal(values('zwölf', 'de')[0], 12);
+      assert.equal(values('zwoelf', 'de')[0], 12);
+      assert.equal(values('छह लोग', 'hi')[0], 6);
+      assert.equal(values('दस लोग', 'hi')[0], 10);
+      assert.equal(values('सौ लोग', 'hi')[0], 100);
+      assert.equal(values('पाँच लोग', 'hi')[0], 5);
+      assert.equal(values('पांच लोग', 'hi')[0], 5);
+      assert.equal(values('шість', 'uk')[0], 6);
+      assert.equal(values("п'ять", 'uk')[0], 5);
+      assert.equal(values('девʼять', 'uk')[0], 9);
+      assert.deepEqual(values('zwei und drei', 'de'), [2, 3]);
+      assert.deepEqual(values('two and three', 'nl'), []);
+      assert.deepEqual(values('twee en drie', 'nl'), [2, 3]);
+      assert.equal(values('واحداً وسبعين', 'ar')[0], 71);
+      assert.equal(values('ثلاثة عشر', 'ar')[0], 13);
+      assert.equal(values('einundzwanzig', 'de')[0], 21);
+      assert.deepEqual(values('สามสิบคนเสียชีวิตในการโจมตี', 'th'), [30]);
+      assert.deepEqual(values('ยี่สิบเอ็ดคน', 'th'), [21]);
+      assert.deepEqual(values('สิบเอ็ดคน', 'th'), [11]);
+      assert.equal(values('一億二千万人', 'ja')[0], 120000000);
+      assert.equal(values('一亿二千万人', 'zh')[0], 120000000);
+      assert.equal(values('일억이천만 명', 'ko')[0], 120000000);
+      assert.deepEqual(values('밤사이 4명이 사망했다.', 'ko'), []);
+
+      accept([
+        ['Thirteen people were killed in the strike.', 'Bei dem Angriff wurden dreizehn Menschen getötet.', 'de'],
+        ['3 additional deaths after the strike', '3 weitere Tote nach dem Angriff', 'de'],
+        ['Four people died overnight.', '밤사이 4명이 사망했다.', 'ko'],
+        ['Thirty people died in the attack.', 'สามสิบคนเสียชีวิตในการโจมตี', 'th'],
+        ['Children aged two and three were rescued.', 'Kinder im Alter von zwei und drei Jahren wurden gerettet.', 'de'],
+        ['One hundred twenty million people were affected.', '一億二千万人が影響を受けた。', 'ja'],
+        ['One hundred twenty million people were affected.', '一亿二千万人受到影响。', 'zh'],
+      ]);
+      reject([
+        ['Three killed in the bombing.', 'Drei Tote und 3 Tote bei dem Bombenanschlag.', 'de'],
+        ['Thirteen people were killed in the strike.', 'Bei dem Angriff wurden vierzehn Menschen getötet.', 'de'],
+        ['Thirty people died in the attack.', 'สามคนเสียชีวิตในการโจมตี', 'th'],
+      ]);
+    });
+
+    it('keeps hour, zero, scale, and role cases from the later #13074 review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      assert.deepEqual(values('mil millones', 'es'), [1e9]);
+      assert.deepEqual(values('Ba người chết trong năm nay.', 'vi'), [3]);
+      assert.equal(values('năm người chết', 'vi')[0], 5);
+      assert.deepEqual(values('세 사람이 잔해에서 구조됐다.', 'ko'), []);
+      accept([
+        ['Attacks rose over the past day.', 'Die Angriffe nahmen in den letzten vierundzwanzig Stunden zu.', 'de'],
+        ['Three killed and zero injured in the attack.', 'Drei Tote und null Verletzte bei dem Angriff.', 'de'],
+        ['Three people died this year.', 'Ba người chết trong năm nay.', 'vi'],
+        ['Three people were rescued from the rubble.', '세 사람이 잔해에서 구조됐다.', 'ko'],
+        ['The project will cost one billion dollars.', 'El proyecto costará mil millones de dólares.', 'es'],
+        ['3 killed, 7 seriously injured in the attack.', '7 Schwerverletzte und 3 Tote nach dem Angriff.', 'de'],
+        ['One man was killed in the attack.', '攻撃で男性1人が死亡した。', 'ja'],
+      ]);
+      reject([
+        ['Police said 3 people were killed in the attack on the market.', '가나다라마바사아자차카타파하 3명 부상 공격으로 시장에서 발생했다.', 'ko'],
+        ['Police said 3 people were killed in the attack on the market.', '3명 부상 공격으로 시장에서 발생했다.', 'ko'],
+        ['One man has described how several children were pulled from the rubble.', '瓦礫から1人が引き出されたと男性が述べた。', 'ja'],
+        ['3 killed, 7 seriously injured in the attack.', '7 Tote und 3 Schwerverletzte nach dem Angriff.', 'de'],
+      ]);
+    });
+
+    it('keeps joint counts, Thai spans, and spelled role owners from the CodeRabbit review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      const thai = 'ยี่สิบสี่คน';
+      const span = extractSpelledNumbers(thai, 'th')[0];
+      assert.equal(thai.slice(span.start, span.end), 'ยี่สิบสี่');
+      assert.deepEqual(values('สองร้อยสามสิบสี่คน', 'th'), [234]);
+      assert.deepEqual(values('หนึ่งร้อยห้าคน', 'th'), [105]);
+      assert.deepEqual(values('หนึ่งพันสองร้อยสามสิบสี่คน', 'th'), [1234]);
+      assert.deepEqual(values('สถานการณ์เลวร้ายลง มีผู้เสียชีวิตสามคน', 'th'), [3]);
+      accept([
+        ['Seven killed, three people were injured.', 'Sieben Tote und drei Verletzte.', 'de'],
+        ['Three children and three women were killed in the attack.', '3 Kinder und drei Frauen wurden bei dem Angriff getötet.', 'de'],
+        ['Three children and three women were killed in the attack.', 'drei Kinder und 3 Frauen wurden bei dem Angriff getötet.', 'de'],
+        ['Three people died as the situation worsened.', 'สถานการณ์เลวร้ายลง มีผู้เสียชีวิตสามคน', 'th'],
+        ['Two hundred thirty-four people died in the attack.', 'สองร้อยสามสิบสี่คนเสียชีวิตในการโจมตี', 'th'],
+        ['Seven people were killed and three were injured.', '7人が死亡し、3人が負傷した。', 'ja'],
+        ['Seven people were killed and three were injured.', '7명이 사망하고 3명이 부상했다.', 'ko'],
+        ['Seven people were killed and three were injured.', '7人死亡，3人受伤。', 'zh'],
+        ['Two hundred killed, three injured.', 'Zweihundert Tote und drei Verletzte.', 'de'],
+      ]);
+      reject([
+        ['Seven killed, three people were injured.', 'Sieben Tote und drei Tote.', 'de'],
+        ['Seven people were killed and three were injured.', '7人が死亡し、3人が死亡した。', 'ja'],
+        ['Seven people were killed and three were injured.', '7명이 사망하고 3명이 사망했다.', 'ko'],
+        ['Seven people were killed and three were injured.', '7人死亡，3人死亡。', 'zh'],
+        ['Two hundred killed, three injured.', 'Zweihundert Tote und drei Tote.', 'de'],
+      ]);
+    });
+
+    it('keeps matching polynomial and preserves Thai, English, and Chinese counts from review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      assert.deepEqual(values('มีผู้เสียชีวิตสามสิบคน', 'th'), [30]);
+      assert.deepEqual(values('หนึ่งพันล้านคน', 'th'), [1_000_000_000]);
+      assert.deepEqual(values('หนึ่งพันสองร้อยสามสิบสี่คน', 'th'), [1234]);
+      assert.deepEqual(values('สถานการณ์เลวร้ายลง มีผู้เสียชีวิตสามคน', 'th'), [3]);
+      const twins = Array(12).fill('3').join(' / ');
+      const started = Date.now();
+      assert.equal(fault(`Three units: ${twins}.`, `${twins} / 4 Einheiten.`, 'de'), 'numbers');
+      assert.ok(Date.now() - started < 1000, 'a mismatched repeated count must fail without enumerating assignments');
+      accept([
+        ['Thirty people died in the attack.', 'มีผู้เสียชีวิตสามสิบคนเสียชีวิตในการโจมตี', 'th'],
+        ['One billion people were displaced.', 'หนึ่งพันล้านคนต้องพลัดถิ่น', 'th'],
+        ['One of them killed 7 people.', '7 Menschen wurden getötet.', 'de'],
+        ['Seven killed, three injured.', '死亡7人，受伤3人。', 'zh'],
+        ['Seven killed, three injured.', '7人死亡，3人受伤。', 'zh'],
+      ]);
+      reject([
+        ['One of them killed 7 people.', '7 Menschen wurden verletzt.', 'de'],
+        ['Seven killed, three injured.', '死亡7人，死亡3人。', 'zh'],
+      ]);
+    });
+
+    it('keeps Sunday, positional CJK years, and mixed spelled coverage from review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      assert.deepEqual(values('二〇二六年', 'zh'), [2026]);
+      assert.deepEqual(values('二五人死亡', 'zh'), [25]);
+      assert.deepEqual(values('三十人死亡', 'zh'), [30]);
+      // Current parser value for the scale approximation 三四十, unchanged by this check.
+      assert.deepEqual(values('三四十人', 'zh'), [40]);
+      assert.deepEqual(values('一二个人', 'zh'), []);
+      assert.deepEqual(values('قتل ثلاثة أشخاص الأحد.', 'ar'), [3]);
+      assert.deepEqual(values('أحد عشر شخصا', 'ar'), [11]);
+      accept([
+        ['Three people were killed on Sunday.', 'قتل ثلاثة أشخاص الأحد.', 'ar'],
+        ['3 children and three women were killed in the attack.', 'Drei Kinder und 3 Frauen wurden bei dem Angriff getötet.', 'de'],
+        ['Seven killed, three injured.', 'مقتل 7 أشخاص وإصابة نحو 3 أشخاص.', 'ar'],
+        ['Seven killed, three injured.', '死亡7人，受伤3人。', 'zh'],
+        ['One man was killed.', '1人が死亡した。', 'ja'],
+        ['One man was also killed.', '1人が死亡した。', 'ja'],
+      ]);
+      reject([
+        ['Five people were killed.', '二五人死亡。', 'zh'],
+        ['Seven killed, three injured.', 'مقتل 7 أشخاص ومقتل نحو 3 أشخاص.', 'ar'],
+        ['One man reportedly described how several children were pulled from the rubble.', '瓦礫から1人が引き出されたと男性が述べた。', 'ja'],
+        ['1 person was killed and 1 person was injured; three people are missing.', 'قتل شخص واحد، وثلاثة أشخاص مفقودون.', 'ar'],
+        ['7 people were killed around 3 PM.', '7 Menschen wurden verletzt gegen 3 Uhr.', 'de'],
+      ]);
+      accept([
+        ['7 people were killed around 3 PM.', '7 Menschen wurden getötet gegen 3 Uhr.', 'de'],
+        ['3 children and three women were killed in the attack.', 'Drei Kinder und 3 Frauen wurden bei dem Angriff getötet.', 'de'],
+      ]);
+    });
+
+    it('keeps the cases from the #13074 code review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      // Ordinary words are not numbers: से is not सौ, bay is not bảy, što is not sto, 十分 is "very".
+      assert.deepEqual(values('राजधानी से हमले में', 'hi'), []);
+      assert.deepEqual(values('नौकाओं ने टक्कर मारी', 'hi'), []);
+      assert.deepEqual(values('máy bay không kích', 'vi'), []);
+      assert.deepEqual(values('što je potvrdila vojska', 'hr'), []);
+      assert.deepEqual(values('局势十分紧张', 'zh'), []);
+      assert.deepEqual(values('当局千万提醒居民', 'zh'), []);
+      assert.deepEqual(values('十分钟后', 'zh'), [10]);
+      assert.deepEqual(values('十人死亡', 'zh'), [10]);
+      assert.deepEqual(values('un quartier neuf.', 'fr'), []);
+      assert.deepEqual(values('neuf personnes', 'fr'), [9]);
+      assert.deepEqual(values('yüz yüze görüştü', 'tr'), []);
+      assert.deepEqual(values('yüz kişi', 'tr'), [100]);
+      assert.deepEqual(values('Ventitré persone', 'it'), [23]);
+      // Thai tens start a number inside a word, and French 71 is one number.
+      assert.deepEqual(values('มีผู้เสียชีวิตสิบสองคน', 'th'), [12]);
+      assert.deepEqual(values('มีผู้เสียชีวิตยี่สิบห้าคน', 'th'), [25]);
+      assert.deepEqual(values('Soixante et onze personnes', 'fr'), [71]);
+      assert.deepEqual(values('quatre-vingt-onze personnes', 'fr'), [91]);
+      // Vietnamese tens take mươi, and two adjacent units are two words, not one number.
+      assert.deepEqual(values('hai mươi lăm người', 'vi'), [25]);
+      assert.deepEqual(values('ba trăm hai mươi người', 'vi'), [320]);
+      assert.deepEqual(values('hai mươi mốt người', 'vi'), [21]);
+      assert.deepEqual(values('hôm thứ Ba', 'vi'), []);
+      // Turkish keeps its marks (ön is not on, uç is not üç), and idioms are not counts.
+      assert.deepEqual(values('ön rapora göre', 'tr'), []);
+      assert.deepEqual(values('uç noktada', 'tr'), []);
+      assert.deepEqual(values('İki kişi', 'tr'), [2]);
+      assert.deepEqual(values('o nouă explozie', 'ro'), []);
+      assert.deepEqual(values('nouă persoane', 'ro'), [9]);
+      assert.deepEqual(values('forti venti', 'it'), []);
+      assert.deepEqual(values('a hét végén', 'hu'), []);
+      assert.deepEqual(values('hét ember', 'hu'), [7]);
+
+      const ONE_PERSON = 'One person was killed in the strike on the port.';
+      accept([
+        // Attribution is not a role: "said" does not bind the count.
+        ['Police said 5 people were injured.', 'Laut Polizei wurden 5 Menschen verletzt.', 'de'],
+        ['Police said 5 people were injured.', '警方称有5人受伤。', 'zh'],
+        ['Police said 5 people were injured.', '警察によると、5人が負傷した。', 'ja'],
+        ['Police said 12 were injured', 'Laut Polizei wurden 12 Menschen verletzt', 'de'],
+        ['Officials said 30 people were killed', 'Власти заявили, что погибли 30 человек', 'ru'],
+        ['Officials said 30 people were killed', '당국은 30명이 사망했다고 밝혔다', 'ko'],
+        ['Gaza hospital says 21 people, including 8 children, were killed', 'مقتل 21 شخصا بينهم 8 أطفال', 'ar'],
+        ['18 people were killed and 52 wounded in the strike, health officials said.', '18 Menschen getötet und 52 verwundet, sagten Gesundheitsbehörden.', 'de'],
+        // Ordinary words in a translation are not extra numbers.
+        ['Two people were killed when the air strike hit the capital.', 'Hai người thiệt mạng khi máy bay không kích thủ đô.', 'vi'],
+        ['Two people were killed, the army confirmed.', 'Dvije osobe su poginule, što je potvrdila vojska.', 'hr'],
+        ['Two people were killed in an attack on the capital on Tuesday.', 'मंगलवार को राजधानी से हमले में दो लोगों की मौत हो गई।', 'hi'],
+        ['Two people were killed and the situation is very tense.', '造成2人死亡，局势十分紧张。', 'zh'],
+        ['Three people died, and the situation remains very serious.', '三人死亡，局势仍然十分严峻。', 'zh'],
+        ['Three people died, and the situation remains very serious.', '三人死亡，局勢仍然十分嚴峻。', 'zh-TW'],
+        ['Two people were killed; authorities urged residents to stay home.', '造成2人死亡，当局千万提醒居民留在家中。', 'zh'],
+        ['Two people were killed in a new neighbourhood.', 'Deux personnes ont été tuées dans un quartier neuf.', 'fr'],
+        ['Two sides met face to face.', 'İki taraf yüz yüze görüştü.', 'tr'],
+        // An article, "one of", "both", "a decade", "dozens" or "thousands" may be written as a number.
+        ['Three people were killed in an attack.', 'एक हमले में तीन लोग मारे गए।', 'hi'],
+        ['Two suspects were held; one of them was released.', 'Задержаны двое подозреваемых; один из них освобождён.', 'ru'],
+        ['Three people died in an attack.', 'قُتل ثلاثة أشخاص في هجوم واحد.', 'ar'],
+        ['Two people were arrested; an official confirmed it.', '两人被捕；一名官员证实了此事。', 'zh'],
+        ['Dozens fled after two blasts.', '两次爆炸后数十人逃离。', 'zh'],
+        ['Thousands marched in two cities.', '两个城市数千人游行。', 'zh'],
+        ['Both camps agreed to a three-day truce.', 'Les deux camps ont accepté une trêve de trois jours.', 'fr'],
+        ['After a decade, two brothers were freed.', 'Dopo dieci anni, due fratelli sono stati liberati.', 'it'],
+        ['A dozen people and three dogs were rescued.', 'Zwölf Menschen und drei Hunde wurden gerettet.', 'de'],
+        ['Two people were killed and a hundred fled.', 'Zwei Menschen wurden getötet und hundert flohen.', 'de'],
+        // Spelled counts the parser now reads whole.
+        ['Twelve people were killed.', 'มีผู้เสียชีวิตสิบสองคน', 'th'],
+        ['Twenty-five people were killed.', 'มีผู้เสียชีวิตยี่สิบห้าคน', 'th'],
+        ['Thirty-one people were killed.', 'มีผู้เสียชีวิตสามสิบเอ็ดคน', 'th'],
+        ['Seventy-one people were killed.', 'Soixante et onze personnes ont été tuées.', 'fr'],
+        ['Twenty-three people were killed.', 'Ventitré persone sono state uccise.', 'it'],
+        ['Twenty people were killed.', 'Hai mươi người thiệt mạng.', 'vi'],
+        ['Five years after the war, two leaders met.', 'Năm năm sau chiến tranh, hai nhà lãnh đạo đã gặp nhau.', 'vi'],
+        // A source digit written out with the same role is the same count.
+        ['Strike kills 3 soldiers and two civilians.', 'Angriff tötet drei Soldaten und zwei Zivilisten.', 'de'],
+        // An article that counts a person may be written as one.
+        ['A man was killed and two were injured.', 'Ein Mann wurde getötet und zwei wurden verletzt.', 'de'],
+        ['A man was killed and two were injured.', '一名男子死亡，两人受伤。', 'zh'],
+        ['Two killed and a dozen wounded.', 'Zwei Tote und zwölf Verletzte.', 'de'],
+        ['Twenty-one people were killed.', 'Hai mươi mốt người thiệt mạng.', 'vi'],
+        ['Two people were killed in a strike on the capital on Tuesday', 'Hai người thiệt mạng trong cuộc không kích thủ đô hôm thứ Ba', 'vi'],
+        ['One person was killed in the shelling', '炮击造成1位居民死亡', 'zh'],
+        // A Thai role leads its count, and a role stays in the count's own clause.
+        ['4 dead, 11 injured as bus plunges into ravine', 'รถบัสตกเหว เสียชีวิต 4 บาดเจ็บ 11', 'th'],
+        ['4 dead, 11 injured as bus plunges into ravine', 'รถบัสตกเหว เสียชีวิต 4 ราย บาดเจ็บ 11 ราย', 'th'],
+        ['3 people were injured; nobody died.', 'Keine Toten, 3 Menschen wurden verletzt.', 'de'],
+        // Each counted-"one" branch.
+        ['One killed in the strike on the port.', '港への攻撃で1人が死亡した。', 'ja'],
+        ['The strike on the port killed one.', '港への攻撃で1人が死亡した。', 'ja'],
+        ['One more person died in hospital.', '病院でさらに1人が死亡した。', 'ja'],
+      ]);
+      reject([
+        // "a", "one" or "no one" outside a person count does not license a casualty one.
+        ['Two people were killed in a strike.', '袭击造成一人死亡。', 'zh'],
+        ['Two soldiers were wounded in a blast.', 'Один солдат ранен при взрыве.', 'ru'],
+        ['No one was killed in the two blasts.', '两次爆炸造成一人死亡。', 'zh'],
+        // A swap stays a swap when the swapped noun is a person.
+        ['3 killed when two soldiers opened fire', '2 Tote, als drei Soldaten das Feuer eröffneten', 'de'],
+        ['12 dead as three soldiers open fire', 'Drei Tote, als zwölf Soldaten das Feuer eröffneten', 'de'],
+      ]);
+      reject([
+        // A spelled word does not stand in for a swapped or dropped digit.
+        ['3 killed when two boats collide off Greece', '2 Tote, als drei Boote vor Griechenland kollidieren', 'de'],
+        ['3 killed when two boats collide off Greece', '2 morts lorsque trois bateaux entrent en collision au large de la Grèce', 'fr'],
+        ['3 killed when two boats collide off Greece', '2 muertos cuando tres barcos chocan frente a Grecia', 'es'],
+        ['3 killed when two boats collide off Greece', '2人死亡，三艘船在希腊近海相撞', 'zh'],
+        ['12 dead as three buildings collapse', 'Drei Tote beim Einsturz von zwölf Gebäuden', 'de'],
+        ['100 feared dead after two ferries collide', 'दो नौकाओं की टक्कर से कई लोगों के मारे जाने की आशंका', 'hi'],
+        ['100 feared dead after two ferries collide', 'Strahuje se za mnoge nakon što su se sudarila dva trajekta', 'hr'],
+        ['7 feared dead after two helicopters collide', 'Lo ngại nhiều người chết sau khi hai máy bay trực thăng va chạm', 'vi'],
+        ['9 feared dead after two ferries collide', 'दो नौकाओं ने टक्कर मारी, कई लोगों के मारे जाने की आशंका', 'hi'],
+        ['1 police officer and three children were killed', 'तीन बच्चे मारे गए, एक हमले में', 'hi'],
+        // Wrong spelled counts.
+        ['Two people were killed.', 'มีผู้เสียชีวิตสิบสองคน', 'th'],
+        ['Seventy-one people were killed.', 'Soixante personnes ont été tuées.', 'fr'],
+        ['Seventy-one people were killed.', 'Siebzig Menschen wurden getötet.', 'de'],
+        ['3 people were injured; nobody died.', 'Keine Verletzten, 3 Menschen wurden getötet.', 'de'],
+        // A counted "one" becomes 1 only with a person counter, and "no one" is not a count.
+        [ONE_PERSON, '港への攻撃で1件が死亡した。', 'ja'],
+        [ONE_PERSON, '港口遇袭造成1死亡。', 'zh'],
+        [ONE_PERSON, '항구 공격으로 1개가 사망했다.', 'ko'],
+        [ONE_PERSON, 'การโจมตีท่าเรือทำให้ 1 เสียชีวิต', 'th'],
+        ['No one killed in the strike on the port.', '港への攻撃で1人が死亡した。', 'ja'],
+        ['Every one of the boats sank in the storm.', '嵐で1人が死亡した。', 'ja'],
       ]);
     });
   });

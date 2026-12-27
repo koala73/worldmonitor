@@ -404,6 +404,7 @@
       "scripts/lib/brief-embedding.mjs",
       "scripts/lib/brief-l10n.mjs",
       "scripts/lib/brief-llm.mjs",
+      "scripts/lib/brief-number-words.mjs",
       "scripts/lib/llm-model-policy.cjs",
       "scripts/lib/brief-replay-constants.mjs",
       "scripts/lib/brief-synthesis-reuse.mjs",
