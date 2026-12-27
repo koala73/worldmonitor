@@ -150,7 +150,7 @@ import { evaluateCooldown } from './lib/digest-cooldown-decision.mjs';
 import { emitCooldownShadowLog } from './lib/digest-cooldown-shadow-log.mjs';
 import { buildDigestDeliveryPlan } from './lib/digest-delivery-plan.mjs';
 import { selectDigestChannelContent } from './lib/digest-channel-content.mjs';
-import { BRIEF_REDIS_TIMEOUT_MS, briefL10nEnvOverrideWarning, briefL10nTarget, fetchBriefL10nConfig, localizeBrief, readBriefL10nConfig, storeBrief } from './lib/brief-l10n.mjs';
+import { BRIEF_REDIS_TIMEOUT_MS, briefL10nEnvOverrideWarning, briefL10nOutcome, briefL10nTarget, fetchBriefL10nConfig, localizeBrief, readBriefL10nConfig, storeBrief } from './lib/brief-l10n.mjs';
 import { isRtlLanguage } from '../shared/ui-languages.js';
 import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared/brief-strings.js';
 import { truncateForDisplay } from '../shared/brief-text.js';
@@ -1210,6 +1210,9 @@ function formatDigest(stories, nowMs, target = 'plain', lang = 'en') {
 
   // RTL channels: keep the Latin source list's brackets and commas in order (U+2068 FSI … U+2069 PDI).
   const isolate = (text) => (isRtlLanguage(lang) ? `\u2068${text}\u2069` : text);
+  // A story the brief left in English reads left to right (U+2066 LRI … U+2069 PDI).
+  const inEnglish = (item) => item.lang === 'en' && lang !== 'en';
+  const ltr = (item, text) => (inEnglish(item) && isRtlLanguage(lang) ? `\u2066${text}\u2069` : text);
   const lines = [esc(briefT(lang, 'digest.header', { date: dateStr })), ''];
 
   const buckets = { critical: [], high: [], medium: [] };
@@ -1229,13 +1232,13 @@ function formatDigest(stories, nowMs, target = 'plain', lang = 'en') {
         ? ` ${isolate(`[${item.sources.slice(0, 3).join(', ')}${item.sources.length > 3 ? ` +${item.sources.length - 3}` : ''}]`)}`
         : '';
       const coverage = digestCoverageText(item, lang);
-      lines.push(`  \u2022 ${formatDigestItemTitle(stripSourceSuffix(item.title), item.link, target)}${esc(src)}${coverage ? esc(` \u00b7 ${coverage}`) : ''}`);
+      lines.push(`  \u2022 ${ltr(item, formatDigestItemTitle(stripSourceSuffix(item.title), item.link, target))}${esc(src)}${coverage ? esc(` \u00b7 ${coverage}`) : ''}`);
       // Append the RSS description as a short context line when upstream
       // persisted one. Truncated at a word boundary to ~200 chars to keep
       // the plain-text email terse. Empty \u2192 no context line (R6).
       if (typeof item.description === 'string' && item.description.length > 0) {
-        const trimmed = truncateForDisplay(item.description, 200, lang);
-        lines.push(`    ${esc(trimmed)}`);
+        const trimmed = truncateForDisplay(item.description, 200, inEnglish(item) ? 'en' : lang);
+        lines.push(`    ${ltr(item, esc(trimmed))}`);
       }
     }
     if (items.length > limit) lines.push(esc(`  ${briefT(lang, 'digest.andMore', { n: items.length - limit })}`));
@@ -2474,8 +2477,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
       }
       const st = outcome.stats ?? {};
       console.log(
-        `[digest] brief l10n user=${userId} lang=${targetLang} outcome=${outcome.ok ? 'ok' : 'fallback'}`
-          + ` reason=${outcome.ok ? 'none' : outcome.reason}`
+        `[digest] brief l10n user=${userId} lang=${targetLang} ${briefL10nOutcome(outcome, finalEnvelope.data.stories.length)}`
           + ` shared_ms=${st.sharedMs ?? 0} user_ms=${st.userMs ?? 0}`
           + ` shared_hit=${st.sharedHits ?? 0}/${(st.sharedHits ?? 0) + (st.sharedMisses ?? 0)}`
           + ` user_hit=${st.userHits ?? 0}/${(st.userHits ?? 0) + (st.userMisses ?? 0)}`,

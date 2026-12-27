@@ -291,6 +291,37 @@ describe('right-to-left carousel', () => {
     }
   });
 
+  it('a story left in English keeps its own left-to-right layout inside an Arabic or Thai brief', async () => {
+    const teaser = 'U.S. officials said the strait (Hormuz) stays open.';
+    const headline = `U.S. officials said the strait stays open while insurers reprice Gulf risk (again). ${'Tanker owners wait. '.repeat(6)}`.trim();
+    const partial = (lang) => {
+      const env = structuredClone(CAROUSEL_FIXTURES[lang]);
+      env.data.digest.threads = [...env.data.digest.threads, { tag: 'Energy', teaser, lang: 'en' }];
+      Object.assign(env.data.stories[0], { category: 'Energy', headline, lang: 'en' });
+      return env;
+    };
+    const englishNodes = (node, out = []) => {
+      if (!node || typeof node !== 'object') return out;
+      if (node.props?.lang === 'en') out.push(node);
+      const c = node.props?.children;
+      (Array.isArray(c) ? c : [c]).forEach((n) => englishNodes(n, out));
+      return out;
+    };
+    for (const lang of ['ar', 'th', 'ja']) {
+      const env = partial(lang);
+      const [row, ...others] = englishNodes(buildCarouselTree(env, 'threads'));
+      assert.equal(others.length, 0, `${lang}: only the English thread is marked`);
+      assert.notEqual(row.props.style.flexDirection, 'row-reverse');
+      assert.deepEqual(row.props.children.map((n) => n.props.children), ['Energy —', teaser]);
+      const [tag, title] = englishNodes(buildCarouselTree(env, 'story'));
+      assert.equal(tag.props.children, 'Energy');
+      // Cut like English text: at a word, not at the 80-character limit for Japanese.
+      assert.ok(title.props.children.length > 100 && headline.startsWith(title.props.children.slice(0, -1)), title.props.children);
+    }
+    installFontStub();
+    for (const page of ['threads', 'story']) await assertPng(await renderCarouselImageResponse(partial('ar'), page), `ar partial/${page}`);
+  });
+
   it('keeps the left-to-right layout for other languages', () => {
     for (const lang of ['en', 'fr', 'ja']) {
       assert.ok(styles(buildCarouselTree(CAROUSEL_FIXTURES[lang], 'story')).every((s) => s.flexDirection !== 'row-reverse'), lang);

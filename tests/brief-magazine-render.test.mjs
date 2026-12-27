@@ -804,6 +804,27 @@ describe('renderBriefMagazine — v4 clusterId field (Sprint 1 canonical contrac
     }
   });
 
+  it('marks every text of a story left in English, and only those', () => {
+    const partial = (/** @type {string} */ lang) => {
+      const env = /** @type {any} */ (structuredClone({ ...v4Envelope(), version: 5, lang }));
+      env.data.stories[0].lang = 'en';
+      env.data.digest.threads[0].lang = 'en';
+      return env;
+    };
+    const ar = renderBriefMagazine(partial('ar'));
+    const body = ar.slice(ar.indexOf('<body'));
+    assert.equal(body.match(/ lang="en"/g)?.length, 5);
+    for (const tag of ['<p class="thread" lang="en" dir="ltr">', '<span class="tag" lang="en" dir="ltr">', '<h3 lang="en" dir="ltr">', '<p class="desc" lang="en" dir="ltr">', '<p class="note" lang="en" dir="ltr">']) {
+      assert.equal(body.split(tag).length, 2, tag);
+    }
+    const dePage = renderBriefMagazine(partial('de'));
+    const de = dePage.slice(dePage.indexOf('<body'));
+    assert.ok(de.includes('<h3 lang="en">'));
+    assert.ok(!de.includes('dir="ltr"'));
+    // A shared page is English throughout, so nothing on it is marked.
+    assert.ok(!renderBriefMagazine(partial('ar'), { publicMode: true }).includes('<h3 lang'));
+  });
+
   it('localizes the threads page label for a private v5 envelope', () => {
     const v5 = /** @type {any} */ ({ ...v4Envelope(), version: 5, lang: 'fr' });
     assert.ok(renderBriefMagazine(v5).includes('<div class="label mono">Les fils du jour</div>'));
