@@ -1221,12 +1221,17 @@ export function hasCredentialBearingHeader(request: Request): boolean {
 }
 
 // Only bounded reads. Military viewports write to Redis and PizzINT must
-// evaluate its source freshness deadline after admission.
+// evaluate its source freshness deadline after admission. A caller found to be
+// over the limit has already started its read, so a route that downloads tens
+// of KB on every call stays out (displacement 120 KB, commodity quotes 58 KB).
 const GLOBAL_RATE_LIMIT_OVERLAP_PATHS = new Set([
   '/api/news/v1/list-source-items',
   '/api/conflict/v1/list-acled-events',
   '/api/conflict/v1/list-ucdp-events',
   '/api/unrest/v1/list-unrest-events',
+  '/api/military/v1/get-usni-fleet-report',
+  '/api/military/v1/get-theater-posture',
+  '/api/natural/v1/list-natural-events',
 ]);
 
 // Bounded per-isolate memo of accounts currently denied by the per-account burst
