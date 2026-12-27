@@ -7,7 +7,7 @@ import dns from 'node:dns/promises';
 import { EventEmitter } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import net from 'node:net';
-import { brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants, gunzipSync, gzipSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -3410,6 +3410,54 @@ test('prefers Brotli compression for payloads larger than 1KB when supported by 
   }
 });
 
+test('compresses Brotli responses at the request-time quality, not the build-time default', async () => {
+  const items = Array.from({ length: 400 }, (_, i) => ({
+    id: i,
+    title: `Événement ${(i * 7919) % 1000} 日本語 🛰️`,
+    lat: ((i * 104729) % 18000) / 100 - 90,
+  }));
+  const payload = JSON.stringify({ items });
+  const localApi = await setupApiDir({
+    'compression-quality.js': `
+      export default async function handler() {
+        return new Response(${JSON.stringify(payload)}, {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+    `,
+  });
+
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    logger: { log() { }, warn() { }, error() { } },
+  });
+  const { port } = await app.start();
+
+  try {
+    const response = await authFetch(`http://127.0.0.1:${port}/api/compression-quality`, {
+      headers: { 'Accept-Encoding': 'br' },
+    });
+    assert.equal(response.headers.get('content-encoding'), 'br');
+    const compressed = Buffer.from(await response.arrayBuffer());
+    assert.equal(brotliDecompressSync(compressed).toString('utf8'), payload);
+
+    // Brotli output is deterministic per quality, so the bytes identify it.
+    const matching = [];
+    for (let quality = 0; quality <= 11; quality += 1) {
+      const reference = brotliCompressSync(payload, {
+        params: { [zlibConstants.BROTLI_PARAM_QUALITY]: quality },
+      });
+      if (reference.equals(compressed)) matching.push(quality);
+    }
+    assert.deepEqual(matching, [5]);
+  } finally {
+    await app.close();
+    await localApi.cleanup();
+  }
+});
+
 test('uses gzip compression when Brotli is unavailable but gzip is accepted', async () => {
   const remote = await setupRemoteServer();
   const localApi = await setupApiDir({
@@ -5158,6 +5206,51 @@ test('cloud calls keep the caller\'s own encoding, HEAD, bodyless and streamed r
     const streamed = await request('/api/chat-analyst');
     assert.deepEqual(streamed.body, encoded);
     assert.deepEqual(seen.map((call) => call.acceptEncoding), ['gzip, br', undefined, 'gzip', undefined]);
+  });
+});
+
+test('a cloud body reaches the caller compressed at most once, with matching length and Vary', { timeout: 10_000 }, async () => {
+  const payload = JSON.stringify({ zones: Array.from({ length: 800 }, (_, i) => `zone ${(i * 7919) % 100003} é`) });
+  const brotli = (quality) => brotliCompressSync(payload, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: quality } });
+  // Quality 9, so bytes forwarded from the cloud differ from the sidecar's own.
+  const encodings = {
+    br: brotli(9),
+    gzip: gzipSync(payload),
+    plain: Buffer.from(payload),
+  };
+  // Large enough that the sidecar would compress it again if it ignored the encoding.
+  assert.ok(encodings.br.length > 1024);
+  await withCompressingCloud((req, res) => {
+    const cloudSends = new URL(req.url, 'http://cloud').searchParams.get('cloud');
+    const body = encodings[cloudSends];
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      vary: 'Accept-Encoding, X-Cloud',
+      'content-length': body.length,
+      ...(cloudSends === 'plain' ? {} : { 'content-encoding': cloudSends }),
+    });
+    res.end(body);
+  }, async ({ request }) => {
+    for (const [cloudSends, accepts, encoding, body] of [
+      ['br', 'gzip, br', 'br', encodings.br],
+      ['gzip', 'gzip, br', 'gzip', encodings.gzip],
+      ['plain', 'gzip, br', 'br', brotli(5)],
+      ['plain', 'gzip', 'gzip', encodings.gzip],
+      ['gzip', undefined, undefined, encodings.plain],
+      ['plain', undefined, undefined, encodings.plain],
+    ]) {
+      const label = `cloud ${cloudSends}, caller ${accepts}`;
+      const response = await request(`${CLOUD_ROUTE}?cloud=${cloudSends}`, {
+        headers: accepts ? { 'Accept-Encoding': accepts } : {},
+      });
+      assert.equal(response.status, 200, label);
+      assert.equal(response.headers['content-encoding'], encoding, label);
+      assert.ok(response.body.equals(body), `${label}: body bytes`);
+      const length = response.headers['content-length'];
+      assert.ok(length === undefined || Number(length) === body.length, `${label}: content-length ${length}`);
+      const vary = response.headers.vary.toLowerCase().split(', ').sort();
+      assert.deepEqual(vary, ['accept-encoding', 'origin', 'x-cloud'], label);
+    }
   });
 });
 
