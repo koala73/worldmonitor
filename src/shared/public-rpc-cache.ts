@@ -37,6 +37,8 @@ const PUBLIC_SHARED_RPC_PATHS = new Set([
   '/api/forecast/v1/get-forecasts',
   '/api/supply-chain/v1/get-chokepoint-status',
   '/api/intelligence/v1/get-pizzint-status',
+  '/api/military/v1/get-usni-fleet-report',
+  '/api/infrastructure/v1/list-internet-connectivity',
   ...LIVE_TOPIC_RPC_PATHS,
 ]);
 
@@ -123,6 +125,12 @@ const CHOKEPOINT_STATUS_PUBLIC_SEARCH = 'public=1';
 // marker is public: it leaves include_gdelt false, so the read is the one
 // pizza seed key and never the tension pairs.
 const PIZZINT_STATUS_PUBLIC_SEARCH = 'public=1';
+
+// The fleet report and the country reachability list are the same for every
+// dashboard visitor. Only the bare marker is public, so each has one CDN entry:
+// `force_refresh` and `country` stay on the credentialed URL.
+const FLEET_REPORT_PUBLIC_SEARCH = 'public=1';
+const INTERNET_CONNECTIVITY_PUBLIC_SEARCH = 'public=1';
 
 function hasSingleValue(params: URLSearchParams, key: string): boolean {
   return params.getAll(key).length === 1;
@@ -246,6 +254,8 @@ export function isPublicSharedRpcRequest(urlLike: string | URL, method = 'GET'):
   if (pathname === '/api/forecast/v1/get-forecasts') return search === FORECASTS_PUBLIC_SEARCH;
   if (pathname === '/api/supply-chain/v1/get-chokepoint-status') return search === CHOKEPOINT_STATUS_PUBLIC_SEARCH;
   if (pathname === '/api/intelligence/v1/get-pizzint-status') return search === PIZZINT_STATUS_PUBLIC_SEARCH;
+  if (pathname === '/api/military/v1/get-usni-fleet-report') return search === FLEET_REPORT_PUBLIC_SEARCH;
+  if (pathname === '/api/infrastructure/v1/list-internet-connectivity') return search === INTERNET_CONNECTIVITY_PUBLIC_SEARCH;
   if (LIVE_TOPIC_RPC_PATHS.includes(pathname)) return search === LIVE_TOPIC_PUBLIC_SEARCH;
   return search === DISPLACEMENT_PUBLIC_SEARCH;
 }

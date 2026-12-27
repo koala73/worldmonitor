@@ -310,7 +310,9 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/infrastructure/v1/list-service-statuses': 'slow',
   '/api/seismology/v1/list-earthquakes': 'fast',
   '/api/infrastructure/v1/list-internet-outages': 'slow',
-  '/api/infrastructure/v1/list-internet-connectivity': 'slow',
+  // Read through the shared public URL; the seed runs every 30 minutes. 'fast'
+  // keeps a CDN copy to 15 minutes, 'slow' would allow 75.
+  '/api/infrastructure/v1/list-internet-connectivity': 'fast',
   '/api/infrastructure/v1/list-internet-ddos-attacks': 'slow',
   '/api/infrastructure/v1/list-internet-traffic-anomalies': 'slow',
   '/api/forecast/v1/get-forecast-scorecard': 'fast',
@@ -375,7 +377,9 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/radiation/v1/list-radiation-observations': 'slow',
   '/api/thermal/v1/list-thermal-escalations': 'slow',
   '/api/research/v1/list-tech-events': 'daily',
-  '/api/military/v1/get-usni-fleet-report': 'daily',
+  // Read through the shared public URL. 'daily' would keep a replaced report on
+  // the CDN for up to 28 hours; 'slow' keeps it for 75 minutes.
+  '/api/military/v1/get-usni-fleet-report': 'slow',
   '/api/military/v1/list-defense-patents': 'daily',
   '/api/conflict/v1/list-ucdp-events': 'daily',
   '/api/conflict/v1/get-humanitarian-summary': 'daily',
