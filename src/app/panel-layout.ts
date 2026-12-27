@@ -1349,15 +1349,27 @@ export class PanelLayoutManager implements AppModule {
     if (deferred.placeholder) return;
     const grid = this.getPanelMountGrid(key);
     if (!grid) return;
+    deferred.placeholder = this.insertDeferredPanelShell(key, grid);
+  }
+
+  private insertDeferredPanelShell(key: string, grid: HTMLElement): HTMLElement {
     const placeholder = createDeferredPanelShell(
       key,
       this.ctx.panelSettings[key]?.name ?? key,
       this.getDeferredPanelShellFootprint(key),
     );
+    // Match the lock footprint the panel will mount with: a static lock, or
+    // the verdict of the last gating pass.
+    if (this.staticallyLockedPanels.has(key)) {
+      placeholder.classList.add('panel-is-locked');
+    } else if (this.gatingPrincipal !== undefined) {
+      const { reason } = this.gateReasonFor(key, getAuthState(), resolveBillingAwareGateReason(PanelGateReason.FREE_TIER));
+      placeholder.classList.toggle('panel-is-locked', reason !== PanelGateReason.NONE);
+    }
     applyPanelFontScale(placeholder, this.ctx.panelSettings[key]?.fontScale);
     this.insertByOrder(grid, placeholder, key);
     this.mobilePanelNav?.applyToNewPanel(placeholder);
-    deferred.placeholder = placeholder;
+    return placeholder;
   }
 
   private renderDeferredWarRoomFailureRecovery(key: string, deferred: DeferredPanelMount): void {
@@ -4196,21 +4208,8 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private deferPanelMount(key: string, panel: Panel | null, grid: HTMLElement | null, withShell: boolean): void {
-    const placeholder = withShell && grid
-      ? createDeferredPanelShell(key, this.ctx.panelSettings[key]?.name ?? key, this.getDeferredPanelShellFootprint(key))
-      : null;
-    if (placeholder && grid) {
-      // Match the lock footprint the panel will mount with: a static lock, or
-      // the verdict of the last gating pass.
-      if (this.staticallyLockedPanels.has(key)) {
-        placeholder.classList.add('panel-is-locked');
-      } else if (this.gatingPrincipal !== undefined) {
-        const { reason } = this.gateReasonFor(key, getAuthState(), resolveBillingAwareGateReason(PanelGateReason.FREE_TIER));
-        placeholder.classList.toggle('panel-is-locked', reason !== PanelGateReason.NONE);
-      }
-      applyPanelFontScale(placeholder, this.ctx.panelSettings[key]?.fontScale);
-      this.insertByOrder(grid, placeholder, key);
-      this.mobilePanelNav?.applyToNewPanel(placeholder);
+    const placeholder = withShell && grid ? this.insertDeferredPanelShell(key, grid) : null;
+    if (placeholder) {
       // Keep the headlines the boot skeleton was showing on screen until
       // NewsPanel mounts, narrowed to the sources it will show: the category's
       // feeds the visitor has not turned off (as loadNewsCategory filters).

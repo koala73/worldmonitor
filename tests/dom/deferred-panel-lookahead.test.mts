@@ -227,9 +227,10 @@ describe('deferred panel whose code cannot be downloaded', () => {
 
   // A panel that was off at start-up has no shell until it is turned on.
   describe('turned on after start-up', () => {
-    function turnOn(load?: () => Promise<Panel | null>) {
+    function turnOn(load?: () => Promise<Panel | null>, locked = false) {
       const context = setup([], load);
       const { manager } = context;
+      if (locked) manager.staticallyLockedPanels.add('a');
       manager.updateAddPanelBlockLabel = manager.syncAllMissionPreviews = () => {};
       manager.lazyPanelRegistrations.set('a', {});
       manager.deferPanelMount('a', null, document.getElementById('panelsGrid'), false);
@@ -261,6 +262,13 @@ describe('deferred panel whose code cannot be downloaded', () => {
       await vi.advanceTimersByTimeAsync(1_000);
       live()[0]!.fire();
       expect(loadPanel).toHaveBeenCalledTimes(2);
+    });
+
+    it('reserves the locked size for a locked panel', async () => {
+      vi.useFakeTimers();
+      turnOn(fail, true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelector('[data-panel="a"]')?.classList.contains('panel-is-locked')).toBe(true);
     });
 
     it('leaves no shell behind for a panel that is turned off again', async () => {
@@ -315,9 +323,22 @@ describe('deferred panel whose code cannot be downloaded', () => {
 
   it('stops counting when the dashboard is destroyed', async () => {
     const { manager, loadPanel } = await failUntilGivenUp(fail);
-    manager.ctx.isDestroyed = true;
+    // Fields the constructor sets and this stub skips.
+    Object.assign(manager, {
+      checkoutReturnFocusController: new AbortController(),
+      applyTimeRangeFilterDebounced: { cancel: () => {} },
+      panelDragCleanupHandlers: [],
+      missionPreviews: new Map(),
+      proActivationController: { destroy: () => {} },
+      passkeyOfferController: { destroy: () => {} },
+    });
+    Object.assign(manager.ctx, { newsPanels: {}, newsCategoryPanelKeys: new Map() });
+    manager.destroy();
+    expect(countdown()).toBe('Retrying... (14s)');
     await vi.advanceTimersByTimeAsync(60_000);
-    live().forEach((o) => o.fire());
+    expect(countdown()).toBe('Retrying... (14s)');
+    window.dispatchEvent(new Event('online'));
+    expect(live()).toEqual([]);
     expect(loadPanel).toHaveBeenCalledTimes(4);
   });
 });
