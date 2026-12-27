@@ -1,4 +1,4 @@
-// The root `tsc` (run by the Vercel build as `tsc && vite build`) reaches every
+// The root `tsc` (run before Vite by the Vercel build) reaches every
 // Convex module: src/services/convex-client.ts imports convex/_generated/api,
 // whose api.d.ts imports each module. It checks them under the root options
 // (noUncheckedIndexedAccess), which convex/tsconfig.json does not set. So a

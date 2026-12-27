@@ -4182,6 +4182,21 @@ describe('agent readiness: api-catalog + openapi build', () => {
     }
   });
 
+  it('checks browser and worker types before bundling the dashboard', () => {
+    const { scripts } = pkg;
+    assert.equal(scripts['typecheck:frontend'], 'npm run typecheck && npm run typecheck:workers');
+    assert.match(scripts['typecheck:workers'], /\btsc\b.+\btsconfig\.workers\.json\b/);
+
+    // The plugin has a separate entry point and is reached from build:full.
+    const dashboardBuilds = Object.entries(scripts).filter(([name, command]) =>
+      /^build(?::|$)/.test(name) && name !== 'build:plugin' && command.includes('vite build'));
+    assert.ok(dashboardBuilds.some(([name]) => name === 'build:full'));
+    assert.ok(dashboardBuilds.some(([name]) => name === 'build:desktop'));
+    for (const [name, command] of dashboardBuilds) {
+      assert.match(command, / && npm run typecheck:frontend && (?:cross-env VITE_VARIANT=\w+ )?vite build\b/, name);
+    }
+  });
+
   it('keeps a prebuild hook so the default `npm run build` path also copies the spec', () => {
     assert.ok(
       pkg.scripts.prebuild?.includes('npm run product:facts'),
