@@ -565,6 +565,28 @@ function captureClerkSurfaceFailure(action: string, err: unknown, reason: string
   });
 }
 
+/**
+ * After the readiness check has already told the user sign-in could not open,
+ * record whether the form turned up later (slow) or not at all (#13048). Sent
+ * as its own event because the user may leave before the answer is known.
+ */
+function captureLateAuthForm(action: string, waitedMs: number): void {
+  // One snapshot decides both tags: the wait can end between two polls.
+  const form = describeAuthFormState();
+  enqueueSentryCall((Sentry) => {
+    Sentry.captureMessage('Clerk form recheck after the sign-in timeout', {
+      level: 'info',
+      tags: {
+        surface: 'clerk', action, kind: 'auth_form_recheck',
+        form_late: form.formState === 'usable' ? 'arrived' : 'never',
+        form_state: form.formState, page_translated: form.translated ? 'yes' : 'no',
+      },
+      contexts: { clerk_form: { ...form, waitedMs } },
+      fingerprint: ['dashboard-clerk', 'auth-form-recheck'],
+    });
+  });
+}
+
 export interface ClerkSurfaceFailureEffects {
   notify: (message: string) => void;
   capture: (action: string, err: unknown, reason: string) => void;
@@ -643,9 +665,12 @@ export function runClerkSurfaceOpen(
 // The two code-card escape actions reopen the opposite form. Each new
 // launcher resets the context, including an ordinary header sign-in.
 let modalIntent: SignupIntent = 'other';
+// Lets the late-form recheck see that something else opened Clerk meanwhile.
+let surfaceOpens = 0;
 
 function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
   modalIntent = source;
+  surfaceOpens += 1;
   // Never pass withSignUp here. Under strict enumeration protection the served
   // Clerk UI turns an unknown email into a "no account found" notice instead of a
   // sign-up, and hides the footer Sign up link that new visitors need.
@@ -711,6 +736,8 @@ export function describeAuthFormState(doc: Document = document): AuthFormDiagnos
 
 const authFormDiagnostics = new WeakMap<object, AuthFormDiagnostics>();
 
+const LATE_AUTH_FORM_WAIT_MS = 30_000;
+
 let currentSurfaceAttempt: AbortController | undefined;
 
 function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: SignupIntent): Promise<void> {
@@ -730,6 +757,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     ? () => openLoadedClerkSignIn(source)
     : () => {
       modalIntent = source;
+      surfaceOpens += 1;
       clerkInstance?.openSignUp({ appearance: getAppearance(), ...signupIntentProps(source) });
     };
   // Distinct reasons so Sentry can tell the "components not attached" race
@@ -742,13 +770,29 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   };
   const openAndCheckForm = async (): Promise<void> => {
     if (signal.aborted) return;
+    const startedAt = performance.now();
+    let wasHidden = document.hidden;
+    document.addEventListener('visibilitychange', () => { wasHidden = true; }, { signal, once: true });
     let failure: { reason: string; error: unknown } | undefined;
-    const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
+    let ownOpen = surfaceOpens;
+    const openOwn = (): void => { open(); ownOpen = surfaceOpens; };
+    const visible = await waitForClerkSurfaceOpen(openOwn, 10_000, scheduleClerkSurfaceRetry, {
       signal,
       isOpen: hasUsableAuthForm,
       onOpenError: error => { failure = { reason: 'ui-components-not-ready', error }; },
     }).catch(() => false);
     if (signal.aborted || visible) return;
+    const recheckLateForm = async (): Promise<void> => {
+      // Only watch; never open Clerk again.
+      await waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
+        signal,
+        isOpen: hasUsableAuthForm,
+      }).catch(() => false);
+      // Another open or a session is not this form arriving, and a background
+      // tab pauses timers, so its wait would be wrong.
+      if (signal.aborted || surfaceOpens !== ownOpen || wasHidden || clerkInstance?.user) return;
+      captureLateAuthForm(action, Math.round(performance.now() - startedAt));
+    };
     const reportIfStillMissing = (): void => {
       if (document.hidden) return;
       document.removeEventListener('visibilitychange', reportIfStillMissing);
@@ -758,6 +802,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
         const error = new Error('Clerk did not display an interactive sign-in form');
         authFormDiagnostics.set(error, describeAuthFormState());
         onFail('auth-form-not-visible')(error);
+        void recheckLateForm();
       }
     };
     if (document.hidden) document.addEventListener('visibilitychange', reportIfStillMissing, { signal });
