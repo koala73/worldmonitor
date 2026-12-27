@@ -341,8 +341,17 @@ function withoutAisCounts(payload) {
   };
 }
 
-async function preserveLastGoodMilitaryCii(url, token, reason) {
-  const existing = await redisGetJson(url, token, LIVE_KEY).catch(() => null);
+async function preserveLastGoodMilitaryCii(url, token, reason, stored) {
+  let existing = stored;
+  if (existing === undefined) {
+    try {
+      existing = await redisGetJson(url, token, LIVE_KEY);
+    } catch (err) {
+      // A failed read is not a missing key: leave whatever is stored untouched.
+      console.warn(`  ${reason}; ${LIVE_KEY} read failed (${err?.message || err}) — skipped publish`);
+      return false;
+    }
+  }
   if (existing && existing.byCountry) {
     const preserved = hasUsableAisCounts(existing) ? existing : withoutAisCounts(existing);
     await withRetry(() => redisSetJson(url, token, LIVE_KEY, preserved, LIVE_TTL), 2, 1000);
@@ -504,9 +513,16 @@ async function main() {
     // existing payload while its AIS counts are recent, so a reconnect or a relay deploy
     // does not move scores. After that, publish the fresh flights with AIS marked absent.
     if (!relay.ok) {
-      const existing = await redisGetJson(url, token, LIVE_KEY).catch(() => null);
+      let existing;
+      try {
+        existing = await redisGetJson(url, token, LIVE_KEY);
+      } catch (err) {
+        // Publishing flights-only now would replace counts that may still be recent.
+        console.warn(`  relay unavailable and ${LIVE_KEY} read failed (${err?.message || err}) — skipped publish`);
+        return;
+      }
       if (existing?.byCountry && hasUsableAisCounts(existing)) {
-        await preserveLastGoodMilitaryCii(url, token, 'relay unavailable (vessels/AIS not overwritten)');
+        await preserveLastGoodMilitaryCii(url, token, 'relay unavailable (vessels/AIS not overwritten)', existing);
         return;
       }
       console.warn('  relay unavailable and no recent AIS counts to keep — publishing flights-only');

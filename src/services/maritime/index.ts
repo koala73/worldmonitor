@@ -319,6 +319,8 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
       dataFreshness.recordUpdate('ais', itemCount > 0 ? itemCount : latestStatus.vessels);
     }
   } catch {
+    // A cancelled poll says nothing about the feed, so it changes no state.
+    if (signal?.aborted) return;
     if (includeCandidates && pollId > latestCandidateOutcomePollId) {
       latestCandidateOutcomePollId = pollId;
       candidateDataState = { mode: 'unavailable', timestamp: null, offline: snapshotBreaker.getDataState().offline };
@@ -326,11 +328,9 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
     if (pollId > lastAppliedPollId) {
       latestStatus.connected = false;
       // The breaker already served its cached copy for as long as that is allowed,
-      // so a failed poll means nothing usable is left. A cancelled poll says nothing.
-      if (!signal?.aborted) {
-        latestDisruptions = [];
-        latestDensity = [];
-      }
+      // so a failed poll means nothing usable is left.
+      latestDisruptions = [];
+      latestDensity = [];
     }
   } finally {
     inFlight = false;

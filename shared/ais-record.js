@@ -41,7 +41,8 @@ export function buildAisRecord(fields) {
     speed: finiteOr(fields.speed, SPEED_UNAVAILABLE),
     course: finiteOr(fields.course, COURSE_UNAVAILABLE),
     heading: finiteOr(fields.heading, HEADING_UNAVAILABLE),
-    shipType: Number.isFinite(shipType) ? shipType : null,
+    // 0 is AIS "not available"; null lets the static-data cache supply the type.
+    shipType: Number.isFinite(shipType) && shipType > 0 ? shipType : null,
     draught: positiveOrNull(fields.draught),
     destination: (typeof fields.destination === 'string' && fields.destination.trim()) || null,
     eta: fields.eta || null,

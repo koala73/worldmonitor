@@ -413,3 +413,26 @@ test('copied arrays expire with the snapshot, not with the last cached poll', as
   assert.deepEqual(await harness.fetchAisSignals(), { disruptions: [], density: [] });
   harness.disconnectAisStream();
 });
+
+test('a cancelled poll leaves the connection status and candidate state alone', async () => {
+  const pending = deferredSnapshot();
+  setup([response(7, true), pending.promise]);
+  const h = await loadHarness() as any;
+  const callback = () => {};
+  await h.registerAisCallback(callback);
+  assert.equal(h.getAisStatus().connected, true);
+  assert.equal(h.getAisCandidateDataState().mode, 'live');
+
+  h.testBreaker.clearCache();
+  const controller = new AbortController();
+  const poll = h.pollSnapshot(true, controller.signal);
+  await settleBackgroundWork();
+  controller.abort();
+  pending.reject(new DOMException('aborted', 'AbortError'));
+  await poll;
+
+  assert.equal(h.getAisStatus().connected, true, 'cancelling says nothing about the feed');
+  assert.equal(h.getAisCandidateDataState().mode, 'live');
+  h.unregisterAisCallback(callback);
+  h.disconnectAisStream();
+});

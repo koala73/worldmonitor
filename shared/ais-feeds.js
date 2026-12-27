@@ -107,7 +107,7 @@ function connectPelyr({ apiKey, url, testBbox }) {
   let droppedFrames = 0;
   return {
     url,
-    headers: { Authorization: `Bearer ${apiKey}` },
+    headers: { Authorization: `Bearer ${apiKey}`, 'User-Agent': 'WorldMonitor-Relay/1.0 (+https://www.worldmonitor.app)' },
     closeDetail: (code) => pelyrCloseDetail(code),
     decode(frame) {
       switch (frame?.type) {
@@ -118,7 +118,7 @@ function connectPelyr({ apiKey, url, testBbox }) {
           droppedFrames = 0;
           return { kind: 'subscribe', message: buildPelyrSubscription(testBbox) };
         case 'subscribed':
-          return { kind: 'log', level: 'log', message: `subscription active${frame.notes?.length ? `: ${frame.notes.join('; ')}` : ''}` };
+          return { kind: 'log', level: 'log', message: `subscription active${Array.isArray(frame.notes) && frame.notes.length ? `: ${frame.notes.map(String).join('; ')}` : ''}` };
         case 'heartbeat': {
           // Cumulative per connection, so only the increase is news.
           const increase = frame.dropped - droppedFrames;

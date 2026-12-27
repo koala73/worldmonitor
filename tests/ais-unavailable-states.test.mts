@@ -143,8 +143,8 @@ describe('military CII job', { concurrency: 4 }, () => {
   }
 
   /** Run the real job once and return the payload it left in Redis. */
-  async function run(t: TestContext, { ready, storedAgeMin, flights = [flight] }: {
-    ready: boolean; storedAgeMin?: number; flights?: object[];
+  async function run(t: TestContext, { ready, storedAgeMin, flights = [flight], failStoredRead = false }: {
+    ready: boolean; storedAgeMin?: number; flights?: object[]; failStoredRead?: boolean;
   }) {
     const store = new Map<string, string>([['military:flights:v1', JSON.stringify({ flights })]]);
     if (storedAgeMin !== undefined) {
@@ -154,6 +154,7 @@ describe('military CII job', { concurrency: 4 }, () => {
       let body = '';
       for await (const chunk of req) body += chunk;
       const [command, key, value] = body ? JSON.parse(body) : [];
+      if (failStoredRead && command === 'GET' && key === KEY) { res.statusCode = 500; res.end('{"error":"down"}'); return; }
       let result: unknown = 1;
       if (command === 'GET') result = store.get(key) ?? null;
       if (command === 'SET') { store.set(key, value); result = 'OK'; }
@@ -192,6 +193,11 @@ describe('military CII job', { concurrency: 4 }, () => {
     assert.equal(payload.aisAvailable, false);
     assert.deepEqual(payload.byCountry.IR, { ownFlights: 0, foreignFlights: 1 });
     assert.doesNotMatch(JSON.stringify(payload), /vessel|disruption/i);
+  });
+
+  it('leaves the stored counts alone when it cannot read them during an outage', async (t) => {
+    const payload = await run(t, { ready: false, storedAgeMin: 10, failStoredRead: true });
+    assert.deepEqual(payload.byCountry, { IR: row }, 'a failed read is not a missing key');
   });
 
   it('drops old vessel counts even when the flights read is what failed', async (t) => {

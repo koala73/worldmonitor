@@ -187,6 +187,15 @@ describe('relay vessel counts', () => {
     assert.deepEqual(byTheater['iran-theater'], { usni: 1 });
     assert.equal(totals.get('iran-theater'), 1);
   });
+
+  it('scores only the roster while AIS is down, so an AIS-only contact from before the outage drops out', () => {
+    const { bounds } = theater('iran-theater');
+    const at = { lat: (bounds.north + bounds.south) / 2, lon: (bounds.east + bounds.west) / 2 };
+    const candidateReports = new Map([[1, { name: 'USNS EXAMPLE', shipType: 35, timestamp: Date.now(), ...at }]]);
+    const { byTheater, totals } = relayVesselFunctions(relayDeps({ candidateReports })).theaterVesselCounts([], false);
+    assert.deepEqual(byTheater['iran-theater'], { usni: 0 });
+    assert.equal(totals.get('iran-theater'), 0, 'the score must agree with the recorded counts');
+  });
 });
 
 describe('relay vessel history', () => {

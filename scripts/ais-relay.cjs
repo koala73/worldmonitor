@@ -7762,14 +7762,20 @@ function recentMilitaryVesselNames() {
 function theaterVesselCounts(usniVessels, aisAvailable) {
   const byTheater = {};
   const totals = new Map();
-  const aisNames = recentMilitaryVesselNames();
+  const aisNames = aisAvailable ? recentMilitaryVesselNames() : [];
   for (const theater of POSTURE_THEATERS) {
-    const ais = militaryVesselsInBounds(theater.bounds);
-    const usni = countUsniVesselsInBounds(usniVessels, theater.bounds, aisNames);
-    byTheater[theater.id] = aisAvailable
-      ? { ais: ais.count, usni }
-      : { usni: countUsniVesselsInBounds(usniVessels, theater.bounds) };
-    totals.set(theater.id, ais.count + usni);
+    if (aisAvailable) {
+      const ais = militaryVesselsInBounds(theater.bounds);
+      const usni = countUsniVesselsInBounds(usniVessels, theater.bounds, aisNames);
+      byTheater[theater.id] = { ais: ais.count, usni };
+      totals.set(theater.id, ais.count + usni);
+    } else {
+      // Contacts retained from before the outage are history, so the score uses
+      // the same roster-only count that is recorded.
+      const roster = countUsniVesselsInBounds(usniVessels, theater.bounds);
+      byTheater[theater.id] = { usni: roster };
+      totals.set(theater.id, roster);
+    }
   }
   return { byTheater, totals };
 }
@@ -11905,7 +11911,7 @@ function processAisPosition(record, feed) {
     if ((reports.get(mmsi)?.source ?? source) !== source) reports.delete(mmsi);
   }
 
-  if (isLikelyMilitaryCandidate({ mmsi, name: record.name, shipType })) {
+  if (isLikelyMilitaryCandidate({ mmsi, name, shipType })) {
     candidateReports.set(mmsi, { mmsi, name, lat, lon, shipType, heading, speed, course, timestamp: now, source });
   }
 

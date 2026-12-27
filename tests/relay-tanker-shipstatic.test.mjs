@@ -164,6 +164,23 @@ describe('PositionReport classification through the cache', () => {
     h.position(positionFrame('211123415'));
     assert.equal(h.candidateReports.has('211123415'), false);
   });
+
+  it('treats ship type 0 on a position as unknown and keeps the cached tanker type', () => {
+    const h = harness();
+    h.staticData(staticFrame('211123416', 84));
+    h.position(positionFrame('211123416', { ShipType: 0 }));
+    assert.equal(h.tankerReports.get('211123416')?.shipType, 84);
+  });
+
+  it('matches a naval name from static data when the position frame carries no name', () => {
+    const h = harness();
+    h.staticData({
+      MetaData: { MMSI: '211123417', ShipName: '' },
+      Message: { ShipStaticData: { Type: 70, Name: 'USNS MERCY' } },
+    });
+    h.position(positionFrame('211123417'));
+    assert.equal(h.candidateReports.get('211123417')?.name, 'USNS MERCY');
+  });
 });
 
 describe('vesselMeta retention', () => {

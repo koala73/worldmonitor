@@ -95,7 +95,8 @@ describe('feed selection', () => {
 
   test('Pelyr sends its key in a header and subscribes only after the welcome', () => {
     const feed = only({ ...KEYS, AIS_FEED_PROVIDER: 'pelyr' });
-    assert.deepEqual(feed.headers, { Authorization: 'Bearer pk' });
+    assert.equal(feed.headers.Authorization, 'Bearer pk');
+    assert.match(feed.headers['User-Agent'], /^WorldMonitor-Relay\//);
     assert.equal(feed.subscription, undefined);
     assert.equal(feed.decode({ type: 'welcome' }).kind, 'subscribe');
     assert.equal(feed.closeDetail(4001).statusCode, 403);
