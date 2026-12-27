@@ -1,0 +1,828 @@
+// Spelled cardinals and the nearby count/event role of a number, used by the
+// brief translation number check. Conservative: an article that is also "one"
+// is not a count, and a lone English "one" is a count only in a person-count
+// construction that is not a speech act.
+
+const PERSON = 'person';
+const PERSON_KINDS = new Set([
+  PERSON, 'man', 'woman', 'child', 'soldier', 'civilian', 'victim', 'official',
+  'hostage', 'worker', 'officer', 'passenger', 'resident', 'protester',
+  'militant', 'fighter', 'guard', 'police', 'student', 'patient', 'refugee',
+  'migrant', 'prisoner', 'detainee', 'crew', 'pilot',
+]);
+
+const SPEECH_VERBS = new Set([
+  'said', 'says', 'say', 'told', 'tells', 'tell', 'described', 'describes',
+  'describe', 'reported', 'reports', 'report', 'announced', 'announces',
+  'announce', 'stated', 'states', 'added', 'adds', 'noted', 'notes',
+  'claimed', 'claims', 'warned', 'warns', 'asked', 'asks',
+]);
+
+const COUNT_NOUNS = new Set([
+  'person', 'people', 'man', 'men', 'woman', 'women', 'child', 'children',
+  'soldier', 'soldiers', 'civilian', 'civilians', 'victim', 'victims',
+  'hostage', 'hostages', 'worker', 'workers', 'officer', 'officers',
+  'passenger', 'passengers', 'resident', 'residents', 'protester', 'protesters',
+  'militant', 'militants', 'fighter', 'fighters', 'guard', 'guards',
+  'student', 'students', 'patient', 'patients', 'refugee', 'refugees',
+  'migrant', 'migrants', 'prisoner', 'prisoners', 'detainee', 'detainees',
+  'crew', 'pilot', 'pilots', 'fatality', 'fatalities', 'death', 'deaths',
+  'body', 'bodies',
+]);
+
+const ONE_SKIP_AFTER = /^(?:of|another|another's|another’s|and|or|to|in|out|dozen|half|point)\b/i;
+
+/** Event and entity stems, longest first at match time. */
+const ROLE_EVENTS = {
+  death: [
+    'killed', 'killing', 'kill', 'kills', 'dead', 'died', 'dies', 'death', 'deaths',
+    'fatality', 'fatalities', 'slain',
+    'getötet', 'tötete', 'töteten', 'tote', 'toten', 'toter', 'gestorben',
+    'tué', 'tués', 'tuée', 'tuées', 'mort', 'morts', 'morte', 'mortes',
+    'muerto', 'muertos', 'muerta', 'muertas', 'mató', 'mataron',
+    'ucciso', 'uccisi', 'uccisa', 'uccise', 'morto', 'morti',
+    'morto', 'mortos', 'morta', 'mortas',
+    'mort', 'morți', 'ucis', 'uciși',
+    'dood', 'doden', 'gedood', 'dodelijk',
+    'död', 'döda', 'dödade',
+    'zabity', 'zabici', 'zabitych', 'zginął', 'zginęli', 'śmierć',
+    'zabiti', 'mrtví', 'mrtvých', 'zemřel',
+    'poginuli', 'poginuo', 'mrtvi', 'ubijeni',
+    'убит', 'убиты', 'убитых', 'погиб', 'погибли', 'погибших', 'мертв',
+    'вбитий', 'вбиті', 'загинув', 'загинули', 'загиблих',
+    'убит', 'убити', 'загинали', 'мъртви',
+    'σκοτώθηκαν', 'νεκροί', 'νεκρός', 'θάνατοι',
+    'meghalt', 'meghaltak', 'halott', 'halottak',
+    'öldü', 'öldürüldü', 'ölü', 'ölüler',
+    'قتل', 'قتلى', 'قتيل', 'مقتل', 'توفي', 'وفاة',
+    'کشته', 'کشته‌شد', 'جان باخت',
+    '死亡', '丧生', '喪生', '遇难', '遇難', '身亡', '死去', '被杀', '被殺',
+    '死亡した', '死亡し', '死亡', '亡くなった', '殺害',
+    '사망', '숨졌', '숨진', '사망자',
+    'เสียชีวิต', 'เสียขีวิต', 'ตาย',
+    'thiệt mạng', 'tử vong', 'chết',
+    'मारे', 'मारा', 'मौत', 'मृत्यु',
+    'waliuawa', 'amekufa', 'kufa', 'waliokufa',
+  ],
+  injury: [
+    'injured', 'injuring', 'injury', 'injuries', 'wounded', 'wounding', 'hurt',
+    'verletzt', 'verletzte', 'verletzten', 'verletzter',
+    'blessé', 'blessés', 'blessée', 'blessées',
+    'herido', 'heridos', 'herida', 'heridas',
+    'ferito', 'feriti', 'ferita', 'ferite',
+    'ferido', 'feridos', 'ferida', 'feridas',
+    'rănit', 'răniți', 'răniți',
+    'gewond', 'gewonden',
+    'skadad', 'skadade',
+    'ranny', 'ranni', 'rannych',
+    'zraněn', 'zranění', 'zraněných',
+    'ozlijeđeni', 'ozlijeđen',
+    'ранен', 'ранены', 'раненых', 'пострадал', 'пострадали',
+    'поранений', 'поранені', 'поранених',
+    'ранен', 'ранени',
+    'τραυματίες', 'τραυματίας', 'τραυματίστηκαν',
+    'megsérült', 'sérült', 'sérültek',
+    'yaralı', 'yaralandı', 'yaralandılar',
+    'مصاب', 'مصابين', 'جرحى', 'جريح', 'أصيب', 'إصابة',
+    'زخمی', 'مجروح',
+    '受伤', '受傷', '負傷', '伤者', '傷者',
+    '負傷した', 'けが', '怪我',
+    '부상', '다쳤', '다친',
+    'บาดเจ็บ',
+    'bị thương', 'thương',
+    'घायल',
+    'walijeruhiwa', 'jeruhi',
+  ],
+  missing: ['missing', 'vermisst', 'disparu', 'desaparecido', '失踪', '失踪した', '실종', 'مفقود'],
+  arrested: ['arrested', 'detained', 'festgenommen', 'arrêté', 'detenido', '逮捕', 'اعتقل'],
+  displaced: ['displaced', 'evacuated', 'vertrieben', 'évacué', ' desplaz', 'نزوح', '疏散'],
+  speech: [
+    'said', 'says', 'told', 'described', 'describes', 'reported', 'announced',
+    'stated', 'claimed', 'warned', 'asked',
+    'sagte', 'sagten', 'beschrieb',
+    'dit', 'déclaré', 'décrit',
+    'dijo', 'dijo', 'afirmó',
+    'disse', 'ha detto',
+    'сказал', 'заявил', 'описал',
+    ' said',
+    '表示', '称', '稱', '说', '說',
+    '述べた', '語った', '話した',
+    '말했다', '말했다', '밝혔다',
+    'กล่าว',
+    'قال', 'أفاد', 'أوضح',
+  ],
+  rescued: ['pulled', 'rescued', 'saved', '救出', '救出された', 'gerettet', 'sauvé'],
+};
+
+const ROLE_ENTITIES = {
+  man: ['man', 'men', 'mann', 'mannes', 'homme', 'hombre', 'uomo', 'homem', ' mężczyzna', 'رجل', 'ชาย', '男性', '남자', '男'],
+  woman: ['woman', 'women', 'frau', 'femme', 'mujer', 'donna', 'امرأة', 'หญิง', '女性', '여자', '女'],
+  child: ['child', 'children', 'kind', 'kinder', 'enfant', 'enfants', 'niño', 'niños', 'bambino', 'طفل', 'أطفال', 'เด็ก', '子供', '子ども', '아이', '儿童', '兒童', '孩'],
+  soldier: ['soldier', 'soldiers', 'soldat', 'soldaten', 'soldado', 'جندي', 'جنود', 'ทหาร', '兵士', '군인', '士兵'],
+  civilian: ['civilian', 'civilians', 'zivilist', 'civil', 'مدني', 'พลเรือน', '民間人', '민간인', '平民'],
+  official: ['official', 'officials', 'spokesman', 'minister', 'witness', 'analyst', '当局者', '官员', '官員', '관계자', 'مسؤول', 'เจ้าหน้าที่'],
+  victim: ['victim', 'victims', ' Opfer', 'victime', 'ضحية', 'เหยื่อ', '被害者'],
+  person: [
+    'person', 'people', 'persons', 'human', 'humans',
+    'person', 'personen', 'mensch', 'menschen',
+    'personne', 'personnes', 'gens',
+    'persona', 'personas', 'gente',
+    'pessoa', 'pessoas',
+    'человек', 'человека', 'людей', 'люди',
+    'особа', 'людей',
+    'شخص', 'أشخاص', 'ناس',
+    ' نفر', 'افراد',
+    '人', '名', '명', 'คน',
+    'người',
+    'व्यक्ति', 'लोग',
+    'mtu', 'watu',
+  ],
+};
+
+const CJK_LANGS = new Set(['zh', 'zh-TW', 'ja', 'ko']);
+const PERSON_COUNTERS = {
+  ja: /^\s*(?:人|名)/u,
+  ko: /^\s*(?:명|사람)/u,
+  zh: /^\s*(?:人|名)/u,
+  'zh-TW': /^\s*(?:人|名)/u,
+  th: /^\s*คน/u,
+};
+
+const fold = (text) => text.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase();
+
+function addForms(map, value, forms) {
+  for (const form of forms) {
+    if (!form) continue;
+    map.set(fold(form), value);
+  }
+}
+
+function latinSpec({
+  units, teens = [], tens, hundred, scales, joins, oneArticles = [], extra = {},
+}) {
+  const map = new Map();
+  units.forEach((forms, i) => addForms(map, i, Array.isArray(forms) ? forms : [forms]));
+  teens.forEach((forms, i) => addForms(map, i + 10, Array.isArray(forms) ? forms : [forms]));
+  tens.forEach((forms, i) => addForms(map, (i + 2) * 10, Array.isArray(forms) ? forms : [forms]));
+  addForms(map, 100, Array.isArray(hundred) ? hundred : [hundred]);
+  for (const [forms, value] of scales) addForms(map, value, Array.isArray(forms) ? forms : [forms]);
+  for (const [form, value] of Object.entries(extra)) map.set(fold(form), value);
+  return {
+    map,
+    joins: new Set(joins.map(fold)),
+    oneArticles: new Set(oneArticles.map(fold)),
+    hundred: 100,
+    scales: new Map(scales.flatMap(([forms, value]) => (Array.isArray(forms) ? forms : [forms]).map((f) => [fold(f), value]))),
+  };
+}
+
+function germanCompounds(map) {
+  const unit = ['', 'ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun'];
+  const tens = ['', '', 'zwanzig', 'dreißig', 'vierzig', 'fünfzig', 'sechzig', 'siebzig', 'achtzig', 'neunzig'];
+  for (let t = 2; t <= 9; t += 1) {
+    for (let u = 1; u <= 9; u += 1) {
+      map.set(fold(`${unit[u]}und${tens[t]}`), t * 10 + u);
+      if (t === 3) map.set(fold(`${unit[u]}unddreissig`), 30 + u);
+      if (u === 5) map.set(fold(`funfund${tens[t]}`), t * 10 + 5);
+    }
+  }
+}
+
+function frenchCompounds(map) {
+  const units = ['', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf'];
+  for (let u = 1; u <= 9; u += 1) {
+    map.set(fold(`soixante-${units[u]}`), 60 + u);
+    map.set(fold(`soixante${units[u]}`), 60 + u);
+    map.set(fold(`quatre-vingt-${units[u]}`), 80 + u);
+    map.set(fold(`quatrevingt${units[u]}`), 80 + u);
+  }
+  map.set(fold('soixante-dix'), 70);
+  map.set(fold('soixante-et-onze'), 71);
+  map.set(fold('soixanteet onze'), 71);
+  const teens = ['dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize'];
+  teens.forEach((w, i) => {
+    map.set(fold(`soixante-${w}`), 70 + i);
+    map.set(fold(`quatre-vingt-${w}`), 90 + i);
+  });
+  map.set(fold('quatre-vingts'), 80);
+  map.set(fold('quatre-vingt'), 80);
+}
+
+const SPECS = {};
+
+SPECS.de = latinSpec({
+  units: [['null'], ['eins', 'eine', 'einer', 'eines', 'einem', 'einen'], ['zwei'], ['drei'], ['vier'], ['fünf', 'funf'], ['sechs'], ['sieben'], ['acht'], ['neun']],
+  teens: ['zehn', 'elf', 'zwölf', 'zwoelf', 'dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn'],
+  tens: ['zwanzig', ['dreißig', 'dreissig'], 'vierzig', 'fünfzig', 'sechzig', 'siebzig', 'achtzig', 'neunzig'],
+  hundred: ['hundert', 'einhundert'],
+  scales: [[['tausend'], 1e3], [['million', 'millionen'], 1e6], [['milliarde', 'milliarden'], 1e9], [['billion', 'billionen'], 1e12]],
+  joins: ['und'],
+  oneArticles: ['eine', 'einer', 'eines', 'einem', 'einen', 'ein'],
+});
+germanCompounds(SPECS.de.map);
+SPECS.de.map.set(fold('ein'), 1);
+
+SPECS.nl = latinSpec({
+  units: ['nul', ['een'], 'twee', 'drie', 'vier', 'vijf', 'zes', 'zeven', 'acht', 'negen'],
+  teens: ['tien', 'elf', 'twaalf', 'dertien', 'veertien', 'vijftien', 'zestien', 'zeventien', 'achttien', 'negentien'],
+  tens: ['twintig', 'dertig', 'veertig', 'vijftig', 'zestig', 'zeventig', 'tachtig', 'negentig'],
+  hundred: ['honderd'],
+  scales: [[['duizend'], 1e3], [['miljoen'], 1e6], [['miljard'], 1e9]],
+  joins: ['en'],
+  oneArticles: ['een'],
+});
+
+SPECS.sv = latinSpec({
+  units: ['noll', ['en', 'ett'], 'två', 'tre', 'fyra', 'fem', 'sex', 'sju', 'åtta', 'nio'],
+  teens: ['tio', 'elva', 'tolv', 'tretton', 'fjorton', 'femton', 'sexton', 'sjutton', 'arton', 'nitton'],
+  tens: ['tjugo', 'trettio', 'fyrtio', 'femtio', 'sextio', 'sjuttio', 'åttio', 'nittio'],
+  hundred: ['hundra', 'etthundra'],
+  scales: [[['tusen'], 1e3], [['miljon', 'miljoner'], 1e6], [['miljard', 'miljarder'], 1e9]],
+  joins: [],
+  oneArticles: ['en', 'ett'],
+});
+
+SPECS.fr = latinSpec({
+  units: [['zéro'], ['un', 'une'], ['deux'], ['trois'], ['quatre'], ['cinq'], ['six'], ['sept'], ['huit'], ['neuf']],
+  teens: ['dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize', ['dix-sept', 'dixsept'], ['dix-huit', 'dixhuit'], ['dix-neuf', 'dixneuf']],
+  tens: ['vingt', 'trente', 'quarante', 'cinquante', 'soixante'],
+  hundred: ['cent', 'cents'],
+  scales: [[['mille'], 1e3], [['million', 'millions'], 1e6], [['milliard', 'milliards'], 1e9]],
+  joins: ['et'],
+  oneArticles: ['un', 'une'],
+});
+frenchCompounds(SPECS.fr.map);
+
+SPECS.es = latinSpec({
+  units: ['cero', ['uno', 'un', 'una'], 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'],
+  teens: ['diez', 'once', 'doce', 'trece', 'catorce', 'quince', ['dieciséis', 'dieciseis'], 'diecisiete', 'dieciocho', 'diecinueve'],
+  tens: ['veinte', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'],
+  hundred: ['cien', 'ciento'],
+  scales: [[['mil'], 1e3], [['millón', 'millon', 'millones'], 1e6], [['millardo'], 1e9]],
+  joins: ['y'],
+  oneArticles: ['un', 'uno', 'una'],
+  extra: {
+    veintiuno: 21, veintiún: 21, veintiun: 21, veintidós: 22, veintidos: 22, veintitrés: 23, veintitres: 23,
+    veinticuatro: 24, veinticinco: 25, veintiséis: 26, veintiseis: 26, veintisiete: 27, veintiocho: 28, veintinueve: 29,
+  },
+});
+
+SPECS.it = latinSpec({
+  units: ['zero', ['uno', 'un', 'una'], 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'],
+  teens: ['dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove'],
+  tens: ['venti', 'trenta', 'quaranta', 'cinquanta', 'sessanta', 'settanta', 'ottanta', 'novanta'],
+  hundred: ['cento'],
+  scales: [[['mila', 'mille'], 1e3], [['milione', 'milioni'], 1e6], [['miliardo', 'miliardi'], 1e9]],
+  joins: [],
+  oneArticles: ['un', 'uno', 'una'],
+});
+{
+  const units = ['', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'];
+  const tens = ['', '', 'venti', 'trenta', 'quaranta', 'cinquanta', 'sessanta', 'settanta', 'ottanta', 'novanta'];
+  for (let t = 2; t <= 9; t += 1) {
+    for (let u = 1; u <= 9; u += 1) {
+      const stem = u === 1 || u === 8 ? tens[t].slice(0, -1) : tens[t];
+      SPECS.it.map.set(fold(`${stem}${units[u]}`), t * 10 + u);
+    }
+  }
+}
+
+SPECS.pt = latinSpec({
+  units: ['zero', ['um', 'uma'], ['dois', 'duas'], ['três', 'tres'], 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove'],
+  teens: ['dez', 'onze', 'doze', 'treze', ['catorze', 'quatorze'], 'quinze', ['dezesseis', 'dezasseis'], 'dezessete', 'dezoito', 'dezenove'],
+  tens: ['vinte', 'trinta', 'quarenta', 'cinquenta', 'sessenta', 'setenta', 'oitenta', 'noventa'],
+  hundred: ['cem', 'cento'],
+  scales: [[['mil'], 1e3], [['milhão', 'milhao', 'milhões', 'milhoes'], 1e6], [['bilhão', 'bilhao', 'bilhões'], 1e9]],
+  joins: ['e'],
+  oneArticles: ['um', 'uma'],
+});
+
+SPECS.ro = latinSpec({
+  units: ['zero', ['unu', 'un', 'o'], ['doi', 'două', 'doua'], 'trei', 'patru', 'cinci', ['șase', 'sase'], ['șapte', 'sapte'], 'opt', ['nouă', 'noua']],
+  teens: ['zece', 'unsprezece', 'doisprezece', 'treisprezece', 'paisprezece', 'cincisprezece', 'șaisprezece', 'șaptesprezece', 'optsprezece', 'nouăsprezece'],
+  tens: ['douăzeci', 'treizeci', 'patruzeci', 'cincizeci', 'șaizeci', 'șaptezeci', 'optzeci', 'nouăzeci'],
+  hundred: ['sută', 'suta'],
+  scales: [[['mie', 'mii'], 1e3], [['milion', 'milioane'], 1e6], [['miliard', 'miliarde'], 1e9]],
+  joins: ['și', 'si', 'de'],
+  oneArticles: ['un', 'o', 'unu'],
+});
+
+SPECS.pl = latinSpec({
+  units: ['zero', ['jeden', 'jedna', 'jedno'], ['dwa', 'dwie'], 'trzy', 'cztery', ['pięć', 'piec'], 'sześć', 'siedem', 'osiem', 'dziewięć'],
+  teens: ['dziesięć', 'jedenaście', 'dwanaście', 'trzynaście', 'czternaście', 'piętnaście', 'szesnaście', 'siedemnaście', 'osiemnaście', 'dziewiętnaście'],
+  tens: ['dwadzieścia', 'trzydzieści', 'czterdzieści', 'pięćdziesiąt', 'sześćdziesiąt', 'siedemdziesiąt', 'osiemdziesiąt', 'dziewięćdziesiąt'],
+  hundred: ['sto'],
+  scales: [[['tysiąc', 'tysiące', 'tysięcy'], 1e3], [['milion', 'miliony', 'milionów'], 1e6], [['miliard', 'miliardy'], 1e9]],
+  joins: [],
+  oneArticles: [],
+});
+
+SPECS.cs = latinSpec({
+  units: ['nula', ['jeden', 'jedna', 'jedno'], ['dva', 'dvě', 'dve'], ['tři', 'tri'], ['čtyři', 'ctyri'], ['pět', 'pet'], ['šest', 'sest'], 'sedm', 'osm', ['devět', 'devet']],
+  teens: ['deset', 'jedenáct', 'dvanáct', 'třináct', 'čtrnáct', 'patnáct', 'šestnáct', 'sedmnáct', 'osmnáct', 'devatenáct'],
+  tens: ['dvacet', 'třicet', 'čtyřicet', 'padesát', 'šedesát', 'sedmdesát', 'osmdesát', 'devadesát'],
+  hundred: ['sto'],
+  scales: [[['tisíc', 'tisíce'], 1e3], [['milion', 'miliony', 'milión'], 1e6], [['miliarda', 'miliardy'], 1e9]],
+  joins: [],
+  oneArticles: [],
+});
+
+SPECS.hr = latinSpec({
+  units: ['nula', ['jedan', 'jedna', 'jedno'], ['dva', 'dvije'], 'tri', ['četiri', 'cetiri'], 'pet', ['šest', 'sest'], 'sedam', 'osam', 'devet'],
+  teens: ['deset', 'jedanaest', 'dvanaest', 'trinaest', 'četrnaest', 'petnaest', 'šesnaest', 'sedamnaest', 'osamnaest', 'devetnaest'],
+  tens: ['dvadeset', 'trideset', 'četrdeset', 'pedeset', 'šezdeset', 'sedamdeset', 'osamdeset', 'devedeset'],
+  hundred: ['sto'],
+  scales: [[['tisuća', 'tisuće', 'tisuću'], 1e3], [['milijun', 'milijuna'], 1e6], [['milijarda', 'milijarde'], 1e9]],
+  joins: [],
+  oneArticles: [],
+});
+
+SPECS.hu = latinSpec({
+  units: ['nulla', 'egy', ['kettő', 'ketto', 'két', 'ket'], ['három', 'harom'], ['négy', 'negy'], ['öt', 'ot'], 'hat', ['hét', 'het'], 'nyolc', 'kilenc'],
+  teens: [['tíz', 'tiz'], 'tizenegy', 'tizenkettő', 'tizenhárom', 'tizennégy', 'tizenöt', 'tizenhat', 'tizenhét', 'tizennyolc', 'tizenkilenc'],
+  tens: [['húsz', 'husz'], 'harminc', 'negyven', 'ötven', 'hatvan', 'hetven', 'nyolcvan', 'kilencven'],
+  hundred: ['száz', 'szaz'],
+  scales: [[['ezer'], 1e3], [['millió', 'millio'], 1e6], [['milliárd', 'milliard'], 1e9]],
+  joins: [],
+  oneArticles: ['egy'],
+});
+
+SPECS.tr = latinSpec({
+  units: [['sıfır', 'sifir'], 'bir', 'iki', ['üç', 'uc'], ['dört', 'dort'], ['beş', 'bes'], ['altı', 'alti'], 'yedi', 'sekiz', 'dokuz'],
+  teens: [],
+  tens: [],
+  hundred: 'yüz',
+  scales: [[['bin'], 1e3], [['milyon'], 1e6], [['milyar'], 1e9]],
+  joins: [],
+  oneArticles: ['bir'],
+});
+[['on', 10], ['yirmi', 20], ['otuz', 30], ['kırk', 40], ['kirk', 40], ['elli', 50], ['altmış', 60], ['altmis', 60], ['yetmiş', 70], ['yetmis', 70], ['seksen', 80], ['doksan', 90]]
+  .forEach(([w, n]) => SPECS.tr.map.set(fold(w), n));
+
+SPECS.vi = latinSpec({
+  units: ['không', ['một', 'mot'], 'hai', 'ba', ['bốn', 'bon'], ['năm', 'nam'], ['sáu', 'sau'], ['bảy', 'bay'], ['tám', 'tam'], ['chín', 'chin']],
+  teens: [],
+  tens: [],
+  hundred: ['trăm', 'tram'],
+  scales: [[['nghìn', 'ngàn', 'nghin', 'ngan'], 1e3], [['triệu', 'trieu'], 1e6], [['tỷ', 'ty'], 1e9]],
+  joins: ['lẻ', 'le', 'mươi', 'muoi'],
+  oneArticles: ['một', 'mot'],
+});
+SPECS.vi.map.set(fold('mười'), 10);
+SPECS.vi.map.set(fold('muoi'), 10);
+for (let t = 2; t <= 9; t += 1) {
+  SPECS.vi.map.set(fold(`${['', '', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'][t]} mươi`), t * 10);
+}
+
+SPECS.sw = latinSpec({
+  units: ['sifuri', 'moja', 'mbili', 'tatu', 'nne', 'tano', 'sita', 'saba', 'nane', 'tisa'],
+  teens: [],
+  tens: [],
+  hundred: ['mia'],
+  scales: [[['elfu'], 1e3], [['milioni'], 1e6], [['bilioni'], 1e9]],
+  joins: ['na'],
+  oneArticles: [],
+});
+['ishirini', 'thelathini', 'arobaini', 'hamsini', 'sitini', 'sabini', 'themanini', 'tisini']
+  .forEach((w, i) => SPECS.sw.map.set(fold(w), (i + 2) * 10));
+SPECS.sw.map.set(fold('kumi'), 10);
+
+function slavicCyrillic(units, teens, tens, hundred, scales, extras = {}) {
+  return latinSpec({ units, teens, tens, hundred, scales, joins: ['и', 'і', 'й'], oneArticles: [], extra: extras });
+}
+
+SPECS.ru = slavicCyrillic(
+  ['ноль', ['один', 'одна', 'одно'], ['два', 'две'], 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять'],
+  ['десять', 'одиннадцать', 'двенадцать', 'тринадцать', 'четырнадцать', 'пятнадцать', 'шестнадцать', 'семнадцать', 'восемнадцать', 'девятнадцать'],
+  ['двадцать', 'тридцать', 'сорок', 'пятьдесят', 'шестьдесят', 'семьдесят', 'восемьдесят', 'девяносто'],
+  ['сто'],
+  [[['тысяча', 'тысячи', 'тысяч'], 1e3], [['миллион', 'миллиона', 'миллионов'], 1e6], [['миллиард', 'миллиарда', 'миллиардов'], 1e9]],
+);
+SPECS.uk = slavicCyrillic(
+  ['нуль', ['один', 'одна', 'одне'], ['два', 'дві'], 'три', 'чотири', 'пʼять', "п'ять", 'шість', 'сім', 'вісім', 'девʼять', "дев'ять"],
+  ['десять', 'одинадцять', 'дванадцять', 'тринадцять', 'чотирнадцять', 'пʼятнадцять', 'шістнадцять', 'сімнадцять', 'вісімнадцять', 'девʼятнадцять'],
+  ['двадцять', 'тридцять', 'сорок', 'пʼятдесят', 'шістдесят', 'сімдесят', 'вісімдесят', 'девʼяносто'],
+  ['сто'],
+  [[['тисяча', 'тисячі', 'тисяч'], 1e3], [['мільйон', 'мільйона', 'мільйонів'], 1e6], [['мільярд'], 1e9]],
+);
+SPECS.bg = slavicCyrillic(
+  ['нула', ['един', 'една', 'едно'], ['два', 'две'], 'три', 'четири', 'пет', 'шест', 'седем', 'осем', 'девет'],
+  ['десет', 'единадесет', 'дванадесет', 'тринадесет', 'четиринадесет', 'петнадесет', 'шестнадесет', 'седемнадесет', 'осемнадесет', 'деветнадесет'],
+  ['двадесет', 'тридесет', 'четиридесет', 'петдесет', 'шестдесет', 'седемдесет', 'осемдесет', 'деветдесет'],
+  ['сто'],
+  [[['хиляда', 'хиляди'], 1e3], [['милион', 'милиона'], 1e6], [['милиард'], 1e9]],
+);
+
+SPECS.el = latinSpec({
+  units: ['μηδέν', ['ένα', 'ένας', 'μία', 'μια'], ['δύο', 'δυο'], ['τρία', 'τρεις'], ['τέσσερα', 'τέσσερις'], 'πέντε', 'έξι', ['επτά', 'εφτά'], ['οκτώ', 'οχτώ'], ['εννέα', 'εννιά']],
+  teens: ['δέκα', 'έντεκα', 'δώδεκα', 'δεκατρία', 'δεκατέσσερα', 'δεκαπέντε', 'δεκαέξι', 'δεκαεπτά', 'δεκαοκτώ', 'δεκαεννέα'],
+  tens: ['είκοσι', 'τριάντα', 'σαράντα', 'πενήντα', 'εξήντα', 'εβδομήντα', 'ογδόντα', 'ενενήντα'],
+  hundred: ['εκατό'],
+  scales: [[['χίλια', 'χιλιάδες'], 1e3], [['εκατομμύριο', 'εκατομμύρια'], 1e6], [['δισεκατομμύριο'], 1e9]],
+  joins: ['και'],
+  oneArticles: ['ένα', 'ένας', 'μία', 'μια'],
+});
+SPECS.el.map.set(fold('τρία'), 3);
+SPECS.el.map.set(fold('τρεις'), 3);
+
+function arabicLike(units, tens, hundred, scales, joins, oneArticles) {
+  const spec = latinSpec({ units, teens: [], tens, hundred, scales, joins, oneArticles });
+  // 11-19
+  const teenUnits = units.slice(1, 10);
+  teenUnits.forEach((forms, i) => {
+    for (const form of (Array.isArray(forms) ? forms : [forms])) {
+      spec.map.set(fold(`${form} عشر`), i + 11);
+      spec.map.set(fold(`${form}عشر`), i + 11);
+    }
+  });
+  spec.map.set(fold('عشر'), 10);
+  spec.map.set(fold('عشرة'), 10);
+  return spec;
+}
+
+SPECS.ar = arabicLike(
+  [
+    ['صفر'],
+    ['واحد', 'واحدة', 'أحد', 'احد', 'إحدى', 'احدى'],
+    ['اثنان', 'اثنين', 'اثنتان', 'اثنتين', 'اثنا'],
+    ['ثلاثة', 'ثلاث'],
+    ['أربعة', 'اربعة', 'أربع', 'اربع'],
+    ['خمسة', 'خمس'],
+    ['ستة', 'ست'],
+    ['سبعة', 'سبع'],
+    ['ثمانية', 'ثماني', 'ثمان'],
+    ['تسعة', 'تسع'],
+  ],
+  [
+    ['عشرون', 'عشرين'],
+    ['ثلاثون', 'ثلاثين'],
+    ['أربعون', 'اربعون', 'أربعين', 'اربعين'],
+    ['خمسون', 'خمسين'],
+    ['ستون', 'ستين'],
+    ['سبعون', 'سبعين'],
+    ['ثمانون', 'ثمانين'],
+    ['تسعون', 'تسعين'],
+  ],
+  ['مئة', 'مائة', 'مئه'],
+  [[['ألف', 'الف', 'آلاف', 'الاف'], 1e3], [['مليون', 'ملايين'], 1e6], [['مليار', 'مليارات'], 1e9]],
+  ['و'],
+  [],
+);
+
+SPECS.fa = latinSpec({
+  units: [
+    ['صفر'], ['یک', 'يه'], ['دو'], ['سه'], ['چهار'], ['پنج'], ['شش'], ['هفت'], ['هشت'], ['نه'],
+  ],
+  teens: ['ده', 'یازده', 'دوازده', 'سیزده', 'چهارده', 'پانزده', 'شانزده', 'هفده', 'هجده', 'نوزده'],
+  tens: ['بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'],
+  hundred: ['صد', 'یکصد'],
+  scales: [[['هزار'], 1e3], [['میلیون'], 1e6], [['میلیارد'], 1e9]],
+  joins: ['و'],
+  oneArticles: ['یک'],
+});
+
+const HI_1_100 = [
+  '', 'एक', 'दो', 'तीन', 'चार', 'पाँच', 'पांच', 'छह', 'सात', 'आठ', 'नौ', 'दस',
+  'ग्यारह', 'बारह', 'तेरह', 'चौदह', 'पंद्रह', 'सोलह', 'सत्रह', 'अठारह', 'उन्नीस', 'बीस',
+  'इक्कीस', 'बाईस', 'तेईस', 'चौबीस', 'पच्चीस', 'छब्बीस', 'सत्ताईस', 'अट्ठाईस', 'उनतीस', 'तीस',
+  'इकतीस', 'बत्तीस', 'तैंतीस', 'चौंतीस', 'पैंतीस', 'छत्तीस', 'सैंतीस', 'अड़तीस', 'उनतालीस', 'चालीस',
+  'इकतालीस', 'बयालीस', 'तैंतालीस', 'चौवालीस', 'पैंतालीस', 'छियालीस', 'सैंतालीस', 'अड़तालीस', 'उनचास', 'पचास',
+  'इक्यावन', 'बावन', 'तिरेपन', 'चौवन', 'पचपन', 'छप्पन', 'सत्तावन', 'अट्ठावन', 'उनसठ', 'साठ',
+  'इकसठ', 'बासठ', 'तिरेसठ', 'चौंसठ', 'पैंसठ', 'छियासठ', 'सड़सठ', 'अड़सठ', 'उनहत्तर', 'सत्तर',
+  'इकहत्तर', 'बहत्तर', 'तिहत्तर', 'चौहत्तर', 'पचहत्तर', 'छिहत्तर', 'सतहत्तर', 'अठहत्तर', 'उनासी', 'अस्सी',
+  'इक्यासी', 'बयासी', 'तिरासी', 'चौरासी', 'पचासी', 'छियासी', 'सत्तासी', 'अट्ठासी', 'नवासी', 'नब्बे',
+  'इक्यानवे', 'बानवे', 'तिरानवे', 'चौरानवे', 'पचानवे', 'छियानवे', 'सत्तानवे', 'अट्ठानवे', 'निन्यानवे', 'सौ',
+];
+SPECS.hi = latinSpec({
+  units: [], teens: [], tens: [], hundred: ['सौ'],
+  scales: [[['हज़ार', 'हजार'], 1e3], [['लाख'], 1e5], [['करोड़', 'करोड'], 1e7]],
+  joins: [], oneArticles: [],
+});
+HI_1_100.forEach((w, i) => { if (w) SPECS.hi.map.set(fold(w), i); });
+SPECS.hi.map.set(fold('पांच'), 5);
+
+SPECS.th = latinSpec({
+  units: ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'],
+  teens: [],
+  tens: [],
+  hundred: ['ร้อย'],
+  scales: [[['พัน'], 1e3], [['หมื่น'], 1e4], [['แสน'], 1e5], [['ล้าน'], 1e6]],
+  joins: [],
+  oneArticles: [],
+});
+SPECS.th.map.set(fold('สิบ'), 10);
+SPECS.th.map.set(fold('ยี่สิบ'), 20);
+SPECS.th.map.set(fold('เอ็ด'), 1);
+
+const CJK_DIGITS = {
+  零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+  일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9, 영: 0,
+};
+const CJK_SCALES = { 十: 10, 십: 10, 百: 100, 백: 100, 千: 1e3, 천: 1e3, 万: 1e4, 萬: 1e4, 만: 1e4, 亿: 1e8, 億: 1e8, 억: 1e8, 兆: 1e12, 조: 1e12 };
+
+function tokenizeLatin(text) {
+  const tokens = [];
+  const re = /\p{L}[\p{L}\p{M}'’'-]+|\p{L}/gu;
+  for (const m of text.matchAll(re)) tokens.push({ word: m[0], start: m.index, end: m.index + m[0].length });
+  return tokens;
+}
+
+function parseCjkNumber(run) {
+  let total = 0;
+  let current = 0;
+  let seen = Boolean(0);
+  for (const ch of run) {
+    if (ch in CJK_DIGITS) {
+      current = CJK_DIGITS[ch];
+      seen = Boolean(1);
+    } else if (ch in CJK_SCALES) {
+      const scale = CJK_SCALES[ch];
+      if (scale >= 1e4) {
+        total = (total + (current || 1)) * scale;
+        current = 0;
+      } else {
+        current = (current || 1) * scale;
+        total += current;
+        current = 0;
+      }
+      seen = Boolean(1);
+    } else return null;
+  }
+  return seen ? total + current : null;
+}
+
+const CJK_COUNTER_RE = /^(?:人|名|个|個|名|位|名|件|艘|架|辆|輛|名)/u;
+const KO_COUNTER_RE = /^\s*(?:명|사람|개|대|척|명)/u;
+
+function extractCjk(text, lang) {
+  const out = [];
+  const re = lang === 'ko'
+    ? /[영일이삼사오육칠팔구십백천만억조]+/gu
+    : /[零〇一二两兩三四五六七八九十百千万萬亿億兆]+/gu;
+  for (const m of text.matchAll(re)) {
+    const raw = m[0];
+    const after = text.slice(m.index + raw.length);
+    const before = text.slice(Math.max(0, m.index - 1), m.index);
+    // Scale characters attached to a digit (300万) are read by the digit parser.
+    if (/^\d$/.test(before) && /^[万萬亿億千百兆조만억천백]+$/.test(raw)) continue;
+    // 三月 is March, not three.
+    if (/^[月월]$/u.test(after) && raw.length <= 2) continue;
+    // Lone Korean syllables are particles or verb stems (이, 사 in 사망).
+    if (lang === 'ko' && raw.length === 1 && !KO_COUNTER_RE.test(after)) continue;
+    // Lone 一/일 is usually not a count unless a person counter follows.
+    if ((raw === '一' || raw === '일') && !PERSON_COUNTERS[lang]?.test(after)) continue;
+    // A lone CJK digit needs a counter; compounds such as 七十 do not.
+    if (lang !== 'ko' && raw.length === 1 && CJK_DIGITS[raw] > 0 && CJK_DIGITS[raw] < 10
+      && !PERSON_COUNTERS[lang]?.test(after) && !CJK_COUNTER_RE.test(after)) continue;
+    const value = parseCjkNumber(raw);
+    if (value == null || value === 0) continue;
+    if (/\d\s*$/.test(text.slice(0, m.index))) continue;
+    out.push({ value, start: m.index, end: m.index + raw.length, spelled: Boolean(1) });
+  }
+  return out;
+}
+
+function extractThai(text) {
+  const spec = SPECS.th;
+  const words = [...spec.map.keys()].sort((a, b) => b.length - a.length);
+  const folded = fold(text);
+  const out = [];
+  let i = 0;
+  while (i < folded.length) {
+    const hit = words.find((w) => folded.startsWith(w, i));
+    if (!hit) { i += 1; continue; }
+    // Thai writes no spaces, so a number word must be a whole token or sit
+    // beside a counter; otherwise สาม inside another word is a Boolean(0) count.
+    const before = i === 0 ? ' ' : folded[i - 1];
+    const afterIdx = i + hit.length;
+    const after = folded.slice(afterIdx);
+    const bounded = /[\s\d]/.test(before) || i === 0;
+    const counter = /^(?:\s*คน|\s*ชั่วโมง)/u.test(after);
+    if (!bounded && !counter) { i += 1; continue; }
+    // Parse a Thai run: tens, units, สิบ, เอ็ด.
+    let j = i;
+    let value = 0;
+    let last = '';
+    while (j < folded.length) {
+      const next = words.find((w) => folded.startsWith(w, j));
+      if (!next) break;
+      const n = spec.map.get(next);
+      if (n === 10 && last === 'unit') break;
+      if (n >= 10 && n < 100 && n % 10 === 0) { value += n; last = 'ten'; }
+      else if (n < 10) { value += n; last = 'unit'; }
+      else if (n >= 100) {
+        value = (value || 1) * n;
+        last = 'scale';
+      } else break;
+      j += next.length;
+    }
+    if (j > i && value > 0) {
+      // Map folded indexes approximately onto original by walking Thai chars.
+      out.push({ value, start: i, end: j, spelled: Boolean(1), folded: Boolean(1) });
+      i = j;
+    } else i += 1;
+  }
+  // Thai folding does not change indexes: Thai has no combining marks that NFKD strips in these words.
+  return out.map((n) => ({ ...n, start: n.start, end: n.end }));
+}
+
+function tokenValue(spec, token) {
+  const folded = fold(token.word.replace(/[-'’]/g, ''));
+  if (spec.map.has(folded)) return spec.map.get(folded);
+  const hyphen = fold(token.word);
+  if (spec.map.has(hyphen)) return spec.map.get(hyphen);
+  // Arabic accusative alef and attached و/ف/ب/ل/ك/ال. Fold first so tanween is gone.
+  const acc = folded.replace(/ا$/u, '');
+  if (acc !== folded && spec.map.has(acc)) return spec.map.get(acc);
+  // Monday is الاثنين ("the two"), so that token is never a count.
+  if (/^الاثنين$|^الاثنان$/u.test(folded)) return undefined;
+  const noAl = folded.replace(/^ال/u, '');
+  if (noAl !== folded && spec.map.has(noAl)) return spec.map.get(noAl);
+  const proclitic = folded.replace(/^[وفبلك]/u, '');
+  if (proclitic !== folded && spec.map.has(proclitic)) return spec.map.get(proclitic);
+  const procliticAl = proclitic.replace(/^ال/u, '');
+  if (procliticAl !== folded && spec.map.has(procliticAl)) return spec.map.get(procliticAl);
+  const procliticAcc = proclitic.replace(/ا$/u, '');
+  if (procliticAcc !== folded && spec.map.has(procliticAcc)) return spec.map.get(procliticAcc);
+  return undefined;
+}
+
+function extractLatin(text, spec) {
+  const tokens = tokenizeLatin(text);
+  const out = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const first = tokenValue(spec, tokens[i]);
+    if (first == null) continue;
+    // Article "one" is not a count.
+    if (first === 1 && spec.oneArticles.has(fold(tokens[i].word)) && tokenValue(spec, tokens[i + 1] ?? { word: '' }) == null) {
+      continue;
+    }
+    let value = 0;
+    let current = 0;
+    let end = i;
+    let usedScale = 1;
+    let saw = Boolean(0);
+    for (let j = i; j < tokens.length; j += 1) {
+      const between = j === i ? '' : text.slice(tokens[j - 1].end, tokens[j].start);
+      const foldedTok = fold(tokens[j].word);
+      const procliticJoin = [...spec.joins].some((join) => {
+        if (!foldedTok.startsWith(join)) return Boolean(0);
+        const rest = foldedTok.slice(join.length).replace(/^ال/u, '');
+        return spec.map.has(rest) || spec.map.has(foldedTok.slice(join.length));
+      });
+      if (j > i && !/^[\s-]*$/.test(between) && !spec.joins.has(foldedTok) && !procliticJoin) break;
+      if (j > i && spec.joins.has(foldedTok)) continue;
+      const n = tokenValue(spec, tokens[j]);
+      if (n == null) break;
+      if (n >= 1e3) {
+        current = (current || 1) * n;
+        value += current;
+        current = 0;
+        usedScale = n;
+      } else if (n === 100) {
+        current = (current || 1) * 100;
+      } else if (n >= 20 && n < 100) {
+        current += n;
+      } else {
+        current += n;
+      }
+      saw = Boolean(1);
+      end = j;
+      // Stop a run after a scale plus a following small number that starts a new count? keep going while number words.
+    }
+    if (!saw) continue;
+    value += current;
+    // Skip a lone article that survived.
+    if (value === 1 && spec.oneArticles.has(fold(tokens[i].word)) && end === i) {
+      i = end;
+      continue;
+    }
+    // A bare scale word ("mil", "milioni", "mii") belongs to a neighbouring digit.
+    if (value >= 1e3 && end === i && spec.scales.has(fold(tokens[i].word))) {
+      i = end;
+      continue;
+    }
+    // "3 mil millones" / "3 mila miliardi": the scale phrase belongs to the digit.
+    if (/\d\s*$/.test(text.slice(0, tokens[i].start))) {
+      i = end;
+      continue;
+    }
+    // "واحدة من" is "one of", not a count.
+    if (value === 1 && /^\s*من(?!\p{L})/u.test(text.slice(tokens[end].end))) {
+      i = end;
+      continue;
+    }
+    // "آن واحد", "يوم واحد", "مليون واحد": not a count of one.
+    if (value === 1 && /(?:^|[^\p{L}])(?:يوم|أسبوع|شهر|عام|ساعة|سنة|ليلة|آن|وقت|ألف|مليون|مليار)\s+$/u.test(text.slice(0, tokens[i].start))) {
+      i = end;
+      continue;
+    }
+    // "جنديين اثنين" is one dual, already read by WORD_NUMBERS.
+    if (value === 2 && /(?:ين|ان)\s*$/u.test(text.slice(0, tokens[i].start))) {
+      i = end;
+      continue;
+    }
+    out.push({
+      value,
+      start: tokens[i].start,
+      end: tokens[end].end,
+      spelled: Boolean(1),
+      scaled: usedScale >= 1e3,
+    });
+    i = end;
+  }
+  return out;
+}
+
+function nearestLabel(text, start, end, table) {
+  // A short window: the counted noun or verb sits next to the number.
+  // A wider window lets the other casualty in "2 killed and 3 injured" leak across.
+  const windowStart = Math.max(0, start - 16);
+  const windowEnd = Math.min(text.length, end + 16);
+  const slice = text.slice(windowStart, windowEnd);
+  const folded = fold(slice);
+  let best = null;
+  for (const [label, stems] of Object.entries(table)) {
+    for (const stem of stems) {
+      const needle = fold(stem.trim());
+      if (!needle) continue;
+      let from = 0;
+      while (from < folded.length) {
+        const at = folded.indexOf(needle, from);
+        if (at < 0) break;
+        const abs = windowStart + at;
+        const after = abs >= end;
+        const dist = abs + needle.length <= start ? start - (abs + needle.length) : after ? abs - end : 0;
+        // Prefer the role that follows the number ("3 killed", "3 Tote", "3人死亡").
+        const rank = dist * 2 + (after ? 0 : 1);
+        if (!best || rank < best.rank || (rank === best.rank && needle.length > best.len)) {
+          best = { label, dist, rank, len: needle.length };
+        }
+        from = at + needle.length;
+      }
+    }
+  }
+  return best && best.dist <= 12 ? best.label : undefined;
+}
+
+export function roleOf(text, start, end, _lang) {
+  return {
+    event: nearestLabel(text, start, end, ROLE_EVENTS),
+    entity: nearestLabel(text, start, end, ROLE_ENTITIES),
+  };
+}
+
+export function rolesCompatible(a, b) {
+  if (a?.event && b?.event && a.event !== b.event) return Boolean(0);
+  if (a?.entity && b?.entity && a.entity !== b.entity) {
+    const personA = PERSON_KINDS.has(a.entity);
+    const personB = PERSON_KINDS.has(b.entity);
+    if (!(personA && personB && (a.entity === PERSON || b.entity === PERSON))) return Boolean(0);
+  }
+  return Boolean(1);
+}
+
+function englishWords(source) {
+  return [...source.matchAll(/[A-Za-z]+(?:'[A-Za-z]+)?/g)].map((m) => ({
+    word: m[0].toLowerCase().replace(/['’]s$/, ''),
+    start: m.index,
+    end: m.index + m[0].length,
+  }));
+}
+
+/** Whether a lone English "one" is a person or casualty count, not a pronoun or a speaker. */
+export function isCountedOne(source, start, end) {
+  const words = englishWords(source);
+  const i = words.findIndex((w) => w.start === start || (w.start <= start && w.end >= end));
+  if (i < 0) return Boolean(0);
+  const prev = words[i - 1]?.word;
+  const next = words[i + 1]?.word;
+  const next2 = words[i + 2]?.word;
+  if (prev === 'no' || prev === 'every' || next === 'another' || (prev === 'one' && words[i].word === 'another')) return Boolean(0);
+  if (next && ONE_SKIP_AFTER.test(next)) return Boolean(0);
+  // "One man described" / "one person said" is a speaker, not a casualty count.
+  if (next && COUNT_NOUNS.has(next)) return !(next2 && SPEECH_VERBS.has(next2));
+  if (next === 'of' ) return Boolean(0);
+  if (['killed', 'dead', 'died', 'injured', 'wounded', 'hurt', 'missing'].includes(next)) return Boolean(1);
+  if (['killing', 'injuring'].includes(prev) || ['killed', 'wounded'].includes(prev)) return Boolean(1);
+  if (next2 && COUNT_NOUNS.has(next2) && ['more', 'other', 'additional'].includes(next)) return Boolean(1);
+  return Boolean(0);
+}
+
+export function personCounterAfter(text, end, lang) {
+  const re = PERSON_COUNTERS[lang];
+  return Boolean(re && re.test(text.slice(end)));
+}
+
+export function extractSpelledNumbers(text, lang) {
+  if (!text || !lang || lang === 'en') return [];
+  if (CJK_LANGS.has(lang)) return extractCjk(text, lang).map((n) => ({ ...n, ...roleOf(text, n.start, n.end, lang) }));
+  if (lang === 'th') {
+    return extractThai(text).map((n) => ({ ...n, ...roleOf(text, n.start, n.end, lang) }));
+  }
+  const spec = SPECS[lang];
+  if (!spec) return [];
+  return extractLatin(text, spec).map((n) => ({ ...n, ...roleOf(text, n.start, n.end, lang) }));
+}
+
+export { PERSON_COUNTERS, CJK_LANGS };

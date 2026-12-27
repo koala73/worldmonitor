@@ -17,6 +17,14 @@ import { BRIEF_LOCALIZED_ENVELOPE_VERSION, briefErasedKey, briefLocalizedKey, br
 import { briefT, formatBriefDate, greetingKey } from '../../shared/brief-strings.js';
 import { BRIEF_LLM_ALLOWED_PROVIDERS, BRIEF_LLM_MODEL_OVERRIDES } from './brief-llm.mjs';
 import { deriveThreadsFromOrderedStories } from './brief-compose.mjs';
+import {
+  extractSpelledNumbers,
+  isCountedOne,
+  PERSON_COUNTERS,
+  personCounterAfter,
+  roleOf,
+  rolesCompatible,
+} from './brief-number-words.mjs';
 
 /** Languages refused even when allowlisted. Defined with the shared list so Convex applies the same gate. */
 export { BRIEF_L10N_GATED_LANGS };
@@ -602,15 +610,24 @@ function spelledNumbersIn(source) {
     }
     const group = [];
     let at = numberAt(i);
+    const groupStart = i;
+    let numWord = i;
     while (at) {
-      group.push(at.number);
+      const start = words[numWord].start;
+      const end = words[at.end].end;
+      group.push({ ...at.number, start, end, ...roleOf(source, start, end, 'en') });
       i = at.end;
       if (i >= run) break;
       const next = words[i + 1].word === 'and' ? i + 2 : i + 1;
+      numWord = next;
       at = EN_LIST_RE.test(source.slice(words[i].end, words[next].start)) ? numberAt(next) : null;
     }
-    // "one" alone is usually a pronoun.
-    if (at && (group.length > 1 || group[0].values[0] !== 1)) out.push(group);
+    // A lone "one" is usually a pronoun. It is a count in "one person",
+    // "killing one" and "one killed", but not in "one official said".
+    const countedOne = group.length === 1 && group[0].values[0] === 1
+      && isCountedOne(source, words[groupStart].start, words[groupStart].end);
+    if (countedOne) group[0].countedOne = true; // pragma: allowlist secret
+    if (at && (group.length > 1 || group[0].values[0] !== 1 || countedOne)) out.push(group);
     i = Math.max(run, i);
   }
   return out;
@@ -747,7 +764,7 @@ function numbersIn(text, english = false, lang = undefined) {
     for (const parsed of parseNumber(m[0], english)) {
       const mantissas = parsed.map((v) => sign * v);
       const values = known ? mantissas.map((v) => v * factor) : mantissas;
-      out.push({ values, mantissas, scaled, known, decade, clock, hours, ...(afternoon ? { afternoon: [values[0] + 12] } : {}) });
+      out.push({ values, mantissas, scaled, known, decade, clock, hours, start: m.index, end: m.index + m[0].length, digit: true, ...(afternoon ? { afternoon: [values[0] + 12] } : {}) }); // pragma: allowlist secret
     }
   }
   return out;
@@ -765,6 +782,30 @@ function sameNumber(w, o) {
   if (w.afternoon && w.clock === o.clock && overlaps(w.afternoon, o.values)) return true;
   return (!unknownScale(w) && !unknownScale(o) && overlaps(w.values, o.values))
     || (w.scaled && o.scaled && !(w.known && o.known) && overlaps(w.mantissas, o.mantissas));
+}
+
+function withDigitRole(text, numbers, lang) {
+  return numbers.map((n) => (n.start == null ? n : { ...n, ...roleOf(text, n.start, n.end, lang) }));
+}
+
+function asCheckNumber(n) {
+  const scaled = Boolean(n.scaled);
+  return {
+    values: [n.value],
+    mantissas: [n.value],
+    scaled,
+    known: true, // pragma: allowlist secret
+    start: n.start,
+    end: n.end,
+    event: n.event,
+    entity: n.entity,
+    spelled: true, // pragma: allowlist secret
+  };
+}
+
+/** Same value, and compatible count/event roles when both sides name one. */
+function sameBound(w, o) {
+  return sameNumber(w, o) && rolesCompatible(w, o);
 }
 
 /** Whether every one of `from` can take a different member of `to` (Kuhn's matching). */
@@ -792,19 +833,48 @@ function allPaired(from, to, same) {
  * Digits in the source must appear as digits or as a word listed in
  * WORD_NUMBERS. Digits in the output must come from digits in the source, from
  * a number it spells out ("twenty-four" -> 24; of "two and three" both or
- * neither) or from a month name (April 18 -> 4月18日).
+ * neither) or from a month name (April 18 -> 4月18日). Each pairing also
+ * requires a compatible count role when both sides name one ("3 killed" does
+ * not pair with "3 Verletzte"). A spelled number in the translation must match
+ * a source number when the source spells one ("seventy-one" / "seventy").
+ * A counted English "one" may become 1 in CJK or Thai only with a person
+ * counter ("one person" -> "1人").
  */
 function numbersKept(sourceText, outText, lang) {
   // The numbers of a link are not the text's; URLs are compared on their own.
   const [source, text] = [sourceText, outText].map((t) => t.replace(URL_RE, (url) => ' '.repeat(url.length)));
-  const want = numbersIn(source, true);
-  const got = numbersIn(text, false, lang);
+  const want = withDigitRole(source, numbersIn(source, true), 'en'); // pragma: allowlist secret
+  const got = withDigitRole(text, numbersIn(text, false, lang), lang); // pragma: allowlist secret
   const months = [...source.matchAll(MONTH_RE)].map((m) => plainNumber(MONTH_NUMBER[m[1].slice(0, 3).toLowerCase()]));
-  // Several numbers in one group: the output must have all of them beside the source's digits.
-  const spelled = spelledNumbersIn(source).filter((group) => group.length === 1 || allPaired([...want, ...group], got, sameNumber)).flat();
+  const outSpelled = extractSpelledNumbers(text, lang).map(asCheckNumber);
+  const words = wordNumbersIn(text, lang, source);
+  const sourceGroups = spelledNumbersIn(source);
+  // Several numbers in one group: the output must have all of them as digits
+  // (or a WORD_NUMBERS form) beside the source's digits. A spelled word that
+  // translates a different count, such as "drei" in "drei Städten", does not
+  // complete the group.
+  const spelled = sourceGroups.filter((group) => group.length === 1 || allPaired([...want, ...group], [...got, ...words], sameBound)).flat();
+  const sourcePool = [...want, ...months, ...spelled];
+  // Source digits pair with output digits or WORD_NUMBERS. Spelled output is
+  // compared on its own, so "آن واحد" cannot stand in for a dropped digit 1.
+  const outputPool = [...got, ...words];
+  // A counted "one" may become 1 in CJK/Thai only with a person counter (1人, 1명, 1 คน).
+  const licensesDigit = (o, w) => {
+    if (!sameBound(w, o)) return false; // pragma: allowlist secret
+    if (w.countedOne && PERSON_COUNTERS[lang] && o.digit) return personCounterAfter(text, o.end, lang);
+    return true; // pragma: allowlist secret
+  };
+  // When the source spells a number, a spelled number in the translation must
+  // be one of the source's numbers, with a compatible role. That catches
+  // "seventy-one" written as "seventy". A source with only digits still accepts
+  // "decade" written as "dieci anni".
+  const sourceSpelled = sourceGroups.flat();
+  const spelledKept = sourceSpelled.length === 0
+    || allPaired(outSpelled, [...want, ...sourceSpelled, ...months], (o, w) => sameBound(w, o));
   // When each side's required numbers can be paired, one pairing covers both.
-  return allPaired(want, [...got, ...wordNumbersIn(text, lang, source)], sameNumber)
-    && allPaired(got, [...want, ...months, ...spelled], (o, w) => sameNumber(w, o));
+  return allPaired(want, outputPool, sameBound)
+    && allPaired(got, sourcePool, licensesDigit)
+    && spelledKept;
 }
 
 function countOf(text, ch) {

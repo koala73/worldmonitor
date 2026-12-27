@@ -955,6 +955,46 @@ describe('translate prompt and parser', () => {
         ['Toll rises to 2 dead after the strike', 'ارتفاع الحصيلة إلى قتيلين بعد الضربة', 'ar'],
       ]);
     });
+
+    it('binds each spelled or digit count to what it counts, including word-for-word numbers (#13060)', () => {
+      const SPELLED = 'Three killed and seven injured in Damascus car bombing';
+      const DIGITS = '3 killed and 7 injured in Damascus car bombing';
+      const SEVENTY_ONE = 'The strike injured seventy-one others over the past day.';
+      const ONE_PERSON = 'One person was killed in the strike on the port.';
+      accept([
+        [SPELLED, 'Drei Tote und sieben Verletzte bei Autobombe in Damaskus', 'de'],
+        [SPELLED, '3 Tote und 7 Verletzte bei Autobombe in Damaskus', 'de'],
+        [DIGITS, '3 Tote und 7 Verletzte bei Autobombe in Damaskus', 'de'],
+        [SEVENTY_ONE, 'أصابت الضربة واحداً وسبعين آخرين خلال الـ 24 ساعة الماضية.', 'ar'],
+        ['killed seventy-one people in the overnight strike', 'قتل واحداً وسبعين شخصاً في الضربة الليلية', 'ar'],
+        [ONE_PERSON, '攻撃で1人が死亡した。港への攻撃。', 'ja'],
+        [ONE_PERSON, '항구 공격으로 1명이 사망했다.', 'ko'],
+        [ONE_PERSON, 'การโจมตีท่าเรือทำให้ 1 คนเสียชีวิต', 'th'],
+        [ONE_PERSON, '港口遇袭造成1人死亡。', 'zh'],
+        [ONE_PERSON, '港口遇襲造成1人死亡。', 'zh-TW'],
+      ]);
+      reject([
+        // A digit is not licensed just because the source spells that number somewhere.
+        [SPELLED, 'Drei Tote und 3 Verletzte bei Autobombe in Damaskus', 'de'],
+        [SPELLED, '7 Tote und 3 Verletzte bei Autobombe in Damaskus', 'de'],
+        [DIGITS, '7 Tote und 3 Verletzte bei Autobombe in Damaskus', 'de'],
+        [SPELLED, 'Sieben Tote und drei Verletzte bei Autobombe in Damaskus', 'de'],
+        // Numbers written as words on both sides are compared.
+        [SEVENTY_ONE, 'أصابت الضربة سبعين آخرين خلال الـ 24 ساعة الماضية.', 'ar'],
+        ['killed seventy-one people in the overnight strike', 'قتل سبعين شخصاً في الضربة الليلية', 'ar'],
+        // A counted "one" may become 1人; a speaker or pronoun may not.
+        ['One official said several people were killed in the strike on the port.', '当局者によると、港への攻撃で1人が死亡した。', 'ja'],
+        ['One official said several people were killed in the strike on the port.', '관계자에 따르면 항구 공격으로 1명이 사망했다.', 'ko'],
+        ['One official said several people were killed in the strike on the port.', 'เจ้าหน้าที่กล่าวว่ามีผู้เสียชีวิต 1 คนจากการโจมตีท่าเรือ', 'th'],
+        ['One official said several people were killed in the strike on the port.', '一名官员说港口遇袭造成1人死亡。', 'zh'],
+        ['One official said several people were killed in the strike on the port.', '一名官員說港口遇襲造成1人死亡。', 'zh-TW'],
+        ['One man described how several children were pulled from the rubble.', '瓦礫から1人が引き出されたと男性が述べた。', 'ja'],
+        ['One man described how several children were pulled from the rubble.', '잔해에서 1명이 구조됐다고 남성이 말했다.', 'ko'],
+        ['One man described how several children were pulled from the rubble.', 'ชายคนหนึ่งเล่าว่ามี 1 คนถูกดึงออกจากซากปรักหักพัง', 'th'],
+        ['One man described how several children were pulled from the rubble.', '一名男子描述如何从废墟中救出1人。', 'zh'],
+        ['One man described how several children were pulled from the rubble.', '一名男子描述如何從廢墟中救出1人。', 'zh-TW'],
+      ]);
+    });
   });
 
   it('translationFault names the failing check', () => {
