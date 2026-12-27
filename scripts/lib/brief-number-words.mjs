@@ -31,6 +31,7 @@ const COUNT_NOUNS = new Set([
 ]);
 
 const ONE_SKIP_AFTER = /^(?:of|another|another's|another’s|and|or|to|in|out|dozen|half|point)\b/i;
+const ONE_AUXILIARIES = new Set(['has', 'have', 'had', 'was', 'were', 'is', 'are', 'been', 'being']);
 
 /** Event and entity stems, scoped to the language being read. */
 const ROLE_EVENTS = {
@@ -43,7 +44,7 @@ const ROLE_EVENTS = {
   },
   de: {
     death: ['getötet', 'tötete', 'töteten', 'tote', 'toten', 'toter', 'gestorben'],
-    injury: ['verletzt', 'verletzte', 'verletzten', 'verletzter'],
+    injury: ['verletzt', 'verletzte', 'verletzten', 'verletzter', 'schwerverletzt', 'schwerverletzte', 'schwerverletzten', 'schwerverletzter'],
     missing: ['vermisst'], arrested: ['festgenommen'], displaced: ['vertrieben'],
     speech: ['sagte', 'sagten', 'beschrieb'], rescued: ['gerettet'],
   },
@@ -589,13 +590,16 @@ function extractCjk(text, lang) {
     if (/^\d$/.test(before) && /^[万萬亿億千百兆조만억천백]+$/.test(raw)) continue;
     // 三月 is March, not three.
     if (/^[月월]$/u.test(after) && raw.length <= 2) continue;
-    // Korean number syllables also spell ordinary words (사이 in 밤사이).
-    // A run must start a Hangul token, and a digit-only run needs a counter.
+    // Korean number syllables also spell ordinary words (사이 in 밤사이, 구조 in 구조됐다).
+    // A run must be a whole Hangul token, or be followed by a counter.
     if (lang === 'ko') {
       const prev = text[m.index - 1] ?? '';
+      const next = text[m.index + raw.length] ?? '';
       if (/[가-힣]/u.test(prev)) continue;
+      const counted = KO_COUNTER_RE.test(after) || PERSON_COUNTERS.ko.test(after);
+      if (/[가-힣]/u.test(next) && !counted) continue;
       const hasScale = /[십백천만억조]/u.test(raw);
-      if (!hasScale && !KO_COUNTER_RE.test(after) && !PERSON_COUNTERS.ko.test(after)) continue;
+      if (!hasScale && !counted) continue;
     }
     // Lone 一/일 is usually not a count unless a person counter follows.
     if ((raw === '一' || raw === '일') && !PERSON_COUNTERS[lang]?.test(after)) continue;
@@ -724,8 +728,12 @@ function extractLatin(text, spec) {
       if ((pendingJoin || procliticJoin) && lastNum != null && !canJoinCompound(lastNum, n)) break;
       pendingJoin = Boolean(0);
       if (n >= 1e3) {
-        current = (current || 1) * n;
-        value += current;
+        // "mil millones" / "mila miliardi": a larger scale multiplies the smaller one.
+        if (usedScale > 1 && n > usedScale && current === 0 && value > 0) value *= n;
+        else {
+          current = (current || 1) * n;
+          value += current;
+        }
         current = 0;
         usedScale = n;
       } else if (n === 100) {
@@ -796,15 +804,33 @@ function roleBoundary(folded, at, len, lang) {
   return folded.slice(Math.max(0, at - 2), at) === 'ال' && !isRoleLetter(folded[at - 3]);
 }
 
+function foldMap(text) {
+  let folded = '';
+  const origAt = [];
+  for (let i = 0; i < text.length; ) {
+    const ch = String.fromCodePoint(text.codePointAt(i));
+    const piece = fold(ch);
+    for (let k = 0; k < piece.length; k += 1) origAt.push(i);
+    folded += piece;
+    i += ch.length;
+  }
+  origAt.push(text.length);
+  return { folded, origAt };
+}
+
 function nearestLabel(text, start, end, lang, tables) {
   // A short window: the counted noun or verb sits next to the number.
   // A wider window lets the other casualty in "2 killed and 3 injured" leak across.
   const table = tables[lang];
   if (!table) return undefined;
-  const windowStart = Math.max(0, start - 16);
-  const windowEnd = Math.min(text.length, end + 16);
+  let windowStart = Math.max(0, start - 16);
+  let windowEnd = Math.min(text.length, end + 16);
+  // Finish a word the 16-character cut would otherwise truncate ("injured").
+  while (windowStart > 0 && isRoleLetter(text[windowStart - 1]) && isRoleLetter(text[windowStart])) windowStart -= 1;
+  while (windowEnd < text.length && isRoleLetter(text[windowEnd - 1]) && isRoleLetter(text[windowEnd])) windowEnd += 1;
   const slice = text.slice(windowStart, windowEnd);
-  const folded = fold(slice);
+  // Distances use original indexes. NFKD expands Hangul, so folded offsets run long.
+  const { folded, origAt } = foldMap(slice);
   const spaced = !CJK_LANGS.has(lang) && lang !== 'th';
   let best = null;
   for (const [label, stems] of Object.entries(table)) {
@@ -821,9 +847,28 @@ function nearestLabel(text, start, end, lang, tables) {
           from = at + 1;
           continue;
         }
-        const abs = windowStart + at;
+        const origStart = origAt[at] ?? 0;
+        const origEnd = origAt[Math.min(at + needle.length, origAt.length - 1)] ?? slice.length;
+        const abs = windowStart + origStart;
+        const absEnd = windowStart + origEnd;
         const after = abs >= end;
-        const dist = abs + needle.length <= start ? start - (abs + needle.length) : after ? abs - end : 0;
+        // A preceding label closer to an earlier count belongs to that count
+        // ("3 killed, 7 seriously injured"). A label nearer this number stays
+        // ("مقتل 2 وإصابة 3").
+        if (!after) {
+          const distHere = start - absEnd;
+          let claimed = Boolean(0);
+          for (const m of text.slice(0, start).matchAll(/\d+/g)) {
+            const nEnd = m.index + m[0].length;
+            const distThere = absEnd <= m.index ? m.index - absEnd : abs >= nEnd ? abs - nEnd : 0;
+            if (distThere < distHere) claimed = Boolean(1);
+          }
+          if (claimed) {
+            from = at + needle.length;
+            continue;
+          }
+        }
+        const dist = absEnd <= start ? start - absEnd : after ? abs - end : 0;
         // Prefer the role that follows the number ("3 killed", "3 Tote", "3人死亡").
         const rank = dist * 2 + (after ? 0 : 1);
         if (!best || rank < best.rank || (rank === best.rank && needle.length > best.len)) {
@@ -871,8 +916,12 @@ export function isCountedOne(source, start, end) {
   const next2 = words[i + 2]?.word;
   if (prev === 'no' || prev === 'every' || next === 'another' || (prev === 'one' && words[i].word === 'another')) return Boolean(0);
   if (next && ONE_SKIP_AFTER.test(next)) return Boolean(0);
-  // "One man described" / "one person said" is a speaker, not a casualty count.
-  if (next && COUNT_NOUNS.has(next)) return !(next2 && SPEECH_VERBS.has(next2));
+  // "One man described" / "one man has described" is a speaker, not a casualty count.
+  if (next && COUNT_NOUNS.has(next)) {
+    let k = i + 2;
+    while (words[k] && ONE_AUXILIARIES.has(words[k].word)) k += 1;
+    return !(words[k] && SPEECH_VERBS.has(words[k].word));
+  }
   if (next === 'of' ) return Boolean(0);
   if (['killed', 'dead', 'died', 'injured', 'wounded', 'hurt', 'missing'].includes(next)) return Boolean(1);
   if (['killing', 'injuring'].includes(prev) || ['killed', 'wounded'].includes(prev)) return Boolean(1);
@@ -893,7 +942,23 @@ export function extractSpelledNumbers(text, lang) {
   }
   const spec = SPECS[lang];
   if (!spec) return [];
-  return extractLatin(text, spec).map((n) => ({ ...n, ...roleOf(text, n.start, n.end, lang) }));
+  const found = extractLatin(text, spec);
+  // Vietnamese "năm" is both 5 and "year"; "sau"/"sáu" is both 6 and "after".
+  const kept = lang === 'vi' ? found.filter((n) => keepViNumber(text, n, spec)) : found;
+  return kept.map((n) => ({ ...n, ...roleOf(text, n.start, n.end, lang) }));
+}
+
+function keepViNumber(text, n, spec) {
+  const word = fold(text.slice(n.start, n.end));
+  if (word !== 'nam' && word !== 'sau') return Boolean(1);
+  const after = text.slice(n.end);
+  const next = fold((after.match(/^\s*(\p{L}+)/u) || [])[1] || '');
+  if (['nguoi', 'muoi', 'tram', 'nghin', 'ngan', 'trieu', 'ty'].includes(next)) return Boolean(1);
+  if (/^\s*\d/.test(after)) return Boolean(1);
+  const before = text.slice(0, n.start);
+  const prev = fold((before.match(/(\p{L}+)\s*$/u) || [])[1] || '');
+  if (spec.map.has(prev) || /\d\s*$/.test(before)) return Boolean(1);
+  return Boolean(0);
 }
 
 export { PERSON_COUNTERS, CJK_LANGS };

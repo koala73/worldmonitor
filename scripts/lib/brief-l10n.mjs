@@ -583,7 +583,7 @@ function spelledNumbersIn(source) {
       const unit = EN_UNITS.indexOf(word);
       const ten = EN_TENS.indexOf(word);
       if (word === 'and' && (last === 'hundred' || last === 'thousand')) continue;
-      if (unit > 0 && (open || (last === 'ten' && unit < 10))) { value += unit; last = 'unit'; }
+      if (unit >= 0 && (open || (last === 'ten' && unit < 10))) { value += unit; last = 'unit'; }
       else if (ten >= 0 && open) { value += (ten + 2) * 10; last = 'ten'; }
       else if (open && EN_TEN_ORDINALS.includes(word)) { value += (EN_TEN_ORDINALS.indexOf(word) + 2) * 10; last = 'ordinal'; }
       else if (word === 'hundred' && last === 'unit' && value < 20) { value *= 100; last = 'hundred'; }
@@ -788,7 +788,7 @@ function withDigitRole(text, numbers, lang) {
   return numbers.map((n) => (n.start == null ? n : { ...n, ...roleOf(text, n.start, n.end, lang) }));
 }
 
-function asCheckNumber(n) {
+function asCheckNumber(n, text, lang) {
   const scaled = Boolean(n.scaled);
   return {
     values: [n.value],
@@ -800,6 +800,7 @@ function asCheckNumber(n) {
     event: n.event,
     entity: n.entity,
     spelled: true, // pragma: allowlist secret
+    hours: text && n.end != null ? countsHours(text.slice(0, n.start), text.slice(n.end), lang) : undefined,
   };
 }
 
@@ -861,7 +862,7 @@ function numbersKept(sourceText, outText, lang) {
   const want = withDigitRole(source, numbersIn(source, true), 'en'); // pragma: allowlist secret
   const got = withDigitRole(text, numbersIn(text, false, lang), lang); // pragma: allowlist secret
   const months = [...source.matchAll(MONTH_RE)].map((m) => plainNumber(MONTH_NUMBER[m[1].slice(0, 3).toLowerCase()]));
-  const outSpelled = extractSpelledNumbers(text, lang).map(asCheckNumber);
+  const outSpelled = extractSpelledNumbers(text, lang).map((n) => asCheckNumber(n, text, lang));
   const words = wordNumbersIn(text, lang, source);
   const sourceGroups = spelledNumbersIn(source);
   // Several numbers in one group: the output must have all of them as digits

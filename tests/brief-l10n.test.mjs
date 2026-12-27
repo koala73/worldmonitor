@@ -1042,6 +1042,29 @@ describe('translate prompt and parser', () => {
         ['Thirty people died in the attack.', 'สามคนเสียชีวิตในการโจมตี', 'th'],
       ]);
     });
+
+    it('keeps hour, zero, scale, and role cases from the later #13074 review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      assert.deepEqual(values('mil millones', 'es'), [1e9]);
+      assert.deepEqual(values('Ba người chết trong năm nay.', 'vi'), [3]);
+      assert.equal(values('năm người chết', 'vi')[0], 5);
+      assert.deepEqual(values('세 사람이 잔해에서 구조됐다.', 'ko'), []);
+      accept([
+        ['Attacks rose over the past day.', 'Die Angriffe nahmen in den letzten vierundzwanzig Stunden zu.', 'de'],
+        ['Three killed and zero injured in the attack.', 'Drei Tote und null Verletzte bei dem Angriff.', 'de'],
+        ['Three people died this year.', 'Ba người chết trong năm nay.', 'vi'],
+        ['Three people were rescued from the rubble.', '세 사람이 잔해에서 구조됐다.', 'ko'],
+        ['The project will cost one billion dollars.', 'El proyecto costará mil millones de dólares.', 'es'],
+        ['3 killed, 7 seriously injured in the attack.', '7 Schwerverletzte und 3 Tote nach dem Angriff.', 'de'],
+        ['One man was killed in the attack.', '攻撃で男性1人が死亡した。', 'ja'],
+      ]);
+      reject([
+        ['Police said 3 people were killed in the attack on the market.', '가나다라마바사아자차카타파하 3명 부상 공격으로 시장에서 발생했다.', 'ko'],
+        ['Police said 3 people were killed in the attack on the market.', '3명 부상 공격으로 시장에서 발생했다.', 'ko'],
+        ['One man has described how several children were pulled from the rubble.', '瓦礫から1人が引き出されたと男性が述べた。', 'ja'],
+        ['3 killed, 7 seriously injured in the attack.', '7 Tote und 3 Schwerverletzte nach dem Angriff.', 'de'],
+      ]);
+    });
   });
 
   it('translationFault names the failing check', () => {
