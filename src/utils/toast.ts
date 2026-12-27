@@ -8,11 +8,11 @@ export interface ToastAction {
  * Dashboard changes replace prior actions such as Undo. An unrelated
  * asynchronous warning can explicitly leave the current action available.
  */
-export function showToast(msg: string, durationMs = 4000, action?: ToastAction, preserveAction = false): void {
+export function showToast(msg: string, durationMs = 4000, action?: ToastAction, preserveAction = false): HTMLDivElement {
   const el = document.createElement('div');
   el.className = 'toast-notification';
   document.querySelectorAll('.toast-notification').forEach(toast => {
-    if (!preserveAction || action || !toast.classList.contains('toast-notification--action')) toast.remove();
+    if (!preserveAction || !toast.classList.contains('toast-notification--action')) toast.remove();
     else el.classList.add('toast-notification--raised');
   });
   el.setAttribute('role', 'status');
@@ -65,4 +65,5 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction, 
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('visible'));
   scheduleDismiss();
+  return el;
 }

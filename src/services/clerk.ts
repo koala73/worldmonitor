@@ -28,6 +28,7 @@ import { signupIntentProps } from '../../shared/clerk-signup-intent';
 import { EULA_PATH, PRIVACY_PATH, absoluteLegalUrl } from '../../shared/legal';
 import {
   SIGN_IN_CODE_SUBTITLE,
+  SIGN_IN_REOPEN_MAX_WAIT_MS,
   SIGN_UP_CODE_SUBTITLE,
   installSignInSignUpEscape,
   installSignUpSignInEscape,
@@ -38,6 +39,8 @@ import {
 import type { SignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
 import {
   AUTH_BLOCKED_HINT,
+  AUTH_FORM_STATUS_DOM_EVENT,
+  type AuthFormStatusDomDetail,
   AUTH_UNAVAILABLE_DOM_EVENT,
   classifyAuthUnavailableThrown,
   isAuthUnavailableAction,
@@ -55,7 +58,7 @@ import {
 } from '../../shared/clerk-umd-loader';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
-import { showToast } from '@/utils/toast';
+import { showToast, type ToastAction } from '@/utils/toast';
 
 type ClerkInstance = Clerk;
 type ClerkSession = NonNullable<ClerkInstance['session']>;
@@ -565,14 +568,7 @@ function captureClerkSurfaceFailure(action: string, err: unknown, reason: string
   });
 }
 
-/**
- * After the readiness check has already told the user sign-in could not open,
- * record whether the form turned up later (slow) or not at all (#13048). Sent
- * as its own event because the user may leave before the answer is known.
- */
-function captureLateAuthForm(action: string, waitedMs: number): void {
-  // One snapshot decides both tags: the wait can end between two polls.
-  const form = describeAuthFormState();
+function captureLateAuthForm(action: string, waitedMs: number, form: AuthFormDiagnostics): void {
   enqueueSentryCall((Sentry) => {
     Sentry.captureMessage('Clerk form recheck after the sign-in timeout', {
       level: 'info',
@@ -665,12 +661,9 @@ export function runClerkSurfaceOpen(
 // The two code-card escape actions reopen the opposite form. Each new
 // launcher resets the context, including an ordinary header sign-in.
 let modalIntent: SignupIntent = 'other';
-// Lets the late-form recheck see that something else opened Clerk meanwhile.
-let surfaceOpens = 0;
 
 function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
   modalIntent = source;
-  surfaceOpens += 1;
   // Never pass withSignUp here. Under strict enumeration protection the served
   // Clerk UI turns an unknown email into a "no account found" notice instead of a
   // sign-up, and hides the footer Sign up link that new visitors need.
@@ -757,7 +750,6 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     ? () => openLoadedClerkSignIn(source)
     : () => {
       modalIntent = source;
-      surfaceOpens += 1;
       clerkInstance?.openSignUp({ appearance: getAppearance(), ...signupIntentProps(source) });
     };
   // Distinct reasons so Sentry can tell the "components not attached" race
@@ -774,39 +766,85 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     let wasHidden = document.hidden;
     document.addEventListener('visibilitychange', () => { wasHidden = true; }, { signal, once: true });
     let failure: { reason: string; error: unknown } | undefined;
-    let ownOpen = surfaceOpens;
-    const openOwn = (): void => { open(); ownOpen = surfaceOpens; };
-    const visible = await waitForClerkSurfaceOpen(openOwn, 10_000, scheduleClerkSurfaceRetry, {
+    const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
       signal,
       isOpen: hasUsableAuthForm,
       onOpenError: error => { failure = { reason: 'ui-components-not-ready', error }; },
     }).catch(() => false);
     if (signal.aborted || visible) return;
-    const recheckLateForm = async (): Promise<void> => {
-      // Only watch; never open Clerk again.
-      await waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
+    const stale = () => signal.aborted || !!clerkInstance?.user;
+    const whenVisible = (run: () => void): void => {
+      const check = () => {
+        if (document.hidden) return;
+        document.removeEventListener('visibilitychange', check);
+        if (!stale()) run();
+      };
+      if (document.hidden) document.addEventListener('visibilitychange', check, { signal });
+      else check();
+    };
+    const emitStatus = (status: AuthFormStatusDomDetail['status']): void => {
+      try {
+        window.dispatchEvent(new CustomEvent<AuthFormStatusDomDetail>(AUTH_FORM_STATUS_DOM_EVENT, {
+          detail: { action, status },
+        }));
+      } catch { /* best-effort telemetry */ }
+    };
+    const retry = (): void => {
+      if (stale() || document.hidden || hasUsableAuthForm()) return;
+      // Clerk may still own the modal even if no controls mounted. Wait for
+      // its exit animation before reopening, as for the code-card switches.
+      try {
+        if (action === 'open-sign-in') clerkInstance?.closeSignIn();
+        else clerkInstance?.closeSignUp();
+      } catch { /* The failed modal may never have mounted. */ }
+      const deadline = performance.now() + SIGN_IN_REOPEN_MAX_WAIT_MS;
+      const reopen = () => {
+        if (stale() || document.hidden || hasUsableAuthForm()) return;
+        if (isClerkSignInOpen() && performance.now() < deadline) scheduleNextFrame(reopen);
+        else void openClerkSurface(action, source);
+      };
+      scheduleNextFrame(reopen);
+    };
+    const finish = (): void => {
+      const form = describeAuthFormState();
+      if (!wasHidden) captureLateAuthForm(action, Math.round(performance.now() - startedAt), form);
+      if (form.formState === 'usable') return emitStatus('recovered');
+      emitStatus('persistent');
+      const error = new Error('Clerk did not display an interactive sign-in form');
+      authFormDiagnostics.set(error, form);
+      reportClerkSurfaceFailure(action, 'auth-form-not-visible', error, {
+        ...defaultSurfaceFailureEffects,
+        notify: () => showNotice(action === 'open-sign-in' ? 'Sign in could not open.' : 'Create account could not open.',
+          { label: 'Try again', onClick: retry }),
+      });
+    };
+    const showNotice = (message: string, button?: ToastAction) => {
+      const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, button, /* preserveAction */ true);
+      notice.style.zIndex = String(CLERK_MODAL_Z_INDEX + 1);
+      signal.addEventListener('abort', () => notice.remove(), { once: true });
+      if (button) {
+        const dismissIfReady = () => {
+          if (!notice.isConnected) return;
+          if (hasUsableAuthForm()) notice.remove();
+          else setTimeout(dismissIfReady, 500);
+        };
+        setTimeout(dismissIfReady, 500);
+      }
+      return notice;
+    };
+    whenVisible(() => {
+      if (hasUsableAuthForm()) return;
+      if (failure) return onFail(failure.reason)(failure.error);
+      emitStatus('delayed');
+      const loading = showNotice(action === 'open-sign-in' ? 'Sign in is still loading…' : 'Create account is still loading…');
+      void waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
         signal,
         isOpen: hasUsableAuthForm,
-      }).catch(() => false);
-      // Another open or a session is not this form arriving, and a background
-      // tab pauses timers, so its wait would be wrong.
-      if (signal.aborted || surfaceOpens !== ownOpen || wasHidden || clerkInstance?.user) return;
-      captureLateAuthForm(action, Math.round(performance.now() - startedAt));
-    };
-    const reportIfStillMissing = (): void => {
-      if (document.hidden) return;
-      document.removeEventListener('visibilitychange', reportIfStillMissing);
-      if (signal.aborted || hasUsableAuthForm()) return;
-      if (failure) onFail(failure.reason)(failure.error);
-      else {
-        const error = new Error('Clerk did not display an interactive sign-in form');
-        authFormDiagnostics.set(error, describeAuthFormState());
-        onFail('auth-form-not-visible')(error);
-        void recheckLateForm();
-      }
-    };
-    if (document.hidden) document.addEventListener('visibilitychange', reportIfStillMissing, { signal });
-    else reportIfStillMissing();
+      }).catch(() => false).then(() => {
+        loading.remove();
+        if (!signal.aborted) whenVisible(finish);
+      });
+    });
   };
   // The resume hook needs the loaded client, so it runs after the force-load too.
   const openSurface = (): void => {
@@ -1022,6 +1060,8 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
   }
   signal?.throwIfAborted();
   if (!clerkInstance || typeof clerkInstance.openSignIn !== 'function') return false;
+  // WebMCP takes over the surface, including any pending dashboard notices.
+  currentSurfaceAttempt?.abort();
   return waitForClerkSurfaceOpen(
     openLoadedClerkSignIn,
     CLERK_SIGN_IN_OPEN_WAIT_MS,
@@ -1067,6 +1107,7 @@ function installSignUpEscapeToSignIn(clerk: ClerkInstance): void {
   installSignUpSignInEscape(document, () => {
     if (escapeSwitch.inFlight()) return;
     const emailAddress = clerk.client?.signUp?.emailAddress ?? null;
+    currentSurfaceAttempt?.abort();
     signUpEscapeHook?.();
     escapeSwitch.run(() => {
       runClerkSurfaceOpen(
@@ -1104,6 +1145,7 @@ function installSignInEscapeToSignUp(clerk: ClerkInstance): void {
     if (escapeSwitch.inFlight()) return;
     signInEscapeFunnel?.clicked();
     const emailAddress = clerk.client?.signIn?.identifier ?? null;
+    currentSurfaceAttempt?.abort();
     escapeSwitch.run(() => {
       runClerkSurfaceOpen(
         () => clerk.openSignUp({
