@@ -311,16 +311,17 @@ const TRANSLATION_FORMAT = {
 const DIGIT_TOKEN_RE = /(?:(?<=^|[\s([:=])[-\u2212](?=[$\u20AC\u00A3\u00A5\u20B9]?\d))?[$\u20AC\u00A3\u00A5\u20B9]?\d+(?:[\u00A0\u202F '](?=\d{3}(?!\d))\d{3})*(?:[.,:/\u2010-\u2015-]\d+)*(?:(?:%|(?:s|st|nd|rd|th|k|m|b|bn|tn|-?D| ?[ap]\.?m| (?:thousand|million|billion|trillion))(?![\p{L}\p{N}])))?/giu;
 
 // The model copies "$700m" as it is and translates "$700 million". Only after a
-// currency sign, because "100m" can also be a distance.
+// currency sign, because "100m" can also be a distance, and only for one
+// amount: the check reads "$10-15m" as 10 and 15.
 const SCALE_NAMES = { k: 'thousand', m: 'million', b: 'billion', bn: 'billion', tn: 'trillion' };
-const spellScale = (token) => token.replace(/^([-\u2212]?[$\u20AC\u00A3\u00A5\u20B9].*\d)(k|m|bn?|tn)$/iu, (_, amount, scale) => `${amount} ${SCALE_NAMES[scale.toLowerCase()]}`);
+const spellScale = (token) => token.replace(/^([-\u2212]?[$\u20AC\u00A3\u00A5\u20B9]\d[\d.,]*)(k|m|bn?|tn)$/iu, (_, amount, scale) => `${amount} ${SCALE_NAMES[scale.toLowerCase()]}`);
 
 /** What to write differently, for the items whose last translation had other numbers than the source. */
 function numberHint(items, name) {
   const refused = items.filter((it) => it.numbersRefused);
   if (refused.length === 0) return '';
   const lines = refused.map(({ id, text }) => {
-    const tokens = [...new Set(text.replace(URL_RE, ' ').match(DIGIT_TOKEN_RE) ?? [])].map(spellScale);
+    const tokens = [...new Set(sanitizeForPrompt(text).replace(URL_RE, ' ').match(DIGIT_TOKEN_RE) ?? [])].map(spellScale);
     // Only "one": the check reads its digit as an added number. It can compare
     // every other count in digits, and a count in words it often cannot.
     const word = /\bone\b/iu.test(text) ? ` Write the number one as a ${name} word, not as 1 and not in English.` : '';

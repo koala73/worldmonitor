@@ -64,7 +64,7 @@ describe('llm-chain optional reply format', () => {
         const calls = stubFetch((url, body) => (hasFormat(body) ? json(status, { error: { message: 'response_format is not supported' } }) : answer(url, 'plain')));
         assert.equal(await callLLM('s', 'u', { ...OPTS, allowedProviders: [route], onAttempt: (a) => attempts.push(a) }), 'plain');
         assert.deepEqual(calls.map((c) => hasFormat(c.body)), [true, false]);
-        const strip = ({ response_format: _r, output_config: _o, ...rest }) => rest;
+        const strip = ({ response_format: _r, output_config: { format: _f, ...config } = {}, ...rest }) => ({ ...rest, config });
         assert.deepEqual(strip(calls[1].body), strip(calls[0].body), 'only the format may change');
         assert.deepEqual(attempts, [{ provider: route, ok: false, reason: `http_${status}` }, { provider: route, ok: true, reason: undefined }]);
       });
@@ -98,6 +98,16 @@ describe('llm-chain optional reply format', () => {
       assert.equal(calls.length, 2);
     });
   }
+
+  it('time spent in the caller\'s hook does not move the deadline', async () => {
+    stubFetch((_url, body, _n, signal) => (hasFormat(body)
+      ? json(400, {})
+      : new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); })));
+    const started = Date.now();
+    const onAttempt = () => { while (Date.now() - started < 300) { /* a slow hook */ } };
+    await callLLM('s', 'u', { ...OPTS, allowedProviders: ['openrouter'], timeoutMs: 5000, deadlineAt: started + 400, onAttempt });
+    assert.ok(Date.now() - started < 600, `took ${Date.now() - started} ms`);
+  });
 
   it('a route that keeps refusing falls to the next one, which gets the format again', async () => {
     const calls = stubFetch((url) => (url.includes('anthropic') ? json(400, { error: { message: 'bad request' } }) : answer(url, 'next')));

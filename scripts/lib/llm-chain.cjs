@@ -295,7 +295,8 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
       }
       console.warn(`[llm-chain] ${provider.name} API error: ${status} with a reply format, asking without it`);
       record(false, { reason: `http_${status}` });
-      leftMs = left;
+      // The hook in `record` may have taken time.
+      leftMs = Number.isFinite(deadlineAt) ? Math.max(1, deadlineAt - Date.now()) : Infinity;
       timeout = Math.min(timeoutMs ?? provider.timeout, leftMs);
       t0 = Date.now();
       return sendWithRetry(() => send(false));
