@@ -1065,6 +1065,35 @@ describe('translate prompt and parser', () => {
         ['3 killed, 7 seriously injured in the attack.', '7 Tote und 3 Schwerverletzte nach dem Angriff.', 'de'],
       ]);
     });
+
+    it('keeps joint counts, Thai spans, and spelled role owners from the CodeRabbit review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      const thai = 'ยี่สิบสี่คน';
+      const span = extractSpelledNumbers(thai, 'th')[0];
+      assert.equal(thai.slice(span.start, span.end), 'ยี่สิบสี่');
+      assert.deepEqual(values('สองร้อยสามสิบสี่คน', 'th'), [234]);
+      assert.deepEqual(values('หนึ่งร้อยห้าคน', 'th'), [105]);
+      assert.deepEqual(values('หนึ่งพันสองร้อยสามสิบสี่คน', 'th'), [1234]);
+      assert.deepEqual(values('สถานการณ์เลวร้ายลง มีผู้เสียชีวิตสามคน', 'th'), [3]);
+      accept([
+        ['Seven killed, three people were injured.', 'Sieben Tote und drei Verletzte.', 'de'],
+        ['Three children and three women were killed in the attack.', '3 Kinder und drei Frauen wurden bei dem Angriff getötet.', 'de'],
+        ['Three children and three women were killed in the attack.', 'drei Kinder und 3 Frauen wurden bei dem Angriff getötet.', 'de'],
+        ['Three people died as the situation worsened.', 'สถานการณ์เลวร้ายลง มีผู้เสียชีวิตสามคน', 'th'],
+        ['Two hundred thirty-four people died in the attack.', 'สองร้อยสามสิบสี่คนเสียชีวิตในการโจมตี', 'th'],
+        ['Seven people were killed and three were injured.', '7人が死亡し、3人が負傷した。', 'ja'],
+        ['Seven people were killed and three were injured.', '7명이 사망하고 3명이 부상했다.', 'ko'],
+        ['Seven people were killed and three were injured.', '7人死亡，3人受伤。', 'zh'],
+        ['Two hundred killed, three injured.', 'Zweihundert Tote und drei Verletzte.', 'de'],
+      ]);
+      reject([
+        ['Seven killed, three people were injured.', 'Sieben Tote und drei Tote.', 'de'],
+        ['Seven people were killed and three were injured.', '7人が死亡し、3人が死亡した。', 'ja'],
+        ['Seven people were killed and three were injured.', '7명이 사망하고 3명이 사망했다.', 'ko'],
+        ['Seven people were killed and three were injured.', '7人死亡，3人死亡。', 'zh'],
+        ['Two hundred killed, three injured.', 'Zweihundert Tote und drei Tote.', 'de'],
+      ]);
+    });
   });
 
   it('translationFault names the failing check', () => {

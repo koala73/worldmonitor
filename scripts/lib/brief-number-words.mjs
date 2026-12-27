@@ -126,7 +126,7 @@ const ROLE_ENTITIES = {
     victim: ['victim', 'victims'], person: ['person', 'people', 'persons', 'human', 'humans'],
   },
   de: {
-    man: ['mann', 'mannes'], woman: ['frau'], child: ['kind', 'kinder'],
+    man: ['mann', 'mannes'], woman: ['frau', 'frauen'], child: ['kind', 'kinder'],
     soldier: ['soldat', 'soldaten'], civilian: ['zivilist'], victim: ['opfer'],
     person: ['person', 'personen', 'mensch', 'menschen'],
   },
@@ -614,54 +614,67 @@ function extractCjk(text, lang) {
   return out;
 }
 
+const THAI_FORMS = [
+  'ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า',
+  'สิบ', 'ยี่สิบ', 'เอ็ด', 'ร้อย', 'พัน', 'หมื่น', 'แสน', 'ล้าน',
+].sort((a, b) => b.length - a.length);
+
+function thaiValue(form) {
+  return SPECS.th.map.get(fold(form));
+}
+
+function thaiRunEnds(text, end) {
+  const rest = text.slice(end);
+  // A finished number may end the text, meet punctuation, or take a counter.
+  // A following Thai letter means the match was only a prefix (สี่ vs สถานการณ์).
+  return !rest || /^[\s\d\p{P}\p{S}]/u.test(rest) || /^(?:คน|ชั่วโมง)/u.test(rest);
+}
+
 function extractThai(text) {
-  const spec = SPECS.th;
-  const words = [...spec.map.keys()].sort((a, b) => b.length - a.length);
-  const folded = fold(text);
   const out = [];
   let i = 0;
-  while (i < folded.length) {
-    const hit = words.find((w) => folded.startsWith(w, i));
+  while (i < text.length) {
+    const hit = THAI_FORMS.find((w) => text.startsWith(w, i));
     if (!hit) { i += 1; continue; }
-    // Thai writes no spaces, so a number word must be a whole token or sit
-    // beside a counter; otherwise สาม inside another word is a Boolean(0) count.
-    const before = i === 0 ? ' ' : folded[i - 1];
-    const afterIdx = i + hit.length;
-    const after = folded.slice(afterIdx);
+    // Thai writes no spaces, so a number word must start a token or sit beside a counter.
+    const before = i === 0 ? ' ' : text[i - 1];
     const bounded = /[\s\d]/.test(before) || i === 0;
-    const counter = /^(?:\s*คน|\s*ชั่วโมง)/u.test(after);
+    const counter = /^(?:คน|ชั่วโมง)/u.test(text.slice(i + hit.length));
     if (!bounded && !counter) { i += 1; continue; }
-    // Parse a Thai run: tens, units, สิบ, เอ็ด.
+    // Parse a Thai run: units, tens, สิบ, เอ็ด, and a remainder after ร้อย/พัน.
     let j = i;
-    let value = 0;
+    let total = 0;
+    let current = 0;
     let last = '';
-    while (j < folded.length) {
-      const next = words.find((w) => folded.startsWith(w, j));
+    while (j < text.length) {
+      const next = THAI_FORMS.find((w) => text.startsWith(w, j));
       if (!next) break;
-      const n = spec.map.get(next);
+      const n = thaiValue(next);
+      if (n == null) break;
       // Thai writes 30-90 as unit + สิบ (สามสิบ), and 11 as สิบเอ็ด.
       if (n === 10) {
-        if (last === 'unit' && value >= 2 && value <= 9) { value *= 10; last = 'ten'; }
-        else if (!last) { value = 10; last = 'ten'; }
+        if (last === 'unit' && current >= 2 && current <= 9) { current *= 10; last = 'ten'; }
+        else if (last === 'scale' || !last) { current = 10; last = 'ten'; }
         else break;
-      } else if (n >= 20 && n < 100 && n % 10 === 0) { value += n; last = 'ten'; }
+      } else if (n >= 20 && n < 100 && n % 10 === 0) { current += n; last = 'ten'; }
       else if (n < 10) {
-        if (last === 'ten' || !last) { value += n; last = last === 'ten' ? 'unit' : 'unit'; }
+        if (last === 'ten' || last === 'scale' || !last) { current += n; last = 'unit'; }
         else break;
       } else if (n >= 100) {
-        value = (value || 1) * n;
+        total += (current || 1) * n;
+        current = 0;
         last = 'scale';
       } else break;
       j += next.length;
     }
-    if (j > i && value > 0) {
-      // Map folded indexes approximately onto original by walking Thai chars.
-      out.push({ value, start: i, end: j, spelled: Boolean(1), folded: Boolean(1) });
+    const value = total + current;
+    // Forms are matched in the original text, so start/end already index it.
+    if (j > i && value > 0 && thaiRunEnds(text, j)) {
+      out.push({ value, start: i, end: j, spelled: Boolean(1) });
       i = j;
     } else i += 1;
   }
-  // Thai folding does not change indexes: Thai has no combining marks that NFKD strips in these words.
-  return out.map((n) => ({ ...n, start: n.start, end: n.end }));
+  return out;
 }
 
 function tokenValue(spec, token) {
@@ -818,7 +831,32 @@ function foldMap(text) {
   return { folded, origAt };
 }
 
-function nearestLabel(text, start, end, lang, tables) {
+function spanDist(abs, absEnd, span) {
+  if (absEnd <= span.start) return span.start - absEnd;
+  if (abs >= span.end) return abs - span.end;
+  return 0;
+}
+
+const EN_COUNT_WORDS = new Set([
+  'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+  'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety',
+  'hundred', 'thousand', 'million', 'billion',
+]);
+
+function countSpans(text, lang) {
+  const spans = [...text.matchAll(/\d+/g)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+  if (lang === 'en') {
+    for (const m of text.matchAll(/[A-Za-z]+/g)) {
+      if (EN_COUNT_WORDS.has(m[0].toLowerCase())) spans.push({ start: m.index, end: m.index + m[0].length });
+    }
+    return spans;
+  }
+  for (const n of spelledWithoutRoles(text, lang)) spans.push({ start: n.start, end: n.end });
+  return spans;
+}
+
+function nearestLabel(text, start, end, lang, tables, spans) {
   // A short window: the counted noun or verb sits next to the number.
   // A wider window lets the other casualty in "2 killed and 3 injured" leak across.
   const table = tables[lang];
@@ -852,23 +890,24 @@ function nearestLabel(text, start, end, lang, tables) {
         const abs = windowStart + origStart;
         const absEnd = windowStart + origEnd;
         const after = abs >= end;
-        // A preceding label closer to an earlier count belongs to that count
-        // ("3 killed, 7 seriously injured"). A label nearer this number stays
-        // ("مقتل 2 وإصابة 3").
-        if (!after) {
-          const distHere = start - absEnd;
-          let claimed = Boolean(0);
-          for (const m of text.slice(0, start).matchAll(/\d+/g)) {
-            const nEnd = m.index + m[0].length;
-            const distThere = absEnd <= m.index ? m.index - absEnd : abs >= nEnd ? abs - nEnd : 0;
-            if (distThere < distHere) claimed = Boolean(1);
-          }
-          if (claimed) {
+        const dist = absEnd <= start ? start - absEnd : after ? abs - end : 0;
+        // A compound count is several word spans ("two hundred"). Those spans
+        // still belong to the number whose role is being read.
+        const sameCount = (span) => span.start >= start && span.end <= end;
+        // A label between two counts belongs to one of them: Arabic and Persian
+        // put the role before the number, the other brief languages after it.
+        const before = spans.filter((span) => span.end <= abs).sort((a, b) => b.end - a.end)[0];
+        const next = spans.filter((span) => span.start >= absEnd).sort((a, b) => a.start - b.start)[0];
+        if (before && next) {
+          const owner = (lang === 'ar' || lang === 'fa') ? next : before;
+          if (!sameCount(owner)) {
             from = at + needle.length;
             continue;
           }
+        } else if (spans.some((span) => !sameCount(span) && spanDist(abs, absEnd, span) < dist)) {
+          from = at + needle.length;
+          continue;
         }
-        const dist = absEnd <= start ? start - absEnd : after ? abs - end : 0;
         // Prefer the role that follows the number ("3 killed", "3 Tote", "3人死亡").
         const rank = dist * 2 + (after ? 0 : 1);
         if (!best || rank < best.rank || (rank === best.rank && needle.length > best.len)) {
@@ -878,13 +917,13 @@ function nearestLabel(text, start, end, lang, tables) {
       }
     }
   }
-  return best && best.dist <= 12 ? best.label : undefined;
+  return best && best.dist <= 16 ? best.label : undefined;
 }
 
-export function roleOf(text, start, end, lang) {
+export function roleOf(text, start, end, lang, spans = countSpans(text, lang)) {
   return {
-    event: nearestLabel(text, start, end, lang, ROLE_EVENTS),
-    entity: nearestLabel(text, start, end, lang, ROLE_ENTITIES),
+    event: nearestLabel(text, start, end, lang, ROLE_EVENTS, spans),
+    entity: nearestLabel(text, start, end, lang, ROLE_ENTITIES, spans),
   };
 }
 
@@ -934,18 +973,21 @@ export function personCounterAfter(text, end, lang) {
   return Boolean(re && re.test(text.slice(end)));
 }
 
-export function extractSpelledNumbers(text, lang) {
+function spelledWithoutRoles(text, lang) {
   if (!text || !lang || lang === 'en') return [];
-  if (CJK_LANGS.has(lang)) return extractCjk(text, lang).map((n) => ({ ...n, ...roleOf(text, n.start, n.end, lang) }));
-  if (lang === 'th') {
-    return extractThai(text).map((n) => ({ ...n, ...roleOf(text, n.start, n.end, lang) }));
-  }
+  if (CJK_LANGS.has(lang)) return extractCjk(text, lang);
+  if (lang === 'th') return extractThai(text);
   const spec = SPECS[lang];
   if (!spec) return [];
   const found = extractLatin(text, spec);
   // Vietnamese "năm" is both 5 and "year"; "sau"/"sáu" is both 6 and "after".
-  const kept = lang === 'vi' ? found.filter((n) => keepViNumber(text, n, spec)) : found;
-  return kept.map((n) => ({ ...n, ...roleOf(text, n.start, n.end, lang) }));
+  return lang === 'vi' ? found.filter((n) => keepViNumber(text, n, spec)) : found;
+}
+
+export function extractSpelledNumbers(text, lang) {
+  const found = spelledWithoutRoles(text, lang);
+  const spans = countSpans(text, lang);
+  return found.map((n) => ({ ...n, ...roleOf(text, n.start, n.end, lang, spans) }));
 }
 
 function keepViNumber(text, n, spec) {

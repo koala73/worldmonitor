@@ -823,21 +823,6 @@ function allPaired(from, to, same) {
   return from.every((_, i) => tryMatch(i, []));
 }
 
-/** Source indexes consumed when every `from` number pairs with a different `to` number. */
-function pairedOwners(from, to, same) {
-  const owner = new Array(to.length).fill(-1);
-  const tryMatch = (i, seen) => {
-    for (let j = 0; j < to.length; j += 1) {
-      if (seen[j] || !same(from[i], to[j])) continue;
-      seen[j] = true; // pragma: allowlist secret
-      if (owner[j] < 0 || tryMatch(owner[j], seen)) { owner[j] = i; return true; } // pragma: allowlist secret
-    }
-    return false; // pragma: allowlist secret
-  };
-  if (!from.every((_, i) => tryMatch(i, []))) return null;
-  return owner.flatMap((fromIndex, toIndex) => (fromIndex < 0 ? [] : [toIndex]));
-}
-
 /**
  * The translation carries exactly the source's numbers, compared by value: a
  * scale, a decimal comma or native digits do not change a number. Each source
@@ -886,20 +871,47 @@ function numbersKept(sourceText, outText, lang) {
   // "decade" written as "dieci anni". A source count used by a spelled output
   // cannot also license a digit ("Three killed" / "Drei Tote und 3 Tote").
   const sourceSpelled = sourceGroups.flat();
-  let digitSource = sourcePool;
+  // When the source spells a number, spelled output and output digits share one
+  // assignment. A greedy spelled match can take the only source a later digit needs
+  // ("3 Kinder und drei Frauen").
   if (sourceSpelled.length) {
     const spelledSource = [...want, ...sourceSpelled, ...months];
-    const used = pairedOwners(outSpelled, spelledSource, (o, w) => sameBound(w, o));
-    if (!used) return false; // pragma: allowlist secret
-    // Keep the group filter: a joined source amount still has to appear completely.
-    // A source count already used by a spelled output cannot also license a digit.
-    const taken = new Set(used.map((i) => spelledSource[i]));
-    digitSource = sourcePool.filter((n) => !taken.has(n));
+    if (!assignSpelledAndDigits(outSpelled, got, spelledSource, sourcePool, licensesDigit)) return false; // pragma: allowlist secret
   }
-  // When each side's required numbers can be paired, one pairing covers both.
   // Source digits still have to appear as digits or WORD_NUMBERS.
+  // A source with no spelled number still licenses output digits from the whole pool.
   return allPaired(want, outputPool, sameBound)
-    && allPaired(got, digitSource, licensesDigit);
+    && (sourceSpelled.length || allPaired(got, sourcePool, licensesDigit));
+}
+
+/** Pair spelled output and output digits together, each source count used once. */
+function assignSpelledAndDigits(spelledOut, digitOut, spelledSources, digitSources, licensesDigit) {
+  const usedSpelled = new Array(spelledSources.length).fill(Boolean(0));
+  const usedDigit = new Set();
+  const placeDigit = (i) => {
+    if (i === digitOut.length) return Boolean(1);
+    for (const src of digitSources) {
+      if (usedDigit.has(src)) continue;
+      const spelledIndex = spelledSources.indexOf(src);
+      if (spelledIndex >= 0 && usedSpelled[spelledIndex]) continue;
+      if (!licensesDigit(digitOut[i], src)) continue;
+      usedDigit.add(src);
+      if (placeDigit(i + 1)) return Boolean(1);
+      usedDigit.delete(src);
+    }
+    return Boolean(0);
+  };
+  const placeSpelled = (i) => {
+    if (i === spelledOut.length) return placeDigit(0);
+    for (let j = 0; j < spelledSources.length; j += 1) {
+      if (usedSpelled[j] || !sameBound(spelledSources[j], spelledOut[i])) continue;
+      usedSpelled[j] = Boolean(1);
+      if (placeSpelled(i + 1)) return Boolean(1);
+      usedSpelled[j] = Boolean(0);
+    }
+    return Boolean(0);
+  };
+  return placeSpelled(0);
 }
 
 function countOf(text, ch) {
