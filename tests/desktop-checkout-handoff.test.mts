@@ -110,6 +110,7 @@ function installDocument(): void {
     value: {
       body,
       querySelector: () => null,
+      querySelectorAll: () => [],
       getElementById: () => null,
       createElement: () => ({
         className: '',
