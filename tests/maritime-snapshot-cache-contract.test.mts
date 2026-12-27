@@ -372,3 +372,24 @@ for (const sequence of [0, null, undefined, Number.NaN, Number.POSITIVE_INFINITY
     assert.equal(h.getAisCandidateDataState().mode, 'unavailable');
   });
 }
+
+// A desktop app with an API-scope key, or a browser with a tester cookie,
+// gets a connected snapshot with positions withheld. Its empty report list is
+// not evidence that no ships are present.
+test('a withheld candidate snapshot cannot confirm absence or advance the candidate watermark', async () => {
+  const withheld = { ...response(5), positionsWithheld: true } as SnapshotResponse;
+  setup([withheld, response(5, true)]);
+  const h = await loadHarness() as any;
+  const delivered: string[] = [];
+  const callback = (p: { mmsi: string }) => delivered.push(p.mmsi);
+  await h.registerAisCallback(callback);
+  assert.deepEqual(h.getAisCandidateDataState(), { mode: 'unavailable', timestamp: null, offline: false });
+  assert.equal(h.getAisStatus().connected, true, 'aggregate status still refreshes');
+  h.testBreaker.clearCache();
+  await settleBackgroundWork();
+  await h.pollSnapshot(true);
+  assert.deepEqual(delivered, ['123456789'], 'the same sequence delivered later is not suppressed by the withheld one');
+  assert.equal(h.getAisCandidateDataState().mode, 'live');
+  h.unregisterAisCallback(callback);
+  h.disconnectAisStream();
+});

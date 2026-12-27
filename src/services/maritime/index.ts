@@ -159,6 +159,7 @@ interface ParsedSnapshot {
   disruptions: AisDisruptionEvent[];
   density: AisDensityZone[];
   candidateReports: SnapshotCandidateReport[];
+  positionsWithheld: boolean;
 }
 
 async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSignal): Promise<ParsedSnapshot | null> {
@@ -202,6 +203,7 @@ async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSi
       .filter((e): e is AisDisruptionEvent => e !== null),
     density: snapshot.densityZones.map(toDensityZone),
     candidateReports: snapshot.candidateReports.map(toLegacyCandidateReport),
+    positionsWithheld: response.positionsWithheld === true,
   };
 }
 
@@ -294,7 +296,10 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
 
     if (includeCandidates && pollId > latestCandidateOutcomePollId) {
       latestCandidateOutcomePollId = pollId;
+      // Withheld positions refresh the aggregates only; their empty report
+      // list says nothing about which ships are present.
       candidateDataState = positionCallbacks.size > 0
+        && !snapshot.positionsWithheld
         && Number.isFinite(snapshot.sequence)
         && snapshot.sequence > 0
         && (lastCandidateSequence === 0 || snapshot.sequence > lastCandidateSequence)
@@ -304,6 +309,7 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
 
     if (
       includeCandidates
+      && !snapshot.positionsWithheld
       && positionCallbacks.size > 0
       && (lastCandidateSequence === 0 || snapshot.sequence > lastCandidateSequence)
     ) {
