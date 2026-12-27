@@ -45,6 +45,7 @@ function setup(keys: string[], load: () => Promise<Panel | null> = () => new Pro
   manager.deferredPanelMounts = new Map();
   manager.lazyPanelRegistrations = new Map();
   manager.staticallyLockedPanels = new Set();
+  manager.dashboardScrolled = false;
   manager.loadsAhead = false;
   manager.insertByOrder = (g: HTMLElement, el: HTMLElement) => g.append(el);
   manager.getPanelMountGrid = () => grid;
@@ -66,7 +67,7 @@ describe('deferred panel lookahead', () => {
 
   it('looks 450px past the scroller once the dashboard scrolls', () => {
     const { manager, loadPanel } = setup(['a', 'b']);
-    manager.loadPanelsAhead();
+    manager.updatePanelLookahead(true);
     expect(live().map((o) => o.options.scrollMargin)).toEqual(['450px 0px', '450px 0px']);
     expect(loadPanel).not.toHaveBeenCalled();
     live()[0]!.fire();
@@ -75,29 +76,68 @@ describe('deferred panel lookahead', () => {
 
   it('re-observes only once across a stream of scroll events', () => {
     const { manager } = setup(['a']);
-    manager.loadPanelsAhead();
-    manager.loadPanelsAhead();
+    manager.updatePanelLookahead(true);
+    manager.updatePanelLookahead(true);
     expect(observers).toHaveLength(2);
   });
 
   // A failed panel import spends the page's one chunk reload, which offline
   // replaces the whole dashboard. Only a panel on screen may risk that.
-  it('waits for a scroll with a connection', () => {
-    const { manager } = setup(['a']);
-    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    manager.loadPanelsAhead();
-    expect(live().map((o) => o.options.scrollMargin)).toEqual([undefined]);
-    onLine.mockReturnValue(true);
-    manager.loadPanelsAhead();
-    expect(live().map((o) => o.options.scrollMargin)).toEqual(['450px 0px']);
-    onLine.mockRestore();
+  describe('without a connection', () => {
+    const margins = () => live().map((o) => o.options.scrollMargin);
+    let onLine: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => { onLine = vi.spyOn(navigator, 'onLine', 'get'); });
+    afterEach(() => onLine.mockRestore());
+    const setOnline = (manager: ReturnType<typeof setup>['manager'], value: boolean) => {
+      onLine.mockReturnValue(value);
+      manager.updatePanelLookahead();
+    };
+
+    it('does not start on an offline scroll, and starts once back online', () => {
+      const { manager } = setup(['a']);
+      setOnline(manager, false);
+      manager.updatePanelLookahead(true);
+      expect(margins()).toEqual([undefined]);
+      setOnline(manager, true);
+      expect(margins()).toEqual(['450px 0px']);
+    });
+
+    it('drops the margin when the connection goes and restores it when it returns', () => {
+      const { manager } = setup(['a', 'b']);
+      manager.updatePanelLookahead(true);
+      setOnline(manager, false);
+      expect(margins()).toEqual([undefined, undefined]);
+      setOnline(manager, true);
+      expect(margins()).toEqual(['450px 0px', '450px 0px']);
+    });
+
+    it('does not start on a connection change before the first scroll', () => {
+      const { manager } = setup(['a']);
+      setOnline(manager, false);
+      setOnline(manager, true);
+      expect(margins()).toEqual([undefined]);
+    });
+
+    it('retries a failed panel without the margin while offline', async () => {
+      vi.useFakeTimers();
+      const { manager, loadPanel } = setup(['a'], async () => { throw new Error('offline'); });
+      manager.updatePanelLookahead(true);
+      live()[0]!.fire();
+      setOnline(manager, false);
+      expect(live()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(margins()).toEqual([undefined]);
+      expect(loadPanel).toHaveBeenCalledTimes(1);
+      setOnline(manager, true);
+      expect(margins()).toEqual(['450px 0px']);
+    });
   });
 
   it('leaves a loading panel alone and keeps the margin on its retry', async () => {
     vi.useFakeTimers();
     const { manager, loadPanel } = setup(['a', 'b'], async () => { throw new Error('offline'); });
     live()[0]!.fire();
-    manager.loadPanelsAhead();
+    manager.updatePanelLookahead(true);
     expect(live()).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(5000);
     const retry = live().find((o) => (o.target as HTMLElement).dataset.panel === 'a');

@@ -539,6 +539,7 @@ export class PanelLayoutManager implements AppModule {
   private panelDragCleanupHandlers: Array<() => void> = [];
   private variantPlacementCleanup: (() => void) | null = null;
   private deferredPanelMounts: Map<string, DeferredPanelMount> = new Map();
+  private dashboardScrolled = false;
   private loadsAhead = false;
   private lazyPanelRegistrations: Map<string, LazyPanelRegistration> = new Map();
   private observedHydrationPanels = new WeakSet<Panel>();
@@ -4260,12 +4261,16 @@ export class PanelLayoutManager implements AppModule {
     deferred.observer.observe(placeholder);
   }
 
-  /** From the first dashboard scroll on, load shells before they are on screen. */
-  loadPanelsAhead(): void {
-    // Offline, a failed import reloads the page and loses the dashboard, so only
-    // a panel on screen may try one. The next scroll online starts the lookahead.
-    if (this.loadsAhead || !navigator.onLine) return;
-    this.loadsAhead = true;
+  /**
+   * Load shells before they are on screen, from the first dashboard scroll on.
+   * Offline, a failed import reloads the page and loses the dashboard, so only a
+   * panel on screen may try one.
+   */
+  updatePanelLookahead(scrolled = false): void {
+    this.dashboardScrolled ||= scrolled;
+    const ahead = this.dashboardScrolled && navigator.onLine;
+    if (this.loadsAhead === ahead) return;
+    this.loadsAhead = ahead;
     for (const [key, deferred] of this.deferredPanelMounts) {
       // No observer means the panel is loading, waiting to retry or given up.
       if (!deferred.observer) continue;
