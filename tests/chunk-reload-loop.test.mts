@@ -641,14 +641,22 @@ describe('index.html recovery from a stale entry graph', () => {
     assert.ok(script, 'the recovery script is in index.html');
     let onError: ((event: { target: object }) => void) | undefined;
     let recoveries = 0;
+    let reloads = 0;
+    const onReconnect = new Set<() => void>();
     const navigator = { onLine, serviceWorker: { getRegistrations: () => { recoveries += 1; return new Promise(() => {}); } } };
     runInNewContext(script, {
       navigator,
       sessionStorage: fakeStorage(),
       document: { querySelectorAll: () => [link] },
-      window: { addEventListener: (_type: string, listener: typeof onError) => { onError = listener; } },
+      location: { reload: () => { reloads += 1; } },
+      window: {
+        addEventListener: (type: string, listener: () => void) => {
+          if (type === 'online') onReconnect.add(listener);
+          else onError = listener;
+        },
+      },
     });
-    return { fail: (target: object) => onError!({ target }), recoveries: () => recoveries };
+    return { fail: (target: object) => onError!({ target }), recoveries: () => recoveries, reloads: () => reloads, reconnect: () => onReconnect.forEach((run) => run()) };
   }
   const stylesheet = () => ({ tagName: 'LINK', rel: 'stylesheet', href: '/assets/main-AbC12345.css' });
 
@@ -668,11 +676,21 @@ describe('index.html recovery from a stale entry graph', () => {
     assert.equal(scripted.recoveries(), 1);
   });
 
-  it('keeps the service worker and its caches when a page file fails offline', () => {
+  it('keeps the caches when a page file fails offline, and reloads once on reconnect', () => {
     const own = stylesheet();
     const page = pageWith(own, false);
     page.fail(own);
     page.fail({ tagName: 'SCRIPT', src: '/assets/main-AbC12345.js' });
+    assert.equal(page.reloads(), 0);
+    page.reconnect();
+    assert.equal(page.reloads(), 1);
     assert.equal(page.recoveries(), 0);
+  });
+
+  it("does not reload on reconnect for a lazy panel's stylesheet", () => {
+    const page = pageWith(stylesheet(), false);
+    page.fail(stylesheet());
+    page.reconnect();
+    assert.equal(page.reloads(), 0);
   });
 });

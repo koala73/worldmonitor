@@ -277,6 +277,29 @@ describe('deferred panel whose code cannot be downloaded', () => {
       expect(loadPanel).toHaveBeenCalledTimes(2);
     });
 
+    it('shows no error for a panel whose code decides there is nothing to show', async () => {
+      vi.useFakeTimers();
+      const { manager, loadPanel } = setup([]);
+      let channels = false;
+      loadPanel.mockImplementation(() => manager.importPanel(
+        'live-news', async () => ({ LiveNewsPanel: Panel }), 'LiveNewsPanel',
+        () => (channels ? new Panel({ id: 'live-news', title: 'Live News' }) : null),
+      ));
+      manager.mountPanelElement = manager.afterPanelMounted = vi.fn();
+      manager.ctx.panelSettings['live-news'] = { name: 'Live News', enabled: true, priority: 1 };
+      manager.lazyPanelRegistrations.set('live-news', {});
+      manager.deferPanelMount('live-news', null, document.getElementById('panelsGrid'), true);
+      live()[0]!.fire();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(document.querySelector('[data-panel="live-news"]')).toBeNull();
+      expect(loadPanel).toHaveBeenCalledTimes(1);
+
+      channels = true;
+      manager.mountLiveNewsIfReady();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(manager.mountPanelElement).toHaveBeenCalledTimes(1);
+    });
+
     it('loads Live News at once when channels arrive after it gave up', async () => {
       const { manager, loadPanel } = await failUntilGivenUp(fail);
       const deferred = manager.deferredPanelMounts.get('a');

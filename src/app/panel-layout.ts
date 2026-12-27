@@ -487,6 +487,8 @@ interface DeferredPanelMount {
   retryAttempts: number;
   /** Times the quick retries ran out; sets the wait before the next try. */
   failures: number;
+  /** The code loaded and chose to show nothing, such as Live News without channels. */
+  empty?: boolean;
   failed: boolean;
 }
 
@@ -4412,6 +4414,14 @@ export class PanelLayoutManager implements AppModule {
       const current = this.deferredPanelMounts.get(key);
       if (current !== deferred || deferred.mounted) return;
       deferred.loading = null;
+      if (deferred.empty) {
+        // Not a failed download: no error and no retries. mountLiveNewsIfReady() asks again.
+        deferred.empty = false;
+        deferred.failed = true;
+        deferred.placeholder?.remove();
+        deferred.placeholder = null;
+        return;
+      }
       if (!panel || this.ctx.isDestroyed) {
         markLcpDebug('wm:panel:deferred-mount-unavailable', { panel: key });
         this.scheduleDeferredPanelRetry(key, deferred);
@@ -5945,7 +5955,9 @@ export class PanelLayoutManager implements AppModule {
         console.error(`[panel] ${exportName} export unavailable for "${key}"`);
         return null;
       }
-      return createPanel(PanelClass as PanelExport<M, K>, module);
+      const panel = createPanel(PanelClass as PanelExport<M, K>, module);
+      if (!panel && deferred) deferred.empty = true;
+      return panel;
     }, (err) => {
       console.error(`[panel] failed to lazy-load "${key}"`, err);
       return null;

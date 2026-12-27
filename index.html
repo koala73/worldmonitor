@@ -582,10 +582,9 @@
       var key='wm-sw-nuke';
       var attempted=false;
       var pageLinks=document.querySelectorAll('link');
+      function reload(){location.reload()}
       try{if(sessionStorage.getItem(key))return}catch(e){}
       window.addEventListener('error',function(e){
-        // Offline, the caches are all there is to show, and a reload cannot fetch more.
-        if(navigator.onLine===false)return;
         var t=e.target;
         // Vite adds modulepreload and stylesheet links for lazy chunks. Their
         // failures also reach vite:preloadError, where chunk-reload.ts decides
@@ -593,6 +592,8 @@
         if(t&&t.tagName==="LINK"&&(t.rel==="modulepreload"||[].indexOf.call(pageLinks,t)<0))return;
         var u=t&&(t.tagName==="SCRIPT"||t.tagName==="LINK")&&(t.src||t.href)||'';
         if(u&&/\/assets\//.test(u)){
+          // Offline, keep the caches and wait: nothing else would fetch this file again.
+          if(navigator.onLine===false){window.addEventListener('online',reload);return}
           try{sessionStorage.setItem(key,'1')}catch(err){if(attempted)return;attempted=true}
           navigator.serviceWorker.getRegistrations().then(function(regs){
             var p=regs.map(function(r){return r.unregister()});
