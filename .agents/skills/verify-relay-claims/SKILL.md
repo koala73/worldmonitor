@@ -14,8 +14,9 @@ metadata:
 The relay reads every matched user's dedup key with one `MGET`. A user who already holds a claim is skipped without a channel read. For each other user, it:
 
 1. Reads the user's channels from Convex.
-2. Claims `wm:notif:dedup:<user>:<hash>` with `SET NX`.
-3. Sends.
+2. Waits for its turn. One user at a time claims and sends.
+3. Claims `wm:notif:dedup:<user>:<hash>` with `SET NX`.
+4. Sends.
 
 When the channel read fails, nothing is claimed, and the relay re-queues the event. A failed `MGET` counts as no claims; the `SET NX` still decides who may send.
 
@@ -79,7 +80,7 @@ Not covered:
 - Two faults elsewhere. A failed channel read followed by a failed re-queue `LPUSH` can lose the alert. The relay logs it.
 - Two relays processing the same event.
 - `releaseRealtimeClaim` and `releaseDedupClaim`. Only tripwire alerts release a claim.
-- A relay killed mid-event. The popped event is gone, and a user claimed but not yet sent stays suppressed for the dedup window.
+- A relay killed mid-event. The popped event is gone, and the one user claimed but not yet sent stays suppressed for the dedup window. `tests/notification-relay-user-concurrency.test.mjs` pins that bound.
 - Quiet hours, digests, other channels and send failures. A failed send keeps its claim, so delivery is at most once.
 
 ## Coverage record
@@ -88,6 +89,6 @@ Not covered:
 |---|---|
 | relay actor | `processEvent`, `readHeldDedupKeys`, `checkDedup`, `requeueAfterChannelsFailure`, `getUserTier`, `cacheUserTier` in `scripts/notification-relay.cjs`; `recordDedupOutcome`, `releaseFailOpenFallback` in `scripts/shared/notification-dedup.cjs` |
 
-**Last confirmed against:** `7f0306e599`, plus the commit that moved the claim after the channel read.
+**Last confirmed against:** `e34ae72657`, plus the commit that made users take turns to claim and send.
 
 When any covered function changes, reread it against the model, rerun the check, and move this line forward only after both pass.
