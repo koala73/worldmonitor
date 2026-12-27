@@ -37,6 +37,7 @@ export interface GetChokepointStatusResponse {
   chokepoints: ChokepointInfo[];
   fetchedAt: string;
   upstreamUnavailable: boolean;
+  aisSources: string[];
 }
 
 export interface ChokepointInfo {

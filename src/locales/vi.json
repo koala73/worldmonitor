@@ -1003,7 +1003,8 @@
       "flowVsNormal": "~{{current}} mb/ngày ({{pct}}% mức bình thường {{baseline}} mb/ngày)",
       "coverageTransits": "quá cảnh {{date}}",
       "coverageFlow": "lưu lượng {{date}}",
-      "coverageStatus": "trạng thái {{date}}"
+      "coverageStatus": "trạng thái {{date}}",
+      "noAisCoverage": "No AIS coverage"
     },
     "tradePolicy": {
       "tariffs": "Thuế quan",
@@ -2222,7 +2223,10 @@
       "showMap": "Hiển thị bản đồ",
       "hideMap": "Ẩn bản đồ",
       "clearTrails": "Xóa dấu vết",
-      "locate": "Hiển thị vị trí của tôi"
+      "locate": "Hiển thị vị trí của tôi",
+      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
+      "aisNoCoverage": "No AIS coverage: {{names}}",
+      "aisCredits": "Ship data:"
     },
     "mapLocate": {
       "locating": "Đang định vị…",

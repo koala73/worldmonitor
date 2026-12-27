@@ -448,7 +448,10 @@ describe('chokepoint source availability', () => {
       // The capture predates flowEstimate.latestDate; a cached response is
       // served with the field's empty default rather than without the field.
       if (cp.flowEstimate) cp.flowEstimate.latestDate = '';
+      // Likewise for the AIS coverage flag and feed list.
+      cp.aisCoverageGap = false;
     }
+    expected.aisSources = [];
     assert.deepEqual(response, expected);
     assert.doesNotMatch(JSON.stringify(response), /REROUTE|50-80K|Salalah/);
   });
@@ -617,6 +620,7 @@ describe('chokepoint source availability', () => {
       assert.equal(malacca.transitSummary?.todayCountsAvailable, true);
       assert.doesNotMatch(malacca.description, /No AIS coverage/);
       assert.equal(response.upstreamUnavailable, false, 'a known coverage gap is not an outage');
+      assert.deepEqual(response.aisSources, ['pelyr'], 'callers learn which feeds to credit');
     });
 
     it('does not count a known coverage gap against source health', async () => {
@@ -628,7 +632,8 @@ describe('chokepoint source availability', () => {
 
     for (const sources of [['aisstream'], ['pelyr', 'aisstream'], [], undefined]) {
       it(`reports coverage for sources ${JSON.stringify(sources)}`, async () => {
-        const { row } = await statusFor(sources);
+        const { response, row } = await statusFor(sources);
+        assert.deepEqual(response.aisSources, sources ?? []);
         const cp = row('hormuz_strait');
         assert.equal(cp.aisCoverageGap, false);
         assert.equal(cp.aisSnapshotAvailable, true);

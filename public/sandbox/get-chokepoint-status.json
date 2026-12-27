@@ -17,6 +17,9 @@
   "response": {
     "status": 200,
     "body": {
+      "aisSources": [
+        "example"
+      ],
       "chokepoints": [
         {
           "activeWarnings": 1,

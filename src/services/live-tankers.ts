@@ -23,6 +23,7 @@ import { getRpcBaseUrl } from '@/services/rpc-client';
 
 import type { SnapshotCandidateReport } from '@/generated/client/worldmonitor/maritime/v1/service_client';
 import { MaritimeServiceClient } from '@/services/generated-rpc-clients';
+import { recordAisSources } from '@/services/maritime/ais-sources';
 
 const client = new MaritimeServiceClient(getRpcBaseUrl(), {
   fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
@@ -96,6 +97,8 @@ async function fetchOne(c: ChokepointRegistryEntry, signal?: AbortSignal): Promi
   );
   // An unavailable snapshot is not a zone without tankers.
   if (!resp.dataAvailable || !resp.snapshot) throw new Error('AIS snapshot unavailable');
+  // The tanker layer can run without the density poll, so it reports its own feeds.
+  recordAisSources(resp.snapshot.status?.sources);
   return resp.snapshot.tankerReports;
 }
 

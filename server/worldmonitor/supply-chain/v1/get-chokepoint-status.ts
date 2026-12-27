@@ -405,6 +405,7 @@ function narrowServedSources(response: GetChokepointStatusResponse): GetChokepoi
       } : {}),
       navigationalWarningsAvailable: cp.navigationalWarningsAvailable === true,
       aisSnapshotAvailable: cp.aisSnapshotAvailable === true,
+      aisCoverageGap: cp.aisCoverageGap === true,
       ...(cp.flowEstimate
         ? { flowEstimate: { ...cp.flowEstimate, source: toFlowSource(cp.flowEstimate.source), latestDate: cp.flowEstimate.latestDate ?? '' } }
         : {}),
@@ -666,7 +667,7 @@ async function fetchChokepointData() {
   const missingTransit = chokepoints.filter(cp => !cp.transitSummary?.dataAvailable);
   if (missingTransit.length) missingInputs.push('transit');
   const uncoveredIds = (sharedSourceMissing ? chokepoints : missingTransit).map(cp => cp.id);
-  return { chokepoints, usableCount, missingInputs, uncoveredIds };
+  return { chokepoints, usableCount, missingInputs, uncoveredIds, aisSources: aisSnapshotAvailable ? aisSources : [] };
 }
 
 export async function getChokepointStatus(
@@ -678,13 +679,15 @@ export async function getChokepointStatus(
       REDIS_CACHE_KEY,
       REDIS_CACHE_TTL,
       async () => {
-        const { chokepoints, usableCount, missingInputs, uncoveredIds } = await fetchChokepointData();
+        const { chokepoints, usableCount, missingInputs, uncoveredIds, aisSources } = await fetchChokepointData();
         if (!usableCount) return null;
         const coveredCount = chokepoints.length - uncoveredIds.length;
         const response = {
           chokepoints,
           fetchedAt: new Date().toISOString(),
           upstreamUnavailable: missingInputs.length > 0,
+          // Callers that show the AIS fields owe these feeds their credits.
+          aisSources,
         };
         // Only uncovered IDs carry forward. Counts and missing inputs describe this refresh.
         void (async () => {
@@ -707,8 +710,10 @@ export async function getChokepointStatus(
       { cacheUpstreamUnavailablePayloads: true },
     );
 
-    return result ? narrowServedSources(result) : { chokepoints: [], fetchedAt: '', upstreamUnavailable: true };
+    return result
+      ? narrowServedSources({ ...result, aisSources: result.aisSources ?? [] })
+      : { chokepoints: [], fetchedAt: '', upstreamUnavailable: true, aisSources: [] };
   } catch {
-    return { chokepoints: [], fetchedAt: '', upstreamUnavailable: true };
+    return { chokepoints: [], fetchedAt: '', upstreamUnavailable: true, aisSources: [] };
   }
 }

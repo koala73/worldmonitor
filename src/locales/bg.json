@@ -1007,7 +1007,8 @@
       "flowVsNormal": "~{{current}} млн. бар./ден ({{pct}}% от нормалните {{baseline}} млн. бар./ден)",
       "coverageTransits": "преходи {{date}}",
       "coverageFlow": "поток {{date}}",
-      "coverageStatus": "статус {{date}}"
+      "coverageStatus": "статус {{date}}",
+      "noAisCoverage": "No AIS coverage"
     },
     "tradePolicy": {
       "tariffs": "Митнически такси",
@@ -2238,7 +2239,10 @@
       "showMap": "Показване на карта",
       "hideMap": "Скриване на карта",
       "clearTrails": "Очистване на маршрутите",
-      "locate": "Покажи местоположението ми"
+      "locate": "Покажи местоположението ми",
+      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
+      "aisNoCoverage": "No AIS coverage: {{names}}",
+      "aisCredits": "Ship data:"
     },
     "mapLocate": {
       "locating": "Определяне на местоположението…",

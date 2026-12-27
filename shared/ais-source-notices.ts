@@ -172,3 +172,10 @@ export function lacksAisCoverage(chokepointId: string, sources: readonly string[
 export function chokepointsWithoutAisCoverage(sources: readonly string[] | undefined): string[] {
   return Object.keys(AIS_COVERAGE_GAPS).filter((id) => lacksAisCoverage(id, sources));
 }
+
+/** The linked names of the short credits, for footers that take name and URL pairs. */
+export function aisCreditLinks(sources: readonly string[] | undefined): Array<{ name: string; url: string }> {
+  return aisCreditsForSources(sources).flatMap((credit) => credit.short
+    .filter((part): part is Required<AisCreditPart> => Boolean(part.href))
+    .map((part) => ({ name: part.text, url: part.href })));
+}

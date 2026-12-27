@@ -168,6 +168,7 @@ describe('empty 200 degraded handler responses', () => {
       chokepoints: [],
       fetchedAt: '',
       upstreamUnavailable: true,
+      aisSources: [],
     });
   });
 

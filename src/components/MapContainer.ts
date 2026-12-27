@@ -10,6 +10,8 @@ import type { UkmtoMapIncident } from '../../shared/ukmto-incidents';
 import type { CyberIncident } from '../../shared/cyber-incidents';
 import type { ListUkmtoIncidentsResponse } from '@/generated/client/worldmonitor/maritime/v1/service_client';
 import './ukmto-incidents.css';
+import { fillAisMapNotice, showsAisShips } from './ais-map-notice';
+import { getAisSources, onAisSourcesChange } from '@/services/maritime/ais-sources';
 import '../styles/reservoir-levels.css';
 import type { ReservoirLevel } from '@/services/climate';
 import { markLcpDebug } from '@/utils/lcp-debug';
@@ -261,6 +263,7 @@ export class MapContainer {
   private rendererDemandRequested = false;
   private releaseRendererDemand: (() => void) | null = null;
   private destroyed = false;
+  private readonly stopAisSourcesWatch = onAisSourcesChange(() => this.renderAisNotice());
   private pendingCenter: PendingCenter | null = null;
   private pendingViewportActions: PendingViewportAction[] = [];
   private focusOutline: MapFocusOutline | null = null;
@@ -959,6 +962,7 @@ export class MapContainer {
     if (this.cachedAisDisruptions != null && this.cachedAisDensity != null) this.setAisData(this.cachedAisDisruptions, this.cachedAisDensity);
     if (this.cachedUkmtoIncidents != null) this.setUkmtoIncidents(this.cachedUkmtoIncidents);
     if (this.cachedUkmtoSnapshot != null) this.renderUkmtoStatus();
+    this.renderAisNotice();
     if (this.cachedCableAdvisories != null && this.cachedRepairShips != null) this.setCableActivity(this.cachedCableAdvisories, this.cachedRepairShips);
     if (this.cachedCableHealth) this.setCableHealth(this.cachedCableHealth);
     if (this.cachedProtests) this.setProtests(this.cachedProtests);
@@ -1287,6 +1291,7 @@ export class MapContainer {
 
   private drawLayers(layers: MapLayers): void {
     this.renderUkmtoStatus(layers.ais);
+    this.renderAisNotice(layers);
     this.emergencyLayer.setEnabled(!this.useGlobe && layers.aircraftEmergencies === true);
     this.notamAirspaceLayer.setEnabled(this.useDeckGL && layers.flights === true);
     if (this.useGlobe) { this.globeMap?.setLayers(layers); return; }
@@ -1393,6 +1398,22 @@ export class MapContainer {
     this.cachedUkmtoSnapshot = snapshot;
     this.setUkmtoIncidents(snapshot.incidents.map(item => ({ ...item, stale: snapshot.stale })));
     this.renderUkmtoStatus();
+  }
+
+  // Ship-data notice and AIS source credits, shown while a layer draws AIS positions.
+  private renderAisNotice(layers: MapLayers = this.getState().layers): void {
+    let notice = this.container.querySelector<HTMLDivElement>(':scope > .ais-map-notice');
+    if (this.destroyed || !showsAisShips(layers)) {
+      notice?.remove();
+      return;
+    }
+    if (!notice) {
+      notice = document.createElement('div');
+      notice.className = 'ais-map-notice';
+      notice.setAttribute('role', 'note');
+      this.container.appendChild(notice);
+    }
+    fillAisMapNotice(notice, getAisSources());
   }
 
   private renderUkmtoStatus(enabled = this.getState().layers.ais): void {
@@ -1814,6 +1835,9 @@ export class MapContainer {
     this.cachedOnLayerChange = callback;
     const notify = (layer: keyof MapLayers, enabled: boolean, source: 'user' | 'programmatic'): void => {
       if (layer === 'ais') this.renderUkmtoStatus(enabled);
+      if (layer === 'ais' || layer === 'military' || layer === 'liveTankers') {
+        this.renderAisNotice({ ...this.getState().layers, [layer]: enabled });
+      }
       if (layer === 'aircraftEmergencies') this.emergencyLayer.setEnabled(!this.useGlobe && enabled);
       if (layer === 'flights') this.notamAirspaceLayer.setEnabled(this.useDeckGL && enabled);
       callback(layer, enabled, source);
@@ -2302,6 +2326,7 @@ export class MapContainer {
   }
 
   public destroy(): void {
+    this.stopAisSourcesWatch();
     this.mapControl = null;
     this.emergencyLayer.destroy();
     this.notamAirspaceLayer.destroy();

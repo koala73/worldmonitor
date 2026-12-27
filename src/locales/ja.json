@@ -1003,7 +1003,8 @@
       "flowVsNormal": "~{{current}} 百万バレル/日（平常時 {{baseline}} 百万バレル/日の {{pct}}%）",
       "coverageTransits": "通過 {{date}}",
       "coverageFlow": "フロー {{date}}",
-      "coverageStatus": "ステータス {{date}}"
+      "coverageStatus": "ステータス {{date}}",
+      "noAisCoverage": "No AIS coverage"
     },
     "tradePolicy": {
       "tariffs": "関税",
@@ -2222,7 +2223,10 @@
       "showMap": "地図を表示",
       "hideMap": "地図を非表示",
       "clearTrails": "トレイルをクリア",
-      "locate": "現在地を表示"
+      "locate": "現在地を表示",
+      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
+      "aisNoCoverage": "No AIS coverage: {{names}}",
+      "aisCredits": "Ship data:"
     },
     "mapLocate": {
       "locating": "現在地を取得中…",

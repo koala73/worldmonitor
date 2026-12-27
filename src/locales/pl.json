@@ -2243,7 +2243,8 @@
       "flowVsNormal": "~{{current}} mln baryłek/d ({{pct}}% normy {{baseline}} mln baryłek/d)",
       "coverageTransits": "tranzyty {{date}}",
       "coverageFlow": "przepływ {{date}}",
-      "coverageStatus": "status {{date}}"
+      "coverageStatus": "status {{date}}",
+      "noAisCoverage": "No AIS coverage"
     },
     "positiveNewsFeed": {
       "noStories": "Brak artykułów w tej kategorii"
@@ -2270,7 +2271,10 @@
       "showMap": "Pokaż mapę",
       "hideMap": "Ukryj mapę",
       "clearTrails": "Wyczyść trasy",
-      "locate": "Pokaż moją lokalizację"
+      "locate": "Pokaż moją lokalizację",
+      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
+      "aisNoCoverage": "No AIS coverage: {{names}}",
+      "aisCredits": "Ship data:"
     },
     "mapLocate": {
       "locating": "Ustalanie lokalizacji…",

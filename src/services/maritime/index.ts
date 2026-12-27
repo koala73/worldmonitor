@@ -7,6 +7,7 @@ import { dataFreshness } from '../data-freshness';
 import { isFeatureAvailable } from '../runtime-config';
 import { startSmartPollLoop, type SmartPollLoopHandle } from '../runtime';
 import { MaritimeServiceClient } from '@/services/generated-rpc-clients';
+import { recordAisSources } from './ais-sources';
 
 const client = new MaritimeServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
 const snapshotBreaker = createCircuitBreaker<GetVesselSnapshotResponse>({ name: 'Maritime Snapshot', cacheTtlMs: 10 * 60 * 1000, persistCache: true });
@@ -105,6 +106,8 @@ interface SnapshotStatus {
   connected: boolean;
   vessels: number;
   messages: number;
+  /** AIS feed ids behind the snapshot; empty from a relay that predates them. */
+  sources: string[];
 }
 
 interface SnapshotCandidateReport extends AisPositionData {
@@ -134,6 +137,7 @@ let latestStatus: SnapshotStatus = {
   connected: false,
   vessels: 0,
   messages: 0,
+  sources: [],
 };
 
 // ---- Constants ----
@@ -199,6 +203,7 @@ async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSi
       connected: snapshot.status?.connected ?? false,
       vessels: snapshot.status?.vessels ?? 0,
       messages: snapshot.status?.messages ?? 0,
+      sources: snapshot.status?.sources ?? [],
     },
     disruptions: snapshot.disruptions
       .map(toDisruptionEvent)
@@ -293,6 +298,7 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
       latestDensity = snapshot.density;
       latestStatus = snapshot.status;
       lastPollAt = Date.now();
+      recordAisSources(snapshot.status.sources);
     }
 
     if (includeCandidates && pollId > latestCandidateOutcomePollId) {

@@ -1,0 +1,29 @@
+/* Ship-data notice and source credits, bottom-left over every map renderer. */
+.ais-map-notice {
+  position: absolute;
+  left: 10px;
+  bottom: 18px;
+  z-index: 100;
+  max-width: min(440px, calc(100% - 20px));
+  padding: 4px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.35;
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+}
+.ais-map-notice p { margin: 0; }
+.ais-map-notice-gap { color: var(--text); }
+.ais-map-notice-credits summary { cursor: pointer; }
+.ais-map-notice-credits ul { margin: 2px 0 0; padding-left: 14px; }
+.ais-map-notice a { color: var(--text-dim); text-decoration: underline; }
+.ais-map-notice a:hover { color: var(--text); }
+.ais-panel-credits {
+  margin-top: 6px;
+  color: var(--text-dim);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  overflow-wrap: anywhere;
+}
+.ais-panel-credits a { color: var(--text-dim); text-decoration: underline; }

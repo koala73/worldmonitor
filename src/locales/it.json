@@ -999,7 +999,8 @@
       "flowVsNormal": "~{{current}} mb/g ({{pct}}% dei {{baseline}} mb/g normali)",
       "coverageTransits": "transiti {{date}}",
       "coverageFlow": "flusso {{date}}",
-      "coverageStatus": "stato {{date}}"
+      "coverageStatus": "stato {{date}}",
+      "noAisCoverage": "No AIS coverage"
     },
     "tradePolicy": {
       "tariffs": "Dazi",
@@ -2254,7 +2255,10 @@
       "showMap": "Mostra mappa",
       "hideMap": "Nascondi mappa",
       "clearTrails": "Cancella tracce",
-      "locate": "Mostra la mia posizione"
+      "locate": "Mostra la mia posizione",
+      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
+      "aisNoCoverage": "No AIS coverage: {{names}}",
+      "aisCredits": "Ship data:"
     },
     "mapLocate": {
       "locating": "Localizzazione…",

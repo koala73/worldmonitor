@@ -1003,7 +1003,8 @@
       "flowVsNormal": "~{{current}} 백만 배럴/일 (평시 {{baseline}} 백만 배럴/일의 {{pct}}%)",
       "coverageTransits": "통과 {{date}}",
       "coverageFlow": "유동 {{date}}",
-      "coverageStatus": "상태 {{date}}"
+      "coverageStatus": "상태 {{date}}",
+      "noAisCoverage": "No AIS coverage"
     },
     "tradePolicy": {
       "tariffs": "관세",
@@ -2222,7 +2223,10 @@
       "showMap": "지도 표시",
       "hideMap": "지도 숨기기",
       "clearTrails": "추적 기록 삭제",
-      "locate": "내 위치 표시"
+      "locate": "내 위치 표시",
+      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
+      "aisNoCoverage": "No AIS coverage: {{names}}",
+      "aisCredits": "Ship data:"
     },
     "mapLocate": {
       "locating": "위치 확인 중…",
