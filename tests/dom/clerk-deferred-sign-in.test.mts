@@ -15,6 +15,8 @@ type FakeClerk = {
   addListener: ReturnType<typeof vi.fn>;
   openSignIn: ReturnType<typeof vi.fn>;
   openSignUp: ReturnType<typeof vi.fn>;
+  closeSignIn: ReturnType<typeof vi.fn>;
+  closeSignUp: ReturnType<typeof vi.fn>;
 };
 
 const win = window as unknown as { Clerk?: FakeClerk; __internal_ClerkUICtor?: unknown };
@@ -35,6 +37,8 @@ function installFakeClerk(user: FakeClerk['user']): FakeClerk {
     addListener: vi.fn(() => () => {}),
     openSignIn: vi.fn(mountForm),
     openSignUp: vi.fn(mountForm),
+    closeSignIn: vi.fn(() => document.querySelector('.cl-modal')?.remove()),
+    closeSignUp: vi.fn(() => document.querySelector('.cl-modal')?.remove()),
   };
   win.Clerk = fake;
   win.__internal_ClerkUICtor = function ClerkUI() {};
@@ -179,17 +183,64 @@ describe('Sign In clicked before Clerk loads', () => {
     const failure = vi.fn();
     window.addEventListener('wm:auth-unavailable', failure);
     try {
-      const opened = clerk.openSignIn();
+      await clerk.openSignIn('trial');
       await vi.advanceTimersByTimeAsync(10_000);
-      await opened;
+      expect(document.querySelector('.toast-notification')?.textContent).toContain('still loading');
+      expect(failure).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fake.closeSignIn).not.toHaveBeenCalled();
       expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         detail: { reason: 'auth_open_failed', action: 'open-sign-in' },
       }));
       expect(fake.openSignIn).toHaveBeenCalledTimes(1);
       expect(document.querySelector('.toast-notification')?.textContent).toContain('Sign in could not open');
+      fake.openSignIn.mockImplementation(mountForm);
+      const retry = document.querySelector<HTMLButtonElement>('.toast-notification-action')!;
+      retry.click();
+      retry.click();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(fake.closeSignIn).toHaveBeenCalledOnce();
+      expect(fake.openSignIn).toHaveBeenCalledTimes(2);
+      expect(fake.openSignIn.mock.calls[1]![0].unsafeMetadata.wmSignupIntent).toBe('trial');
+      expect(document.querySelectorAll('.cl-modal input')).toHaveLength(1);
     } finally {
       vi.useRealTimers();
       window.removeEventListener('wm:auth-unavailable', failure);
+    }
+  });
+
+  it.each(['retry', 'session', 'form', 'superseded', 'hidden'])('guards a sign-up retry and preserves its intent (%s)', async state => {
+    const fake = installFakeClerk(null);
+    fake.openSignUp.mockImplementationOnce(() => {});
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      await clerk.openSignUp('follow');
+      await vi.advanceTimersByTimeAsync(40_000);
+      const retry = document.querySelector<HTMLButtonElement>('.toast-notification-action')!;
+      if (state === 'session') fake.user = { id: 'fixture' };
+      if (state === 'form') mountForm();
+      if (state === 'session' || state === 'form') {
+        retry.focus();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(retry.isConnected).toBe(false);
+      }
+      if (state === 'hidden') hidden.mockReturnValue(true);
+      if (state === 'superseded') {
+        fake.openSignIn.mockImplementationOnce(() => {});
+        await clerk.openSignIn();
+        expect(retry.isConnected).toBe(false);
+      }
+      retry.click();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(fake.closeSignUp).toHaveBeenCalledTimes(state === 'retry' ? 1 : 0);
+      expect(fake.openSignUp).toHaveBeenCalledTimes(state === 'retry' ? 2 : 1);
+      expect(fake.openSignUp.mock.lastCall![0].unsafeMetadata.wmSignupIntent).toBe('follow');
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
     }
   });
 
@@ -237,7 +288,9 @@ describe('Sign In clicked before Clerk loads', () => {
       button.focus();
       await vi.advanceTimersByTimeAsync(500);
       await opened;
-      expect(document.body.textContent).toContain('Sign in could not open');
+      expect(document.body.textContent).toContain('still loading');
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(document.body.textContent).toContain('Try again');
       expect(document.activeElement).toBe(button);
       button.click();
       expect(undo).toHaveBeenCalledOnce();
@@ -279,6 +332,8 @@ describe('Sign In clicked before Clerk loads', () => {
       if (state === 'form') mountForm();
       hidden.mockReturnValue(false);
       document.dispatchEvent(new Event('visibilitychange'));
+      expect(failure).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
       expect(failure).toHaveBeenCalledTimes(state === 'missing' ? 1 : 0);
       if (state !== 'missing') expect(document.querySelector('.toast-notification')).toBeNull();
     } finally {
