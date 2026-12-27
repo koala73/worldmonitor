@@ -289,32 +289,44 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
-  it('keeps retry inside the dialog and reopens once after a lingering modal reaches the wait cap', async () => {
+  it.each(['hidden', 'closing', 'lingering'])('keeps retry available for a %s dialog and reopens once', async state => {
     const fake = installFakeClerk(null);
     const backdrop = document.createElement('div');
     backdrop.className = 'cl-modalBackdrop';
     backdrop.innerHTML = '<div role="dialog" aria-modal="true"></div>';
+    backdrop.hidden = state === 'hidden';
+    const dialog = backdrop.firstElementChild!;
+    Object.defineProperty(dialog, 'getClientRects', { value: () => [{}] });
     fake.openSignUp.mockImplementationOnce(() => document.body.append(backdrop));
-    fake.closeSignUp.mockImplementationOnce(() => {});
+    fake.closeSignUp.mockImplementationOnce(() => {
+      if (state !== 'closing') return;
+      const input = document.createElement('input');
+      Object.defineProperty(input, 'getClientRects', { value: () => [{}] });
+      dialog.append(input);
+      setTimeout(() => backdrop.remove(), 200);
+    });
     const clerk = await import('@/services/clerk');
+    const { showToast } = await import('@/utils/toast');
     await clerk.initClerk();
     vi.useFakeTimers();
     try {
       await clerk.openSignUp('follow');
       await vi.advanceTimersByTimeAsync(40_000);
-      const retry = backdrop.querySelector<HTMLButtonElement>('[role="dialog"] .toast-notification-action');
+      const retry = document.querySelector<HTMLButtonElement>('.toast-notification-action');
       expect(retry).not.toBeNull();
+      expect(dialog.contains(retry)).toBe(state !== 'hidden');
       Object.defineProperty(retry!, 'getClientRects', { value: () => [{}] });
       retry!.focus();
+      if (state === 'lingering') showToast('Export failed');
       await vi.advanceTimersByTimeAsync(500);
       expect(document.activeElement).toBe(retry);
       expect(clerk.describeAuthFormState().controlCount).toBe(0);
       retry!.click();
       expect(fake.closeSignUp).toHaveBeenCalledOnce();
-      await vi.advanceTimersByTimeAsync(1999);
+      await vi.advanceTimersByTimeAsync(state === 'closing' ? 199 : 1999);
       expect(fake.openSignUp).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(100);
-      expect(backdrop.isConnected).toBe(true);
+      expect(backdrop.isConnected).toBe(state !== 'closing');
       expect(fake.openSignUp).toHaveBeenCalledTimes(2);
       expect(fake.openSignUp.mock.lastCall![0].unsafeMetadata.wmSignupIntent).toBe('follow');
     } finally {

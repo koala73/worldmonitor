@@ -3,18 +3,24 @@ export interface ToastAction {
   onClick: () => void;
 }
 
+const preservedActions = new WeakSet<Element>();
+const raised = 'toast-notification--raised';
+
 /**
  * Minimal body-level transient toast shared across dashboard surfaces.
  * Dashboard changes replace prior actions such as Undo. An unrelated
- * asynchronous warning can explicitly leave the current action available.
+ * asynchronous warning can preserve actions in both directions so a later
+ * dashboard notification cannot revoke a pending recovery action.
  */
 export function showToast(msg: string, durationMs = 4000, action?: ToastAction, preserveAction = false): HTMLDivElement {
   const el = document.createElement('div');
   el.className = 'toast-notification';
   document.querySelectorAll('.toast-notification').forEach(toast => {
-    if (!preserveAction || !toast.classList.contains('toast-notification--action')) toast.remove();
-    else el.classList.add('toast-notification--raised');
+    if (preservedActions.has(toast) || (preserveAction && toast.classList.contains('toast-notification--action'))) {
+      el.classList.toggle(raised, !toast.classList.contains(raised));
+    } else toast.remove();
   });
+  if (preserveAction && action) preservedActions.add(el);
   el.setAttribute('role', 'status');
 
   const dismiss = () => {

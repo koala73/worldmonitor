@@ -752,7 +752,8 @@ function openClerkSurface(
     if (typeof document !== 'undefined') showToast('Sign-in is not available in this build.', 6000);
     return Promise.resolve();
   }
-  const open = action === 'open-sign-in'
+  const signingIn = action === 'open-sign-in';
+  const open = signingIn
     ? () => openLoadedClerkSignIn(source)
     : () => {
       modalIntent = source;
@@ -771,7 +772,7 @@ function openClerkSurface(
     const startedAt = performance.now();
     let wasHidden = document.hidden;
     document.addEventListener('visibilitychange', () => { wasHidden = true; }, { signal, once: true });
-    let failure: { reason: string; error: unknown } | undefined;
+    let failure: { error: unknown } | undefined;
     // Absence is a failure only if the modal never appeared. Clerk's
     // sign-in/sign-up switches count as open during the transition.
     let mounted = false;
@@ -784,7 +785,7 @@ function openClerkSurface(
     const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
       signal,
       isOpen: readyOrDismissed,
-      onOpenError: error => { failure = { reason: 'ui-components-not-ready', error }; },
+      onOpenError: error => { failure = { error }; },
     }).catch(() => false);
     if (signal.aborted || visible) return;
     const stale = () => signal.aborted || !!clerkInstance?.user;
@@ -811,15 +812,17 @@ function openClerkSurface(
       // Clerk may still own the modal even if no controls mounted. Wait for
       // its exit animation before reopening, as for the code-card switches.
       try {
-        if (action === 'open-sign-in') clerkInstance?.closeSignIn();
+        if (signingIn) clerkInstance?.closeSignIn();
         else clerkInstance?.closeSignUp();
       } catch { /* The failed modal may never have mounted. */ }
       const deadline = performance.now() + SIGN_IN_REOPEN_MAX_WAIT_MS;
       const reopen = () => {
-        if (stale() || hasUsableAuthForm()) return;
+        if (stale()) return;
         if (document.hidden) return whenVisible(reopen);
+        // A control that appears during the exit animation may disappear
+        // with the closing modal. Check readiness after that wait.
         if (isClerkSignInOpen() && performance.now() < deadline) scheduleNextFrame(reopen);
-        else void openClerkSurface(action, source, 'in-app-retry');
+        else if (!hasUsableAuthForm()) void openClerkSurface(action, source, 'in-app-retry');
       };
       scheduleNextFrame(reopen);
     };
@@ -843,7 +846,8 @@ function openClerkSurface(
       const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, button, /* preserveAction */ true);
       // Clerk makes controls outside its dialog inert. Keep our notice in
       // its focus scope without taking focus from the user's current action.
-      document.querySelector('.cl-modalBackdrop [role="dialog"][aria-modal="true"]')?.append(notice);
+      const dialog = document.querySelector<HTMLElement>('.cl-modalBackdrop [role="dialog"][aria-modal="true"]');
+      if (dialog && !authControlRejection(dialog)) dialog.append(notice);
       notice.style.zIndex = String(CLERK_MODAL_Z_INDEX + 1);
       signal.addEventListener('abort', () => notice.remove(), { once: true });
       if (button) {
@@ -858,9 +862,9 @@ function openClerkSurface(
     };
     whenVisible(() => {
       if (readyOrDismissed()) return;
-      if (failure) return onFail(failure.reason)(failure.error);
+      if (failure) return onFail('ui-components-not-ready')(failure.error);
       emitStatus('delayed');
-      const loading = showNotice(action === 'open-sign-in' ? 'Sign in is still loading…' : 'Create account is still loading…');
+      const loading = showNotice(signingIn ? 'Sign in is still loading…' : 'Create account is still loading…');
       void waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
         signal,
         isOpen: readyOrDismissed,
@@ -877,7 +881,7 @@ function openClerkSurface(
     // click on it still resumes. The hook treats Sign In conservatively
     // (live, undismissed code only, never a resend) so it cannot trap a
     // returning user away from Clerk's sign-in form.
-    const intent = action === 'open-sign-in' ? 'sign-in' : 'sign-up';
+    const intent = signingIn ? 'sign-in' : 'sign-up';
     if (signUpResumeHook?.(openClerk, intent)) return;
     openClerk();
   };
