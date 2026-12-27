@@ -136,12 +136,11 @@ message ChokepointInfo {
   double lat = 3;
   double lon = 4;
   int32 disruption_score = 5;
-  // Traffic-light score badge: green (<20), yellow (20-49), or red (>=50).
-  // Not an operational closure taxonomy.
+  // Score badge: green (<20), yellow (20-49) or red (>=50), not a closure taxonomy.
   string status = 6;
   int32 active_warnings = 7;
-  // AIS-derived congestion level. "normal" is an observed AIS level, not a
-  // default. Empty when ais_snapshot_available is false.
+  // AIS congestion level. "normal" is an observed AIS level, not a default.
+  // Empty when ais_snapshot_available is false.
   string congestion_level = 8;
   repeated string affected_routes = 9;
   string description = 10;
@@ -154,10 +153,12 @@ message ChokepointInfo {
   // True when the NGA navigational-warning source returned a valid response,
   // empty list included; a missing value fails closed.
   bool navigational_warnings_available = 17;
-  // True when the AIS snapshot source returned a valid response; owns
-  // ais_disruptions and congestion_level. A missing value fails closed.
+  // True when a valid AIS snapshot covers this strait; owns ais_disruptions
+  // and congestion_level. A missing value fails closed.
   bool ais_snapshot_available = 18;
   ChokepointLiveMonitor live_monitor = 19;
+  // No active AIS feed covers this strait.
+  bool ais_coverage_gap = 20;
 }
 
 message ChokepointLiveMonitor {

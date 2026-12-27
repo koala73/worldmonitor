@@ -22,6 +22,7 @@ import { computeDisruptionScore, scoreToStatus, SEVERITY_SCORE, THREAT_LEVEL } f
 import { type ThreatLevel, threatLevelToWarRiskTier } from './_insurance-tier';
 import { CHOKEPOINT_STATUS_KEY as REDIS_CACHE_KEY } from '../../../_shared/cache-keys';
 import { narrowFlowSource } from '../../../_shared/flow-source';
+import { lacksAisCoverage } from '../../../../shared/ais-source-notices';
 const TRANSIT_SUMMARIES_KEY = 'supply_chain:transit-summaries:v1';
 const FLOWS_KEY = 'energy:chokepoint-flows:v1';
 const HORMUZ_MONITOR_KEY = 'supply_chain:hormuz_monitor:v1';
@@ -39,6 +40,7 @@ const CHOKEPOINT_SEED_META_KEY = 'seed-meta:supply_chain:chokepoints';
 const CHOKEPOINT_SEED_META_TTL_SECONDS = 604800;
 const THREAT_CONFIG_MAX_AGE_DAYS = 120;
 const NEARBY_CHOKEPOINT_RADIUS_KM = 300;
+const NO_AIS_COVERAGE_NOTE = 'No AIS coverage from the current ship-position feed; AIS transit counts and congestion withheld';
 const THREAT_CONFIG_STALE_NOTE = `Threat baseline last reviewed > ${THREAT_CONFIG_MAX_AGE_DAYS} days ago — review recommended`;
 
 export type ChokepointSeedMeta = {
@@ -529,6 +531,10 @@ async function fetchChokepointData() {
   const disruptions: AisDisruption[] = vesselResult.snapshot?.disruptions || [];
   const navigationalWarningsAvailable = navResult.dataAvailable === true;
   const aisSnapshotAvailable = vesselResult.dataAvailable === true;
+  // The feeds behind this snapshot. A strait none of them covers reads as
+  // "no AIS coverage", not as an empty sea. A standing gap is not an outage,
+  // so it stays out of missingInputs and the health coverage below.
+  const aisSources = vesselResult.snapshot?.status?.sources ?? [];
 
   const missingInputs: string[] = [];
   if (!navigationalWarningsAvailable) missingInputs.push('navigationalWarnings');
@@ -540,7 +546,9 @@ async function fetchChokepointData() {
 
   const chokepoints = CHOKEPOINTS.map((cp): ChokepointInfo => {
     const matchedWarnings = warningsByChokepoint.get(cp.id) ?? [];
-    const matchedDisruptions = disruptionsByChokepoint.get(cp.id) ?? [];
+    const aisCoverageGap = aisSnapshotAvailable && lacksAisCoverage(cp.id, aisSources);
+    const aisObserved = aisSnapshotAvailable && !aisCoverageGap;
+    const matchedDisruptions = aisObserved ? disruptionsByChokepoint.get(cp.id) ?? [] : [];
 
     const maxSeverity = matchedDisruptions.reduce((max, d) => {
       const score = (SEVERITY_SCORE as Record<string, number>)[d.severity] ?? 0;
@@ -555,13 +563,16 @@ async function fetchChokepointData() {
     const disruptionScore = Math.min(100, computeDisruptionScore(threatScore, matchedWarnings.length, maxSeverity) + anomalyBonus);
     const status = scoreToStatus(disruptionScore);
 
-    const congestionLevel = aisSnapshotAvailable
+    const congestionLevel = aisObserved
       ? (maxSeverity >= 3 ? 'high' : maxSeverity >= 2 ? 'elevated' : maxSeverity >= 1 ? 'low' : 'normal')
       : '';
 
     const descriptions: string[] = [];
     if (cp.threatDescription) {
       descriptions.push(cp.threatDescription);
+    }
+    if (aisCoverageGap) {
+      descriptions.push(NO_AIS_COVERAGE_NOTE);
     }
     if (anomaly.signal) {
       descriptions.push(`Traffic down ${anomaly.dropPct}% vs 30-day baseline, vessels may be transiting dark (AIS off)`);
@@ -589,7 +600,8 @@ async function fetchChokepointData() {
       aisDisruptions: matchedDisruptions.length,
       congestionLevel,
       navigationalWarningsAvailable,
-      aisSnapshotAvailable,
+      aisSnapshotAvailable: aisObserved,
+      aisCoverageGap,
       affectedRoutes: cp.routes,
       description: descriptions.join('; '),
       directions: cp.directions,
@@ -604,7 +616,7 @@ async function fetchChokepointData() {
         todayTanker: ts.todayTanker ?? 0,
         todayCargo: ts.todayCargo ?? 0,
         todayOther: ts.todayOther ?? 0,
-        todayCountsAvailable: ts.todayTotal != null,
+        todayCountsAvailable: ts.todayTotal != null && !aisCoverageGap,
         wowChangePct: ts.wowChangePct,
         // IMF PortWatch official figures. The proto carries absence as an
         // empty date (latest count, 7-day mean) and an empty baseline_from

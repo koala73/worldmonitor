@@ -35296,9 +35296,9 @@ paths:
                                     - "activeWarnings": 1
                                       "affectedRoutes":
                                           - "example"
+                                      "aisCoverageGap": true
                                       "aisDisruptions": 1
                                       "aisSnapshotAvailable": true
-                                      "congestionLevel": "example"
                                 "fetchedAt": "2026-01-15T12:00:00Z"
                                 "upstreamUnavailable": false
                             schema:
@@ -67122,17 +67122,15 @@ components:
                     format: int32
                 status:
                     type: string
-                    description: |-
-                        Traffic-light score badge: green (<20), yellow (20-49), or red (>=50).
-                         Not an operational closure taxonomy.
+                    description: 'Score badge: green (<20), yellow (20-49) or red (>=50), not a closure taxonomy.'
                 activeWarnings:
                     type: integer
                     format: int32
                 congestionLevel:
                     type: string
                     description: |-
-                        AIS-derived congestion level. "normal" is an observed AIS level, not a
-                         default. Empty when ais_snapshot_available is false.
+                        AIS congestion level. "normal" is an observed AIS level, not a default.
+                         Empty when ais_snapshot_available is false.
                 affectedRoutes:
                     type: array
                     items:
@@ -67175,10 +67173,13 @@ components:
                 aisSnapshotAvailable:
                     type: boolean
                     description: |-
-                        True when the AIS snapshot source returned a valid response; owns
-                         ais_disruptions and congestion_level. A missing value fails closed.
+                        True when a valid AIS snapshot covers this strait; owns ais_disruptions
+                         and congestion_level. A missing value fails closed.
                 liveMonitor:
                     $ref: '#/components/schemas/worldmonitor_supply_chain_v1_ChokepointLiveMonitor'
+                aisCoverageGap:
+                    type: boolean
+                    description: No active AIS feed covers this strait.
         worldmonitor_supply_chain_v1_DirectionalDwt:
             type: object
             properties:

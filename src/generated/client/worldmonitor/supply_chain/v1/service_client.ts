@@ -60,6 +60,7 @@ export interface ChokepointInfo {
   navigationalWarningsAvailable: boolean;
   aisSnapshotAvailable: boolean;
   liveMonitor?: ChokepointLiveMonitor;
+  aisCoverageGap: boolean;
 }
 
 export interface DirectionalDwt {
