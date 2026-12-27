@@ -1173,6 +1173,17 @@ describe('translate prompt and parser', () => {
       // Vietnamese tens take mươi, and two adjacent units are two words, not one number.
       assert.deepEqual(values('hai mươi lăm người', 'vi'), [25]);
       assert.deepEqual(values('ba trăm hai mươi người', 'vi'), [320]);
+      assert.deepEqual(values('hai mươi mốt người', 'vi'), [21]);
+      assert.deepEqual(values('hôm thứ Ba', 'vi'), []);
+      // Turkish keeps its marks (ön is not on, uç is not üç), and idioms are not counts.
+      assert.deepEqual(values('ön rapora göre', 'tr'), []);
+      assert.deepEqual(values('uç noktada', 'tr'), []);
+      assert.deepEqual(values('İki kişi', 'tr'), [2]);
+      assert.deepEqual(values('o nouă explozie', 'ro'), []);
+      assert.deepEqual(values('nouă persoane', 'ro'), [9]);
+      assert.deepEqual(values('forti venti', 'it'), []);
+      assert.deepEqual(values('a hét végén', 'hu'), []);
+      assert.deepEqual(values('hét ember', 'hu'), [7]);
 
       const ONE_PERSON = 'One person was killed in the strike on the port.';
       accept([
@@ -1216,6 +1227,13 @@ describe('translate prompt and parser', () => {
         ['Five years after the war, two leaders met.', 'Năm năm sau chiến tranh, hai nhà lãnh đạo đã gặp nhau.', 'vi'],
         // A source digit written out with the same role is the same count.
         ['Strike kills 3 soldiers and two civilians.', 'Angriff tötet drei Soldaten und zwei Zivilisten.', 'de'],
+        // An article that counts a person may be written as one.
+        ['A man was killed and two were injured.', 'Ein Mann wurde getötet und zwei wurden verletzt.', 'de'],
+        ['A man was killed and two were injured.', '一名男子死亡，两人受伤。', 'zh'],
+        ['Two killed and a dozen wounded.', 'Zwei Tote und zwölf Verletzte.', 'de'],
+        ['Twenty-one people were killed.', 'Hai mươi mốt người thiệt mạng.', 'vi'],
+        ['Two people were killed in a strike on the capital on Tuesday', 'Hai người thiệt mạng trong cuộc không kích thủ đô hôm thứ Ba', 'vi'],
+        ['One person was killed in the shelling', '炮击造成1位居民死亡', 'zh'],
         // A Thai role leads its count, and a role stays in the count's own clause.
         ['4 dead, 11 injured as bus plunges into ravine', 'รถบัสตกเหว เสียชีวิต 4 บาดเจ็บ 11', 'th'],
         ['4 dead, 11 injured as bus plunges into ravine', 'รถบัสตกเหว เสียชีวิต 4 ราย บาดเจ็บ 11 ราย', 'th'],
@@ -1224,6 +1242,15 @@ describe('translate prompt and parser', () => {
         ['One killed in the strike on the port.', '港への攻撃で1人が死亡した。', 'ja'],
         ['The strike on the port killed one.', '港への攻撃で1人が死亡した。', 'ja'],
         ['One more person died in hospital.', '病院でさらに1人が死亡した。', 'ja'],
+      ]);
+      reject([
+        // "a", "one" or "no one" outside a person count does not license a casualty one.
+        ['Two people were killed in a strike.', '袭击造成一人死亡。', 'zh'],
+        ['Two soldiers were wounded in a blast.', 'Один солдат ранен при взрыве.', 'ru'],
+        ['No one was killed in the two blasts.', '两次爆炸造成一人死亡。', 'zh'],
+        // A swap stays a swap when the swapped noun is a person.
+        ['3 killed when two soldiers opened fire', '2 Tote, als drei Soldaten das Feuer eröffneten', 'de'],
+        ['12 dead as three soldiers open fire', 'Drei Tote, als zwölf Soldaten das Feuer eröffneten', 'de'],
       ]);
       reject([
         // A spelled word does not stand in for a swapped or dropped digit.

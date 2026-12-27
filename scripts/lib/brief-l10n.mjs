@@ -932,13 +932,23 @@ function numbersKept(sourceText, outText, lang) {
       ...outSpelled.map((n) => ({ n, spelled: true })),
       ...got.map((n) => ({ n, spelled: false })),
     ];
-    const eligible = (out, src) => {
+    const eligibleSource = (out, src) => {
       if (!out.spelled) return digitSources.has(src) && licensesDigit(out.n, src);
       if (!spelledSources.has(src)) return false;
-      if (src.implicit) return sameBound(src, out.n) && (!out.n.event || out.n.event === src.event);
+      // "in an attack" or "no one" does not count a casualty; "a man was killed" does.
+      if (src.implicit) {
+        return sameBound(src, out.n)
+          && (!out.n.event || (out.n.event === src.event && (src.values[0] !== 1 || Boolean(src.entity))));
+      }
       return src.digit ? sameNamed(src, out.n) : sameBound(src, out.n);
     };
-    if (!allPaired(outputs, [...new Set([...spelledSources, ...digitSources])], eligible)) return false;
+    // An output count that names an event takes a source count that names it,
+    // when the source has one: "2 Tote" for "3 killed ... two soldiers" is the
+    // death count changed, even though "drei Soldaten" can stand for 3.
+    const sourceEvents = new Set([...spelledSources, ...digitSources].map((src) => src.event).filter(Boolean));
+    const eventBound = (out, src) => (!out.n.event || !sourceEvents.has(out.n.event) || src.event === out.n.event)
+      && eligibleSource(out, src);
+    if (!allPaired(outputs, [...new Set([...spelledSources, ...digitSources])], eventBound)) return false;
   }
   // Source digits still have to appear as digits or WORD_NUMBERS.
   // When the source also spells a number, a recognized spelled output can cover

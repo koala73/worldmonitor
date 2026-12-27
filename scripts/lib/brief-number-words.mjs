@@ -162,16 +162,18 @@ const KO_COUNTER_RE = /^\s*(?:명|사람|개|대|척)/u;
 const PERSON_COUNTERS = {
   ja: /^\s*(?:人|名)/u,
   ko: /^\s*(?:명|사람)/u,
-  zh: /^\s*(?:人|名)/u,
-  'zh-TW': /^\s*(?:人|名)/u,
+  zh: /^\s*(?:人|名|位)/u,
+  'zh-TW': /^\s*(?:人|名|位)/u,
   th: /^\s*คน/u,
 };
 
 const looseFold = (text) => text.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase();
-const strictFold = (text) => text.normalize('NFC').toLowerCase();
+// Lower-casing Turkish İ leaves a combining dot (i̇ki), which is not a mark of the word.
+const strictFold = (text) => text.normalize('NFC').toLowerCase().replace(/\u0307/g, '');
 // In these languages a mark tells number words from ordinary ones: Hindi से is
-// not सौ (100), Vietnamese bay (fly) is not bảy (7), Croatian što is not sto (100).
-const STRICT_LANGS = new Set(['hi', 'vi', 'hr', 'cs', 'pl', 'th']);
+// not सौ (100), Vietnamese bay (fly) is not bảy (7), Croatian što is not sto (100),
+// Turkish ön (front) is not on (10) and uç (tip) is not üç (3).
+const STRICT_LANGS = new Set(['hi', 'vi', 'hr', 'cs', 'pl', 'th', 'tr']);
 const foldFor = (lang) => (STRICT_LANGS.has(lang) ? strictFold : looseFold);
 const fold = looseFold;
 
@@ -388,7 +390,7 @@ SPECS.hu = latinSpec({
 
 SPECS.tr = latinSpec({
   lang: 'tr',
-  units: [['sıfır', 'sifir'], 'bir', 'iki', ['üç', 'uc'], ['dört', 'dort'], ['beş', 'bes'], ['altı', 'alti'], 'yedi', 'sekiz', 'dokuz'],
+  units: ['sıfır', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz'],
   teens: [],
   tens: [],
   hundred: 'yüz',
@@ -396,8 +398,8 @@ SPECS.tr = latinSpec({
   joins: [],
   oneArticles: ['bir'],
 });
-[['on', 10], ['yirmi', 20], ['otuz', 30], ['kırk', 40], ['kirk', 40], ['elli', 50], ['altmış', 60], ['altmis', 60], ['yetmiş', 70], ['yetmis', 70], ['seksen', 80], ['doksan', 90]]
-  .forEach(([w, n]) => SPECS.tr.map.set(fold(w), n));
+[['on', 10], ['yirmi', 20], ['otuz', 30], ['kırk', 40], ['elli', 50], ['altmış', 60], ['yetmiş', 70], ['seksen', 80], ['doksan', 90]]
+  .forEach(([w, n]) => SPECS.tr.map.set(SPECS.tr.fold(w), n));
 
 SPECS.vi = latinSpec({
   lang: 'vi',
@@ -411,8 +413,12 @@ SPECS.vi = latinSpec({
   // lăm is five after a ten (hai mươi lăm, 25).
   extra: { mười: 10, lăm: 5 },
 });
-// mươi makes the unit before it a ten: hai mươi is 20.
+// mươi makes the unit before it a ten: hai mươi is 20. After it, mốt is one
+// and tư is four (hai mươi mốt, 21); alone they are other words (thứ tư, Wednesday).
 SPECS.vi.tenWord = 'mươi';
+SPECS.vi.afterTen = { mốt: 1, tư: 4 };
+// thứ makes an ordinal: thứ ba is Tuesday, not three.
+SPECS.vi.ordinalBefore = /(?:^|[^\p{L}])thứ\s+$/iu;
 
 SPECS.sw = latinSpec({
   lang: 'sw',
@@ -769,11 +775,21 @@ function canJoinCompound(prev, next) {
     || (unit(next) && (tens(prev) || teenBase(prev)));
 }
 
+// Each form counts only when `after` matches the text after it and `notBefore`
+// does not match the text before it. Keys are folded (Romanian nouă folds to noua).
 const AMBIGUOUS = {
-  fr: { neuf: /^\s+(?!(?:de|du|des|et|à|au|aux|en|dans|pour|par|sur|avec|qui|que|ou)(?!\p{L}))\p{L}/iu },
-  // Keys are folded: Turkish yüz folds to yuz.
-  tr: { yuz: /^\s+(?!yüz)\p{L}/iu },
-  fa: { نه: /^\s*(?:نفر|تن)(?!\p{L})/u },
+  // neuf is also "new" (un quartier neuf).
+  fr: { neuf: { after: /^\s+(?!(?:de|du|des|et|à|au|aux|en|dans|pour|par|sur|avec|qui|que|ou)(?!\p{L}))\p{L}/iu } },
+  // yüz is also "face" (yüz yüze).
+  tr: { yüz: { after: /^\s+(?!yüz)\p{L}/iu } },
+  // نه is also "no".
+  fa: { نه: { after: /^\s*(?:نفر|تن)(?!\p{L})/u } },
+  // nouă is also "new" (o nouă explozie, noua lege).
+  ro: { noua: { after: /^\s+\p{L}/u, notBefore: /(?:^|[^\p{L}])(?:o|un|a|al|cea|cel|cele|această|acesta|aceasta)\s+$/iu } },
+  // venti is also "winds" (forti venti).
+  it: { venti: { after: /^\s+\p{L}/u, notBefore: /(?:^|[^\p{L}])(?:forti|deboli|freddi|caldi|violenti|i|dei|dai|ai|nei|sui|coi|questi|quei)\s+$/iu } },
+  // hét is also "week" (a hét végén, egy hét).
+  hu: { het: { notBefore: /(?:^|[^\p{L}])(?:a|e|ez|az|egy|jövő|múlt|előző|következő|minden)\s+$/iu } },
 };
 
 function extractLatin(text, spec) {
@@ -782,6 +798,7 @@ function extractLatin(text, spec) {
   for (let i = 0; i < tokens.length; i += 1) {
     const first = tokenValue(spec, tokens[i]);
     if (first == null) continue;
+    if (spec.ordinalBefore?.test(text.slice(0, tokens[i].start))) continue;
     // Article "one" is not a count.
     if (first === 1 && spec.oneArticles.has(spec.fold(tokens[i].word)) && tokenValue(spec, tokens[i + 1] ?? { word: '' }) == null) {
       continue;
@@ -809,7 +826,8 @@ function extractLatin(text, spec) {
         end = j;
         continue;
       }
-      const n = tokenValue(spec, tokens[j]);
+      const afterTen = lastNum >= 20 && lastNum < 100 && lastNum % 10 === 0 ? spec.afterTen?.[foldedTok] : undefined;
+      const n = afterTen ?? tokenValue(spec, tokens[j]);
       if (n == null) break;
       // Joined or not, two number words are one number only as a compound:
       // Vietnamese "năm năm" is five years, not ten.
@@ -850,7 +868,8 @@ function extractLatin(text, spec) {
     // A word that is also an ordinary word counts only where a count stands:
     // French "neuf" is also "new", Turkish "yüz" also "face", Persian "نه" also "no".
     const ambiguous = end === i && AMBIGUOUS[spec.lang]?.[spec.fold(tokens[i].word)];
-    if (ambiguous && !ambiguous.test(text.slice(tokens[i].end))) {
+    if (ambiguous && ((ambiguous.after && !ambiguous.after.test(text.slice(tokens[i].end)))
+      || ambiguous.notBefore?.test(text.slice(0, tokens[i].start)))) {
       i = end;
       continue;
     }
@@ -933,7 +952,13 @@ export function countSpans(text, lang) {
   const spans = [...text.matchAll(/\d+/g)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
   if (lang === 'en') {
     const words = englishWords(text);
-    for (const w of words) {
+    for (const [k, w] of words.entries()) {
+      // "A man was killed and two were injured": the article counts the man,
+      // so "killed" is his role, not the role of the two.
+      if ((w.word === 'a' || w.word === 'an') && COUNT_NOUNS.has(words[k + 1]?.word)) {
+        spans.push({ start: w.start, end: w.end });
+        continue;
+      }
       if (!EN_COUNT_WORDS.has(w.word)) continue;
       // "One of them" is not a count, so it must not own the following label.
       if (w.word === 'one' && !isCountedOne(text, w.start, w.end, words)) continue;
@@ -942,6 +967,17 @@ export function countSpans(text, lang) {
     return spans;
   }
   for (const n of spelledWithoutRoles(text, lang)) spans.push({ start: n.start, end: n.end });
+  // "Ein Mann wurde getötet und zwei wurden verletzt": the article counts the man.
+  const spec = SPECS[lang];
+  const nouns = new Set(Object.values(ROLE_ENTITIES[lang] ?? {}).flat().map((stem) => spec?.fold(stem)));
+  if (spec?.oneArticles.size && nouns.size) {
+    const tokens = tokenizeLatin(text);
+    tokens.forEach((t, k) => {
+      if (spec.oneArticles.has(spec.fold(t.word)) && nouns.has(spec.fold(tokens[k + 1]?.word ?? ''))) {
+        spans.push({ start: t.start, end: t.end });
+      }
+    });
+  }
   return spans;
 }
 
