@@ -420,6 +420,8 @@ describe('small Redis-only routes / global limiter overlap', () => {
 
       for (const mode of ['hit', 'miss', 'reject', 'hang'] as const) {
         it(`answers an over-limit caller with the ordinary 429 when the read is a ${mode}`, { timeout: 5_000 }, async () => {
+          // Both responses must calculate RateLimit-Reset at the same instant.
+          mock.timers.enable({ apis: ['Date'], now: Date.now() });
           const expected = await limitedControl();
           const h = realHarness(path, seeds, mode);
           const pending = h.gateway(h.request());
