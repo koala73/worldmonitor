@@ -73,7 +73,7 @@
   },
   "deferred": {
     "total": {
-      "raw": 1305877
+      "raw": 1308409
     },
     "chunks": {
       "App": {
@@ -113,7 +113,7 @@
         "files": 1
       },
       "clerk": {
-        "raw": 26447,
+        "raw": 28979,
         "files": 1
       },
       "cloud-prefs-sync": {
