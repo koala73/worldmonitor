@@ -262,6 +262,24 @@ describe('China decision-signal answer cache', () => {
     }
   });
 
+  it('starts one shared compose soon after the answer lookup stalls', async () => {
+    let releaseLookups = () => {};
+    const stalled = new Promise<void>((resolve) => { releaseLookups = resolve; });
+    onRequest = (keys, write) => (!write && keys[0] === ANSWER_KEY
+      ? stalled
+      : new Promise((resolve) => setTimeout(resolve, 5)));
+    const answers = await Promise.race([
+      Promise.all(Array.from({ length: 5 }, call)),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('source reads waited for the stalled lookup')), 900).unref();
+      }),
+    ]).finally(releaseLookups);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(policyReads(), 1);
+    assert.deepEqual(JSON.parse(answers[0]!.payloadJson).groups.map((group: { state: string }) => group.state), healthyStates);
+    assert.equal(store.has(ANSWER_KEY), true);
+  });
+
   it('does not hold the response for a stalled write', async () => {
     let release = () => {};
     onRequest = (keys, write) => {

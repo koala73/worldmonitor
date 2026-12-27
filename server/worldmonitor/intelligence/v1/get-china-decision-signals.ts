@@ -9,7 +9,12 @@ import {
   type ChinaDecisionSignalSnapshot,
 } from '../../../../shared/china-decision-signals';
 import { CHINA_DECISION_SIGNALS_RPC_KEY } from '../../../_shared/cache-keys';
-import { cachedFetchJsonWithMeta, getCachedJsonBatch, setCachedJson } from '../../../_shared/redis';
+import {
+  cachedFetchJsonWithMeta,
+  getCachedJson,
+  getCachedJsonBatch,
+  setCachedJson,
+} from '../../../_shared/redis';
 import { getUsageScope } from '../../../_shared/usage';
 import { getChinaMacroSnapshot } from '../../economic/v1/get-china-macro-snapshot';
 import { getChinaActivityNowcast } from '../../economic/v1/get-china-activity-nowcast';
@@ -24,6 +29,11 @@ export const CHINA_DECISION_SIGNAL_SOURCE_KEYS = Object.freeze({
 // The gateway's CDN copy (10 min fresh) sits on top of this one. Together they
 // must stay inside the 15-minute cadence of seed-china-decision-signals.
 export const CHINA_DECISION_SIGNALS_RPC_TTL_SECONDS = 120;
+
+// A slower lookup is treated as a miss, so a stall costs this much and not the
+// full Redis timeout. Production requests that make one Redis read finish
+// within it 99.8% of the time, including from regions far from Redis.
+const STORED_ANSWER_LOOKUP_LIMIT_MS = 400;
 
 type BatchReader = (
   keys: string[],
@@ -127,31 +137,34 @@ function writeInBackground(snapshot: ChinaDecisionSignalSnapshot): void {
  * real age. It is stored only when every read is known to have succeeded and no
  * group is degraded.
  */
-async function resolveCachedChinaDecisionSignalSnapshot(
-  ctx: ServerContext,
-): Promise<ChinaDecisionSignalSnapshot> {
+async function composeAndStore(ctx: ServerContext): Promise<ChinaDecisionSignalSnapshot> {
   let allReadsProven = true;
   const onUnprovenRead = () => { allReadsProven = false; };
-  const compose = () => resolveChinaDecisionSignalSnapshot(
+  const snapshot = await resolveChinaDecisionSignalSnapshot(
     ctx,
     createDefaultDependencies(onUnprovenRead),
     onUnprovenRead,
   );
-  const { data, source } = await cachedFetchJsonWithMeta<ChinaDecisionSignalSnapshot>(
-    CHINA_DECISION_SIGNALS_RPC_KEY,
-    CHINA_DECISION_SIGNALS_RPC_TTL_SECONDS,
-    compose,
-    undefined,
-    {
-      cacheFailures: false,
-      cachePositiveResult: false,
-      onPositiveResult: async (snapshot) => {
-        if (allReadsProven && !hasDegradedGroup(snapshot)) writeInBackground(snapshot);
-      },
-    },
-  );
-  if (data !== null && (source === 'fresh' || isChinaDecisionSignalSnapshot(data))) return data;
-  return compose();
+  if (allReadsProven && !hasDegradedGroup(snapshot)) writeInBackground(snapshot);
+  return snapshot;
+}
+
+let composing: Promise<ChinaDecisionSignalSnapshot> | null = null;
+
+async function resolveCachedChinaDecisionSignalSnapshot(
+  ctx: ServerContext,
+): Promise<ChinaDecisionSignalSnapshot> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stored = await Promise.race([
+    getCachedJson(CHINA_DECISION_SIGNALS_RPC_KEY),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), STORED_ANSWER_LOOKUP_LIMIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (isChinaDecisionSignalSnapshot(stored)) return stored;
+  composing ??= composeAndStore(ctx).finally(() => { composing = null; });
+  return composing;
 }
 
 export function projectChinaDecisionSignalWireResponse(
