@@ -22,10 +22,13 @@ const { buildClassifyDigestHeaders, resolveClassifyApiBase } = require('./classi
 // server/worldmonitor/news/v1/_lastgood-store.ts; a test pins the two).
 const DIGEST_WARM_BODY_TTL_MS = 900_000;
 // generatedAt is stamped as the build ends, just before Redis starts the TTL.
-// This covers that write and small clock differences.
+// This covers that write, normally under a second, and small clock differences.
 const DIGEST_WARM_EXPIRY_MARGIN_MS = 3_000;
-// A body served past its TTL means the clocks disagree or something in between
-// caches the response. Ask again soon, but never in a tight loop.
+// The write may take up to its 5 s Redis timeout, so a body this little past
+// its TTL is about to expire: ask again after one more margin.
+const DIGEST_WARM_LATE_EXPIRY_MS = 10_000;
+// A body served later than that means the clocks disagree or something in
+// between caches the response. Ask again soon, but never in a tight loop.
 const DIGEST_WARM_OVERDUE_RETRY_MS = 30_000;
 // First requests start evenly across this window, so a relay that boots with
 // every body expired does not start every build at once.
@@ -101,8 +104,8 @@ async function fetchDigestWarmCell(cell, {
 function digestWarmDelayMs(result, now) {
   const ageMs = result.outcome === 'fresh' ? now - result.generatedAt : 0;
   if (!(ageMs > 0)) return DIGEST_WARM_BODY_TTL_MS + DIGEST_WARM_EXPIRY_MARGIN_MS;
-  if (ageMs >= DIGEST_WARM_BODY_TTL_MS) return DIGEST_WARM_OVERDUE_RETRY_MS;
-  return DIGEST_WARM_BODY_TTL_MS - ageMs + DIGEST_WARM_EXPIRY_MARGIN_MS;
+  if (ageMs >= DIGEST_WARM_BODY_TTL_MS + DIGEST_WARM_LATE_EXPIRY_MS) return DIGEST_WARM_OVERDUE_RETRY_MS;
+  return Math.max(0, DIGEST_WARM_BODY_TTL_MS - ageMs) + DIGEST_WARM_EXPIRY_MARGIN_MS;
 }
 
 /**

@@ -148,7 +148,7 @@ describe('digestWarmDelayMs', () => {
   });
 
   it('retries slowly when a body outlives its TTL, so a skewed clock or a cached copy cannot cause a request storm', () => {
-    assert.equal(digestWarmDelayMs(fresh(DIGEST_WARM_BODY_TTL_MS), now), DIGEST_WARM_OVERDUE_RETRY_MS);
+    assert.equal(digestWarmDelayMs(fresh(DIGEST_WARM_BODY_TTL_MS + 60_000), now), DIGEST_WARM_OVERDUE_RETRY_MS);
     assert.equal(digestWarmDelayMs(fresh(30 * 86_400_000), now), DIGEST_WARM_OVERDUE_RETRY_MS);
     assert.ok(DIGEST_WARM_OVERDUE_RETRY_MS >= 30_000);
   });
@@ -233,6 +233,30 @@ describe('runDigestWarmLoop', () => {
     await clock.runUntil(start + 210_000);
     assert.equal(cache.stats.builds, 1);
     assert.deepEqual(cache.stats.holes, [DIGEST_WARM_EXPIRY_MARGIN_MS + BUILD_MS]);
+  });
+
+  it('asks again at once when a slow cache write keeps the body a few seconds past generatedAt plus the TTL', async () => {
+    const clock = virtualClock();
+    const start = clock.now();
+    const PUBLISH_MS = 5_000; // the handler's Redis budget for the write
+    let body = null;
+    const holes = [];
+    void runDigestWarmLoop([{ edition: 'full', lang: 'ja' }], {
+      ...clock,
+      fetchCell: async () => {
+        if (!body || clock.now() >= body.expiresAt) {
+          await clock.sleep(BUILD_MS);
+          const generatedAt = clock.now();
+          await clock.sleep(PUBLISH_MS);
+          if (body) holes.push(clock.now() - body.expiresAt);
+          body = { generatedAt, expiresAt: clock.now() + DIGEST_WARM_BODY_TTL_MS };
+        }
+        return { outcome: 'fresh', reason: '', generatedAt: body.generatedAt };
+      },
+    });
+    await clock.runUntil(start + 2 * HOUR);
+    assert.ok(holes.length >= 7);
+    assert.ok(Math.max(...holes) <= DIGEST_WARM_EXPIRY_MARGIN_MS + BUILD_MS + PUBLISH_MS, `hole ${Math.max(...holes)} ms`);
   });
 
   it('starts first requests evenly across the spread without waiting for earlier ones', async () => {
