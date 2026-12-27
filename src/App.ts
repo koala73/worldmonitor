@@ -590,6 +590,7 @@ export class App {
     // pass. A scroll only needs data for panels entering range for the first
     // time; re-running loaded panels re-fetched their data on every frame.
     if (event?.type === 'resize') this.visiblePanelPrimeFullPass = true;
+    else this.panelLayout.updatePanelLookahead(true);
     if (this.visiblePanelPrimeRaf !== null) return;
     this.visiblePanelPrimeRaf = window.requestAnimationFrame(() => {
       this.visiblePanelPrimeRaf = null;
@@ -606,6 +607,7 @@ export class App {
   };
   private readonly handleConnectivityChange = (): void => {
     this.updateConnectivityUi();
+    this.panelLayout.updatePanelLookahead();
   };
   private readonly handleI18nResourcesLoaded = (ev: Event): void => {
     const language = (ev as CustomEvent<I18nResourcesLoadedDetail>).detail?.language;
