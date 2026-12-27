@@ -4199,6 +4199,9 @@ describe('agent readiness: api-catalog + openapi build', () => {
     for (const name of dashboardBuilds) {
       assert.match(scripts[name], / && npm run typecheck:frontend && (?:cross-env VITE_VARIANT=\w+ )?vite build\b/, name);
     }
+    for (const [file, recipe] of [['Dockerfile', dockerfileSource], ['docker/Dockerfile', frontendDockerfileSource]]) {
+      assert.match(recipe, /^RUN npm run typecheck:frontend && npx vite build$/m, file);
+    }
   });
 
   it('keeps a prebuild hook so the default `npm run build` path also copies the spec', () => {
