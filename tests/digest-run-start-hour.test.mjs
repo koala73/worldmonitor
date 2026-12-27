@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { briefCandidateDue } from '../scripts/lib/brief-compose.mjs';
+import { resolveUncachedAccess } from '../scripts/lib/digest-redis-batch.mjs';
 
 const source = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
 function fn(signature) {
@@ -25,7 +26,7 @@ const at = (iso) => Date.parse(iso);
  * and each attempted send take. Returns who compose saw as due and who was
  * sent; a send stamps last-sent with the run start, as production does.
  */
-async function runTick(startIso, rules, { lastSent = new Map(), composeMin = 0, annotateMin = 0, perUserMin = 0, access = () => true } = {}) {
+async function runTick(startIso, rules, { lastSent = new Map(), composeMin = 0, annotateMin = 0, accessMin = 0, perUserMin = 0, access = () => true } = {}) {
   let clock = at(startIso);
   class FakeDate extends Date {
     constructor(...args) { super(...(args.length ? args : [clock])); }
@@ -56,9 +57,11 @@ async function runTick(startIso, rules, { lastSent = new Map(), composeMin = 0, 
     } }),
     createStoryDescriptionMemo: () => null, briefLlmDeps: {}, buildDigest: null,
     groupEligibleRulesByUser: (all) => all.map((rule) => [rule.userId, [rule]]),
-    prefetchLastSentAndAccess: async () => { clock += annotateMin * MIN; },
-    // Used by composeBriefsForRun once #12943 and #12954 are merged, in any order.
-    runDigestAccessCache: new Map(), getUserDigestAccessRecord: async () => null, resolveUncachedAccess: async () => new Set(),
+    prefetchLastSentAndAccess: async () => { clock += annotateMin * MIN; return new Set(); },
+    // The real pre-compose access pass; each lookup takes accessMin.
+    runDigestAccessCache: new Map(), resolveUncachedAccess,
+    getUserDigestAccessRecord: async () => { clock += accessMin * MIN; return {}; },
+    // Used by composeBriefsForRun once #12954 is merged.
     BRIEF_COMPOSE_CONCURRENCY: 1, mapLimit: async (items, _limit, each) => { for (const item of items) await each(item); },
     getLastSentAt: async (rule) => lastSent.get(rule.userId) ?? null,
     getDigestDeliveryAccess: async (userId, nowMs) => ({ eligible: access(userId, nowMs), isPro: true }),
@@ -97,6 +100,8 @@ test('the compose pass and the send pass agree when the clock crosses the hour b
   const rules = [daily('a', 13), daily('next', 14)];
   const slowAnnotate = await runTick('2026-12-24T13:55:00Z', rules, { annotateMin: 6 });
   assert.deepEqual([slowAnnotate.composedDue, slowAnnotate.sent], [['a'], ['a']]);
+  const slowAccess = await runTick('2026-12-24T13:55:00Z', rules, { accessMin: 3 });
+  assert.deepEqual([slowAccess.composedDue, slowAccess.sent], [['a'], ['a']]);
   const slowCompose = await runTick('2026-12-24T13:55:00Z', rules, { composeMin: 6 });
   assert.deepEqual([slowCompose.composedDue, slowCompose.sent], [['a'], ['a']]);
 });
