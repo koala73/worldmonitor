@@ -1,4 +1,4 @@
-import { readChunkModule } from '@/bootstrap/chunk-reload';
+import { readChunkModule, restoreFailedStylesheets } from '@/bootstrap/chunk-reload';
 import { fillDeferredHeadlines } from '@/bootstrap/shell-headlines';
 import { FIRST_HEADLINES_CATEGORY, primedFirstHeadlines } from '@/services/first-headlines-prefetch';
 import { whenDashboardStylesReady } from '@/bootstrap/dashboard-styles';
@@ -67,6 +67,7 @@ import {
   PANEL_NATURAL_FOOTPRINTS,
 } from '@/config/panel-footprints';
 import { NQ_PULSE_DISCLOSURE } from '@/config/nq-context';
+import { isDesktopRuntime } from '@/services/desktop-runtime';
 import { getCurrentLanguage, t } from '@/services/i18n';
 import { protoItemToNewsItem } from '@/services/news-digest-items';
 import { getPanelDisplayName } from '@/services/panel-display-name';
@@ -479,6 +480,8 @@ interface DeferredPanelMount {
   retryTimer: ReturnType<typeof setTimeout> | null;
   onlineListener?: (() => void) | null;
   retryAttempts: number;
+  /** Times the quick retries ran out; sets the wait before the next try. */
+  failures: number;
   failed: boolean;
 }
 
@@ -1359,7 +1362,8 @@ export class PanelLayoutManager implements AppModule {
     content.replaceChildren();
     const wrap = document.createElement('div');
     wrap.className = 'wm-war-room-load-error';
-    wrap.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:10px;';
+    // The shell around it ignores the pointer.
+    wrap.style.cssText = 'pointer-events:auto;padding:16px;display:flex;flex-direction:column;gap:10px;';
     const msg = document.createElement('p');
     msg.textContent = 'Unable to load the Investigation War Room module. Check your connection and retry, or exit back to your workspace.';
     msg.style.cssText = 'margin:0;font-size:12px;opacity:0.85;';
@@ -4224,6 +4228,7 @@ export class PanelLayoutManager implements AppModule {
       retryTimer: null,
       onlineListener: null,
       retryAttempts: 0,
+      failures: 0,
       failed: false,
     };
     this.deferredPanelMounts.set(key, deferred);
@@ -4235,6 +4240,7 @@ export class PanelLayoutManager implements AppModule {
   private observeDeferredPanelShell(key: string, deferred: DeferredPanelMount): void {
     const { placeholder } = deferred;
     if (!placeholder) return;
+    deferred.observer?.disconnect();
     if (deferred.retryTimer !== null) {
       clearTimeout(deferred.retryTimer);
       deferred.retryTimer = null;
@@ -4263,8 +4269,7 @@ export class PanelLayoutManager implements AppModule {
 
   /**
    * Load shells before they are on screen, from the first dashboard scroll on.
-   * Offline, a failed import reloads the page and loses the dashboard, so only a
-   * panel on screen may try one.
+   * Offline a panel cannot load, so only one on screen needs to say so.
    */
   updatePanelLookahead(scrolled = false): void {
     this.dashboardScrolled ||= scrolled;
@@ -4274,7 +4279,6 @@ export class PanelLayoutManager implements AppModule {
     for (const [key, deferred] of this.deferredPanelMounts) {
       // No observer means the panel is loading, waiting to retry or given up.
       if (!deferred.observer) continue;
-      deferred.observer.disconnect();
       this.observeDeferredPanelShell(key, deferred);
     }
   }
@@ -4299,13 +4303,13 @@ export class PanelLayoutManager implements AppModule {
     if (!deferred.placeholder?.parentNode) return;
     if (!deferred.panel && !this.lazyPanelRegistrations.has(key)) return;
     if (deferred.retryAttempts >= DEFERRED_PANEL_MAX_RETRY_ATTEMPTS) {
-      // Give up after a bounded number of attempts so a permanently failing
-      // dynamic import (offline, stale chunk) cannot spin a 1s retry loop forever.
-      // The shell stays in place as a quiet fallback, and a one-shot 'online'
-      // listener re-arms the retry budget so a connectivity blip during boot
-      // doesn't strand the skeleton until a manual reload — a genuinely broken
-      // chunk fails its retries again and lands back here.
+      // Stop the 1s retries after a bounded number of attempts, so a permanently
+      // failing dynamic import (offline, stale chunk) cannot spin forever. The
+      // shell shows the panel error with a growing countdown to the next try,
+      // which also covers a connection that returns without an 'online' event.
+      // An 'online' event re-arms the retry budget at once.
       deferred.failed = true;
+      this.renderDeferredPanelFailure(key, deferred);
       this.renderDeferredWarRoomFailureRecovery(key, deferred);
       if (typeof window !== 'undefined') {
         this.clearDeferredOnlineListener(deferred);
@@ -4316,6 +4320,7 @@ export class PanelLayoutManager implements AppModule {
           if (this.deferredPanelMounts.get(key) !== deferred || deferred.mounted || this.ctx.isDestroyed) return;
           deferred.failed = false;
           deferred.retryAttempts = 0;
+          deferred.failures = 0;
           this.observeDeferredPanelShell(key, deferred);
         };
         deferred.onlineListener = onOnline;
@@ -4331,13 +4336,43 @@ export class PanelLayoutManager implements AppModule {
     }, DEFERRED_PANEL_RETRY_DELAY_MS);
   }
 
+  /** The markup and backoff of Panel.showError(), for a panel whose code never arrived. */
+  private renderDeferredPanelFailure(key: string, deferred: DeferredPanelMount): void {
+    const { placeholder } = deferred;
+    const content = placeholder?.querySelector<HTMLElement>('.panel-content');
+    if (!placeholder || !content) return;
+    let remaining = Math.min(15 * 2 ** deferred.failures, 180);
+    deferred.failures += 1;
+    const countdown = document.createElement('div');
+    const showRemaining = () => { countdown.textContent = `${t('common.retrying')} (${remaining}s)`; };
+    // Headlines carried over from the boot skeleton are worth more than an error.
+    if (content.dataset.shellHeadlines === undefined) {
+      placeholder.removeAttribute('aria-hidden');
+      const state = document.createElement('div');
+      state.className = 'panel-error-state';
+      const message = document.createElement('div');
+      message.className = 'panel-error-msg';
+      message.textContent = t('common.failedToLoad');
+      countdown.className = 'panel-error-countdown';
+      showRemaining();
+      state.append(message, countdown);
+      content.replaceChildren(state);
+    }
+    deferred.retryTimer = setInterval(() => {
+      remaining -= 1;
+      showRemaining();
+      if (remaining > 0 || this.ctx.isDestroyed) return;
+      deferred.failed = false;
+      deferred.retryAttempts = 0;
+      this.observeDeferredPanelShell(key, deferred);
+    }, 1_000);
+  }
+
   private mountDeferredPanel(key: string): boolean {
     const deferred = this.deferredPanelMounts.get(key);
     if (!deferred || deferred.mounted || deferred.loading || deferred.failed) return false;
     const grid = this.getPanelMountGrid(key);
     if (!grid && !deferred.placeholder?.parentNode) return false;
-
-    markLcpDebug('wm:panel:deferred-mount-start', { panel: key });
 
     deferred.observer?.disconnect();
     deferred.observer = null;
@@ -4345,6 +4380,16 @@ export class PanelLayoutManager implements AppModule {
       clearTimeout(deferred.retryTimer);
       deferred.retryTimer = null;
     }
+    // Chromium never requests a module again once its import failed, so an import
+    // that cannot succeed would cost this panel until the next page load. The
+    // desktop app reads its code from disk.
+    if (!deferred.panel && navigator.onLine === false && !isDesktopRuntime()) {
+      deferred.retryAttempts = DEFERRED_PANEL_MAX_RETRY_ATTEMPTS;
+      this.scheduleDeferredPanelRetry(key, deferred);
+      return false;
+    }
+
+    markLcpDebug('wm:panel:deferred-mount-start', { panel: key });
     this.clearDeferredOnlineListener(deferred);
     const targetGrid = grid ?? (deferred.placeholder!.parentNode as HTMLElement);
     const finish = (panel: Panel | null): void => {
@@ -5874,7 +5919,7 @@ export class PanelLayoutManager implements AppModule {
     exportName: K,
     createPanel: (PanelClass: PanelExport<M, K>, module: M) => ImportedPanel<M, K> | null,
   ): Promise<ImportedPanel<M, K> | null> {
-    return readChunkModule(importer()).then((module) => {
+    return readChunkModule(importer(), { retries: true }).then((module) => {
       const PanelClass = module[exportName];
       if (typeof PanelClass !== 'function') {
         console.error(`[panel] ${exportName} export unavailable for "${key}"`);
@@ -5967,7 +6012,8 @@ export class PanelLayoutManager implements AppModule {
     const registration = this.lazyPanelRegistrations.get(key);
     if (!registration) return null;
     if (!registration.loading) {
-      registration.loading = registration.load()
+      const restoredStyles = restoreFailedStylesheets();
+      registration.loading = (restoredStyles ? restoredStyles.then(() => registration.load()) : registration.load())
         .then((panel) => {
           if (panel) {
             this.lazyPanelRegistrations.delete(key);

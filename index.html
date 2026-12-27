@@ -581,13 +581,14 @@
       if(!('serviceWorker' in navigator))return;
       var key='wm-sw-nuke';
       var attempted=false;
+      var pageLinks=document.querySelectorAll('link');
       try{if(sessionStorage.getItem(key))return}catch(e){}
       window.addEventListener('error',function(e){
         var t=e.target;
-        // Vite adds modulepreload links for lazy chunks. Their failures also
-        // reach vite:preloadError, where chunk-reload.ts bounds the reload; a
-        // stale entry graph fails the module script itself.
-        if(t&&t.tagName==="LINK"&&t.rel==="modulepreload")return;
+        // Vite adds modulepreload and stylesheet links for lazy chunks. Their
+        // failures also reach vite:preloadError, where chunk-reload.ts decides
+        // on the reload; a stale entry graph fails the module script itself.
+        if(t&&t.tagName==="LINK"&&(t.rel==="modulepreload"||[].indexOf.call(pageLinks,t)<0))return;
         var u=t&&(t.tagName==="SCRIPT"||t.tagName==="LINK")&&(t.src||t.href)||'';
         if(u&&/\/assets\//.test(u)){
           try{sessionStorage.setItem(key,'1')}catch(err){if(attempted)return;attempted=true}

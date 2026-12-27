@@ -25,12 +25,14 @@ async function reloadsWithWindow(fakeWindow: object, events: number): Promise<nu
   try {
     installChunkReloadGuard('blocked-storage-test', {
       eventTarget,
+      fetch: async () => new Response('', { status: 404 }),
       reload: () => { reloads += 1; },
     });
     assert.equal(typeof listener, 'function');
     for (let i = 0; i < events; i += 1) {
       (listener as EventListener)(new Event('vite:preloadError'));
     }
+    await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
     return reloads;
   } finally {

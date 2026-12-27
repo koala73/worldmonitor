@@ -136,7 +136,7 @@ function assertLazyLoaderHandlesFailedImports(source: string) {
   assert.ok(loadRegisteredPanel, 'loadRegisteredPanel helper not found');
   assert.match(
     loadRegisteredPanel[0],
-    /registration\.loading = registration\.load\(\)[\s\S]*?\.catch\(\(err\) => \{/,
+    /registration\.loading = [^;]*?registration\.load\(\)[\s\S]*?\.catch\(\(err\) => \{/,
     'lazy panel chunk failures must be caught by the shared loader',
   );
   assert.match(
@@ -152,7 +152,7 @@ function assertLazyLoaderHandlesFailedImports(source: string) {
 }
 
 function assertSharedImportPanelGuard(source: string) {
-  const callback = findCallbackBody(source, /return\s+readChunkModule\(importer\(\)\)\.then\(\(module\)\s*=>\s*\{/);
+  const callback = findCallbackBody(source, /return\s+readChunkModule\(importer\(\), \{ retries: true \}\)\.then\(\(module\)\s*=>\s*\{/);
   assert.ok(callback, 'importPanel helper must pass the import through readChunkModule and use two-arg .then(onFulfilled, onRejected)');
   assert.match(
     callback.body,

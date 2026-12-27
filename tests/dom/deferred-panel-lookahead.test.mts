@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initTestI18n } from './helpers/i18n.mts';
 import { PanelLayoutManager } from '@/app/panel-layout';
+import { installChunkReloadGuard, restoreFailedStylesheets } from '@/bootstrap/chunk-reload';
 import { Panel } from '@/components/Panel';
 
 /**
@@ -81,8 +82,7 @@ describe('deferred panel lookahead', () => {
     expect(observers).toHaveLength(2);
   });
 
-  // A failed panel import spends the page's one chunk reload, which offline
-  // replaces the whole dashboard. Only a panel on screen may risk that.
+  // Offline an import cannot succeed, so only a panel on screen tries one.
   describe('without a connection', () => {
     const margins = () => live().map((o) => o.options.scrollMargin);
     let onLine: ReturnType<typeof vi.spyOn>;
@@ -143,5 +143,125 @@ describe('deferred panel lookahead', () => {
     const retry = live().find((o) => (o.target as HTMLElement).dataset.panel === 'a');
     expect(retry?.options.scrollMargin).toBe('450px 0px');
     expect(loadPanel).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #13058: a failed panel keeps its place, says so, and tries again by itself.
+describe('deferred panel whose code cannot be downloaded', () => {
+  const countdown = () => document.querySelector('.panel-error-state .panel-error-countdown')?.textContent;
+
+  /** Reports every observed shell as on screen, so retries run without scrolling. */
+  async function failUntilGivenUp(load: () => Promise<Panel | null>) {
+    vi.useFakeTimers();
+    const context = setup(['a'], load);
+    for (let i = 0; i < 4; i += 1) {
+      live()[0]!.fire();
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    return context;
+  }
+  const fail = async () => { throw new Error('offline'); };
+
+  it('shows the panel error, and tries again after a growing countdown', async () => {
+    const { loadPanel } = await failUntilGivenUp(fail);
+    expect(loadPanel).toHaveBeenCalledTimes(4);
+    expect(countdown()).toBe('Retrying... (14s)');
+    await vi.advanceTimersByTimeAsync(14_000);
+    for (let i = 0; i < 4; i += 1) {
+      live()[0]!.fire();
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(loadPanel).toHaveBeenCalledTimes(8);
+    expect(countdown()).toBe('Retrying... (29s)');
+  });
+
+  // Chromium never requests a module again once its import failed.
+  it('imports nothing while offline, and loads when the connection returns', async () => {
+    vi.useFakeTimers();
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      const { loadPanel } = setup(['a']);
+      live()[0]!.fire();
+      expect(countdown()).toBe('Retrying... (15s)');
+      await vi.advanceTimersByTimeAsync(15_000);
+      live()[0]!.fire();
+      expect(countdown()).toBe('Retrying... (30s)');
+      expect(loadPanel).not.toHaveBeenCalled();
+
+      onLine.mockReturnValue(true);
+      window.dispatchEvent(new Event('online'));
+      live().slice(-1)[0]!.fire();
+      expect(loadPanel).toHaveBeenCalledTimes(1);
+    } finally {
+      onLine.mockRestore();
+    }
+  });
+
+  it('tries at once when the connection returns', async () => {
+    const { loadPanel } = await failUntilGivenUp(fail);
+    window.dispatchEvent(new Event('online'));
+    live().slice(-1)[0]!.fire();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loadPanel).toHaveBeenCalledTimes(5);
+  });
+
+  it('stops counting when the dashboard is destroyed', async () => {
+    const { manager, loadPanel } = await failUntilGivenUp(fail);
+    manager.ctx.isDestroyed = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    live().forEach((o) => o.fire());
+    expect(loadPanel).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('lazy stylesheet that failed to download', () => {
+  it('is requested again until it loads, without blocking the import on another failure', async () => {
+    const { settings } = (window as unknown as { happyDOM: { settings: { handleDisabledFileLoadingAsSuccess: boolean } } }).happyDOM;
+    const loadsSucceed = (value: boolean) => { settings.handleDisabledFileLoadingAsSuccess = value; };
+    const current = () => document.head.querySelector('link[href*="grid-disruption-clock"]');
+    installChunkReloadGuard('build-A', { storages: [], reload: () => {}, fetch: async () => new Response('', { status: 503 }) });
+    try {
+      expect(restoreFailedStylesheets()).toBeNull();
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '/assets/grid-disruption-clock-AbC12345.css';
+      loadsSucceed(false);
+      document.head.append(link);
+
+      await restoreFailedStylesheets();
+      const second = current();
+      expect(second).not.toBe(link);
+
+      loadsSucceed(true);
+      await restoreFailedStylesheets();
+      expect(current()).not.toBe(second);
+      expect(restoreFailedStylesheets()).toBeNull();
+    } finally {
+      loadsSucceed(false);
+      current()?.remove();
+    }
+  });
+
+  it('holds back panels for five seconds at most when its request hangs', async () => {
+    vi.useFakeTimers();
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = '/assets/grid-disruption-clock-AbC12345.css';
+    const hanging = document.createElement('link');
+    link.cloneNode = () => hanging;
+    try {
+      installChunkReloadGuard('build-A', { storages: [], reload: () => {}, fetch: async () => new Response('', { status: 503 }) });
+      document.head.append(link);
+      link.dispatchEvent(new Event('error'));
+      let settled = false;
+      void restoreFailedStylesheets()?.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(4_900);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      hanging.remove();
+    }
   });
 });
