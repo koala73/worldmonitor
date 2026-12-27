@@ -552,9 +552,14 @@ function captureClerkSurfaceFailure(action: string, err: unknown, reason: string
   }
   const normalized = err instanceof Error ? err : new Error(String(err));
   const errorName = normalized.name || 'Error';
+  const form = authFormDiagnostics.get(normalized);
   enqueueSentryCall((Sentry) => {
     Sentry.captureException(normalized, {
-      tags: { surface: 'clerk', action, reason, kind: 'auth_surface_failed' },
+      tags: {
+        surface: 'clerk', action, reason, kind: 'auth_surface_failed',
+        ...(form && { form_state: form.formState, page_translated: form.translated ? 'yes' : 'no' }),
+      },
+      ...(form && { contexts: { clerk_form: { ...form } } }),
       fingerprint: ['dashboard-clerk', action, reason, errorName],
     });
   });
@@ -649,18 +654,62 @@ function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
 
 const CLERK_MODAL_SELECTOR = '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]';
 
+const CLERK_AUTH_CONTROL_SELECTOR = `:is(${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton))`;
+
+type AuthControlRejection = 'disabled' | 'hiddenAncestor' | 'noBox' | 'cssHidden' | 'noPointer';
+
+function authControlRejection(control: HTMLElement): AuthControlRejection | null {
+  if (control.matches(':disabled')) return 'disabled';
+  if (control.closest('[hidden], [inert], [aria-hidden="true"]')) return 'hiddenAncestor';
+  if (!control.getClientRects().length) return 'noBox';
+  if (control.checkVisibility && !control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return 'cssHidden';
+  if (getComputedStyle(control).pointerEvents === 'none') return 'noPointer';
+  return null;
+}
+
 function hasUsableAuthForm(): boolean {
   if (clerkInstance?.user) return true;
-  for (const control of document.querySelectorAll<HTMLElement>(
-    `:is(${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton))`,
-  )) {
-    if (control.matches(':disabled') || control.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
-    if (!control.getClientRects().length) continue;
-    if (control.checkVisibility && !control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-    if (getComputedStyle(control).pointerEvents !== 'none') return true;
+  for (const control of document.querySelectorAll<HTMLElement>(CLERK_AUTH_CONTROL_SELECTOR)) {
+    if (!authControlRejection(control)) return true;
   }
   return false;
 }
+
+/**
+ * What the page held when the sign-in readiness check gave up (#13048). Counts
+ * and flags only: no text, values or attributes leave the browser.
+ */
+export interface AuthFormDiagnostics {
+  formState: 'no-modal' | 'empty-modal' | 'controls-rejected' | 'usable';
+  modalCount: number;
+  controlCount: number;
+  rejected: Record<AuthControlRejection, number>;
+  translated: boolean;
+}
+
+/** Exported for testing. */
+export function describeAuthFormState(doc: Document = document): AuthFormDiagnostics {
+  const rejected: Record<AuthControlRejection, number> = { disabled: 0, hiddenAncestor: 0, noBox: 0, cssHidden: 0, noPointer: 0 };
+  const modalCount = doc.querySelectorAll(`${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]`).length;
+  const controls = doc.querySelectorAll<HTMLElement>(CLERK_AUTH_CONTROL_SELECTOR);
+  let usable = 0;
+  for (const control of controls) {
+    const why = authControlRejection(control);
+    if (why) rejected[why] += 1;
+    else usable += 1;
+  }
+  // Chrome's page translator marks <html> with translated-ltr/rtl and wraps
+  // translated text in <font>, which can break Clerk's React tree.
+  const translated = Array.from(doc.documentElement.classList).some(name => name.startsWith('translated-'))
+    || doc.querySelector('[class*="cl-"] font') !== null;
+  const formState = usable > 0 ? 'usable'
+    : modalCount === 0 ? 'no-modal'
+      : controls.length === 0 ? 'empty-modal'
+        : 'controls-rejected';
+  return { formState, modalCount, controlCount: controls.length, rejected, translated };
+}
+
+const authFormDiagnostics = new WeakMap<object, AuthFormDiagnostics>();
 
 let currentSurfaceAttempt: AbortController | undefined;
 
@@ -705,7 +754,11 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
       document.removeEventListener('visibilitychange', reportIfStillMissing);
       if (signal.aborted || hasUsableAuthForm()) return;
       if (failure) onFail(failure.reason)(failure.error);
-      else onFail('auth-form-not-visible')(new Error('Clerk did not display an interactive sign-in form'));
+      else {
+        const error = new Error('Clerk did not display an interactive sign-in form');
+        authFormDiagnostics.set(error, describeAuthFormState());
+        onFail('auth-form-not-visible')(error);
+      }
     };
     if (document.hidden) document.addEventListener('visibilitychange', reportIfStillMissing, { signal });
     else reportIfStillMissing();

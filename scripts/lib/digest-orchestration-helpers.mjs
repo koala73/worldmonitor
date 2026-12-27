@@ -7,6 +7,7 @@
 
 import { compareRules, MAX_STORIES_PER_USER } from './brief-compose.mjs';
 import { generateDigestProse } from './brief-llm.mjs';
+import { createKeyedTurns } from './keyed-turns.mjs';
 import { briefT } from '../../shared/brief-strings.js';
 
 /**
@@ -185,12 +186,21 @@ export function uncacheableDigestResult(stories = null) {
 export function createDigestMemo(buildDigest, { nowMs, lookbackMs, maxUncacheableRetries = 2 }) {
   const cache = new Map();
   const uncacheableAttempts = new Map();
+  // Users compose concurrently, and builds share the run's accumulator cache,
+  // so one build runs at a time: a waiter then finds the pool cached or
+  // retries an uncacheable one, as it would have in a sequential run.
+  const inTurn = createKeyedTurns();
   const retryLimit = Number.isInteger(maxUncacheableRetries) && maxUncacheableRetries >= 0
     ? maxUncacheableRetries
     : 2;
 
   async function get(rule, windowStart) {
     const key = digestMemoKey(rule, windowStart);
+    if (cache.has(key)) return cache.get(key);
+    return inTurn('build', () => build(key, rule, windowStart));
+  }
+
+  async function build(key, rule, windowStart) {
     if (cache.has(key)) return cache.get(key);
     const raw = await buildDigest(rule, windowStart);
     if (raw && typeof raw === 'object' && UNCACHEABLE_DIGEST_RESULT in raw) {

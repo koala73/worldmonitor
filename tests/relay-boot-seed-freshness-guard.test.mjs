@@ -214,7 +214,6 @@ const SEEDERS = [
   ['Cyber', "'seed-meta:cyber:threats'", 'CYBER_SEED_INTERVAL_MS', 'seedCyberThreats'],
   ['MiddleEastStrikes', 'middleEastStrikes.SEED_META_KEY', 'MIDDLE_EAST_STRIKES_INTERVAL_MS', 'seedMiddleEastStrikes'],
   ['MiddleEastStrikesV2', 'middleEastStrikesV2.SEED_META_KEY', 'MIDDLE_EAST_STRIKES_INTERVAL_MS', 'seedMiddleEastStrikesV2'],
-  ['DigestWarm', 'DIGEST_WARM_HEARTBEAT_KEY', 'DIGEST_WARM_INTERVAL_MS', 'seedDigestWarm'],
 ];
 
 for (const [label, metaKey, intervalConst, seedFn] of SEEDERS) {
