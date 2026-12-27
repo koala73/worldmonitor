@@ -420,7 +420,7 @@ const WORD_NUMBERS = {
     { re: `(?<!\\p{L})ثلاثية? الأبعاد${AR_NOT_COMPOUND}`, number: plainNumber(3), needs: /\b3-?D\b/i },
     // "جنديين اثنين" and "قتيلين جنديين" are one number, read from the last word.
     ...[[AR_DUAL_TIMES], [AR_DUAL_STEMS.replace(`|${AR_DUAL_TIMES}`, '')]].map(([stems], i) => (
-      { re: `${AR_START}[وفبلك]?(?:${stems})(?:ين|ان)${AR_NO_FRACTION}(?!\\s+(?:اثن|(?:${AR_DUAL_STEMS})(?:ين|ان)(?!\\p{L})))`, number: plainNumber(2), spelled: EN_TWO, needs: i === 0 ? /(?<![\d.,])2[- ](?:hour|day|week|month|year)/i : undefined })),
+      { re: `${AR_START}[وفبلك]?(?:${stems})(?:ين|ان)${AR_NO_FRACTION}(?!\\s+(?:اثن|(?:${AR_DUAL_STEMS})(?:ين|ان)(?!\\p{L})))`, number: plainNumber(2), spelled: EN_TWO, needs: i === 0 ? /(?<![\d.,])2[- ](?:hour|day|week|month|year)s?\b/i : undefined })),
     // Not the 1890s, and not a person in their nineties.
     ...AR_DECADES.map((word, i) => (
       { re: `(?<!\\p{L})[وفبلك]?(?:ال)?${word}(?:يات|ات)(?!\\p{L})(?!\\s+(?:من\\s+)?القرن\\s+(?!الماضي|العشرين))(?!\\s+من\\s+(?:ال)?عمر)`, number: { ...plainNumber(1920 + i * 10), decade: true }, spelled: new RegExp(`\\b${EN_TENS[i].slice(0, -1)}ies\\b`, 'gi') })),

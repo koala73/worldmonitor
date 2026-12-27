@@ -619,6 +619,7 @@ describe('translate prompt and parser', () => {
         ['Factory with 3 lines prints three-dimensional parts', 'مصنع بخطوط يطبع قطعاً ثلاثية الأبعاد'],
         // A time unit for something else.
         ['Attack kills 2 soldiers over the weekend', 'هجوم يقتل جنوداً خلال يومين'],
+        ['Army loses soldiers in 2 weekend attacks near the border', 'الجيش يخسر جنوداً في هجمات خلال يومين قرب الحدود'],
         // A range, or part of a longer amount.
         ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عامين إلى ثلاثة أعوام من المحادثات'],
         ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عام أو عامين من المحادثات'],
