@@ -314,6 +314,7 @@ import {
   loadPendingCheckoutIntent,
 } from '@/services/checkout-boot-state';
 import { CheckoutLoadRetryController } from '@/app/checkout-load-retry';
+import { mountTelegramReconnectNotice } from '@/app/telegram-reconnect-notice';
 import {
   clearStoredAnonIdentity,
   getFreshStoredAnonClaimToken,
@@ -394,6 +395,7 @@ export class App {
     openSignIn: () => this.state.authModal?.open(),
   });
   private unsubAccountSettingsIntent: (() => void) | null = null;
+  private disposeTelegramNotice: (() => void) | null = null;
 
   private readonly digestTrialIntent = createDigestTrialIntent({
     getAuth: () => {
@@ -3282,6 +3284,9 @@ export class App {
     // Correlation engine is constructed lazily at its post-loadAllData run site
     // (Phase 6 below) so its bytes + adapters stay off the eager boot graph (#4486).
     this.eventHandlers.setupUnifiedSettings();
+    this.disposeTelegramNotice = mountTelegramReconnectNotice(this.state.container, () => {
+      void this.state.unifiedSettings?.open('notifications');
+    });
     this.eventHandlers.setupAuthWidget();
     // Capture any ?ref= / ?wm_referral= from the URL into localStorage
     // and strip from the visible URL. Runs BEFORE the pending-checkout
@@ -4035,6 +4040,7 @@ export class App {
       this.unsubAiFlow?.();
       this.unsubFreeTier?.();
       this.unsubAccountSettingsIntent?.();
+      this.disposeTelegramNotice?.();
       this.unsubDigestTrialIntent?.();
       this.unsubDigestTrialIntent = null;
       this.digestTrialD0Reservation?.release();

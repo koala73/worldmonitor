@@ -17,7 +17,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type Snapshot = { planKey: string; features: { tier: number }; validUntil: number } | null;
+type Snapshot = { planKey: string; features: { tier: number }; validUntil: number; telegramReconnectRequired?: boolean } | null;
 type UpdateCallback = (result: Snapshot) => void;
 
 /** The callback `initEntitlementSubscription` registers with `client.onUpdate`. */
@@ -77,6 +77,29 @@ function subscribe(fn: (state: Snapshot) => void): void {
 }
 
 describe('Convex watch fan-out (#5632)', () => {
+  it('shows one Telegram reminder, opens settings and clears on pairing, logout or teardown', async () => {
+    const { mountTelegramReconnectNotice } = await import('@/app/telegram-reconnect-notice');
+    const root = document.createElement('div');
+    const open = vi.fn();
+    const pending = { ...PRO!, telegramReconnectRequired: true };
+    captured!(pending);
+    const dispose = mountTelegramReconnectNotice(root, open);
+    cleanup.push(dispose);
+    captured!(pending);
+    expect(root.querySelectorAll('button')).toHaveLength(1);
+    root.querySelector('button')!.click();
+    expect(open).toHaveBeenCalledOnce();
+    captured!(PRO);
+    expect(root.childElementCount).toBe(0);
+    captured!(pending);
+    resetEntitlementState();
+    expect(root.childElementCount).toBe(0);
+    captured!(pending);
+    dispose();
+    captured!(pending);
+    expect(root.childElementCount).toBe(0);
+  });
+
   it('keeps notifying later listeners when an earlier one throws', () => {
     const order: string[] = [];
     subscribe(() => {

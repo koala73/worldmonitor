@@ -415,6 +415,36 @@ canvas,
   z-index: 600;
 }
 
+.telegram-reconnect {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.telegram-reconnect button {
+  flex: none;
+  padding: 7px 10px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.telegram-reconnect button:hover {
+  background: var(--border);
+}
+
 .header-left {
   display: flex;
   align-items: center;
