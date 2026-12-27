@@ -59,6 +59,29 @@ async function fetchUserPreferences(userId, variant, opts = {}) {
  * @param {Record<string, unknown> | null} prefs - Raw data blob from userPreferences
  * @returns {{ tickers: string[], airports: string[], airlines: string[], frameworkName: string | null, enabledPanels: string[], disabledFeeds: string[] }}
  */
+// Cloud preferences store every value as a localStorage string. Arrays and
+// objects are JSON-encoded, so read both those strings and already-decoded
+// values. Malformed JSON is treated as a missing preference.
+function parsePreferenceValue(value) {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
+// Display names for built-in framework ids from
+// src/services/analysis-framework-store.ts. Imported frameworks carry their
+// own name in wm-analysis-frameworks.
+const BUILT_IN_FRAMEWORK_NAMES = {
+  'dalio-macro': 'Ray Dalio Macroeconomic Cycles',
+  'buffett-value': 'Warren Buffett Value & Risk',
+  'geopolitical-equilibrium': 'Adversarial Geopolitical Equilibrium',
+  'pmesii': 'PMESII-PT Analysis',
+  'red-team': "Red Team Devil's Advocate",
+};
+
 function extractUserContext(prefs) {
   const ctx = {
     tickers: [],
@@ -70,39 +93,53 @@ function extractUserContext(prefs) {
   };
   if (!prefs || typeof prefs !== 'object') return ctx;
 
-  const watchlist = prefs['wm-market-watchlist-v1'];
+  const watchlist = parsePreferenceValue(prefs['wm-market-watchlist-v1']);
   if (Array.isArray(watchlist)) {
     ctx.tickers = watchlist
-      .filter(w => w && typeof w === 'object' && w.symbol)
-      .map(w => w.symbol)
+      .filter(w => w && typeof w === 'object' && typeof w.symbol === 'string' && w.symbol.trim())
+      .map(w => w.symbol.trim())
       .slice(0, 20);
   }
 
-  const aviation = prefs['aviation:watchlist:v1'];
+  const aviation = parsePreferenceValue(prefs['aviation:watchlist:v1']);
   if (aviation && typeof aviation === 'object') {
     if (Array.isArray(aviation.airports)) ctx.airports = aviation.airports.slice(0, 10);
     if (Array.isArray(aviation.airlines)) ctx.airlines = aviation.airlines.slice(0, 10);
   }
 
-  const frameworks = prefs['wm-analysis-frameworks'];
-  const panelFrameworks = prefs['wm-panel-frameworks'];
-  if (frameworks && typeof frameworks === 'object') {
-    const activeId = frameworks.activeId;
-    const list = Array.isArray(frameworks.frameworks) ? frameworks.frameworks : [];
-    const active = list.find(f => f && f.id === activeId);
-    if (active && active.name) ctx.frameworkName = active.name;
+  const frameworks = parsePreferenceValue(prefs['wm-analysis-frameworks']);
+  const panelFrameworks = parsePreferenceValue(prefs['wm-panel-frameworks']);
+  let importedFrameworks = [];
+  let selectedFrameworkId = null;
+  if (Array.isArray(frameworks)) {
+    importedFrameworks = frameworks;
+  } else if (frameworks && typeof frameworks === 'object') {
+    if (typeof frameworks.activeId === 'string') selectedFrameworkId = frameworks.activeId;
+    if (Array.isArray(frameworks.frameworks)) importedFrameworks = frameworks.frameworks;
   }
-  if (!ctx.frameworkName && panelFrameworks && typeof panelFrameworks === 'object') {
-    const firstActive = Object.values(panelFrameworks).find(v => v && typeof v === 'string');
-    if (firstActive) ctx.frameworkName = firstActive;
+  if (!selectedFrameworkId && panelFrameworks && typeof panelFrameworks === 'object' && !Array.isArray(panelFrameworks)) {
+    const insightsFramework = panelFrameworks.insights;
+    if (typeof insightsFramework === 'string' && insightsFramework) selectedFrameworkId = insightsFramework;
+  }
+  if (selectedFrameworkId) {
+    const imported = importedFrameworks.find(f => f && typeof f === 'object' && f.id === selectedFrameworkId && typeof f.name === 'string' && f.name);
+    const builtIn = Object.hasOwn(BUILT_IN_FRAMEWORK_NAMES, selectedFrameworkId)
+      ? BUILT_IN_FRAMEWORK_NAMES[selectedFrameworkId]
+      : undefined;
+    ctx.frameworkName = imported ? imported.name : builtIn ?? selectedFrameworkId;
   }
 
-  const panels = prefs['worldmonitor-panels'];
+  const panels = parsePreferenceValue(prefs['worldmonitor-panels']);
   if (Array.isArray(panels)) {
     ctx.enabledPanels = panels.filter(p => typeof p === 'string').slice(0, 30);
+  } else if (panels && typeof panels === 'object') {
+    ctx.enabledPanels = Object.entries(panels)
+      .filter(([, config]) => config === true || (config && typeof config === 'object' && config.enabled === true))
+      .map(([key]) => key)
+      .slice(0, 30);
   }
 
-  const disabled = prefs['worldmonitor-disabled-feeds'];
+  const disabled = parsePreferenceValue(prefs['worldmonitor-disabled-feeds']);
   if (Array.isArray(disabled)) {
     ctx.disabledFeeds = disabled.filter(d => typeof d === 'string').slice(0, 20);
   }

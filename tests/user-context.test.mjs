@@ -66,6 +66,86 @@ describe('extractUserContext null-safety', () => {
   });
 });
 
+describe('extractUserContext from cloud-synced preference strings', () => {
+  it('reads the JSON strings stored by the browser', () => {
+    const ctx = extractUserContext({
+      'wm-market-watchlist-v1': JSON.stringify([{ symbol: 'AAPL' }, { symbol: 'MSFT' }]),
+      'aviation:watchlist:v1': JSON.stringify({ airports: ['JFK'], airlines: ['UAL'] }),
+      'wm-analysis-frameworks': JSON.stringify([{ id: 'custom-1', name: 'My Custom Lens' }]),
+      'wm-panel-frameworks': JSON.stringify({ insights: 'custom-1', 'daily-market-brief': null }),
+      'worldmonitor-panels': JSON.stringify({
+        insights: { enabled: true },
+        markets: { enabled: false },
+        news: { enabled: true },
+      }),
+      'worldmonitor-disabled-feeds': JSON.stringify(['feed-a', 'feed-b']),
+    });
+    assert.deepEqual(ctx.tickers, ['AAPL', 'MSFT']);
+    assert.deepEqual(ctx.airports, ['JFK']);
+    assert.deepEqual(ctx.airlines, ['UAL']);
+    assert.equal(ctx.frameworkName, 'My Custom Lens');
+    assert.deepEqual(ctx.enabledPanels, ['insights', 'news']);
+    assert.deepEqual(ctx.disabledFeeds, ['feed-a', 'feed-b']);
+  });
+
+  it('resolves a built-in framework selection to its name', () => {
+    const ctx = extractUserContext({
+      'wm-panel-frameworks': JSON.stringify({ insights: 'buffett-value' }),
+    });
+    assert.equal(ctx.frameworkName, 'Warren Buffett Value & Risk');
+  });
+
+  it('ignores watchlist entries whose symbol is not a non-empty string', () => {
+    const ctx = extractUserContext({
+      'wm-market-watchlist-v1': JSON.stringify([
+        { symbol: { toString: null } },
+        { symbol: '' },
+        { symbol: '  ' },
+        { symbol: 42 },
+        { symbol: ' AAPL ' },
+      ]),
+    });
+    assert.deepEqual(ctx.tickers, ['AAPL']);
+    assert.doesNotThrow(() => formatUserProfile(ctx, 'finance'));
+  });
+
+  it('selects the insights framework instead of the first panel value', () => {
+    const ctx = extractUserContext({
+      'wm-panel-frameworks': JSON.stringify({
+        'daily-market-brief': 'dalio-macro',
+        insights: 'buffett-value',
+      }),
+    });
+    assert.equal(ctx.frameworkName, 'Warren Buffett Value & Risk');
+  });
+
+  it('keeps inherited property names as raw framework ids', () => {
+    const ctx = extractUserContext({
+      'wm-panel-frameworks': JSON.stringify({ insights: 'toString' }),
+    });
+    assert.equal(ctx.frameworkName, 'toString');
+  });
+
+  it('treats malformed JSON as missing preferences', () => {
+    const ctx = extractUserContext({
+      'wm-market-watchlist-v1': '{not json',
+      'aviation:watchlist:v1': 'null',
+      'wm-analysis-frameworks': '[broken',
+      'wm-panel-frameworks': JSON.stringify(['not-an-object']),
+      'worldmonitor-panels': JSON.stringify({ insights: 'enabled' }),
+      'worldmonitor-disabled-feeds': '{"not":"an array"}',
+    });
+    assert.deepEqual(ctx, {
+      tickers: [],
+      airports: [],
+      airlines: [],
+      frameworkName: null,
+      enabledPanels: [],
+      disabledFeeds: [],
+    });
+  });
+});
+
 describe('formatUserProfile null-safety', () => {
   it('handles an entirely empty context (no crash, no empty lines)', () => {
     const emptyCtx = extractUserContext(null);
