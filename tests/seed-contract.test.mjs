@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { dirname, relative, resolve, sep } from 'node:path';
+import path, { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -168,10 +168,14 @@ function seedProgram(files, fixtures = new Map()) {
   if (fixtures.size) {
     const readFile = host.readFile;
     const fileExists = host.fileExists;
-    host.readFile = (file) => fixtures.get(file) ?? readFile(file);
-    host.fileExists = (file) => fixtures.has(file) || fileExists(file);
+    host.readFile = (file) => fixtures.get(resolve(file)) ?? readFile(file);
+    host.fileExists = (file) => fixtures.has(resolve(file)) || fileExists(file);
   }
   return ts.createProgram(files, options, host);
+}
+
+function typeMembers(type) {
+  return type ? (type.isUnion() ? type.types : [type]) : [];
 }
 
 function inspectSeedOptions(source, checker) {
@@ -204,11 +208,11 @@ function inspectSeedOptions(source, checker) {
   }
 
   const calls = [];
-  const deletions = [];
+  const mutations = [];
   const lineOf = (node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 
-  function checkDeletion(node) {
-    const operand = ts.skipOuterExpressions(node.expression);
+  function recordMutation(target, node, value) {
+    const operand = ts.skipOuterExpressions(target);
     let field;
     if (ts.isPropertyAccessExpression(operand)) {
       field = operand.name.text;
@@ -217,16 +221,19 @@ function inspectSeedOptions(source, checker) {
       if (key.isStringLiteral()) field = key.value;
     }
     if (!REQUIRED_SEED_OPTIONS.includes(field)) return;
+    if (value && !typeMembers(checker.getTypeAtLocation(value)).some((type) =>
+      type.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void))) return;
     const shape = checker.getTypeAtLocation(operand.expression);
-    // Inferred object types retain deleted properties. Keep seeder option
-    // objects intact, including when accessed through an alias.
-    if (REQUIRED_SEED_OPTIONS.every((name) => checker.getPropertyOfType(shape, name))) {
-      deletions.push({ line: lineOf(node), field });
-    }
+    mutations.push({ line: lineOf(node), field, shape, action: value ? 'assign a nullish value to' : 'delete' });
   }
 
   function visit(node) {
-    if (ts.isDeleteExpression(node)) checkDeletion(node);
+    if (ts.isDeleteExpression(node)) {
+      recordMutation(node.expression, node);
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      recordMutation(node.left, node, node.right);
+    }
     if (ts.isCallExpression(node) && isRunner(ts.skipOuterExpressions(node.expression))) {
       const key = argumentType(node.arguments, 2);
       const shape = argumentType(node.arguments, 4);
@@ -240,20 +247,46 @@ function inspectSeedOptions(source, checker) {
         key: key?.isStringLiteral() ? key.value : undefined,
         line: lineOf(node),
         missing,
+        shape,
       });
     }
     ts.forEachChild(node, visit);
   }
   visit(source);
-  return { calls, deletions };
+  return { calls, mutations };
+}
+
+function scriptPath(root, filename, paths = path) {
+  const file = paths.relative(root, filename);
+  if (file && file !== '..' && !file.startsWith(`..${paths.sep}`) && !paths.isAbsolute(file)) {
+    return file.split(paths.sep).join('/');
+  }
+  return undefined;
 }
 
 function seedSources(program, root) {
   const checker = program.getTypeChecker();
-  return program.getSourceFiles()
-    .filter((source) => source.fileName.startsWith(root + sep)
-      && !source.isDeclarationFile && !program.isSourceFileFromExternalLibrary(source))
-    .map((source) => ({ file: relative(root, source.fileName), ...inspectSeedOptions(source, checker) }));
+  const sources = [];
+  const optionTypes = new Set();
+  for (const source of program.getSourceFiles()) {
+    const file = scriptPath(root, source.fileName);
+    if (!file || source.isDeclarationFile || program.isSourceFileFromExternalLibrary(source)) continue;
+    const inspected = inspectSeedOptions(source, checker);
+    sources.push({ file, ...inspected });
+    for (const { shape } of inspected.calls) {
+      for (const type of typeMembers(shape)) optionTypes.add(type);
+    }
+  }
+  // Type inference preserves the original shape across property mutations.
+  // Match the receiver's type to the types passed to runSeed, including
+  // legacy options, and also protect complete option objects used in spreads.
+  return sources.map(({ file, calls, mutations }) => ({
+    file,
+    calls,
+    mutations: mutations.filter(({ shape, field }) => typeMembers(shape).some((type) =>
+      checker.getPropertyOfType(type, field)
+        && (optionTypes.has(type) || REQUIRED_SEED_OPTIONS.every((name) => checker.getPropertyOfType(type, name))))),
+  }));
 }
 
 function fixtureSources(code, helpers = {}) {
@@ -362,7 +395,36 @@ test('seeder option scan checks imported helper bodies and rejects deleted requi
   });
   const helper = sources.find(({ file }) => file === 'seed-contract-shared.mjs');
   assert.deepEqual(helper.calls.map(({ missing }) => missing), [[], ['ttlSeconds']]);
-  assert.deepEqual(helper.deletions.map(({ field }) => field), ['declareRecords']);
+  assert.deepEqual(helper.mutations.map(({ field, action }) => [field, action]), [['declareRecords', 'delete']]);
+});
+
+test('seeder option scan tracks mutations to partially migrated options through aliases', () => {
+  const [entry] = fixtureSources(`
+    import { runSeed } from './_seed-utils.mjs';
+    const unrelated = { declareRecords: () => 1 };
+    delete unrelated.declareRecords;
+    const options = { declareRecords: () => 1, ttlSeconds: 60,
+      sourceVersion: 'v1', schemaVersion: 1, maxStaleMin: 30 };
+    const alias = options;
+    delete alias.declareRecords;
+    alias['ttlSeconds'] = undefined;
+    alias.maxStaleMin = null;
+    alias.schemaVersion = 2;
+    runSeed('d', 'r', 'key', () => [], options);
+  `).filter(({ file }) => file === 'seed-contract-entry.mjs');
+  assert.deepEqual(entry.calls.map(({ missing }) => missing), [['validateFn']]);
+  assert.deepEqual(entry.mutations.map(({ field, action }) => [field, action]), [
+    ['declareRecords', 'delete'],
+    ['ttlSeconds', 'assign a nullish value to'],
+    ['maxStaleMin', 'assign a nullish value to'],
+  ]);
+});
+
+test('seeder option scan accepts TypeScript paths with Windows separators and stable fixture keys', () => {
+  const root = String.raw`C:\repo\scripts`;
+  assert.equal(scriptPath(root, 'C:/repo/scripts/lib/seed-helper.mjs', path.win32), 'lib/seed-helper.mjs');
+  assert.equal(scriptPath(root, 'C:/repo/scripts-other/seed.mjs', path.win32), undefined);
+  assert.equal(scriptPath(root, 'D:/repo/scripts/seed.mjs', path.win32), undefined);
 });
 
 test('seeders cannot add calls missing required runSeed options', async (t) => {
@@ -372,10 +434,10 @@ test('seeders cannot add calls missing required runSeed options', async (t) => {
   const exemptions = {};
   const failures = [];
   let callCount = 0;
-  for (const { file, calls, deletions } of seedSources(program, scriptsDir)) {
+  for (const { file, calls, mutations } of seedSources(program, scriptsDir)) {
     callCount += calls.length;
-    for (const { line, field } of deletions) {
-      failures.push(`scripts/${file}:${line}: do not delete required runSeed option ${field}`);
+    for (const { line, field, action } of mutations) {
+      failures.push(`scripts/${file}:${line}: do not ${action} required runSeed option ${field}`);
     }
     for (const { key, line, missing } of calls) {
       if (!missing.length) continue;
