@@ -78,6 +78,22 @@ const stubs: Record<string, string> = {
   ].join('\n'),
 };
 
+/**
+ * Bundled real, not stubbed, when a test asks for `realCatalog`. The stubs
+ * above return no rollout targets, which hides both the cost and the result of
+ * the schema-5 step. Whatever these import in turn is real too.
+ */
+const REAL_CATALOG_MODULES = new Set([
+  '@/config/feeds-meta',
+  '@/services/source-cap',
+  '@/services/regional-feed-rollout',
+]);
+
+interface HarnessOptions {
+  enabled?: boolean;
+  realCatalog?: boolean;
+}
+
 interface HarnessResult {
   acceptedDataByToken: Record<string, Record<string, string>>;
   acceptedSchemaVersionsByToken: Record<string, number[]>;
@@ -131,25 +147,39 @@ function rowOfBearer(bearer: string): string {
 }
 
 let harnessSequence = 0;
-const bundledSourcePromises = new Map<boolean, Promise<string>>();
+const bundledSourcePromises = new Map<string, Promise<string>>();
 
 after(() => {
   stop();
 });
 
-async function getBundledSource(enabled = true): Promise<string> {
-  let bundledSourcePromise = bundledSourcePromises.get(enabled);
+async function getBundledSource({ enabled = true, realCatalog = false }: HarnessOptions): Promise<string> {
+  const cacheKey = `${enabled}:${realCatalog}`;
+  let bundledSourcePromise = bundledSourcePromises.get(cacheKey);
   if (bundledSourcePromise) return bundledSourcePromise;
 
   bundledSourcePromise = build({
     absWorkingDir: root,
-    entryPoints: ['src/utils/cloud-prefs-sync.ts'],
+    ...(realCatalog
+      ? {
+        stdin: {
+          contents: [
+            "export * from './src/utils/cloud-prefs-sync';",
+            "export * as catalog from '@/config/feeds-meta';",
+            "export { selectSourcesUnderCap } from '@/services/source-cap';",
+          ].join('\n'),
+          resolveDir: root,
+          loader: 'ts' as const,
+        },
+      }
+      : { entryPoints: ['src/utils/cloud-prefs-sync.ts'] }),
     bundle: true,
     format: 'esm',
     platform: 'browser',
     write: false,
     define: {
       'import.meta.env.VITE_CLOUD_PREFS_ENABLED': enabled ? '"true"' : '"false"',
+      'import.meta.env.DEV': 'false',
     },
     plugins: [{
       name: 'cloud-prefs-test-stubs',
@@ -158,7 +188,20 @@ async function getBundledSource(enabled = true): Promise<string> {
           contents: await readFile(args.path, 'utf8'),
           loader: 'ts',
         }));
+        // Counts cap selections, the unit of work behind every rollout state.
+        buildApi.onLoad({ filter: /src\/services\/source-cap\.ts$/ }, async (args) => {
+          const source = await readFile(args.path, 'utf8');
+          const counted = source.replace(
+            '): SourceCapResult {',
+            '): SourceCapResult { globalThis.__capSelections = (globalThis.__capSelections ?? 0) + 1;',
+          );
+          assert.notEqual(counted, source, 'the cap-selection counter must attach');
+          return { contents: counted, loader: 'ts' };
+        });
         buildApi.onResolve({ filter: /^@\// }, (args) => {
+          if (realCatalog && (REAL_CATALOG_MODULES.has(args.path) || !(args.path in stubs))) {
+            return { path: resolve(root, `src/${args.path.slice(2)}.ts`), namespace: 'file' };
+          }
           // safe-storage is bundled REAL, not stubbed. It is the accessor every
           // storage call in cloud-prefs-sync now goes through (#7833), so a
           // stub would quietly replace the exact code this harness exists to
@@ -177,12 +220,12 @@ async function getBundledSource(enabled = true): Promise<string> {
       },
     }],
   }).then((bundled) => bundled.outputFiles[0]!.text);
-  bundledSourcePromises.set(enabled, bundledSourcePromise);
+  bundledSourcePromises.set(cacheKey, bundledSourcePromise);
   return bundledSourcePromise;
 }
 
-async function loadCloudPrefsModule(enabled = true) {
-  const source = await getBundledSource(enabled);
+async function loadCloudPrefsModule(options: HarnessOptions = {}) {
+  const source = await getBundledSource(options);
   const encoded = Buffer.from(source).toString('base64');
   harnessSequence += 1;
   return import(`data:text/javascript;base64,${encoded}#harness-${harnessSequence}`);
@@ -193,7 +236,7 @@ async function runHarness(
     cloudPrefs: Awaited<ReturnType<typeof loadCloudPrefsModule>>,
     controls: HarnessControls,
   ) => Promise<void>,
-  { enabled = true }: { enabled?: boolean } = {},
+  options: HarnessOptions = {},
 ): Promise<HarnessResult> {
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const originalCloudPrefsToken = Object.getOwnPropertyDescriptor(globalThis, '__cloudPrefsToken');
@@ -323,6 +366,7 @@ async function runHarness(
     resolveStarted: () => void;
   } | null = null;
 
+  const timers: Array<ReturnType<typeof setTimeout>> = [];
   globalThis.setTimeout = ((callback: TimerHandler, delay?: number, ...args: unknown[]) => {
     if (captureSignInRetryTimer && (delay ?? 0) >= 1000) {
       captureSignInRetryTimer = false;
@@ -331,7 +375,9 @@ async function runHarness(
       };
       return 987_654 as unknown as ReturnType<typeof setTimeout>;
     }
-    return originalSetTimeout(callback, delay, ...args);
+    const timer = originalSetTimeout(callback, delay, ...args);
+    timers.push(timer);
+    return timer;
   }) as typeof setTimeout;
 
   AbortSignal.timeout = ((_delay: number) => {
@@ -499,7 +545,7 @@ async function runHarness(
   };
 
   try {
-    const cloudPrefs = await loadCloudPrefsModule(enabled);
+    const cloudPrefs = await loadCloudPrefsModule(options);
     await invoke(cloudPrefs, controls);
     // Rejections simulate a condition during the RUN, not during measurement —
     // the result assembly below reads the same keys directly and would throw.
@@ -524,6 +570,8 @@ async function runHarness(
     };
   } finally {
     Reflect.deleteProperty(globalThis, '__cloudPrefsTokenHold');
+    // A queued upload must not fire into the next test's storage and server.
+    for (const timer of timers) clearTimeout(timer);
     globalThis.fetch = originalFetch;
     globalThis.setTimeout = originalSetTimeout;
     AbortSignal.timeout = originalAbortSignalTimeout;
@@ -2078,5 +2126,167 @@ describe('prepareSignInDirtyKeyOwnership upload block', () => {
     assert.equal(result.acceptedDataByToken['a-token']?.['worldmonitor-theme'], 'light');
     assert.equal(result.acceptedDataByToken['b-token']?.['worldmonitor-theme'], 'dark');
     assert.ok(postCountBeforeSignIn >= 0);
+  });
+});
+
+describe('sign-in migration with the real feed catalog', () => {
+  const DISABLED_FEEDS = 'worldmonitor-disabled-feeds';
+  // Enumerating every historical state took tens of thousands of selections,
+  // which froze the page for seconds on the first sync after sign-in.
+  const MAX_CAP_SELECTIONS = 500;
+
+  function resetCapSelections(): void {
+    Reflect.set(globalThis, '__capSelections', 0);
+  }
+  function capSelections(): number {
+    return Number(Reflect.get(globalThis, '__capSelections') ?? 0);
+  }
+  after(() => { Reflect.deleteProperty(globalThis, '__capSelections'); });
+
+  it('syncs a new free account without enumerating every rollout state', async () => {
+    let saved: string[] = [];
+    let work = 0;
+    const result = await runHarness(async (cloudPrefs, controls) => {
+      const { catalog, selectSourcesUnderCap } = cloudPrefs;
+      const defaults = new Set<string>(catalog.computeDefaultDisabledSources('en'));
+      const protectedNames = new Set([
+        ...catalog.FREE_CAP_PROTECTED_SOURCES,
+        ...catalog.getStrategicDefaultSources(),
+      ]);
+      saved = [
+        ...defaults,
+        ...selectSourcesUnderCap(catalog.FEEDS_META, catalog.INTEL_SOURCES_META, defaults, 80, protectedNames).autoDisabled,
+      ];
+      localStorage.setItem(DISABLED_FEEDS, JSON.stringify(saved));
+      cloudPrefs.install('full');
+      resetCapSelections();
+      await cloudPrefs.onSignIn('user-1', 'full');
+      work = capSelections();
+    }, { realCatalog: true });
+
+    assert.equal(result.state, 'synced');
+    assert.equal(result.localSchemaVersion, 13);
+    assert.deepEqual(
+      JSON.parse(result.acceptedDataByToken['test-token']![DISABLED_FEEDS]!),
+      saved,
+      'the untouched current list must be uploaded as saved',
+    );
+    assert.ok(work > 0, 'the counter must observe the sync');
+    assert.ok(work < MAX_CAP_SELECTIONS, `sign-in ran ${work} cap selections`);
+  });
+
+  it('syncs a new account that kept one source per category without enumerating every rollout state', async () => {
+    let saved: string[] = [];
+    let work = 0;
+    const result = await runHarness(async (cloudPrefs) => {
+      // "Select none", then one source back on in each category. Schema 2 leaves
+      // the list alone because no category is fully disabled.
+      const { FEEDS_META, INTEL_SOURCES_META } = cloudPrefs.catalog;
+      const categories = Object.values(FEEDS_META) as Array<Array<{ name: string }>>;
+      const kept = new Set(categories.map((feeds) => feeds[0]?.name));
+      const all = new Set([...categories.flat(), ...INTEL_SOURCES_META].map((feed) => feed.name));
+      saved = [...all].filter((name) => !kept.has(name));
+      localStorage.setItem(DISABLED_FEEDS, JSON.stringify(saved));
+      cloudPrefs.install('full');
+      resetCapSelections();
+      await cloudPrefs.onSignIn('user-1', 'full');
+      work = capSelections();
+    }, { realCatalog: true });
+
+    assert.equal(result.state, 'synced');
+    assert.equal(result.localSchemaVersion, 13);
+    const uploaded = new Set(JSON.parse(result.acceptedDataByToken['test-token']![DISABLED_FEEDS]!));
+    assert.ok(saved.every((name) => uploaded.has(name)), 'every source the user turned off must stay off');
+    assert.ok(work > 0, 'the counter must observe the sync');
+    assert.ok(work < MAX_CAP_SELECTIONS, `sign-in ran ${work} cap selections`);
+  });
+
+  it('gives two accounts in one session the result for their own list', async () => {
+    const disabledAfter: Record<string, Set<string>> = {};
+    const result = await runHarness(async (cloudPrefs, controls) => {
+      cloudPrefs.install('full');
+      for (const [userId, token, locale] of [['user-a', 'a-token', 'ru'], ['user-b', 'b-token', 'de']] as const) {
+        const legacy = cloudPrefs.catalog.computePreRegionalFeedRolloutDefaultDisabledSources(locale);
+        controls.setToken(token);
+        controls.seedRow(token, { [DISABLED_FEEDS]: JSON.stringify(legacy) }, 1, 4);
+        await cloudPrefs.onSignIn(userId, 'full');
+        disabledAfter[locale] = new Set(JSON.parse(localStorage.getItem(DISABLED_FEEDS) ?? '[]'));
+        cloudPrefs.onSignOut();
+      }
+    }, { realCatalog: true });
+
+    assert.equal(result.localSchemaVersion, 13);
+    for (const locale of ['ru', 'de']) {
+      assert.ok(disabledAfter[locale]!.has('JAMnews'), `${locale}: rollout opt-ins must be disabled`);
+    }
+    // NewsMaker is a default for RU and an opt-in for everyone else.
+    assert.equal(disabledAfter.ru!.has('NewsMaker'), false);
+    assert.equal(disabledAfter.de!.has('NewsMaker'), true);
+  });
+
+  it('keeps an ambiguous schema-4 row retryable', async () => {
+    let legacy: string[] = [];
+    let after5: string[] = [];
+    const result = await runHarness(async (cloudPrefs, controls) => {
+      // Many languages share the EN list but disagree on what it migrates to.
+      legacy = cloudPrefs.catalog.computePreRegionalFeedRolloutDefaultDisabledSources('en');
+      controls.seedRow('test-token', { [DISABLED_FEEDS]: JSON.stringify(legacy) }, 1, 4);
+      cloudPrefs.install('full');
+      await cloudPrefs.onSignIn('user-1', 'full');
+      after5 = JSON.parse(localStorage.getItem(DISABLED_FEEDS) ?? '[]');
+    }, { realCatalog: true });
+
+    assert.equal(result.localSchemaVersion, 4);
+    assert.deepEqual(after5.slice(0, legacy.length), legacy, 'schema 5 must leave the list alone');
+    assert.equal(after5.includes('JAMnews'), false, 'schema 5 opt-ins must not be guessed');
+    assert.ok(after5.length > legacy.length, 'later independent steps still run');
+  });
+
+  it('skips the rollout targets for rows that already passed schema 5', async () => {
+    const work: Record<number, number> = {};
+    for (const schemaVersion of [4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+      const result = await runHarness(async (cloudPrefs, controls) => {
+        const legacy = cloudPrefs.catalog.computePreRegionalFeedRolloutDefaultDisabledSources('ru');
+        controls.seedRow('test-token', { [DISABLED_FEEDS]: JSON.stringify(legacy) }, 1, schemaVersion);
+        cloudPrefs.install('full');
+        resetCapSelections();
+        await cloudPrefs.onSignIn('user-1', 'full');
+        work[schemaVersion] = capSelections();
+        const disabled = JSON.parse(localStorage.getItem(DISABLED_FEEDS) ?? '[]');
+        assert.equal(disabled.includes('JAMnews'), schemaVersion < 5, `schema ${schemaVersion}`);
+      }, { realCatalog: true });
+      assert.equal(result.localSchemaVersion, 13);
+    }
+    for (const schemaVersion of [5, 6, 7, 8, 9, 10, 11, 12]) {
+      assert.ok(work[schemaVersion]! < work[4]!, `schema ${schemaVersion} ran ${work[schemaVersion]} selections`);
+    }
+  });
+
+  it('syncs the other preferences when the disabled-feeds list holds a non-string', async () => {
+    let malformed = '';
+    const result = await runHarness(async (cloudPrefs, controls) => {
+      const legacy = cloudPrefs.catalog.computePreRegionalFeedRolloutDefaultDisabledSources('ru');
+      // Parses, but is too deep for JSON.stringify to write back.
+      const nested = '['.repeat(100_000) + ']'.repeat(100_000);
+      malformed = `${JSON.stringify(legacy).slice(0, -1)},${nested}]`;
+      controls.seedRow('test-token', { [DISABLED_FEEDS]: malformed, 'worldmonitor-theme': 'light' }, 1, 4);
+      cloudPrefs.install('full');
+      await cloudPrefs.onSignIn('user-1', 'full');
+      assert.equal(localStorage.getItem('worldmonitor-theme'), 'light');
+      assert.ok(localStorage.getItem(DISABLED_FEEDS) === malformed, 'the malformed list must be left alone');
+    }, { realCatalog: true });
+    assert.equal(result.state, 'synced');
+    assert.equal(result.localSchemaVersion, 13);
+  });
+
+  it('accepts a cloud row without a disabled-feeds list', async () => {
+    const result = await runHarness(async (cloudPrefs, controls) => {
+      controls.seedRow('test-token', {}, 1, 1);
+      cloudPrefs.install('full');
+      await cloudPrefs.onSignIn('user-1', 'full');
+      assert.equal(localStorage.getItem(DISABLED_FEEDS), null);
+    }, { realCatalog: true });
+    assert.equal(result.localSchemaVersion, 13);
+    assert.equal(result.state, 'synced');
   });
 });
