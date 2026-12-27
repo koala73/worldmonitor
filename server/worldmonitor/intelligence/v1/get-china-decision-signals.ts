@@ -149,8 +149,6 @@ async function composeAndStore(ctx: ServerContext): Promise<ChinaDecisionSignalS
   return snapshot;
 }
 
-let composing: Promise<ChinaDecisionSignalSnapshot> | null = null;
-
 async function resolveCachedChinaDecisionSignalSnapshot(
   ctx: ServerContext,
 ): Promise<ChinaDecisionSignalSnapshot> {
@@ -163,8 +161,9 @@ async function resolveCachedChinaDecisionSignalSnapshot(
   ]);
   clearTimeout(timer);
   if (isChinaDecisionSignalSnapshot(stored)) return stored;
-  composing ??= composeAndStore(ctx).finally(() => { composing = null; });
-  return composing;
+  // Not shared between callers: a compose that never settles must hold only its
+  // own request, and production composes almost never overlap.
+  return composeAndStore(ctx);
 }
 
 export function projectChinaDecisionSignalWireResponse(

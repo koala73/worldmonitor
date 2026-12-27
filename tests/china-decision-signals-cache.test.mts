@@ -164,14 +164,6 @@ describe('China decision-signal answer cache', () => {
     assert.equal(requests, 4, 'sources, macro, corridor and nowcast, one request each');
   });
 
-  it('shares one compose between concurrent callers', async () => {
-    onRequest = () => new Promise((resolve) => setTimeout(resolve, 5));
-    const answers = await Promise.all(Array.from({ length: 20 }, call));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(policyReads(), 1);
-    assert.equal(new Set(answers.map((answer) => answer.payloadJson)).size, 1);
-  });
-
   it('stores nothing after a partly failed read that leaves every group populated', async () => {
     // The release calendar feeds no decision group, so only the read signal
     // can keep this answer out of the cache.
@@ -262,22 +254,44 @@ describe('China decision-signal answer cache', () => {
     }
   });
 
-  it('starts one shared compose soon after the answer lookup stalls', async () => {
+  it('composes soon after the answer lookup stalls', async () => {
     let releaseLookups = () => {};
     const stalled = new Promise<void>((resolve) => { releaseLookups = resolve; });
     onRequest = (keys, write) => (!write && keys[0] === ANSWER_KEY
       ? stalled
       : new Promise((resolve) => setTimeout(resolve, 5)));
-    const answers = await Promise.race([
-      Promise.all(Array.from({ length: 5 }, call)),
+    const answer = await Promise.race([
+      call(),
       new Promise<never>((_, reject) => {
         setTimeout(() => reject(new Error('source reads waited for the stalled lookup')), 900).unref();
       }),
     ]).finally(releaseLookups);
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(policyReads(), 1);
-    assert.deepEqual(JSON.parse(answers[0]!.payloadJson).groups.map((group: { state: string }) => group.state), healthyStates);
+    assert.deepEqual(JSON.parse(answer.payloadJson).groups.map((group: { state: string }) => group.state), healthyStates);
     assert.equal(store.has(ANSWER_KEY), true);
+  });
+
+  it('answers later callers while an earlier compose never settles', async () => {
+    let release = () => {};
+    let hung = false;
+    onRequest = (keys) => {
+      if (hung || !keys.includes(POLICY_KEY)) return;
+      hung = true;
+      return new Promise((resolve) => { release = resolve; });
+    };
+    const stuck = call();
+    await settle();
+    assert.equal(hung, true);
+    const later = await Promise.race([
+      call(),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('a later caller waited for the stuck compose')), 900).unref();
+      }),
+    ]).finally(() => release());
+    assert.deepEqual(JSON.parse(later.payloadJson).groups.map((group: { state: string }) => group.state), healthyStates);
+    await stuck;
+    await settle();
   });
 
   it('does not hold the response for a stalled write', async () => {
