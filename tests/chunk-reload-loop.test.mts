@@ -635,13 +635,13 @@ describe('a chunk that failed for another reason than a deploy', () => {
 // The inline script in index.html clears the caches and reloads when the page's
 // own files are gone. A lazy panel's stylesheet belongs to the guard above.
 describe('index.html recovery from a stale entry graph', () => {
-  function pageWith(link: object) {
+  function pageWith(link: object, onLine = true) {
     const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((s) => s.includes('wm-sw-nuke'));
     assert.ok(script, 'the recovery script is in index.html');
     let onError: ((event: { target: object }) => void) | undefined;
     let recoveries = 0;
-    const navigator = { serviceWorker: { getRegistrations: () => { recoveries += 1; return new Promise(() => {}); } } };
+    const navigator = { onLine, serviceWorker: { getRegistrations: () => { recoveries += 1; return new Promise(() => {}); } } };
     runInNewContext(script, {
       navigator,
       sessionStorage: fakeStorage(),
@@ -666,5 +666,13 @@ describe('index.html recovery from a stale entry graph', () => {
     const scripted = pageWith(own);
     scripted.fail({ tagName: 'SCRIPT', src: '/assets/main-AbC12345.js' });
     assert.equal(scripted.recoveries(), 1);
+  });
+
+  it('keeps the service worker and its caches when a page file fails offline', () => {
+    const own = stylesheet();
+    const page = pageWith(own, false);
+    page.fail(own);
+    page.fail({ tagName: 'SCRIPT', src: '/assets/main-AbC12345.js' });
+    assert.equal(page.recoveries(), 0);
   });
 });

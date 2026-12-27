@@ -584,6 +584,8 @@
       var pageLinks=document.querySelectorAll('link');
       try{if(sessionStorage.getItem(key))return}catch(e){}
       window.addEventListener('error',function(e){
+        // Offline, the caches are all there is to show, and a reload cannot fetch more.
+        if(navigator.onLine===false)return;
         var t=e.target;
         // Vite adds modulepreload and stylesheet links for lazy chunks. Their
         // failures also reach vite:preloadError, where chunk-reload.ts decides
