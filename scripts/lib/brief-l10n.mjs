@@ -18,11 +18,15 @@ import { briefT, formatBriefDate, greetingKey } from '../../shared/brief-strings
 import { BRIEF_LLM_ALLOWED_PROVIDERS, BRIEF_LLM_MODEL_OVERRIDES } from './brief-llm.mjs';
 import { deriveThreadsFromOrderedStories } from './brief-compose.mjs';
 import {
+  countSpans,
+  EN_TENS,
+  EN_UNITS,
   extractSpelledNumbers,
   isCountedOne,
   PERSON_COUNTERS,
   personCounterAfter,
   roleOf,
+  rolesAgree,
   rolesCompatible,
 } from './brief-number-words.mjs';
 
@@ -487,8 +491,6 @@ const AR_NOT_COMPOUND = `${AR_NO_FRACTION}(?!\\s+(?:و(?:ال)?)?(?:${AR_NUMBER_
 const AR_DECADES = ['عشرين', 'ثلاثين', 'أربعين', 'خمسين', 'ستين', 'سبعين', 'ثمانين', 'تسعين'];
 const AR_ORDINALS = ['الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة'];
 const DE_SMALL = ['zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf'];
-const EN_UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
-const EN_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const plainNumber = (value) => ({ values: [value], mantissas: [value], scaled: false, known: false });
 const scaledNumber = (coefficient, factor) => ({ values: [coefficient * factor], mantissas: [coefficient], scaled: true, known: true });
 // `spelled` finds English words the same translated word may stand for, so it
@@ -574,6 +576,7 @@ function spelledNumbersIn(source) {
   const out = /\bpast day\b/i.test(source) ? [[{ ...plainNumber(24), hours: true }]] : [];
   const words = [...source.matchAll(/[a-z]+/gi)].map((m) => ({ word: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length }));
   const joined = (j, re) => j < words.length && re.test(source.slice(words[j - 1].end, words[j].start));
+  const spans = countSpans(source, 'en');
   // The whole number that starts at word i, and its last word; null when there is none.
   const numberAt = (i) => {
     let thousands = 0;
@@ -618,7 +621,7 @@ function spelledNumbersIn(source) {
     while (at) {
       const start = words[numWord].start;
       const end = words[at.end].end;
-      group.push({ ...at.number, start, end, ...roleOf(source, start, end, 'en') });
+      group.push({ ...at.number, start, end, ...roleOf(source, start, end, 'en', spans) });
       i = at.end;
       if (i >= run) break;
       const next = words[i + 1].word === 'and' ? i + 2 : i + 1;
@@ -629,7 +632,7 @@ function spelledNumbersIn(source) {
     // "killing one" and "one killed", but not in "one official said".
     const countedOne = group.length === 1 && group[0].values[0] === 1
       && isCountedOne(source, words[groupStart].start, words[groupStart].end);
-    if (countedOne) group[0].countedOne = true; // pragma: allowlist secret
+    if (countedOne) group[0].countedOne = true;
     if (at && (group.length > 1 || group[0].values[0] !== 1 || countedOne)) out.push(group);
     i = Math.max(run, i);
   }
@@ -767,7 +770,7 @@ function numbersIn(text, english = false, lang = undefined) {
     for (const parsed of parseNumber(m[0], english)) {
       const mantissas = parsed.map((v) => sign * v);
       const values = known ? mantissas.map((v) => v * factor) : mantissas;
-      out.push({ values, mantissas, scaled, known, decade, clock, hours, start: m.index, end: m.index + m[0].length, digit: true, ...(afternoon ? { afternoon: [values[0] + 12] } : {}) }); // pragma: allowlist secret
+      out.push({ values, mantissas, scaled, known, decade, clock, hours, start: m.index, end: m.index + m[0].length, digit: true, ...(afternoon ? { afternoon: [values[0] + 12] } : {}) });
     }
   }
   return out;
@@ -788,7 +791,8 @@ function sameNumber(w, o) {
 }
 
 function withDigitRole(text, numbers, lang) {
-  return numbers.map((n) => (n.start == null ? n : { ...n, ...roleOf(text, n.start, n.end, lang) }));
+  const spans = countSpans(text, lang);
+  return numbers.map((n) => (n.start == null ? n : { ...n, ...roleOf(text, n.start, n.end, lang, spans) }));
 }
 
 function asCheckNumber(n, text, lang) {
@@ -797,12 +801,12 @@ function asCheckNumber(n, text, lang) {
     values: [n.value],
     mantissas: [n.value],
     scaled,
-    known: true, // pragma: allowlist secret
+    known: true,
     start: n.start,
     end: n.end,
     event: n.event,
     entity: n.entity,
-    spelled: true, // pragma: allowlist secret
+    spelled: true,
     hours: text && n.end != null ? countsHours(text.slice(0, n.start), text.slice(n.end), lang) : undefined,
   };
 }
@@ -810,6 +814,46 @@ function asCheckNumber(n, text, lang) {
 /** Same value, and compatible count/event roles when both sides name one. */
 function sameBound(w, o) {
   return sameNumber(w, o) && rolesCompatible(w, o);
+}
+
+/**
+ * A spelled output number stands for a source digit only when both name a
+ * role and the roles agree. The prompt asks for the source's digits as digits,
+ * so "drei Boote" for "3 killed ... two boats" is a swap, not the 3 written out.
+ */
+function sameNamed(w, o) {
+  return sameNumber(w, o) && rolesAgree(w, o);
+}
+
+// English words that stand for a number without spelling it: "an attack" may
+// become एक हमले, "both camps" les deux camps, "a decade" dieci anni. "One of
+// them" is not a count, but один из них is its translation.
+const IMPLICIT_NUMBERS = [
+  [/\b(?:an?|one|single|lone|sole)\b/gi, [1]],
+  [/\b(?:both|pair|couple|twins?|twice|double)\b/gi, [2]],
+  [/\bdecades?\b/gi, [10]],
+  [/\bdozens?\b/gi, [12, 10]],
+  [/\b(?:(?:a|one) hundred|hundreds)\b/gi, [100]],
+  [/\b(?:(?:a|one) thousand|thousands)\b/gi, [1000]],
+  [/\b(?:(?:a|one) million|millions)\b/gi, [1e6]],
+];
+
+/**
+ * The numbers those words stand for, with their source roles. A word inside a
+ * number the source spells ("one hundred", "a counted one") is that number.
+ */
+function implicitNumbersIn(source, sourceSpelled) {
+  const spans = countSpans(source, 'en');
+  const out = [];
+  for (const [re, values] of IMPLICIT_NUMBERS) {
+    for (const m of source.matchAll(re)) {
+      const start = m.index;
+      const end = start + m[0].length;
+      if (sourceSpelled.some((n) => n.start < end && start < n.end)) continue;
+      out.push({ values, mantissas: values, scaled: false, known: false, implicit: true, start, end, ...roleOf(source, start, end, 'en', spans) });
+    }
+  }
+  return out;
 }
 
 /** Whether every one of `from` can take a different member of `to` (Kuhn's matching). */
@@ -847,8 +891,8 @@ function allPaired(from, to, same) {
 function numbersKept(sourceText, outText, lang) {
   // The numbers of a link are not the text's; URLs are compared on their own.
   const [source, text] = [sourceText, outText].map((t) => t.replace(URL_RE, (url) => ' '.repeat(url.length)));
-  const want = withDigitRole(source, numbersIn(source, true), 'en'); // pragma: allowlist secret
-  const got = withDigitRole(text, numbersIn(text, false, lang), lang); // pragma: allowlist secret
+  const want = withDigitRole(source, numbersIn(source, true), 'en');
+  const got = withDigitRole(text, numbersIn(text, false, lang), lang);
   const months = [...source.matchAll(MONTH_RE)].map((m) => plainNumber(MONTH_NUMBER[m[1].slice(0, 3).toLowerCase()]));
   const outSpelled = extractSpelledNumbers(text, lang).map((n) => asCheckNumber(n, text, lang));
   const words = wordNumbersIn(text, lang, source);
@@ -864,9 +908,9 @@ function numbersKept(sourceText, outText, lang) {
   const outputPool = [...got, ...words];
   // A counted "one" may become 1 in CJK/Thai only with a person counter (1人, 1명, 1 คน).
   const licensesDigit = (o, w) => {
-    if (!sameBound(w, o)) return false; // pragma: allowlist secret
+    if (!sameBound(w, o)) return false;
     if (w.countedOne && PERSON_COUNTERS[lang] && o.digit) return personCounterAfter(text, o.end, lang);
-    return true; // pragma: allowlist secret
+    return true;
   };
   // When the source spells a number, a spelled number in the translation must
   // be one of the source's numbers, with a compatible role. That catches
@@ -876,10 +920,25 @@ function numbersKept(sourceText, outText, lang) {
   const sourceSpelled = sourceGroups.flat();
   // When the source spells a number, spelled output and output digits share one
   // assignment. A greedy spelled match can take the only source a later digit needs
-  // ("3 Kinder und drei Frauen").
+  // ("3 Kinder und drei Frauen"). A spelled output takes a source digit only by
+  // the same named role, and may take a word such as "an" or "both" whose
+  // number the source does not count, unless the output ties it to a casualty
+  // the word does not count.
   if (sourceSpelled.length) {
-    const spelledSource = [...want, ...sourceSpelled, ...months];
-    if (!assignSpelledAndDigits(outSpelled, got, spelledSource, sourcePool, licensesDigit)) return false; // pragma: allowlist secret
+    const implicit = implicitNumbersIn(source, sourceSpelled);
+    const spelledSources = new Set([...want, ...sourceSpelled, ...months, ...implicit]);
+    const digitSources = new Set(sourcePool);
+    const outputs = [
+      ...outSpelled.map((n) => ({ n, spelled: true })),
+      ...got.map((n) => ({ n, spelled: false })),
+    ];
+    const eligible = (out, src) => {
+      if (!out.spelled) return digitSources.has(src) && licensesDigit(out.n, src);
+      if (!spelledSources.has(src)) return false;
+      if (src.implicit) return sameBound(src, out.n) && (!out.n.event || out.n.event === src.event);
+      return src.digit ? sameNamed(src, out.n) : sameBound(src, out.n);
+    };
+    if (!allPaired(outputs, [...new Set([...spelledSources, ...digitSources])], eligible)) return false;
   }
   // Source digits still have to appear as digits or WORD_NUMBERS.
   // When the source also spells a number, a recognized spelled output can cover
@@ -890,40 +949,8 @@ function numbersKept(sourceText, outText, lang) {
   const overlapsSpan = (a, b) => a.start != null && b.start != null && a.start < b.end && b.start < a.end;
   const coverageWords = words.filter((word) => !outSpelled.some((spelled) => overlapsSpan(word, spelled)));
   const coverage = sourceSpelled.length ? [...got, ...coverageWords, ...outSpelled] : outputPool;
-  return allPaired(want, coverage, sameBound)
+  return allPaired(want, coverage, (w, o) => (o.spelled ? sameNamed(w, o) : sameBound(w, o)))
     && (sourceSpelled.length || allPaired(got, sourcePool, licensesDigit));
-}
-
-/** Pair spelled output and output digits together, each source count used once. */
-function assignSpelledAndDigits(spelledOut, digitOut, spelledSources, digitSources, licensesDigit) {
-  const outputs = [
-    ...spelledOut.map((n) => ({ n, spelled: Boolean(1) })),
-    ...digitOut.map((n) => ({ n, spelled: Boolean(0) })),
-  ];
-  const sources = [];
-  const seenSource = new Set();
-  for (const src of [...spelledSources, ...digitSources]) {
-    if (seenSource.has(src)) continue;
-    seenSource.add(src);
-    sources.push(src);
-  }
-  const spelledSet = new Set(spelledSources);
-  const digitSet = new Set(digitSources);
-  const eligible = (out, src) => (out.spelled
-    ? spelledSet.has(src) && sameBound(src, out.n)
-    : digitSet.has(src) && licensesDigit(out.n, src));
-  // Kuhn matching: each output takes one unused source, reassigning along an
-  // augmenting path. A mismatch fails in polynomial time instead of N!.
-  const owner = new Array(sources.length).fill(-1);
-  const tryMatch = (i, seen) => {
-    for (let j = 0; j < sources.length; j += 1) {
-      if (seen[j] || !eligible(outputs[i], sources[j])) continue;
-      seen[j] = Boolean(1);
-      if (owner[j] < 0 || tryMatch(owner[j], seen)) { owner[j] = i; return Boolean(1); }
-    }
-    return Boolean(0);
-  };
-  return outputs.every((_, i) => tryMatch(i, []));
 }
 
 function countOf(text, ch) {
