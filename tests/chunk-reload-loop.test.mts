@@ -594,6 +594,17 @@ describe('a chunk that failed for another reason than a deploy', () => {
     assert.equal(state.reloads, 1);
   });
 
+  it('keeps the page and the reload when the connection drops before the server answers', async () => {
+    const { state, readChunkModule } = await guarded(async () => { setOnline(false); return gone(); });
+    setOnline(true);
+    await assert.rejects(readChunkModule(Promise.reject(failure())));
+    assert.equal(state.reloads, 0);
+    setOnline(true);
+    state.respond = gone;
+    await assert.rejects(readChunkModule(Promise.reject(failure())));
+    assert.equal(state.reloads, 1);
+  });
+
   it('gives up on a server that never answers', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });

@@ -285,13 +285,17 @@ function chunkState(url: string | undefined, fetchImpl: typeof globalThis.fetch)
   return probe;
 }
 
+function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
 async function reloadIfChunkIsGone(error: unknown, callerRetries: boolean): Promise<void> {
   if (!installed) return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (isOffline()) return;
   const { storages, version, reload, fetch: fetchImpl } = installed;
   const url = chunkUrlOf(error);
   const state = await chunkState(url, fetchImpl);
-  if (state === 'unreachable') return;
+  if (state === 'unreachable' || isOffline()) return;
   if (state === 'served' && callerRetries && url) {
     const since = servedSince.get(url) ?? Date.now();
     servedSince.set(url, since);

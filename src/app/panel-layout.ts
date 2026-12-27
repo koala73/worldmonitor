@@ -5919,7 +5919,8 @@ export class PanelLayoutManager implements AppModule {
     exportName: K,
     createPanel: (PanelClass: PanelExport<M, K>, module: M) => ImportedPanel<M, K> | null,
   ): Promise<ImportedPanel<M, K> | null> {
-    return readChunkModule(importer(), { retries: true }).then((module) => {
+    // Only a deferred shell retries; a widget or MCP panel is added once.
+    return readChunkModule(importer(), { retries: this.deferredPanelMounts.has(key) }).then((module) => {
       const PanelClass = module[exportName];
       if (typeof PanelClass !== 'function') {
         console.error(`[panel] ${exportName} export unavailable for "${key}"`);

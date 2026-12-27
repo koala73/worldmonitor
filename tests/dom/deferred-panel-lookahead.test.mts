@@ -197,6 +197,30 @@ describe('deferred panel whose code cannot be downloaded', () => {
     }
   });
 
+  it('leaves a dropped download to the retry loop, but reloads for a panel added once', async () => {
+    let reloads = 0;
+    installChunkReloadGuard('build-A', {
+      storages: [localStorage],
+      reload: () => { reloads += 1; },
+      fetch: async () => new Response('', { headers: { 'content-type': 'text/javascript' } }),
+    });
+    const { manager } = setup(['a']);
+    const load = (key: string) => manager.importPanel(
+      key,
+      async () => { throw new TypeError(`Failed to fetch dynamically imported module: /assets/${key}-AbC12345.js`); },
+      'Panel',
+      () => null,
+    );
+    try {
+      await load('a');
+      expect(reloads).toBe(0);
+      await load('added-widget');
+      expect(reloads).toBe(1);
+    } finally {
+      localStorage.clear();
+    }
+  });
+
   it('tries at once when the connection returns', async () => {
     const { loadPanel } = await failUntilGivenUp(fail);
     window.dispatchEvent(new Event('online'));
