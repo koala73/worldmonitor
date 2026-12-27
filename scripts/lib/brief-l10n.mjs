@@ -316,10 +316,9 @@ const DIGIT_TOKEN_RE = /(?:(?<=^|[\s([:=])[-\u2212](?=[$\u20AC\u00A3\u00A5\u20B9
 const SCALE_NAMES = { k: 'thousand', m: 'million', b: 'billion', bn: 'billion', tn: 'trillion' };
 const spellScale = (token) => token.replace(/^([-\u2212]?[$\u20AC\u00A3\u00A5\u20B9]\d[\d.,]*)(k|m|bn?|tn)$/iu, (_, amount, scale) => `${amount} ${SCALE_NAMES[scale.toLowerCase()]}`);
 
-// "the 1990's" is a decade. Without such a word before it "1990's" is as often
-// the year ("1990's invasion", "2020's election"), so it stays as written and
-// the hint says how to tell from the text. "2024's" is only ever a year.
-const CLEAR_DECADE_RE = /(?<=\b(?:the|early|mid|late)[ -]['\u2019]?(?:(?:1[5-9]|20)\d|[2-9])0)['\u2019]s(?![\p{L}\p{N}])/giu;
+// "1990's" is the decade ("the 1990's boom") or the year ("1990's invasion"), so
+// it stays as written and the hint says how to tell from the text. "2024's" is
+// only ever a year.
 const YEAR_OR_DECADE = String.raw`(?:(?<![\p{L}\p{N}.,])(?:(?:1[5-9]|20)\d\d[-\u2013])?(?:1[5-9]|20)\d0|(?<![\p{L}\p{N}.,-])(?:(?:1[5-9]|20)\d\d[-\u2013])?[2-9]0)['\u2019]s(?![\p{L}\p{N}])`;
 const HINT_TOKEN_RE = new RegExp(`${YEAR_OR_DECADE}|${DIGIT_TOKEN_RE.source}`, 'giu');
 
@@ -328,7 +327,7 @@ function numberHint(items, name) {
   const refused = items.filter((it) => it.numbersRefused);
   if (refused.length === 0) return '';
   const lines = refused.map(({ id, text }) => {
-    const tokens = [...new Set(sanitizeForPrompt(text).replace(URL_RE, ' ').replace(CLEAR_DECADE_RE, 's').match(HINT_TOKEN_RE) ?? [])].map(spellScale);
+    const tokens = [...new Set(sanitizeForPrompt(text).replace(URL_RE, ' ').match(HINT_TOKEN_RE) ?? [])].map(spellScale);
     // Only "one": the check reads its digit as an added number. It can compare
     // every other count in digits, and a count in words it often cannot.
     const word = /\bone\b/iu.test(text) ? ` Write the number one as a ${name} word, not as 1 and not in English.` : '';

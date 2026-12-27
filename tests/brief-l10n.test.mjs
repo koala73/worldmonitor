@@ -212,18 +212,12 @@ describe('translate prompt and parser', () => {
     const decade = /whole decade, never the single year/;
     const either = /is the single year when the text is about one event/;
     for (const q of ["'", '\u2019']) {
+      // The decade or the year, also after "the": listed as written, never as 1990.
       for (const [text, want] of [
-        [`The 1990${q}s boom`, '1990s'],
-        [`Bombings of the early 1990${q}s`, '1990s'],
-        [`a mid-1990${q}s design`, '1990s'],
-        [`music of the ${q}90${q}s`, '90s'],
-      ]) {
-        assert.equal(digitsIn(text), want, text);
-        assert.match(hintFor(text), decade, text);
-        assert.doesNotMatch(hintFor(text), either, text);
-      }
-      // Could be either: listed as written, and not called a decade.
-      for (const [text, want] of [
+        [`The 1990${q}s boom`, `1990${q}s`],
+        [`The 1990${q}s invasion`, `1990${q}s`],
+        [`a mid-1990${q}s design`, `1990${q}s`],
+        [`music of the ${q}90${q}s`, `90${q}s`],
         [`1990${q}s boom`, `1990${q}s`],
         [`2020${q}s election`, `2020${q}s`],
         [`1980${q}s-1990${q}s fashion`, `1980${q}s ; 1990${q}s`],
