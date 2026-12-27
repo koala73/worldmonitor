@@ -318,6 +318,32 @@ describe('country headlines during the signal reads', () => {
     expect(last(news)!.titles).toEqual([loaded.title, fetched.title]);
   });
 
+  it.each(['a retry', 'another caller'])('draws the timeline and infrastructure again when the outline fails early and loads by %s', async (by) => {
+    mocks.geometryLoaded = false;
+    const { log, open, signals } = createHarness();
+    const infrastructure = () => log.filter(entry => entry === 'infrastructure').length;
+    const opening = open();
+    coverage.resolve({ headlines: [], timelineEvents: [coverageEvent] });
+    await vi.waitFor(() => expect(last(mocks.renders)).toEqual([coverageEvent.label]));
+    const early = infrastructure();
+    if (by === 'another caller') mocks.geometryLoaded = true;
+    else mocks.preloadGeometry.mockImplementation(async () => { mocks.geometryLoaded = true; });
+    signals.resolve(DETAILS);
+    await opening;
+    await vi.waitFor(() => expect(last(mocks.renders)).toEqual([coverageEvent.label, QUAKE_LABEL]));
+    await vi.waitFor(() => expect(infrastructure()).toBeGreaterThan(early));
+  });
+
+  it('draws the timeline and infrastructure once more at most when the outline was already loaded', async () => {
+    const { log, open, signals } = createHarness();
+    const opening = open();
+    await vi.waitFor(() => expect(log.filter(entry => entry === 'infrastructure')).toHaveLength(2));
+    signals.resolve(DETAILS);
+    await opening;
+    expect(log.filter(entry => entry === 'infrastructure')).toHaveLength(2);
+    expect(mocks.renders).toHaveLength(1);
+  });
+
   it.each([
     'signals coverage',
     'coverage signals',

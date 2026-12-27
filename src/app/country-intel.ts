@@ -802,28 +802,32 @@ export class CountryIntelManager implements AppModule {
         });
 
       if (getCountryCentroid(code, ME_STRIKE_BOUNDS)) page.updateInfrastructure(code);
-      void Promise.all([
-        preloadCountryGeometry(),
-        preloadMilitaryBases().catch(() => []),
-        preloadInfrastructureTables().catch(() => {}),
-      ])
-        .then(() => {
-          if (this.ctx.countryBriefPage?.getCode() === code) {
-            this.ctx.countryBriefPage.updateInfrastructure(code);
-            this.ctx.countryBriefPage.updateMilitaryActivity?.(this.buildMilitarySummary(code, country));
-          }
-        })
-        .catch(() => {});
-
-      void this.mountCountryTimeline(code, country);
-      if (!isCountryGeometryLoaded()) {
+      let drawnWithOutline = isCountryGeometryLoaded();
+      const drawPlaces = () => {
+        void Promise.all([
+          preloadCountryGeometry(),
+          preloadMilitaryBases().catch(() => []),
+          preloadInfrastructureTables().catch(() => {}),
+        ])
+          .then(() => {
+            if (this.ctx.countryBriefPage?.getCode() === code) {
+              this.ctx.countryBriefPage.updateInfrastructure(code);
+              this.ctx.countryBriefPage.updateMilitaryActivity?.(this.buildMilitarySummary(code, country));
+            }
+          })
+          .catch(() => {});
+        if (drawnWithOutline) return;
         // Events placed only by coordinates need the country outline.
         void preloadCountryGeometry()
           .then(() => {
-            if (this.isCurrentPresentation(presentation)) return this.refreshOpenTimeline();
+            if (drawnWithOutline || !isCountryGeometryLoaded() || !this.isCurrentPresentation(presentation)) return;
+            drawnWithOutline = true;
+            return this.refreshOpenTimeline();
           })
           .catch(() => {});
-      }
+      };
+      void this.mountCountryTimeline(code, country);
+      drawPlaces();
 
       if (signalGeneration === presentation.refreshGeneration) {
         page.updateSignals?.({ ...signals, ...this.getQualifiedMilitaryCounts(code) }, militarySummary.coverageNotes);
@@ -844,6 +848,8 @@ export class CountryIntelManager implements AppModule {
       }
       if (!this.isCurrentPresentation(presentation)) return;
       this.renderCountryEconomics(presentation);
+      // The early outline load can fail; try again now.
+      if (!drawnWithOutline) drawPlaces();
 
       // News can load, or change severity, during the signal reads; nothing else redraws it.
       filteredNews = this.getLoadedCountryNews(country, code);
