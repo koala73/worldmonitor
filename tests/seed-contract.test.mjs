@@ -209,6 +209,7 @@ function inspectSeedOptions(source, checker) {
 
   const calls = [];
   const mutations = [];
+  const spreads = [];
   const lineOf = (node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 
   function recordMutation(target, node, value) {
@@ -222,17 +223,27 @@ function inspectSeedOptions(source, checker) {
     }
     if (!REQUIRED_SEED_OPTIONS.includes(field)) return;
     if (value && !typeMembers(checker.getTypeAtLocation(value)).some((type) =>
-      type.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void))) return;
+      type.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void
+        | ts.TypeFlags.Any | ts.TypeFlags.Unknown))) return;
     const shape = checker.getTypeAtLocation(operand.expression);
-    mutations.push({ line: lineOf(node), field, shape, action: value ? 'assign a nullish value to' : 'delete' });
+    mutations.push({ node, line: lineOf(node), field, shape, action: value ? 'assign a possibly nullish value to' : 'delete' });
   }
 
   function visit(node) {
     if (ts.isDeleteExpression(node)) {
       recordMutation(node.expression, node);
     }
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+    if (ts.isBinaryExpression(node) && (node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      || node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandEqualsToken)) {
       recordMutation(node.left, node, node.right);
+    }
+    if (ts.isObjectLiteralExpression(node)) {
+      const target = ts.isVariableDeclaration(node.parent) ? node.parent.name : node;
+      for (const property of node.properties) {
+        if (ts.isSpreadAssignment(property)) {
+          spreads.push({ node: property, source: checker.getTypeAtLocation(property.expression), target: checker.getTypeAtLocation(target) });
+        }
+      }
     }
     if (ts.isCallExpression(node) && isRunner(ts.skipOuterExpressions(node.expression))) {
       const key = argumentType(node.arguments, 2);
@@ -244,6 +255,7 @@ function inspectSeedOptions(source, checker) {
         return value !== checker.getNonNullableType(value);
       });
       calls.push({
+        node,
         key: key?.isStringLiteral() ? key.value : undefined,
         line: lineOf(node),
         missing,
@@ -253,7 +265,7 @@ function inspectSeedOptions(source, checker) {
     ts.forEachChild(node, visit);
   }
   visit(source);
-  return { calls, mutations };
+  return { calls, mutations, spreads };
 }
 
 function scriptPath(root, filename, paths = path) {
@@ -267,25 +279,50 @@ function scriptPath(root, filename, paths = path) {
 function seedSources(program, root) {
   const checker = program.getTypeChecker();
   const sources = [];
-  const optionTypes = new Set();
+  const optionReads = new Map();
+  const copiesByType = new Map();
+
+  function trackRead(shape, node) {
+    for (const type of typeMembers(shape)) {
+      if (!optionReads.has(type)) optionReads.set(type, []);
+      optionReads.get(type).push(node);
+    }
+  }
+
   for (const source of program.getSourceFiles()) {
     const file = scriptPath(root, source.fileName);
     if (!file || source.isDeclarationFile || program.isSourceFileFromExternalLibrary(source)) continue;
     const inspected = inspectSeedOptions(source, checker);
     sources.push({ file, ...inspected });
-    for (const { shape } of inspected.calls) {
-      for (const type of typeMembers(shape)) optionTypes.add(type);
+    for (const { shape, node } of inspected.calls) trackRead(shape, node);
+    for (const copy of inspected.spreads) {
+      if (!copiesByType.has(copy.target)) copiesByType.set(copy.target, []);
+      copiesByType.get(copy.target).push(copy);
     }
   }
-  // Type inference preserves the original shape across property mutations.
-  // Match the receiver's type to the types passed to runSeed, including
-  // legacy options, and also protect complete option objects used in spreads.
+  // A spread reads the source when the copy is made. Mutating the original
+  // later in the same straight-line block cannot change the copy.
+  for (const type of optionReads.keys()) {
+    for (const { source, node } of copiesByType.get(type) ?? []) trackRead(source, node);
+  }
+
+  function blockOf(node) {
+    return ts.findAncestor(node, (parent) => ts.isBlock(parent) || ts.isSourceFile(parent));
+  }
+
+  function mayAffectRead(write, read) {
+    const block = blockOf(write);
+    return block !== blockOf(read)
+      || !(ts.isSourceFile(block) || ts.isFunctionLike(block.parent))
+      || write.getStart() < read.getStart();
+  }
+
   return sources.map(({ file, calls, mutations }) => ({
     file,
     calls,
-    mutations: mutations.filter(({ shape, field }) => typeMembers(shape).some((type) =>
+    mutations: mutations.filter(({ shape, field, node }) => typeMembers(shape).some((type) =>
       checker.getPropertyOfType(type, field)
-        && (optionTypes.has(type) || REQUIRED_SEED_OPTIONS.every((name) => checker.getPropertyOfType(type, name))))),
+        && optionReads.get(type)?.some((read) => mayAffectRead(node, read)))),
   }));
 }
 
@@ -408,16 +445,35 @@ test('seeder option scan tracks mutations to partially migrated options through 
     const alias = options;
     delete alias.declareRecords;
     alias['ttlSeconds'] = undefined;
-    alias.maxStaleMin = null;
+    alias.maxStaleMin = JSON.parse('null');
+    alias.declareRecords &&= undefined;
     alias.schemaVersion = 2;
     runSeed('d', 'r', 'key', () => [], options);
   `).filter(({ file }) => file === 'seed-contract-entry.mjs');
   assert.deepEqual(entry.calls.map(({ missing }) => missing), [['validateFn']]);
   assert.deepEqual(entry.mutations.map(({ field, action }) => [field, action]), [
     ['declareRecords', 'delete'],
-    ['ttlSeconds', 'assign a nullish value to'],
-    ['maxStaleMin', 'assign a nullish value to'],
+    ['ttlSeconds', 'assign a possibly nullish value to'],
+    ['maxStaleMin', 'assign a possibly nullish value to'],
+    ['declareRecords', 'assign a possibly nullish value to'],
   ]);
+});
+
+test('seeder option scan checks spread values at the time of the copy', () => {
+  const [entry] = fixtureSources(`
+    import { runSeed } from './_seed-utils.mjs';
+    const original = { validateFn: () => true, declareRecords: () => 1, ttlSeconds: 60,
+      sourceVersion: 'v1', schemaVersion: 1, maxStaleMin: 30 };
+    const options = { ...original };
+    original.declareRecords = undefined;
+    runSeed('d', 'r', 'first', () => [], options);
+    const other = { ...options };
+    other.ttlSeconds = undefined;
+    const copiedAfterMutation = { ...other };
+    runSeed('d', 'r', 'second', () => [], copiedAfterMutation);
+  `).filter(({ file }) => file === 'seed-contract-entry.mjs');
+  assert.deepEqual(entry.calls.map(({ missing }) => missing), [[], []]);
+  assert.deepEqual(entry.mutations.map(({ field }) => field), ['ttlSeconds']);
 });
 
 test('seeder option scan accepts TypeScript paths with Windows separators and stable fixture keys', () => {
