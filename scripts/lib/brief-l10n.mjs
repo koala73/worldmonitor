@@ -405,8 +405,10 @@ const plainNumber = (value) => ({ values: [value], mantissas: [value], scaled: f
 const scaledNumber = (coefficient, factor) => ({ values: [coefficient * factor], mantissas: [coefficient], scaled: true, known: true });
 // `spelled` finds English words the same translated word may stand for, so it
 // is not proof that a digit was kept. `needs` is what the digit must belong to.
-const EN_ONE = /\b(?:one|single|lone|sole|someone|somebody|an? (?:person|human|dead|body|fatality|death))\b/gi;
-const EN_TWO = /\b(?:two|both|pair|couple|twins?|twice|duo|dual|double|fortnight)\b/gi;
+// "Two million" and "twenty-two" are other numbers.
+const enWord = (words) => new RegExp(`(?<!ty[- ])\\b(?:${words})\\b(?![- ](?:hundred|thousand|million|billion|trillion)\\b)`, 'gi');
+const EN_ONE = enWord('one|single|lone|sole|someone|somebody|an? (?:person|human|dead|body|fatality|death)');
+const EN_TWO = enWord('two|both|pair|couple|twins?|twice|duo|dual|double|fortnight');
 const WORD_NUMBERS = {
   ar: [
     // Not "one of", "one day", "at the same time" or "one million".
@@ -428,7 +430,7 @@ const WORD_NUMBERS = {
   de: [
     { re: '(?<!\\p{L})(?:eine Person|einen? Mensch(?:en)?|eine[nr]? Toten?r?)(?!\\p{L})', number: plainNumber(1), spelled: EN_ONE },
     ...DE_SMALL.map((word, i) => (
-      { re: `(?<!\\p{L})(?<!(?:bis|oder|und)\\s)${word}jährig`, number: plainNumber(i + 2), spelled: i === 0 ? EN_TWO : new RegExp(`\\b${EN_UNITS[i + 2]}\\b`, 'gi') })),
+      { re: `(?<!\\p{L})(?<!(?:bis|oder|und)\\s)${word}jährig`, number: plainNumber(i + 2), spelled: i === 0 ? EN_TWO : enWord(EN_UNITS[i + 2]) })),
   ],
 };
 for (const entry of Object.values(WORD_NUMBERS).flat()) entry.re = new RegExp(entry.re, 'giu');
@@ -617,8 +619,8 @@ function numbersIn(text, english = false, lang = undefined) {
     // is not a sign.
     const sign = /(?:^|[\s([:=])[-\u2212][$\u20AC\u00A3\u00A5\u20B9]?$/u.test(t.slice(Math.max(0, m.index - 3), m.index).padStart(m.index >= 3 ? 4 : 0, ' ')) ? -1 : 1;
     const decade = english && /^s\b/.test(rest);
-    // "1:30 PM" may become 13:30: the hour only, and only as an hour.
-    const clock = t[m.index - 1] !== ':' && /^:\d{2}(?!\d)/.test(rest);
+    // "1:30 PM" may become 13:30: the hour only, with the same minutes after it.
+    const clock = t[m.index - 1] === ':' ? undefined : rest.match(/^:\d{2}(?!\d)/)?.[0];
     const afternoon = english && clock && /^(?:1[01]|[1-9])$/.test(m[0]) && /^:\d{2} ?p\.?m\b/i.test(rest);
     const hours = /^[- ](?:ساعة|Stunden)(?!\p{L})/u.test(rest);
     for (const parsed of parseNumber(m[0], english)) {
@@ -639,7 +641,7 @@ const overlaps = (a, b) => a.some((x) => b.some((y) => sameValue(x, y)));
 /** Whether a source number and an output number are the same number. */
 function sameNumber(w, o) {
   if ((o.decade && !w.decade) || (w.hours && !o.hours)) return false;
-  if (w.afternoon && o.clock && overlaps(w.afternoon, o.values)) return true;
+  if (w.afternoon && w.clock === o.clock && overlaps(w.afternoon, o.values)) return true;
   return (!unknownScale(w) && !unknownScale(o) && overlaps(w.values, o.values))
     || (w.scaled && o.scaled && !(w.known && o.known) && overlaps(w.mantissas, o.mantissas));
 }

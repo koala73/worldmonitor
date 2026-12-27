@@ -584,11 +584,14 @@ describe('translate prompt and parser', () => {
         [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 1:30 PM ET', 'de'],
         ['Talks resume at 12:30 PM in Geneva this week', 'Die Gespräche werden diese Woche um 12:30 Uhr in Genf fortgesetzt', 'de'],
         ['Talks resume at 1:10 PM in Geneva this week', 'Die Gespräche werden diese Woche um 13:10 Uhr in Genf fortgesetzt', 'de'],
+        ['Talks start at 1:30 PM and end at 2:10 PM in Geneva', 'Die Gespräche beginnen um 13:30 Uhr und enden um 14:10 Uhr in Genf', 'de'],
       ]);
       reject([
         [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 14:30 Uhr ET', 'de'],
         // 12 PM stays 12.
         ['Talks resume at 12:30 PM in Geneva this week', 'Die Gespräche werden diese Woche um 24:30 Uhr in Genf fortgesetzt', 'de'],
+        // Each hour keeps its own minutes.
+        ['Talks start at 1:30 PM and end at 2:10 PM in Geneva', 'Die Gespräche beginnen um 13:10 Uhr und enden um 14:30 Uhr in Genf', 'de'],
         // Only the hour moves by twelve, never the minutes.
         ['Talks resume at 1:10 PM in Geneva this week', 'Die Gespräche werden diese Woche um 13:22 Uhr in Genf fortgesetzt', 'de'],
         [TERRAIN.replace('PM', 'AM'), 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 13:30 Uhr ET', 'de'],
@@ -655,6 +658,11 @@ describe('translate prompt and parser', () => {
       accept([
         ['Attack kills 2 soldiers in two days of fighting', 'هجوم يقتل جنديين خلال يومين من القتال', 'ar'],
         ['Floods displaced two million people across the region.', 'Überschwemmungen vertrieben 2 Millionen Menschen in der Region.', 'de'],
+        // "Two million" and "twenty-two" are not a two that the dual could stand for.
+        ['Attack kills 2 soldiers as two million people flee the region', 'هجوم يقتل جنديين مع فرار مليوني شخص من المنطقة', 'ar'],
+        ['Attack kills 2 soldiers on day twenty-two of the siege', 'هجوم يقتل جنديين في اليوم 22 من الحصار', 'ar'],
+        ['Strike kills 1 as one million people flee the region', 'ضربة تقتل شخص واحد مع فرار مليون شخص من المنطقة', 'ar'],
+        ['Program opens to 7-year-olds after seven hundred appeals', 'Programm öffnet nach 700 Anträgen für siebenjährige Kinder', 'de'],
         ['Toll rises to 2 dead after the strike', 'ارتفاع الحصيلة إلى قتيلين بعد الضربة', 'ar'],
       ]);
     });
