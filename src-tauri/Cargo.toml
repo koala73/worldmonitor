@@ -12,13 +12,19 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = ">=2.11.1, <3", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native-sync-persistent"] }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json"] }
 getrandom = "0.2"
 opener = "0.8"
 sha2 = "0.10"
 hmac = "0.12"
 base64 = "0.22"
+
+# keyring talks to the Linux Secret Service through this crate. Its encryption is
+# chosen here, not with keyring's "crypto-rust", which also locks the unused
+# secret-service and zbus crates (RUSTSEC-2026-0724).
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus-secret-service = { version = "4", features = ["crypto-rust"] }
 
 [profile.release]
 lto = "fat"
