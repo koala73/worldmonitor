@@ -1976,9 +1976,6 @@
           "path": "scripts/seed-china-decision-signals.mjs"
         },
         {
-          "path": "scripts/seed-insights.mjs"
-        },
-        {
           "path": "scripts/seed-resilience-scores.mjs"
         },
         {
@@ -16241,9 +16238,6 @@
         },
         {
           "path": "scripts/seed-hyperliquid-flow.mjs"
-        },
-        {
-          "path": "scripts/seed-insights.mjs"
         },
         {
           "path": "scripts/seed-wb-indicators.mjs"

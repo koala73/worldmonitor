@@ -240,7 +240,7 @@ describe('docker self-hosting — no default credentials (#3804)', () => {
   it('docker-compose.yml points the seeders profile at the in-network app', async () => {
     const seeders = (parse(await read('docker-compose.yml')) as ComposeConfig).services?.seeders?.environment;
     assert.equal(seeders?.API_BASE_URL, '${API_BASE_URL:-http://worldmonitor:8080}');
-    assert.equal(seeders?.WORLDMONITOR_RELAY_KEY, '${WORLDMONITOR_RELAY_KEY:-}');
+    assert.ok(seeders && !('WORLDMONITOR_RELAY_KEY' in seeders), 'seeders read this stack with an anonymous session, not the relay key');
   });
 
   it('docker-compose.yml bounds redis-rest memory against its per-request body buffer (#7099)', async () => {

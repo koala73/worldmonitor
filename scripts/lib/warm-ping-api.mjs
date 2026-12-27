@@ -1,4 +1,5 @@
-// Shared target and credential for the warm-ping seeders. API_BASE_URL points
+// Shared target and credential for the warm-ping seeders and the seed-insights
+// digest read. API_BASE_URL points
 // self-hosted installs at their own API; unset means production.
 export const DEFAULT_WARM_PING_API_BASE = 'https://api.worldmonitor.app';
 
@@ -55,10 +56,14 @@ export function createWarmPingFetch(env = process.env, fetchImpl = fetch) {
   return async (path, init) => {
     credential ??= isProduction(base)
       ? Promise.resolve(env.WORLDMONITOR_RELAY_KEY)
-      : mintSession(base, fetchImpl);
+      : mintSession(base, fetchImpl).catch((err) => {
+        credential = undefined; // let the next ping mint again
+        throw err;
+      });
+    const key = await credential;
     return fetchImpl(`${base}${path}`, {
       ...init,
-      headers: { ...init.headers, 'X-WorldMonitor-Key': await credential },
+      headers: { ...init.headers, ...(key && { 'X-WorldMonitor-Key': key }) },
       redirect: 'manual',
     });
   };

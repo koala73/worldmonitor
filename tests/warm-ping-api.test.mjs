@@ -94,6 +94,23 @@ describe('warm-ping credential', () => {
     });
   }
 
+  it('retries the session mint on the next ping after a failure', async () => {
+    let mints = 0;
+    const ping = createWarmPingFetch({ API_BASE_URL: 'http://localhost:3000' }, async (url) => {
+      if (!String(url).endsWith('/api/wm-session')) return Response.json({});
+      return ++mints === 1 ? new Response('', { status: 429 }) : Response.json({ token: 'wms_anonymous' });
+    });
+    await assert.rejects(ping(PATH, {}), /session mint failed: HTTP 429/);
+    assert.equal((await ping(PATH, {})).status, 200);
+    assert.equal(mints, 2);
+  });
+
+  it('sends no credential header to production when no relay key is set', async () => {
+    const { calls, fetchImpl } = recordingFetch();
+    await createWarmPingFetch({}, fetchImpl)(PATH, { headers: { Origin: 'https://worldmonitor.app' } });
+    assert.deepEqual(calls.map((c) => c.key), [null]);
+  });
+
   it('reports a failed session mint instead of pinging without a credential', async () => {
     let calls = 0;
     const ping = createWarmPingFetch({ API_BASE_URL: 'http://localhost:3000' }, async () => {
@@ -117,8 +134,12 @@ async function listen(handler) {
 // The real seeder process. The environment is explicit so no credential from
 // the calling shell reaches it, and NODE_TEST_CONTEXT keeps .env.local unread.
 function runSeeder(script, env) {
+  return run([fileURLToPath(new URL(`../scripts/${script}`, import.meta.url))], env);
+}
+
+function run(args, env) {
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [fileURLToPath(new URL(`../scripts/${script}`, import.meta.url))], {
+    const child = spawn(process.execPath, args, {
       env: { PATH: process.env.PATH, NODE_TEST_CONTEXT: 'child', WORLDMONITOR_RELAY_KEY: RELAY_KEY, ...env },
     });
     let output = '';
@@ -207,4 +228,58 @@ describe('warm-ping seeders against a self-hosted API', () => {
       assert.equal(code, 0, output);
     });
   }
+});
+
+// seed-insights.mjs warms the news digest through the same API target.
+describe('seed-insights digest warm request', () => {
+  const DIGEST_PATH = '/api/news/v1/list-feed-digest';
+  const warm = async (env) => {
+    const code = `import { warmDigestCache } from ${JSON.stringify(new URL('../scripts/seed-insights.mjs', import.meta.url).href)};
+      const calls = [];
+      globalThis.fetch = async (url, init) => {
+        calls.push({ url: String(url), key: new Headers(init.headers).get('X-WorldMonitor-Key'), redirect: init.redirect });
+        return String(url).endsWith('/api/wm-session') ? Response.json({ token: 'wms_anonymous' }) : new Response('', { status: 503 });
+      };
+      await warmDigestCache('en');
+      console.log('CALLS' + JSON.stringify(calls));
+      process.exit(0);`;
+    const { output } = await run(['--input-type=module', '-e', code], env);
+    return JSON.parse(output.match(/^CALLS(.*)$/m)?.[1] ?? assert.fail(output));
+  };
+
+  it('sends the relay key to production over HTTPS, in one request', async () => {
+    const calls = await warm({});
+    assert.deepEqual(calls, [{
+      url: `${DEFAULT_WARM_PING_API_BASE}${DIGEST_PATH}?variant=full&lang=en`, key: RELAY_KEY, redirect: 'manual',
+    }]);
+  });
+
+  for (const base of ['http://api.worldmonitor.app', 'http://worldmonitor.evil.example', 'http://worldmonitor:8080', 'http://localhost:3000']) {
+    it(`reads the digest from ${base} without the relay key or redirects`, async () => {
+      const calls = await warm({ API_BASE_URL: base });
+      assert.deepEqual(calls, [
+        { url: `${base}/api/wm-session`, key: null, redirect: 'manual' },
+        { url: `${base}${DIGEST_PATH}?variant=full&lang=en`, key: 'wms_anonymous', redirect: 'manual' },
+      ]);
+    });
+  }
+
+  it('gets past the real gateway auth with the anonymous session', async (t) => {
+    const saved = { ...process.env };
+    t.after(() => {
+      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+    });
+    for (const key of ['WORLDMONITOR_VALID_KEYS', 'WORLDMONITOR_RELAY_KEY', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN']) delete process.env[key];
+    process.env.WM_SESSION_SECRET = 'test-session-secret-of-at-least-32-characters';
+    process.env.LOCAL_API_MODE = 'docker';
+    const gateway = createDomainGateway([{ method: 'GET', path: DIGEST_PATH, handler: async () => Response.json({}) }]);
+    const request = (key) => gateway(new Request(`http://127.0.0.1${DIGEST_PATH}?variant=full&lang=en`, {
+      headers: { 'User-Agent': 'x', Origin: 'https://worldmonitor.app', ...(key && { 'X-WorldMonitor-Key': key }) },
+    }), { waitUntil() {} });
+    assert.equal((await request()).status, 401, 'control: the digest needs a credential');
+    // Past auth, the endpoint's rate limiter fails closed without Redis.
+    const admitted = await request((await issueSessionToken()).token);
+    assert.equal(admitted.headers.get('X-RateLimit-Mode'), 'degraded', await admitted.text());
+  });
 });
