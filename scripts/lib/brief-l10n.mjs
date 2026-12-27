@@ -358,8 +358,14 @@ const LOCAL_SCALES = [
 // "billion" is 1e12 (Billion, billion, bilion, billón, biljoen...), in Swahili
 // bilioni is 1e9. Checked before every other table, for translations only.
 const LONG_SCALE_BILLION = [/^(?:billion|bilion|biljon|biljoen|billón|billones|bilión|bilione|bilijun|billió|bili[aã]o|bili[oõ]es)/iu, 1e12];
+// "700 mil." is 700 million in these three; Spanish and Portuguese "mil" is a thousand.
+const MIL_MILLION = [/^mil(?!\p{L})\.?/iu, 1e6];
+// "700 mil M" is 700 thousand million.
+const MIL_M_BILLION = [/^mil[\u00A0\u202F ]M(?![\p{L}\p{N}])/u, 1e9];
 const LANG_SCALES = {
-  ...Object.fromEntries(['fr', 'de', 'es', 'it', 'pl', 'nl', 'sv', 'cs', 'hr', 'hu', 'ro', 'pt'].map((l) => [l, [LONG_SCALE_BILLION]])),
+  ...Object.fromEntries(['fr', 'de', 'it', 'pl', 'nl', 'sv', 'hu'].map((l) => [l, [LONG_SCALE_BILLION]])),
+  ...Object.fromEntries(['es', 'pt'].map((l) => [l, [LONG_SCALE_BILLION, MIL_M_BILLION]])),
+  ...Object.fromEntries(['cs', 'hr', 'ro'].map((l) => [l, [LONG_SCALE_BILLION, MIL_MILLION]])),
   sw: [[/^bilioni/iu, 1e9], [/^trilioni/iu, 1e12]],
   tr: [[/^trilyon/iu, 1e12]],
   ru: [[/^(?:трлн|триллион)/iu, 1e12]],
@@ -524,8 +530,7 @@ function spelledNumbersIn(source) {
     return { end, number: factor ? scaledNumber(total, factor) : plainNumber(total) };
   };
   for (let i = 0; i < words.length; i += 1) {
-    // "No one" is nobody.
-    if (!EN_NUMBER_WORDS.has(words[i].word) || (words[i].word === 'one' && words[i - 1]?.word === 'no')) continue;
+    if (!EN_NUMBER_WORDS.has(words[i].word)) continue;
     let run = i;
     for (let j = i + 1; joined(j, EN_JOIN_RE); j += 1) {
       if (EN_NUMBER_WORDS.has(words[j].word)) run = j;
@@ -540,7 +545,8 @@ function spelledNumbersIn(source) {
       const next = words[i + 1].word === 'and' ? i + 2 : i + 1;
       at = EN_LIST_RE.test(source.slice(words[i].end, words[next].start)) ? numberAt(next) : null;
     }
-    if (at) out.push(group);
+    // "one" alone is usually a pronoun.
+    if (at && (group.length > 1 || group[0].values[0] !== 1)) out.push(group);
     i = Math.max(run, i);
   }
   return out;

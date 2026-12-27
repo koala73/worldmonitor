@@ -579,18 +579,11 @@ describe('translate prompt and parser', () => {
       ]);
     });
 
-    it('accepts 1 for a spelled "one", which Japanese, Korean, Thai and Chinese write as a digit', () => {
-      const ONE = 'A missile strike on Kyiv killed at least one person after the truce.';
-      accept([
-        [ONE, '停戦後、キーウへのミサイル攻撃で少なくとも1人が死亡した。', 'ja'],
-        [ONE, '휴전 이후 키이우에 대한 미사일 공격으로 최소 1명이 사망했다.', 'ko'],
-        [ONE, 'การโจมตีด้วยขีปนาวุธในกรุงเคียฟหลังการหยุดยิงทำให้มีผู้เสียชีวิตอย่างน้อย 1 ราย', 'th'],
-        [ONE, '停火结束后，基辅遭导弹袭击，造成至少 1 人死亡。', 'zh'],
-      ]);
+    it('does not take a lone "one" as a count, because it is usually a pronoun', () => {
       reject([
-        [ONE, '停戦後、キーウへのミサイル攻撃で少なくとも2人が死亡した。', 'ja'],
-        [ONE, '停戦後、キーウへのミサイル攻撃で1人が死亡、1人が負傷した。', 'ja'],
-        [ONE, '휴전 이후 키이우에 대한 미사일 공격으로 최소 11명이 사망했다.', 'ko'],
+        ['One official said several people were killed in the strike on the port.', '当局者によると、港への攻撃で1人が死亡した。', 'ja'],
+        ['One of the ports was hit and several people were killed overnight.', 'Ein Hafen wurde getroffen und 1 Mensch wurde über Nacht getötet.', 'de'],
+        ['The groups attacked one another and dozens of people were killed.', '両勢力が互いに攻撃し、1人が死亡した。', 'ja'],
         ['No one was killed in the missile strike on Kyiv.', 'キーウへのミサイル攻撃で1人が死亡した。', 'ja'],
         ['The talks lasted one and a half days in Geneva.', 'ジュネーブでの協議は1日間続いた。', 'ja'],
         ['The militia freed one dozen hostages in the desert.', '民兵は砂漠で人質1人を解放した。', 'ja'],
@@ -624,6 +617,35 @@ describe('translate prompt and parser', () => {
         [M700, 'Un incendio provoca danni per 700m nel porto di sera', 'it'],
         ['Lottery winner takes $1m prize in Ohio', 'Lottogewinner holt 1-Mrd.-$-Preis in Ohio', 'de'],
       ]);
+    });
+
+    it('reads "mil." as million in Czech, Croatian and Romanian, and "mil" as thousand in Spanish and Portuguese', () => {
+      const K700 = 'Fire causes $700k in damage at the port';
+      const M700 = 'Fire causes $700m in damage at the port';
+      const million = [
+        ['Požár způsobil škodu 700 mil. dolarů v přístavu', 'cs'],
+        ['Požar uzrokovao štetu od 700 mil. dolara u luci', 'hr'],
+        ['Un incendiu provoacă pagube de 700 mil. dolari în port', 'ro'],
+      ];
+      const thousand = [
+        ['Požár způsobil škodu 700 tis. dolarů v přístavu', 'cs'],
+        ['Požar uzrokovao štetu od 700 tis. dolara u luci', 'hr'],
+        ['Un incendiu provoacă pagube de 700 de mii de dolari în port', 'ro'],
+        ['Un incendio causa daños por 700 mil dólares en el puerto', 'es'],
+        ['Incêndio causa danos de 700 mil dólares no porto', 'pt'],
+      ];
+      accept([...million.map((row) => [M700, ...row]), ...thousand.map((row) => [K700, ...row])]);
+      reject([...million.map((row) => [K700, ...row]), ...thousand.map((row) => [M700, ...row])]);
+    });
+
+    it('reads "mil M" as thousand million in Spanish and Portuguese', () => {
+      const texts = [
+        ['Un incendio causa daños por 700 mil M dólares en el puerto', 'es'],
+        ['Un incendio causa daños por 700 mil M$ en el puerto', 'es'],
+        ['Incêndio causa danos de 700 mil M de dólares no porto', 'pt'],
+      ];
+      accept(texts.map((row) => ['Fire causes $700b in damage at the port', ...row]));
+      reject(['$700k', '$700m', '$70b'].flatMap((money) => texts.map((row) => [`Fire causes ${money} in damage at the port`, ...row])));
     });
 
     it('reads the past day as 24 hours in every brief language, and only as hours', () => {
