@@ -1517,6 +1517,21 @@ describe('parseStoryDescription', () => {
     );
   });
 
+  it('does not cut the first sentence at a decimal point (#13062)', () => {
+    const raw = 'The council of Exampletown raised its housing budget by nearly 1.5 million dollars on Monday.';
+    assert.equal(parseStoryDescription(raw), raw);
+  });
+
+  it('does not cut the first sentence at dotted initialisms (#13062)', () => {
+    const first = 'The council of Exampletown said the new rules would affect the U.S. Treasury and take effect at 9 a.m. Monday.';
+    assert.equal(parseStoryDescription(`${first} Officials said the change is immediate.`), first);
+  });
+
+  it('does not cut the first sentence at common abbreviations or initials (#13062)', () => {
+    const first = 'Mayor Jane Q. Public said Dr. Ada Lovelace would present the housing plan, permits, etc. to the council.';
+    assert.equal(parseStoryDescription(`${first} The vote is expected later.`), first);
+  });
+
   it('rejects output that is a verbatim echo of the headline', () => {
     const headline = 'Iran threatens to close Strait of Hormuz if US blockade continues';
     assert.equal(parseStoryDescription(headline, headline), null);

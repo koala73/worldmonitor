@@ -397,6 +397,17 @@ export function buildStoryDescriptionPrompt(story) {
   return { system: STORY_DESCRIPTION_SYSTEM, user: lines.join('\n') };
 }
 
+// A decimal point ("1.5") is never followed by whitespace, so the lookahead
+// skips it. Dotted initialisms ("U.S.", "a.m.") end in a one-letter word and
+// are handled with the abbreviations below instead of cutting the sentence
+// short (#13062).
+const DESCRIPTION_SENTENCE_END_RE = /[.!?](?=["'’”)\]]*(?:\s|$))/g;
+const DESCRIPTION_ABBREVIATIONS = new Set([
+  'mr', 'mrs', 'ms', 'dr', 'prof', 'gen', 'col', 'lt', 'sen', 'rep', 'gov', 'st', 'vs', 'no',
+  'inc', 'ltd', 'co', 'corp', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept',
+  'oct', 'nov', 'dec', 'etc', 'jr', 'sr',
+]);
+
 /**
  * Parse + validate the LLM story-description output. Rejects empty
  * responses, boilerplate preambles that slipped through the system
@@ -415,8 +426,17 @@ export function parseStoryDescription(text, headline, groundText) {
   let s = text.trim();
   if (!s) return null;
   s = s.replace(/^[\u201C"']+/, '').replace(/[\u201D"']+$/, '').trim();
-  const match = s.match(/^[^.!?]+[.!?]/);
-  const sentence = match ? match[0].trim() : s;
+  let sentence = s;
+  for (const match of s.matchAll(DESCRIPTION_SENTENCE_END_RE)) {
+    if (match[0] === '.') {
+      // A period after a one-letter word is part of an initialism or initial
+      // ("U.S.", "a.m.", "J. Smith"); listed abbreviations behave the same.
+      const word = /([\p{L}]+)$/u.exec(s.slice(0, match.index))?.[1] ?? '';
+      if (word.length === 1 || DESCRIPTION_ABBREVIATIONS.has(word.toLowerCase())) continue;
+    }
+    sentence = s.slice(0, match.index + 1).trim();
+    break;
+  }
   if (sentence.length < 40 || sentence.length > 400) return null;
   if (typeof headline === 'string') {
     const normalise = /** @param {string} x */ (x) => x.trim().toLowerCase().replace(/\s+/g, ' ');
