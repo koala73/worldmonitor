@@ -672,7 +672,7 @@ function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
 
 const CLERK_MODAL_SELECTOR = '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]';
 
-const CLERK_AUTH_CONTROL_SELECTOR = `:is(${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton))`;
+const CLERK_AUTH_CONTROL_SELECTOR = `:is(${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton, .toast-notification-action))`;
 
 type AuthControlRejection = 'disabled' | 'hiddenAncestor' | 'noBox' | 'cssHidden' | 'noPointer';
 
@@ -839,6 +839,9 @@ function openClerkSurface(
     };
     const showNotice = (message: string, button?: ToastAction) => {
       const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, button, /* preserveAction */ true);
+      // Clerk makes controls outside its dialog inert. Keep our notice in
+      // its focus scope without taking focus from the user's current action.
+      document.querySelector('.cl-modalBackdrop [role="dialog"][aria-modal="true"]')?.append(notice);
       notice.style.zIndex = String(CLERK_MODAL_Z_INDEX + 1);
       signal.addEventListener('abort', () => notice.remove(), { once: true });
       if (button) {

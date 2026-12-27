@@ -289,6 +289,40 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
+  it('keeps retry inside the dialog and reopens once after a lingering modal reaches the wait cap', async () => {
+    const fake = installFakeClerk(null);
+    const backdrop = document.createElement('div');
+    backdrop.className = 'cl-modalBackdrop';
+    backdrop.innerHTML = '<div role="dialog" aria-modal="true"></div>';
+    fake.openSignUp.mockImplementationOnce(() => document.body.append(backdrop));
+    fake.closeSignUp.mockImplementationOnce(() => {});
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    try {
+      await clerk.openSignUp('follow');
+      await vi.advanceTimersByTimeAsync(40_000);
+      const retry = backdrop.querySelector<HTMLButtonElement>('[role="dialog"] .toast-notification-action');
+      expect(retry).not.toBeNull();
+      Object.defineProperty(retry!, 'getClientRects', { value: () => [{}] });
+      retry!.focus();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(document.activeElement).toBe(retry);
+      expect(clerk.describeAuthFormState().controlCount).toBe(0);
+      retry!.click();
+      expect(fake.closeSignUp).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(fake.openSignUp).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(backdrop.isConnected).toBe(true);
+      expect(fake.openSignUp).toHaveBeenCalledTimes(2);
+      expect(fake.openSignUp.mock.lastCall![0].unsafeMetadata.wmSignupIntent).toBe('follow');
+    } finally {
+      backdrop.remove();
+      vi.useRealTimers();
+    }
+  });
+
   it('lets the header retry a stalled open before its deadline without a stale warning', async () => {
     const fake = installFakeClerk(null);
     fake.openSignIn.mockImplementationOnce(() => {});
