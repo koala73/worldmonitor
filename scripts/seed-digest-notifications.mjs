@@ -2732,6 +2732,10 @@ async function main() {
 
   let sentCount = 0;
   let sendFailed = 0;
+  // Rules whose only fault is a verified channel without ownership proof.
+  // They count as failures in health, but that state is stored user data
+  // that repeats on every tick, so it never makes a run exit non-zero.
+  let ownershipMissingFailed = 0;
   // Sprint 1 / U2 hardening — track which users we've already warned
   // about a compose-miss so each user gets ONE warn per cron tick, not
   // one per rule iteration. See the briefForUser-missing branch below.
@@ -2859,6 +2863,7 @@ async function main() {
       if (channels.some(ch => ruleChannelSet.has(ch.channelType) && (ch.ownershipMissing || (eligible(ch) && !owned(ch))))) {
         console.warn('[digest] Verified channel missing ownership proof');
         sendFailed++;
+        ownershipMissingFailed++;
       }
       if (deliverableChannels.length === 0) {
         // A channel linked after the first read belongs to the next tick.
@@ -3515,10 +3520,11 @@ async function main() {
   // Per-rule send failures. A partial failure is recorded as a SEED_ERROR
   // heartbeat but keeps the run green, since the failed rules are retried
   // on the next tick. A tick where no send succeeded still exits non-zero,
-  // so an Upstash or relay outage keeps Railway red.
+  // so an Upstash or relay outage keeps Railway red. Missing ownership
+  // proof alone does not: it would crash every tick with nothing else due.
   if (sendFailed > 0) {
     await writeDigestLastRunMeta(sendPhaseRun);
-    if (sentCount === 0) {
+    if (sentCount === 0 && sendFailed > ownershipMissingFailed) {
       console.warn(`[digest] send: exiting non-zero — all ${sendFailed} attempted rule(s) failed`);
       await flushPendingLlmEvents();
       process.exit(1);
