@@ -20,7 +20,9 @@ import {
   localizeBrief,
   parseTranslateOutput,
   readBriefL10nConfig,
+  translationFault,
 } from '../scripts/lib/brief-l10n.mjs';
+import { UI_LANGUAGES } from '../shared/ui-languages.js';
 import { assertBriefEnvelope } from '../server/_shared/brief-render.js';
 import { BRIEF_LLM_ALLOWED_PROVIDERS } from '../scripts/lib/brief-llm.mjs';
 import { createRequire } from 'node:module';
@@ -412,6 +414,444 @@ describe('translate prompt and parser', () => {
     assert.equal(one('Exports rose to 3 million tonnes in 2025', '2024年出口增至300万吨', 'zh'), null);
   });
 
+  // The accepted rows are what gemini-3.5-flash-lite wrote for these texts, some
+  // shortened, except the suffix rows marked below. The named stories sent every
+  // Arabic brief out in English from 2026-12-26 09:56 UTC. The rejected rows are
+  // constructed near misses.
+  describe('numbers written another way (#12986)', () => {
+    const fault = (source, out, lang) => translationFault(source, out, lang);
+    const IRAQ = 'Iraq sends pro-Iran politician to Tehran talks after ship attacks cause $700m in damage';
+    const MILEI = 'By accusing Palestinians of the 1990s bombings, Argentina\u2019s President Milei risks inflaming regional tensions.';
+    const RIYADH = 'Debris from intercepted missile kills 2 women in Saudi capital as Houthis are blamed';
+    const KYIV = 'Russia hits Kyiv with missiles after Christmas truce ends, killing 1 - AP News';
+    const DAVYD = 'Ukraine truce lets Davyd, 6, marvel at his first big Christmas tree';
+    const TOLL = 'Russian combat losses increased by 1,015 personnel over the past twenty-four hours.';
+    const COUP = 'The president has pardoned officers convicted of a violent coup attempt in two thousand twenty-two.';
+    const ARTICLE = 'Finland\u2019s downing of a Russian cruise missile tests the credibility of Article 5 deterrence.';
+    const TERRAIN = 'Assessed Control of Terrain in the Russo-Ukrainian War, December 24, 2026 at 1:30 PM ET';
+
+    const accept = (rows) => { for (const [source, out, lang] of rows) assert.equal(fault(source, out, lang), null, `${lang}: ${out}`); };
+    const reject = (rows) => { for (const [source, out, lang] of rows) assert.equal(fault(source, out, lang), 'numbers', `${lang}: ${out}`); };
+
+    it('reads the headline suffix in $700m, $1.2b and $10k as a scale', () => {
+      accept([
+        [IRAQ, 'العراق يرسل سياسياً موالياً لإيران إلى محادثات طهران بعد أن أدت هجمات على سفن إلى أضرار بقيمة 700 مليون دولار', 'ar'],
+        [IRAQ, 'Irak schickt pro-iranischen Politiker zu Gesprächen nach Teheran, nachdem Schiffsangriffe Schäden in Höhe von 700 Millionen Dollar verursacht haben', 'de'],
+        [IRAQ, 'Irakul trimite un politician pro-iranian la discuțiile de la Teheran după ce atacurile asupra navelor au provocat pagube de 700 de milioane de dolari', 'ro'],
+        ['Bank fined £5m over sanctions breaches', 'Bancă amendată cu 5 milioane de lire sterline pentru încălcarea sancțiunilor', 'ro'],
+        // Constructed: a suffix kept, or moved before the currency as French writes it, passed before too.
+        [IRAQ, 'L\u2019Irak envoie un responsable à Téhéran après des attaques ayant causé 700 M$ de dégâts', 'fr'],
+        [IRAQ, 'Irak schickt Politiker nach Teheran, nachdem Angriffe $700m Schaden verursacht haben', 'de'],
+        ['Chipmaker posts $1.2b loss in third quarter', 'شركة تصنيع رقائق تسجل خسارة قدرها 1.2 مليار دولار في الربع الثالث', 'ar'],
+        ['Chipmaker posts $1.2b loss in third quarter', 'Le fabricant de puces affiche une perte de 1,2 Md$ au troisième trimestre', 'fr'],
+        ['Gang demands $10k ransom for each hostage', 'عصابة تطالب بفدية قدرها 10 آلاف دولار مقابل كل رهينة', 'ar'],
+        ['EU approves $2m in aid for flood victims', 'الاتحاد الأوروبي يوافق على مساعدات بقيمة مليوني دولار لضحايا الفيضانات', 'ar'],
+      ]);
+      reject([
+        [IRAQ, 'العراق يرسل سياسياً إلى محادثات طهران بعد هجمات على سفن أدت إلى أضرار بقيمة 700 مليار دولار', 'ar'],
+        [IRAQ, 'العراق يرسل سياسياً إلى محادثات طهران بعد هجمات على سفن أدت إلى أضرار بقيمة 700 دولار', 'ar'],
+        [IRAQ, 'العراق يرسل سياسياً إلى محادثات طهران بعد هجمات على سفن أدت إلى أضرار بقيمة 70 مليون دولار', 'ar'],
+        [IRAQ, 'Irak schickt Politiker nach Teheran, nachdem Angriffe Schäden von 700 Milliarden Dollar verursacht haben', 'de'],
+        ['EU approves $2m in aid for flood victims', 'الاتحاد الأوروبي يوافق على مساعدات بقيمة ملياري دولار لضحايا الفيضانات', 'ar'],
+        // Without a currency symbol "700m" may be metres.
+        ['Tunnel under the border runs for 700m near Rafah', 'نفق تحت الحدود يمتد لمسافة 700 مليون قرب رفح', 'ar'],
+      ]);
+      accept([['Tunnel under the border runs for 700m near Rafah', 'نفق تحت الحدود يمتد لمسافة 700 متر قرب رفح', 'ar']]);
+    });
+
+    it('reads an Arabic decade word', () => {
+      accept([
+        [MILEI, 'من خلال اتهامه للفلسطينيين بتفجيرات التسعينيات، يغامر الرئيس الأرجنتيني خافيير ميلي بتأجيج التوترات الإقليمية.', 'ar'],
+        [MILEI, 'من خلال اتهام الفلسطينيين بتفجيرات تسعينيات القرن الماضي، يخاطر الرئيس الأرجنتيني ميلي بتأجيج التوترات الإقليمية.', 'ar'],
+      ]);
+      reject([
+        [MILEI, 'من خلال اتهامه للفلسطينيين بتفجيرات الثمانينيات، يغامر الرئيس الأرجنتيني خافيير ميلي بتأجيج التوترات الإقليمية.', 'ar'],
+        [MILEI, 'من خلال اتهامه للفلسطينيين بتفجيرات تسعينيات القرن التاسع عشر، يغامر الرئيس الأرجنتيني ميلي بتأجيج التوترات.', 'ar'],
+        [MILEI, 'من خلال اتهامه للفلسطينيين بالتفجيرات، يغامر الرئيس الأرجنتيني خافيير ميلي بتأجيج التوترات الإقليمية.', 'ar'],
+        // The decade is not the year.
+        ['Argentina marks the bombing of 1990 in Buenos Aires', 'الأرجنتين تحيي ذكرى تفجير التسعينيات في بوينس آيرس', 'ar'],
+      ]);
+    });
+
+    it('reads Arabic one, two and the dual, and an article number written as an ordinal', () => {
+      accept([
+        [RIYADH, 'حطام صاروخ تم اعتراضه يقتل امرأتين في العاصمة السعودية مع توجيه الاتهام للحوثيين', 'ar'],
+        [KYIV, 'روسيا تقصف كييف بالصواريخ بعد انتهاء هدنة عيد الميلاد، مما أدى إلى مقتل شخص واحد - أسوشيتد برس', 'ar'],
+        ['2 terrorists killed in police operation in NW Pakistan', 'مقتل إرهابيين اثنين في عملية للشرطة بشمال غرب باكستان', 'ar'],
+        ['Drone strike kills 2 soldiers near border', 'مقتل جنديين اثنين في ضربة مسيرة قرب الحدود', 'ar'],
+        ['Drone strike kills 2 soldiers near border', 'مقتل جنديين في ضربة مسيرة قرب الحدود', 'ar'],
+        ['Attack kills 2 men and 2 children in the city', 'هجوم يقتل رجلين وطفلين في المدينة', 'ar'],
+        ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع قتيلين جنديين في بغداد', 'ar'],
+        ['2 drones hit oil depot in Russia', 'طائرتان مسيرتان تصيبان مستودع نفط في روسيا', 'ar'],
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عامين من المحادثات', 'ar'],
+        ['Flood displaces 2 million people in Sudan', 'فيضانات تشرد مليوني شخص في السودان', 'ar'],
+        ['Analysts release a detailed 3D visualization of bridge damage', 'محللون ينشرون تصوراً مفصلاً ثلاثي الأبعاد لأضرار الجسر', 'ar'],
+        [ARTICLE, 'إسقاط فنلندا لصاروخ كروز روسي يختبر مصداقية ردع المادة الخامسة.', 'ar'],
+        [ARTICLE, 'إسقاط فنلندا لصاروخ كروز روسي مشتبه به يختبر تضامن المادة الخامسة وأمن المجال الجوي الأوروبي.', 'ar'],
+      ]);
+      reject([
+        [RIYADH, 'حطام صاروخ تم اعتراضه يقتل نساء في العاصمة السعودية مع توجيه الاتهام للحوثيين', 'ar'],
+        [RIYADH, 'حطام صاروخ تم اعتراضه يقتل ثلاث نساء في العاصمة السعودية مع توجيه الاتهام للحوثيين', 'ar'],
+        [RIYADH, 'حطام صاروخ تم اعتراضه يقتل 3 نساء في العاصمة السعودية مع توجيه الاتهام للحوثيين', 'ar'],
+        // Ends like a dual but is a name: Argentina, Palestine, Putin.
+        ['Argentina jails 2 over embassy bombing plot', 'الأرجنتين تسجن متهمين بعد مؤامرة تفجير السفارة', 'ar'],
+        // The same letters are "civilians", any number of them.
+        ['Shelling kills 2 civilians in border town', 'القصف يقتل مدنيين في بلدة حدودية', 'ar'],
+        [KYIV, 'روسيا تقصف كييف بالصواريخ بعد انتهاء هدنة عيد الميلاد، مما أدى إلى مقتل شخصين - أسوشيتد برس', 'ar'],
+        // Twenty-one and twelve are not one and two.
+        [KYIV, 'روسيا تقصف كييف بالصواريخ بعد انتهاء هدنة عيد الميلاد، مما أدى إلى مقتل واحد وعشرين شخصاً - أسوشيتد برس', 'ar'],
+        ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع اثني عشر قتيلاً في بغداد', 'ar'],
+        ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع اثنين وعشرين قتيلاً في بغداد', 'ar'],
+        ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع مليوني قتيل في بغداد', 'ar'],
+        ['Analysts release a detailed 3D visualization of bridge damage', 'محللون ينشرون تصوراً مفصلاً ثنائي الأبعاد لأضرار الجسر', 'ar'],
+        // Two and a half, 2,500 and 2.5 million are not two, 2,000 and 2 million.
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عامين ونصف من المحادثات', 'ar'],
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عامين والنصف من المحادثات', 'ar'],
+        ['Kremlin sends 2,000 troops to the border', 'الكرملين يرسل ألفين وخمسمئة جندي إلى الحدود', 'ar'],
+        ['EU approves $2m in aid for flood victims', 'الاتحاد الأوروبي يوافق على مساعدات بقيمة مليونين ونصف المليون دولار', 'ar'],
+        ['EU approves $2m in aid for flood victims', 'الاتحاد الأوروبي يوافق على مساعدات بقيمة مليوني دولار ونصف لضحايا الفيضانات', 'ar'],
+        // "The two-state solution" does not stand in for a dropped 2.
+        ['Envoy backs two-state solution after 2 meetings', 'المبعوث يؤيد حل الدولتين بعد اجتماعات', 'ar'],
+        // Monday is not two.
+        ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع قتلى في بغداد يوم الاثنين', 'ar'],
+        // One dual stands for one number, also with "two" written after it.
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل جنديين اثنين ويصيب آخرين', 'ar'],
+        // Two duals side by side, or a digit beside its word, are one number.
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يوقع قتيلين جنديين ويصيب آخرين', 'ar'],
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل 2 جنديين ويصيب آخرين', 'ar'],
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل ٢ جنديين ويصيب آخرين', 'ar'],
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل جنديين (2) ويصيب آخرين', 'ar'],
+        ['Drones hit 2 ships and 2 depots in the port', 'مسيرات تصيب سفينتين اثنتين ومستودعات في الميناء', 'ar'],
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل جنديين ويصيب آخرين', 'ar'],
+        [ARTICLE, 'إسقاط فنلندا لصاروخ كروز روسي يختبر مصداقية ردع المادة الرابعة.', 'ar'],
+        [ARTICLE, 'إسقاط فنلندا لصاروخ كروز روسي يختبر مصداقية ردع المادة الخامسة والعشرين.', 'ar'],
+      ]);
+    });
+
+    it('reads a German age and a single person', () => {
+      accept([
+        [DAVYD, 'Waffenruhe in der Ukraine lässt den sechsjährigen Davyd seinen ersten großen Weihnachtsbaum bestaunen', 'de'],
+        [KYIV, 'Russland beschießt Kiew nach Ende der Weihnachtsruhe mit Raketen und tötet eine Person \u2013 AP News', 'de'],
+      ]);
+      reject([
+        [DAVYD, 'Waffenruhe in der Ukraine lässt den siebenjährigen Davyd seinen ersten großen Weihnachtsbaum bestaunen', 'de'],
+        [DAVYD, 'Waffenruhe in der Ukraine lässt den sechzehnjährigen Davyd seinen ersten Weihnachtsbaum bestaunen', 'de'],
+        [KYIV, 'Russland beschießt Kiew nach Ende der Weihnachtsruhe mit einer Rakete und tötet Menschen \u2013 AP News', 'de'],
+      ]);
+    });
+
+    it('accepts digits for a number the English source spells out', () => {
+      accept([
+        [TOLL, 'الخسائر القتالية الروسية زادت بمقدار 1,015 فرداً خلال الـ 24 ساعة الماضية.', 'ar'],
+        [TOLL, 'الخسائر القتالية الروسية زادت بمقدار 1,015 فرداً خلال الأربع والعشرين ساعة الماضية.', 'ar'],
+        [COUP, 'أصدر الرئيس عفواً عن ضباط أدينوا بتدبير محاولة انقلاب عنيفة في عام 2022.', 'ar'],
+        [COUP, 'Der Präsident hat Offiziere begnadigt, die wegen eines gewaltsamen Putschversuchs im Jahr 2022 verurteilt worden waren.', 'de'],
+        ['Sri Lanka marked the twenty-second anniversary of the 2004 tsunami.', 'Sri Lanka beging den 22. Jahrestag des Tsunami von 2004.', 'de'],
+        ['Temperatures fell to minus twenty degrees overnight.', 'Die Temperaturen fielen über Nacht auf -20 Grad.', 'de'],
+        ['The strikes killed two hundred and five people overnight.', 'Bei den Angriffen starben über Nacht 205 Menschen.', 'de'],
+        ['The strikes killed twenty and wounded thirty people overnight.', 'Bei den Angriffen starben über Nacht 20 Menschen, 30 wurden verletzt.', 'de'],
+        ['Ukrainian forces fought eighty-nine clashes on December twentieth.', 'Die ukrainischen Kräfte lieferten sich am 20. Dezember 89 Gefechte.', 'de'],
+        ['Floods displaced three million people across the region.', 'Überschwemmungen vertrieben 3 Millionen Menschen in der Region.', 'de'],
+        ['Russia\u2019s war casualty toll in Ukraine up by 1,015 over past day', 'ارتفاع خسائر روسيا في الحرب بأوكرانيا بواقع 1,015 فرداً خلال الـ 24 ساعة الماضية', 'ar'],
+      ]);
+      reject([
+        [TOLL, 'الخسائر القتالية الروسية زادت بمقدار 1,015 فرداً خلال الـ 48 ساعة الماضية.', 'ar'],
+        [TOLL, 'الخسائر القتالية الروسية زادت بمقدار 1,015 فرداً خلال الـ 20 ساعة الماضية.', 'ar'],
+        [TOLL, 'الخسائر القتالية الروسية زادت خلال الـ 24 ساعة الماضية.', 'ar'],
+        [COUP, 'أصدر الرئيس عفواً عن ضباط أدينوا بتدبير محاولة انقلاب عنيفة في عام 2021.', 'ar'],
+        ['Floods displaced three million people across the region.', 'Überschwemmungen vertrieben 3 Milliarden Menschen in der Region.', 'de'],
+        ['Floods displaced three million people across the region.', 'Überschwemmungen vertrieben 3 Menschen in der Region.', 'de'],
+        // A half, a dozen or a fraction is lost.
+        ['The talks lasted for two and a half years in Geneva.', 'Die Gespräche in Genf dauerten 2 Jahre.', 'de'],
+        ['The militia freed two dozen hostages in the desert.', 'Die Miliz ließ 2 Geiseln in der Wüste frei.', 'de'],
+        // Part of a longer spelled amount is not the amount.
+        ['Floods displaced two million five hundred thousand people there.', 'Überschwemmungen vertrieben dort 2 Millionen Menschen.', 'de'],
+        ['Floods displaced two million five hundred thousand people there.', 'Überschwemmungen vertrieben dort 500.000 Menschen.', 'de'],
+        ['Floods displaced two million and five hundred people there.', 'Überschwemmungen vertrieben dort 2 Millionen Menschen.', 'de'],
+        ['Floods displaced one point two million people across the region.', 'Überschwemmungen vertrieben 2 Millionen Menschen in der Region.', 'de'],
+        ['The treaty was signed in nineteen ninety after long talks.', 'Der Vertrag wurde nach langen Gesprächen mit 19 Staaten unterzeichnet.', 'de'],
+        // The sign is part of the number.
+        ['Temperatures fell to minus twenty degrees overnight.', 'Die Temperaturen fielen über Nacht auf 20 Grad.', 'de'],
+        // "The last day" is not 24 hours.
+        ['Envoys leave on the last day of talks in Geneva.', 'Die Gesandten reisen nach 24 Stunden Gesprächen in Genf ab.', 'de'],
+        // The same spelled number cannot license two.
+        [TOLL, 'خلال 24 ساعة زادت الخسائر الروسية بمقدار 1,015 فرداً في الـ 24 ساعة الماضية.', 'ar'],
+      ]);
+    });
+
+    it('does not take a lone "one" as a count, because it is usually a pronoun', () => {
+      reject([
+        ['One official said several people were killed in the strike on the port.', '当局者によると、港への攻撃で1人が死亡した。', 'ja'],
+        ['One of the ports was hit and several people were killed overnight.', 'Ein Hafen wurde getroffen und 1 Mensch wurde über Nacht getötet.', 'de'],
+        ['The groups attacked one another and dozens of people were killed.', '両勢力が互いに攻撃し、1人が死亡した。', 'ja'],
+        ['No one was killed in the missile strike on Kyiv.', 'キーウへのミサイル攻撃で1人が死亡した。', 'ja'],
+        ['The talks lasted one and a half days in Geneva.', 'ジュネーブでの協議は1日間続いた。', 'ja'],
+        ['The militia freed one dozen hostages in the desert.', '民兵は砂漠で人質1人を解放した。', 'ja'],
+      ]);
+    });
+
+    it('reads money the way each language writes its scale', () => {
+      const M700 = 'Fire causes $700m in damage at the port';
+      const K5 = 'Smugglers paid $5k per person to cross the border';
+      accept([
+        [M700, 'Moto unasababisha uharibifu wa dola milioni 700 kwenye bandari', 'sw'],
+        ['The company cut $1.2B in costs this year.', 'Kampuni ilipunguza gharama kwa dola bilioni 1.2 mwaka huu.', 'sw'],
+        ['Rally draws 1.5 million people in the capital', 'Mkutano wa hadhara wavuta watu milioni 1.5 katika mji mkuu', 'sw'],
+        [K5, 'Wasafirishaji walilipwa dola elfu 5 kwa kila mtu kuvuka mpaka', 'sw'],
+        [K5, 'Трафикантите са платили по 5 хил. долара на човек за преминаване на границата', 'bg'],
+        [K5, 'Контрабандисти платили по 5 тис. доларів за людину за перетин кордону', 'uk'],
+        [K5, 'I passatori hanno pagato 5k dollari a persona per attraversare il confine', 'it'],
+        [M700, 'Un incendio provoca danni per 700M di dollari nel porto', 'it'],
+        ['Lottery winner takes $1m prize in Ohio', 'Lottogewinner holt 1-Mio.-$-Preis in Ohio', 'de'],
+      ]);
+      reject([
+        [M700, 'Moto unasababisha uharibifu wa dola bilioni 700 kwenye bandari', 'sw'],
+        [M700, 'Moto unasababisha uharibifu wa dola milioni 70 kwenye bandari', 'sw'],
+        [M700, 'Moto unasababisha uharibifu wa dola 700 kwenye bandari', 'sw'],
+        ['Strike injures 5 people near the hospital', 'Shambulio lajeruhi watu milioni 5 karibu na hospitali', 'sw'],
+        [K5, 'Трафикантите са платили по 5 млн. долара на човек за преминаване на границата', 'bg'],
+        [K5, 'Контрабандисти платили по 5 доларів за людину за перетин кордону', 'uk'],
+        [K5, 'I passatori hanno pagato 5M dollari a persona per attraversare il confine', 'it'],
+        [K5, 'I passatori hanno pagato 5 dollari a persona per attraversare il confine', 'it'],
+        // Metres, not millions of dollars.
+        [M700, 'Un incendio provoca danni per 700m nel porto di sera', 'it'],
+        ['Lottery winner takes $1m prize in Ohio', 'Lottogewinner holt 1-Mrd.-$-Preis in Ohio', 'de'],
+      ]);
+    });
+
+    it('reads "mil." as million in Czech, Croatian and Romanian, and "mil" as thousand in Spanish and Portuguese', () => {
+      const K700 = 'Fire causes $700k in damage at the port';
+      const M700 = 'Fire causes $700m in damage at the port';
+      const million = [
+        ['Požár způsobil škodu 700 mil. dolarů v přístavu', 'cs'],
+        ['Požar uzrokovao štetu od 700 mil. dolara u luci', 'hr'],
+        ['Un incendiu provoacă pagube de 700 mil. dolari în port', 'ro'],
+      ];
+      const thousand = [
+        ['Požár způsobil škodu 700 tis. dolarů v přístavu', 'cs'],
+        ['Požar uzrokovao štetu od 700 tis. dolara u luci', 'hr'],
+        ['Un incendiu provoacă pagube de 700 de mii de dolari în port', 'ro'],
+        ['Un incendio causa daños por 700 mil dólares en el puerto', 'es'],
+        ['Incêndio causa danos de 700 mil dólares no porto', 'pt'],
+      ];
+      accept([...million.map((row) => [M700, ...row]), ...thousand.map((row) => [K700, ...row])]);
+      reject([...million.map((row) => [K700, ...row]), ...thousand.map((row) => [M700, ...row])]);
+    });
+
+    it('reads "mil M" as thousand million in Spanish and Portuguese', () => {
+      const texts = [
+        ['Un incendio causa daños por 700 mil M dólares en el puerto', 'es'],
+        ['Un incendio causa daños por 700 mil M$ en el puerto', 'es'],
+        ['Incêndio causa danos de 700 mil M de dólares no porto', 'pt'],
+      ];
+      accept(texts.map((row) => ['Fire causes $700b in damage at the port', ...row]));
+      reject(['$700k', '$700m', '$70b'].flatMap((money) => texts.map((row) => [`Fire causes ${money} in damage at the port`, ...row])));
+    });
+
+    it('reads the past day as 24 hours in every brief language, and only as hours', () => {
+      const PAST_DAY = 'Attacks rose over the past day.';
+      const HOURS = {
+        bg: ['Атаките зачестиха през последните 24 часа.'],
+        cs: ['Útoků za posledních 24 hodin přibylo.', 'V posledních 24 hodinách útoků přibylo.'],
+        fr: ['Les attaques ont augmenté au cours des 24 dernières heures.', 'Les attaques ont augmenté en 24 heures.'],
+        de: ['Die Angriffe nahmen in den letzten 24 Stunden zu.'],
+        el: ['Οι επιθέσεις αυξήθηκαν τις τελευταίες 24 ώρες.', 'Οι επιθέσεις αυξήθηκαν το τελευταίο 24ωρο.'],
+        es: ['Los ataques aumentaron en las últimas 24 horas.'],
+        hr: ['Broj napada porastao je u posljednja 24 sata.'],
+        hu: ['Az elmúlt 24 órában nőtt a támadások száma.'],
+        it: ['Gli attacchi sono aumentati nelle ultime 24 ore.'],
+        pl: ['W ciągu ostatnich 24 godzin wzrosła liczba ataków.'],
+        pt: ['Os ataques aumentaram nas últimas 24 horas.'],
+        nl: ['Het aantal aanvallen nam de afgelopen 24 uur toe.'],
+        sv: ['Attackerna ökade under de senaste 24 timmarna.'],
+        ru: ['За последние 24 часа число атак выросло.'],
+        uk: ['За останні 24 години кількість атак зросла.'],
+        ar: ['ارتفعت الهجمات خلال الـ 24 ساعة الماضية.', 'ارتفعت الهجمات خلال 24 ساعةً الماضية.'],
+        fa: ['حملات در ۲۴ ساعت گذشته افزایش یافت.'],
+        zh: ['过去24小时内袭击有所增加。', '过去 24 个小时内袭击有所增加。'],
+        'zh-TW': ['過去24小時內襲擊有所增加。', '過去 24 個小時內襲擊有所增加。'],
+        ja: ['過去24時間で攻撃が増加した。'],
+        ko: ['지난 24시간 동안 공격이 증가했다.'],
+        ro: ['Atacurile au crescut în ultimele 24 de ore.'],
+        tr: ['Son 24 saatte saldırılar arttı.', 'Saldırılar son 24 saat içinde arttı.'],
+        th: ['การโจมตีเพิ่มขึ้นในช่วง 24 ชั่วโมงที่ผ่านมา'],
+        vi: ['Các cuộc tấn công gia tăng trong 24 giờ qua.'],
+        hi: ['पिछले 24 घंटों में हमले बढ़े।', 'पिछले 24 घंटे में हमले बढ़े।'],
+        sw: ['Mashambulizi yaliongezeka katika saa 24 zilizopita.'],
+      };
+      assert.deepEqual(Object.keys(HOURS).sort(), UI_LANGUAGES.filter((lang) => lang !== 'en').sort());
+      for (const [lang, texts] of Object.entries(HOURS)) {
+        accept(texts.map((text) => [PAST_DAY, text, lang]));
+        // Another number of hours, and 24 without its hour word.
+        reject(texts.flatMap((text) => [
+          [PAST_DAY, text.replace('24', '48').replace('۲۴', '۴۸'), lang],
+          [PAST_DAY, text.replace(/(?:24|۲۴)(.*)$/u, (_all, rest) => `${rest} 24`), lang],
+        ]));
+      }
+      reject([
+        // Hours elsewhere in the text do not make a count of 24 into hours.
+        [PAST_DAY, 'Les attaques ont fait 24 morts en quelques heures.', 'fr'],
+        [PAST_DAY, 'Les attaques ont fait 24 dernières victimes.', 'fr'],
+        [PAST_DAY, 'Bei Angriffen gab es 24 Tote Stunden später.', 'de'],
+        [PAST_DAY, 'Los ataques dejaron 24 muertos en pocas horas.', 'es'],
+        [PAST_DAY, 'Saldırılarda 24 kişi saatler içinde öldü.', 'tr'],
+        [PAST_DAY, 'Atacurile au făcut 24 de morți în câteva ore.', 'ro'],
+        [PAST_DAY, 'Mashambulizi yaliua watu 24 katika saa chache zilizopita.', 'sw'],
+        // A time of day.
+        [PAST_DAY, '過去1日の攻撃は24時に増加した。', 'ja'],
+        [PAST_DAY, 'Az elmúlt napon 24 órakor nőtt a támadások száma.', 'hu'],
+        // A longer word that starts like an hour word.
+        [PAST_DAY, 'Nell\u2019ultimo giorno gli attacchi hanno colpito 24 orefici.', 'it'],
+      ]);
+    });
+
+    it('reads two spelled counts joined by "and" or a comma only when the digits carry both', () => {
+      const KILLED = 'The attack killed two and three were wounded overnight.';
+      const FIVE = 'The attack killed five, two of them children, overnight.';
+      const LIST = 'The strikes killed two, three and twenty-four people in the three towns.';
+      accept([
+        [KILLED, 'Bei dem Angriff starben 2 Menschen, und 3 wurden über Nacht verletzt.', 'de'],
+        [KILLED, 'أسفر الهجوم عن مقتل 2 وإصابة 3 خلال الليل.', 'ar'],
+        [KILLED, 'Bei dem Angriff starben zwei Menschen, und drei wurden über Nacht verletzt.', 'de'],
+        [FIVE, 'Bei dem Angriff starben über Nacht 5 Menschen, darunter 2 Kinder.', 'de'],
+        [LIST, 'Bei den Angriffen starben 2, 3 und 24 Menschen in den drei Städten.', 'de'],
+        // Both ends of a range, or both parts of an amount, are the whole of it.
+        ['The strikes killed between two and three soldiers overnight.', 'Bei den Angriffen starben über Nacht zwischen 2 und 3 Soldaten.', 'de'],
+        ['Floods displaced two million and five hundred thousand people.', 'Überschwemmungen vertrieben 2 Millionen und 500.000 Menschen.', 'de'],
+        ['The attack killed one and three were wounded overnight.', 'Bei dem Angriff starb 1 Mensch, und 3 wurden über Nacht verletzt.', 'de'],
+        ['The attack on 3 towns killed two and three were wounded.', 'Bei dem Angriff auf 3 Städte starben 2 Menschen, und 3 wurden verletzt.', 'de'],
+      ]);
+      reject([
+        // One of the two read as the whole.
+        [KILLED, 'Bei dem Angriff wurden über Nacht 2 Menschen getroffen.', 'de'],
+        [KILLED, 'Bei dem Angriff wurden über Nacht 3 Menschen verletzt.', 'de'],
+        [KILLED, 'أسفر الهجوم عن إصابة 3 خلال الليل.', 'ar'],
+        // Wrong, added or merged numbers.
+        [KILLED, 'Bei dem Angriff starben 2 Menschen, und 4 wurden über Nacht verletzt.', 'de'],
+        [KILLED, 'أسفر الهجوم عن مقتل 2 وإصابة 5 خلال الليل.', 'ar'],
+        [KILLED, 'Bei dem Angriff starben 2 Menschen, 3 wurden verletzt und 3 vermisst.', 'de'],
+        [KILLED, 'Bei dem Angriff wurden über Nacht 23 Menschen getroffen.', 'de'],
+        [KILLED, 'Bei dem Angriff wurden über Nacht 5 Menschen getroffen.', 'de'],
+        [FIVE, 'Bei dem Angriff starben über Nacht 2 Kinder.', 'de'],
+        [LIST, 'Bei den Angriffen starben 2 und 24 Menschen in den drei Städten.', 'de'],
+        // The 3 is the towns, so the wounded are missing.
+        ['The attack on 3 towns killed two and three were wounded.', 'Bei dem Angriff auf 3 Städte starben 2 Menschen, andere wurden verletzt.', 'de'],
+        // Part of a range, ratio, fraction or longer amount.
+        ['The strikes killed between two and three soldiers overnight.', 'Bei den Angriffen starben über Nacht 3 Soldaten.', 'de'],
+        ['The strikes killed two to three and wounded many overnight.', 'Bei den Angriffen starben über Nacht 2 Menschen.', 'de'],
+        ['The strikes killed two to three and four were wounded.', 'Bei den Angriffen starben 3 Menschen, 4 wurden verletzt.', 'de'],
+        ['The strikes hit one in five and three towns overnight.', 'Die Angriffe trafen über Nacht 5 und 3 Städte.', 'de'],
+        ['Prices rose by two and three quarters percent there.', 'Die Preise stiegen dort um 2 bis 3 Prozent.', 'de'],
+        ['The talks lasted for one, two and a half years in Geneva.', 'Die Gespräche in Genf dauerten 1 und 2 Jahre.', 'de'],
+        ['The militia freed two and three dozen hostages there.', 'Die Miliz ließ dort 2 und 3 Geiseln frei.', 'de'],
+        ['Floods displaced two million and five hundred thousand people.', 'Überschwemmungen vertrieben 500.000 Menschen in der Region.', 'de'],
+        ['Floods displaced one million, two hundred thousand people.', 'Überschwemmungen vertrieben 1 Million Menschen in der Region.', 'de'],
+        ['Floods displaced between two and three million people there.', 'Überschwemmungen vertrieben dort 2 bis 3 Menschen.', 'de'],
+      ]);
+    });
+
+    it('reads an afternoon time on the 24-hour clock', () => {
+      accept([
+        [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 13:30 Uhr ET', 'de'],
+        [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 1:30 PM ET', 'de'],
+        ['Talks resume at 12:30 PM in Geneva this week', 'Die Gespräche werden diese Woche um 12:30 Uhr in Genf fortgesetzt', 'de'],
+        ['Talks resume at 1:10 PM in Geneva this week', 'Die Gespräche werden diese Woche um 13:10 Uhr in Genf fortgesetzt', 'de'],
+        ['Talks start at 1:30 PM and end at 2:10 PM in Geneva', 'Die Gespräche beginnen um 13:30 Uhr und enden um 14:10 Uhr in Genf', 'de'],
+      ]);
+      reject([
+        [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 14:30 Uhr ET', 'de'],
+        // 12 PM stays 12.
+        ['Talks resume at 12:30 PM in Geneva this week', 'Die Gespräche werden diese Woche um 24:30 Uhr in Genf fortgesetzt', 'de'],
+        // Each hour keeps its own minutes.
+        ['Talks start at 1:30 PM and end at 2:10 PM in Geneva', 'Die Gespräche beginnen um 13:10 Uhr und enden um 14:30 Uhr in Genf', 'de'],
+        // Only the hour moves by twelve, never the minutes.
+        ['Talks resume at 1:10 PM in Geneva this week', 'Die Gespräche werden diese Woche um 13:22 Uhr in Genf fortgesetzt', 'de'],
+        [TERRAIN.replace('PM', 'AM'), 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 13:30 Uhr ET', 'de'],
+      ]);
+    });
+
+    // Each of these passed only because of a rule this block added.
+    it('refuses a wrong count that another word, link, range or unit would hide', () => {
+      const ar = (rows) => reject(rows.map(([source, out]) => [source, out, 'ar']));
+      const de = (rows) => reject(rows.map(([source, out]) => [source, out, 'de']));
+      ar([
+        // Inside a link.
+        ['Attack kills 2 soldiers near border https://example.com/جنديين', 'هجوم يقتل جنوداً قرب الحدود https://example.com/جنديين'],
+        // The word translates another number of the source.
+        ['Attack kills 2 soldiers in two days of fighting', 'هجوم يقتل جنوداً خلال يومين من القتال'],
+        ['Police arrest 2 men in the city two soldiers defended', 'الشرطة تعتقل رجالاً في المدينة التي دافع عنها جنديان'],
+        ['Attack kills 2 soldiers, two women among the wounded', 'هجوم يقتل جنوداً وامرأتين بين الجرحى'],
+        ['Strike kills 1 in one of the worst attacks this year', 'ضربة توقع قتلى في واحدة من أسوأ الهجمات هذا العام'],
+        ['Strike kills 1 in the worst attack this year', 'ضربة توقع قتلى في واحدة من أسوأ الهجمات هذا العام'],
+        ['Strike kills 1 as cities are hit at the same time', 'ضربة توقع قتلى مع قصف مدن في آن واحد'],
+        ['Strike kills 1 within a day of the truce', 'ضربة توقع قتلى خلال يوم واحد من الهدنة'],
+        ['Aid reaches 2 million people as two million more wait', 'المساعدات تصل إلى الناس بينما ينتظر مليوني شخص آخرين'],
+        ['Bombings of the 1990s and the nineties music scene', 'التفجيرات ومشهد الموسيقى في التسعينيات من القرن الماضي'],
+        ['Pact cites 5 attacks and article five of the treaty', 'الاتفاق يذكر هجمات والمادة الخامسة من المعاهدة'],
+        ['Factory with 3 lines prints three-dimensional parts', 'مصنع بخطوط يطبع قطعاً ثلاثية الأبعاد'],
+        // A time unit for something else.
+        ['Attack kills 2 soldiers over the weekend', 'هجوم يقتل جنوداً خلال يومين'],
+        ['Army loses soldiers in 2 weekend attacks near the border', 'الجيش يخسر جنوداً في هجمات خلال يومين قرب الحدود'],
+        // A range, or part of a longer amount.
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عامين إلى ثلاثة أعوام من المحادثات'],
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عام أو عامين من المحادثات'],
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد مئة وعامين من المحادثات'],
+        ['Strike on the city leaves 1 dead overnight', 'ضربة على المدينة توقع مليون واحد من القتلى ليلاً'],
+        ['Rally draws 2 million people in the capital', 'تجمع مليوني في العاصمة يجذب الناس من كل مكان'],
+        // The 1890s, and a person in their nineties.
+        ['By accusing them of the 1990s bombings, the leader risks tension', 'باتهامهم بتفجيرات التسعينيات من القرن التاسع عشر، يخاطر الزعيم بالتوتر'],
+        ['By accusing them of the 1990s bombings, the leader risks tension', 'باتهامهم بالتفجيرات، يخاطر الزعيم وهو في التسعينيات من عمره بالتوتر'],
+        ['Troops lost many vehicles over the past day in the east', 'خسرت القوات 24 مركبة خلال اليوم الماضي في الشرق'],
+      ]);
+      de([
+        ['Strikes hit the port city https://example.com/twenty overnight', 'Angriffe trafen über Nacht 20 Ziele in der Hafenstadt https://example.com/twenty'],
+        ['Police arrested two millionaires over fraud allegations.', 'Die Polizei nahm 2 Millionen Menschen wegen Betrugsvorwürfen fest.'],
+        ['Strike kills 6 in the six-year war in the east', 'Angriff tötet Menschen im sechsjährigen Krieg im Osten'],
+        ['Strike kills 1 after a person crossed the border', 'Angriff tötet Menschen, nachdem eine Person die Grenze überquert hatte'],
+        ['Program opens to 7-year-olds in the capital', 'Programm öffnet für sechs- bis siebenjährige Kinder in der Hauptstadt'],
+        // Part of a spelled range, ratio, fraction or longer amount.
+        ['The strikes killed two to three soldiers overnight.', 'Bei den Angriffen starben über Nacht 2 Soldaten.'],
+        ['The strikes killed two or three soldiers overnight.', 'Bei den Angriffen starben über Nacht 3 Soldaten.'],
+        ['One in five people in the region has fled.', 'In der Region sind 5 Menschen geflohen.'],
+        ['Nine out of ten people in the region have fled.', 'In der Region sind 9 Menschen geflohen.'],
+        ['Floods displaced two million, five hundred thousand people there.', 'Überschwemmungen vertrieben dort 2 Millionen Menschen.'],
+        ['Floods displaced a hundred and five people there.', 'Überschwemmungen vertrieben dort 5 Menschen.'],
+        ['Prices rose zero point five percent in the region.', 'Die Preise stiegen in der Region um 5 Prozent.'],
+        ['Floods displaced two million and a half people there.', 'Überschwemmungen vertrieben dort 2 Millionen Menschen.'],
+        ['About three-eighths of the region is flooded now.', 'Etwa 3 Teile der Region sind jetzt überflutet.'],
+        ['Floods displaced two crore people across the region.', 'Überschwemmungen vertrieben 2 Menschen in der Region.'],
+        ['The council meets at seven p.m. in the capital.', 'Der Rat tagt um 7 Uhr in der Hauptstadt.'],
+        // Another unit than hours; the afternoon hour as a count.
+        ['Troops lost many vehicles over the past day in the east', 'Die Truppen verloren am vergangenen Tag 24 Fahrzeuge im Osten'],
+        ['Blast kills 3 at 3 PM near the market in Kabul', 'Explosion tötet um 3 Uhr 15 Menschen nahe dem Markt in Kabul'],
+        ['Blast kills 3 at 3:30 PM near the market in Kabul', 'Explosion tötet um 3:30 Uhr 15 Menschen nahe dem Markt in Kabul'],
+      ]);
+      reject([
+        ['Report says 20 million joined the new program', 'Raportul spune că 20 de milionari s-au alăturat noului program', 'ro'],
+      ]);
+      accept([
+        ['Attack kills 2 soldiers in two days of fighting', 'هجوم يقتل جنديين خلال يومين من القتال', 'ar'],
+        ['Floods displaced two million people across the region.', 'Überschwemmungen vertrieben 2 Millionen Menschen in der Region.', 'de'],
+        // "Two million" and "twenty-two" are not a two that the dual could stand for.
+        ['Attack kills 2 soldiers as two million people flee the region', 'هجوم يقتل جنديين مع فرار مليوني شخص من المنطقة', 'ar'],
+        ['Attack kills 2 soldiers on day twenty-two of the siege', 'هجوم يقتل جنديين في اليوم 22 من الحصار', 'ar'],
+        ['Strike kills 1 as one million people flee the region', 'ضربة تقتل شخص واحد مع فرار مليون شخص من المنطقة', 'ar'],
+        ['Program opens to 7-year-olds after seven hundred appeals', 'Programm öffnet nach 700 Anträgen für siebenjährige Kinder', 'de'],
+        ['Toll rises to 2 dead after the strike', 'ارتفاع الحصيلة إلى قتيلين بعد الضربة', 'ar'],
+      ]);
+    });
+  });
+
+  it('translationFault names the failing check', () => {
+    const source = 'Naval forces boarded the vessel early on Tuesday.';
+    assert.equal(translationFault(source, undefined, 'fr'), 'missing');
+    assert.equal(translationFault(source, 'Les forces navales <b>abordent</b> le navire', 'fr'), 'markup');
+    assert.equal(translationFault(source, 'Les forces navales ont abordé 3 navires mardi', 'fr'), 'numbers');
+    assert.equal(translationFault(source, source, 'fr'), 'untranslated');
+    assert.equal(translationFault(source, 'Marine', 'fr'), 'length');
+    assert.equal(translationFault(source, 'Les forces navales ont abordé le navire mardi', 'ar'), 'script');
+  });
+
   it('does not take proper names, shared short words or typographic punctuation as proof an unchanged text is translated', () => {
     for (const [text, lang] of [
       ['Von der Leyen urges EU leaders to boost defence spending', 'de'],
@@ -673,6 +1113,63 @@ describe('localizeBrief', () => {
     assert.equal(result.ok, false);
     assert.equal(result.reason, 'shared-invalid');
     assert.equal(shared.sets.length, 0);
+  });
+
+  // Drops item t0 from the output of a batch the first `times` times it is sent.
+  const dropFirstItem = (times, seen = new Map()) => (s, u) => {
+    const arr = JSON.parse(fakeTranslate()(s, u));
+    if (!arr.some((it) => it.text.includes('strait 1'))) return JSON.stringify(arr);
+    const n = seen.get('n') ?? 0;
+    seen.set('n', n + 1);
+    if (n < times) arr.find((it) => it.text.includes('strait 1')).text = 'FR 99 navires';
+    return JSON.stringify(arr);
+  };
+
+  it('a rejected item is sent once more, without the ones that passed, and the brief is localized', async () => {
+    const shared = makeDeps(dropFirstItem(1));
+    const { result } = await run({ shared });
+    assert.equal(result.ok, true);
+    const retry = shared.calls.at(-1).user;
+    assert.ok(retry.includes('Oil tanker seized near strait 1'));
+    assert.equal(retry.includes('Naval forces boarded'), false, 'valid items sent again');
+    assert.equal(shared.calls.filter((c) => c.user.includes('strait 1')).length, 2);
+    assert.equal(result.stats.retries, 1);
+  });
+
+  it('an item rejected twice fails the brief, caches the rest of its batch, and is logged without its text', async (t) => {
+    const lines = [];
+    t.mock.method(console, 'warn', (line) => lines.push(String(line)));
+    const shared = makeDeps(dropFirstItem(Infinity));
+    const { result } = await run({ shared });
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'shared-invalid');
+    assert.equal(shared.calls.filter((c) => c.user.includes('strait 1')).length, 2, 'more than one retry');
+    const cached = shared.sets.map((s) => s.value);
+    assert.ok(cached.includes(toFr('Naval forces boarded the vessel early on Tuesday 1.')));
+    assert.equal(cached.some((v) => v.includes('99')), false);
+    assert.deepEqual(lines, ['[digest] brief l10n checks lang=fr retries=1 failed=headline:numbers']);
+    assert.deepEqual(result.stats.failed, ['headline:numbers']);
+  });
+
+  it('a user-prose failure and an unreadable output are logged by kind', async (t) => {
+    const lines = [];
+    t.mock.method(console, 'warn', (line) => lines.push(String(line)));
+    const { result, user } = await run({ user: makeDeps(() => 'not json') });
+    assert.equal(result.reason, 'user-invalid');
+    assert.equal(user.calls.length, 2);
+    assert.equal(user.sets.length, 0);
+    assert.match(lines[0], /^\[digest\] brief l10n checks lang=fr retries=1 failed=lead:json,signal:json,thread:json$/);
+  });
+
+  it('no retry when the model gave no answer or put markup in one', async () => {
+    const silent = makeDeps(() => null);
+    await run({ user: silent });
+    assert.equal(silent.calls.length, 1);
+    const hostile = makeDeps((s, u) => fakeTranslate()(s, u).replace('FR ', '<b>FR</b> '));
+    const { result } = await run({ user: hostile });
+    assert.equal(result.reason, 'user-invalid');
+    assert.equal(hostile.calls.length, 1);
+    assert.equal(hostile.sets.length, 0);
   });
 
   it('localizeBrief reads the translation caches concurrently', async () => {
