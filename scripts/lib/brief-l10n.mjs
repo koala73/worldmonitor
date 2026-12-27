@@ -886,32 +886,34 @@ function numbersKept(sourceText, outText, lang) {
 
 /** Pair spelled output and output digits together, each source count used once. */
 function assignSpelledAndDigits(spelledOut, digitOut, spelledSources, digitSources, licensesDigit) {
-  const usedSpelled = new Array(spelledSources.length).fill(Boolean(0));
-  const usedDigit = new Set();
-  const placeDigit = (i) => {
-    if (i === digitOut.length) return Boolean(1);
-    for (const src of digitSources) {
-      if (usedDigit.has(src)) continue;
-      const spelledIndex = spelledSources.indexOf(src);
-      if (spelledIndex >= 0 && usedSpelled[spelledIndex]) continue;
-      if (!licensesDigit(digitOut[i], src)) continue;
-      usedDigit.add(src);
-      if (placeDigit(i + 1)) return Boolean(1);
-      usedDigit.delete(src);
+  const outputs = [
+    ...spelledOut.map((n) => ({ n, spelled: Boolean(1) })),
+    ...digitOut.map((n) => ({ n, spelled: Boolean(0) })),
+  ];
+  const sources = [];
+  const seenSource = new Set();
+  for (const src of [...spelledSources, ...digitSources]) {
+    if (seenSource.has(src)) continue;
+    seenSource.add(src);
+    sources.push(src);
+  }
+  const spelledSet = new Set(spelledSources);
+  const digitSet = new Set(digitSources);
+  const eligible = (out, src) => (out.spelled
+    ? spelledSet.has(src) && sameBound(src, out.n)
+    : digitSet.has(src) && licensesDigit(out.n, src));
+  // Kuhn matching: each output takes one unused source, reassigning along an
+  // augmenting path. A mismatch fails in polynomial time instead of N!.
+  const owner = new Array(sources.length).fill(-1);
+  const tryMatch = (i, seen) => {
+    for (let j = 0; j < sources.length; j += 1) {
+      if (seen[j] || !eligible(outputs[i], sources[j])) continue;
+      seen[j] = Boolean(1);
+      if (owner[j] < 0 || tryMatch(owner[j], seen)) { owner[j] = i; return Boolean(1); }
     }
     return Boolean(0);
   };
-  const placeSpelled = (i) => {
-    if (i === spelledOut.length) return placeDigit(0);
-    for (let j = 0; j < spelledSources.length; j += 1) {
-      if (usedSpelled[j] || !sameBound(spelledSources[j], spelledOut[i])) continue;
-      usedSpelled[j] = Boolean(1);
-      if (placeSpelled(i + 1)) return Boolean(1);
-      usedSpelled[j] = Boolean(0);
-    }
-    return Boolean(0);
-  };
-  return placeSpelled(0);
+  return outputs.every((_, i) => tryMatch(i, []));
 }
 
 function countOf(text, ch) {

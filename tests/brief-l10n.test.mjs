@@ -1094,6 +1094,29 @@ describe('translate prompt and parser', () => {
         ['Two hundred killed, three injured.', 'Zweihundert Tote und drei Tote.', 'de'],
       ]);
     });
+
+    it('keeps matching polynomial and preserves Thai, English, and Chinese counts from review', () => {
+      const values = (text, lang) => extractSpelledNumbers(text, lang).map((n) => n.value);
+      assert.deepEqual(values('มีผู้เสียชีวิตสามสิบคน', 'th'), [30]);
+      assert.deepEqual(values('หนึ่งพันล้านคน', 'th'), [1_000_000_000]);
+      assert.deepEqual(values('หนึ่งพันสองร้อยสามสิบสี่คน', 'th'), [1234]);
+      assert.deepEqual(values('สถานการณ์เลวร้ายลง มีผู้เสียชีวิตสามคน', 'th'), [3]);
+      const twins = Array(12).fill('3').join(' / ');
+      const started = Date.now();
+      assert.equal(fault(`Three units: ${twins}.`, `${twins} / 4 Einheiten.`, 'de'), 'numbers');
+      assert.ok(Date.now() - started < 1000, 'a mismatched repeated count must fail without enumerating assignments');
+      accept([
+        ['Thirty people died in the attack.', 'มีผู้เสียชีวิตสามสิบคนเสียชีวิตในการโจมตี', 'th'],
+        ['One billion people were displaced.', 'หนึ่งพันล้านคนต้องพลัดถิ่น', 'th'],
+        ['One of them killed 7 people.', '7 Menschen wurden getötet.', 'de'],
+        ['Seven killed, three injured.', '死亡7人，受伤3人。', 'zh'],
+        ['Seven killed, three injured.', '7人死亡，3人受伤。', 'zh'],
+      ]);
+      reject([
+        ['One of them killed 7 people.', '7 Menschen wurden verletzt.', 'de'],
+        ['Seven killed, three injured.', '死亡7人，死亡3人。', 'zh'],
+      ]);
+    });
   });
 
   it('translationFault names the failing check', () => {

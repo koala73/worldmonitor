@@ -639,13 +639,15 @@ function extractThai(text) {
     // Thai writes no spaces, so a number word must start a token or sit beside a counter.
     const before = i === 0 ? ' ' : text[i - 1];
     const bounded = /[\s\d]/.test(before) || i === 0;
-    const counter = /^(?:คน|ชั่วโมง)/u.test(text.slice(i + hit.length));
+    // A unit may be followed by สิบ or a scale (สามสิบ, สามร้อย) as well as a counter.
+    const counter = /^(?:คน|ชั่วโมง|สิบ|ร้อย|พัน|หมื่น|แสน|ล้าน)/u.test(text.slice(i + hit.length));
     if (!bounded && !counter) { i += 1; continue; }
     // Parse a Thai run: units, tens, สิบ, เอ็ด, and a remainder after ร้อย/พัน.
     let j = i;
     let total = 0;
     let current = 0;
     let last = '';
+    let scale = 0;
     while (j < text.length) {
       const next = THAI_FORMS.find((w) => text.startsWith(w, j));
       if (!next) break;
@@ -661,9 +663,13 @@ function extractThai(text) {
         if (last === 'ten' || last === 'scale' || !last) { current += n; last = 'unit'; }
         else break;
       } else if (n >= 100) {
-        total += (current || 1) * n;
+        // พัน then ล้าน is one billion: multiply the finished section.
+        // A smaller following scale stays a remainder (พัน then ร้อย).
+        if (last === 'scale' && current === 0 && n > scale) total *= n;
+        else total += (current || 1) * n;
         current = 0;
         last = 'scale';
+        scale = n;
       } else break;
       j += next.length;
     }
@@ -848,7 +854,11 @@ function countSpans(text, lang) {
   const spans = [...text.matchAll(/\d+/g)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
   if (lang === 'en') {
     for (const m of text.matchAll(/[A-Za-z]+/g)) {
-      if (EN_COUNT_WORDS.has(m[0].toLowerCase())) spans.push({ start: m.index, end: m.index + m[0].length });
+      const word = m[0].toLowerCase();
+      if (!EN_COUNT_WORDS.has(word)) continue;
+      // "One of them" is not a count, so it must not own the following label.
+      if (word === 'one' && !isCountedOne(text, m.index, m.index + m[0].length)) continue;
+      spans.push({ start: m.index, end: m.index + m[0].length });
     }
     return spans;
   }
@@ -861,9 +871,9 @@ function nearestLabel(text, start, end, lang, tables, spans) {
   // A wider window lets the other casualty in "2 killed and 3 injured" leak across.
   const table = tables[lang];
   if (!table) return undefined;
-  let windowStart = Math.max(0, start - 16);
-  let windowEnd = Math.min(text.length, end + 16);
-  // Finish a word the 16-character cut would otherwise truncate ("injured").
+  let windowStart = Math.max(0, start - 18);
+  let windowEnd = Math.min(text.length, end + 18);
+  // Finish a word the window cut would otherwise truncate ("injured").
   while (windowStart > 0 && isRoleLetter(text[windowStart - 1]) && isRoleLetter(text[windowStart])) windowStart -= 1;
   while (windowEnd < text.length && isRoleLetter(text[windowEnd - 1]) && isRoleLetter(text[windowEnd])) windowEnd += 1;
   const slice = text.slice(windowStart, windowEnd);
@@ -894,12 +904,22 @@ function nearestLabel(text, start, end, lang, tables, spans) {
         // A compound count is several word spans ("two hundred"). Those spans
         // still belong to the number whose role is being read.
         const sameCount = (span) => span.start >= start && span.end <= end;
-        // A label between two counts belongs to one of them: Arabic and Persian
-        // put the role before the number, the other brief languages after it.
+        // A label between two counts belongs to the count in its own clause.
+        // A role that leads the next count (死亡3, إصابة 3) stays with that count.
+        // A role that follows the previous count (7人死亡, killed and) stays there.
         const before = spans.filter((span) => span.end <= abs).sort((a, b) => b.end - a.end)[0];
         const next = spans.filter((span) => span.start >= absEnd).sort((a, b) => a.start - b.start)[0];
         if (before && next) {
-          const owner = (lang === 'ar' || lang === 'fa') ? next : before;
+          const clauseBreak = /[,，、;；]/;
+          const gap = (from, to) => text.slice(from, to);
+          const immediate = (part) => /^[\s人名人명]*$/u.test(part) || /^[\s]*คน[\s]*$/u.test(part);
+          const beforeBroken = clauseBreak.test(gap(before.end, abs));
+          const afterBroken = clauseBreak.test(gap(absEnd, next.start));
+          const leadsNext = immediate(gap(absEnd, next.start));
+          const followsPrev = immediate(gap(before.end, abs));
+          let owner = before;
+          if (afterBroken && !beforeBroken) owner = before;
+          else if (leadsNext && (beforeBroken || !followsPrev)) owner = next;
           if (!sameCount(owner)) {
             from = at + needle.length;
             continue;
@@ -917,7 +937,7 @@ function nearestLabel(text, start, end, lang, tables, spans) {
       }
     }
   }
-  return best && best.dist <= 16 ? best.label : undefined;
+  return best && best.dist <= 18 ? best.label : undefined;
 }
 
 export function roleOf(text, start, end, lang, spans = countSpans(text, lang)) {
