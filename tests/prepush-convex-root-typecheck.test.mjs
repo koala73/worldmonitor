@@ -42,3 +42,14 @@ describe('pre-push root type check covers convex/', () => {
     assert.ok(inputs[1].split(/\s+/).includes('convex'), `TYPECHECK_INPUTS must include convex: ${inputs[1]}`);
   });
 });
+
+describe('pre-push worker type check', () => {
+  it('runs for worker source and config edits before recording a pass', () => {
+    const gate = hook.match(/if changed '([^']+)'; then\n\s+if gate_cached typecheck [\s\S]+?gate_mark_green typecheck /);
+    assert.ok(gate, 'frontend type-check gate not found in .husky/pre-push');
+    const trigger = new RegExp(gate[1]);
+    assert.match('src/workers/analysis.worker.ts', trigger);
+    assert.match('tsconfig.workers.json', trigger);
+    assert.match(gate[0], /npm run typecheck:workers \|\| exit 1/);
+  });
+});

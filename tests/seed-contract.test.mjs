@@ -155,87 +155,96 @@ test('resolveRecordCount: rejects non-function declareRecords', () => {
   assert.throws(() => resolveRecordCount('not a function', {}), SeedContractError);
 });
 
-// Parse source without loading seeders or contacting providers.
-function missingSeedOptions(code) {
-  const source = ts.createSourceFile('seed.mjs', code, ts.ScriptTarget.Latest, true);
-  const runners = new Set();
-  const namespaces = new Set();
-  const constants = new Map();
-
-  for (const statement of source.statements) {
-    if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)
-      && statement.moduleSpecifier.text.endsWith('/_seed-utils.mjs')) {
-      const bindings = statement.importClause?.namedBindings;
-      if (bindings && ts.isNamedImports(bindings)) {
-        for (const entry of bindings.elements) {
-          if ((entry.propertyName ?? entry.name).text === 'runSeed') runners.add(entry.name.text);
-        }
-      } else if (bindings && ts.isNamespaceImport(bindings)) {
-        namespaces.add(bindings.name.text);
-      }
-    }
+// Infer option shapes across imports without executing the seeders.
+function seedProgram(files, fixtures = new Map()) {
+  const options = {
+    allowJs: true,
+    noEmit: true,
+    module: ts.ModuleKind.NodeNext,
+    strictNullChecks: true,
+    types: [],
+  };
+  const host = ts.createCompilerHost(options);
+  if (fixtures.size) {
+    const readFile = host.readFile;
+    const fileExists = host.fileExists;
+    host.readFile = (file) => fixtures.get(file) ?? readFile(file);
+    host.fileExists = (file) => fixtures.has(file) || fileExists(file);
   }
+  return ts.createProgram(files, options, host);
+}
 
-  function isRunner(node) {
-    return ts.isIdentifier(node) ? runners.has(node.text)
-      : ts.isPropertyAccessExpression(node) && node.name.text === 'runSeed'
-        && ts.isIdentifier(node.expression) && namespaces.has(node.expression.text);
-  }
-
-  function collectDeclarations(node) {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)
-      && (node.parent.flags & ts.NodeFlags.Const) && node.initializer) {
-      // Treat duplicate names in separate scopes as unresolved.
-      constants.set(node.name.text, constants.has(node.name.text) ? null : node.initializer);
-    }
-    if (ts.isBindingElement(node) && ts.isIdentifier(node.name)
-      && node.initializer && isRunner(node.initializer)) {
-      runners.add(node.name.text);
-    }
-    ts.forEachChild(node, collectDeclarations);
-  }
-  collectDeclarations(source);
-
-  function optionEntries(node, seen = new Set()) {
-    if (!node || seen.has(node)) return [];
+function missingSeedOptions(source, checker) {
+  function isRunner(node, seen = new Set()) {
+    if (seen.has(node)) return false;
     seen.add(node);
-    const unwrapped = ts.skipOuterExpressions(node);
-    if (ts.isIdentifier(unwrapped)) return optionEntries(constants.get(unwrapped.text), seen);
-    if (ts.isCallExpression(unwrapped) && unwrapped.expression.getText(source) === 'Object.freeze') {
-      return optionEntries(unwrapped.arguments[0], seen);
+    const fn = checker.getTypeAtLocation(node).getSymbol();
+    if (fn?.name === 'runSeed' && fn.valueDeclaration?.getSourceFile().fileName.endsWith('/_seed-utils.mjs')) {
+      return true;
     }
-    if (!ts.isObjectLiteralExpression(unwrapped)) return [];
-    return unwrapped.properties.flatMap((property) => {
-      if (ts.isSpreadAssignment(property)) return optionEntries(property.expression, new Set(seen));
-      if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property) || ts.isMethodDeclaration(property)) {
-        const { name } = property;
-        if (ts.isIdentifier(name) || ts.isStringLiteral(name)) {
-          const value = ts.isPropertyAssignment(property) ? ts.skipOuterExpressions(property.initializer) : null;
-          const absent = value && (value.kind === ts.SyntaxKind.NullKeyword
-            || ts.isVoidExpression(value) || (ts.isIdentifier(value) && value.text === 'undefined'));
-          return [[name.text, !absent]];
-        }
-      }
-      return [];
-    });
+    // An untyped dependency bag can obscure the default function's type.
+    if (!ts.isIdentifier(node)) return false;
+    const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
+    return declaration && (ts.isBindingElement(declaration) || ts.isParameter(declaration))
+      && declaration.initializer && isRunner(declaration.initializer, seen);
   }
 
-  const missing = [];
+  function argumentType(args, index) {
+    const [first] = args;
+    if (args.length === 1 && ts.isSpreadElement(first)) {
+      const tuple = checker.getTypeAtLocation(first.expression);
+      if (!checker.isTupleType(tuple)) return undefined;
+      const element = checker.getPropertyOfType(tuple, String(index));
+      return element && checker.getTypeOfSymbolAtLocation(element, first);
+    }
+    if (args[index] && !args.slice(0, index + 1).some(ts.isSpreadElement)) {
+      return checker.getTypeAtLocation(args[index]);
+    }
+    return undefined;
+  }
+
+  const calls = [];
   function visit(node) {
     if (ts.isCallExpression(node) && isRunner(ts.skipOuterExpressions(node.expression))) {
-      const fields = new Map(optionEntries(node.arguments[4]));
-      missing.push(REQUIRED_SEED_OPTIONS.filter((field) => !fields.get(field)));
+      const key = argumentType(node.arguments, 2);
+      const shape = argumentType(node.arguments, 4);
+      const missing = REQUIRED_SEED_OPTIONS.filter((field) => {
+        const property = shape && checker.getPropertyOfType(shape, field);
+        if (!property || property.flags & ts.SymbolFlags.Optional) return true;
+        const value = checker.getTypeOfSymbolAtLocation(property, node);
+        return value !== checker.getNonNullableType(value);
+      });
+      calls.push({
+        key: key?.isStringLiteral() ? key.value : undefined,
+        line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
+        missing,
+      });
     }
     ts.forEachChild(node, visit);
   }
   visit(source);
-  return missing;
+  return calls;
+}
+
+function scanFixture(code, helpers = {}) {
+  const entry = resolve(here, 'fixtures', 'seed-contract-entry.mjs');
+  const sources = new Map([
+    [entry, code],
+    [resolve(dirname(entry), '_seed-utils.mjs'), 'export async function runSeed() {}'],
+  ]);
+  for (const [file, content] of Object.entries(helpers)) {
+    sources.set(resolve(dirname(entry), file), content);
+  }
+  const program = seedProgram([entry], sources);
+  return missingSeedOptions(program.getSourceFile(entry), program.getTypeChecker()).map((call) => call.missing);
 }
 
 test('seeder option scan sees renamed and namespace calls, named options and spreads', () => {
-  const calls = missingSeedOptions(`
+  const calls = scanFixture(`
     import { runSeed as seed } from './_seed-utils.mjs';
     import * as utils from './_seed-utils.mjs';
+    const alias = seed;
+    const { runSeed: fromNamespace } = utils;
     const options = Object.freeze({
       validateFn, declareRecords, ttlSeconds: 60,
       sourceVersion: 'v1', schemaVersion: 1, maxStaleMin: 30,
@@ -244,13 +253,31 @@ test('seeder option scan sees renamed and namespace calls, named options and spr
     utils.runSeed('d', 'r', 'key', fetchData, { extra: { ...options, declareRecords } });
     seed('d', 'r', 'key', fetchData, { ...options, declareRecords: undefined, ttlSeconds: null });
     seed('d', 'r', 'key', fetchData, { ...options, declareRecords: undefined, ...options });
+    alias('d', 'r', 'key', fetchData, {});
+    fromNamespace('d', 'r', 'key', fetchData, {});
+    utils['runSeed']('d', 'r', 'key', fetchData, {});
     // seed('d', 'r', 'comment', fetchData, {});
   `);
-  assert.deepEqual(calls, [[], REQUIRED_SEED_OPTIONS, ['declareRecords', 'ttlSeconds'], []]);
+  assert.deepEqual(calls, [[], REQUIRED_SEED_OPTIONS, ['declareRecords', 'ttlSeconds'], [],
+    REQUIRED_SEED_OPTIONS, REQUIRED_SEED_OPTIONS, REQUIRED_SEED_OPTIONS]);
+});
+
+test('seeder option scan rejects nullish values from shorthand and later spreads', () => {
+  assert.deepEqual(scanFixture(`
+    import { runSeed } from './_seed-utils.mjs';
+    const options = { validateFn: () => true, declareRecords: () => 1, ttlSeconds: 60,
+      sourceVersion: 'v1', schemaVersion: 1, maxStaleMin: 30 };
+    const declareRecords = undefined;
+    runSeed('d', 'r', 'key', fetchData, { ...options, declareRecords });
+    function main(overrides = { declareRecords: undefined }) {
+      runSeed('d', 'r', 'key', fetchData, { ...options, ...overrides });
+      runSeed('d', 'r', 'key', fetchData, { ...options, ...overrides, declareRecords: () => 1 });
+    }
+  `), [['declareRecords'], ['declareRecords'], []]);
 });
 
 test('seeder option scan checks dependency-injected calls with runSeed as the default', () => {
-  assert.deepEqual(missingSeedOptions(`
+  assert.deepEqual(scanFixture(`
     import { runSeed } from './_seed-utils.mjs';
     function main(deps = {}) {
       const { seed = runSeed } = deps;
@@ -259,24 +286,50 @@ test('seeder option scan checks dependency-injected calls with runSeed as the de
   `), [REQUIRED_SEED_OPTIONS.filter((field) => field !== 'ttlSeconds')]);
 });
 
+test('seeder option scan checks required fields across imported factory return paths', () => {
+  const calls = scanFixture(`
+    import { runSeed } from './_seed-utils.mjs';
+    import { optionsFor as options, seedArgs } from './seed-contract-factory.mjs';
+    runSeed('d', 'r', 'key', fetchData, options());
+    runSeed('d', 'r', 'other', fetchData, { ...options(), declareRecords: () => 1 });
+    runSeed(...seedArgs());
+  `, {
+    'seed-contract-factory.mjs': `
+      export function optionsFor() {
+        const common = { validateFn: () => true, ttlSeconds: 60,
+          sourceVersion: 'v1', schemaVersion: 1, maxStaleMin: 30 };
+        if (Math.random() < 0.5) return { ...common, declareRecords: () => 1 };
+        return common;
+      }
+      export function seedArgs() {
+        return /** @type {const} */ (['d', 'r', 'spread', () => [], optionsFor()]);
+      }
+    `,
+  });
+  assert.deepEqual(calls, [['declareRecords'], [], ['declareRecords']]);
+});
+
 test('seeders cannot add calls missing required runSeed options', async (t) => {
   const baseline = JSON.parse(await readFile(resolve(here, 'fixtures', 'legacy-seeder-options.json'), 'utf8'));
-  const entries = await readdir(scriptsDir);
+  const files = (await readdir(scriptsDir)).sort().filter((file) => /^seed-.*\.mjs$/.test(file));
+  const program = seedProgram(files.map((file) => resolve(scriptsDir, file)));
+  const checker = program.getTypeChecker();
   const exemptions = {};
   const failures = [];
   let callCount = 0;
-  for (const file of entries.sort()) {
-    if (!file.startsWith('seed-') || !file.endsWith('.mjs')) continue;
-    const calls = missingSeedOptions(await readFile(resolve(scriptsDir, file), 'utf8'));
+  for (const file of files) {
+    const calls = missingSeedOptions(program.getSourceFile(resolve(scriptsDir, file)), checker);
     callCount += calls.length;
-    for (const field of calls.flat()) {
-      const options = exemptions[file] ??= {};
-      options[field] = (options[field] ?? 0) + 1;
-    }
-    for (const [field, count] of Object.entries(exemptions[file] ?? {})) {
-      if (count > (baseline[file]?.[field] ?? 0)) {
-        failures.push(`scripts/${file}: ${count} runSeed call(s) missing ${field}`);
+    for (const { key, line, missing } of calls) {
+      if (!missing.length) continue;
+      const location = `scripts/${file}:${line}`;
+      if (key === undefined || calls.filter((call) => call.key === key).length !== 1) {
+        failures.push(`${location}: runSeed needs a unique literal cache key to use a legacy exception (${missing.join(', ')})`);
+        continue;
       }
+      (exemptions[file] ??= {})[key] = missing;
+      const uncovered = missing.filter((field) => !baseline[file]?.[key]?.includes(field));
+      if (uncovered.length) failures.push(`${location}: runSeed for ${key} missing ${uncovered.join(', ')}`);
     }
   }
   assert.ok(callCount > 0, 'expected to scan production runSeed calls');
