@@ -135,11 +135,14 @@ export function buildPreStrategicDefaultDisabledStates(
  * Ukraine-depth, and four chronological regional feed releases. Passing a
  * locale limits local-startup work to that profile's language; omitting it
  * enumerates every configured language for cloud rows whose last-writing
- * device locale is not recorded.
+ * device locale is not recorded. Pass the profile's own disabled names as
+ * `matching` to build only the targets equal to that list, which is all a
+ * migration can use. The result then belongs to that list alone.
  */
 export function buildRegionalFeedRolloutMigrationTargets(
   cap: number,
   locale?: string,
+  matching?: ReadonlySet<string>,
 ): RegionalFeedRolloutMigrationTarget[] {
   const locales = locale
     ? [(locale.split('-')[0] ?? 'en').toLowerCase()]
@@ -199,6 +202,7 @@ export function buildRegionalFeedRolloutMigrationTargets(
         cap,
         localeProtected,
         postFrontlineStages,
+        matching,
       ),
       // Profiles that consumed the frontline migration but predate the
       // Ukraine depth pack.
@@ -209,6 +213,7 @@ export function buildRegionalFeedRolloutMigrationTargets(
         cap,
         new Set([...INITIAL_FRONTLINE_DEFAULT_SOURCES, ...localeProtected]),
         postFrontlineStages,
+        matching,
       ),
       // Fresh profiles created after the Ukraine depth pack but before one or
       // more of the regional releases.
@@ -219,6 +224,7 @@ export function buildRegionalFeedRolloutMigrationTargets(
         cap,
         new Set([...FRONTLINE_EUROPE_PROTECTED_SOURCES, ...localeProtected]),
         regionalStages,
+        matching,
       ),
     ];
     const uniqueStates = new Map<string, Set<string>>();

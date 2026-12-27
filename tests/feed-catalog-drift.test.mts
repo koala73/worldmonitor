@@ -29,7 +29,7 @@ import { servedLayout, uncoveredSources } from './_lib/news-catalog-coverage.mts
 import { VALID_VARIANTS } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { INTEL_EDITION } from '../shared/news-catalog-browser';
 import { isAllowedDomain } from '../api/_rss-allowed-domain-match.js';
-import { computeCapDisabledSources, selectSourcesUnderCap } from '../src/services/source-cap';
+import { computeCapDisabledSources, selectSourcesUnderCap, stringSetsEqual } from '../src/services/source-cap';
 import {
   applyMigrationChain,
   buildMigrations,
@@ -89,6 +89,8 @@ interface ServerFeedsModule {
   ) => boolean;
 }
 
+type RolloutTargets = ReturnType<RegionalRolloutModule['buildRegionalFeedRolloutMigrationTargets']>;
+
 interface RegionalRolloutModule {
   buildPreStrategicDefaultDisabledStates: (
     cap: number,
@@ -97,6 +99,7 @@ interface RegionalRolloutModule {
   buildRegionalFeedRolloutMigrationTargets: (
     cap: number,
     locale?: string,
+    matching?: ReadonlySet<string>,
   ) => Array<{
     legacyDisabled: ReadonlySet<string>;
     defaultNames: ReadonlySet<string>;
@@ -1127,7 +1130,7 @@ describe('feed catalog drift', () => {
         names: feeds.getStrategicDefaultSources(),
         legacyDisabledStates: regionalRollout.buildPreStrategicDefaultDisabledStates(80),
       },
-      regionalRollout: { targets },
+      regionalRollout: { targets: () => targets },
       canadaArctic: { optInSources: feeds.CANADA_ARCTIC_OPT_IN_SOURCES },
       canadaDepth: { optInSources: feeds.CANADA_DEPTH_OPT_IN_SOURCES },
       crisisDesk: { optInSources: feeds.CRISIS_FLOOR_OPT_IN_SOURCES },
@@ -1212,8 +1215,55 @@ describe('feed catalog drift', () => {
     }
   });
 
+  // Enumerating every state for every language takes seconds, so share one run.
+  let everyTarget: RolloutTargets | null = null;
+  const allTargets = () => (everyTarget ??= regionalRollout.buildRegionalFeedRolloutMigrationTargets(80));
+
+  it('builds the same targets for one list as filtering the full enumeration', () => {
+    const targets = allTargets();
+    const languages = ['en', 'ru', 'de', 'pl', 'ar', 'fr', 'ja', 'pt'];
+    const lists: Array<[string, Set<string>]> = [
+      ['empty', new Set()],
+      ['unknown name', new Set(['No Such Feed'])],
+    ];
+    for (const language of languages) {
+      const defaults = new Set(feeds.computeDefaultDisabledSources(language));
+      const { autoDisabled } = selectSourcesUnderCap(
+        feeds.FEEDS,
+        feeds.INTEL_SOURCES,
+        defaults,
+        80,
+        new Set([...feeds.FREE_CAP_PROTECTED_SOURCES, ...feeds.getStrategicDefaultSources()]),
+      );
+      const legacy = feeds.computePreRegionalFeedRolloutDefaultDisabledSources(language);
+      lists.push(
+        [`${language} default`, defaults],
+        [`${language} capped`, new Set([...defaults, ...autoDisabled])],
+        [`${language} legacy`, new Set(legacy)],
+        [`${language} legacy, one unknown name`, new Set([...legacy, 'No Such Feed'])],
+      );
+    }
+    for (let index = 0; index < targets.length; index += 1000) {
+      lists.push([`state ${index}`, new Set(targets[index]!.legacyDisabled)]);
+    }
+
+    const comparable = (values: RolloutTargets) => values.map((target) => [
+      [...target.legacyDisabled].sort(),
+      [...target.defaultNames],
+      [...target.optInNames],
+    ]);
+    let matched = 0;
+    for (const [label, list] of lists) {
+      const expected = targets.filter(({ legacyDisabled }) => stringSetsEqual(legacyDisabled, list));
+      const built = regionalRollout.buildRegionalFeedRolloutMigrationTargets(80, undefined, list);
+      assert.deepEqual(comparable(built), comparable(expected), label);
+      matched += expected.length;
+    }
+    assert.ok(matched >= languages.length, 'every language must contribute a recognized state');
+  });
+
   it('fails closed for locale-less cloud fingerprints with conflicting policies', () => {
-    const targets = regionalRollout.buildRegionalFeedRolloutMigrationTargets(80);
+    const targets = allTargets();
     const targetsByLegacyState = new Map<string, typeof targets>();
 
     for (const target of targets) {
