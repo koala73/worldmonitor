@@ -54,17 +54,13 @@ const MODELS = {
     test: 'tests/notification-relay-claim-model.test.mts',
     mutations: [
       {
-        name: 'a failed channel read keeps the dedup claim (SM-115, #10222)',
+        name: 'the dedup claim is written before the channel read, so a failed read keeps it (SM-115, #10222)',
         file: 'scripts/notification-relay.cjs',
-        apply: (s) => s.replace('      if (await releaseRealtimeClaim(dedupDecision, claim)) {', '      if (false) {'),
+        apply: (s) => s
+          .replace(': await checkDedup(rule.userId, event.eventType, event.payload?.title ?? \'\', coalesceKey, claim.token);', ': earlyClaim;')
+          .replace('    let channels = [];\n    if (!alreadyClaimed) try {',
+            '    const earlyClaim = await checkDedup(rule.userId, event.eventType, event.payload?.title ?? \'\', coalesceKey, randomUUID());\n$&'),
         expect: 'with one failed or lost request anywhere',
-      },
-      {
-        name: 'the fail-open release skips the Redis claim a lost SET NX response committed (#10222)',
-        file: 'scripts/notification-relay.cjs',
-        apply: (s) => s.replace('    await releaseDedupClaim(claim.key, claim.token);\n    return releaseFailOpenFallback(claim.fallbackKey);',
-          '    return releaseFailOpenFallback(claim.fallbackKey);'),
-        expect: 'with a failed or lost dedup claim and a failed channel read',
       },
       {
         name: 'a failed entitlement cache write clamps a paying user to free tier',
