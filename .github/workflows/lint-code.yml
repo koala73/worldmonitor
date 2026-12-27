@@ -43,11 +43,11 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: &classify-changes |
           classifier=.github/scripts/lint-code-changes.sh
-          # Only the base revision's classifier may skip checks.
+          # Compare the exact bytes Bash would read, including line endings.
           if [ "$EVENT_NAME" = pull_request ] &&
              git fetch --no-tags --depth=1 origin "$PR_BASE_SHA" &&
              base_blob=$(git rev-parse --verify "$PR_BASE_SHA:$classifier") &&
-             checkout_blob=$(git hash-object "$classifier") &&
+             checkout_blob=$(git hash-object --no-filters "$classifier") &&
              [ "$base_blob" = "$checkout_blob" ]; then
             bash "$classifier"
           else

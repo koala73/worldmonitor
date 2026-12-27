@@ -230,6 +230,7 @@ test('both Lint Code jobs run the same classifier before any check', () => {
 });
 
 test('workflow executes the classifier only when its contents match the PR base', () => {
+  assert.match(diffStep('biome').run, /git hash-object --no-filters "\$classifier"/);
   const dir = mkdtempSync(join(tmpdir(), 'wm-lint-code-base-'));
   try {
     const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
