@@ -3122,6 +3122,7 @@ export class App {
                 }),
               );
               assertAccountStillCurrent(userId, operation);
+              this.panelLayout.reloadTeamDashboards();
               showToast(isEnterpriseInvite ? 'You have joined the Enterprise account' : 'Pro seat activated');
             } catch (err) {
               const kind = businessInviteErrorKind(err);
