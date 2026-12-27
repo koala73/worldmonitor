@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// Regenerates scripts/data/dtm-admin1-points.json from the fieldmaps.io
-// edge-matched humanitarian admin-1 points (OCHA COD-AB boundaries, CC BY-IGO).
+// Regenerates scripts/data/dtm-admin1-points.json from the FieldMaps
+// (fieldmaps.io) edge-matched humanitarian admin-1 points. FieldMaps builds them
+// from the OCHA COD-AB boundaries and OpenStreetMap coastlines. Credit:
+// OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps.
 //
 // IOM DTM reports internal displacement per first-level region with an OCHA
 // P-code (SD11 = Kassala) and no coordinates. The DTM seeder places each region

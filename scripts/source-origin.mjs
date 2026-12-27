@@ -577,6 +577,7 @@ const HOST_ORIGINS = Object.freeze({
   'cryptoslate.com': 'US',
   'customer-api.wingbits.com': 'NO',
   'dailytrust.com': 'NG',
+  'data.fieldmaps.io': null,
   'databreaches.net': 'US',
   'decrypt.co': 'US',
   'dev.events': 'US',
