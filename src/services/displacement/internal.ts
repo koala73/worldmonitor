@@ -2,6 +2,9 @@
 // of browser-only imports so tests can load it directly.
 import type { GetInternalDisplacementResponse as ProtoInternalResponse } from '@/generated/client/worldmonitor/displacement/v1/service_client';
 
+/** Credit for the region points, which IOM does not supply. FieldMaps asks for this wording, plus the boundary source. */
+export const DTM_REGION_POINTS_CREDIT = 'OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps';
+
 export interface InternalDisplacementOperation {
   countryCode: string;
   countryName: string;

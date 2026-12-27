@@ -19,7 +19,7 @@ service DisplacementService {
     option (sebuf.http.config) = {path: "/get-displacement-summary", method: HTTP_METHOD_GET};
   }
 
-  // GetInternalDisplacement returns IOM DTM internally displaced persons by admin-1 region from each operation's latest survey round, filterable by ISO3 country.
+  // GetInternalDisplacement returns IOM DTM IDPs by admin-1 region from each operation's latest survey round. Points: OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps.
   rpc GetInternalDisplacement(GetInternalDisplacementRequest) returns (GetInternalDisplacementResponse) {
     option (sebuf.http.config) = {path: "/get-internal-displacement", method: HTTP_METHOD_GET};
   }
