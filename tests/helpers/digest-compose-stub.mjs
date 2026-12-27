@@ -4,7 +4,7 @@
 //             tz, tier, countries, beats, ticker, briefLanguage, prior: 'reuse' | 'stale' }]
 //   latencyMs: { redis, convex, llm }  mean wait; each request gets 0.5x to 1.5x of it
 //   now: epoch ms; frozen: true pins the clock there; clockSpeed runs it faster
-//   jumpAfter: { userId, ms }  moves the clock once, when that user's brief is stored
+//   jumpMs: moves the clock by this much once, when the first brief is stored
 //   failStore: [userId]   failLlmOnce: [stage]
 //   failConvex: { userId: 429 | 'timeout' }  for that user's preferences and follows
 // Writes the counters and every stored brief to STUB_STATS_FILE on exit.
@@ -101,8 +101,8 @@ function redis([name, key, ...args]) {
     if (key.startsWith('brief:latest:')) {
       composing.delete(userId);
       stats.storedAt[userId] = nowMs();
-      if (F.jumpAfter?.userId === userId) {
-        jumpedMs = F.jumpAfter.ms;
+      if (F.jumpMs && !jumpedMs) {
+        jumpedMs = F.jumpMs;
         stats.composingAtJump = [...composing];
       }
     }

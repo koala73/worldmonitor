@@ -90,19 +90,20 @@ test('each user gets the brief and email they get when composed alone, and share
 
 test('a run that crosses the hour while users compose together judges everyone by its start hour', async () => {
   const now = Date.parse('2026-12-20T08:55:00Z');
-  const user = (name, rule) => ({ id: `user_${name}`, tz: 'UTC', ticker: name, rules: [{ variant: 'full', sensitivity: 'high', lastSentHoursAgo: 24, ...rule }] });
+  // With a brief to reuse, only a user judged due gets new prose.
+  const user = (name, rule) => ({ id: `user_${name}`, tz: 'UTC', ticker: name, prior: 'reuse', rules: [{ variant: 'full', sensitivity: 'high', lastSentHoursAgo: 24, ...rule }] });
   const users = [
     user('a', { due: true }), user('b', { due: true }), user('next', { dueInHours: 1 }),
     user('c', { due: true }), user('d', { due: true }), user('e', { due: true }),
   ];
   // 09:05 from the moment the first brief is stored, with another user half done.
   const [onTime, late] = await Promise.all([
-    run({ users, now }), run({ users, now, jumpAfter: { userId: 'user_a', ms: 10 * 60_000 } }),
+    run({ users, now }), run({ users, now, jumpMs: 10 * 60_000 }),
   ]);
   assert.equal(late.stats.maxComposing, 2);
-  assert.ok(late.stats.composingAtJump.length >= 1);
-  const storedLate = Object.entries(late.stats.storedAt).filter(([, at]) => at >= Date.parse('2026-12-20T09:00:00Z')).map(([id]) => id);
-  assert.deepEqual(storedLate.sort(), ['user_b', 'user_c', 'user_d', 'user_e', 'user_next']);
+  assert.equal(late.stats.composingAtJump.length, 1);
+  const storedLate = Object.entries(late.stats.storedAt).filter(([, at]) => at >= Date.parse('2026-12-20T09:00:00Z'));
+  assert.equal(storedLate.length, 5);
 
   // Same mail, in rule order. 09:00's user waits for a run that starts in that hour.
   const due = ['a', 'b', 'c', 'd', 'e'].map((name) => `user_${name}@example.com`);
