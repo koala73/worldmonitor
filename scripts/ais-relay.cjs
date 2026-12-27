@@ -1384,6 +1384,7 @@ const aisFeeds = aisFeedConfig.feeds.map((feed) => ({
   queue: [],
   queueReadIndex: 0,
   drainScheduled: false,
+  messageCount: 0,
 }));
 const clients = new Set();
 let messageCount = 0;
@@ -11757,6 +11758,7 @@ function updateVesselChokepoints(mmsi, lat, lon) {
 
 function processRawUpstreamMessage(feed, raw, { onFeedError, sendSubscription }) {
   messageCount++;
+  feed.messageCount++;
   if (messageCount % 5000 === 0) {
     const mem = process.memoryUsage();
     console.log(`[Relay] ${messageCount} msgs, ${clients.size} ws-clients, ${vessels.size} vessels, queue=${aisFeeds.reduce((sum, item) => sum + getUpstreamQueueSize(item), 0)}, dropped=${droppedMessages}, rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB, cache: opensky=${openskyResponseCache.size} opensky_neg=${openskyNegativeCache.size} rss_feed=${rssResponseCache.size} rss_neg=${rssNegativeCache.size} rss_backoff=${rssFailureCount.size}`);
@@ -11790,7 +11792,7 @@ function processRawUpstreamMessage(feed, raw, { onFeedError, sendSubscription })
   // Heavily throttled WS fanout: every 50th message only
   // The app primarily uses HTTP snapshot polling, WS is for rare external consumers
   // Most AIS licences forbid passing raw frames on, so each feed must opt in.
-  if (feed.allowRawForward && clients.size > 0 && messageCount % 50 === 0) {
+  if (feed.allowRawForward && clients.size > 0 && feed.messageCount % 50 === 0) {
     const message = raw.toString();
     for (const client of clients) {
       if (client.readyState === WebSocket.OPEN) {

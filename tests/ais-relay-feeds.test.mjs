@@ -271,6 +271,35 @@ describe('ais-relay feed selection', { concurrency: 3 }, () => {
     assert.equal(openwaters.connections.length, 1);
   });
 
+  test('a second feed does not change which aisstream.io frames reach WebSocket clients', async (t) => {
+    let primary;
+    let secondary;
+    const aisstream = await fakeProvider(t, (socket) => { primary = socket; });
+    const openwaters = await fakeProvider(t, (socket) => { secondary = socket; });
+    const relay = await startRelay(t, {
+      AISSTREAM_API_KEY: 'as_test', AISSTREAM_URL: aisstream.url,
+      AIS_SECONDARY_FEED_PROVIDER: 'openwaters', OPENWATERS_API_KEY: 'ow_test', OPENWATERS_STREAM_URL: openwaters.url,
+    });
+    const client = new WebSocket(`ws://127.0.0.1:${relay.port}`, { headers: auth });
+    const forwarded = [];
+    client.on('message', (raw) => forwarded.push(JSON.parse(raw).MetaData.MMSI));
+    await once(client, 'open');
+    t.after(() => client.terminate());
+    await until(() => primary && secondary, 'both subscriptions');
+
+    let vessels = 0;
+    const send = async (socket, count) => {
+      for (let i = 0; i < count; i++) socket.send(aisstreamPosition(230100001 + vessels++, 1, 1));
+      await until(async () => (await relay.snapshot()).status?.vessels === vessels, `${vessels} vessels`);
+    };
+    // The 50th frame overall is Open Waters; the 50th from aisstream.io comes after it.
+    await send(primary, 49);
+    await send(secondary, 1);
+    await send(primary, 1);
+    await flushFrames(client);
+    assert.deepEqual(forwarded, [230100051]);
+  });
+
   test('a secondary feed adds its ships, and each row and the snapshot name their source', async (t) => {
     const aisstream = await fakeProvider(t, (socket) => {
       socket.send(aisstreamStatic(230000001, 80, 'PRIMARY TANKER'));
