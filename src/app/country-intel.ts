@@ -757,33 +757,10 @@ export class CountryIntelManager implements AppModule {
       });
       const militarySummary = this.buildMilitarySummary(code, country);
       page.updateMilitaryActivity?.(militarySummary);
-      if (signalGeneration === presentation.refreshGeneration) {
-        page.updateSignals?.({ ...signals, ...this.getQualifiedMilitaryCounts(code) }, militarySummary.coverageNotes);
-        try {
-          const signalDetails = await this.buildSignalDetails(code);
-          if (token === this.briefRequestToken && this.isCurrentPresentation(presentation) && signalGeneration === presentation.refreshGeneration) {
-            presentation.signalDetailsPending = false;
-            if (signalDetails) page.updateSignalDetails?.(signalDetails);
-            if (this.qualifiedSignals?.countryCode === code) page.updateQualifiedCountrySignals?.(this.qualifiedSignals);
-          }
-        } catch (err) {
-          console.warn('[CountryBrief] signal details unavailable:', err);
-          if (token === this.briefRequestToken && this.isCurrentPresentation(presentation) && signalGeneration === presentation.refreshGeneration) {
-            presentation.signalDetailsPending = false;
-            page.setSectionFailure?.('signals', 'unavailable', 'Aggregate severity and recent high-severity observations are unavailable.');
-          }
-        }
-      }
-      if (!this.isCurrentPresentation(presentation)) return;
-      this.renderCountryEconomics(presentation);
-
-      const filteredNews = this.ctx.allNews.filter((item) => (
-        CountryIntelManager.isCountryHeadline(item.title, country, code)
-      )).sort((a, b) => {
-        const severityDelta = this.newsSeverityRank(b) - this.newsSeverityRank(a);
-        if (severityDelta !== 0) return severityDelta;
-        return effectivePubDateMs(b) - effectivePubDateMs(a);
-      });
+      // Nothing here needs the signal reads below, which can take seconds.
+      const loadedNews = this.ctx.allNews;
+      let filteredNews = this.getLoadedCountryNews(country, code);
+      let countryHeadlines: NewsItem[] = [];
       page.updateNews(filteredNews);
       const countrySearchTerms = CountryIntelManager.getCountrySearchTerms(country, code);
       const coverageSignal = this.startCountryCoverageRequest();
@@ -801,7 +778,7 @@ export class CountryIntelManager implements AppModule {
             || token !== this.briefRequestToken
             || this.ctx.countryBriefPage?.getCode() !== code
           ) return;
-          const countryHeadlines = coverage.headlines.filter(item => (
+          countryHeadlines = coverage.headlines.filter(item => (
             CountryIntelManager.isCountryHeadline(item.title, country, code)
           ));
           if (countryHeadlines.length > 0) page.updateNews([...filteredNews, ...countryHeadlines]);
@@ -831,6 +808,40 @@ export class CountryIntelManager implements AppModule {
         .catch(() => {});
 
       void this.mountCountryTimeline(code, country);
+      if (!isCountryGeometryLoaded()) {
+        // Events placed only by coordinates need the country outline.
+        void preloadCountryGeometry()
+          .then(() => {
+            if (this.isCurrentPresentation(presentation)) return this.refreshOpenTimeline();
+          })
+          .catch(() => {});
+      }
+
+      if (signalGeneration === presentation.refreshGeneration) {
+        page.updateSignals?.({ ...signals, ...this.getQualifiedMilitaryCounts(code) }, militarySummary.coverageNotes);
+        try {
+          const signalDetails = await this.buildSignalDetails(code);
+          if (token === this.briefRequestToken && this.isCurrentPresentation(presentation) && signalGeneration === presentation.refreshGeneration) {
+            presentation.signalDetailsPending = false;
+            if (signalDetails) page.updateSignalDetails?.(signalDetails);
+            if (this.qualifiedSignals?.countryCode === code) page.updateQualifiedCountrySignals?.(this.qualifiedSignals);
+          }
+        } catch (err) {
+          console.warn('[CountryBrief] signal details unavailable:', err);
+          if (token === this.briefRequestToken && this.isCurrentPresentation(presentation) && signalGeneration === presentation.refreshGeneration) {
+            presentation.signalDetailsPending = false;
+            page.setSectionFailure?.('signals', 'unavailable', 'Aggregate severity and recent high-severity observations are unavailable.');
+          }
+        }
+      }
+      if (!this.isCurrentPresentation(presentation)) return;
+      this.renderCountryEconomics(presentation);
+
+      if (this.ctx.allNews !== loadedNews) {
+        // News that loaded during the signal reads; nothing else redraws it.
+        filteredNews = this.getLoadedCountryNews(country, code);
+        page.updateNews([...filteredNews, ...countryHeadlines]);
+      }
 
       try {
         const context: Record<string, unknown> = {};
@@ -1020,6 +1031,16 @@ export class CountryIntelManager implements AppModule {
     if (!page?.isVisible()) return false;
     const activeCode = page.getCode();
     return !!activeCode && activeCode !== '__loading__' && activeCode !== '__error__';
+  }
+
+  private getLoadedCountryNews(country: string, code: string): NewsItem[] {
+    return this.ctx.allNews.filter((item) => (
+      CountryIntelManager.isCountryHeadline(item.title, country, code)
+    )).sort((a, b) => {
+      const severityDelta = this.newsSeverityRank(b) - this.newsSeverityRank(a);
+      if (severityDelta !== 0) return severityDelta;
+      return effectivePubDateMs(b) - effectivePubDateMs(a);
+    });
   }
 
   private isCurrentPresentation(presentation: CountryPresentation): boolean {
