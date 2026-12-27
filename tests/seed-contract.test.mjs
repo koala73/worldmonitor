@@ -178,7 +178,8 @@ function typeMembers(type) {
   return type ? (type.isUnion() ? type.types : [type]) : [];
 }
 
-function inspectSeedOptions(source, checker) {
+function inspectSeedOptions(source, program) {
+  const checker = program.getTypeChecker();
   function isRunner(node, seen = new Set()) {
     if (seen.has(node)) return false;
     seen.add(node);
@@ -209,7 +210,7 @@ function inspectSeedOptions(source, checker) {
 
   const calls = [];
   const mutations = [];
-  const spreads = [];
+  const copies = [];
   const lineOf = (node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 
   function recordMutation(target, node, value) {
@@ -229,6 +230,12 @@ function inspectSeedOptions(source, checker) {
     mutations.push({ node, line: lineOf(node), field, shape, action: value ? 'assign a possibly nullish value to' : 'delete' });
   }
 
+  function recordCopy(node, input, output) {
+    while (ts.isParenthesizedExpression(output.parent)) output = output.parent;
+    const target = ts.isVariableDeclaration(output.parent) ? output.parent.name : output;
+    copies.push({ node, source: checker.getTypeAtLocation(input), target: checker.getTypeAtLocation(target) });
+  }
+
   function visit(node) {
     if (ts.isDeleteExpression(node)) {
       recordMutation(node.expression, node);
@@ -238,12 +245,17 @@ function inspectSeedOptions(source, checker) {
       recordMutation(node.left, node, node.right);
     }
     if (ts.isObjectLiteralExpression(node)) {
-      const target = ts.isVariableDeclaration(node.parent) ? node.parent.name : node;
       for (const property of node.properties) {
         if (ts.isSpreadAssignment(property)) {
-          spreads.push({ node: property, source: checker.getTypeAtLocation(property.expression), target: checker.getTypeAtLocation(target) });
+          recordCopy(property, property.expression, node);
         }
       }
+    }
+    if (ts.isCallExpression(node) && node.arguments.length === 1 && ts.isPropertyAccessExpression(node.expression)
+      && node.expression.name.text === 'freeze'
+      && checker.getSymbolAtLocation(node.expression.name)?.declarations?.some((declaration) =>
+        program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) {
+      recordCopy(node, node.arguments[0], node);
     }
     if (ts.isCallExpression(node) && isRunner(ts.skipOuterExpressions(node.expression))) {
       const key = argumentType(node.arguments, 2);
@@ -265,7 +277,7 @@ function inspectSeedOptions(source, checker) {
     ts.forEachChild(node, visit);
   }
   visit(source);
-  return { calls, mutations, spreads };
+  return { calls, mutations, copies };
 }
 
 function scriptPath(root, filename, paths = path) {
@@ -292,10 +304,10 @@ function seedSources(program, root) {
   for (const source of program.getSourceFiles()) {
     const file = scriptPath(root, source.fileName);
     if (!file || source.isDeclarationFile || program.isSourceFileFromExternalLibrary(source)) continue;
-    const inspected = inspectSeedOptions(source, checker);
+    const inspected = inspectSeedOptions(source, program);
     sources.push({ file, ...inspected });
     for (const { shape, node } of inspected.calls) trackRead(shape, node);
-    for (const copy of inspected.spreads) {
+    for (const copy of inspected.copies) {
       if (!copiesByType.has(copy.target)) copiesByType.set(copy.target, []);
       copiesByType.get(copy.target).push(copy);
     }
@@ -306,13 +318,13 @@ function seedSources(program, root) {
     for (const { source, node } of copiesByType.get(type) ?? []) trackRead(source, node);
   }
 
-  function blockOf(node) {
-    return ts.findAncestor(node, (parent) => ts.isBlock(parent) || ts.isSourceFile(parent));
+  function executionScope(node) {
+    return ts.findAncestor(node, (parent) => ts.isBlock(parent) || ts.isSourceFile(parent) || ts.isFunctionLike(parent));
   }
 
   function mayAffectRead(write, read) {
-    const block = blockOf(write);
-    return block !== blockOf(read)
+    const block = executionScope(write);
+    return block !== executionScope(read)
       || !(ts.isSourceFile(block) || ts.isFunctionLike(block.parent))
       || write.getStart() < read.getStart();
   }
@@ -474,6 +486,33 @@ test('seeder option scan checks spread values at the time of the copy', () => {
   `).filter(({ file }) => file === 'seed-contract-entry.mjs');
   assert.deepEqual(entry.calls.map(({ missing }) => missing), [[], []]);
   assert.deepEqual(entry.mutations.map(({ field }) => field), ['ttlSeconds']);
+});
+
+test('seeder option scan follows spreads wrapped in Object.freeze', () => {
+  const [entry] = fixtureSources(`
+    import { runSeed } from './_seed-utils.mjs';
+    const original = { validateFn: () => true, declareRecords: () => 1, ttlSeconds: 60,
+      sourceVersion: 'v1', schemaVersion: 1, maxStaleMin: 30 };
+    delete original.declareRecords;
+    const frozen = Object.freeze({ ...original });
+    original.ttlSeconds = undefined;
+    runSeed('d', 'r', 'key', () => [], frozen);
+  `).filter(({ file }) => file === 'seed-contract-entry.mjs');
+  assert.deepEqual(entry.calls.map(({ missing }) => missing), [[]]);
+  assert.deepEqual(entry.mutations.map(({ field }) => field), ['declareRecords']);
+});
+
+test('seeder option scan checks writes before calls made through concise helpers', () => {
+  const [entry] = fixtureSources(`
+    import { runSeed } from './_seed-utils.mjs';
+    const options = { validateFn: () => true, declareRecords: () => 1, ttlSeconds: 60,
+      sourceVersion: 'v1', schemaVersion: 1, maxStaleMin: 30 };
+    const seed = () => runSeed('d', 'r', 'key', () => [], options);
+    delete options.declareRecords;
+    seed();
+  `).filter(({ file }) => file === 'seed-contract-entry.mjs');
+  assert.deepEqual(entry.calls.map(({ missing }) => missing), [[]]);
+  assert.deepEqual(entry.mutations.map(({ field }) => field), ['declareRecords']);
 });
 
 test('seeder option scan accepts TypeScript paths with Windows separators and stable fixture keys', () => {
