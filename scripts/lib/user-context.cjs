@@ -53,12 +53,6 @@ async function fetchUserPreferences(userId, variant, opts = {}) {
   }
 }
 
-/**
- * Extract actionable user context from the raw Convex preferences blob.
- *
- * @param {Record<string, unknown> | null} prefs - Raw data blob from userPreferences
- * @returns {{ tickers: string[], airports: string[], airlines: string[], frameworkName: string | null, enabledPanels: string[], disabledFeeds: string[] }}
- */
 // Cloud preferences store every value as a localStorage string. Arrays and
 // objects are JSON-encoded, so read both those strings and already-decoded
 // values. Malformed JSON is treated as a missing preference.
@@ -82,15 +76,28 @@ const BUILT_IN_FRAMEWORK_NAMES = {
   'red-team': "Red Team Devil's Advocate",
 };
 
+// The longest catalog feed name is 40 characters. Longer entries are dropped,
+// not cut, because a cut name can match a different panel or feed.
+const MAX_PREFERENCE_TEXT_LENGTH = 100;
+
 // Cloud preference entries are attacker-controlled JSON, so every element that
-// reaches a prompt must be a non-empty string.
-function normalizeStringList(values, limit) {
-  return values
-    .filter(v => typeof v === 'string' && v.trim())
-    .map(v => v.trim())
-    .slice(0, limit);
+// reaches a prompt must be a short, non-empty, single-line string.
+function normalizePreferenceText(value) {
+  if (typeof value !== 'string') return '';
+  const text = value.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return text.length <= MAX_PREFERENCE_TEXT_LENGTH ? text : '';
 }
 
+function normalizeStringList(values, limit) {
+  return values.map(normalizePreferenceText).filter(Boolean).slice(0, limit);
+}
+
+/**
+ * Extract actionable user context from the raw Convex preferences blob.
+ *
+ * @param {Record<string, unknown> | null} prefs - Raw data blob from userPreferences
+ * @returns {{ tickers: string[], airports: string[], airlines: string[], frameworkName: string | null, enabledPanels: string[], disabledFeeds: string[] }}
+ */
 function extractUserContext(prefs) {
   const ctx = {
     tickers: [],
@@ -104,10 +111,7 @@ function extractUserContext(prefs) {
 
   const watchlist = parsePreferenceValue(prefs['wm-market-watchlist-v1']);
   if (Array.isArray(watchlist)) {
-    ctx.tickers = watchlist
-      .filter(w => w && typeof w === 'object' && typeof w.symbol === 'string' && w.symbol.trim())
-      .map(w => w.symbol.trim())
-      .slice(0, 20);
+    ctx.tickers = normalizeStringList(watchlist.map(w => w?.symbol), 20);
   }
 
   const aviation = parsePreferenceValue(prefs['aviation:watchlist:v1']);
@@ -126,34 +130,38 @@ function extractUserContext(prefs) {
   if (Array.isArray(frameworks)) {
     importedFrameworks = frameworks;
   } else if (frameworks && typeof frameworks === 'object') {
-    if (typeof frameworks.activeId === 'string') selectedFrameworkId = frameworks.activeId;
     if (Array.isArray(frameworks.frameworks)) importedFrameworks = frameworks.frameworks;
+    if (typeof frameworks.activeId === 'string' && importedFrameworks.some(f => f?.id === frameworks.activeId)) {
+      selectedFrameworkId = frameworks.activeId;
+    }
   }
   if (!selectedFrameworkId && panelFrameworks && typeof panelFrameworks === 'object' && !Array.isArray(panelFrameworks)) {
-    const insightsFramework = panelFrameworks.insights;
-    if (typeof insightsFramework === 'string' && insightsFramework) selectedFrameworkId = insightsFramework;
+    selectedFrameworkId = [panelFrameworks.insights, ...Object.values(panelFrameworks)]
+      .find(v => v && typeof v === 'string');
   }
   if (selectedFrameworkId) {
     const imported = importedFrameworks.find(f => f && typeof f === 'object' && f.id === selectedFrameworkId && typeof f.name === 'string' && f.name);
     const builtIn = Object.hasOwn(BUILT_IN_FRAMEWORK_NAMES, selectedFrameworkId)
       ? BUILT_IN_FRAMEWORK_NAMES[selectedFrameworkId]
       : undefined;
-    ctx.frameworkName = imported ? imported.name : builtIn ?? selectedFrameworkId;
+    ctx.frameworkName = normalizePreferenceText(imported ? imported.name : builtIn ?? selectedFrameworkId) || null;
   }
 
   const panels = parsePreferenceValue(prefs['worldmonitor-panels']);
   if (Array.isArray(panels)) {
-    ctx.enabledPanels = panels.filter(p => typeof p === 'string').slice(0, 30);
+    ctx.enabledPanels = normalizeStringList(panels, 30);
   } else if (panels && typeof panels === 'object') {
-    ctx.enabledPanels = Object.entries(panels)
-      .filter(([, config]) => config === true || (config && typeof config === 'object' && config.enabled === true))
-      .map(([key]) => key)
-      .slice(0, 30);
+    ctx.enabledPanels = normalizeStringList(
+      Object.entries(panels)
+        .filter(([, config]) => config === true || (config && typeof config === 'object' && config.enabled === true))
+        .map(([key]) => key),
+      30,
+    );
   }
 
   const disabled = parsePreferenceValue(prefs['worldmonitor-disabled-feeds']);
   if (Array.isArray(disabled)) {
-    ctx.disabledFeeds = disabled.filter(d => typeof d === 'string').slice(0, 20);
+    ctx.disabledFeeds = normalizeStringList(disabled, 20);
   }
 
   return ctx;

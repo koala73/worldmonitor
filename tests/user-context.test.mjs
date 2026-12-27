@@ -138,6 +138,58 @@ describe('extractUserContext from cloud-synced preference strings', () => {
     assert.doesNotThrow(() => formatUserProfile(ctx, 'aviation'));
   });
 
+  it('skips every malformed watchlist entry and keeps the valid ones', () => {
+    const ctx = extractUserContext({
+      'wm-market-watchlist-v1': JSON.stringify([
+        null, 'TSLA', 5, true, [], ['X'], {}, { symbol: null }, { symbol: ['A'] }, { symbol: 'MSFT' },
+      ]),
+    });
+    assert.deepEqual(ctx.tickers, ['MSFT']);
+  });
+
+  // Every field lands on its own line of the prompt, so no value may carry a
+  // line break, be blank, or be long enough to crowd out the rest.
+  for (const [label, encode] of [['JSON strings', JSON.stringify], ['decoded values', v => v]]) {
+    it(`keeps odd text out of every profile line (${label})`, () => {
+      const huge = 'A'.repeat(60_000);
+      const odd = ['', '  ', huge, 'one\n\u2028two\u0000'];
+      const profile = formatUserProfile(extractUserContext({
+        'wm-market-watchlist-v1': encode(odd.map(symbol => ({ symbol }))),
+        'aviation:watchlist:v1': encode({ airports: odd, airlines: odd }),
+        'wm-analysis-frameworks': encode([{ id: 'custom-1', name: 'one\ntwo' }]),
+        'wm-panel-frameworks': encode({ insights: 'custom-1' }),
+        'worldmonitor-panels': encode(Object.fromEntries(odd.map(key => [key, { enabled: true }]))),
+        'worldmonitor-disabled-feeds': encode(odd),
+      }), 'full');
+      assert.equal(profile, [
+        'Variant: full',
+        'Watches: one two',
+        'Monitors airports: one two',
+        'Monitors airlines: one two',
+        'Analysis framework: one two',
+        'Active domains: one two',
+        'Ignores: one two',
+      ].join('\n'));
+
+      const oversized = extractUserContext({
+        'wm-panel-frameworks': encode({ insights: huge }),
+        'worldmonitor-panels': encode(odd),
+      });
+      assert.equal(oversized.frameworkName, null);
+      assert.deepEqual(oversized.enabledPanels, ['one two']);
+    });
+  }
+
+  it('falls back to another panel framework when insights has none', () => {
+    for (const encode of [JSON.stringify, v => v]) {
+      const ctx = extractUserContext({
+        'wm-analysis-frameworks': encode({ activeId: 'gone', frameworks: [] }),
+        'wm-panel-frameworks': encode({ insights: null, deduction: 'pmesii' }),
+      });
+      assert.equal(ctx.frameworkName, 'PMESII-PT Analysis');
+    }
+  });
+
   it('treats malformed JSON as missing preferences', () => {
     const ctx = extractUserContext({
       'wm-market-watchlist-v1': '{not json',
