@@ -9,36 +9,36 @@
  */
 
 import { loadEnvFile, CHROME_UA, getRedisCredentials, logSeedResult, extendExistingTtl } from './_seed-utils.mjs';
+import { createWarmPingFetch, resolveWarmPingApiBase, warmPingSkipReason } from './lib/warm-ping-api.mjs';
 
 loadEnvFile(import.meta.url);
 
-const RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1/list-service-statuses';
+const RPC_PATH = '/api/infrastructure/v1/list-service-statuses';
 const CANONICAL_KEY = 'infra:service-statuses:v1';
 
 // Defense-in-depth auth — see seed-infra.mjs for the same pattern + rationale.
-// Set WORLDMONITOR_RELAY_KEY on the Railway service to a value already
-// present in Vercel's WORLDMONITOR_VALID_KEYS.
-const RELAY_API_KEY = process.env.WORLDMONITOR_RELAY_KEY || '';
-
 function warmPingHeaders() {
-  const h = {
+  return {
     'Content-Type': 'application/json',
     'User-Agent': CHROME_UA,
     Origin: 'https://worldmonitor.app',
   };
-  if (RELAY_API_KEY) h['X-WorldMonitor-Key'] = RELAY_API_KEY;
-  return h;
 }
 
 async function warmPing() {
+  const skipReason = warmPingSkipReason();
+  if (skipReason) {
+    console.log(`SKIP: ${skipReason}`);
+    process.exit(0);
+  }
   const startMs = Date.now();
   console.log('=== infra:service-statuses Warm Ping ===');
   console.log(`  Key:     ${CANONICAL_KEY}`);
-  console.log(`  Target:  ${RPC_URL}`);
+  console.log(`  Target:  ${resolveWarmPingApiBase()}${RPC_PATH}`);
 
   let data;
   try {
-    const resp = await fetch(RPC_URL, {
+    const resp = await createWarmPingFetch()(RPC_PATH, {
       method: 'POST',
       headers: warmPingHeaders(),
       body: '{}',
@@ -46,8 +46,7 @@ async function warmPing() {
     });
 
     if (!resp.ok) {
-      const keyNote = RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — Origin-only auth)';
-      throw new Error(`RPC failed: HTTP ${resp.status}${keyNote}`);
+      throw new Error(`RPC failed: HTTP ${resp.status}`);
     }
     data = await resp.json();
   } catch (err) {

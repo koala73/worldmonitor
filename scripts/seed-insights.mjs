@@ -55,6 +55,7 @@ export {
   composeInsightsSynthesis,
   resolveInsightsSynthesis,
 };
+import { createWarmPingFetch, warmPingSkipReason } from './lib/warm-ping-api.mjs';
 import { buildLlmCallEvent, emitLlmEvents, flushPendingLlmEvents } from './lib/llm-telemetry.cjs';
 import {
   OPENROUTER_FREE_BACKUP_MODEL,
@@ -116,12 +117,6 @@ const THREAT_HISTORY_DAY_MS = 24 * 60 * 60 * 1000;
 // (pinned by tests/seed-insights-threat-history.test.mjs). A category at the
 // cap may have dropped older items; one below it is complete.
 export const DIGEST_CATEGORY_CAP = 20;
-
-// Defense-in-depth auth — see seed-infra.mjs for the same pattern + rationale.
-// Set WORLDMONITOR_RELAY_KEY on the Railway service (must match a value in
-// Vercel's WORLDMONITOR_VALID_KEYS). Origin alone is no longer reliable
-// because CF/Vercel intermediaries may strip it and CF can cache the 401.
-const RELAY_API_KEY = process.env.WORLDMONITOR_RELAY_KEY || '';
 
 // Digest items store proto enum strings (THREAT_LEVEL_HIGH etc.) from toProtoItem().
 // Normalize to client-side lowercase values before propagating into insights output.
@@ -781,14 +776,12 @@ function buildImportanceObservability(clusters, topStories) {
 }
 
 export async function warmDigestCache(language = 'en') {
-  const apiBase = process.env.API_BASE_URL || 'https://api.worldmonitor.app';
   const headers = {
     'User-Agent': CHROME_UA,
     Origin: 'https://worldmonitor.app',
   };
-  if (RELAY_API_KEY) headers['X-WorldMonitor-Key'] = RELAY_API_KEY;
   try {
-    const resp = await fetch(`${apiBase}/api/news/v1/list-feed-digest?variant=full&lang=${encodeURIComponent(language)}`, {
+    const resp = await createWarmPingFetch()(`/api/news/v1/list-feed-digest?variant=full&lang=${encodeURIComponent(language)}`, {
       headers,
       signal: AbortSignal.timeout(30_000),
     });
@@ -805,8 +798,8 @@ export async function warmDigestCache(language = 'en') {
       }
       console.warn(`  Digest warm returned no acceptable ${language} digest`);
     } else {
-      const keyNote = RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — Origin-only auth)';
-      console.warn(`  Digest warm failed: HTTP ${resp.status}${keyNote}`);
+      const reason = warmPingSkipReason();
+      console.warn(`  Digest warm failed: HTTP ${resp.status}${reason ? ` (${reason})` : ''}`);
     }
   } catch (err) {
     console.warn(`  Digest warm failed: ${err.message}`);
