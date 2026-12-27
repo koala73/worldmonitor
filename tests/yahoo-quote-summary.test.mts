@@ -254,6 +254,61 @@ describe('Yahoo quoteSummary cookie + crumb session', () => {
     assert.ok(warnings.some((line) => line.includes('payout bootstrap failed')));
   });
 
+  it('cancels unused cookie and non-OK crumb bodies before releasing bootstrap signals', async () => {
+    const cancelled: string[] = [];
+    const trackedResponse = (label: string, body: string, init: ResponseInit) => new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(body));
+          controller.close();
+        },
+        cancel() {
+          cancelled.push(label);
+        },
+      }),
+      init,
+    );
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url.includes('fc.yahoo.com')) {
+        return trackedResponse('cookie', '', {
+          status: 404,
+          headers: { 'set-cookie': `${YAHOO_TEST_COOKIE}; Path=/` },
+        });
+      }
+      if (url.includes('/v1/test/getcrumb')) {
+        return trackedResponse('crumb-fail', 'Too Many Requests', { status: 429 });
+      }
+      throw new Error(`quoteSummary must not run after crumb failure: ${url}`);
+    }) as typeof fetch;
+
+    assert.equal((await fetchYahooAnalystData('AAPL')).analystConsensus.total, 0);
+    assert.deepEqual(cancelled, ['cookie', 'crumb-fail']);
+
+    cancelled.length = 0;
+    __resetYahooQuoteSummaryForTests();
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url.includes('fc.yahoo.com')) {
+        return trackedResponse('cookie', '', {
+          status: 404,
+          headers: { 'set-cookie': `${YAHOO_TEST_COOKIE}; Path=/` },
+        });
+      }
+      if (url.includes('/v1/test/getcrumb')) {
+        return trackedResponse('crumb-ok', YAHOO_TEST_CRUMB, { status: 200 });
+      }
+      if (url.includes('/v10/finance/quoteSummary/')) {
+        return new Response(JSON.stringify(analystPayload), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    assert.equal((await fetchYahooAnalystData('AAPL')).analystConsensus.total, 13);
+    assert.deepEqual(cancelled, ['cookie']);
+  });
+
   it('falls back to empty data when Yahoo stays unavailable after the crumb retry', async () => {
     let summaryCalls = 0;
     globalThis.fetch = (async (input: RequestInfo | URL) => {

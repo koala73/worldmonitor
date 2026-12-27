@@ -108,6 +108,10 @@ async function bootstrapFetch(
   }
 }
 
+async function cancelUnusedBody(response: Response): Promise<void> {
+  await response.body?.cancel().catch(() => undefined);
+}
+
 function cookieHeaderFromFetchResponse(response: Response): string {
   const headers = response.headers as Headers & { getSetCookie?: () => string[] };
   const values = typeof headers.getSetCookie === 'function'
@@ -261,6 +265,7 @@ async function bootstrapSession(abortSignal: AbortSignal): Promise<YahooSession>
       throw new Error(message);
     }
   } finally {
+    await cancelUnusedBody(cookieFetch.response);
     cookieFetch.release();
   }
 
@@ -289,6 +294,7 @@ async function bootstrapSession(abortSignal: AbortSignal): Promise<YahooSession>
     }
     crumb = parsed;
   } finally {
+    if (!crumbFetch.response.ok) await cancelUnusedBody(crumbFetch.response);
     crumbFetch.release();
   }
 
