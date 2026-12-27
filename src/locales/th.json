@@ -4886,6 +4886,11 @@
       "tabbedComparison": "การเปรียบเทียบแบบแท็บของเหตุการณ์ความขัดแย้งตามภูมิภาค"
     }
   },
+  "telegramReconnect": {
+    "label": "การแจ้งเตือนทาง Telegram",
+    "message": "หยุดส่งสรุปทาง Telegram ชั่วคราว โปรดยืนยันแชตในการตั้งค่าการแจ้งเตือน",
+    "action": "เชื่อมต่อ Telegram อีกครั้ง"
+  },
   "connectivity": {
     "offlineCached": "ออฟไลน์ — แสดงข้อมูลที่บันทึกไว้จาก {{freshness}}",
     "offlineUnavailable": "ออฟไลน์ — ข้อมูลสดใหม่ไม่พร้อมใช้งาน",

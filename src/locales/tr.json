@@ -4919,6 +4919,11 @@
       "tabbedComparison": "Çatışma olaylarının bölgeye göre sekmeli karşılaştırması"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegram bildirimleri",
+    "message": "Telegram özetlerinin gönderimi duraklatıldı. Bildirim ayarlarından sohbetinizi onaylayın.",
+    "action": "Telegram’ı yeniden bağla"
+  },
   "connectivity": {
     "offlineCached": "Çevrimdışı — {{freshness}} tarihli önbelleğe alınan veriler gösteriliyor.",
     "offlineUnavailable": "Çevrimdışı — canlı veriler şu anda kullanılamıyor.",

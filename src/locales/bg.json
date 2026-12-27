@@ -4919,6 +4919,11 @@
       "tabbedComparison": "Tabbowe porównanie zdarzeń konfliktowych według regionów"
     }
   },
+  "telegramReconnect": {
+    "label": "Известия в Telegram",
+    "message": "Обзорите в Telegram са спрени временно. Потвърдете чата си в настройките за известия.",
+    "action": "Свържете отново Telegram"
+  },
   "connectivity": {
     "offlineCached": "Офлайн — показани кеширани данни от {{freshness}}.",
     "offlineUnavailable": "Офлайн — живите данни временно недостъпни.",

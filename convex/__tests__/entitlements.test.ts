@@ -40,6 +40,46 @@ async function seedEntitlement(
 // ---------------------------------------------------------------------------
 
 describe("entitlement query", () => {
+  test("only prompts the eligible owner of an enabled legacy Telegram digest until confirmation", async () => {
+    const t = convexTest(schema, modules);
+    const userId = "user-test";
+    const owner = t.withIdentity({ subject: userId });
+    const snapshot = () => owner.query(api.entitlements.getEntitlementsForUser, {});
+    const rule = await t.run(async ctx => {
+      await ctx.db.insert("notificationChannels", {
+        userId, channelType: "telegram", verified: true, chatId: "12345", linkedAt: PAST,
+      });
+      return ctx.db.insert("alertRules", {
+        userId, variant: "full", enabled: true, channels: ["telegram"], digestMode: "daily",
+        sensitivity: "high", eventTypes: [], updatedAt: NOW,
+      });
+    });
+    expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
+    // A digest trial enables daily briefs but does not grant Telegram pairing.
+    await t.run(ctx => ctx.db.insert("digestTrials", {
+      userId, source: "settings", startedAt: NOW, endsAt: FUTURE,
+    }));
+    expect(await snapshot()).toHaveProperty("digestTrialEndsAt", FUTURE);
+    expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
+    await seedEntitlement(t);
+    expect(await snapshot()).toHaveProperty("telegramReconnectRequired", true);
+    await seedEntitlement(t, { userId: "other" });
+    expect(await t.withIdentity({ subject: "other" }).query(api.entitlements.getEntitlementsForUser, {}))
+      .not.toHaveProperty("telegramReconnectRequired");
+    await t.run(ctx => ctx.db.patch(rule, { enabled: false }));
+    expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
+    await t.run(ctx => ctx.db.patch(rule, { enabled: true, digestMode: "realtime" }));
+    expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
+    await t.run(ctx => ctx.db.patch(rule, { digestMode: "weekly", channels: ["email"] }));
+    expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
+    await t.run(ctx => ctx.db.patch(rule, { channels: ["telegram"] }));
+    const { token } = await t.mutation(internal.notificationChannels.createPairingTokenForUser, { userId });
+    await t.mutation(internal.notificationChannels.stagePairingToken, { token, chatId: "67890" });
+    expect(await snapshot()).toHaveProperty("telegramReconnectRequired", true);
+    await t.mutation(internal.notificationChannels.claimPairingToken, { token, chatId: "67890" });
+    expect(await snapshot()).not.toHaveProperty("telegramReconnectRequired");
+  });
+
   test("public query returns free-tier defaults when unauthenticated", async () => {
     const t = convexTest(schema, modules);
 

@@ -4923,6 +4923,11 @@
     "refresh": "Refresh",
     "all": "All"
   },
+  "telegramReconnect": {
+    "label": "Telegram notifications",
+    "message": "Telegram digests are paused. Confirm your chat in notification settings.",
+    "action": "Reconnect Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — showing cached data from {{freshness}}.",
     "offlineUnavailable": "Offline — live data is currently unavailable.",

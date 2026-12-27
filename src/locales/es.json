@@ -4952,6 +4952,11 @@
       "tabbedComparison": "Comparación con pestañas de eventos de conflicto por región"
     }
   },
+  "telegramReconnect": {
+    "label": "Notificaciones de Telegram",
+    "message": "Los resúmenes de Telegram están en pausa. Confirma tu chat en los ajustes de notificaciones.",
+    "action": "Volver a conectar Telegram"
+  },
   "connectivity": {
     "offlineCached": "Sin conexión — mostrando datos en caché de {{freshness}}.",
     "offlineUnavailable": "Sin conexión — los datos en vivo no están disponibles.",

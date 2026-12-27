@@ -4919,6 +4919,11 @@
       "tabbedComparison": "Tabblad-vergelijking van conflictgebeurtenissen per regio"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegram-meldingen",
+    "message": "De verzending van Telegram-overzichten is gepauzeerd. Bevestig je chat in de meldingsinstellingen.",
+    "action": "Telegram opnieuw verbinden"
+  },
   "connectivity": {
     "offlineCached": "Offline — gegevens uit cache van {{freshness}} worden weergegeven.",
     "offlineUnavailable": "Offline — live gegevens zijn momenteel niet beschikbaar.",

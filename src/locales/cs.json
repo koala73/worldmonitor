@@ -4985,6 +4985,11 @@
       "tabbedComparison": "Tabelované porovnání konfliktních událostí podle regionu"
     }
   },
+  "telegramReconnect": {
+    "label": "Oznámení přes Telegram",
+    "message": "Posílání přehledů přes Telegram je pozastaveno. Potvrďte chat v nastavení oznámení.",
+    "action": "Znovu připojit Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — zobrazuji data z mezipaměti z {{freshness}}.",
     "offlineUnavailable": "Offline — živá data nejsou aktuálně dostupná.",
