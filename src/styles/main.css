@@ -5434,6 +5434,12 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
   box-sizing: border-box;
 }
 
+.toast-notification.toast-notification--center {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+}
+
 .toast-notification-action {
   background: transparent;
   border: 1px solid var(--accent);

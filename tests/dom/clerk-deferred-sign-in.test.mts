@@ -321,6 +321,14 @@ describe('Sign In clicked before Clerk loads', () => {
       await vi.advanceTimersByTimeAsync(500);
       expect(document.activeElement).toBe(retry);
       expect(clerk.describeAuthFormState().controlCount).toBe(0);
+      if (state === 'hidden') {
+        backdrop.hidden = false;
+        await vi.advanceTimersByTimeAsync(500);
+        expect(dialog.contains(retry)).toBe(true);
+        backdrop.hidden = true;
+        await vi.advanceTimersByTimeAsync(500);
+        expect(retry!.parentElement?.parentElement).toBe(document.body);
+      }
       retry!.click();
       expect(fake.closeSignUp).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(state === 'closing' ? 199 : 1999);
@@ -361,6 +369,17 @@ describe('Sign In clicked before Clerk loads', () => {
       widget.destroy();
       vi.useRealTimers();
     }
+  });
+
+  it.each([true, false])('keeps a third status clear of both actions (retry first: %s)', async retryFirst => {
+    const { showToast } = await import('@/utils/toast');
+    const retry = () => showToast('Sign in failed', 30000, { label: 'Try again', onClick: vi.fn() }, true);
+    const undo = () => showToast('Preset applied', 8000, { label: 'Undo', onClick: vi.fn() });
+    const actions = retryFirst ? [retry(), undo()] : [undo(), retry()];
+    const status = showToast('Export failed', 4000, undefined, true);
+    expect(actions.every(action => action.isConnected)).toBe(true);
+    expect(actions.filter(action => action.classList.contains('toast-notification--raised'))).toHaveLength(1);
+    expect(status.classList.contains('toast-notification--center')).toBe(true);
   });
 
   it('keeps a focused preset Undo action available when a late sign-in warning appears', async () => {

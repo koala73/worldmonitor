@@ -846,25 +846,24 @@ function openClerkSurface(
       const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, button, /* preserveAction */ true);
       // Clerk makes controls outside its dialog inert. Keep our notice in
       // its focus scope without taking focus from the user's current action.
-      const dialog = document.querySelector<HTMLElement>('.cl-modalBackdrop [role="dialog"][aria-modal="true"]');
-      if (dialog && !authControlRejection(dialog)) dialog.append(notice);
       notice.style.zIndex = String(CLERK_MODAL_Z_INDEX + 1);
       signal.addEventListener('abort', () => notice.remove(), { once: true });
-      if (button) {
-        const dismissIfReady = () => {
-          if (retrying || !notice.isConnected) return;
-          if (readyOrDismissed()) notice.remove();
-          else setTimeout(dismissIfReady, 500);
-        };
-        setTimeout(dismissIfReady, 500);
-      }
+      const placeNotice = () => {
+        if (retrying || !notice.parentElement) return;
+        if (button && readyOrDismissed()) return notice.remove();
+        const dialog = document.querySelector<HTMLElement>('.cl-modalBackdrop [aria-modal="true"]');
+        const host = dialog && !authControlRejection(dialog) ? dialog : document.body;
+        if (notice.parentElement !== host) host.append(notice);
+        if (button) setTimeout(placeNotice, 500);
+      };
+      placeNotice();
       return notice;
     };
     whenVisible(() => {
       if (readyOrDismissed()) return;
       if (failure) return onFail('ui-components-not-ready')(failure.error);
       emitStatus('delayed');
-      const loading = showNotice(signingIn ? 'Sign in is still loading…' : 'Create account is still loading…');
+      const loading = showNotice(`${signingIn ? 'Sign in' : 'Create account'} is still loading…`);
       void waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
         signal,
         isOpen: readyOrDismissed,

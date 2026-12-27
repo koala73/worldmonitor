@@ -4,7 +4,9 @@ export interface ToastAction {
 }
 
 const preservedActions = new WeakSet<Element>();
-const raised = 'toast-notification--raised';
+const toastClass = 'toast-notification';
+const raised = `${toastClass}--raised`;
+const actionClass = `${toastClass}--action`;
 
 /**
  * Minimal body-level transient toast shared across dashboard surfaces.
@@ -14,12 +16,16 @@ const raised = 'toast-notification--raised';
  */
 export function showToast(msg: string, durationMs = 4000, action?: ToastAction, preserveAction = false): HTMLDivElement {
   const el = document.createElement('div');
-  el.className = 'toast-notification';
-  document.querySelectorAll('.toast-notification').forEach(toast => {
-    if (preservedActions.has(toast) || (preserveAction && toast.classList.contains('toast-notification--action'))) {
-      el.classList.toggle(raised, !toast.classList.contains(raised));
+  el.className = toastClass;
+  let topOccupied = false;
+  let bottomOccupied = false;
+  document.querySelectorAll(`.${toastClass}`).forEach(toast => {
+    if (preservedActions.has(toast) || (preserveAction && toast.classList.contains(actionClass))) {
+      if (toast.classList.contains(raised)) topOccupied = true;
+      else bottomOccupied = true;
     } else toast.remove();
   });
+  if (bottomOccupied) el.classList.add(topOccupied ? `${toastClass}--center` : raised);
   if (preserveAction && action) preservedActions.add(el);
   el.setAttribute('role', 'status');
 
@@ -35,14 +41,14 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction, 
   };
 
   if (action) {
-    el.classList.add('toast-notification--action');
+    el.classList.add(actionClass);
     const text = document.createElement('span');
     text.textContent = msg;
     el.appendChild(text);
 
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'toast-notification-action';
+    btn.className = `${toastClass}-action`;
     btn.textContent = action.label;
     let handled = false;
     btn.addEventListener('focus', () => {
