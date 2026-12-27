@@ -88,6 +88,26 @@ describe('product analytics opt-out', () => {
     expect(hook).toBeTypeOf('function');
   });
 
+  it('sends only known dashboard form outcomes and respects opt-out', () => {
+    const umami = installTracker();
+    sessionStorage.setItem('wm-content-attribution-v1', JSON.stringify({ campaign: 'fixture', capturedAt: Date.now() }));
+    const emit = (status: string, action = 'open-sign-in') =>
+      window.dispatchEvent(new CustomEvent('wm:auth-form-status', { detail: { status, action } }));
+    emit('delayed');
+    emit('recovered');
+    emit('persistent', 'open-sign-up');
+    emit('unknown');
+    emit('persistent', 'unknown');
+    sessionStorage.removeItem('wm-content-attribution-v1');
+    setAnalyticsOptOut(true);
+    emit('delayed');
+    expect(umami.track.mock.calls).toEqual([
+      ['auth-form-delayed', { action: 'open-sign-in' }],
+      ['auth-form-recovered', { action: 'open-sign-in' }],
+      ['auth-form-persistent', { action: 'open-sign-up' }],
+    ]);
+  });
+
   it('drops events, identity and queued calls after opting out', () => {
     track('panel-view' as never, { panel: 'queued-before-load' });
     setAnalyticsOptOut(true);
