@@ -334,7 +334,7 @@ describe('country headlines during the signal reads', () => {
     await vi.waitFor(() => expect(infrastructure()).toBeGreaterThan(early));
   });
 
-  it('draws the timeline and infrastructure once more at most when the outline was already loaded', async () => {
+  it('does not draw the timeline or infrastructure again when the outline was already loaded', async () => {
     const { log, open, signals } = createHarness();
     const opening = open();
     await vi.waitFor(() => expect(log.filter(entry => entry === 'infrastructure')).toHaveLength(2));

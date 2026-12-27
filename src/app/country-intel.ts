@@ -802,7 +802,8 @@ export class CountryIntelManager implements AppModule {
         });
 
       if (getCountryCentroid(code, ME_STRIKE_BOUNDS)) page.updateInfrastructure(code);
-      let drawnWithOutline = isCountryGeometryLoaded();
+      const openedWithOutline = isCountryGeometryLoaded();
+      let outlineFailed = false;
       const drawPlaces = () => {
         void Promise.all([
           preloadCountryGeometry(),
@@ -816,13 +817,12 @@ export class CountryIntelManager implements AppModule {
             }
           })
           .catch(() => {});
-        if (drawnWithOutline) return;
+        if (openedWithOutline) return;
         // Events placed only by coordinates need the country outline.
         void preloadCountryGeometry()
           .then(() => {
-            if (drawnWithOutline || !isCountryGeometryLoaded() || !this.isCurrentPresentation(presentation)) return;
-            drawnWithOutline = true;
-            return this.refreshOpenTimeline();
+            outlineFailed = !isCountryGeometryLoaded();
+            if (!outlineFailed && this.isCurrentPresentation(presentation)) return this.refreshOpenTimeline();
           })
           .catch(() => {});
       };
@@ -848,8 +848,7 @@ export class CountryIntelManager implements AppModule {
       }
       if (!this.isCurrentPresentation(presentation)) return;
       this.renderCountryEconomics(presentation);
-      // The early outline load can fail; try again now.
-      if (!drawnWithOutline) drawPlaces();
+      if (outlineFailed) drawPlaces();
 
       // News can load, or change severity, during the signal reads; nothing else redraws it.
       filteredNews = this.getLoadedCountryNews(country, code);
