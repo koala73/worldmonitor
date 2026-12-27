@@ -349,7 +349,7 @@ const MONTH_NUMBER = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, a
 const LOCAL_SCALES = [
   [/^(?:ترليون|تريليون|تریلیون)/u, 1e12],
   [/^(?:milliard|milliárd|miljard|milijard|miliard|miliar|milyar|mld|mrd|bilh[aã]o|bilh[oõ]es|миллиард|млрд|мільярд|милиард|δισεκατομμ|δισ(?:\.|(?!\p{L}))|مليار|میلیارد|tỷ)/iu, 1e9],
-  [/^(?:million|millió|millón|millones|milione|milioni|milh[aã]o|milh[oõ]es|miljoen|miljon|milijun|milion|milyon|mln|mio|миллион|млн|мільйон|милион|εκατομμ|εκατ(?:\.|(?!\p{L}))|ล้าน|مليون|ملايين|میلیون|triệu|juta)/iu, 1e6],
+  [/^(?:million|millió|millón|millones|milione|milioni|milioan|milh[aã]o|milh[oõ]es|miljoen|miljon|milijun|milion|milyon|mln|mio|миллион|млн|мільйон|милион|εκατομμ|εκατ(?:\.|(?!\p{L}))|ล้าน|مليون|ملايين|میلیون|triệu|juta)/iu, 1e6],
   [/^แสน/u, 1e5],
   [/^หมื่น/u, 1e4],
   [/^(?:tausend|tsd\.|mille(?!\p{L})|mila(?!\p{L})|mil(?!\p{L})|duizend|tusen|tusind|tys\.|tysi[aą]c|tysi[eę]cy|tis\.|tisíc|tisuć|ezer|mii(?!\p{L})|bin(?!\p{L})|тысяч|тыс\.|тисяч|хиляд|χιλιάδ|ألف|آلاف|هزار|हज़ार|हजार|nghìn|ngàn|ribu|พัน)/iu, 1e3],
@@ -372,6 +372,104 @@ const LANG_SCALES = {
 // not list (trillions). It says "scaled" with an unknown value, so only the
 // coefficient can be compared, and only with another scaled number.
 const SCALE_WORD_RE = /^(?:bilion|billón|billones|bili[aã]o|bili[oõ]es|bilj|bilyon|biliun|tril|трлн|трил|τρισ)/iu;
+
+// Headline money: "$700m", "$1.2b", "$10k". Only next to a currency symbol; a
+// bare "700m" may be metres. French moves it before the symbol ("700 M$", "1,2 Md$").
+const CURRENCY_BEFORE_RE = /[$\u20AC\u00A3\u00A5\u20B9][\u00A0\u202F ]?$/u;
+const MONEY_SUFFIX_RE = /^([kmb])(?![\p{L}\p{N}])/iu;
+const MONEY_SUFFIX_BEFORE_SYMBOL_RE = /^[\u00A0\u202F ]?(k|Md|M)[\u00A0\u202F ]?(?:US)?[$\u20AC\u00A3\u00A5\u20B9]/u;
+const MONEY_SUFFIXES = { k: 1e3, m: 1e6, b: 1e9, md: 1e9 };
+
+function moneyScale(before, after) {
+  const m = (CURRENCY_BEFORE_RE.test(before) && after.match(MONEY_SUFFIX_RE)) || after.match(MONEY_SUFFIX_BEFORE_SYMBOL_RE);
+  return m ? MONEY_SUFFIXES[m[1].toLowerCase()] : undefined;
+}
+
+// Numbers a translation correctly writes as a word (#12986). Only exact forms:
+// the Arabic dual is listed for nouns whose plural is a different word, because
+// "مدنيين" is both "two civilians" and "civilians", and "الأرجنتين" ends the same way.
+const AR_DUAL_STEMS = 'امرأت|امرات|قتيل|جندي|طفل|رجل|يوم|أسبوع|شهر|عام|ساعت|صاروخ|طائرت|سفينت|ناقلت';
+// "عامين ونصف" is two and a half; "ألفين وخمسمئة" is 2,500; "اثني عشر" is twelve.
+const AR_NO_FRACTION = '(?!\\p{L})(?!(?:\\s+\\p{L}+)?\\s+و(?:ال)?(?:نصف|ربع|ثلث))';
+const AR_NUMBER_STEMS = 'واحد|اثن|ثلاث|أربع|خمس|ست|سبع|ثمان|تسع|عشر|مئ|مائ|ألف|آلاف|ملي|تريليون|ترليون';
+const AR_NOT_COMPOUND = `${AR_NO_FRACTION}(?!\\s+(?:و(?:ال)?)?(?:${AR_NUMBER_STEMS}))`;
+const AR_DECADES = ['عشرين', 'ثلاثين', 'أربعين', 'خمسين', 'ستين', 'سبعين', 'ثمانين', 'تسعين'];
+const AR_ORDINALS = ['الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة'];
+const DE_SMALL = ['zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf'];
+const plainNumber = (value) => ({ values: [value], mantissas: [value], scaled: false, known: false });
+const scaledNumber = (coefficient, factor) => ({ values: [coefficient * factor], mantissas: [coefficient], scaled: true, known: true });
+const WORD_NUMBERS = {
+  ar: [
+    [/(?<!\p{L})واحدة?/u, plainNumber(1)],
+    [/(?<!\p{L})(?:اثن|اثنت)(?:ين|ان)/u, plainNumber(2)],
+        [/(?<!\p{L})[وفبلك]?ألف(?:ين|ان|ي)/u, scaledNumber(2, 1e3)],
+    [/(?<!\p{L})[وفبلك]?مليون(?:ين|ان|ي)/u, scaledNumber(2, 1e6)],
+    [/(?<!\p{L})[وفبلك]?مليار(?:ين|ان|ي)/u, scaledNumber(2, 1e9)],
+    [/(?<!\p{L})ثلاثية? الأبعاد/u, plainNumber(3)],
+  ].map(([re, number]) => [new RegExp(re.source + AR_NOT_COMPOUND, 'gu'), number]).concat(
+    [[new RegExp(`(?<!\\p{L})[وفبلك]?(?:${AR_DUAL_STEMS})(?:ين|ان)${AR_NO_FRACTION}`, 'gu'), plainNumber(2)]],
+    AR_DECADES.map((word, i) => [
+      new RegExp(`(?<!\\p{L})[وفبلك]?(?:ال)?${word}(?:يات|ات)(?!\\p{L})(?!\\s+القرن\\s+(?!الماضي|العشرين))`, 'gu'),
+      { ...plainNumber(1920 + i * 10), decade: true },
+    ]),
+    AR_ORDINALS.map((word, i) => [new RegExp(`(?<=المادة\\s)${word}(?!\\p{L})(?!\\s+(?:و(?:ال)?)?(?:${AR_NUMBER_STEMS}))`, 'gu'), plainNumber(i + 1)]),
+  ),
+  de: [
+    [/(?<!\p{L})(?:eine Person|einen? Mensch(?:en)?|eine[nr]? Toten?r?)(?!\p{L})/giu, plainNumber(1)],
+    ...DE_SMALL.map((word, i) => [new RegExp(`(?<!\\p{L})${word}jährig`, 'giu'), plainNumber(i + 2)]),
+  ],
+};
+
+/** Numbers the translation writes as words. They may stand for a source number and are never required to. */
+function wordNumbersIn(text, lang) {
+  return (WORD_NUMBERS[lang] ?? []).flatMap(([re, number]) => [...text.matchAll(re)].map(() => number));
+}
+
+const EN_UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const EN_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const EN_TEN_ORDINALS = ['twentieth', 'thirtieth'];
+// Only after a ten ("twenty-second"): "second" alone is usually not a number.
+const EN_ORDINALS = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'];
+
+/**
+ * Numbers the English source spells out ("twenty-four", "two thousand
+ * twenty-two", "three million"), which a translation may write in digits.
+ */
+function spelledNumbersIn(source) {
+  const out = /\bpast day\b/i.test(source) ? [plainNumber(24)] : [];
+  const words = [...source.matchAll(/[a-z]+/gi)].map((m) => ({ word: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length }));
+  for (let i = 0; i < words.length; i += 1) {
+    let thousands = 0;
+    let value = 0;
+    let last = '';
+    let end = i;
+    for (let j = i; j < words.length && (j === i || /^[- ]$/.test(source.slice(words[j - 1].end, words[j].start))); j += 1) {
+      const { word } = words[j];
+      const open = last === '' || last === 'hundred' || last === 'thousand';
+      const unit = EN_UNITS.indexOf(word);
+      const ten = EN_TENS.indexOf(word);
+      if (word === 'and' && (last === 'hundred' || last === 'thousand')) continue;
+      if (unit > 0 && (open || (last === 'ten' && unit < 10))) { value += unit; last = 'unit'; }
+      else if (ten >= 0 && open) { value += (ten + 2) * 10; last = 'ten'; }
+      else if (open && EN_TEN_ORDINALS.includes(word)) { value += (EN_TEN_ORDINALS.indexOf(word) + 2) * 10; last = 'ordinal'; }
+      else if (word === 'hundred' && last === 'unit' && value < 20) { value *= 100; last = 'hundred'; }
+      else if (word === 'thousand' && value > 0 && thousands === 0) { thousands = value * 1000; value = 0; last = 'thousand'; }
+      else if (last === 'ten' && EN_ORDINALS.indexOf(word) > 0) { value += EN_ORDINALS.indexOf(word); last = 'ordinal'; }
+      else break;
+      end = j;
+    }
+    if (last === '') continue;
+    const total = thousands + value;
+    const factor = scaleAt(source.slice(words[end].end).replace(/^ /, ''), false)?.factor;
+    // "two and a half", "two dozen" and "two-thirds" are other numbers.
+    if (/^[- ](?:and (?:a|one) |a )?(?:half|quarters?|thirds?|fourths?|fifths?|tenths?|dozen|score|odd)\b/i.test(source.slice(words[end].end))) { i = end; continue; }
+    // "one" alone is usually a pronoun.
+    if (factor) out.push(scaledNumber(total, factor));
+    else if (total > 1) out.push(plainNumber(total));
+    i = end;
+  }
+  return out;
+}
 
 /**
  * The scale word at the start of `after`, or null: its value and length. A
@@ -462,8 +560,10 @@ function numbersIn(text, english = false, lang = undefined) {
     .replace(/(?<=\d)\u066C(?=\d)/g, "'");
   const out = [];
   for (const m of t.matchAll(NUMBER_RE)) {
-    const after = t.slice(m.index + m[0].length).replace(/^[\u00A0\u202F ]/, '');
-    const factor = scaleAt(after, true, lang)?.factor;
+    const rest = t.slice(m.index + m[0].length);
+    // Romanian puts "de" before the scale: "700 de milioane".
+    const after = rest.replace(lang === 'ro' ? /^[\u00A0\u202F ](?:de )?/ : /^[\u00A0\u202F ]/, '');
+    const factor = moneyScale(t.slice(0, m.index), rest) ?? scaleAt(after, true, lang)?.factor;
     const known = factor != null;
     const scaled = known || SCALE_WORD_RE.test(after);
     // A minus sign right before the number or its currency symbol (-10,
@@ -471,9 +571,13 @@ function numbersIn(text, english = false, lang = undefined) {
     // after a word or number (10-20, COVID-19) or before a space (10 - 20)
     // is not a sign.
     const sign = /(?:^|[\s([:=])[-\u2212][$\u20AC\u00A3\u00A5\u20B9]?$/u.test(t.slice(Math.max(0, m.index - 3), m.index).padStart(m.index >= 3 ? 4 : 0, ' ')) ? -1 : 1;
+    const decade = english && /^s\b/.test(rest);
+    // "1:30 PM" may become 13:30.
+    const afternoon = english && /^(?:1[01]|[1-9])$/.test(m[0]) && /^(?::\d{2})? ?p\.?m\b/i.test(rest);
     for (const parsed of parseNumber(m[0], english)) {
       const mantissas = parsed.map((v) => sign * v);
-      out.push({ values: known ? mantissas.map((v) => v * factor) : mantissas, mantissas, scaled, known });
+      const values = known ? mantissas.map((v) => v * factor) : mantissas;
+      out.push({ values: afternoon ? [...values, values[0] + 12] : values, mantissas, scaled, known, decade });
     }
   }
   return out;
@@ -485,38 +589,47 @@ const unknownScale = (n) => n.scaled && !n.known;
 
 const overlaps = (a, b) => a.some((x) => b.some((y) => sameValue(x, y)));
 
+/** Whether a source number and an output number are the same number. */
+function sameNumber(w, o) {
+  if (o.decade && !w.decade) return false;
+  return (!unknownScale(w) && !unknownScale(o) && overlaps(w.values, o.values))
+    || (w.scaled && o.scaled && !(w.known && o.known) && overlaps(w.mantissas, o.mantissas));
+}
+
+/** Whether every one of `from` can take a different member of `to` (Kuhn's matching). */
+function allPaired(from, to, same) {
+  const owner = new Array(to.length).fill(-1);
+  const tryMatch = (i, seen) => {
+    for (let j = 0; j < to.length; j += 1) {
+      if (seen[j] || !same(from[i], to[j])) continue;
+      seen[j] = true;
+      if (owner[j] < 0 || tryMatch(owner[j], seen)) { owner[j] = i; return true; }
+    }
+    return false;
+  };
+  return from.every((_, i) => tryMatch(i, []));
+}
+
 /**
  * The translation carries exactly the source's numbers, compared by value: a
  * scale, a decimal comma or native digits do not change a number. Each source
  * number pairs with one output number. Two scaled numbers pair on their
  * coefficient only when one scale's value is unknown ("3 million" / "3
  * bilioni"); two known scales must agree ("1 million" / "1 milliard" do not).
- * A scaled number never pairs with an unscaled one ("3 million" / "3"). The only extra output numbers allowed are the
- * month numbers of month names the source spells out (April 18 -> 4月18日).
+ * A scaled number never pairs with an unscaled one ("3 million" / "3").
+ *
+ * Digits in the source must appear as digits or as a word listed in
+ * WORD_NUMBERS. Digits in the output must come from digits in the source, from
+ * a number it spells out ("twenty-four" -> 24) or from a month name (April 18
+ * -> 4月18日).
  */
 function numbersKept(source, text, lang) {
   const want = numbersIn(source, true);
   const got = numbersIn(text, false, lang);
-  const months = [...source.matchAll(MONTH_RE)].map((m) => MONTH_NUMBER[m[1].slice(0, 3).toLowerCase()]);
-  if (got.length < want.length || got.length > want.length + months.length) return false;
-  const left = [
-    ...want.map((w) => (o) => (!unknownScale(w) && !unknownScale(o) && overlaps(w.values, o.values))
-      || (w.scaled && o.scaled && !(w.known && o.known) && overlaps(w.mantissas, o.mantissas))),
-    ...months.map((month) => (o) => !o.scaled && o.values.some((v) => sameValue(v, month))),
-  ];
-  // Bipartite matching (Kuhn): source numbers first, so they all stay matched.
-  const owner = new Array(got.length).fill(-1);
-  const tryMatch = (i, seen) => {
-    for (let j = 0; j < got.length; j += 1) {
-      if (seen[j] || !left[i](got[j])) continue;
-      seen[j] = true;
-      if (owner[j] < 0 || tryMatch(owner[j], seen)) { owner[j] = i; return true; }
-    }
-    return false;
-  };
-  for (let i = 0; i < want.length; i += 1) if (!tryMatch(i, [])) return false;
-  for (let i = want.length; i < left.length; i += 1) tryMatch(i, []);
-  return owner.every((i) => i >= 0);
+  const months = [...source.matchAll(MONTH_RE)].map((m) => plainNumber(MONTH_NUMBER[m[1].slice(0, 3).toLowerCase()]));
+  // When each side's required numbers can be paired, one pairing covers both.
+  return allPaired(want, [...got, ...wordNumbersIn(text, lang)], sameNumber)
+    && allPaired(got, [...want, ...months, ...spelledNumbersIn(source)], (o, w) => sameNumber(w, o));
 }
 
 function countOf(text, ch) {
@@ -664,67 +777,88 @@ function scriptShareOk(text, lang) {
   return inScript / letters.length >= MIN_SCRIPT_SHARE;
 }
 
-function validTranslation(source, out, lang) {
-  if (typeof out !== 'string') return false;
+/** Pure. The check a translation fails, as a short name for the logs, or null when it is valid. */
+export function translationFault(source, out, lang) {
+  if (typeof out !== 'string') return 'missing';
   const text = out.trim();
-  if (text.length === 0) return false;
-  if (CONTROL_RE.test(text) || hasPromptMarker(text)) return false;
+  if (text.length === 0) return 'missing';
+  if (CONTROL_RE.test(text) || hasPromptMarker(text)) return 'control';
   // No markup, and no more angle brackets than the source had ("Brent > $90").
-  if (TAG_RE.test(text)) return false;
-  if (countOf(text, '<') > countOf(source, '<') || countOf(text, '>') > countOf(source, '>')) return false;
+  if (TAG_RE.test(text)) return 'markup';
+  if (countOf(text, '<') > countOf(source, '<') || countOf(text, '>') > countOf(source, '>')) return 'markup';
   // Every source URL survives byte for byte (sentence punctuation aside), and
   // the translation adds none.
   const sourceUrls = urlsIn(source);
   const mapped = urlsIn(text).map((url) => sourceUrlFor(url, sourceUrls));
-  if (mapped.includes(null)) return false;
-  if (sourceUrls.some((url) => !mapped.includes(url))) return false;
-  if (!numbersKept(source, text, lang)) return false;
+  if (mapped.includes(null)) return 'url';
+  if (sourceUrls.some((url) => !mapped.includes(url))) return 'url';
+  if (!numbersKept(source, text, lang)) return 'numbers';
   if (source.length < MIN_CHECKED_LENGTH) {
-    if (text.length > Math.max(SHORT_SOURCE_MAX_LEN, source.length * MAX_RATIO)) return false;
+    if (text.length > Math.max(SHORT_SOURCE_MAX_LEN, source.length * MAX_RATIO)) return 'length';
     if (normalizeForCompare(text) === normalizeForCompare(source)) {
-      if (shortUnchangedIsUntranslated(source, lang)) return false;
+      if (shortUnchangedIsUntranslated(source, lang)) return 'untranslated';
     } else if (isShortLatinPhrase(source) && !scriptShareOk(text, lang)) {
       // A translated phrase is in the target's script ("War ends" in Arabic is
       // not "La guerre finit"). A name or label may keep its Latin spelling.
-      return false;
+      return 'script';
     }
   } else {
     // English returned unchanged, or as English prose, is untranslated: in a
     // Latin-script target no other check would catch it, and the brief would
     // ship mixed-language.
     if (normalizeForCompare(text) === normalizeForCompare(source)) {
-      if (unchangedIsUntranslated(source, lang)) return false;
+      if (unchangedIsUntranslated(source, lang)) return 'untranslated';
     } else if (looksEnglish(text)) {
-      return false;
+      return 'untranslated';
     }
     const ratio = text.length / source.length;
-    if (ratio < (COMPACT_LANGS.has(lang) ? MIN_RATIO_COMPACT : MIN_RATIO) || ratio > MAX_RATIO) return false;
-    if (!scriptShareOk(text, lang)) return false;
+    if (ratio < (COMPACT_LANGS.has(lang) ? MIN_RATIO_COMPACT : MIN_RATIO) || ratio > MAX_RATIO) return 'length';
+    if (!scriptShareOk(text, lang)) return 'script';
   }
-  return true;
+  return null;
 }
 
-/** Pure. Returns Map<id, string> or null when any item is invalid. */
-export function parseTranslateOutput(text, items, lang) {
-  if (typeof text !== 'string') return null;
+function validTranslation(source, out, lang) {
+  return translationFault(source, out, lang) === null;
+}
+
+/**
+ * Pure. `map` holds the valid items; `faults` maps each other id to the check
+ * it failed. Output that is not the requested array fails every item.
+ */
+function readTranslateOutput(text, items, lang) {
+  const failAll = (check) => ({ map: new Map(), faults: new Map(items.map((it) => [it.id, check])) });
+  if (typeof text !== 'string') return failAll('no-output');
   let parsed;
   try {
     parsed = JSON.parse(extractJsonArray(text));
   } catch {
-    return null;
+    return failAll('json');
   }
-  if (!Array.isArray(parsed) || parsed.length !== items.length) return null;
+  if (!Array.isArray(parsed) || parsed.length !== items.length) return failAll('shape');
   const sources = new Map(items.map((it) => [it.id, it.text]));
-  /** @type {Map<string, string>} */
-  const out = new Map();
+  const map = new Map();
+  const faults = new Map();
   for (const entry of parsed) {
-    if (!entry || typeof entry !== 'object') return null;
+    if (!entry || typeof entry !== 'object') return failAll('shape');
     const { id, text: translated } = entry;
-    if (typeof id !== 'string' || !sources.has(id) || out.has(id)) return null;
-    if (!validTranslation(sources.get(id), translated, lang)) return null;
-    out.set(id, translated.trim());
+    if (typeof id !== 'string' || !sources.has(id) || map.has(id) || faults.has(id)) return failAll('shape');
+    const fault = translationFault(sources.get(id), translated, lang);
+    // Markup, control text or a changed URL may be an injected instruction at
+    // work: trust nothing else in that output.
+    if (UNTRUSTED_FAULTS.has(fault)) return failAll(fault);
+    if (fault) faults.set(id, fault);
+    else map.set(id, translated.trim());
   }
-  return out.size === sources.size ? out : null;
+  return { map, faults };
+}
+
+const UNTRUSTED_FAULTS = new Set(['markup', 'control', 'url']);
+
+/** Pure. Returns Map<id, string> or null when any item is invalid. */
+export function parseTranslateOutput(text, items, lang) {
+  const { map, faults } = readTranslateOutput(text, items, lang);
+  return faults.size === 0 ? map : null;
 }
 
 function sha256(text) {
@@ -771,28 +905,43 @@ function batchBySourceChars(texts, maxChars) {
   return batches;
 }
 
-/** One model call for one batch. Returns Map<text, translated> or null. */
+/**
+ * One model call for one batch, plus one more for only the items it got wrong.
+ * `map` holds the valid translations, `faults` the check each other text failed.
+ */
 async function translateBatch(batch, { lang, deps, callOpts, deadlineAt }) {
-  const remainingMs = deadlineAt - Date.now();
-  if (remainingMs < MIN_MODEL_CALL_MS) return { map: null, timedOut: true };
-  const items = batch.map((text, i) => ({ id: `t${i}`, text }));
-  const { system, user } = buildTranslatePrompt(items, lang);
-  const raw = await deps.callLLM(system, user, {
-    ...callOpts,
-    timeoutMs: Math.min(callOpts.timeoutMs, remainingMs),
-    deadlineAt,
-    allowedProviders: BRIEF_LLM_ALLOWED_PROVIDERS,
-    modelOverrides: BRIEF_LLM_MODEL_OVERRIDES,
-  });
-  const parsed = parseTranslateOutput(raw, items, lang);
-  if (!parsed) return { map: null, timedOut: false };
-  return { map: new Map(items.map((it) => [it.text, /** @type {string} */ (parsed.get(it.id))])), timedOut: false };
+  const map = new Map();
+  let faults = new Map();
+  let pending = batch;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs < MIN_MODEL_CALL_MS) return { map, faults, timedOut: attempt === 0, retries: 0 };
+    const items = pending.map((text, i) => ({ id: `t${i}`, text }));
+    const { system, user } = buildTranslatePrompt(items, lang);
+    const raw = await deps.callLLM(system, user, {
+      ...callOpts,
+      timeoutMs: Math.min(callOpts.timeoutMs, remainingMs),
+      deadlineAt,
+      allowedProviders: BRIEF_LLM_ALLOWED_PROVIDERS,
+      modelOverrides: BRIEF_LLM_MODEL_OVERRIDES,
+    });
+    const read = readTranslateOutput(raw, items, lang);
+    faults = new Map();
+    for (const { id, text } of items) {
+      if (read.map.has(id)) map.set(text, read.map.get(id));
+      else faults.set(text, read.faults.get(id) ?? 'missing');
+    }
+    const checks = [...faults.values()];
+    if (checks.length === 0 || checks[0] === 'no-output' || UNTRUSTED_FAULTS.has(checks[0])) return { map, faults, timedOut: false, retries: attempt };
+    pending = [...faults.keys()];
+  }
+  return { map, faults, timedOut: false, retries: 1 };
 }
 
 /**
  * Translate unique texts. `map` is Map<text, translated>, or null when any
- * batch failed; `fresh` holds every newly validated translation, including
- * those of successful batches when another failed, so they are still cached.
+ * text failed; `fresh` holds every newly validated translation, including the
+ * good ones beside a failure, so they are still cached.
  * @param {string[]} texts
  */
 async function translateTexts(texts, { lang, deps, keyFor, callOpts, deadlineAt, batchesFor = (misses) => batchBySourceChars(misses, BATCH_SOURCE_CHARS) }) {
@@ -809,23 +958,20 @@ async function translateTexts(texts, { lang, deps, keyFor, callOpts, deadlineAt,
     if (nonEmpty(hits[i]) && validTranslation(text, hits[i], lang)) result.set(text, hits[i]);
     else misses.push(text);
   });
-  const stats = { hits: result.size, misses: misses.length, ms: 0, batches: 0 };
-  if (misses.length === 0) return { map: result, stats, fresh: [], timedOut: false };
+  const stats = { hits: result.size, misses: misses.length, ms: 0, batches: 0, retries: 0 };
+  if (misses.length === 0) return { map: result, stats, fresh: [], faults: new Map(), timedOut: false };
   const batches = batchesFor(misses);
   stats.batches = batches.length;
   const started = Date.now();
   const outcomes = await Promise.all(batches.map((batch) =>
-    translateBatch(batch, { lang, deps, callOpts, deadlineAt }).catch(() => ({ map: null, timedOut: false }))));
+    translateBatch(batch, { lang, deps, callOpts, deadlineAt }).catch(() => ({ map: new Map(), faults: new Map(batch.map((text) => [text, 'error'])), timedOut: false, retries: 0 }))));
   stats.ms = Date.now() - started;
-  const fresh = [];
-  for (const outcome of outcomes) {
-    for (const entry of outcome.map ?? []) {
-      fresh.push(entry);
-      result.set(entry[0], entry[1]);
-    }
-  }
-  const failed = outcomes.some((o) => !o.map);
-  return { map: failed ? null : result, stats, fresh, timedOut: outcomes.some((o) => o.timedOut) };
+  const fresh = outcomes.flatMap((o) => [...o.map]);
+  for (const [text, translated] of fresh) result.set(text, translated);
+  const faults = new Map(outcomes.flatMap((o) => [...o.faults]));
+  stats.retries = outcomes.reduce((n, o) => n + o.retries, 0);
+  const timedOut = outcomes.some((o) => o.timedOut);
+  return { map: faults.size > 0 || timedOut ? null : result, stats, fresh, faults, timedOut };
 }
 
 function uniqueTexts(values) {
@@ -974,6 +1120,20 @@ export async function localizeBrief(input) {
   });
   stats.sharedBatches = shared.stats.batches;
   stats.userBatches = user.stats.batches;
+
+  stats.retries = shared.stats.retries + user.stats.retries;
+  // The kind of field and the check, never the text: the user half is private.
+  const fieldKinds = [
+    ...stories.flatMap((s) => [[s.headline, 'headline'], [s.description, 'description'], [s.whyMatters, 'whyMatters'], [s.category, 'category']]),
+    [digest.lead, 'lead'], [synthesis?.lead, 'lead'],
+    ...[...signals, ...synthSignals].map((text) => [text, 'signal']),
+  ];
+  const kindOf = (text) => fieldKinds.find(([value]) => value === text)?.[1] ?? 'thread';
+  const failed = [...new Set([...shared.faults, ...user.faults].map(([text, check]) => `${kindOf(text)}:${check}`))].sort();
+  stats.failed = failed;
+  if (failed.length > 0 || stats.retries > 0) {
+    console.warn(`[digest] brief l10n checks lang=${lang} retries=${stats.retries} failed=${failed.join(',') || 'none'}`);
+  }
 
   // Validated translations are cached even when the other half, or another
   // batch, failed: the next user or tick then pays only for what is missing.

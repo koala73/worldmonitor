@@ -20,6 +20,7 @@ import {
   localizeBrief,
   parseTranslateOutput,
   readBriefL10nConfig,
+  translationFault,
 } from '../scripts/lib/brief-l10n.mjs';
 import { assertBriefEnvelope } from '../server/_shared/brief-render.js';
 import { BRIEF_LLM_ALLOWED_PROVIDERS } from '../scripts/lib/brief-llm.mjs';
@@ -412,6 +413,172 @@ describe('translate prompt and parser', () => {
     assert.equal(one('Exports rose to 3 million tonnes in 2025', '2024年出口增至300万吨', 'zh'), null);
   });
 
+  // The accepted rows are what gemini-3.5-flash-lite wrote for these texts, some
+  // shortened, except the suffix rows marked below. The named stories sent every
+  // Arabic brief out in English from 2026-12-26 09:56 UTC. The rejected rows are
+  // constructed near misses.
+  describe('numbers written another way (#12986)', () => {
+    const fault = (source, out, lang) => translationFault(source, out, lang);
+    const IRAQ = 'Iraq sends pro-Iran politician to Tehran talks after ship attacks cause $700m in damage';
+    const MILEI = 'By accusing Palestinians of the 1990s bombings, Argentina\u2019s President Milei risks inflaming regional tensions.';
+    const RIYADH = 'Debris from intercepted missile kills 2 women in Saudi capital as Houthis are blamed';
+    const KYIV = 'Russia hits Kyiv with missiles after Christmas truce ends, killing 1 - AP News';
+    const DAVYD = 'Ukraine truce lets Davyd, 6, marvel at his first big Christmas tree';
+    const TOLL = 'Russian combat losses increased by 1,015 personnel over the past twenty-four hours.';
+    const COUP = 'The president has pardoned officers convicted of a violent coup attempt in two thousand twenty-two.';
+    const ARTICLE = 'Finland\u2019s downing of a Russian cruise missile tests the credibility of Article 5 deterrence.';
+    const TERRAIN = 'Assessed Control of Terrain in the Russo-Ukrainian War, December 24, 2026 at 1:30 PM ET';
+
+    const accept = (rows) => { for (const [source, out, lang] of rows) assert.equal(fault(source, out, lang), null, `${lang}: ${out}`); };
+    const reject = (rows) => { for (const [source, out, lang] of rows) assert.equal(fault(source, out, lang), 'numbers', `${lang}: ${out}`); };
+
+    it('reads the headline suffix in $700m, $1.2b and $10k as a scale', () => {
+      accept([
+        [IRAQ, 'العراق يرسل سياسياً موالياً لإيران إلى محادثات طهران بعد أن أدت هجمات على سفن إلى أضرار بقيمة 700 مليون دولار', 'ar'],
+        [IRAQ, 'Irak schickt pro-iranischen Politiker zu Gesprächen nach Teheran, nachdem Schiffsangriffe Schäden in Höhe von 700 Millionen Dollar verursacht haben', 'de'],
+        [IRAQ, 'Irakul trimite un politician pro-iranian la discuțiile de la Teheran după ce atacurile asupra navelor au provocat pagube de 700 de milioane de dolari', 'ro'],
+        ['Bank fined £5m over sanctions breaches', 'Bancă amendată cu 5 milioane de lire sterline pentru încălcarea sancțiunilor', 'ro'],
+        // Constructed: a suffix kept, or moved before the currency as French writes it, passed before too.
+        [IRAQ, 'L\u2019Irak envoie un responsable à Téhéran après des attaques ayant causé 700 M$ de dégâts', 'fr'],
+        [IRAQ, 'Irak schickt Politiker nach Teheran, nachdem Angriffe $700m Schaden verursacht haben', 'de'],
+        ['Chipmaker posts $1.2b loss in third quarter', 'شركة تصنيع رقائق تسجل خسارة قدرها 1.2 مليار دولار في الربع الثالث', 'ar'],
+        ['Chipmaker posts $1.2b loss in third quarter', 'Le fabricant de puces affiche une perte de 1,2 Md$ au troisième trimestre', 'fr'],
+        ['Gang demands $10k ransom for each hostage', 'عصابة تطالب بفدية قدرها 10 آلاف دولار مقابل كل رهينة', 'ar'],
+        ['EU approves $2m in aid for flood victims', 'الاتحاد الأوروبي يوافق على مساعدات بقيمة مليوني دولار لضحايا الفيضانات', 'ar'],
+      ]);
+      reject([
+        [IRAQ, 'العراق يرسل سياسياً إلى محادثات طهران بعد هجمات على سفن أدت إلى أضرار بقيمة 700 مليار دولار', 'ar'],
+        [IRAQ, 'العراق يرسل سياسياً إلى محادثات طهران بعد هجمات على سفن أدت إلى أضرار بقيمة 700 دولار', 'ar'],
+        [IRAQ, 'العراق يرسل سياسياً إلى محادثات طهران بعد هجمات على سفن أدت إلى أضرار بقيمة 70 مليون دولار', 'ar'],
+        [IRAQ, 'Irak schickt Politiker nach Teheran, nachdem Angriffe Schäden von 700 Milliarden Dollar verursacht haben', 'de'],
+        ['EU approves $2m in aid for flood victims', 'الاتحاد الأوروبي يوافق على مساعدات بقيمة ملياري دولار لضحايا الفيضانات', 'ar'],
+        // Without a currency symbol "700m" may be metres.
+        ['Tunnel under the border runs for 700m near Rafah', 'نفق تحت الحدود يمتد لمسافة 700 مليون قرب رفح', 'ar'],
+      ]);
+      accept([['Tunnel under the border runs for 700m near Rafah', 'نفق تحت الحدود يمتد لمسافة 700 متر قرب رفح', 'ar']]);
+    });
+
+    it('reads an Arabic decade word', () => {
+      accept([
+        [MILEI, 'من خلال اتهامه للفلسطينيين بتفجيرات التسعينيات، يغامر الرئيس الأرجنتيني خافيير ميلي بتأجيج التوترات الإقليمية.', 'ar'],
+        [MILEI, 'من خلال اتهام الفلسطينيين بتفجيرات تسعينيات القرن الماضي، يخاطر الرئيس الأرجنتيني ميلي بتأجيج التوترات الإقليمية.', 'ar'],
+      ]);
+      reject([
+        [MILEI, 'من خلال اتهامه للفلسطينيين بتفجيرات الثمانينيات، يغامر الرئيس الأرجنتيني خافيير ميلي بتأجيج التوترات الإقليمية.', 'ar'],
+        [MILEI, 'من خلال اتهامه للفلسطينيين بتفجيرات تسعينيات القرن التاسع عشر، يغامر الرئيس الأرجنتيني ميلي بتأجيج التوترات.', 'ar'],
+        [MILEI, 'من خلال اتهامه للفلسطينيين بالتفجيرات، يغامر الرئيس الأرجنتيني خافيير ميلي بتأجيج التوترات الإقليمية.', 'ar'],
+        // The decade is not the year.
+        ['Argentina marks the bombing of 1990 in Buenos Aires', 'الأرجنتين تحيي ذكرى تفجير التسعينيات في بوينس آيرس', 'ar'],
+      ]);
+    });
+
+    it('reads Arabic one, two and the dual, and an article number written as an ordinal', () => {
+      accept([
+        [RIYADH, 'حطام صاروخ تم اعتراضه يقتل امرأتين في العاصمة السعودية مع توجيه الاتهام للحوثيين', 'ar'],
+        [KYIV, 'روسيا تقصف كييف بالصواريخ بعد انتهاء هدنة عيد الميلاد، مما أدى إلى مقتل شخص واحد - أسوشيتد برس', 'ar'],
+        ['2 terrorists killed in police operation in NW Pakistan', 'مقتل إرهابيين اثنين في عملية للشرطة بشمال غرب باكستان', 'ar'],
+        ['Drone strike kills 2 soldiers near border', 'مقتل جنديين في ضربة مسيرة قرب الحدود', 'ar'],
+        ['2 drones hit oil depot in Russia', 'طائرتان مسيرتان تصيبان مستودع نفط في روسيا', 'ar'],
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عامين من المحادثات', 'ar'],
+        ['Flood displaces 2 million people in Sudan', 'فيضانات تشرد مليوني شخص في السودان', 'ar'],
+        ['Analysts release a detailed 3D visualization of bridge damage', 'محللون ينشرون تصوراً مفصلاً ثلاثي الأبعاد لأضرار الجسر', 'ar'],
+        [ARTICLE, 'إسقاط فنلندا لصاروخ كروز روسي يختبر مصداقية ردع المادة الخامسة.', 'ar'],
+        [ARTICLE, 'إسقاط فنلندا لصاروخ كروز روسي مشتبه به يختبر تضامن المادة الخامسة وأمن المجال الجوي الأوروبي.', 'ar'],
+      ]);
+      reject([
+        [RIYADH, 'حطام صاروخ تم اعتراضه يقتل نساء في العاصمة السعودية مع توجيه الاتهام للحوثيين', 'ar'],
+        [RIYADH, 'حطام صاروخ تم اعتراضه يقتل ثلاث نساء في العاصمة السعودية مع توجيه الاتهام للحوثيين', 'ar'],
+        [RIYADH, 'حطام صاروخ تم اعتراضه يقتل 3 نساء في العاصمة السعودية مع توجيه الاتهام للحوثيين', 'ar'],
+        // Ends like a dual but is a name: Argentina, Palestine, Putin.
+        ['Argentina jails 2 over embassy bombing plot', 'الأرجنتين تسجن متهمين بعد مؤامرة تفجير السفارة', 'ar'],
+        // The same letters are "civilians", any number of them.
+        ['Shelling kills 2 civilians in border town', 'القصف يقتل مدنيين في بلدة حدودية', 'ar'],
+        [KYIV, 'روسيا تقصف كييف بالصواريخ بعد انتهاء هدنة عيد الميلاد، مما أدى إلى مقتل شخصين - أسوشيتد برس', 'ar'],
+        // Twenty-one and twelve are not one and two.
+        [KYIV, 'روسيا تقصف كييف بالصواريخ بعد انتهاء هدنة عيد الميلاد، مما أدى إلى مقتل واحد وعشرين شخصاً - أسوشيتد برس', 'ar'],
+        ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع اثني عشر قتيلاً في بغداد', 'ar'],
+        ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع اثنين وعشرين قتيلاً في بغداد', 'ar'],
+        ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع مليوني قتيل في بغداد', 'ar'],
+        ['Analysts release a detailed 3D visualization of bridge damage', 'محللون ينشرون تصوراً مفصلاً ثنائي الأبعاد لأضرار الجسر', 'ar'],
+        // Two and a half, 2,500 and 2.5 million are not two, 2,000 and 2 million.
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عامين ونصف من المحادثات', 'ar'],
+        ['Sanctions lifted after 2 years of talks', 'رفع العقوبات بعد عامين والنصف من المحادثات', 'ar'],
+        ['Kremlin sends 2,000 troops to the border', 'الكرملين يرسل ألفين وخمسمئة جندي إلى الحدود', 'ar'],
+        ['EU approves $2m in aid for flood victims', 'الاتحاد الأوروبي يوافق على مساعدات بقيمة مليونين ونصف المليون دولار', 'ar'],
+        ['EU approves $2m in aid for flood victims', 'الاتحاد الأوروبي يوافق على مساعدات بقيمة مليوني دولار ونصف لضحايا الفيضانات', 'ar'],
+        // "The two-state solution" does not stand in for a dropped 2.
+        ['Envoy backs two-state solution after 2 meetings', 'المبعوث يؤيد حل الدولتين بعد اجتماعات', 'ar'],
+        // Monday is not two.
+        ['Attack leaves 2 people dead in Baghdad', 'هجوم يوقع قتلى في بغداد يوم الاثنين', 'ar'],
+        // One dual stands for one number.
+        ['Attack kills 2 soldiers and wounds 2 others', 'هجوم يقتل جنديين ويصيب آخرين', 'ar'],
+        [ARTICLE, 'إسقاط فنلندا لصاروخ كروز روسي يختبر مصداقية ردع المادة الرابعة.', 'ar'],
+        [ARTICLE, 'إسقاط فنلندا لصاروخ كروز روسي يختبر مصداقية ردع المادة الخامسة والعشرين.', 'ar'],
+      ]);
+    });
+
+    it('reads a German age and a single person', () => {
+      accept([
+        [DAVYD, 'Waffenruhe in der Ukraine lässt den sechsjährigen Davyd seinen ersten großen Weihnachtsbaum bestaunen', 'de'],
+        [KYIV, 'Russland beschießt Kiew nach Ende der Weihnachtsruhe mit Raketen und tötet eine Person \u2013 AP News', 'de'],
+      ]);
+      reject([
+        [DAVYD, 'Waffenruhe in der Ukraine lässt den siebenjährigen Davyd seinen ersten großen Weihnachtsbaum bestaunen', 'de'],
+        [DAVYD, 'Waffenruhe in der Ukraine lässt den sechzehnjährigen Davyd seinen ersten Weihnachtsbaum bestaunen', 'de'],
+        [KYIV, 'Russland beschießt Kiew nach Ende der Weihnachtsruhe mit einer Rakete und tötet Menschen \u2013 AP News', 'de'],
+      ]);
+    });
+
+    it('accepts digits for a number the English source spells out', () => {
+      accept([
+        [TOLL, 'الخسائر القتالية الروسية زادت بمقدار 1,015 فرداً خلال الـ 24 ساعة الماضية.', 'ar'],
+        [TOLL, 'الخسائر القتالية الروسية زادت بمقدار 1,015 فرداً خلال الأربع والعشرين ساعة الماضية.', 'ar'],
+        [COUP, 'أصدر الرئيس عفواً عن ضباط أدينوا بتدبير محاولة انقلاب عنيفة في عام 2022.', 'ar'],
+        [COUP, 'Der Präsident hat Offiziere begnadigt, die wegen eines gewaltsamen Putschversuchs im Jahr 2022 verurteilt worden waren.', 'de'],
+        ['Sri Lanka marked the twenty-second anniversary of the 2004 tsunami.', 'Sri Lanka beging den 22. Jahrestag des Tsunami von 2004.', 'de'],
+        ['Ukrainian forces fought eighty-nine clashes on December twentieth.', 'Die ukrainischen Kräfte lieferten sich am 20. Dezember 89 Gefechte.', 'de'],
+        ['Floods displaced three million people across the region.', 'Überschwemmungen vertrieben 3 Millionen Menschen in der Region.', 'de'],
+        ['Russia\u2019s war casualty toll in Ukraine up by 1,015 over past day', 'ارتفاع خسائر روسيا في الحرب بأوكرانيا بواقع 1,015 فرداً خلال الـ 24 ساعة الماضية', 'ar'],
+      ]);
+      reject([
+        [TOLL, 'الخسائر القتالية الروسية زادت بمقدار 1,015 فرداً خلال الـ 48 ساعة الماضية.', 'ar'],
+        [TOLL, 'الخسائر القتالية الروسية زادت بمقدار 1,015 فرداً خلال الـ 20 ساعة الماضية.', 'ar'],
+        [TOLL, 'الخسائر القتالية الروسية زادت خلال الـ 24 ساعة الماضية.', 'ar'],
+        [COUP, 'أصدر الرئيس عفواً عن ضباط أدينوا بتدبير محاولة انقلاب عنيفة في عام 2021.', 'ar'],
+        ['Floods displaced three million people across the region.', 'Überschwemmungen vertrieben 3 Milliarden Menschen in der Region.', 'de'],
+        ['Floods displaced three million people across the region.', 'Überschwemmungen vertrieben 3 Menschen in der Region.', 'de'],
+        // A half, a dozen or a fraction is lost.
+        ['The talks lasted for two and a half years in Geneva.', 'Die Gespräche in Genf dauerten 2 Jahre.', 'de'],
+        ['The militia freed two dozen hostages in the desert.', 'Die Miliz ließ 2 Geiseln in der Wüste frei.', 'de'],
+        // "The last day" is not 24 hours.
+        ['Envoys leave on the last day of talks in Geneva.', 'Die Gesandten reisen nach 24 Stunden Gesprächen in Genf ab.', 'de'],
+        // The same spelled number cannot license two.
+        [TOLL, 'خلال 24 ساعة زادت الخسائر الروسية بمقدار 1,015 فرداً في الـ 24 ساعة الماضية.', 'ar'],
+      ]);
+    });
+
+    it('reads an afternoon time on the 24-hour clock', () => {
+      accept([
+        [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 13:30 Uhr ET', 'de'],
+        [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 1:30 PM ET', 'de'],
+      ]);
+      reject([
+        [TERRAIN, 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 14:30 Uhr ET', 'de'],
+        [TERRAIN.replace('PM', 'AM'), 'Einschätzung der Geländekontrolle im Russisch-Ukrainischen Krieg, 24. Dezember 2026 um 13:30 Uhr ET', 'de'],
+      ]);
+    });
+  });
+
+  it('translationFault names the failing check', () => {
+    const source = 'Naval forces boarded the vessel early on Tuesday.';
+    assert.equal(translationFault(source, undefined, 'fr'), 'missing');
+    assert.equal(translationFault(source, 'Les forces navales <b>abordent</b> le navire', 'fr'), 'markup');
+    assert.equal(translationFault(source, 'Les forces navales ont abordé 3 navires mardi', 'fr'), 'numbers');
+    assert.equal(translationFault(source, source, 'fr'), 'untranslated');
+    assert.equal(translationFault(source, 'Marine', 'fr'), 'length');
+    assert.equal(translationFault(source, 'Les forces navales ont abordé le navire mardi', 'ar'), 'script');
+  });
+
   it('does not take proper names, shared short words or typographic punctuation as proof an unchanged text is translated', () => {
     for (const [text, lang] of [
       ['Von der Leyen urges EU leaders to boost defence spending', 'de'],
@@ -673,6 +840,63 @@ describe('localizeBrief', () => {
     assert.equal(result.ok, false);
     assert.equal(result.reason, 'shared-invalid');
     assert.equal(shared.sets.length, 0);
+  });
+
+  // Drops item t0 from the output of a batch the first `times` times it is sent.
+  const dropFirstItem = (times, seen = new Map()) => (s, u) => {
+    const arr = JSON.parse(fakeTranslate()(s, u));
+    if (!arr.some((it) => it.text.includes('strait 1'))) return JSON.stringify(arr);
+    const n = seen.get('n') ?? 0;
+    seen.set('n', n + 1);
+    if (n < times) arr.find((it) => it.text.includes('strait 1')).text = 'FR 99 navires';
+    return JSON.stringify(arr);
+  };
+
+  it('a rejected item is sent once more, alone, and the brief is localized', async () => {
+    const shared = makeDeps(dropFirstItem(1));
+    const { result } = await run({ shared });
+    assert.equal(result.ok, true);
+    const retry = shared.calls.at(-1).user;
+    assert.ok(retry.includes('Oil tanker seized near strait 1'));
+    assert.equal(retry.includes('Naval forces boarded'), false, 'valid items sent again');
+    assert.equal(shared.calls.filter((c) => c.user.includes('strait 1')).length, 2);
+    assert.equal(result.stats.retries, 1);
+  });
+
+  it('an item rejected twice fails the brief, caches the rest of its batch, and is logged without its text', async (t) => {
+    const lines = [];
+    t.mock.method(console, 'warn', (line) => lines.push(String(line)));
+    const shared = makeDeps(dropFirstItem(Infinity));
+    const { result } = await run({ shared });
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'shared-invalid');
+    assert.equal(shared.calls.filter((c) => c.user.includes('strait 1')).length, 2, 'more than one retry');
+    const cached = shared.sets.map((s) => s.value);
+    assert.ok(cached.includes(toFr('Naval forces boarded the vessel early on Tuesday 1.')));
+    assert.equal(cached.some((v) => v.includes('99')), false);
+    assert.deepEqual(lines, ['[digest] brief l10n checks lang=fr retries=1 failed=headline:numbers']);
+    assert.deepEqual(result.stats.failed, ['headline:numbers']);
+  });
+
+  it('a user-prose failure and an unreadable output are logged by kind', async (t) => {
+    const lines = [];
+    t.mock.method(console, 'warn', (line) => lines.push(String(line)));
+    const { result, user } = await run({ user: makeDeps(() => 'not json') });
+    assert.equal(result.reason, 'user-invalid');
+    assert.equal(user.calls.length, 2);
+    assert.equal(user.sets.length, 0);
+    assert.match(lines[0], /^\[digest\] brief l10n checks lang=fr retries=1 failed=lead:json,signal:json,thread:json$/);
+  });
+
+  it('no retry when the model gave no answer or put markup in one', async () => {
+    const silent = makeDeps(() => null);
+    await run({ user: silent });
+    assert.equal(silent.calls.length, 1);
+    const hostile = makeDeps((s, u) => fakeTranslate()(s, u).replace('FR ', '<b>FR</b> '));
+    const { result } = await run({ user: hostile });
+    assert.equal(result.reason, 'user-invalid');
+    assert.equal(hostile.calls.length, 1);
+    assert.equal(hostile.sets.length, 0);
   });
 
   it('localizeBrief reads the translation caches concurrently', async () => {
