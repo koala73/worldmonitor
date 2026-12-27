@@ -24,9 +24,14 @@ describe('chokepoint coverage with a known AIS coverage gap', () => {
   // A strait no active feed covers withholds AIS on purpose; that is not an AIS outage.
   const gap = row({ id: 'hormuz_strait', name: 'Strait of Hormuz', aisSnapshotAvailable: false, aisCoverageGap: true });
 
-  it('still reads a warnings-only outage as a warnings-only outage', () => {
+  it('still reads a warnings-only outage as one, so the response stays cacheable', () => {
     expect(onlyNavigationWarningsMissing([row({}), gap])).toBe(true);
+  });
+
+  it('does not claim AIS data for every strait while one has a gap', () => {
     expect(chokepointCoverageWarning({ chokepoints: [row({}), gap], upstreamUnavailable: true }))
+      .toBe('components.supplyChain.upstreamUnavailable');
+    expect(chokepointCoverageWarning({ chokepoints: [row({}), row({ id: 'suez' })], upstreamUnavailable: true }))
       .toBe('components.supplyChain.navigationWarningsUnavailable');
   });
 
