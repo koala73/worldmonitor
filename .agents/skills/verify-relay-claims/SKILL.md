@@ -1,6 +1,6 @@
 ---
 name: verify-relay-claims
-description: Model-check that the notification relay alerts every matched user once when a Redis or Convex request fails. Use when changing processEvent, the dedup claim, releaseRealtimeClaim, releaseDedupClaim, the re-queue after a failed read, or getUserTier and cacheUserTier in scripts/notification-relay.cjs, or recordDedupOutcome in scripts/shared/notification-dedup.cjs.
+description: Model-check that the notification relay alerts every matched user once when a Redis or Convex request fails. Use when changing processEvent, the dedup claim, readHeldDedupKeys, the re-queue after a failed read, or getUserTier and cacheUserTier in scripts/notification-relay.cjs, or recordDedupOutcome in scripts/shared/notification-dedup.cjs.
 metadata:
   internal: true
 ---
@@ -11,13 +11,13 @@ metadata:
 
 **Harm.** A missed alert is silent. Before #10222, a failed channel read left the user's dedup claim in place, so the alert was suppressed on every channel for 30 minutes (SM-115).
 
-For each matched user, the relay:
+The relay reads every matched user's dedup key with one `MGET`. A user who already holds a claim is skipped without a channel read. For each other user, it:
 
-1. Claims `wm:notif:dedup:<user>:<hash>` with `SET NX` and a per-claim token.
-2. Reads the user's tier and channels from Convex.
+1. Reads the user's channels from Convex.
+2. Claims `wm:notif:dedup:<user>:<hash>` with `SET NX`.
 3. Sends.
 
-When the channel read fails, it releases its own claim with compare-and-delete and re-queues the event.
+When the channel read fails, nothing is claimed, and the relay re-queues the event. A failed `MGET` counts as no claims; the `SET NX` still decides who may send.
 
 ## Run
 
@@ -58,13 +58,12 @@ sends per user user-a: 1, user-b: 0
 node scripts/check-model-mutations.mjs relay-claims
 ```
 
-It applies three breaks to the real relay one at a time, runs the model, and restores the file:
+It applies two breaks to the real relay one at a time, runs the model, and restores the file:
 
-- A failed channel read keeps the dedup claim. This is SM-115, fixed by #10222.
-- The fail-open release skips the Redis claim that a lost `SET NX` response committed. The second commit of #10222 fixed this.
+- The claim is written before the channel read, so a failed read keeps it. This is SM-115, first fixed by #10222.
 - A failed entitlement cache write clamps a paying user to free tier. This model found it.
 
-Each must be caught. Run against the relay from before #10222 (`59f877b0b9^`), the model fails with the SM-115 trace. Against that PR's first commit (`ff1db23031`), the third check fails with a lost claim response followed by a failed channel read.
+Each must be caught. Run against the relay from before #10222 (`59f877b0b9^`), the model fails with the SM-115 trace.
 
 ## Scope
 
@@ -77,16 +76,18 @@ Covered:
 Not covered:
 
 - A failed entitlement read. It drops that user's alert on purpose, because the paywall fails closed (#3485).
-- Two faults elsewhere. A failed channel read followed by a failed re-queue `LPUSH`, or a failed release, can lose the alert. The relay logs both.
+- Two faults elsewhere. A failed channel read followed by a failed re-queue `LPUSH` can lose the alert. The relay logs it.
 - Two relays processing the same event.
+- `releaseRealtimeClaim` and `releaseDedupClaim`. Only tripwire alerts release a claim.
+- A relay killed mid-event. The popped event is gone, and a user claimed but not yet sent stays suppressed for the dedup window.
 - Quiet hours, digests, other channels and send failures. A failed send keeps its claim, so delivery is at most once.
 
 ## Coverage record
 
 | Check | Code |
 |---|---|
-| relay actor | `processEvent`, `checkDedup`, `releaseRealtimeClaim`, `releaseDedupClaim`, `requeueAfterChannelsFailure`, `getUserTier`, `cacheUserTier` in `scripts/notification-relay.cjs`; `recordDedupOutcome`, `releaseFailOpenFallback` in `scripts/shared/notification-dedup.cjs` |
+| relay actor | `processEvent`, `readHeldDedupKeys`, `checkDedup`, `requeueAfterChannelsFailure`, `getUserTier`, `cacheUserTier` in `scripts/notification-relay.cjs`; `recordDedupOutcome`, `releaseFailOpenFallback` in `scripts/shared/notification-dedup.cjs` |
 
-**Last confirmed against:** `be41291bb5`, plus the commits of the PR that adds this skill.
+**Last confirmed against:** `7f0306e599`, plus the commit that moved the claim after the channel read.
 
 When any covered function changes, reread it against the model, rerun the check, and move this line forward only after both pass.

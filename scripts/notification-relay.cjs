@@ -451,6 +451,23 @@ async function checkDedup(userId, eventType, title, coalesceKey, claimToken = '1
   return upstashDedupSetNx(dedupKeyFor(userId, eventType, title, coalesceKey), claimToken);
 }
 
+// The keys among `keys` that already hold a claim. A failed read returns none:
+// it only saves work, and the SET NX in checkDedup still decides who may send.
+async function readHeldDedupKeys(keys) {
+  try {
+    const res = await fetch(UPSTASH_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
+      body: JSON.stringify(['MGET', ...keys]),
+      signal: AbortSignal.timeout(5000),
+    });
+    const values = res.ok ? (await res.json())?.result : null;
+    return new Set(Array.isArray(values) ? keys.filter((_, i) => values[i] != null) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 // Compare-and-delete: removes the key only while it still holds our token, so a
 // release can never delete a claim another relay worker wrote after ours
 // expired. Sent as a JSON body (like ais-relay's owner check) because the
@@ -2726,9 +2743,8 @@ async function requeueAfterRulesFailure(event, err) {
   });
 }
 
-// A failed /relay/channels read happens after the per-user dedup claim but
-// before any send, so nothing reached the user. The caller has already
-// released the claims it held for those users; the re-queued event then
+// A failed /relay/channels read happens before the per-user dedup claim, so
+// nothing reached the user and nothing suppresses them. The re-queued event
 // delivers to them on the next pass, and every user who was already handled
 // on this pass hits their own claim and is skipped.
 async function requeueAfterChannelsFailure(event, err, userCount) {
@@ -3489,6 +3505,13 @@ async function deliverToRules(event, outcome) {
   let channelsFetchError = null;
   const takeDestinationTurn = createDestinationTurns();
 
+  // event.payload.coalesceKey (Slot B) — when set, dedup keys on the family
+  // identifier (e.g. NWS VTEC string) instead of the title; collapses adjacent
+  // NWS zone alerts to one notification per user.
+  const coalesceKey = typeof event.payload?.coalesceKey === 'string' ? event.payload.coalesceKey : undefined;
+  const claimKeyFor = (userId) => dedupKeyFor(userId, event.eventType, event.payload?.title ?? '', coalesceKey);
+  const heldClaims = await readHeldDedupKeys(uniqueUserIds.map(claimKeyFor));
+
   const deliverRule = async (rule) => {
     const userTier = tierByUser.get(rule.userId) ?? 0;
     if (!freeTierAllowsEvent(userTier, eventSeverity)) {
@@ -3543,11 +3566,6 @@ async function deliverToRules(event, outcome) {
       return;
     }
 
-    // event.payload.coalesceKey (Slot B) — when set, dedup keys on the family
-    // identifier (e.g. NWS VTEC string) instead of the title; collapses adjacent
-    // NWS zone alerts to one notification per user.
-    const coalesceKey = typeof event.payload?.coalesceKey === 'string' ? event.payload.coalesceKey : undefined;
-
     if (quietAction === 'hold') {
       const heldDedupKey = dedupKeyFor(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey);
       const dedupResult = await checkDedup(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey);
@@ -3582,12 +3600,53 @@ async function deliverToRules(event, outcome) {
       return;
     }
 
+    // The claim is written last, right before the first send: a relay killed
+    // between the two leaves the user suppressed for the whole dedup window.
+    // A user already claimed when the event started needs no channel read.
+    const claimKey = claimKeyFor(rule.userId);
+    const alreadyClaimed = heldClaims.has(claimKey);
+    let channels = [];
+    if (!alreadyClaimed) try {
+      const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${RELAY_SECRET}`,
+          'User-Agent': 'worldmonitor-relay/1.0',
+        },
+        body: JSON.stringify({ userId: rule.userId, deliveryChannels: rule.channels ?? [] }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!chRes.ok) throw new Error(`HTTP ${chRes.status}`);
+      channels = (await chRes.json()) ?? [];
+    } catch (err) {
+      // Nothing is claimed yet, so the re-queued event still reaches them (SM-115).
+      console.warn(`[relay] Failed to fetch channels for ${rule.userId}:`, err.message);
+      channelsFailedUsers += 1;
+      channelsFetchError = err;
+      return;
+    }
+
+    const verifiedChannels = channels.filter(c =>
+      c.verified &&
+      freeTierAllowsChannel(userTier, c.channelType) &&
+      (c.channelType !== 'email' || c.emailOwnership === 'verified_account') &&
+      (c.channelType !== 'telegram' || c.telegramOwnership === 'verified_callback') &&
+      rule.channels.includes(c.channelType));
+    let impactText = '';
+    // #4273: the AI-composed impact block is paid output — the free catalog
+    // grants no AI allowance, so tier-0 delivery must not trigger LLM
+    // inference now that free rules reach this loop (Strix review 6).
+    if (AI_IMPACT_ENABLED && userTier >= 1 && verifiedChannels.length > 0) {
+      impactText = sanitizeImpactText(await generateEventImpact(event, rule));
+    }
     const claim = {
-      key: dedupKeyFor(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey),
+      key: claimKey,
       token: randomUUID(),
       fallbackKey: `realtime:${rule.userId}:${event.eventType}:${event.payload?.title ?? ''}:${coalesceKey ?? ''}`,
     };
-    const dedupResult = await checkDedup(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey, claim.token);
+    const dedupResult = alreadyClaimed ? 'duplicate'
+      : await checkDedup(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey, claim.token);
     const dedupDecision = recordDedupOutcome(dedupResult, {
       surface: 'notification-relay',
       eventType: event.eventType,
@@ -3608,53 +3667,12 @@ async function deliverToRules(event, outcome) {
       return;
     }
 
-    let channels = [];
-    try {
-      const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${RELAY_SECRET}`,
-          'User-Agent': 'worldmonitor-relay/1.0',
-        },
-        body: JSON.stringify({ userId: rule.userId, deliveryChannels: rule.channels ?? [] }),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!chRes.ok) throw new Error(`HTTP ${chRes.status}`);
-      channels = (await chRes.json()) ?? [];
-    } catch (err) {
-      // Pre-send failure: no channel was attempted. Release the claim so a
-      // retry is not suppressed for the whole dedup window (SM-115). Send
-      // failures below keep their claim (at-most-once).
-      console.warn(`[relay] Failed to fetch channels for ${rule.userId}:`, err.message);
-      if (await releaseRealtimeClaim(dedupDecision, claim)) {
-        channelsFailedUsers += 1;
-        channelsFetchError = err;
-      } else {
-        console.warn(`[relay] Could not release the dedup claim for ${rule.userId}; this event stays suppressed for them until it expires`);
-        bump('channelsFailed');
-      }
-      return;
-    }
-
-    const verifiedChannels = channels.filter(c =>
-      c.verified &&
-      freeTierAllowsChannel(userTier, c.channelType) &&
-      (c.channelType !== 'email' || c.emailOwnership === 'verified_account') &&
-      (c.channelType !== 'telegram' || c.telegramOwnership === 'verified_callback') &&
-      rule.channels.includes(c.channelType));
+    heldClaims.add(claimKey);
     if (verifiedChannels.length === 0) {
       bump(rule.channels.length === 0 ? 'noChannelListed' : 'noChannelVerified');
       return;
     }
 
-    let impactText = '';
-    // #4273: the AI-composed impact block is paid output — the free catalog
-    // grants no AI allowance, so tier-0 delivery must not trigger LLM
-    // inference now that free rules reach this loop (Strix review 6).
-    if (AI_IMPACT_ENABLED && userTier >= 1) {
-      impactText = sanitizeImpactText(await generateEventImpact(event, rule));
-    }
     // One text per channel: the article link names the channel in its
     // referrer tag, and nothing else differs.
     const deliveryTextFor = (channel) => {

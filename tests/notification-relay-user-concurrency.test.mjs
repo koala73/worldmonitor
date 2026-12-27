@@ -71,6 +71,7 @@ function redis(command) {
       world.keys.set(key, value);
       return 'OK';
     case 'GET': return key.startsWith('relay:entitlement:') ? '1' : world.keys.get(key) ?? null;
+    case 'MGET': return command.slice(1).map((name) => world.keys.get(name) ?? null);
     case 'EVAL':
       if (value !== '1' || command[1] !== COMPARE_AND_DELETE_SCRIPT) return null;
       if (world.keys.get(command[3]) !== command[4]) return 0;
@@ -110,11 +111,12 @@ beforeEach(() => {
     if (url.pathname === '/relay/enabled-rules') return Response.json(world.rules);
     if (url.pathname === '/relay/channels') {
       const { userId, deliveryChannels } = JSON.parse(init.body);
-      world.channelCalls.push({ userId, channels: deliveryChannels });
+      world.channelCalls.push({ userId, channels: deliveryChannels, claimed: claims(userId) > 0 });
       world.inFlight.set(userId, (world.inFlight.get(userId) ?? 0) + 1);
       world.peakUsers = Math.max(world.peakUsers, world.inFlight.size);
       world.peakPerUser = Math.max(world.peakPerUser, world.inFlight.get(userId));
       await wait(LATENCY_MS);
+      world.onChannels?.();
       const left = world.inFlight.get(userId) - 1;
       if (left) world.inFlight.set(userId, left); else world.inFlight.delete(userId);
       if (world.channelsDown) return new Response('down', { status: 503 });
@@ -136,7 +138,7 @@ const event = (title, extra = {}) => ({
   eventType: 'rss_alert', severity: 'critical', payload: { title, source: 'Reuters', importanceScore: 90 }, ...extra,
 });
 const commands = (name) => world.redis.filter(([command]) => command === name);
-const claims = () => [...world.keys.keys()].filter((key) => key.startsWith('wm:notif:dedup:')).length;
+const claims = (userId = '') => [...world.keys.keys()].filter((key) => key.startsWith(`wm:notif:dedup:${userId && `${userId}:`}`)).length;
 async function outcome() {
   await relay.drainShadowLog(1000);
   return JSON.parse(commands('ZADD').at(-1)[3]).outcome;
@@ -172,7 +174,25 @@ test("one user's rules run one by one in list order", async () => {
   assert.equal(world.peakPerUser, 1);
 });
 
-test('a Convex outage releases every claim and puts the event back once', async () => {
+test('a user is claimed only once their channels are read, so a kill during the read loses no claim', async () => {
+  world.rules = ['a', 'b', 'c'].map((userId) => rule(userId));
+  await relay.processEvent(event('claimed late'));
+  assert.deepEqual(world.channelCalls.map((call) => call.claimed), [false, false, false]);
+  assert.equal(claims(), 3);
+  await relay.processEvent(event('claimed late'));
+  assert.equal(world.channelCalls.length, 3, 'a repeat reads no channels');
+  assert.equal(world.sent.length, 3);
+});
+
+test('a claim that appears after the event started still stops a second send', async () => {
+  world.rules = [rule('a')];
+  world.onChannels = () => world.keys.set([...world.redis].find(([name]) => name === 'MGET')[1], 'other-worker');
+  await relay.processEvent(event('claimed elsewhere'));
+  assert.deepEqual(world.sent, []);
+  assert.deepEqual(await outcome(), { matched: 1, dedup: 1 });
+});
+
+test('a Convex outage leaves no claim and puts the event back once', async () => {
   world.rules = Array.from({ length: 25 }, (_, i) => rule(`u${i}`));
   world.channelsDown = true;
   await relay.processEvent(event('outage'));
@@ -198,9 +218,9 @@ test('a throw ends the event after the rules listed before it, without a requeue
   world.brokenUser = 'u3';
   await assert.rejects(relay.processEvent(event('malformed channels')), TypeError);
   assert.ok(['u0', 'u1', 'u2'].every((userId) => world.sent.includes(userId)));
-  const claimAttempts = (userId) => commands('SET').filter(([, key]) => key.startsWith(`wm:notif:dedup:${userId}:`)).length;
-  assert.equal(claimAttempts('u0'), 2, 'the earlier rule still ran');
-  assert.equal(claimAttempts('u3'), 1, "the failing user's next rule did not");
+  assert.equal((await outcome()).dedup, 1, 'the earlier rule still ran and found the claim');
+  assert.equal(world.channelCalls.filter((call) => call.userId === 'u3').length, 1, "the failing user's next rule did not");
+  assert.equal(claims('u3'), 0, 'nor is the failing user left with a claim');
   const extra = world.sent.length - 3;
   // Every rule takes equally long here, so only users started before the throw finish.
   assert.ok(extra <= 4, `no later user may start after the throw, got ${extra}`);

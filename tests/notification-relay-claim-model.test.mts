@@ -108,15 +108,23 @@ function report(result: Awaited<ReturnType<typeof exploreInterleavings>>) {
   return `${result.violation.message}\nafter ${result.runs} runs, in this order:\n  ${result.violation.trace.join('\n  ')}`;
 }
 
-const saved = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, log: console.log, warn: console.warn, error: console.error };
+const saved = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, performanceNow: performance.now, dateNow: Date.now, log: console.log, warn: console.warn, error: console.error };
 
 describe('notification relay dedup claims against failed requests', () => {
   before(() => {
-    globalThis.setTimeout = ((fn: () => void) => saved.setTimeout(fn, 0)) as typeof setTimeout;
+    // A sleep takes no real time but moves the clock the send gates read.
+    // Date.now stands still, so replaying an order sends the same timestamps.
+    let clock = 0;
+    const startedAt = saved.dateNow();
+    globalThis.setTimeout = ((fn: () => void, ms = 0) => { clock += ms; return saved.setTimeout(fn, 0); }) as typeof setTimeout;
+    performance.now = () => clock;
+    Date.now = () => startedAt;
     console.log = console.warn = console.error = () => {};
   });
   after(() => {
     Object.assign(globalThis, { fetch: saved.fetch, setTimeout: saved.setTimeout });
+    performance.now = saved.performanceNow;
+    Date.now = saved.dateNow;
     Object.assign(console, { log: saved.log, warn: saved.warn, error: saved.error });
   });
 
