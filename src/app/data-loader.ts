@@ -142,11 +142,9 @@ import type { WsbTickerScannerPanel } from '@/components/WsbTickerScannerPanel';
 import type { AAIISentimentPanel } from '@/components/AAIISentimentPanel';
 import type { MarketBreadthPanel } from '@/components/MarketBreadthPanel';
 import type { SatelliteFiresPanel } from '@/components/SatelliteFiresPanel';
-import { classifyNewsItem } from '@/services/positive-classifier';
 // #4571: renewable-energy-data (+ its transitive economic edge) dynamic-imported
 // inside loadRenewableData so it doesn't parse/execute at boot — the renewable
 // panel is below-fold and its load is viewport-gated (shouldLoad('renewable')).
-import { filterBySentiment } from '@/services/sentiment-gate';
 import type { PositiveGeoEvent } from '@/services/positive-events-geo';
 import type { HappyContentCategory } from '@/services/positive-classifier';
 import { deletePersistentCache, getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
@@ -2983,17 +2981,11 @@ export class DataLoaderManager implements AppModule {
     const collectedNews: NewsItem[] = [];
     for (const { key } of categories) {
       const items = (categoryItemsByKey.get(key) ?? []).filter(this.isCurrentNewsItem);
-      // Tag items with content categories for happy variant
-      if (SITE_VARIANT === 'happy') {
-        for (const item of items) {
-          item.happyCategory = classifyNewsItem(item.source, item.title);
-        }
-        // Accumulate curated items for the positive news pipeline
-        this.ctx.happyAllItems = this.ctx.happyAllItems.concat(items);
-      }
       collectedNews.push(...items);
     }
 
+    // Keep unclassified items out of the Happy map layers and exclude Intel.
+    const happyItems = SITE_VARIANT === 'happy' ? collectedNews.slice() : null;
     if (loadsIntel) {
       collectedNews.push(...intelItems.filter(this.isCurrentNewsItem));
     }
@@ -3130,8 +3122,8 @@ export class DataLoaderManager implements AppModule {
     }
 
     // Happy variant: run multi-stage positive news pipeline + map layers
-    if (SITE_VARIANT === 'happy') {
-      await this.loadHappySupplementaryAndRender(generation);
+    if (happyItems) {
+      await this.loadHappySupplementaryAndRender(generation, happyItems);
       if (!this.isCurrentNewsLoad(generation)) return;
       await Promise.allSettled([
         this.ctx.mapLayers.positiveEvents ? this.loadPositiveEvents() : Promise.resolve(),
@@ -6087,7 +6079,7 @@ export class DataLoaderManager implements AppModule {
 
   private renderHappyStoryPanels(
     items: NewsItem[],
-    { isBreakthroughStory, isHeroStory }: typeof import('@/services/happy-selection'),
+    { isBreakthroughStory, isHeroStory }: Pick<typeof import('@/services/happy-selection'), 'isBreakthroughStory' | 'isHeroStory'>,
   ): void {
     this.callPanel('breakthroughs', 'setItems', items.filter(isBreakthroughStory));
     this.callPanel('spotlight', 'setHeroStory',
@@ -6098,31 +6090,17 @@ export class DataLoaderManager implements AppModule {
     );
   }
 
-  private async loadHappySupplementaryAndRender(generation: number): Promise<void> {
-    const selection = await import('@/services/happy-selection');
+  private async loadHappySupplementaryAndRender(generation: number, items: NewsItem[]): Promise<void> {
+    const selection = await import('@/services/happy-news');
     if (!this.isCurrentNewsLoad(generation)) return;
-    const curated = await selection.selectCuratedHappyItems(this.ctx.happyAllItems, filterBySentiment);
+    const curated = await selection.curateHappyNews(items.filter(this.isCurrentNewsItem));
     if (!this.isCurrentNewsLoad(generation)) return;
     this.ctx.happyAllItems = curated;
     this.callPanel('positive-feed', 'renderPositiveNews', curated);
 
     let supplementary: NewsItem[] = [];
     try {
-      const { fetchAllPositiveTopicIntelligence } = await import('@/services/gdelt-intel');
-      const gdeltTopics = await fetchAllPositiveTopicIntelligence();
-      const gdeltItems: NewsItem[] = gdeltTopics.flatMap(topic =>
-        topic.articles.map(article => ({
-          source: 'GDELT',
-          title: article.title,
-          link: article.url,
-          pubDate: article.date ? new Date(article.date) : new Date(),
-          isAlert: false,
-          imageUrl: article.image || undefined,
-          happyCategory: classifyNewsItem('GDELT', article.title),
-        }))
-      );
-
-      supplementary = await selection.selectCuratedHappyItems(gdeltItems, filterBySentiment);
+      supplementary = await selection.fetchSupplementaryHappyNews();
     } catch (err) {
       console.warn('[App] Happy supplementary pipeline failed, using curated only:', err);
     }
