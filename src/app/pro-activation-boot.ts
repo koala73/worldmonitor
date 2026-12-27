@@ -9,8 +9,11 @@ import {
 import { safeStorageGet, safeStorageSet } from '@/utils/safe-storage';
 
 /** Write the durable checkout-return marker without persisting a Clerk user id. */
-export function markProActivationPending(productId: string | null, now = Date.now()): void {
-  const accountKey = deriveActivationAccountKey(getAuthState().user?.id);
+export function markProActivationPending(
+  productId: string | null,
+  now = Date.now(),
+  accountKey = deriveActivationAccountKey(getAuthState().user?.id),
+): void {
   safeStorageSet(
     PENDING_MARKER_KEY,
     JSON.stringify(computePendingMarker(productId, accountKey, now)),
