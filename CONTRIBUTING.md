@@ -148,7 +148,7 @@ npm run build:energy
 
 The dev server runs at `http://localhost:3000` (override the port with `DEV_PORT` in `.env.local`). Run `make help` to see all available make targets.
 
-To stop the development server, press `Ctrl + C` in the terminal where it is running. You can restart it at any time by running `npm run dev` again.
+To stop the development server, press `Ctrl + C` in the terminal where it is running. To restart it, run the same development command you used originally (for example, `npm run dev`).
 
 ### Build Prerequisites
 
