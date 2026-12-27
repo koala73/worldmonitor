@@ -13,7 +13,9 @@ const SOURCES = (process.env.WM_VERIFY_AIS_SOURCES ?? 'pelyr').split(',').filter
 // Mirrors AIS_COVERAGE_GAPS in shared/ais-source-notices.ts: the gap shows only
 // while every active source lacks coverage; credits show whenever Pelyr is active.
 const GAP_PROVIDERS = new Set(['pelyr']);
-const CREDITED = SOURCES.includes('pelyr');
+// Providers with credits in AIS_CREDITS; aisstream has none.
+const CREDITED = SOURCES.some((source) => source === 'pelyr' || source === 'openwaters');
+const PELYR = SOURCES.includes('pelyr');
 const GAP = SOURCES.length > 0 && SOURCES.every((source) => GAP_PROVIDERS.has(source));
 const FIXTURE = process.env.WM_VERIFY_CHOKEPOINT_FIXTURE;
 
@@ -73,25 +75,41 @@ export default async function ({ page, base, shot, log }) {
   if (GAP) assert.match(noticeText, /No AIS coverage: (Suez Canal, Strait of Hormuz|Strait of Hormuz, Suez Canal), Bab el-Mandeb/);
   else assert.doesNotMatch(noticeText, /No AIS coverage/);
   if (CREDITED) {
-    assert.match(noticeText, /Pelyr/);
+    assert.match(noticeText, /Ship data:/);
     await shot(`map-notice-${SOURCES.join('+')}-${mobile ? 'mobile' : 'desktop'}-collapsed`);
-    await notice.locator('.ais-map-notice-credits summary').click();
+    await notice.locator('.ais-map-notice-credits summary').first().click();
+  } else {
+    assert.doesNotMatch(noticeText, /Ship data:/);
+  }
+  if (PELYR) {
     const full = await notice.innerText();
     assert.match(full, /AIS data from Pelyr \(pelyr\.com\), Pelyr Data Licence 2\.0\./);
     assert.match(full, /Source: Fintraffic \/ digitraffic\.fi, license CC 4\.0 BY\./);
   } else {
     assert.doesNotMatch(noticeText, /Pelyr/);
   }
+  if (SOURCES.includes('openwaters')) assert.match(noticeText, /Open Waters AIS/);
   await shot(`map-notice-${SOURCES.join('+')}-${mobile ? 'mobile' : 'desktop'}`);
 
   // A renderer switch empties the map container; the notice must come back.
-  if (renderer === 'deckgl') {
+  // The globe needs WebGL, which a headless browser may not have.
+  if (renderer === 'deckgl' || process.env.WM_VERIFY_HEADED === '1') {
+    const flatClass = await page.evaluate(() => (document.querySelector('#mapContainer')?.classList.contains('svg-mode') ? 'svg-mode' : 'deckgl-mode'));
     await page.locator('.map-dim-btn[data-mode="globe"]').click();
     await page.waitForFunction(() => document.querySelector('#mapContainer')?.classList.contains('globe-mode'), null, { timeout: 60_000 });
     await notice.waitFor({ state: 'visible', timeout: 30_000 });
-    await shot(`map-notice-${SOURCES.join('+')}-globe`);
+    // The notice must not cover the globe's time controls.
+    const slider = page.locator('#mapContainer .globe-time-slider');
+    if (await slider.isVisible()) {
+      const a = await notice.boundingBox();
+      const b = await slider.boundingBox();
+      const overlaps = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      log('globe boxes', { notice: a, slider: b, overlaps });
+      assert.equal(overlaps, false, 'the AIS notice overlaps the globe time slider');
+    }
+    await shot(`map-notice-${SOURCES.join('+')}-${mobile ? 'mobile' : 'desktop'}-globe`);
     await page.locator('.map-dim-btn[data-mode="flat"]').click();
-    await page.waitForFunction(() => document.querySelector('#mapContainer')?.classList.contains('deckgl-mode'), null, { timeout: 60_000 });
+    await page.waitForFunction((cls) => document.querySelector('#mapContainer')?.classList.contains(cls), flatClass, { timeout: 60_000 });
     await notice.waitFor({ state: 'visible', timeout: 30_000 });
     assert.match(await notice.innerText(), /Not for navigation/);
   }
@@ -108,8 +126,10 @@ export default async function ({ page, base, shot, log }) {
   const panelText = await panel.innerText();
   if (GAP) assert.match(panelText, /No AIS coverage/);
   else assert.doesNotMatch(panelText, /No AIS coverage/);
-  if (CREDITED) assert.match(panelText, /Ship data: Pelyr/);
+  if (CREDITED) assert.match(panelText, /Ship data:/);
   else assert.doesNotMatch(panelText, /Ship data:/);
+  if (PELYR) assert.match(panelText, /Pelyr/);
+  if (SOURCES.includes('openwaters')) assert.match(panelText, /Open Waters AIS/);
   await shot(`supply-chain-${SOURCES.join('+')}-${mobile ? 'mobile' : 'desktop'}`);
   return { renderer, sources: SOURCES };
 }
