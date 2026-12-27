@@ -7,7 +7,7 @@ import dns from 'node:dns/promises';
 import { EventEmitter } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import net from 'node:net';
-import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants, gunzipSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -3407,6 +3407,54 @@ test('prefers Brotli compression for payloads larger than 1KB when supported by 
     await app.close();
     await localApi.cleanup();
     await remote.close();
+  }
+});
+
+test('compresses Brotli responses at the request-time quality, not the build-time default', async () => {
+  const items = Array.from({ length: 400 }, (_, i) => ({
+    id: i,
+    title: `Événement ${(i * 7919) % 1000} 日本語 🛰️`,
+    lat: ((i * 104729) % 18000) / 100 - 90,
+  }));
+  const payload = JSON.stringify({ items });
+  const localApi = await setupApiDir({
+    'compression-quality.js': `
+      export default async function handler() {
+        return new Response(${JSON.stringify(payload)}, {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+    `,
+  });
+
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    logger: { log() { }, warn() { }, error() { } },
+  });
+  const { port } = await app.start();
+
+  try {
+    const response = await authFetch(`http://127.0.0.1:${port}/api/compression-quality`, {
+      headers: { 'Accept-Encoding': 'br' },
+    });
+    assert.equal(response.headers.get('content-encoding'), 'br');
+    const compressed = Buffer.from(await response.arrayBuffer());
+    assert.equal(brotliDecompressSync(compressed).toString('utf8'), payload);
+
+    // Brotli output is deterministic per quality, so the bytes identify it.
+    const matching = [];
+    for (let quality = 0; quality <= 11; quality += 1) {
+      const reference = brotliCompressSync(payload, {
+        params: { [zlibConstants.BROTLI_PARAM_QUALITY]: quality },
+      });
+      if (reference.equals(compressed)) matching.push(quality);
+    }
+    assert.deepEqual(matching, [5]);
+  } finally {
+    await app.close();
+    await localApi.cleanup();
   }
 });
 
