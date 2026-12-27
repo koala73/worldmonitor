@@ -77,7 +77,7 @@ Current topic clusters computed over the live headline digest with the same Jacc
 - **Languages and editions:** one English edition reads the public digest and returns exactly what it always did. Any other language, or more than one edition, reads `ListNewsPool`, which merges cached news for each edition and language, one item per article URL: English from the warmed digests, other languages from each feed's latest fetch, since a digest keeps only the newest items of each category. Each language is clustered on its own, because shared words across languages mean nothing until titles are translated; titles are untranslated, untrusted publisher text. Each cluster then carries `language` and `editions`, and the result echoes `languages` and `editions` and adds `poolCoverage`: `state` is `complete`, `partial` (some sources were not cached; never read it as quiet news), `stale` (a last-good copy under six hours old) or `unavailable`, and `cells` lists each edition and language read with its own state.
 - **API endpoints:** `GET /api/news/v1/list-feed-digest`, or `GET /api/news/v1/list-news-pool` for a wider read
 - **Access:** `subscription` — requires a Pro subscription. RPC tool: no `summary` argument (use `jmespath` to trim the response).
-- **Kind:** deterministic local compute — clustering runs per call over the digest headlines (Redis-cached upstream; the relay rebuilds every edition and language every 17 minutes).
+- **Kind:** deterministic local compute — clustering runs per call over the digest headlines (Redis-cached upstream; the relay rebuilds every edition and language about every 15 minutes).
 - **Quota:** standard — every call consumes the MCP daily reservation.
 
 <CodeGroup>
