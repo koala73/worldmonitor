@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { cachedFetchJson } from '../server/_shared/redis';
 import {
@@ -269,7 +269,7 @@ describe('China decision-signal answer cache', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(policyReads(), 1);
     assert.deepEqual(JSON.parse(answer.payloadJson).groups.map((group: { state: string }) => group.state), healthyStates);
-    assert.equal(store.has(ANSWER_KEY), true);
+    assert.equal(store.has(ANSWER_KEY), false, 'an untracked compose is not stored');
   });
 
   it('answers later callers while an earlier compose never settles', async () => {
@@ -292,6 +292,28 @@ describe('China decision-signal answer cache', () => {
     assert.deepEqual(JSON.parse(later.payloadJson).groups.map((group: { state: string }) => group.state), healthyStates);
     await stuck;
     await settle();
+  });
+
+  it('merges the corridor work as before once the answer lookup stalls', async () => {
+    // Unmerged, a full Redis stall takes 5 s longer and nears the 25 s Edge limit.
+    store.delete(CORRIDOR_KEY);
+    store.delete(NOWCAST_KEY);
+    let releaseLookup = () => {};
+    const stalled = new Promise<void>((resolve) => { releaseLookup = resolve; });
+    onRequest = (keys, write) => {
+      if (!write && keys[0] === ANSWER_KEY) return stalled;
+    };
+    // The merge needs both callers to start in the same millisecond. Ten minutes
+    // on, the copies earlier tests left in this process have expired.
+    mock.timers.enable({ apis: ['Date'], now: Date.now() + 600_000 });
+    try {
+      await call();
+    } finally {
+      mock.timers.reset();
+      releaseLookup();
+    }
+    await settle();
+    assert.equal(reads.filter((key) => key === CORRIDOR_KEY).length, 1);
   });
 
   it('does not hold the response for a stalled write', async () => {
