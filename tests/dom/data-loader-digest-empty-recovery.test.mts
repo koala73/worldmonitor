@@ -136,6 +136,30 @@ describe('empty news panels recover after two failed digest loads', () => {
     vi.restoreAllMocks();
   });
 
+  it('loads news on a fresh manager before recovery arms a listener', async () => {
+    const { loader, renderNews } = await makeLoader();
+    const fetch = vi.mocked(globalThis.fetch);
+    fetch.mockResolvedValueOnce(Response.json(digest(2)));
+    const remove = window.removeEventListener.bind(window);
+    window.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) => {
+      if (typeof listener !== 'function') {
+        throw new TypeError("Failed to execute 'removeEventListener' on 'EventTarget': parameter 2 is not of type 'Object'.");
+      }
+      return remove(type, listener, options);
+    }) as typeof window.removeEventListener;
+
+    try {
+      await expect(loader.loadNews()).resolves.toBeUndefined();
+      expect(fetch).toHaveBeenCalled();
+      expect(renderNews).toHaveBeenLastCalledWith([
+        expect.objectContaining({ title: 'item-0' }),
+        expect.objectContaining({ title: 'item-1' }),
+      ]);
+    } finally {
+      window.removeEventListener = remove;
+    }
+  });
+
   it('retries once after a jittered 30s delay, probes past the open breaker, and fills the panels', async () => {
     const { loader, internal, renderNews } = await makeLoader();
     const fetch = vi.mocked(globalThis.fetch);
@@ -173,8 +197,12 @@ describe('empty news panels recover after two failed digest loads', () => {
     await loader.loadNews();
     expect(fetch).toHaveBeenCalledTimes(2);
 
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+
     window.dispatchEvent(new Event('online'));
-    await vi.runOnlyPendingTimersAsync();
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
 
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(renderNews).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'item-0' })]);
@@ -337,5 +365,30 @@ describe('empty news panels recover after two failed digest loads', () => {
 
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(renderNews).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'item-0' })]);
+  });
+
+  it('keeps an offline reconnect probe to one fetch when the digest returns a degraded 503', async () => {
+    const { loader, internal } = await makeLoader();
+    const fetch = vi.mocked(globalThis.fetch);
+    const online = vi.spyOn(navigator, 'onLine', 'get');
+    online.mockReturnValue(false); // pragma: allowlist secret
+    fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    await loader.loadNews();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(internal.digestBreaker.state).toBe('closed');
+
+    online.mockReturnValue(true); // pragma: allowlist secret
+    fetch.mockResolvedValue(new Response(null, {
+      status: 503,
+      headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' },
+    }));
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

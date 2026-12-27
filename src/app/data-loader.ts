@@ -505,6 +505,8 @@ export class DataLoaderManager implements AppModule {
 
   private digestBreaker = { state: 'closed' as 'closed' | 'open' | 'half-open', failures: 0, cooldownUntil: 0 };
   // One empty-panel digest retry: pending timer, online handler, and whether it already ran.
+  // beginNewsLoad() and destroy() clear it. A probe skips the fetch while offline,
+  // while the page is unloading, or when the news generation or cache key changed.
   private drT: ReturnType<typeof setTimeout> | 0 = 0;
   private drO: (() => void) | 0 = 0;
   private drU = 0;
@@ -1126,6 +1128,7 @@ export class DataLoaderManager implements AppModule {
   private sDr(): void {
     clearTimeout(this.drT);
     if (this.drO) window.removeEventListener('online', this.drO);
+    this.drO = 0;
     this.drT = 0;
   }
 
@@ -1146,7 +1149,7 @@ export class DataLoaderManager implements AppModule {
     this.sDr();
     if (cacheKey !== this.digestCacheKey() || isPageUnloading() || !this.isCurrentNewsLoad(generation)) return;
     this.drU = 1;
-    this.digestBreaker.cooldownUntil = 0;
+    this.digestBreaker.state = 'half-open';
     void this.refreshNews();
   }
 
