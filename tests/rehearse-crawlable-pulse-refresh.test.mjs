@@ -7,7 +7,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { answerFact } from '../scripts/answer-facts.mjs';
 import { MAX_REFERENCE_MONTH_AGE_DAYS } from '../scripts/active-wars.mjs';
-import { accuracyStateAudit } from '../scripts/build-accuracy-page.mjs';
+import { accuracyStateAudit, classifyAccuracyState } from '../scripts/build-accuracy-page.mjs';
 import {
   LIVE_MONITOR_CHOKEPOINT_IDS,
   OPTIONAL_PULSE_READINGS,
@@ -192,7 +192,9 @@ describe('crawlable pulse refresh rehearsal', () => {
   it('flips the forecast cohort between measurable and too small, which holds or lifts the accuracy audit', () => {
     const withForecast = (insufficientSample) => {
       const base = capture();
+      base.forecastScorecard.generatedAt = base.forecastScorecard.attemptedAtMs - 3_600_000;
       base.forecastScorecard.scorecard = {
+        generatedAt: base.forecastScorecard.generatedAt,
         skill: { count: 67, brier: 0.22 },
         ...(insufficientSample ? { underAudit: { since: '2026-10-07', issue: 8990, reason: 'Fixture notice.' } } : {}),
         uncertainty: {
@@ -202,12 +204,13 @@ describe('crawlable pulse refresh rehearsal', () => {
       };
       return base;
     };
-    // Read as the page reads a current capture, underAudit notice included.
-    const audited = (pulse) => accuracyStateAudit({
-      availability: 'ok',
-      freshness: 'current',
-      scorecard: driftLivePulseCapture(pulse, { targetDate: '2026-10-26' }).forecastScorecard.scorecard,
-    }) !== null;
+    // Read as the page reads it: the underAudit notice and a stale scorecard
+    // each hold the audit on their own.
+    const audited = (pulse) => {
+      const state = classifyAccuracyState(driftLivePulseCapture(pulse, { targetDate: '2026-10-26' }).forecastScorecard);
+      assert.equal(state.freshness, 'current', 'the scorecard keeps its age when the capture is re-dated');
+      return accuracyStateAudit(state) !== null;
+    };
     assert.equal(audited(withForecast(false)), true, 'a measurable cohort is rehearsed under audit');
     assert.equal(audited(withForecast(true)), false, 'a short cohort is rehearsed with the audit lifted');
   });

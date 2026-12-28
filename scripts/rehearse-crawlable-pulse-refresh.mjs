@@ -186,6 +186,11 @@ export function driftLivePulseCapture(capture, { targetDate, crisisMapViews = {}
   if (typeof drifted.forecastScorecard?.attemptedAtMs === 'number') {
     drifted.forecastScorecard.attemptedAtMs += deltaMs;
   }
+  // The scorecard's age is attemptedAtMs minus generatedAt. Left behind, it
+  // reads as stale, which holds the accuracy audit whatever the cohort says.
+  for (const record of [drifted.forecastScorecard, drifted.forecastScorecard?.scorecard]) {
+    if (typeof record?.generatedAt === 'number' && record.generatedAt > 0) record.generatedAt += deltaMs;
+  }
 
   // The top-level headlines feed the welcome strip, the rest the country pages.
   if (drifted.headlines) drifted.headlines = addFeedTrackingParams(drifted.headlines);
