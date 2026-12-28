@@ -757,31 +757,83 @@ const SENTENCE_INITIAL_ALLOWANCE_BLOCKED = new Set([
   'post', 'guard', 'state', 'sun', 'times', 'page', 'ford',
 ]);
 
+// Same tokenizer as extractProperNounSequencesWithMeta: letters, digits,
+// apostrophes, and ASCII hyphens stay inside a token so "Mar-a-Lago" and
+// "Ukraine-Russia" remain one compound. #13104: a lead that names one side of
+// that compound still has to see the hyphen-separated parts.
+const GROUND_TOKEN_SPLIT_RE = /[^\p{L}\p{N}'’-]+/u;
+
+function stripGroundToken(raw) {
+  return raw.replace(/[.,;:'’]+$/g, '').replace(/['’]s$/i, '');
+}
+
+function addGroundToken(out, raw) {
+  if (!raw) return;
+  const stripped = stripGroundToken(raw);
+  const source = stripped || raw;
+  const token = source.toLowerCase();
+  if (!token) return;
+  // Do NOT let the acronym/demonym tables promote a token the source wrote in
+  // LOWERCASE. Eight ordinary English words collide with an organization or
+  // nation identity — who->WHO, us->US, sec->SEC, pentagon->DOD, and the
+  // demonyms polish->Poland, thai->Thailand, dutch->Netherlands,
+  // chinese->China. Without this, a source reading "Officials who briefed
+  // reporters…" grounds a lead reading "WHO warned…", publishing an invented
+  // attribution under the default enforce mode. Verified against origin/main:
+  // all eight flipped from reject to accept.
+  //
+  // Same reasoning as the month exclusion above, one axis wider: for these
+  // tokens the capital IS the identity, so the "case carries no signal"
+  // premise does not hold. A source that CAPITALIZES the word still gets the
+  // promotion, so "Israeli jets" -> "Israel struck" keeps working.
+  //
+  // #13104: hyphen-separated parts go through this same gate individually, so
+  // "anti-us" / "pro-who" / "non-polish" cannot promote a lowercase part.
+  const sourceCapitalized = /^\p{Lu}/u.test(source);
+  if (!sourceCapitalized && (ACRONYM_NORMALIZE.has(token) || DEMONYM_NORMALIZE.has(token))) return;
+  out.add(normalizeToken(token));
+}
+
+function hyphenSeparatedParts(raw) {
+  const stripped = stripGroundToken(raw);
+  const compound = stripped || raw;
+  if (!compound.includes('-')) return [];
+  return compound.split('-').filter(Boolean);
+}
+
+function forEachGroundRawToken(text, visit) {
+  if (typeof text !== 'string' || text.length === 0) return;
+  for (const raw of normalizeDottedAcronyms(text).split(GROUND_TOKEN_SPLIT_RE)) {
+    if (raw) visit(raw);
+  }
+}
+
 function groundTokenSet(text) {
   const out = new Set();
-  if (typeof text !== 'string' || text.length === 0) return out;
-  for (const raw of normalizeDottedAcronyms(text).split(/[^\p{L}\p{N}'’-]+/u)) {
-    if (!raw) continue;
-    const stripped = raw.replace(/[.,;:'’]+$/g, '').replace(/['’]s$/i, '');
-    const token = (stripped || raw).toLowerCase();
-    if (!token) continue;
-    // Do NOT let the acronym/demonym tables promote a token the source wrote in
-    // LOWERCASE. Eight ordinary English words collide with an organization or
-    // nation identity — who->WHO, us->US, sec->SEC, pentagon->DOD, and the
-    // demonyms polish->Poland, thai->Thailand, dutch->Netherlands,
-    // chinese->China. Without this, a source reading "Officials who briefed
-    // reporters…" grounds a lead reading "WHO warned…", publishing an invented
-    // attribution under the default enforce mode. Verified against origin/main:
-    // all eight flipped from reject to accept.
-    //
-    // Same reasoning as the month exclusion above, one axis wider: for these
-    // tokens the capital IS the identity, so the "case carries no signal"
-    // premise does not hold. A source that CAPITALIZES the word still gets the
-    // promotion, so "Israeli jets" -> "Israel struck" keeps working.
-    const sourceCapitalized = /^\p{Lu}/u.test(stripped || raw);
-    if (!sourceCapitalized && (ACRONYM_NORMALIZE.has(token) || DEMONYM_NORMALIZE.has(token))) continue;
-    out.add(normalizeToken(token));
-  }
+  forEachGroundRawToken(text, (raw) => {
+    addGroundToken(out, raw);
+    // Keep the whole compound above, and also index each part so a lead that
+    // says "Russia" can ground against a title that only wrote "Ukraine-Russia".
+    for (const part of hyphenSeparatedParts(raw)) addGroundToken(out, part);
+  });
+  return out;
+}
+
+// The sentence-initial allowance is the only consumer of groundTokenSet, and it
+// refuses ALL-CAPS tokens such as "US". Mid-sentence names and those acronyms
+// still use the strict sequence path, which sees "US-Iran" as one token. Index
+// only the CAPITALIZED hyphen parts so "The US sought talks" can ground on
+// "US-Iran" without letting lowercase "anti-us" license "US".
+function capitalizedHyphenComponentSet(text) {
+  const out = new Set();
+  forEachGroundRawToken(text, (raw) => {
+    for (const part of hyphenSeparatedParts(raw)) {
+      const stripped = stripGroundToken(part);
+      const source = stripped || part;
+      if (!/^\p{Lu}/u.test(source)) continue;
+      addGroundToken(out, part);
+    }
+  });
   return out;
 }
 
@@ -851,7 +903,7 @@ export function validateNoHallucinatedProperNouns(summary, headline, { failClose
   if (typeof headline !== 'string' || headline.length === 0) return unavailable();
   if (failClosed && (!summary.trim() || !headline.trim())) return unavailable();
 
-  let summaryEntries, headlineSequences, headlineTokens;
+  let summaryEntries, headlineSequences, headlineTokens, hyphenComponents;
   try {
     summaryEntries = extractProperNounSequencesWithMeta(summary)
       .map((entry) => ({
@@ -862,6 +914,7 @@ export function validateNoHallucinatedProperNouns(summary, headline, { failClose
       }));
     headlineSequences = extractProperNounSequences(headline).map(normalizeSequence);
     headlineTokens = groundTokenSet(headline);
+    hyphenComponents = capitalizedHyphenComponentSet(headline);
   } catch (err) {
     // #6109: this catch fails the gate OPEN — every claim is accepted. That is
     // the deliberate "ship the LLM output rather than fall back on confusion"
@@ -916,6 +969,13 @@ export function validateNoHallucinatedProperNouns(summary, headline, { failClose
       && headlineTokens.has(summarySeq[0])
     ) {
       found = true;
+    }
+    // #13104: "US" is ALL-CAPS, so it never takes the sentence-initial
+    // allowance, and "The US …" is not sentence-initial either. A capitalized
+    // hyphen part ("US-Iran", "Israeli-Lebanese") is still a deliberate name
+    // in the source, so a single-token summary may ground on that part.
+    if (!found && summarySeq.length === 1 && hyphenComponents.has(summarySeq[0])) {
+      found = true; // pragma: allowlist secret
     }
     if (!found) {
       return { ok: false, hallucinated: summarySeq };

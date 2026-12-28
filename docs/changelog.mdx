@@ -8,7 +8,9 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 
 <Update label="Unreleased" description="Unreleased">
 
-No changes since the latest release yet.
+### Fixed
+
+- **World Brief leads keep a name that appears only inside a hyphenated title word** (#13104): the proper-noun gate treated `"Ukraine-Russia"` as one token, so a lead sentence that said `"Russia"` and cited that story was dropped. Hyphenated compounds now also ground each capitalized part, while lowercase parts such as `"anti-us"` still cannot license `"US"`.
 
 </Update>
 

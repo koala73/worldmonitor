@@ -737,6 +737,75 @@ describe('validateNoHallucinatedProperNouns — May 19 regression + class', () =
     assert.equal(validateNoHallucinatedProperNouns(summary, ground).ok, false);
   });
 
+  // #13104: the tokenizer keeps ASCII hyphens inside a token, so a title's
+  // "Ukraine-Russia" used to enter the ground set as the single compound
+  // "ukraine-russia". A lead that named only "Russia" was then dropped.
+  it('grounds a sentence-initial name that appears only inside a hyphenated title compound', () => {
+    const ground = 'Ukraine-Russia war latest: Moscow rejects permanent ceasefire saying Kyiv will use pause to regroup forces';
+    const summary = 'Russia rejected a permanent ceasefire, claiming Kyiv would use a pause to regroup [1].';
+    assert.equal(validateNoHallucinatedProperNouns(summary, ground).ok, true); // pragma: allowlist secret
+  });
+
+  it('grounds capitalized hyphenated acronym and demonym compounds', () => {
+    assert.equal(
+      validateNoHallucinatedProperNouns('The US sought direct talks with Iran [1].', 'US-Iran talks resume in Geneva').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('Israel struck overnight [1].', 'Israeli-Lebanese border clashes continued').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('Lebanon closed the crossing [1].', 'Israeli-Lebanese border clashes continued').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('The US sought talks with Israel and Iran [1].', 'US-Israel-Iran summit opens').ok,
+      true, // pragma: allowlist secret
+    );
+  });
+
+  it('does not promote lowercase hyphenated parts into acronyms or nations', () => {
+    assert.equal(
+      validateNoHallucinatedProperNouns('US forces moved overnight [1].', 'anti-us protests spread overnight').ok,
+      false, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('WHO warned of cholera spreading [1].', 'pro-who rally gathered in Geneva').ok,
+      false, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('Poland readied troops overnight [1].', 'non-polish volunteers arrived overnight').ok,
+      false, // pragma: allowlist secret
+    );
+  });
+
+  it('still grounds a capitalized acronym written inside a hyphenated compound', () => {
+    assert.equal(
+      validateNoHallucinatedProperNouns('WHO warned of cholera spreading [1].', 'pro-WHO rally gathered in Geneva').ok,
+      true, // pragma: allowlist secret
+    );
+  });
+
+  it('grounds hyphenated compounds with possessives, doubled hyphens, and edge hyphens', () => {
+    assert.equal(
+      validateNoHallucinatedProperNouns('Russia rejected a ceasefire [1].', "Ukraine-Russia's ceasefire talks stalled").ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('US sought talks [1].', 'US--Iran talks resume').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('Iran rejected talks [1].', '-Iran envoys arrived overnight').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('Iran rejected talks [1].', 'Iran- envoys arrived overnight').ok,
+      true, // pragma: allowlist secret
+    );
+  });
+
   it('does not relax multi-token sequences whose tokens are individually present', () => {
     // Both "Swat" and "Pakistan" appear in the source, but never adjacently.
     // The contiguous-match rule is what stops the model from fusing two
