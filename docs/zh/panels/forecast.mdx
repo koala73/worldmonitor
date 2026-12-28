@@ -190,6 +190,8 @@ VOID 占比的目标是低于已结算已发布预测的 15%（`GO_FORWARD_VOID_
 
 公开的准确率记录自 2026-10-07 起处于审计状态（issue #8990）。审计生效期间，`/accuracy/`、其 `scorecard.json` 下载、`llms-full.txt`、REST 成绩单的 `underAudit` 字段、预测面板和 MCP 预测工具都会撤下所有分数，并显示带日期的说明。常设审计（`shared/forecast-accuracy-audit.js` 中的 `STANDING_ACCURACY_AUDIT`）会在成绩单报告头条队列可衡量时自动解除：至少 30 个预测家族，其中至少 5 个结果为发生、5 个结果为未发生。解除审计无需修改任何常量。每个界面都对其展示的成绩单调用 `forecastAccuracyAudit()`，因此同一份成绩单在所有界面上的状态一致。REST 处理器和 MCP 读取种子器写入的 `skill.measurable`。公开契约没有空间容纳该字段，因此 `/accuracy/` 从其冻结快照中技能 Brier 区间的 `insufficientSample` 标志读取同一结论；种子器用相同的最低要求、在相同的记录上计算这两者。缺失、降级或无法读取的成绩单不可衡量，因此审计保持生效。过期的成绩单即使可衡量也保持审计：REST 响应标记为 `stale`（种子超过 36 小时）时；MCP 工具在 `seed-meta:forecast:scorecard` 时钟超过 36 小时或未知时；`/accuracy/` 在其快照过期、抓取失败或沿用前一周数据时。每周快照还会保留实时 API 的 `underAudit`，该标志存在时，无论 `/accuracy/` 自身读数如何，审计都保持生效。`/accuracy/`、`scorecard.json` 和 `llms-full.txt` 只有在携带新快照的每周刷新 PR 合并后才会改变状态。未设置覆盖时，面板在成绩单返回之前，既不显示说明，也不显示分数。
 
+该日期是审计规则开始生效的日期，并不表示分数目前仍处于撤下状态：审计解除后，各界面会重新显示分数；如果记录再次低于最低要求，审计会重新生效。
+
 如需在头条可衡量时仍保持审计（用于将来的事件），将 `FORECAST_ACCURACY_AUDIT_OVERRIDE` 设为一个 `{ since, issue, reason }` 记录，并重新构建生成的输出。`since` 须为日历日期，`issue` 为正整数，`reason` 不能为空；其他任何真值都会改为显示常设审计说明。该覆盖只能增加审计。头条不可衡量时，没有任何设置可以解除审计。成绩单的方法说明还会写明，有多少条头条预测是在向 issue #7071 之前的匹配器所选市场价格混合之后发布的。这些记录按发布时的概率评分。方法说明会公布该计数；结构化的 `preLineageAnchorCount` 字段不出现在 API、MCP 和 `/accuracy/` 中。
 
 `sovereign_risk`、`rates_inflation` 和 `fx_stress` 分桶中的状态派生市场预测不再发布，因为没有数据源可以校验它们（issue #5234）。它们此前的记录仍保留在 `forecast:resolutions:v1` 中，但成绩单报告的所有数字都不计入这些记录，包括 VOID 率。结算器会把其中未结算的记录以原因 `withheld_unpublished` 封存为 VOID，不调用任何裁判。状态派生的 `energy` 和 `freight` 预测仍会发布。发布时若价格或咽喉要道数据源有匹配的数值，就按该数据源结算，否则交由裁判结算。
