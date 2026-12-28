@@ -195,7 +195,7 @@ test('shipped nginx configurations separate native management from Docker data A
         const data = await browserFetch(`${base}/api/data`, { headers: { Authorization: 'Bearer caller-oauth' } });
         assert.equal(data.status, 200);
         assert.deepEqual(await data.json(), { authorization: 'Bearer caller-oauth', transport: null });
-        if (Object.values(networkInterfaces()).flat().some(({ address }) => address === '::1')) {
+        if (existsSync('/proc/net/if_inet6') && Object.values(networkInterfaces()).flat().some(({ address }) => address === '::1')) {
           assert.equal((await browserFetch(`http://[::1]:${port}/api/data`)).status, 200, `${topology} nginx must answer on IPv6`);
         }
         if (topology === 'static') {
