@@ -15,6 +15,8 @@ type FakeClerk = {
   addListener: ReturnType<typeof vi.fn>;
   openSignIn: ReturnType<typeof vi.fn>;
   openSignUp: ReturnType<typeof vi.fn>;
+  redirectToSignIn: ReturnType<typeof vi.fn>;
+  redirectToSignUp: ReturnType<typeof vi.fn>;
   closeSignIn: ReturnType<typeof vi.fn>;
   closeSignUp: ReturnType<typeof vi.fn>;
 };
@@ -37,6 +39,8 @@ function installFakeClerk(user: FakeClerk['user']): FakeClerk {
     addListener: vi.fn(() => () => {}),
     openSignIn: vi.fn(mountForm),
     openSignUp: vi.fn(mountForm),
+    redirectToSignIn: vi.fn(async () => {}),
+    redirectToSignUp: vi.fn(async () => {}),
     closeSignIn: vi.fn(() => document.querySelector('.cl-modal')?.remove()),
     closeSignUp: vi.fn(() => document.querySelector('.cl-modal')?.remove()),
   };
@@ -162,6 +166,52 @@ describe('Sign In clicked before Clerk loads', () => {
       localStorage.removeItem('wm-analytics-opt-out');
     }
   });
+
+  it.each(['sign-in', 'sign-up', 'recovered', 'other page', 'rejected', 'throw'])(
+    'offers hosted recovery only for a stalled web dashboard (%s)', async state => {
+      const original = location.href;
+      history.replaceState(null, '', state === 'other page' ? '/mcp-grant' : '/dashboard?source=private#secret');
+      const fake = installFakeClerk(null);
+      fake.openSignIn.mockImplementation(() => {
+        if (state === 'throw') throw new Error('UI unavailable');
+      });
+      fake.openSignUp.mockImplementation(() => {});
+      const clerk = await import('@/services/clerk');
+      await clerk.initClerk();
+      vi.useFakeTimers();
+      try {
+        const signup = state === 'sign-up';
+        if (signup) await clerk.openSignUp();
+        else await clerk.openSignIn();
+        await vi.advanceTimersByTimeAsync(state === 'throw' ? 100 : 40_100);
+        const buttons = document.querySelectorAll<HTMLButtonElement>('.toast-notification-action');
+        expect(fake.redirectToSignIn).not.toHaveBeenCalled();
+        expect(fake.redirectToSignUp).not.toHaveBeenCalled();
+        if (state === 'other page') {
+          expect(buttons).toHaveLength(1);
+          return;
+        }
+        const hosted = Array.from(buttons).find(b => b.textContent === (signup ? 'Open signup page' : 'Open sign-in page'));
+        expect(hosted).toBeDefined();
+        if (state === 'recovered') mountForm();
+        if (state === 'rejected') fake.redirectToSignIn.mockRejectedValueOnce(new Error('offline'));
+        hosted!.click();
+        hosted!.click();
+        await vi.advanceTimersByTimeAsync(1);
+        if (state === 'recovered') expect(fake.redirectToSignIn).not.toHaveBeenCalled();
+        else expect(signup ? fake.redirectToSignUp : fake.redirectToSignIn).toHaveBeenCalledExactlyOnceWith({
+          redirectUrl: location.origin + '/dashboard',
+        });
+        if (state === 'rejected') {
+          await vi.advanceTimersByTimeAsync(500);
+          expect(document.body.textContent).toContain('Try again');
+        }
+      } finally {
+        history.replaceState(null, '', original);
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it.each(['missing', 'hidden', 'legal links only'])('reports a %s form once without opening a second modal', async (state) => {
     const fake = installFakeClerk(null);
@@ -535,6 +585,8 @@ describe('Sign In clicked before Clerk loads', () => {
     const fake = installFakeClerk(null);
     const previousKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
     vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_' + btoa('clerk.worldmonitor.app$'));
+    const previous = location.href;
+    history.replaceState(null, '', '/dashboard');
     const waiting = vi.fn<(actions: { onInApp(): void }) => () => void>(() => () => {});
     let cancel!: () => void;
     const start = new Promise<void>((_, reject) => { cancel = () => reject('cancelled'); });
@@ -560,10 +612,12 @@ describe('Sign In clicked before Clerk loads', () => {
       waiting.mock.calls[0]![0].onInApp();
       expect(fake.openSignIn).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(40_000);
+      expect(document.body.textContent).not.toContain('Open sign-in page');
       document.querySelector<HTMLButtonElement>('.toast-notification-action')!.click();
       await vi.advanceTimersByTimeAsync(100);
       expect(fake.openSignIn).toHaveBeenCalledTimes(2);
       expect(waiting).toHaveBeenCalledOnce();
+      expect(fake.redirectToSignIn).not.toHaveBeenCalled();
       expect(invoke.mock.calls.filter(([name]) => name === 'start_desktop_browser_sign_in')).toHaveLength(1);
     } finally {
       vi.useRealTimers();
@@ -572,6 +626,7 @@ describe('Sign In clicked before Clerk loads', () => {
       vi.doUnmock('@/services/clerk-desktop-relay');
       vi.doUnmock('@/services/tauri-bridge');
       vi.doUnmock('@/utils/desktop-sign-in-waiting');
+      history.replaceState(null, '', previous);
       vi.doUnmock('@/utils/toast');
     }
   });

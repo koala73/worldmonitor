@@ -15,7 +15,7 @@ const actionClass = `${toastClass}--action`;
  * asynchronous warning can preserve actions in both directions so a later
  * dashboard notification cannot revoke a pending recovery action.
  */
-export function showToast(msg: string, durationMs = 4000, action?: ToastAction, preserveAction = false): HTMLDivElement {
+export function showToast(msg: string, durationMs = 4000, action?: ToastAction | ToastAction[], preserveAction = false): HTMLDivElement {
   const el = document.createElement('div');
   el.className = toastClass;
   let topOccupied = false;
@@ -47,30 +47,32 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction, 
     text.textContent = msg;
     el.appendChild(text);
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `${toastClass}-action`;
-    btn.textContent = action.label;
     let handled = false;
-    btn.addEventListener('focus', () => {
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    });
-    btn.addEventListener('blur', () => {
-      if (!handled && el.isConnected) {
-        scheduleDismiss();
-      }
-    });
-    btn.addEventListener('click', () => {
-      if (handled) return;
-      handled = true;
-      if (timer !== null) clearTimeout(timer);
-      dismiss();
-      action.onClick();
-    });
-    el.appendChild(btn);
+    for (const item of Array.isArray(action) ? action : [action]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `${toastClass}-action`;
+      btn.textContent = item.label;
+      btn.addEventListener('focus', () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      });
+      btn.addEventListener('blur', () => {
+        if (!handled && el.isConnected) {
+          scheduleDismiss();
+        }
+      });
+      btn.addEventListener('click', () => {
+        if (handled) return;
+        handled = true;
+        if (timer !== null) clearTimeout(timer);
+        dismiss();
+        item.onClick();
+      });
+      el.appendChild(btn);
+    }
   } else {
     el.textContent = msg;
   }

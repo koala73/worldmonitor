@@ -855,18 +855,40 @@ function openClerkSurface(
       authFormDiagnostics.set(error, form);
       reportClerkSurfaceFailure(action, 'auth-form-not-visible', error, {
         ...defaultSurfaceFailureEffects,
-        notify: message => showNotice(message, { label: 'Try again', onClick: retry }),
+        notify: showRecovery,
       });
     };
-    const showNotice = (message: string, button?: ToastAction) => {
-      const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, button, /* preserveAction */ true);
+    // The account portal renders outside the stalled modal. Never forward
+    // dashboard query parameters or fragments, or interrupt native/MCP flows.
+    const hostedAvailable = !isDesktopRuntime() && location.pathname === '/dashboard';
+    const showRecovery = (message: string): void => {
+      const buttons: ToastAction[] = [{ label: 'Try again', onClick: retry }];
+      if (hostedAvailable) {
+        buttons.push({
+          label: signingIn ? 'Open sign-in page' : 'Open signup page',
+          onClick: async () => {
+            if (stale() || document.hidden || readyOrDismissed() || !clerkInstance) return;
+            const options = { redirectUrl: new URL('/dashboard', location.origin).href };
+            try {
+              if (signingIn) await clerkInstance.redirectToSignIn(options);
+              else await clerkInstance.redirectToSignUp(options);
+            } catch {
+              if (!stale() && !readyOrDismissed()) showRecovery(message);
+            }
+          },
+        });
+      }
+      showNotice(message, buttons);
+    };
+    const showNotice = (message: string, buttons?: ToastAction[]) => {
+      const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, buttons, /* preserveAction */ true);
       // Clerk makes controls outside its dialog inert. Keep our notice in
       // its focus scope without taking focus from the user's current action.
       notice.style.zIndex = String(CLERK_MODAL_Z_INDEX + 1);
       signal.addEventListener('abort', () => notice.remove(), { once: true });
       const placeNotice = () => {
         if (retrying || !notice.parentElement) return;
-        if (button && readyOrDismissed()) return notice.remove();
+        if (buttons && readyOrDismissed()) return notice.remove();
         const dialog = document.querySelector<HTMLElement>('.cl-modalBackdrop [aria-modal="true"]');
         const host = dialog && !authControlRejection(dialog) ? dialog : document.body;
         if (notice.parentElement !== host) {
@@ -874,14 +896,20 @@ function openClerkSurface(
           host.append(notice);
           focused?.focus({ preventScroll: true });
         }
-        if (button) setTimeout(placeNotice, 500);
+        if (buttons) setTimeout(placeNotice, 500);
       };
       placeNotice();
       return notice;
     };
     whenVisible(() => {
       if (readyOrDismissed()) return;
-      if (failure) return onFail('ui-components-not-ready')(failure.error);
+      if (failure) {
+        if (!hostedAvailable) return onFail('ui-components-not-ready')(failure.error);
+        endRetry();
+        return reportClerkSurfaceFailure(action, 'ui-components-not-ready', failure.error, {
+          ...defaultSurfaceFailureEffects, notify: showRecovery,
+        });
+      }
       emitStatus('delayed');
       const loading = showNotice(`${signingIn ? 'Sign in' : 'Create account'} is still loading…`);
       void waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
