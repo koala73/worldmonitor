@@ -39,6 +39,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { CRISIS_MAP_SOURCE, CRISIS_MAP_WINDOW_DAYS, VIOLENCE_KINDS } from './crisis-map.mjs';
 import { PIZZINT_LEVEL_LABELS } from './crawlable-live-tools.mjs';
+import { STANDING_ACCURACY_AUDIT } from '../shared/forecast-accuracy-audit.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SNAPSHOT_DIR = 'docs/snapshots';
@@ -242,12 +243,20 @@ export function driftLivePulseCapture(capture, { targetDate, crisisMapViews = {}
       for (const field of PORTWATCH_DAY_FIELDS) reading[field] = null;
     }
   }
-  // The accuracy audit lifts and returns with this flag (headlineFamilyGate),
-  // and with it the wording of the llms-full accuracy section. The first
+  // The accuracy audit lifts and returns with this flag (headlineFamilyGate)
+  // and the underAudit notice the API serves beside it, which alone holds the
+  // audit, so both move together. With them moves the wording of the llms-full accuracy section. The first
   // capture with a measurable cohort failed a test of the other wording.
-  const skillBrier = drifted.forecastScorecard?.scorecard?.uncertainty?.skillBrier;
+  const scorecard = drifted.forecastScorecard?.scorecard;
+  const skillBrier = scorecard?.uncertainty?.skillBrier;
   if (typeof skillBrier?.insufficientSample === 'boolean') {
     skillBrier.insufficientSample = !skillBrier.insufficientSample;
+    if (skillBrier.insufficientSample) {
+      const { since, issue, reason } = STANDING_ACCURACY_AUDIT;
+      scorecard.underAudit = { since, reason, issue };
+    } else {
+      delete scorecard.underAudit;
+    }
   }
   // The freeze writes pizzaIndex only when it has a current or carried
   // reading, so the key comes and goes between weeks. The first capture to

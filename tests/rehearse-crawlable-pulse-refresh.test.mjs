@@ -7,6 +7,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { answerFact } from '../scripts/answer-facts.mjs';
 import { MAX_REFERENCE_MONTH_AGE_DAYS } from '../scripts/active-wars.mjs';
+import { accuracyStateAudit } from '../scripts/build-accuracy-page.mjs';
 import {
   LIVE_MONITOR_CHOKEPOINT_IDS,
   OPTIONAL_PULSE_READINGS,
@@ -18,7 +19,6 @@ import {
   readRehearsedSteps,
   refreshScripts,
 } from '../scripts/rehearse-crawlable-pulse-refresh.mjs';
-import { forecastAccuracyAudit } from '../shared/forecast-accuracy-audit.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REHEARSAL_WORKFLOW_PATH = '.github/workflows/crawlable-pulse-rehearsal.yml';
@@ -194,6 +194,7 @@ describe('crawlable pulse refresh rehearsal', () => {
       const base = capture();
       base.forecastScorecard.scorecard = {
         skill: { count: 67, brier: 0.22 },
+        ...(insufficientSample ? { underAudit: { since: '2026-10-07', issue: 8990, reason: 'Fixture notice.' } } : {}),
         uncertainty: {
           method: 'family-level bootstrap',
           skillBrier: { count: 67, mean: 0.22, ci95: [0.17, 0.27], insufficientSample },
@@ -201,9 +202,12 @@ describe('crawlable pulse refresh rehearsal', () => {
       };
       return base;
     };
-    const audited = (pulse) => forecastAccuracyAudit(
-      driftLivePulseCapture(pulse, { targetDate: '2026-10-26' }).forecastScorecard.scorecard,
-    ) !== null;
+    // Read as the page reads a current capture, underAudit notice included.
+    const audited = (pulse) => accuracyStateAudit({
+      availability: 'ok',
+      freshness: 'current',
+      scorecard: driftLivePulseCapture(pulse, { targetDate: '2026-10-26' }).forecastScorecard.scorecard,
+    }) !== null;
     assert.equal(audited(withForecast(false)), true, 'a measurable cohort is rehearsed under audit');
     assert.equal(audited(withForecast(true)), false, 'a short cohort is rehearsed with the audit lifted');
   });
