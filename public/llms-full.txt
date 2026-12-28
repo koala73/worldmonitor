@@ -750,9 +750,11 @@ The Lombok Strait, between Bali and Lombok, is a deep-water alternative to the M
 
 The standing forecast-resolution record is published at https://www.worldmonitor.app/accuracy/.
 
-Under audit since 2026-10-07. An audit found three errors in how forecasts were scored. Some outcomes were recorded as "did not happen" without reading the data that decides them. Some forecasts were counted more than once. Some were scored at a probability other than the one published. The scores previously shown on that page were not reliable and are withdrawn while corrections are made. Forecasts are still being published and logged, and their outcomes will be rescored once the fixes land.
+Over the current 180-day window, it is not yet clear whether World Monitor's headline forecasts beat always forecasting how often these events actually happened: a skill score of -0.08, 95% interval -0.73 to +0.25, where 0 means the same error as that rate, 1 means perfect, and below 0 means a larger error, over 67 scored forecasts from at least 30 forecast families. Their Brier score was 0.220 (95% interval 0.169 to 0.259), against 0.203 for always forecasting the actual rate, 71.6% of 67 forecasts, 95% interval 59.9% to 81.0%.
 
-The audit's findings and fixes are tracked at https://github.com/koala73/worldmonitor/issues/8990.
+Captured 2026-12-28.
+
+This page does not publish confidence intervals for the log scores or the per-domain skill scores yet. Brier scores and the headline skill score carry a 95% interval, resampled by forecast family, when the scorecard includes one, and each score is published with the number of forecasts behind it and whether they come from enough forecast families to judge. Void rates, calibration-bucket rates, the scored share of the ledger and the actual rates carry a 95% Wilson interval. World Monitor no longer publishes its 24-hour, 7-day and 30-day projections (since 2026-10-07), and removing them changed none of the scores here. The page grades the projections it made at each horizon, beside the curve version that produced them, and shows a grade only once that horizon has enough forecast families; a projection comes from a fixed, hand-set curve and is not a probability. Individual forecasts appear only as receipts for the most recently resolved published forecasts; judge reasoning, the full news archive and internal data locations are not published.
 
 <a id="corpus-chokepoint-methodology"></a>
 ## Chokepoint methodology
