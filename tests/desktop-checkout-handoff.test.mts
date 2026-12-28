@@ -276,7 +276,7 @@ const stubSources: Record<string, string> = {
   './checkout-attempt': `
     export const saveCheckoutAttempt = (attempt) => { globalThis.__desktopCheckoutHarness.attempt = attempt; };
     export const loadCheckoutAttempt = () => null;
-    export const clearCheckoutAttempt = () => {};
+    export { clearCheckoutAttempt } from './src/services/checkout-attempt.ts';
   `,
   './checkout-error-toast': `
     export const showCheckoutErrorToast = (m) => globalThis.__desktopCheckoutHarness.errorToasts.push(m);
@@ -532,6 +532,7 @@ describe('pending checkout resume', () => {
       const h = globalThis.__desktopCheckoutHarness;
       const first = await loadCheckoutModule();
       h.responseStatus = 401;
+      localStorage.setItem('wm-referral-capture', JSON.stringify({ code: 'partner123', capturedAt: Date.now() }));
       assert.equal(await first.startCheckout(PRODUCT_ID, { referralCode: 'partner123' }), false);
       assert.equal(h.signInCalls, 1);
       const buyer = h.currentUser;
@@ -545,7 +546,13 @@ describe('pending checkout resume', () => {
       h.onAuthState({ user: h.currentUser });
       assert.equal(await returning.resumePendingCheckout(), sameBuyer);
       assert.equal(h.requestBodies.length, sameBuyer ? 2 : 1);
-      if (sameBuyer) assert.equal(h.requestBodies[1]?.referralCode, 'partner123');
+      if (sameBuyer) {
+        assert.equal(h.requestBodies[1]?.referralCode, 'partner123');
+      } else {
+        await returning.startCheckout(PRODUCT_ID);
+        assert.equal(h.requestBodies.length, 2);
+        assert.equal(h.requestBodies[1]?.referralCode, undefined);
+      }
       assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
     });
   }

@@ -202,6 +202,8 @@ export async function resumePendingCheckout(options?: {
   const savedBy = intent.savedByUserId;
   if (savedBy != null && savedBy !== clerkUser.id) {
     console.log('[checkout] resumePendingCheckout: intent belongs to different user, discarding');
+    // A hosted return can restore a different buyer before the watcher sees a sign-out.
+    clearCheckoutAttempt('signout');
     clearPendingCheckoutIntent();
     return false;
   }
