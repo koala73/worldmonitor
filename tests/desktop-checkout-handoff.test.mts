@@ -51,6 +51,7 @@ interface HarnessState {
   productLoad: Promise<void>;
   onProductLoad: () => void;
   authPending?: boolean;
+  hydrationFailed?: boolean;
   onAuthState: (state: { user: { id: string } | null }) => void;
   signInCalls: number;
   /** How the app's Clerk load settles before the opener reads the session. */
@@ -246,7 +247,7 @@ const stubSources: Record<string, string> = {
     export const openSignIn = () => { globalThis.__desktopCheckoutHarness.signInCalls++; };
     export const initClerk = () => globalThis.__desktopCheckoutHarness.initClerk();
     export const isClerkAuthEnabled = () => true;
-    export const isClerkReady = () => true;
+    export const isClerkReady = () => !globalThis.__desktopCheckoutHarness.hydrationFailed;
     export const getClerkHydrationError = () => null;
   `,
   './analytics': `
@@ -399,6 +400,10 @@ describe('pending checkout resume', () => {
       sessionStorage.setItem(PENDING_CHECKOUT_KEY, saved);
       checkout.initCheckoutWatchers();
       assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), saved);
+      h.hydrationFailed = true;
+      h.onAuthState({ user: null });
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), saved);
+      h.hydrationFailed = false;
       if (outcome === 'new selection') {
         window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutDiscount=new`;
         checkout.capturePendingCheckoutIntentFromUrl();
@@ -429,6 +434,7 @@ describe('pending checkout resume', () => {
         if (key === PENDING_CHECKOUT_KEY) throw new DOMException('Full', 'QuotaExceededError');
         write(key, value);
       };
+      const remove = sessionStorage.removeItem.bind(sessionStorage);
       if (blockedRemoval) sessionStorage.removeItem = () => { throw new DOMException('Blocked', 'SecurityError'); };
       window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutDiscount=new`;
       checkout.capturePendingCheckoutIntentFromUrl();
@@ -440,6 +446,9 @@ describe('pending checkout resume', () => {
       assert.equal(await checkout.resumePendingCheckout(), true);
       assert.equal(h.requestBodies[0]?.discountCode, 'new');
       assert.equal(checkout.canResumeCheckoutAfterReload(), !blockedRemoval);
+      sessionStorage.removeItem = remove;
+      assert.equal(checkout.canResumeCheckoutAfterReload(), true);
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
       assert.equal(await checkout.resumePendingCheckout(), false);
     });
   }

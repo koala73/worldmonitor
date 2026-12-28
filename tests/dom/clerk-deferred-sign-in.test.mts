@@ -167,7 +167,7 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
-  it.each(['sign-in', 'sign-up', 'recovered', 'other page', 'rejected', 'throw', 'email intent', 'stored', 'blocked', 'replaced'])(
+  it.each(['sign-in', 'sign-up', 'recovered', 'other page', 'rejected', 'throw', 'destroyed', 'email intent', 'stored', 'blocked', 'replaced'])(
     'offers hosted recovery only for a stalled web dashboard (%s)', async state => {
       const original = location.href;
       history.replaceState(null, '', state === 'other page' ? '/mcp-grant' : '/dashboard?source=private#secret');
@@ -181,7 +181,7 @@ describe('Sign In clicked before Clerk loads', () => {
       const invites = await import('@/services/business-invite-capture');
       vi.useFakeTimers();
       try {
-        if (state === 'email intent') clerk.registerDashboardReloadGuard(() => false);
+        const unregister = clerk.registerDashboardReloadGuard(() => state !== 'email intent');
         const signup = state === 'sign-up' || state === 'replaced';
         if (['stored', 'blocked', 'replaced'].includes(state)) {
           const kind = signup ? 'enterprise' : 'business';
@@ -204,6 +204,13 @@ describe('Sign In clicked before Clerk loads', () => {
         }
         const hosted = Array.from(buttons).find(b => b.textContent === (signup ? 'Open signup page' : 'Open sign-in page'));
         expect(hosted).toBeDefined();
+        if (state === 'destroyed') {
+          unregister();
+          expect(hosted!.isConnected).toBe(false);
+          hosted!.click();
+          expect(fake.redirectToSignIn).not.toHaveBeenCalled();
+          return;
+        }
         if (state === 'recovered') mountForm();
         if (state === 'rejected') fake.redirectToSignIn.mockRejectedValueOnce(new Error('offline'));
         if (state === 'replaced') {

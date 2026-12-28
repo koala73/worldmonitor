@@ -739,7 +739,9 @@ let dashboardCanReload: (() => boolean) | undefined;
 export function registerDashboardReloadGuard(guard: () => boolean): () => void {
   dashboardCanReload = guard;
   return () => {
-    if (dashboardCanReload === guard) dashboardCanReload = undefined;
+    if (dashboardCanReload !== guard) return;
+    dashboardCanReload = undefined;
+    currentSurfaceAttempt?.abort();
   };
 }
 
@@ -871,7 +873,7 @@ function openClerkSurface(
     // The account portal renders outside the stalled modal. Never forward
     // dashboard query parameters or fragments, or interrupt native/MCP flows.
     const hostedAvailable = !isDesktopRuntime() && location.pathname === '/dashboard';
-    const canLeave = () => canResumeBusinessInviteAfterReload() && (dashboardCanReload?.() ?? true);
+    const canLeave = () => dashboardCanReload?.() && canResumeBusinessInviteAfterReload();
     const showRecovery = (message: string): void => {
       const buttons: ToastAction[] = [{ label: 'Try again', onClick: retry }];
       if (hostedAvailable && canLeave()) {

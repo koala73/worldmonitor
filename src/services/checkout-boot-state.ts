@@ -8,7 +8,7 @@
  * existing callers and tests stay unchanged.
  */
 
-import { getCurrentClerkUser } from './clerk';
+import { getCurrentClerkUser, isClerkAuthEnabled, isClerkReady } from './clerk';
 import { subscribeAuthState } from './auth-state';
 import { saveCheckoutAttempt, clearCheckoutAttempt } from './checkout-attempt';
 import type { CheckoutContext } from './analytics';
@@ -39,8 +39,8 @@ let _pendingCheckoutRevision = 0;
 let checkoutOverride: PendingCheckoutIntent | null | undefined;
 
 export function canResumeCheckoutAfterReload(): boolean {
-  if (checkoutOverride === undefined) return true;
-  loadPendingCheckoutIntent(); // Expire a stale selection before checking again.
+  if (checkoutOverride === null) removeStoredCheckoutIntent();
+  else if (checkoutOverride) loadPendingCheckoutIntent(); // Expire a stale selection.
   return checkoutOverride === undefined;
 }
 
@@ -100,6 +100,10 @@ export function savePendingCheckoutIntent(intent: PendingCheckoutIntent): void {
 
 export function clearPendingCheckoutIntent(): void {
   _pendingCheckoutRevision++;
+  removeStoredCheckoutIntent();
+}
+
+function removeStoredCheckoutIntent(): void {
   try {
     sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
     checkoutOverride = undefined;
@@ -124,6 +128,9 @@ export function initCheckoutWatchers(): void {
     if (state.isPending) return;
     const nextId = state.user?.id ?? null;
     if (!_initialized) {
+      // A failed Clerk load also ends the pending state. Wait for a real
+      // session snapshot before treating a hosted return as signed out.
+      if (!state.user && isClerkAuthEnabled() && !isClerkReady()) return;
       _initialized = true;
       _lastUserId = nextId;
       if (nextId === null) {
