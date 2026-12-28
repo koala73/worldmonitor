@@ -72,6 +72,26 @@ async function isSeedRefreshAuthorized(ctx: ServerContext): Promise<boolean> {
   return timingSafeEqual(candidate, expected);
 }
 
+// Uniform sample of up to `count` entries (partial Fisher-Yates). A
+// `sort(() => Math.random() - 0.5)` shuffle is not uniform: entries near the
+// end of the input land in the first slots far less often, which is exactly
+// the "last batch failed" tail the persistence parity check wants to catch.
+export function sampleWithoutReplacement<T>(
+  items: readonly T[],
+  count: number,
+  random: () => number = Math.random,
+): T[] {
+  const pool = [...items];
+  const n = Math.min(count, pool.length);
+  for (let i = 0; i < n; i++) {
+    const j = i + Math.floor(random() * (pool.length - i));
+    const tmp = pool[i] as T;
+    pool[i] = pool[j] as T;
+    pool[j] = tmp;
+  }
+  return pool.slice(0, n);
+}
+
 function makeLockToken(): string {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}:${Math.random().toString(36).slice(2)}`;
 }
@@ -428,7 +448,7 @@ export const getResilienceRanking: ResilienceServiceHandler['getResilienceRankin
       // durability failure only affects the warmed tail, the check passes
       // and meta still lies (reviewer catch on PR #3458).
       //
-      // Within the warmed set, shuffle before slicing so the same N entries
+      // Within the warmed set, sample uniformly so the same N entries
       // aren't checked every invocation — partial-failure modes that
       // consistently affect the same subset (e.g. last batch of 30 fails
       // due to queue saturation) are more likely to be sampled.
@@ -436,8 +456,7 @@ export const getResilienceRanking: ResilienceServiceHandler['getResilienceRankin
       // Cost: one extra ~50-200ms round-trip on Edge. Skip entirely when
       // there were no warmed writes (cache hit on every country).
       if (warmedCountryCodes.length > 0) {
-        const shuffled = [...warmedCountryCodes].sort(() => Math.random() - 0.5);
-        const sampleKeys = shuffled.slice(0, 20).map(scoreCacheKey);
+        const sampleKeys = sampleWithoutReplacement(warmedCountryCodes, 20).map(scoreCacheKey);
         const verifyResults = await runRedisPipeline(sampleKeys.map((k) => ['EXISTS', k]));
         const actualPersisted = verifyResults.filter((r) => r?.result === 1).length;
         if (actualPersisted < sampleKeys.length * RANKING_PERSISTENCE_MIN_PARITY) {

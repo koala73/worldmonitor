@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createDomainGateway } from '../server/gateway.ts';
 import { mapErrorToResponse } from '../server/error-mapper.ts';
 import { ENDPOINT_RATE_POLICIES } from '../server/_shared/rate-limit.ts';
-import { getResilienceRanking } from '../server/worldmonitor/resilience/v1/get-resilience-ranking.ts';
+import { getResilienceRanking, sampleWithoutReplacement } from '../server/worldmonitor/resilience/v1/get-resilience-ranking.ts';
 import { ApiError } from '../src/generated/server/worldmonitor/resilience/v1/service_server.ts';
 import {
   RESILIENCE_INTERVAL_METHODOLOGY,
@@ -2119,5 +2119,47 @@ describe('resilience ranking contracts', () => {
   it('returns rankStable=false for null response (unscored country)', () => {
     const item = buildRankingItem('XX');
     assert.equal(item.rankStable, false);
+  });
+});
+
+describe('sampleWithoutReplacement (persistence parity sample)', () => {
+  function seededRandom(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  it('returns distinct entries and caps at the input size', () => {
+    const items = Array.from({ length: 50 }, (_, i) => `C${i}`);
+    const sample = sampleWithoutReplacement(items, 20, seededRandom(1));
+    assert.equal(sample.length, 20);
+    assert.equal(new Set(sample).size, 20);
+    assert.deepEqual(sampleWithoutReplacement(['NO', 'US'], 20).toSorted(), ['NO', 'US']);
+    assert.deepEqual(items[0], 'C0', 'input must not be mutated');
+  });
+
+  it('samples the tail of the warmed list as often as the head', () => {
+    // 200 warmed countries, sample 20: every entry should be picked about
+    // 10% of the time. The old sort(() => Math.random() - 0.5) shuffle
+    // picked the last 30 entries about a third less often than the first 30.
+    const items = Array.from({ length: 200 }, (_, i) => i);
+    const random = seededRandom(42);
+    const trials = 4000;
+    let head = 0;
+    let tail = 0;
+    for (let t = 0; t < trials; t++) {
+      for (const x of sampleWithoutReplacement(items, 20, random)) {
+        if (x < 30) head++;
+        if (x >= 170) tail++;
+      }
+    }
+    const expected = trials * 20 * (30 / 200);
+    assert.ok(Math.abs(head - expected) / expected < 0.05, `head picked ${head}, expected about ${expected}`);
+    assert.ok(Math.abs(tail - expected) / expected < 0.05, `tail picked ${tail}, expected about ${expected}`);
   });
 });
