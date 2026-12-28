@@ -292,7 +292,7 @@ import {
   reserveD0Prompt,
   type D0PromptReservation,
 } from '@/services/onboarding-prompt';
-import { getClerkToken, isClerkAuthEnabled, isClerkReady, openSignIn } from '@/services/clerk';
+import { getClerkToken, isClerkAuthEnabled, isClerkReady, openSignIn, registerDashboardReloadGuard } from '@/services/clerk';
 import { getLastViewedCountry } from '@/services/soft-wall';
 import { followBeatWithRetry, followCountryWithRetry } from '@/app/soft-wall-controller';
 import type { BeatId } from '../shared/beats';
@@ -394,6 +394,7 @@ export class App {
     openSettings: () => this.state.unifiedSettings?.open(),
     openSignIn: () => this.state.authModal?.open(),
   });
+  private removeDashboardReloadGuard?: () => void;
   private unsubAccountSettingsIntent: (() => void) | null = null;
   private disposeTelegramNotice: (() => void) | null = null;
 
@@ -2661,6 +2662,9 @@ export class App {
     // rewrites the query string. The accept hook in the auth subscription
     // reads it from here, including after a sign-up that happens later.
     captureBusinessInviteFromUrl();
+    this.removeDashboardReloadGuard = registerDashboardReloadGuard(() =>
+      this.accountSettingsIntent.canResumeAfterReload() && this.digestTrialIntent.canResumeAfterReload(),
+    );
 
     // Self-hosted installs: ask the sidecar for the desktop-key verdict. Never
     // awaited; a no-op on worldmonitor.app and in the desktop app.
@@ -4039,6 +4043,7 @@ export class App {
       // Clean up subscriptions, map, AIS, and breaking news
       this.unsubAiFlow?.();
       this.unsubFreeTier?.();
+      this.removeDashboardReloadGuard?.();
       this.unsubAccountSettingsIntent?.();
       this.disposeTelegramNotice?.();
       this.unsubDigestTrialIntent?.();

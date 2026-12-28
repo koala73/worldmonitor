@@ -734,6 +734,15 @@ const authFormDiagnostics = new WeakMap<object, AuthFormDiagnostics>();
 
 const LATE_AUTH_FORM_WAIT_MS = 30_000;
 
+let dashboardCanReload: (() => boolean) | undefined;
+
+export function registerDashboardReloadGuard(guard: () => boolean): () => void {
+  dashboardCanReload = guard;
+  return () => {
+    if (dashboardCanReload === guard) dashboardCanReload = undefined;
+  };
+}
+
 let currentSurfaceAttempt: AbortController | undefined;
 let pendingRetry: AbortSignal | undefined;
 
@@ -862,14 +871,15 @@ function openClerkSurface(
     // The account portal renders outside the stalled modal. Never forward
     // dashboard query parameters or fragments, or interrupt native/MCP flows.
     const hostedAvailable = !isDesktopRuntime() && location.pathname === '/dashboard';
+    const canLeave = () => canResumeBusinessInviteAfterReload() && (dashboardCanReload?.() ?? true);
     const showRecovery = (message: string): void => {
       const buttons: ToastAction[] = [{ label: 'Try again', onClick: retry }];
-      if (hostedAvailable && canResumeBusinessInviteAfterReload()) {
+      if (hostedAvailable && canLeave()) {
         buttons.push({
           label: signingIn ? 'Open sign-in page' : 'Open signup page',
           onClick: async () => {
             if (stale() || document.hidden || readyOrDismissed() || !clerkInstance) return;
-            if (!canResumeBusinessInviteAfterReload()) return showRecovery(message);
+            if (!canLeave()) return showRecovery(message);
             const options = { redirectUrl: new URL('/dashboard', location.origin).href };
             try {
               if (signingIn) await clerkInstance.redirectToSignIn(options);

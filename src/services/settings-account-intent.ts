@@ -49,6 +49,7 @@ export interface AccountSettingsIntent {
   capture(location?: Pick<Location, 'href'>, replaceUrl?: (url: string) => void): boolean;
   /** True while an intent from this load or a fresh stored one is waiting. */
   isPending(): boolean;
+  canResumeAfterReload(): boolean;
   /** Act on a waiting intent for the current session. Safe to call on every auth emission. */
   resume(): AccountSettingsResume;
 }
@@ -128,6 +129,15 @@ export function createAccountSettingsIntent(deps: AccountSettingsIntentDeps): Ac
     },
 
     isPending,
+
+    canResumeAfterReload() {
+      if (!capturedFresh()) return true;
+      try {
+        return storage?.getItem(PENDING_ACCOUNT_SETTINGS_KEY) === String(capturedAt);
+      } catch {
+        return false;
+      }
+    },
 
     resume() {
       if (!isPending()) return 'none';

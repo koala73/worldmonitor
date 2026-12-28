@@ -167,7 +167,7 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
-  it.each(['sign-in', 'sign-up', 'recovered', 'other page', 'rejected', 'throw', 'stored', 'blocked', 'replaced'])(
+  it.each(['sign-in', 'sign-up', 'recovered', 'other page', 'rejected', 'throw', 'email intent', 'stored', 'blocked', 'replaced'])(
     'offers hosted recovery only for a stalled web dashboard (%s)', async state => {
       const original = location.href;
       history.replaceState(null, '', state === 'other page' ? '/mcp-grant' : '/dashboard?source=private#secret');
@@ -181,6 +181,7 @@ describe('Sign In clicked before Clerk loads', () => {
       const invites = await import('@/services/business-invite-capture');
       vi.useFakeTimers();
       try {
+        if (state === 'email intent') clerk.registerDashboardReloadGuard(() => false);
         const signup = state === 'sign-up' || state === 'replaced';
         if (['stored', 'blocked', 'replaced'].includes(state)) {
           const kind = signup ? 'enterprise' : 'business';
@@ -196,7 +197,7 @@ describe('Sign In clicked before Clerk loads', () => {
         const buttons = document.querySelectorAll<HTMLButtonElement>('.toast-notification-action');
         expect(fake.redirectToSignIn).not.toHaveBeenCalled();
         expect(fake.redirectToSignUp).not.toHaveBeenCalled();
-        if (state === 'other page' || state === 'blocked') {
+        if (state === 'other page' || state === 'blocked' || state === 'email intent') {
           expect(buttons[0]?.textContent).toBe('Try again');
           expect(buttons).toHaveLength(1);
           return;

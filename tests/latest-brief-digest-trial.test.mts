@@ -29,6 +29,7 @@ describe('createDigestTrialIntent Day-2+ S1 vs legacy S0 attribution', () => {
       (next) => { replacedUrl = next; },
     );
     assert.equal(captured, true);
+    assert.equal(intent.canResumeAfterReload(), true);
     assert.equal(replacedUrl.includes('action=start-digest-trial'), false);
     assert.equal(intent.resume(), 'sign-in');
 
@@ -67,6 +68,7 @@ describe('createDigestTrialIntent Day-2+ S1 vs legacy S0 attribution', () => {
       ),
       true,
     );
+    assert.equal(intent.canResumeAfterReload(), false);
     assert.equal(intent.resume(), 'opened');
     assert.deepEqual(opened, [{ userId: 'user_legacy_s0', source: undefined }]);
   });

@@ -50,6 +50,7 @@ interface HarnessState {
   responseBody: string;
   productLoad: Promise<void>;
   onProductLoad: () => void;
+  authPending?: boolean;
   onAuthState: (state: { user: { id: string } | null }) => void;
   signInCalls: number;
   /** How the app's Clerk load settles before the opener reads the session. */
@@ -262,7 +263,7 @@ const stubSources: Record<string, string> = {
     export const subscribeAuthState = (listener) => {
       const h = globalThis.__desktopCheckoutHarness;
       h.onAuthState = listener;
-      listener({ user: h.currentUser });
+      listener({ user: h.currentUser, isPending: h.authPending });
       return () => {};
     };
   `,
@@ -386,6 +387,33 @@ async function deferredResume() {
 }
 
 describe('pending checkout resume', () => {
+  for (const outcome of ['signed in', 'signed out', 'new selection']) {
+    it(`waits for session restoration before clearing checkout (${outcome})`, async () => {
+      resetHarness(false, { currentUser: null });
+      const h = globalThis.__desktopCheckoutHarness;
+      h.authPending = true;
+      const checkout = await loadCheckoutModule();
+      const saved = JSON.stringify({ ...pendingIntent(), savedByUserId: null, discountCode: 'original' });
+      sessionStorage.setItem(PENDING_CHECKOUT_KEY, saved);
+      checkout.initCheckoutWatchers();
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), saved);
+      if (outcome === 'new selection') {
+        window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutDiscount=new`;
+        checkout.capturePendingCheckoutIntentFromUrl();
+      }
+      h.currentUser = outcome === 'signed in' ? { id: 'user_1', email: 'buyer@example.com' } : null;
+      h.onAuthState({ user: h.currentUser });
+      if (outcome === 'signed in') {
+        assert.equal(await checkout.resumePendingCheckout(), true);
+        assert.equal(h.requestBodies[0]?.productId, PRODUCT_ID);
+      } else if (outcome === 'new selection') {
+        assert.equal(JSON.parse(sessionStorage.getItem(PENDING_CHECKOUT_KEY)!).discountCode, 'new');
+      } else {
+        assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+      }
+    });
+  }
+
   it('resumes a current catalog product and clears the intent on success', async () => {
     const { h, load, result } = await deferredResume();
     load.resolve();

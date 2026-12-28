@@ -102,6 +102,7 @@ it('resumes after a sign-in redirect from session storage', () => {
   const storage = memoryStorage();
   const first = harness({ isPending: false, userId: null }, { storage });
   first.capture();
+  assert.equal(first.intent.canResumeAfterReload(), true);
   assert.equal(first.intent.resume(), 'sign-in');
 
   const second = harness({ isPending: false, userId: 'u1' }, { storage, now: 1_000 + 60_000 });
@@ -157,6 +158,7 @@ it('expires an intent captured on this load after the TTL, with or without stora
 it('still opens Account within the TTL on this load without storage', () => {
   const h = harness({ isPending: false, userId: null }, { storage: null });
   h.capture();
+  assert.equal(h.intent.canResumeAfterReload(), false);
   h.intent.resume();
   h.advance(PENDING_ACCOUNT_SETTINGS_TTL_MS - 1);
   h.setAuth({ isPending: false, userId: 'u1' });

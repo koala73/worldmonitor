@@ -442,6 +442,7 @@ export type DigestTrialResumeState = 'none' | 'waiting' | 'sign-in' | 'opened';
 export interface DigestTrialIntent {
   capture(location?: Pick<Location, 'href'>, replaceUrl?: (url: string) => void): boolean;
   isPending(): boolean;
+  canResumeAfterReload(): boolean;
   resume(): DigestTrialResumeState;
   restore(): boolean;
 }
@@ -542,6 +543,12 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
     },
 
     isPending,
+
+    canResumeAfterReload() {
+      if (!capturedFresh()) return true;
+      const stored = parseStoredPayload();
+      return stored?.savedAt === capturedAt && stored?.source === capturedSource;
+    },
 
     resume() {
       if (!isPending()) return 'none';

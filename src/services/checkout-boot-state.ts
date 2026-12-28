@@ -103,16 +103,22 @@ export function initCheckoutWatchers(): void {
   if (_watchersInitialized) return;
   _watchersInitialized = true;
 
+  const initialRevision = getPendingCheckoutRevision();
   let _lastUserId: string | null = null;
   let _initialized = false;
   subscribeAuthState((state) => {
+    // A hosted sign-in can return before Clerk has restored the session.
+    if (state.isPending) return;
     const nextId = state.user?.id ?? null;
     if (!_initialized) {
       _initialized = true;
       _lastUserId = nextId;
       if (nextId === null) {
-        clearCheckoutAttempt('signout');
-        clearPendingCheckoutIntent();
+        // A /pro handoff may have saved a new selection while auth was pending.
+        if (initialRevision === getPendingCheckoutRevision()) {
+          clearCheckoutAttempt('signout');
+          clearPendingCheckoutIntent();
+        }
         try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
       }
       return;
