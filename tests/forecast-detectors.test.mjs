@@ -1965,8 +1965,8 @@ describe('forecast llm overrides', () => {
     assert.equal(providers[0]?.timeout, 25_000, 'the DeepSeek stall cutoff must not change the pinned Gemini model');
     assert.deepEqual(
       providers[0]?.extraBody,
-      { provider: OPENROUTER_PROVIDER_ROUTING },
-      'pinned OpenRouter entry keeps the mandatory provider policy without adding a reasoning override',
+      { reasoning: { effort: 'minimal' }, provider: OPENROUTER_PROVIDER_ROUTING },
+      'pinned OpenRouter entry keeps the provider policy and asks for the least reasoning Gemini allows (#13111)',
     );
   });
 
@@ -2012,7 +2012,7 @@ describe('forecast llm overrides', () => {
     const providers = resolveForecastLlmProviders(options);
 
     assert.equal(providers[0]?.model, 'google/gemini-3.5-flash');
-    assert.deepEqual(providers[0]?.extraBody, { provider: OPENROUTER_PROVIDER_ROUTING });
+    assert.deepEqual(providers[0]?.extraBody, { reasoning: { effort: 'minimal' }, provider: OPENROUTER_PROVIDER_ROUTING });
 
     // The stage-scoped model env DOES reach the pinned slot.
     process.env.FORECAST_LLM_CRITICAL_MODEL_OPENROUTER = 'google/gemini-2.5-pro';
