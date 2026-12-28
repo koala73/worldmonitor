@@ -78,6 +78,21 @@ describe('GET /api/dashboard-shell', () => {
     assert.deepEqual(calls.sort(), [`${REDIS_URL}/get/news%3Ainsights%3Av1`, 'https://www.worldmonitor.app/dashboard.html']);
   });
 
+  it('keeps a page with a brief no longer than a minute at either CDN (#13100)', async () => {
+    // The seeder rewrites the brief about every ten minutes and the fast
+    // bootstrap tier is no-store. A page cached for ten minutes showed one
+    // brief in the skeleton and a different one when the panel hydrated.
+    stubUpstreams();
+    const response = await handler(new Request(SHELL_URL));
+    assert.equal(response.headers.get('x-wm-shell-brief'), 'included');
+    for (const header of ['cdn-cache-control', 'vercel-cdn-cache-control']) {
+      const value = response.headers.get(header) ?? '';
+      const maxAge = Number(value.match(/s-maxage=(\d+)/)?.[1]);
+      assert.ok(maxAge > 0 && maxAge <= 60, `${header}: ${value}`);
+      assert.match(value, /stale-while-revalidate=\d+/, `${header} must serve stale while it refreshes`);
+    }
+  });
+
   it('keeps brief text that looks like markup or a replacement pattern inside the script', async () => {
     const worldBrief = 'Oil is $& up $1 billion</script><img src=x onerror=alert(1)><!-- now\u2028end.';
     stubUpstreams({ redis: () => Response.json({ result: JSON.stringify(insights({ worldBrief })) }) });
