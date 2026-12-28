@@ -1610,7 +1610,7 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     { validatorMode: 'enforce' },
   );
 
-  for (const connective of ['Meanwhile,', 'Meanwhile', 'However,', 'Moreover,', 'Simultaneously,', 'In addition,', 'At the same time,', 'By contrast,', 'Still,']) {
+  for (const connective of ['Meanwhile,', 'However,', 'Moreover,', 'Simultaneously,', 'In addition,', 'At the same time,', 'By contrast,', 'Still,', 'In the meantime,', 'Meanwhile ,', 'At  the same time,', 'In\u00a0addition,']) {
     it(`strips "${connective}" from the new opening sentence after a drop`, () => {
       // Sentence 1 is uncited, so the repair drops it.
       const result = compose(`Russia rejected a permanent ceasefire. ${connective} the US sought direct talks with Iran [2].`);
@@ -1643,6 +1643,27 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     const result = compose(lead);
     assert.equal(result.brief.droppedLeadSentences, 0);
     assert.equal(result.brief.lead, lead);
+  });
+
+  it('keeps a comma-less "Meanwhile" that is the subject, not a connective', () => {
+    // Meanwhile is also a company name; without a comma it can be the subject.
+    const named = [stories[0], { primaryTitle: 'Meanwhile expands insurance sales in Canada', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Meanwhile expands insurance sales in Canada [2].',
+        lines: named.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      named,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'Meanwhile expands insurance sales in Canada [2].');
+  });
+
+  it('never leaves a bare citation as the opener', () => {
+    const result = compose('Analysts expect escalation. Meanwhile, [2]. Russia rejected a permanent ceasefire in Ukraine [1].');
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.doesNotMatch(result.brief.lead, /^\[/);
   });
 
   it('does not strip "However" when it opens a clause rather than linking back', () => {

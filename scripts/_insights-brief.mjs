@@ -36,11 +36,13 @@ const ENDS_WITH_DOTTED_ACRONYM = /\b[A-Z]\.(?:[A-Z]\.)+\s*$/u;
 // #13101: a connective that links back to the sentence before it. When the
 // repair drops the lead's opening sentence, the survivor that now opens the
 // brief must not start with one ("Meanwhile, the US sought…"). The comma is
-// required except for "Meanwhile", so "However the US responds, …" (whatever
-// way) is left alone. The list holds only connectives the proper-noun gate lets
-// through (SENTENCE_START_AMBIGUOUS in shared/brief-llm-core.js); any other
-// capitalized opener such as "Separately" already drops its sentence.
-const LEADING_CONNECTIVE = /^(?:meanwhile,?|(?:however|moreover|additionally|furthermore|still|simultaneously|concurrently|in addition|in contrast|in turn|at the same time|by contrast),)\s+(?=\S)/iu;
+// required: without it the word may be the subject ("Meanwhile", a company) or
+// open a clause ("However the US responds, …"). Only a word may follow, so a
+// bare citation ("Meanwhile, [2].") is never left as the opener. The list holds
+// only connectives the proper-noun gate lets through (SENTENCE_START_AMBIGUOUS
+// in shared/brief-llm-core.js); any other capitalized opener such as
+// "Separately" already drops its sentence.
+const LEADING_CONNECTIVE = /^(?:meanwhile|however|moreover|additionally|furthermore|still|simultaneously|concurrently|in\s+addition|in\s+contrast|in\s+turn|in\s+the\s+meantime|at\s+the\s+same\s+time|by\s+contrast)\s*,\s+(?=[\p{L}\p{N}"'\u201c\u2018(])/iu;
 
 /**
  * #5947: why a synthesized brief was rejected, as a bounded closed vocabulary.
