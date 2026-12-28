@@ -787,6 +787,50 @@ describe('validateNoHallucinatedProperNouns — May 19 regression + class', () =
     );
   });
 
+  it('grounds typographic U+2010 and U+2011 hyphen compounds the same as ASCII hyphens', () => {
+    const asciiUsIran = validateNoHallucinatedProperNouns(
+      'The US sought talks with Iran [1].',
+      'US-Iran talks resume',
+    );
+    const nbUsIran = validateNoHallucinatedProperNouns(
+      'The US sought talks with Iran [1].',
+      'US\u2011Iran talks resume',
+    );
+    const asciiUkraineRussia = validateNoHallucinatedProperNouns(
+      'Russia rejected a permanent ceasefire [1].',
+      'Ukraine-Russia war latest',
+    );
+    const hyphenUkraineRussia = validateNoHallucinatedProperNouns(
+      'Russia rejected a permanent ceasefire [1].',
+      'Ukraine\u2010Russia war latest',
+    );
+    assert.equal(asciiUsIran.ok, true); // pragma: allowlist secret
+    assert.equal(nbUsIran.ok, asciiUsIran.ok);
+    assert.equal(asciiUkraineRussia.ok, true); // pragma: allowlist secret
+    assert.equal(hyphenUkraineRussia.ok, asciiUkraineRussia.ok);
+  });
+
+  it('does not let a blocked hyphen part license an invented outlet attribution', () => {
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'The Post reported unrest in London overnight [1].',
+        'Post-election unrest continued in London overnight',
+      ).ok,
+      false, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('The US sought direct talks with Iran [1].', 'US-Iran talks resume in Geneva').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'Russia rejected a permanent ceasefire [1].',
+        'Ukraine-Russia war latest: Moscow rejects permanent ceasefire',
+      ).ok,
+      true, // pragma: allowlist secret
+    );
+  });
+
   it('grounds hyphenated compounds with possessives, doubled hyphens, and edge hyphens', () => {
     assert.equal(
       validateNoHallucinatedProperNouns('Russia rejected a ceasefire [1].', "Ukraine-Russia's ceasefire talks stalled").ok,

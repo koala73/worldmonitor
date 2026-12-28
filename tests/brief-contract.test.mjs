@@ -175,6 +175,14 @@ describe('grounding spine port (#4921)', () => {
     );
     assert.equal(leadGroundsAgainstStory('Iran escalates', 'Iran threatens to close Strait of Hormuz'), true);
     assert.ok(extractAnchorTokens('Iran threatens Hormuz closure').includes('iran'));
+    assert.deepEqual(
+      extractAnchorTokens('US\u2011Iran talks resume'),
+      extractAnchorTokens('US-Iran talks resume'),
+    );
+    assert.deepEqual(
+      extractAnchorTokens('Ukraine\u2010Russia war latest'),
+      extractAnchorTokens('Ukraine-Russia war latest'),
+    );
   });
 
   it('brief-llm.mjs re-exports the core implementation (no drift possible)', async () => {

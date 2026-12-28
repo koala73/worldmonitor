@@ -1758,6 +1758,21 @@ describe('hyphenated title compounds ground lead names (#13104)', () => {
     assert.match(out.brief.lead, /Israel struck overnight as Lebanon closed the crossing/);
   });
 
+  it('grounds U+2010 and U+2011 title compounds the same as ASCII hyphens', () => {
+    const stories = [
+      { primaryTitle: 'US\u2011Iran talks resume after a diplomatic pause', primarySource: 'Reuters', sources: ['Reuters', 'AP News'] },
+      { primaryTitle: 'Ukraine\u2010Russia war latest: Moscow rejects permanent ceasefire', primarySource: 'AFP', sources: ['AFP', 'Reuters'] },
+    ];
+    const out = compose(
+      'The US sought direct talks with Iran after the pause [1]. Russia rejected a permanent ceasefire [2].',
+      stories,
+    );
+    assert.equal(out.rejection, null);
+    assert.equal(out.brief.droppedLeadSentences, 0);
+    assert.match(out.brief.lead, /The US sought direct talks with Iran/);
+    assert.match(out.brief.lead, /Russia rejected a permanent ceasefire/);
+  });
+
   it('still drops a lead whose only source spelling is a lowercase hyphenated acronym or demonym', () => {
     const stories = [
       { primaryTitle: 'anti-us protests spread after the vote', primarySource: 'Reuters', sources: ['Reuters', 'AP News'] },

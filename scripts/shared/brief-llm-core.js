@@ -760,7 +760,9 @@ const SENTENCE_INITIAL_ALLOWANCE_BLOCKED = new Set([
 // Same tokenizer as extractProperNounSequencesWithMeta: letters, digits,
 // apostrophes, and ASCII hyphens stay inside a token so "Mar-a-Lago" and
 // "Ukraine-Russia" remain one compound. #13104: a lead that names one side of
-// that compound still has to see the hyphen-separated parts.
+// that compound still has to see the hyphen-separated parts. U+2010/U+2011
+// are mapped to ASCII '-' first, matching the sequence extractor, so a
+// typographic compound is not split into unrelated words before that lookup.
 const GROUND_TOKEN_SPLIT_RE = /[^\p{L}\p{N}'’-]+/u;
 
 function stripGroundToken(raw) {
@@ -803,7 +805,7 @@ function hyphenSeparatedParts(raw) {
 
 function forEachGroundRawToken(text, visit) {
   if (typeof text !== 'string' || text.length === 0) return;
-  for (const raw of normalizeDottedAcronyms(text).split(GROUND_TOKEN_SPLIT_RE)) {
+  for (const raw of normalizeDottedAcronyms(text).replace(/[\u2010\u2011]/g, '-').split(GROUND_TOKEN_SPLIT_RE)) {
     if (raw) visit(raw);
   }
 }
@@ -823,7 +825,8 @@ function groundTokenSet(text) {
 // refuses ALL-CAPS tokens such as "US". Mid-sentence names and those acronyms
 // still use the strict sequence path, which sees "US-Iran" as one token. Index
 // only the CAPITALIZED hyphen parts so "The US sought talks" can ground on
-// "US-Iran" without letting lowercase "anti-us" license "US".
+// "US-Iran" without letting lowercase "anti-us" license "US". Blocked
+// ambiguous words stay out of the fallback that consumes this set.
 function capitalizedHyphenComponentSet(text) {
   const out = new Set();
   forEachGroundRawToken(text, (raw) => {
@@ -974,7 +977,13 @@ export function validateNoHallucinatedProperNouns(summary, headline, { failClose
     // allowance, and "The US …" is not sentence-initial either. A capitalized
     // hyphen part ("US-Iran", "Israeli-Lebanese") is still a deliberate name
     // in the source, so a single-token summary may ground on that part.
-    if (!found && summarySeq.length === 1 && hyphenComponents.has(summarySeq[0])) {
+    // Ambiguous words stay blocked: "Post-election" must not license "The Post".
+    if (
+      !found
+      && summarySeq.length === 1
+      && !SENTENCE_INITIAL_ALLOWANCE_BLOCKED.has(summarySeq[0])
+      && hyphenComponents.has(summarySeq[0])
+    ) {
       found = true; // pragma: allowlist secret
     }
     if (!found) {
@@ -1378,7 +1387,9 @@ const GROUNDING_ANCHOR_STOPWORDS = new Set([
 export function extractAnchorTokens(s) {
   if (typeof s !== 'string' || s.length === 0) return [];
   const out = [];
-  for (const w of s.split(GROUNDING_TOKEN_DELIMS)) {
+  // ASCII '-' is already a delimiter here. Map U+2010/U+2011 first so a
+  // typographic compound yields the same anchors as "US-Iran".
+  for (const w of s.replace(/[\u2010\u2011]/g, '-').split(GROUNDING_TOKEN_DELIMS)) {
     if (w.length < 4 || !/^[A-Z]/.test(w)) continue;
     const lower = w.toLowerCase();
     if (!GROUNDING_ANCHOR_STOPWORDS.has(lower)) out.push(lower);
@@ -1399,7 +1410,7 @@ export function extractAnchorTokens(s) {
 export function groundingTokenSet(text) {
   const set = new Set();
   if (typeof text !== 'string' || text.length === 0) return set;
-  for (const w of text.toLowerCase().split(GROUNDING_TOKEN_DELIMS)) {
+  for (const w of text.toLowerCase().replace(/[\u2010\u2011]/g, '-').split(GROUNDING_TOKEN_DELIMS)) {
     if (w.length >= 4) set.add(w);
   }
   return set;
