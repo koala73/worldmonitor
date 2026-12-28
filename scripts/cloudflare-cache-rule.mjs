@@ -489,8 +489,9 @@ export function buildCorpusCacheRule(surface = {}) {
       browser_ttl: { mode: 'respect_origin' },
       edge_ttl: {
         // "Use the origin's cache headers, bypass when there are none." The
-        // origin sends s-maxage=600 with stale-while-revalidate=60, so honouring
-        // it gets revalidation for free and keeps one TTL under one owner.
+        // origin sends s-maxage (600 for the corpus, 60 for /dashboard) with
+        // stale-while-revalidate=60, so honouring it gets revalidation for free
+        // and keeps one TTL under one owner.
         mode: 'bypass_by_default',
         status_code_ttl: [
           // -1 is Cloudflare's no-store; 0 is its no-cache, which STORES the
