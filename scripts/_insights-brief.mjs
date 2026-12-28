@@ -40,7 +40,7 @@ const ENDS_WITH_DOTTED_ACRONYM = /\b[A-Z]\.(?:[A-Z]\.)+\s*$/u;
 // way) is left alone. The list holds only connectives the proper-noun gate lets
 // through (SENTENCE_START_AMBIGUOUS in shared/brief-llm-core.js); any other
 // capitalized opener such as "Separately" already drops its sentence.
-const LEADING_CONNECTIVE = /^(?:meanwhile,?|(?:however|moreover|additionally|furthermore|simultaneously|concurrently|in addition|in contrast|in turn|at the same time|by contrast),)\s+(?=\S)/iu;
+const LEADING_CONNECTIVE = /^(?:meanwhile,?|(?:however|moreover|additionally|furthermore|still|simultaneously|concurrently|in addition|in contrast|in turn|at the same time|by contrast),)\s+(?=\S)/iu;
 
 /**
  * #5947: why a synthesized brief was rejected, as a bounded closed vocabulary.
@@ -691,7 +691,11 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
     const opener = survivingSentences[0];
     const stripped = opener.replace(LEADING_CONNECTIVE, '');
     if (stripped !== opener) {
-      survivingSentences[0] = stripped.charAt(0).toUpperCase() + stripped.slice(1);
+      // Capitalize a plain lowercase word ("the"), never a mixed-case name
+      // ("eBay", "iPhone") that the proper-noun gate accepted as written.
+      survivingSentences[0] = /^\p{Ll}+(?![\p{L}\p{N}])/u.test(stripped)
+        ? stripped.charAt(0).toUpperCase() + stripped.slice(1)
+        : stripped;
     }
   }
   const sourceAttributions = survivors.filter((decision) => decision.attributionMatches > 0).length;

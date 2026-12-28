@@ -1610,7 +1610,7 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     { validatorMode: 'enforce' },
   );
 
-  for (const connective of ['Meanwhile,', 'Meanwhile', 'However,', 'Moreover,', 'Simultaneously,', 'In addition,', 'At the same time,', 'By contrast,']) {
+  for (const connective of ['Meanwhile,', 'Meanwhile', 'However,', 'Moreover,', 'Simultaneously,', 'In addition,', 'At the same time,', 'By contrast,', 'Still,']) {
     it(`strips "${connective}" from the new opening sentence after a drop`, () => {
       // Sentence 1 is uncited, so the repair drops it.
       const result = compose(`Russia rejected a permanent ceasefire. ${connective} the US sought direct talks with Iran [2].`);
@@ -1618,6 +1618,19 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
       assert.equal(result.brief.lead, 'The US sought direct talks with Iran [2].');
     });
   }
+
+  it('keeps a mixed-case name as written when it becomes the opener', () => {
+    const named = [stories[0], { primaryTitle: 'eBay expanded sales in Iran despite US sanctions', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Meanwhile, eBay expanded sales in Iran [2].',
+        lines: named.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      named,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.lead, 'eBay expanded sales in Iran [2].');
+  });
 
   it('keeps a connective that still has an accepted sentence before it', () => {
     const result = compose('Russia rejected a permanent ceasefire in Ukraine [1]. Analysts expect escalation. Meanwhile, the US sought direct talks with Iran [2].');
