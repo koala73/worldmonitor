@@ -58,7 +58,7 @@ import {
 } from '../../shared/clerk-umd-loader';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
-import { canResumeBusinessInviteAfterReload } from './business-invite-capture';
+import { canResumeBusinessInviteAfterReload } from './business-invite-storage';
 import { showToast, type ToastAction } from '@/utils/toast';
 
 type ClerkInstance = Clerk;
