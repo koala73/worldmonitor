@@ -206,6 +206,9 @@ export async function resumePendingCheckout(options?: {
     return false;
   }
 
+  // A failed catalog import leaves the selection available for retry.
+  // Claim anonymous handoffs before that await so another buyer cannot resume them.
+  if (savedBy == null) savePendingCheckoutIntent({ ...intent, savedByUserId: clerkUser.id });
   const revision = getPendingCheckoutRevision();
   const isCurrentIntent = () => (
     revision === getPendingCheckoutRevision() && getCurrentClerkUser()?.id === clerkUser.id

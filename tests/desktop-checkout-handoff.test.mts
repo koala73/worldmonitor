@@ -297,13 +297,6 @@ const stubSources: Record<string, string> = {
     export const maskEmail = (email) => email ?? null;
     export const setCheckoutActivationPending = () => {};
   `,
-  './referral-capture': `
-    export const loadActiveReferral = () => null;
-    // Re-exported real, never faked: startCheckout gates its outgoing
-    // referral on this, so a stub that always returns true would make any
-    // referral assertion in this harness vacuous (#6493).
-    export { isAffiliateCode } from './src/services/referral-capture.ts';
-  `,
   './checkout-duplicate-dialog': `
     export const showDuplicateSubscriptionDialog = () => {};
   `,
@@ -420,6 +413,62 @@ describe('pending checkout resume', () => {
       }
     });
   }
+
+  it('binds an anonymous handoff before a catalog failure can leave it for another buyer', async () => {
+    resetHarness(false, { currentUser: null });
+    const h = globalThis.__desktopCheckoutHarness;
+    const checkout = await loadCheckoutModule();
+    window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutReferral=partner123`;
+    checkout.capturePendingCheckoutIntentFromUrl();
+    h.currentUser = { id: 'user_1', email: 'buyer@example.com' };
+    const load = Promise.withResolvers<void>();
+    h.productLoad = load.promise;
+    h.onProductLoad = () => load.reject(new Error('offline'));
+    assert.equal(await checkout.resumePendingCheckout(), false);
+    h.productLoad = Promise.resolve();
+    h.currentUser = { id: 'user_2', email: 'second@example.com' };
+    const returning = await loadCheckoutModule();
+    returning.initCheckoutWatchers();
+    assert.equal(await returning.resumePendingCheckout(), false);
+    assert.equal(h.requestBodies.length, 0);
+  });
+
+  it('does not replay a stale selection on manual reload after a failed replacement', async () => {
+    resetHarness(false);
+    const checkout = await loadCheckoutModule();
+    sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify(pendingIntent()));
+    const write = sessionStorage.setItem.bind(sessionStorage);
+    const remove = sessionStorage.removeItem.bind(sessionStorage);
+    sessionStorage.setItem = sessionStorage.removeItem = () => { throw new Error('blocked'); };
+    window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutDiscount=new`;
+    checkout.capturePendingCheckoutIntentFromUrl();
+    sessionStorage.setItem = write;
+    sessionStorage.removeItem = remove;
+    Object.defineProperty(window, 'performance', { value: { getEntriesByType: () => [{ type: 'reload' }] } });
+    const refreshed = await loadCheckoutModule();
+    assert.equal(await refreshed.resumePendingCheckout(), false);
+    assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutDiscount=fresh`;
+    refreshed.capturePendingCheckoutIntentFromUrl();
+    assert.equal(await refreshed.resumePendingCheckout(), true);
+    assert.equal(globalThis.__desktopCheckoutHarness.requestBodies[0]?.discountCode, 'fresh');
+  });
+
+  it('retires an older referral while preserving a fresh handoff at sign-out', async () => {
+    resetHarness(false, { currentUser: null });
+    const h = globalThis.__desktopCheckoutHarness;
+    h.authPending = true;
+    localStorage.setItem('wm-referral-capture', JSON.stringify({ code: 'partner123', capturedAt: Date.now() }));
+    const checkout = await loadCheckoutModule();
+    checkout.initCheckoutWatchers();
+    window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}`;
+    checkout.capturePendingCheckoutIntentFromUrl();
+    h.onAuthState({ user: null });
+    h.currentUser = { id: 'user_2', email: 'second@example.com' };
+    h.onAuthState({ user: h.currentUser });
+    assert.equal(await checkout.resumePendingCheckout(), true);
+    assert.equal(h.requestBodies[0]?.referralCode, undefined);
+  });
 
   for (const blockedRemoval of [false, true]) {
     it(`resumes only the latest selection after a failed write (removal blocked: ${blockedRemoval})`, async () => {

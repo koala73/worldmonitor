@@ -9,6 +9,7 @@
  */
 
 import { getCurrentClerkUser, isClerkAuthEnabled, isClerkReady } from './clerk';
+import { clearReferralOnAttribution } from './referral-capture';
 import { subscribeAuthState } from './auth-state';
 import { saveCheckoutAttempt, clearCheckoutAttempt } from './checkout-attempt';
 import type { CheckoutContext } from './analytics';
@@ -71,6 +72,13 @@ export function loadPendingCheckoutIntent(): PendingCheckoutIntent | null {
     if (parsed === undefined) {
       const raw = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
       if (!raw) return null;
+      // A manual refresh is not a hosted sign-in return. A previous tab
+      // write and removal may both have failed, leaving a stale selection.
+      if (_pendingCheckoutRevision === 0 && typeof window !== 'undefined'
+        && (window.performance?.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload') {
+        clearPendingCheckoutIntent();
+        return null;
+      }
       parsed = JSON.parse(raw) as PendingCheckoutIntent;
     }
     if (!parsed) return null;
@@ -139,6 +147,9 @@ export function initCheckoutWatchers(): void {
         if (initialRevision === getPendingCheckoutRevision()) {
           clearCheckoutAttempt('signout');
           clearPendingCheckoutIntent();
+        } else {
+          // Keep the new attempt, but retire the previous browser referral.
+          clearReferralOnAttribution();
         }
         try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
       }
