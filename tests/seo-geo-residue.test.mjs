@@ -110,7 +110,9 @@ describe('GEO residue #7463', () => {
       Number.isFinite(skill?.brier) && skill.count > 0,
       'the committed pulse snapshot must carry a measurable headline cohort so this section cannot be a hardcoded stub',
     );
-    assert.match(section, new RegExp(`Brier of ${Number(skill.brier).toFixed(3)}`));
+    // The sentence is worded by whether the cohort is measurable and has a
+    // base rate, which changes between captures; the figure is what must hold.
+    assert.match(section, new RegExp(`Brier (?:score )?(?:of|is|was) ${Number(skill.brier).toFixed(3)}\\b`));
     assert.match(section, new RegExp(`${Number(skill.count).toLocaleString('en-US')} scored forecasts`));
     assert.match(
       section,
