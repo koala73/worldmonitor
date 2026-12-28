@@ -897,6 +897,45 @@ describe('validateNoHallucinatedProperNouns — May 19 regression + class', () =
       ).ok,
       true, // pragma: allowlist secret
     );
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'The Guinea delegation arrived overnight [1].',
+        '‘Guinea-Bissau’-based delegation arrived overnight',
+      ).ok,
+      false, // pragma: allowlist secret
+    );
+  });
+
+  it('does not treat headline-initial Trade-off capitalization as a Trade name', () => {
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'The Trade deal was signed overnight [1].',
+        'Trade-off talks stall overnight',
+      ).ok,
+      false, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'Russia rejected a permanent ceasefire [1].',
+        'Ukraine-Russia war latest: Moscow rejects permanent ceasefire',
+      ).ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('The US sought direct talks with Iran [1].', 'US-Iran talks resume in Geneva').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('Israel struck overnight [1].', 'Israeli-Lebanese border clashes continued').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'The Trade deal was signed overnight [1].',
+        'Talks stall after a Trade-off overnight',
+      ).ok,
+      true, // pragma: allowlist secret
+    );
   });
 
   it('grounds hyphenated compounds with possessives, doubled hyphens, and edge hyphens', () => {

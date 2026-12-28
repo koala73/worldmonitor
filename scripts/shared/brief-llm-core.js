@@ -803,17 +803,28 @@ const ATOMIC_HYPHENATED_NAMES = new Set([
   'guinea-bissau',
   'timor-leste',
 ]);
+// Probe only the registered name lengths. Scanning every remaining span
+// rebuilds unrelated joins and turns a long hyphen run into cubic work.
+const ATOMIC_HYPHEN_PART_COUNTS = [...new Set(
+  [...ATOMIC_HYPHENATED_NAMES].map((name) => name.split('-').length),
+)].sort((a, b) => b - a);
+const HYPHEN_QUOTE_EDGE_RE = /^['’"“”‘]+|['’"“”‘]+$/g;
+
+function stripHyphenQuotes(value) {
+  return value.replace(HYPHEN_QUOTE_EDGE_RE, '');
+}
 
 function hyphenSeparatedParts(raw) {
   const stripped = stripGroundToken(raw);
-  const compound = stripped || raw;
+  const compound = stripHyphenQuotes(stripped || raw) || stripped || raw;
   if (!compound.includes('-')) return [];
-  const parts = compound.split('-').filter(Boolean);
+  const parts = compound.split('-').filter(Boolean).map((part) => stripHyphenQuotes(part) || part);
   const out = [];
   let index = 0;
   while (index < parts.length) {
     let matched = 0;
-    for (let length = parts.length - index; length >= 2; length -= 1) {
+    for (const length of ATOMIC_HYPHEN_PART_COUNTS) {
+      if (length > parts.length - index) continue;
       const span = parts.slice(index, index + length).join('-');
       if (ATOMIC_HYPHENATED_NAMES.has(span.toLowerCase())) {
         matched = length;
@@ -859,18 +870,58 @@ function groundTokenSet(text) {
 // only the CAPITALIZED hyphen parts so "The US sought talks" can ground on
 // "US-Iran" without letting lowercase "anti-us" license "US". Blocked
 // ambiguous words stay out of the fallback that consumes this set.
+function hyphenPartSource(part) {
+  const stripped = stripGroundToken(part);
+  return stripHyphenQuotes(stripped || part) || stripped || part;
+}
+
+function hyphenPartHasCapital(part) {
+  return /[\p{Lu}\p{Lt}]/u.test(hyphenPartSource(part));
+}
+
+// Sentence position can force only the first letter. A later capital ("eBay",
+// "3M", "US") is a deliberate name signal, and a known acronym or demonym
+// stays name evidence even when the compound opens the sentence.
+function hyphenPartHasDeliberateNameCapital(part) {
+  const source = hyphenPartSource(part);
+  if (/[\p{Lu}\p{Lt}]/u.test(source.slice(1))) return true; // pragma: allowlist secret
+  const lower = source.toLowerCase();
+  return ACRONYM_NORMALIZE.has(lower) || DEMONYM_NORMALIZE.has(lower);
+}
+
 function capitalizedHyphenComponentSet(text) {
   const out = new Set();
-  forEachGroundRawToken(text, (raw) => {
-    for (const part of hyphenSeparatedParts(raw)) {
-      const stripped = stripGroundToken(part);
-      const source = stripped || part;
-      // Match the sequence extractor: a capital may follow a digit or
-      // lowercase prefix ("eBay", "3M"). All-lowercase parts stay excluded.
-      if (!/[\p{Lu}\p{Lt}]/u.test(source)) continue;
-      addGroundToken(out, part);
+  if (typeof text !== 'string' || text.length === 0) return out;
+  const preprocessed = normalizeDottedAcronyms(text).replace(/[\u2010\u2011]/g, '-');
+  for (const rawSentence of preprocessed.split(/[.!?]+\s+|\n+/)) {
+    const sentence = rawSentence.trim();
+    if (!sentence) continue;
+    const tokens = sentence.split(GROUND_TOKEN_SPLIT_RE).filter(Boolean);
+    for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex += 1) {
+      const parts = hyphenSeparatedParts(tokens[tokenIndex]);
+      if (parts.length === 0) continue;
+      const sentenceInitial = tokenIndex === 0;
+      for (let partIndex = 0; partIndex < parts.length; partIndex += 1) {
+        const part = parts[partIndex];
+        if (!hyphenPartHasCapital(part)) continue;
+        const otherPartCapitalized = parts.some((other, otherIndex) => (
+          otherIndex !== partIndex && hyphenPartHasCapital(other)
+        ));
+        // Headline-initial "Trade-off" is capitalized by orthography, not
+        // because "Trade" is a name. Keep the part when another component is
+        // capitalized ("Ukraine-Russia"), when the capital is deliberate, or
+        // when the compound is not sentence-initial.
+        if (
+          sentenceInitial
+          && !otherPartCapitalized
+          && !hyphenPartHasDeliberateNameCapital(part)
+        ) {
+          continue;
+        }
+        addGroundToken(out, part);
+      }
     }
-  });
+  }
   return out;
 }
 
