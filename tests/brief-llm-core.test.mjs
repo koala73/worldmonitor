@@ -857,6 +857,48 @@ describe('validateNoHallucinatedProperNouns — May 19 regression + class', () =
     );
   });
 
+  it('keeps atomic hyphenated names intact inside longer compounds', () => {
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'The Guinea delegation arrived overnight [1].',
+        'Guinea-Bissau-based delegation arrived overnight',
+      ).ok,
+      false, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'Guinea-Bissau sent a delegation overnight [1].',
+        'Guinea-Bissau-based delegation arrived overnight',
+      ).ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'The Timor delegation arrived overnight [1].',
+        'Timor-Leste-based delegation arrived overnight',
+      ).ok,
+      false, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('The US sought direct talks with Iran [1].', 'US-Iran talks resume in Geneva').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'Russia rejected a permanent ceasefire [1].',
+        'Ukraine-Russia war latest: Moscow rejects permanent ceasefire',
+      ).ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'The US met Guinea-Bissau envoys overnight [1].',
+        'US-Guinea-Bissau talks resumed overnight',
+      ).ok,
+      true, // pragma: allowlist secret
+    );
+  });
+
   it('grounds hyphenated compounds with possessives, doubled hyphens, and edge hyphens', () => {
     assert.equal(
       validateNoHallucinatedProperNouns('Russia rejected a ceasefire [1].', "Ukraine-Russia's ceasefire talks stalled").ok,

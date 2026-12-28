@@ -797,7 +797,8 @@ function addGroundToken(out, raw) {
 }
 
 // Whole-entity hyphenated names. Splitting these would let a headline that
-// only names "Guinea-Bissau" ground a standalone "Guinea" claim.
+// only names "Guinea-Bissau" ground a standalone "Guinea" claim, including
+// when the name sits inside a longer compound such as "Guinea-Bissau-based".
 const ATOMIC_HYPHENATED_NAMES = new Set([
   'guinea-bissau',
   'timor-leste',
@@ -807,8 +808,31 @@ function hyphenSeparatedParts(raw) {
   const stripped = stripGroundToken(raw);
   const compound = stripped || raw;
   if (!compound.includes('-')) return [];
-  if (ATOMIC_HYPHENATED_NAMES.has(compound.toLowerCase())) return [];
-  return compound.split('-').filter(Boolean);
+  const parts = compound.split('-').filter(Boolean);
+  const out = [];
+  let index = 0;
+  while (index < parts.length) {
+    let matched = 0;
+    for (let length = parts.length - index; length >= 2; length -= 1) {
+      const span = parts.slice(index, index + length).join('-');
+      if (ATOMIC_HYPHENATED_NAMES.has(span.toLowerCase())) {
+        matched = length;
+        break;
+      }
+    }
+    if (matched) {
+      out.push(parts.slice(index, index + matched).join('-'));
+      index += matched;
+    } else {
+      out.push(parts[index]);
+      index += 1;
+    }
+  }
+  // The whole compound is already indexed by the caller. Returning it again
+  // would not add a new ground token, and an exact atomic name must not
+  // expose its internal parts.
+  if (out.length === 1 && out[0].toLowerCase() === compound.toLowerCase()) return [];
+  return out;
 }
 
 function forEachGroundRawToken(text, visit) {
