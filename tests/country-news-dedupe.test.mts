@@ -164,7 +164,7 @@ describe('headlines in other scripts', () => {
     });
   }
 
-  it('still collapses copies that differ in punctuation, spacing, case, accents or vowel signs', () => {
+  it('still collapses copies that differ in punctuation, spacing, case, accents, vowel signs or escaping', () => {
     const copies: [string, string][] = [
       ['UAE, 석유 증산 결정', 'UAE 석유 증산 결정'.normalize('NFD')],
       ['US Steel收购案获批', '「US Steel」 收购案获批！'],
@@ -173,6 +173,7 @@ describe('headlines in other scripts', () => {
       ['UAE原油增产，计划获批', 'UAE原油增产计划获批'],
       ['Dubai Holding تُعلن أرباحَها', 'Dubai Holding تعلن ارباحها'],
       ['דובר IDF: שָׁלוֹם בצפון', 'דובר IDF: שלום בצפון'],
+      ['UAE 보안 &amp;lt;script&amp;gt; 취약점 &amp;#39;발견&amp;#39;', 'UAE 보안 &lt;script&gt; 취약점 &#39;발견&#39;'],
     ];
     for (const [a, b] of copies) assert.equal(dedupeHeadlines([h(a, 'SourceA'), h(b, 'SourceB')]).length, 1, a);
   });

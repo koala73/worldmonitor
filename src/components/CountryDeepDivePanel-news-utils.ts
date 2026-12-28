@@ -12,8 +12,11 @@ export const LINK_SHARING_FEEDS: ReadonlySet<string> = new Set(['Hacker News', '
 const OTHER_SCRIPT_WORD = /(?:[^\P{L}\p{scx=Latin}\p{scx=Common}]\p{M}*){2}/u;
 /** Every letter with its marks, and every digit. */
 const TITLE_CHARACTER = /[a-z]|\p{N}|[^\P{L}\p{scx=Latin}\p{scx=Common}]\p{M}*/gu;
-/** Vowel signs, hamzas and stretching, which Arabic and Hebrew headlines can leave out. */
-const OPTIONAL_SIGNS = /[\u0591-\u05c7\u0640\u064b-\u065f\u0670]/g;
+/**
+ * Vowel signs, hamzas and stretching, which Arabic and Hebrew headlines can
+ * leave out, and entities that a feed escaped twice (`&lt;` after decoding).
+ */
+const OPTIONAL_PARTS = /[\u0591-\u05c7\u0640\u064b-\u065f\u0670]|&(?:[a-z]+|#\d+|#x[\da-f]+);/g;
 
 /**
  * The panel picks headlines by the country's Latin name, so in a Korean or
@@ -28,7 +31,7 @@ export function normalizeHeadlineKey(title: string): string {
     .replace(/[\u0300-\u036f]/g, '');
   const latinWords = (text.match(/[a-z0-9]{3,}/g) ?? []).slice(0, 8).join(' ');
   if (!latinWords || !OTHER_SCRIPT_WORD.test(text)) return latinWords;
-  const wholeTitle = text.replace(OPTIONAL_SIGNS, '').match(TITLE_CHARACTER) ?? [];
+  const wholeTitle = text.replace(OPTIONAL_PARTS, '').match(TITLE_CHARACTER) ?? [];
   return `${latinWords} ${wholeTitle.join('')}`;
 }
 
