@@ -269,8 +269,7 @@ function renderChokepointBlurbs() {
   return lines.join('\n');
 }
 
-function renderAccuracyFromSnapshot(rootDir) {
-  const snapshotPath = resolveLatestLivePulseSnapshotPath(rootDir);
+function renderAccuracyFromSnapshot(rootDir, snapshotPath) {
   const snapshot = JSON.parse(read(rootDir, snapshotPath));
   return renderAccuracyLlmsSection(snapshot.forecastScorecard ?? null).trim();
 }
@@ -387,8 +386,8 @@ export function withComparisonsSection(llmsTxt) {
  * snapshot and the registries the corpus pages use, so a figure here matches
  * the page it links.
  */
-export function loadAnswerInputs(rootDir = ROOT) {
-  const livePulse = JSON.parse(read(rootDir, resolveLatestLivePulseSnapshotPath(rootDir)));
+export function loadAnswerInputs(rootDir = ROOT, livePulseSnapshotPath = resolveLatestLivePulseSnapshotPath(rootDir)) {
+  const livePulse = JSON.parse(read(rootDir, livePulseSnapshotPath));
   return {
     livePulse,
     activeWars: normalizeActiveWars(livePulse.activeWars, livePulse.capturedAt),
@@ -483,8 +482,8 @@ export function withCurrentFigures(llmsTxt, { facts, capturedAt }) {
   return `${rest.slice(0, at + 1)}${figures && `${figures}\n`}${valued}${sectionEnd === -1 ? '' : rest.slice(sectionEnd + 1)}`;
 }
 
-export function buildLlmsTxt({ rootDir = ROOT } = {}) {
-  const inputs = loadAnswerInputs(rootDir);
+export function buildLlmsTxt({ rootDir = ROOT, livePulseSnapshotPath } = {}) {
+  const inputs = loadAnswerInputs(rootDir, livePulseSnapshotPath);
   return withResilienceCoverage(
     withCurrentFigures(withComparisonsSection(read(rootDir, LLMS_TXT_PATH)), {
       facts: readAnswerFacts(inputs),
@@ -494,7 +493,7 @@ export function buildLlmsTxt({ rootDir = ROOT } = {}) {
   );
 }
 
-export function buildLlmsFullText({ rootDir = ROOT } = {}) {
+export function buildLlmsFullText({ rootDir = ROOT, livePulseSnapshotPath = resolveLatestLivePulseSnapshotPath(rootDir) } = {}) {
   const existing = existsSync(join(rootDir, OUTPUT_PATH))
     ? read(rootDir, OUTPUT_PATH)
     : '';
@@ -518,7 +517,7 @@ export function buildLlmsFullText({ rootDir = ROOT } = {}) {
   return withCorpusNavigation([
     { title: 'World Monitor', text: prefix },
     { title: 'Generated corpus', text: introduction },
-    { title: 'Forecast accuracy', text: renderAccuracyFromSnapshot(rootDir) },
+    { title: 'Forecast accuracy', text: renderAccuracyFromSnapshot(rootDir, livePulseSnapshotPath) },
     { title: 'Chokepoint methodology', text: `## Chokepoint methodology\n\n${stripMdx(read(rootDir, 'docs/methodology/chokepoints.mdx'))}` },
     { title: 'Chokepoint explainers', text: '## Chokepoint explainers' },
     ...CHOKEPOINT_BLOGS.map((relativePath) => {
