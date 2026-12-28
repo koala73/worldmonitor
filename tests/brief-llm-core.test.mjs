@@ -936,6 +936,17 @@ describe('validateNoHallucinatedProperNouns — May 19 regression + class', () =
       ).ok,
       true, // pragma: allowlist secret
     );
+    assert.equal(
+      validateNoHallucinatedProperNouns(
+        'The protests targeted Russia overnight [1].',
+        'anti-Russia protests continued overnight',
+      ).ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('US forces moved overnight [1].', 'anti-us protests continued overnight').ok,
+      false, // pragma: allowlist secret
+    );
   });
 
   it('grounds hyphenated compounds with possessives, doubled hyphens, and edge hyphens', () => {

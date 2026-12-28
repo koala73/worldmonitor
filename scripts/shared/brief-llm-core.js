@@ -908,11 +908,13 @@ function capitalizedHyphenComponentSet(text) {
           otherIndex !== partIndex && hyphenPartHasCapital(other)
         ));
         // Headline-initial "Trade-off" is capitalized by orthography, not
-        // because "Trade" is a name. Keep the part when another component is
-        // capitalized ("Ukraine-Russia"), when the capital is deliberate, or
-        // when the compound is not sentence-initial.
+        // because "Trade" is a name. Apply that only to the first component:
+        // "Russia" in "anti-Russia" is capitalized on purpose. Keep the first
+        // part when another component is capitalized ("Ukraine-Russia"), when
+        // the capital is deliberate, or when the compound is not sentence-initial.
         if (
           sentenceInitial
+          && partIndex === 0
           && !otherPartCapitalized
           && !hyphenPartHasDeliberateNameCapital(part)
         ) {
