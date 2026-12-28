@@ -37,12 +37,27 @@ const ENDS_WITH_DOTTED_ACRONYM = /\b[A-Z]\.(?:[A-Z]\.)+\s*$/u;
 // repair drops the lead's opening sentence, the survivor that now opens the
 // brief must not start with one ("Meanwhile, the US sought…"). The comma is
 // required: without it the word may be the subject ("Meanwhile", a company) or
-// open a clause ("However the US responds, …"). Only a word may follow, so a
-// bare citation ("Meanwhile, [2].") is never left as the opener. The list holds
-// only connectives the proper-noun gate lets through (SENTENCE_START_AMBIGUOUS
-// in shared/brief-llm-core.js); any other capitalized opener such as
+// open a clause ("However the US responds, …"). A following word is required
+// so this strip cannot turn "Meanwhile, [2]." into a bare citation; #13105
+// drops that sentence at the gate. The list holds only connectives the
+// proper-noun gate lets through (SENTENCE_START_AMBIGUOUS in
+// shared/brief-llm-core.js); any other capitalized opener such as
 // "Separately" already drops its sentence.
-const LEADING_CONNECTIVE = /^(?:meanwhile|however|moreover|additionally|furthermore|still|simultaneously|concurrently|in\s+addition|in\s+contrast|in\s+turn|in\s+the\s+meantime|at\s+the\s+same\s+time|by\s+contrast)\s*,\s+(?=[\p{L}\p{N}"'\u201c\u2018(])/iu;
+const LEAD_CONNECTIVE = String.raw`meanwhile|however|moreover|additionally|furthermore|still|simultaneously|concurrently|in\s+addition|in\s+contrast|in\s+turn|in\s+the\s+meantime|at\s+the\s+same\s+time|by\s+contrast`;
+const LEADING_CONNECTIVE = new RegExp(
+  `^(?:${LEAD_CONNECTIVE})\\s*,\\s+(?=[\\p{L}\\p{N}"'\\u201c\\u2018(])`,
+  'iu',
+);
+// Same words, but the following-word lookahead is dropped so a connective
+// plus only a citation still counts as empty of claim.
+const LEADING_CONNECTIVE_PREFIX = new RegExp(`^(?:${LEAD_CONNECTIVE})\\s*,\\s*`, 'iu');
+
+function isCitationOnlyLeadSentence(sentence) {
+  const remainder = String(sentence)
+    .replace(/\[\d{1,3}\]/g, '')
+    .replace(LEADING_CONNECTIVE_PREFIX, '');
+  return !/[\p{L}\p{N}]/u.test(remainder);
+}
 
 /**
  * #5947: why a synthesized brief was rejected, as a bounded closed vocabulary.
@@ -64,6 +79,7 @@ export const BRIEF_REJECTIONS = Object.freeze({
   PARSE: 'parse-failed',
   LEAD_EMPTY: 'lead-no-sentences',
   LEAD_UNCITED: 'lead-uncited',
+  LEAD_CITATION_ONLY: 'lead-citation-only',
   LEAD_PROPER_NOUN: 'lead-proper-noun',
   LEAD_NUMERIC_FACT: 'lead-numeric-fact',
   LEAD_STATUS_QUALIFIER: 'lead-status-qualifier',
@@ -128,6 +144,8 @@ export function synthesisRejectionFeedback(rejection) {
     }
     case BRIEF_REJECTIONS.LEAD_UNCITED:
       return 'Correction: your previous draft was rejected because a lead sentence carried no citation. End every lead sentence with the bracket number(s) of the stories it draws from.';
+    case BRIEF_REJECTIONS.LEAD_CITATION_ONLY:
+      return 'Correction: your previous draft was rejected because a lead sentence contained only a citation. Write a complete sentence that states a fact from the cited story.';
     case BRIEF_REJECTIONS.PARSE:
       return 'Correction: your previous response was not the required JSON shape. Respond with the JSON object ONLY — no markdown fences, no commentary.';
     default:
@@ -614,6 +632,13 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
     // Contract: every claim is cited. An uncited sentence is unverifiable —
     // and unpublishable, in every validator mode.
     if (cited.length === 0) { dropSentence(BRIEF_REJECTIONS.LEAD_UNCITED); continue; }
+    // #13105: a citation with no claim (optional connective + punctuation)
+    // satisfies the citation check and the proper-noun/fact gates, which
+    // accept an empty claim. Drop it like any other failing sentence.
+    if (isCitationOnlyLeadSentence(sentence)) {
+      dropSentence(BRIEF_REJECTIONS.LEAD_CITATION_ONLY);
+      continue;
+    }
     const scopedGround = cited.map((n) => storyGroundText(topStories[n - 1], groundOpts)).join(' — ');
     // Fail CLOSED on empty ground. Both validators return ok:true for an empty
     // ground string, so an untitled cluster would accept every proper noun and

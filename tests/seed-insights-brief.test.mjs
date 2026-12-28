@@ -1331,6 +1331,7 @@ describe('synthesisRejectionFeedback', () => {
   it('maps parse and uncited rejections to their own corrections, and null to null', () => {
     assert.match(synthesisRejectionFeedback({ code: BRIEF_REJECTIONS.PARSE }), /JSON object ONLY/);
     assert.match(synthesisRejectionFeedback({ code: BRIEF_REJECTIONS.LEAD_UNCITED }), /bracket number/);
+    assert.match(synthesisRejectionFeedback({ code: BRIEF_REJECTIONS.LEAD_CITATION_ONLY }), /only a citation/);
     assert.equal(synthesisRejectionFeedback(null), null);
     assert.equal(synthesisRejectionFeedback({}), null);
   });
@@ -1689,8 +1690,8 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
 
   it('never leaves a bare citation as the opener', () => {
     const result = compose('Analysts expect escalation. Meanwhile, [2]. Russia rejected a permanent ceasefire in Ukraine [1].');
-    assert.equal(result.brief.droppedLeadSentences, 1);
-    assert.doesNotMatch(result.brief.lead, /^\[/);
+    assert.equal(result.brief.droppedLeadSentences, 2);
+    assert.equal(result.brief.lead, 'Russia rejected a permanent ceasefire in Ukraine [1].');
   });
 
   it('does not strip "However" when it opens a clause rather than linking back', () => {
@@ -1698,5 +1699,80 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     const result = compose('Russia rejected a permanent ceasefire. However the US responds, Iran ignored its letter [2].');
     assert.equal(result.brief.droppedLeadSentences, 1);
     assert.equal(result.brief.lead, 'However the US responds, Iran ignored its letter [2].');
+  });
+});
+
+// #13105: a sentence that is only a citation, or a connective plus a citation,
+// has no claim. The proper-noun and fact gates accept it, so the repair must
+// drop it the same way it drops any other failing sentence.
+describe('lead repair drops a citation-only sentence (#13105)', () => {
+  const stories = [
+    { primaryTitle: 'Russia rejected a permanent ceasefire in Ukraine', primarySource: 'Reuters', sources: ['Reuters', 'AP News'] },
+    { primaryTitle: 'US sought direct talks with Iran in a letter Tehran ignored', primarySource: 'BBC', sources: ['BBC', 'Reuters'] },
+  ];
+  const compose = (lead) => composeSynthesizedBriefResult(
+    JSON.stringify({ lead, lines: stories.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })) }),
+    stories,
+    { validatorMode: 'enforce' },
+  );
+
+  it('drops a bare citation sitting between two valid sentences', () => {
+    const result = compose(
+      'Russia rejected a permanent ceasefire in Ukraine [1]. [2]. The US sought direct talks with Iran [2].',
+    );
+    assert.equal(result.rejection, null);
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.droppedLeadRejection, BRIEF_REJECTIONS.LEAD_CITATION_ONLY);
+    assert.equal(
+      result.brief.lead,
+      'Russia rejected a permanent ceasefire in Ukraine [1]. The US sought direct talks with Iran [2].',
+    );
+  });
+
+  it('drops a connective-plus-citation sentence instead of publishing it', () => {
+    const result = compose(
+      'Analysts expect escalation. Meanwhile, [2]. Russia rejected a permanent ceasefire in Ukraine [1].',
+    );
+    assert.equal(result.rejection, null);
+    assert.equal(result.brief.droppedLeadSentences, 2);
+    assert.equal(result.brief.lead, 'Russia rejected a permanent ceasefire in Ukraine [1].');
+  });
+
+  it('drops stacked citations with no claim words', () => {
+    const result = compose(
+      'Russia rejected a permanent ceasefire in Ukraine [1]. [1][2]. The US sought direct talks with Iran [2].',
+    );
+    assert.equal(
+      result.brief.lead,
+      'Russia rejected a permanent ceasefire in Ukraine [1]. The US sought direct talks with Iran [2].',
+    );
+  });
+
+  it('drops "However, [1]." the same way', () => {
+    const result = compose(
+      'Russia rejected a permanent ceasefire in Ukraine [1]. However, [1]. The US sought direct talks with Iran [2].',
+    );
+    assert.equal(result.rejection, null);
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(
+      result.brief.lead,
+      'Russia rejected a permanent ceasefire in Ukraine [1]. The US sought direct talks with Iran [2].',
+    );
+  });
+
+  it('keeps a short factual sentence that cites a story', () => {
+    const lead = 'Iran ignored its letter [2]. Russia rejected a permanent ceasefire in Ukraine [1].';
+    const result = compose(lead);
+    assert.equal(result.rejection, null);
+    assert.equal(result.brief.droppedLeadSentences, 0);
+    assert.equal(result.brief.lead, lead);
+  });
+
+  it('keeps a connective that still introduces a real claim', () => {
+    const result = compose(
+      'Russia rejected a permanent ceasefire. Meanwhile, the US sought direct talks with Iran [2].',
+    );
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'The US sought direct talks with Iran [2].');
   });
 });
