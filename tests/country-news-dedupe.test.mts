@@ -5,6 +5,7 @@ import {
   dedupeHeadlines,
   normalizeHeadlineKey,
 } from '../src/components/CountryDeepDivePanel-news-utils.ts';
+import { isCountryHeadline } from '../shared/country-headline-match.ts';
 import type { NewsItem } from '../src/types/index.ts';
 
 function h(
@@ -140,6 +141,51 @@ describe('dedupeHeadlines', () => {
     assert.equal(out.length, 1);
     assert.equal(out[0]!.item.source, 'Reuters');
     assert.deepEqual(out[0]!.sources, ['Reuters', 'RandoBlog']);
+  });
+});
+
+describe('headlines in other scripts', () => {
+  // Each names its country in Latin letters, which is what brings it to the panel.
+  const stories: [string, string, string, string][] = [
+    ['Korean', 'AE', 'UAE 대통령, 다음 달 한국 방문', 'UAE, 석유 증산 결정'],
+    ['Japanese', 'AE', 'UAE大統領が来月訪日へ', 'UAE、原油増産を決定'],
+    ['Chinese', 'US', 'US Steel收购案获批', '法院驳回US Steel工会诉讼'],
+    ['Russian', 'AE', 'Dubai Airports приостановил рейсы', 'Dubai Airports откроет новый терминал'],
+    ['Arabic', 'AE', 'شركة Dubai Holding تعلن أرباحها', 'Dubai Holding تشتري فندقا في لندن'],
+    ['Hebrew', 'IL', 'דובר IDF: תקיפה בצפון', 'חקירה חדשה ב-IDF'],
+    ['Thai', 'AE', 'UAE ประกาศเพิ่มการผลิตน้ำมัน', 'ประธานาธิบดี UAE เยือนไทย'],
+  ];
+
+  for (const [language, code, first, second] of stories) {
+    it(`keeps two ${language} stories about one country apart`, () => {
+      for (const title of [first, second]) assert.ok(isCountryHeadline(title, '', code), title);
+      const out = dedupeHeadlines([h(first, 'SourceA'), h(second, 'SourceB')]);
+      assert.deepEqual(out.map((row) => row.sources), [['SourceA'], ['SourceB']]);
+    });
+  }
+
+  it('still collapses copies that differ in punctuation, spacing, case or accents', () => {
+    const copies: [string, string][] = [
+      ['UAE, 석유 증산 결정', 'UAE 석유 증산 결정'.normalize('NFD')],
+      ['US Steel收购案获批', '「US Steel」 收购案获批！'],
+      ['⚡️Dubai Airports приостановил все полёты', 'DUBAI AIRPORTS приостановил все полеты'],
+    ];
+    for (const [a, b] of copies) assert.equal(dedupeHeadlines([h(a, 'SourceA'), h(b, 'SourceB')]).length, 1, a);
+  });
+
+  it('never collapses headlines that the a-z words or the full title tell apart', () => {
+    const pairs: [string, string][] = [
+      [
+        'UAE 항공사, 두바이 에어쇼 첫날 대규모 여객기 구매 계약 체결 발표 Boeing 777',
+        'UAE 항공사, 두바이 에어쇼 첫날 대규모 여객기 구매 계약 체결 발표 Airbus A350',
+      ],
+      ['UK: 2 הרוגים בלונדון', 'UK: 5 הרוגים בלונדון'],
+    ];
+    for (const [a, b] of pairs) assert.equal(dedupeHeadlines([h(a, 'SourceA'), h(b, 'SourceB')]).length, 2, a);
+  });
+
+  it('does not take an English headline with a Greek letter for one of them', () => {
+    assert.equal(normalizeHeadlineKey('COVID β variant spreads'), 'covid variant spreads');
   });
 });
 

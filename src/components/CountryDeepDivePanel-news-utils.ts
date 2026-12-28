@@ -8,17 +8,26 @@ import { decodeHtmlEntities } from '../utils/html-entities';
  */
 export const LINK_SHARING_FEEDS: ReadonlySet<string> = new Set(['Hacker News', 'Lobsters', 'Show HN', 'YC Launches']);
 
+/**
+ * Two or more letters of a script other than Latin. A lone Greek letter
+ * ("COVID β") is not a word.
+ */
+const OTHER_SCRIPT_WORD = /(?:[^\P{L}\p{scx=Latin}\p{scx=Common}]\p{M}*){2,}/gu;
+
+/**
+ * The panel picks headlines by the country's Latin name, so in a Korean or
+ * Russian one that name can be the only a-z word. The words in other scripts
+ * come after the a-z ones, with a limit of their own, so they can only tell
+ * headlines apart and never make two keys equal.
+ */
 export function normalizeHeadlineKey(title: string): string {
-  return decodeHtmlEntities(title)
+  const text = decodeHtmlEntities(title)
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .split(' ')
-    .filter((w) => w.length > 2)
-    .slice(0, 8)
-    .join(' ');
+    .replace(/[\u0300-\u036f]/g, '');
+  const latinWords = (text.match(/[a-z0-9]{3,}/g) ?? []).slice(0, 8);
+  if (latinWords.length === 0) return '';
+  return [...latinWords, ...(text.match(OTHER_SCRIPT_WORD) ?? []).slice(0, 8)].join(' ');
 }
 
 function fallbackHeadlineKey(title: string): string {
