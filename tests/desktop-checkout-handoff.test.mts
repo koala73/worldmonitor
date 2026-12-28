@@ -453,6 +453,30 @@ describe('pending checkout resume', () => {
     });
   }
 
+  for (const status of [500, 429, 409, 401]) {
+    it(`does not restart an attempted checkout on refresh after HTTP ${status}`, async () => {
+      resetHarness(false, { responseStatus: status, responseBody: status === 409 ? '{"error":"PAYMENT_IN_PROGRESS"}' : '{}' });
+      const h = globalThis.__desktopCheckoutHarness;
+      const checkout = await loadCheckoutModule();
+      const intent = { ...pendingIntent(), savedAt: Date.now() - 60_000 };
+      sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify(intent));
+      assert.equal(await checkout.resumePendingCheckout(), false);
+      assert.equal(h.requestBodies.length, 1);
+      if (status === 401) {
+        // One retry after reauthentication, without renewing the selection.
+        assert.equal(JSON.parse(sessionStorage.getItem(PENDING_CHECKOUT_KEY)!).savedAt, intent.savedAt);
+        const afterAuth = await loadCheckoutModule();
+        assert.equal(await afterAuth.resumePendingCheckout(), false);
+        assert.equal(h.requestBodies.length, 2);
+      }
+      const refreshed = await loadCheckoutModule();
+      refreshed.initCheckoutWatchers();
+      assert.equal(await refreshed.resumePendingCheckout(), false);
+      assert.equal(h.requestBodies.length, status === 401 ? 2 : 1);
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    });
+  }
+
   for (const sameBuyer of [true, false]) {
     it(`binds a 401 checkout retry to the original buyer after reload (same buyer: ${sameBuyer})`, async () => {
       resetHarness(false);

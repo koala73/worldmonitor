@@ -27,6 +27,7 @@ export interface PendingCheckoutIntent {
   /** Validated checkout origin that survives sign-in without losing preview attribution. */
   checkoutContext?: CheckoutContext;
   savedByUserId?: string | null;
+  reauthRetry?: boolean;
   savedAt?: number;
 }
 

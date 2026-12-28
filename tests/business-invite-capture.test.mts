@@ -73,6 +73,8 @@ const {
   BUSINESS_INVITE_STORAGE_KEY,
 } = await import('../src/services/business-invite-capture.ts');
 
+const { canResumeBusinessInviteAfterReload } = await import('../src/services/business-invite-storage.ts');
+
 const GRANT = 'pn7c2d3kwfykbagx4nv62t3pnd8gtaps';
 const TOKEN = 'v1.1793953325257.01e51e85f422fd9f';
 const INVITE_URL = `https://www.worldmonitor.app/dashboard?accept-business-invite=${GRANT}&token=${TOKEN}`;
@@ -211,6 +213,21 @@ describe('clearPendingBusinessInvite', () => {
     clearPendingBusinessInvite(invite);
     assert.equal(loadPendingBusinessInvite(), null);
     assert.equal(_sessionStorage!.getItem(BUSINESS_INVITE_STORAGE_KEY), null);
+  });
+
+  it('keeps a settled invite cleared until tab storage can be cleaned up', () => {
+    setUrl(INVITE_URL);
+    const invite = captureBusinessInviteFromUrl()!;
+    const store = _sessionStorage!;
+    const remove = store.removeItem.bind(store);
+    store.removeItem = () => { throw new Error('blocked'); };
+    clearPendingBusinessInvite(invite);
+    assert.equal(loadPendingBusinessInvite(), null);
+    assert.equal(canResumeBusinessInviteAfterReload(), false);
+    store.removeItem = remove;
+    assert.equal(canResumeBusinessInviteAfterReload(), true);
+    resetBusinessInviteMemoryForTests();
+    assert.equal(loadPendingBusinessInvite(), null);
   });
 
   it('leaves a newer invite captured while the older accept was in flight', () => {

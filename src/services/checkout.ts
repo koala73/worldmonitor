@@ -229,7 +229,10 @@ export async function resumePendingCheckout(options?: {
   }
 
   console.log(`[checkout] resumePendingCheckout: starting checkout for ${productId}`);
-  const success = await startCheckout(
+  // Consume before sending. A refresh must not replay a failed request or
+  // a dismissed payment dialog. A product-load failure above is still retryable.
+  clearPendingCheckoutIntent();
+  return startCheckout(
     productId,
     {
       referralCode: intent.referralCode,
@@ -238,11 +241,10 @@ export async function resumePendingCheckout(options?: {
     {
       fallbackToPricingPage: false,
       analyticsSurface: 'dashboard-resume',
+      resumedIntent: intent,
       checkoutContext: intent.checkoutContext,
     },
   );
-  if (success) clearPendingCheckoutIntent();
-  return success;
 }
 
 let _checkoutInFlight = false;
@@ -442,12 +444,14 @@ export async function startCheckout(
   behavior?: {
     fallbackToPricingPage?: boolean;
     analyticsSurface?: CheckoutSurface;
+    resumedIntent?: PendingCheckoutIntent;
     analyticsAttribution?: CheckoutAttribution;
     checkoutContext?: CheckoutContext;
     onAttemptSaved?: (attempt: CheckoutAttempt) => void;
   },
 ): Promise<boolean> {
   if (_checkoutInFlight) return false;
+  const checkoutRevision = getPendingCheckoutRevision();
   const fallbackToPricingPage = behavior?.fallbackToPricingPage ?? true;
   const desktopRuntime = isDesktopRuntime();
 
@@ -762,7 +766,16 @@ export async function startCheckout(
       // The `upstream` snapshot captured above identifies which layer
       // emitted it (WORLDMONITOR-RN).
       if (error.code === 'unauthorized' || error.code === 'session_expired') {
+        // Allow one reauthentication handoff without renewing the original TTL
+        // or overwriting a newer selection made while the request was in flight.
+        if (checkoutRevision !== getPendingCheckoutRevision()) return false;
+        if (behavior?.resumedIntent?.reauthRetry) {
+          renderCheckoutErrorSurface(error, false, checkoutContext);
+          return false;
+        }
         savePendingCheckoutIntent({
+          savedAt: behavior?.resumedIntent?.savedAt,
+          reauthRetry: true,
           savedByUserId: user.id,
           productId,
           referralCode: options?.referralCode,

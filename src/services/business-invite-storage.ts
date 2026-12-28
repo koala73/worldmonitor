@@ -9,6 +9,7 @@ export interface PendingBusinessInvite {
 }
 
 let memoryInvite: PendingBusinessInvite | null = null;
+let cleanupPending = false;
 
 function storage(): Storage | null {
   try {
@@ -31,6 +32,7 @@ function sameInvite(a: PendingBusinessInvite, b: PendingBusinessInvite): boolean
 }
 
 export function storePendingBusinessInvite(invite: PendingBusinessInvite): void {
+  cleanupPending = false;
   memoryInvite = invite;
   try {
     storage()?.setItem(BUSINESS_INVITE_STORAGE_KEY, JSON.stringify(invite));
@@ -41,11 +43,13 @@ export function storePendingBusinessInvite(invite: PendingBusinessInvite): void 
 
 /** The invite waiting for a signed-in account, or null. */
 export function loadPendingBusinessInvite(): PendingBusinessInvite | null {
+  if (cleanupPending) return null;
   return memoryInvite ??= readStoredInvite();
 }
 
 /** A hosted sign-in leaves this document and discards any memory-only invite. */
 export function canResumeBusinessInviteAfterReload(): boolean {
+  if (cleanupPending) return removeStoredInvite();
   if (!memoryInvite) return true;
   const stored = readStoredInvite();
   return stored !== null && sameInvite(memoryInvite, stored);
@@ -84,13 +88,23 @@ export function clearPendingBusinessInvite(invite: PendingBusinessInvite): void 
   const current = loadPendingBusinessInvite();
   if (!current || !sameInvite(current, invite)) return;
   memoryInvite = null;
+  removeStoredInvite();
+}
+
+function removeStoredInvite(): boolean {
+  cleanupPending = true;
   try {
-    storage()?.removeItem(BUSINESS_INVITE_STORAGE_KEY);
+    const store = storage();
+    if (!store) return false;
+    store.removeItem(BUSINESS_INVITE_STORAGE_KEY);
+    cleanupPending = false;
+    return true;
   } catch {
-    // best effort
+    return false;
   }
 }
 
 export function resetBusinessInviteMemoryForTests(): void {
+  cleanupPending = false;
   memoryInvite = null;
 }
