@@ -691,7 +691,19 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
   // an accepted sentence before it.
   if (survivingSentences.length > 0 && !leadDecisions[0].accepted) {
     const opener = survivingSentences[0];
-    const stripped = opener.replace(LEADING_CONNECTIVE, '');
+    const connective = opener.match(LEADING_CONNECTIVE)?.[0].replace(/\s*,\s*$/u, '');
+    // A cited headline that uses the word as a name ("Meanwhile expands
+    // insurance sales") makes it the subject, not a connective.
+    const citedTitles = [...opener.matchAll(/\[(\d{1,3})\]/g)]
+      .map((match) => topStories[Number.parseInt(match[1], 10) - 1]?.primaryTitle ?? '');
+    // Followed by a lowercase word, so a Title Case headline ("Talks Still
+    // Stalled") does not count.
+    const asName = connective === undefined ? null : new RegExp(
+      `(?:^|[^\\p{L}\\p{N}])${connective.split(/\s+/u).join('\\s+')}\\s+\\p{Ll}`,
+      'u',
+    );
+    const namedInHeadline = asName !== null && citedTitles.some((title) => asName.test(title));
+    const stripped = namedInHeadline ? opener : opener.replace(LEADING_CONNECTIVE, '');
     if (stripped !== opener) {
       // Capitalize a plain lowercase word ("the"), never a mixed-case name
       // ("eBay", "iPhone") that the proper-noun gate accepted as written.

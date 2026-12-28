@@ -1660,6 +1660,33 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     assert.equal(result.brief.lead, 'Meanwhile expands insurance sales in Canada [2].');
   });
 
+  it('keeps "Meanwhile," when the cited headline names a company Meanwhile', () => {
+    const named = [stories[0], { primaryTitle: 'Meanwhile expands insurance sales in Canada', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Meanwhile, an insurer, expands insurance sales in Canada [2].',
+        lines: named.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      named,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'Meanwhile, an insurer, expands insurance sales in Canada [2].');
+  });
+
+  it('still strips a connective that a Title Case headline happens to contain', () => {
+    const titled = [stories[0], { primaryTitle: 'US Still Seeks Direct Talks With Iran', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Still, the US sought direct talks with Iran [2].',
+        lines: titled.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      titled,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.lead, 'The US sought direct talks with Iran [2].');
+  });
+
   it('never leaves a bare citation as the opener', () => {
     const result = compose('Analysts expect escalation. Meanwhile, [2]. Russia rejected a permanent ceasefire in Ukraine [1].');
     assert.equal(result.brief.droppedLeadSentences, 1);
