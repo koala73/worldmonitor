@@ -1690,9 +1690,10 @@ const INDEX_NOISE_IN_HREF = /href\s*[:=]\s*["'`][^"'`]*[?&](?:utm_[a-z0-9_]+|ref
 // The strip prerenders news links exactly as each publisher's feed supplies
 // them, and some carry utm_* or ref. Neither our middleware nor the affiliate
 // capture reads another site's URL, so only same-site URLs are held to those
-// bans. A URL with an interpolated host has no literal one and stays in the scan.
+// bans. Only a URL that opens a quoted value is dropped, so one nested in a
+// same-site query stays in the scan, as does one with an interpolated host.
 function withoutExternalUrls(source) {
-  return source.replace(/https?:\/\/([a-z0-9.-]+)[/?#][^\s"'`<>\\]*/gi, (url, host) =>
+  return source.replace(/(?<=["'`])https?:\/\/([a-z0-9.-]+)[/?#][^\s"'`<>\\]*/gi, (url, host) =>
     /(^|\.)worldmonitor\.app$/i.test(host) ? url : '');
 }
 
@@ -2258,6 +2259,7 @@ describe('welcome landing page routing', () => {
       'href="https://worldmonitor.app/dashboard?ref=welcome-nav"',
       'href="https://tech.worldmonitor.app/dashboard?a=1&ref=welcome-nav"',
       'href:`https://${host}/dashboard?ref=welcome-nav`',
+      'href="/dashboard?returnTo=https://publisher.example/story&ref=welcome-nav"',
     ]) {
       assert.match(withoutExternalUrls(sameSite), INDEX_NOISE_IN_HREF, sameSite);
       assert.match(withoutExternalUrls(sameSite), AFFILIATE_PARAM_IN_URL, sameSite);
