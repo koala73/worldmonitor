@@ -33,6 +33,14 @@ import {
 const MIDSENTENCE_DOTTED_ACRONYM = /\b[A-Z]\.(?:[A-Z]\.?)+(?=\s+(?:\p{Ll}|(?:\[\d{1,3}\])+(?:[.!?]|$)))/gu;
 // A lead unit the split ended at a dotted acronym it could not prove mid-clause.
 const ENDS_WITH_DOTTED_ACRONYM = /\b[A-Z]\.(?:[A-Z]\.)+\s*$/u;
+// #13101: a connective that links back to the sentence before it. When the
+// repair drops the lead's opening sentence, the survivor that now opens the
+// brief must not start with one ("Meanwhile, the US sought…"). The comma is
+// required except for "Meanwhile", so "However the US responds, …" (whatever
+// way) is left alone. The list holds only connectives the proper-noun gate lets
+// through (SENTENCE_START_AMBIGUOUS in shared/brief-llm-core.js); any other
+// capitalized opener such as "Separately" already drops its sentence.
+const LEADING_CONNECTIVE = /^(?:meanwhile,?|(?:however|moreover|additionally|furthermore|simultaneously|concurrently|in addition|in contrast|in turn|at the same time|by contrast),)\s+(?=\S)/iu;
 
 /**
  * #5947: why a synthesized brief was rejected, as a bounded closed vocabulary.
@@ -676,6 +684,16 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
   }
   const survivors = leadDecisions.filter((decision) => decision.accepted);
   const survivingSentences = survivors.map((decision) => decision.text);
+  // #13101: the opening sentence was dropped, so a connective on the new first
+  // sentence points at nothing. Only the opener: a later connective still has
+  // an accepted sentence before it.
+  if (survivingSentences.length > 0 && !leadDecisions[0].accepted) {
+    const opener = survivingSentences[0];
+    const stripped = opener.replace(LEADING_CONNECTIVE, '');
+    if (stripped !== opener) {
+      survivingSentences[0] = stripped.charAt(0).toUpperCase() + stripped.slice(1);
+    }
+  }
   const sourceAttributions = survivors.filter((decision) => decision.attributionMatches > 0).length;
   if (survivingSentences.length === 0) {
     // Total failure classifies exactly as before: the first failing sentence's
