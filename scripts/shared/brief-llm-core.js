@@ -796,10 +796,18 @@ function addGroundToken(out, raw) {
   out.add(normalizeToken(token));
 }
 
+// Whole-entity hyphenated names. Splitting these would let a headline that
+// only names "Guinea-Bissau" ground a standalone "Guinea" claim.
+const ATOMIC_HYPHENATED_NAMES = new Set([
+  'guinea-bissau',
+  'timor-leste',
+]);
+
 function hyphenSeparatedParts(raw) {
   const stripped = stripGroundToken(raw);
   const compound = stripped || raw;
   if (!compound.includes('-')) return [];
+  if (ATOMIC_HYPHENATED_NAMES.has(compound.toLowerCase())) return [];
   return compound.split('-').filter(Boolean);
 }
 
@@ -833,7 +841,9 @@ function capitalizedHyphenComponentSet(text) {
     for (const part of hyphenSeparatedParts(raw)) {
       const stripped = stripGroundToken(part);
       const source = stripped || part;
-      if (!/^\p{Lu}/u.test(source)) continue;
+      // Match the sequence extractor: a capital may follow a digit or
+      // lowercase prefix ("eBay", "3M"). All-lowercase parts stay excluded.
+      if (!/[\p{Lu}\p{Lt}]/u.test(source)) continue;
       addGroundToken(out, part);
     }
   });

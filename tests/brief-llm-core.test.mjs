@@ -831,6 +831,32 @@ describe('validateNoHallucinatedProperNouns — May 19 regression + class', () =
     );
   });
 
+  it('grounds mixed-case hyphen parts such as eBay and 3M', () => {
+    assert.equal(
+      validateNoHallucinatedProperNouns('The eBay sale closed [1].', 'eBay-linked deal closes').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('The 3M plant expanded overnight [1].', '3M-backed factory opens overnight').ok,
+      true, // pragma: allowlist secret
+    );
+  });
+
+  it('does not split atomic hyphenated country names into a standalone part', () => {
+    assert.equal(
+      validateNoHallucinatedProperNouns('Guinea closed the border overnight [1].', 'Guinea-Bissau coup attempt foiled').ok,
+      false, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('Guinea-Bissau closed the border overnight [1].', 'Guinea-Bissau coup attempt foiled').ok,
+      true, // pragma: allowlist secret
+    );
+    assert.equal(
+      validateNoHallucinatedProperNouns('Timor opened the talks overnight [1].', 'Timor-Leste opened coastal talks').ok,
+      false, // pragma: allowlist secret
+    );
+  });
+
   it('grounds hyphenated compounds with possessives, doubled hyphens, and edge hyphens', () => {
     assert.equal(
       validateNoHallucinatedProperNouns('Russia rejected a ceasefire [1].', "Ukraine-Russia's ceasefire talks stalled").ok,
