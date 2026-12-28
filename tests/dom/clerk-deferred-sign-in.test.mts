@@ -167,7 +167,7 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
-  it.each(['sign-in', 'sign-up', 'recovered', 'other page', 'rejected', 'throw'])(
+  it.each(['sign-in', 'sign-up', 'recovered', 'other page', 'rejected', 'throw', 'stored', 'blocked', 'replaced'])(
     'offers hosted recovery only for a stalled web dashboard (%s)', async state => {
       const original = location.href;
       history.replaceState(null, '', state === 'other page' ? '/mcp-grant' : '/dashboard?source=private#secret');
@@ -178,16 +178,26 @@ describe('Sign In clicked before Clerk loads', () => {
       fake.openSignUp.mockImplementation(() => {});
       const clerk = await import('@/services/clerk');
       await clerk.initClerk();
+      const invites = await import('@/services/business-invite-capture');
       vi.useFakeTimers();
       try {
-        const signup = state === 'sign-up';
+        const signup = state === 'sign-up' || state === 'replaced';
+        if (['stored', 'blocked', 'replaced'].includes(state)) {
+          const kind = signup ? 'enterprise' : 'business';
+          history.replaceState(null, '', `/dashboard?accept-${kind}-invite=test&token=secret`);
+          const invite = invites.captureBusinessInviteFromUrl();
+          expect(invite).toBeTruthy();
+          expect(location.search).toBe('');
+          if (state === 'blocked') sessionStorage.removeItem(invites.BUSINESS_INVITE_STORAGE_KEY);
+        }
         if (signup) await clerk.openSignUp();
         else await clerk.openSignIn();
         await vi.advanceTimersByTimeAsync(state === 'throw' ? 100 : 40_100);
         const buttons = document.querySelectorAll<HTMLButtonElement>('.toast-notification-action');
         expect(fake.redirectToSignIn).not.toHaveBeenCalled();
         expect(fake.redirectToSignUp).not.toHaveBeenCalled();
-        if (state === 'other page') {
+        if (state === 'other page' || state === 'blocked') {
+          expect(buttons[0]?.textContent).toBe('Try again');
           expect(buttons).toHaveLength(1);
           return;
         }
@@ -195,9 +205,20 @@ describe('Sign In clicked before Clerk loads', () => {
         expect(hosted).toBeDefined();
         if (state === 'recovered') mountForm();
         if (state === 'rejected') fake.redirectToSignIn.mockRejectedValueOnce(new Error('offline'));
+        if (state === 'replaced') {
+          sessionStorage.setItem(invites.BUSINESS_INVITE_STORAGE_KEY, JSON.stringify({ grantId: 'test', token: 'secret' }));
+        }
         hosted!.click();
         hosted!.click();
         await vi.advanceTimersByTimeAsync(1);
+        if (state === 'replaced') {
+          await vi.advanceTimersByTimeAsync(500);
+          expect(fake.redirectToSignUp).not.toHaveBeenCalled();
+          expect(document.body.textContent).toContain('Try again');
+          expect(document.body.textContent).not.toContain('Open signup page');
+          expect(invites.loadPendingBusinessInvite()?.kind).toBe('enterprise');
+          return;
+        }
         if (state === 'recovered') expect(fake.redirectToSignIn).not.toHaveBeenCalled();
         else expect(signup ? fake.redirectToSignUp : fake.redirectToSignIn).toHaveBeenCalledExactlyOnceWith({
           redirectUrl: location.origin + '/dashboard',
@@ -207,6 +228,7 @@ describe('Sign In clicked before Clerk loads', () => {
           expect(document.body.textContent).toContain('Try again');
         }
       } finally {
+        sessionStorage.removeItem(invites.BUSINESS_INVITE_STORAGE_KEY);
         history.replaceState(null, '', original);
         vi.useRealTimers();
       }

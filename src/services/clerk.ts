@@ -58,6 +58,7 @@ import {
 } from '../../shared/clerk-umd-loader';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
+import { canResumeBusinessInviteAfterReload } from './business-invite-capture';
 import { showToast, type ToastAction } from '@/utils/toast';
 
 type ClerkInstance = Clerk;
@@ -863,11 +864,12 @@ function openClerkSurface(
     const hostedAvailable = !isDesktopRuntime() && location.pathname === '/dashboard';
     const showRecovery = (message: string): void => {
       const buttons: ToastAction[] = [{ label: 'Try again', onClick: retry }];
-      if (hostedAvailable) {
+      if (hostedAvailable && canResumeBusinessInviteAfterReload()) {
         buttons.push({
           label: signingIn ? 'Open sign-in page' : 'Open signup page',
           onClick: async () => {
             if (stale() || document.hidden || readyOrDismissed() || !clerkInstance) return;
+            if (!canResumeBusinessInviteAfterReload()) return showRecovery(message);
             const options = { redirectUrl: new URL('/dashboard', location.origin).href };
             try {
               if (signingIn) await clerkInstance.redirectToSignIn(options);

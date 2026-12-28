@@ -92,7 +92,17 @@ export function captureBusinessInviteFromUrl(): PendingBusinessInvite | null {
 
 /** The invite waiting for a signed-in account, or null. */
 export function loadPendingBusinessInvite(): PendingBusinessInvite | null {
-  if (memoryInvite) return memoryInvite;
+  return memoryInvite ??= readStoredInvite();
+}
+
+/** A hosted sign-in leaves this document and discards any memory-only invite. */
+export function canResumeBusinessInviteAfterReload(): boolean {
+  if (!memoryInvite) return true;
+  const stored = readStoredInvite();
+  return stored !== null && sameInvite(memoryInvite, stored);
+}
+
+function readStoredInvite(): PendingBusinessInvite | null {
   const store = storage();
   if (!store) return null;
   let raw: string | null;
@@ -112,10 +122,9 @@ export function loadPendingBusinessInvite(): PendingBusinessInvite | null {
     try { store.removeItem(BUSINESS_INVITE_STORAGE_KEY); } catch { /* best effort */ }
     return null;
   }
-  memoryInvite = parsed.kind === 'enterprise'
+  return parsed.kind === 'enterprise'
     ? { grantId: parsed.grantId, token: parsed.token, kind: 'enterprise' }
     : { grantId: parsed.grantId, token: parsed.token };
-  return memoryInvite;
 }
 
 /**
