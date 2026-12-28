@@ -18,6 +18,7 @@ import {
   readRehearsedSteps,
   refreshScripts,
 } from '../scripts/rehearse-crawlable-pulse-refresh.mjs';
+import { forecastAccuracyAudit } from '../shared/forecast-accuracy-audit.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REHEARSAL_WORKFLOW_PATH = '.github/workflows/crawlable-pulse-rehearsal.yml';
@@ -186,6 +187,25 @@ describe('crawlable pulse refresh rehearsal', () => {
     for (const [id, reading] of Object.entries(dropped.chokepoints)) {
       assert.equal(Object.hasOwn(reading, 'liveMonitor'), false, `${id} drops liveMonitor when the capture carried it`);
     }
+  });
+
+  it('flips the forecast cohort between measurable and too small, which holds or lifts the accuracy audit', () => {
+    const withForecast = (insufficientSample) => {
+      const base = capture();
+      base.forecastScorecard.scorecard = {
+        skill: { count: 67, brier: 0.22 },
+        uncertainty: {
+          method: 'family-level bootstrap',
+          skillBrier: { count: 67, mean: 0.22, ci95: [0.17, 0.27], insufficientSample },
+        },
+      };
+      return base;
+    };
+    const audited = (pulse) => forecastAccuracyAudit(
+      driftLivePulseCapture(pulse, { targetDate: '2026-10-26' }).forecastScorecard.scorecard,
+    ) !== null;
+    assert.equal(audited(withForecast(false)), true, 'a measurable cohort is rehearsed under audit');
+    assert.equal(audited(withForecast(true)), false, 'a short cohort is rehearsed with the audit lifted');
   });
 
   it('drifts values but not dates when the capture is already today', () => {

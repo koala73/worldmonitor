@@ -14,14 +14,16 @@
 // methodology version bumped, CII scores rotated across the scored countries,
 // chokepoint readings rotated across chokepoints, PortWatch days all published
 // or all withheld, chokepoint liveMonitor flipped on Hormuz and Bab el-Mandeb,
-// and every optional top-level reading in OPTIONAL_PULSE_READINGS flipped:
+// the forecast cohort flipped between measurable and too small to measure, and
+// every optional top-level reading in OPTIONAL_PULSE_READINGS flipped:
 // stated when the capture states none, absent when it states one.
 // Every record keeps its shape, so the build accepts it the way it accepts a
 // real capture. It then runs the refresh workflow's own "Rebuild published
 // artifacts" and "Verify published artifacts" steps, read from the workflow
-// file so the two cannot drift apart. A test that reads the pulse it is given
-// passes; a test that pinned last week's values fails here, on the PR that
-// added the pin.
+// file so the two cannot drift apart. Unit tests read the frozen fixture, not
+// the capture (resolveLatestLivePulseSnapshotPath), so what this exercises is
+// the build and the tests that read committed derived files. One that pinned
+// last week's values fails here, on the PR that added the pin.
 //
 // Usage: node scripts/rehearse-crawlable-pulse-refresh.mjs [--keep] [--base <ref>]
 // It needs a clean tree and runs in a temporary checkout of HEAD; --keep runs
@@ -219,6 +221,13 @@ export function driftLivePulseCapture(capture, { targetDate, crisisMapViews = {}
       for (const field of PORTWATCH_DAY_FIELDS) reading[field] = null;
     }
   }
+  // The accuracy audit lifts and returns with this flag (headlineFamilyGate),
+  // and with it the wording of the llms-full accuracy section. The first
+  // capture with a measurable cohort failed a test of the other wording.
+  const skillBrier = drifted.forecastScorecard?.scorecard?.uncertainty?.skillBrier;
+  if (typeof skillBrier?.insufficientSample === 'boolean') {
+    skillBrier.insufficientSample = !skillBrier.insufficientSample;
+  }
   // The freeze writes pizzaIndex only when it has a current or carried
   // reading, so the key comes and goes between weeks. The first capture to
   // carry one failed a test written while the committed capture had none
@@ -378,7 +387,7 @@ function main() {
     for (const filename of snapshots) rmSync(join(workDir, SNAPSHOT_DIR, filename));
     writeFileSync(join(workDir, SNAPSHOT_DIR, driftedName), `${JSON.stringify(drifted, null, 2)}\n`);
     const hasLiveMonitor = Object.values(drifted.chokepoints).some((record) => Boolean(record?.liveMonitor));
-    console.log(`[rehearse-pulse] ${committed} -> ${driftedName} (methodology bumped, CII and chokepoint readings rotated, PortWatch days moved to one side, liveMonitor ${hasLiveMonitor ? 'added' : 'dropped'}, Pizza Index ${drifted.pizzaIndex ? 'added' : 'dropped'}, military air ${drifted.militaryAir.total ? 'stated' : 'failed'}, crisis maps ${OPTIONAL_PULSE_READINGS.crisisMaps(drifted) ? 'drawn' : 'dropped'})`);
+    console.log(`[rehearse-pulse] ${committed} -> ${driftedName} (methodology bumped, CII and chokepoint readings rotated, PortWatch days moved to one side, forecast cohort ${drifted.forecastScorecard?.scorecard?.uncertainty?.skillBrier?.insufficientSample ? 'too small' : 'measurable'}, liveMonitor ${hasLiveMonitor ? 'added' : 'dropped'}, Pizza Index ${drifted.pizzaIndex ? 'added' : 'dropped'}, military air ${drifted.militaryAir.total ? 'stated' : 'failed'}, crisis maps ${OPTIONAL_PULSE_READINGS.crisisMaps(drifted) ? 'drawn' : 'dropped'})`);
     for (const step of steps) {
       console.log(`[rehearse-pulse] ${step.name}`);
       const result = spawnSync('bash', ['-eo', 'pipefail', '-c', step.run], {
@@ -398,9 +407,9 @@ function main() {
   if (failed) {
     console.error(
       `[rehearse-pulse] "${failed}" failed against a drifted capture. A test or generator is pinned to a value `
-      + 'the committed capture happens to hold, and the next weekly refresh will fail the same way. Read the value '
-      + 'from the capture the build used (clock.livePulse, resolveLatestLivePulseSnapshotPath) or inject '
-      + 'tests/fixtures/crawlable-live-pulse-fixture.json through livePulseSnapshotPath. See '
+      + 'the committed capture happens to hold, and the next weekly refresh will fail the same way. Assert content '
+      + 'on output built from the test fixture (resolveLatestLivePulseSnapshotPath returns it inside node:test), '
+      + 'and read the committed files only to check they are in sync. See '
       + 'docs/solutions/test-failures/tests-pinned-to-the-rolling-pulse-capture-fail-the-weekly-refresh.md.',
     );
     process.exit(1);
