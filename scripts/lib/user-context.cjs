@@ -1,5 +1,7 @@
 'use strict';
 
+const CATALOG_SYMBOLS = new Set(require('../shared/market-catalog-symbols.generated.json'));
+
 const CONVEX_SITE_URL =
   process.env.CONVEX_SITE_URL ??
   (process.env.CONVEX_URL ?? '').replace('.convex.cloud', '.convex.site');
@@ -110,9 +112,16 @@ function extractUserContext(prefs) {
   if (!prefs || typeof prefs !== 'object') return ctx;
 
   const watchlist = parsePreferenceValue(prefs['wm-market-watchlist-v1']);
-  if (Array.isArray(watchlist)) {
-    ctx.tickers = normalizeStringList(watchlist.map(w => w?.symbol), 20);
-  }
+  const selectedCatalog = parsePreferenceValue(prefs['wm-market-catalog-selection-v1']);
+  const customTickers = Array.isArray(watchlist)
+    ? normalizeStringList(watchlist.map(w => w?.symbol), watchlist.length)
+    : [];
+  const catalogTickers = Array.isArray(selectedCatalog)
+    ? selectedCatalog.filter(symbol => typeof symbol === 'string')
+      .map(symbol => symbol.trim().replace(/\s+/g, ''))
+      .filter(symbol => CATALOG_SYMBOLS.has(symbol))
+    : [];
+  ctx.tickers = [...new Set([...customTickers, ...catalogTickers])].slice(0, 20);
 
   const aviation = parsePreferenceValue(prefs['aviation:watchlist:v1']);
   if (aviation && typeof aviation === 'object') {
