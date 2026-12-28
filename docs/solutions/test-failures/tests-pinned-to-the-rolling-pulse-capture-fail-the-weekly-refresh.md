@@ -61,7 +61,7 @@ The prevention list above did not stop the sixth instance. PR #9693 failed on `d
 
 `scripts/rehearse-crawlable-pulse-refresh.mjs` moves those values first. It writes a drifted copy of the committed capture (re-dated to today, every `vN` methodology version bumped, CII readings rotated across scored countries, chokepoint readings rotated across chokepoints) and runs the refresh workflow's own `Rebuild published artifacts` and `Verify published artifacts` steps, parsed from `crawlable-pulse-refresh.yml`. `crawlable-pulse-rehearsal.yml` runs it on every PR that touches the capture, the corpus generators, or a verify test, and `tests/rehearse-crawlable-pulse-refresh.test.mjs` fails if the verify list gains a test that the rehearsal's path filter misses. Run against `main` before the fix, it failed on exactly the `v8` pin using only the old v8 capture, so it would have caught the pin on #7491.
 
-When the rehearsal fails, run `node scripts/rehearse-crawlable-pulse-refresh.mjs --keep` locally to inspect the drifted capture and rebuilt pages, then `git restore . && git clean -fd docs/snapshots` to undo.
+When the rehearsal fails, run `node scripts/rehearse-crawlable-pulse-refresh.mjs --keep` locally to inspect the drifted capture and rebuilt pages, then `git restore . && git clean -fd docs/snapshots && npm run build:pro` to undo. The rebuild matters: `public/pro` is ignored by git, so without it the local `/pro` tests read a page built from the drifted capture.
 
 ## Tests no longer read the capture (2026-12-28)
 

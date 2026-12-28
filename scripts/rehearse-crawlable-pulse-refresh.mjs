@@ -27,7 +27,8 @@
 //
 // Usage: node scripts/rehearse-crawlable-pulse-refresh.mjs [--keep] [--base <ref>]
 // It needs a clean tree and runs in a temporary checkout of HEAD; --keep runs
-// in place and leaves the drifted capture and rebuilt artifacts for debugging.
+// in place and leaves the drifted capture and rebuilt artifacts for debugging,
+// public/pro included: after restoring the tree, run npm run build:pro.
 // --base exits early when no file changed since <ref> can affect the refresh.
 
 import { execFileSync, spawnSync } from 'node:child_process';
