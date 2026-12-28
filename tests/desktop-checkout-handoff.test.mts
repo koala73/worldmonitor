@@ -331,7 +331,7 @@ const harnessPlugin: Plugin = {
 };
 
 async function loadCheckoutModule(): Promise<{
-  startCheckout: (productId: string) => Promise<boolean>;
+  startCheckout: (productId: string, options?: { referralCode: string }) => Promise<boolean>;
   resumePendingCheckout: () => Promise<boolean>;
   canResumeCheckoutAfterReload: () => boolean;
   initCheckoutWatchers: () => void;
@@ -450,6 +450,30 @@ describe('pending checkout resume', () => {
       assert.equal(checkout.canResumeCheckoutAfterReload(), true);
       assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
       assert.equal(await checkout.resumePendingCheckout(), false);
+    });
+  }
+
+  for (const sameBuyer of [true, false]) {
+    it(`binds a 401 checkout retry to the original buyer after reload (same buyer: ${sameBuyer})`, async () => {
+      resetHarness(false);
+      const h = globalThis.__desktopCheckoutHarness;
+      const first = await loadCheckoutModule();
+      h.responseStatus = 401;
+      assert.equal(await first.startCheckout(PRODUCT_ID, { referralCode: 'partner123' }), false);
+      assert.equal(h.signInCalls, 1);
+      const buyer = h.currentUser;
+      h.responseStatus = 200;
+      h.currentUser = null;
+      h.authPending = true;
+      const returning = await loadCheckoutModule();
+      returning.initCheckoutWatchers();
+      h.currentUser = sameBuyer ? buyer : { id: 'user_2', email: 'second@example.com' };
+      h.authPending = false;
+      h.onAuthState({ user: h.currentUser });
+      assert.equal(await returning.resumePendingCheckout(), sameBuyer);
+      assert.equal(h.requestBodies.length, sameBuyer ? 2 : 1);
+      if (sameBuyer) assert.equal(h.requestBodies[1]?.referralCode, 'partner123');
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
     });
   }
 

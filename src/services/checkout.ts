@@ -763,6 +763,7 @@ export async function startCheckout(
       // emitted it (WORLDMONITOR-RN).
       if (error.code === 'unauthorized' || error.code === 'session_expired') {
         savePendingCheckoutIntent({
+          savedByUserId: user.id,
           productId,
           referralCode: options?.referralCode,
           discountCode: options?.discountCode,
