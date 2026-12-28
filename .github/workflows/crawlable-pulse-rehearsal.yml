@@ -31,6 +31,7 @@ on:
       - 'scripts/generate-country-corpus-slugs.mjs'
       - 'scripts/generate-inventory-facts.mjs'
       - 'scripts/generate-docs-page-dates.mjs'
+      - 'scripts/install-nested-deps.mjs'
       - 'scripts/run-data-tests.mjs'
       - 'scripts/rehearse-crawlable-pulse-refresh.mjs'
       - 'tests/*.test.mjs'

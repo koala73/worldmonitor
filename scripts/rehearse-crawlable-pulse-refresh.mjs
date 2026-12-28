@@ -14,8 +14,8 @@
 // methodology version bumped, CII scores rotated across the scored countries,
 // chokepoint readings rotated across chokepoints, PortWatch days all published
 // or all withheld, chokepoint liveMonitor flipped on Hormuz and Bab el-Mandeb,
-// the forecast cohort flipped between measurable and too small to measure, and
-// every optional top-level reading in OPTIONAL_PULSE_READINGS flipped:
+// the forecast cohort flipped between measurable and too small to measure,
+// feed tracking parameters on every publisher link, and every optional top-level reading in OPTIONAL_PULSE_READINGS flipped:
 // stated when the capture states none, absent when it states one.
 // Every record keeps its shape, so the build accepts it the way it accepts a
 // real capture. It then runs the refresh workflow's own "Rebuild published
@@ -92,6 +92,9 @@ const CHOKEPOINT_ROTATION_EXCLUDED_FIELDS = new Set(['description', 'liveMonitor
 // The IMF PortWatch day a chokepoint page publishes or, when absent, withholds.
 const PORTWATCH_DAY_FIELDS = ['officialLatestDate', 'officialLatestTotal', 'officialAvg7d'];
 
+// The link fields of a headline, a brief source and a timeline event.
+const PUBLISHER_URL_FIELDS = new Set(['url', 'sourceUrl']);
+
 const REHEARSAL_LIVE_MONITORS = Object.freeze({
   hormuz_strait: Object.freeze({ in24h: 13, out24h: 11, oil7d: 0.5, bypass7d: 4.66, darkOut: 10 }),
   bab_el_mandeb: Object.freeze({ in24h: 30, out24h: 36, oil7d: 9.59, bypass7d: 0, darkOut: 0 }),
@@ -151,6 +154,18 @@ function rehearsalCrisisMaps(crisisMapViews, targetDate, candidateVersion) {
   }));
 }
 
+// Feeds hand over links carrying utm_* and ref, and which ones do changes every
+// week. The pages publish them as given, so a test that bans those parameters
+// on our own links must not match a publisher's.
+function addFeedTrackingParams(value, key) {
+  if (Array.isArray(value)) return value.map((item) => addFeedTrackingParams(item, key));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, addFeedTrackingParams(item, name)]));
+  }
+  if (!PUBLISHER_URL_FIELDS.has(key) || typeof value !== 'string' || !/^https?:\/\/[^\s#]+$/.test(value)) return value;
+  return `${value}${value.includes('?') ? '&' : '?'}utm_source=rss&ref=rss`;
+}
+
 /** The pilot crisis map views ({ slug: { bbox } }) the editorial declares. */
 export function readCrisisMapViews(root = REPO_ROOT) {
   const editorial = JSON.parse(readFileSync(join(root, CRISIS_EDITORIAL_PATH), 'utf8'));
@@ -169,6 +184,12 @@ export function driftLivePulseCapture(capture, { targetDate, crisisMapViews = {}
   if (typeof drifted.capturedAtMs === 'number') drifted.capturedAtMs += deltaMs;
   if (typeof drifted.forecastScorecard?.attemptedAtMs === 'number') {
     drifted.forecastScorecard.attemptedAtMs += deltaMs;
+  }
+
+  // The top-level headlines feed the welcome strip, the rest the country pages.
+  if (drifted.headlines) drifted.headlines = addFeedTrackingParams(drifted.headlines);
+  for (const country of Object.values(drifted.countries)) {
+    if (country.developments) country.developments = addFeedTrackingParams(country.developments);
   }
 
   const scored = Object.keys(drifted.countries).sort().filter((code) => drifted.countries[code].partial === false);
@@ -387,7 +408,7 @@ function main() {
     for (const filename of snapshots) rmSync(join(workDir, SNAPSHOT_DIR, filename));
     writeFileSync(join(workDir, SNAPSHOT_DIR, driftedName), `${JSON.stringify(drifted, null, 2)}\n`);
     const hasLiveMonitor = Object.values(drifted.chokepoints).some((record) => Boolean(record?.liveMonitor));
-    console.log(`[rehearse-pulse] ${committed} -> ${driftedName} (methodology bumped, CII and chokepoint readings rotated, PortWatch days moved to one side, forecast cohort ${drifted.forecastScorecard?.scorecard?.uncertainty?.skillBrier?.insufficientSample ? 'too small' : 'measurable'}, liveMonitor ${hasLiveMonitor ? 'added' : 'dropped'}, Pizza Index ${drifted.pizzaIndex ? 'added' : 'dropped'}, military air ${drifted.militaryAir.total ? 'stated' : 'failed'}, crisis maps ${OPTIONAL_PULSE_READINGS.crisisMaps(drifted) ? 'drawn' : 'dropped'})`);
+    console.log(`[rehearse-pulse] ${committed} -> ${driftedName} (methodology bumped, CII and chokepoint readings rotated, PortWatch days moved to one side, forecast cohort ${drifted.forecastScorecard?.scorecard?.uncertainty?.skillBrier?.insufficientSample ? 'too small' : 'measurable'}, tracking parameters on publisher links, liveMonitor ${hasLiveMonitor ? 'added' : 'dropped'}, Pizza Index ${drifted.pizzaIndex ? 'added' : 'dropped'}, military air ${drifted.militaryAir.total ? 'stated' : 'failed'}, crisis maps ${OPTIONAL_PULSE_READINGS.crisisMaps(drifted) ? 'drawn' : 'dropped'})`);
     for (const step of steps) {
       console.log(`[rehearse-pulse] ${step.name}`);
       const result = spawnSync('bash', ['-eo', 'pipefail', '-c', step.run], {

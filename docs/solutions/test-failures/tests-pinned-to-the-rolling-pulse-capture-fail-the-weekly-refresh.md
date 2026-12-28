@@ -80,7 +80,10 @@ The common cause is that unit tests took live data as input. Now they do not. In
 
 Proof: the 2026-12-28 capture, which had failed the refresh, passes every consumer suite with no test edited for it. So does a drifted copy of it with an unlisted extra key and tracking parameters added to every publisher URL.
 
-Two paths to live data remain. The freeze suite checks invariants of the committed scorecard section, such as no measurement dated after the read that captured it; a failure there means bad data. The built `/pro` tests read a page prerendered from the committed `teasers.json`, and the refresh does not build `/pro`, so a bad assertion there appears in the PR's CI and not in the refresh. On 12-28 that was a ban on `utm_*` matching a publisher's own link.
+Two paths to live data remain, both on purpose:
+
+- The freeze suite checks invariants of the committed scorecard section, such as no measurement dated after the read that captured it. A failure there means bad data.
+- The built `/pro` tests read a welcome page prerendered from the committed `teasers.json`. The refresh did not build `/pro`, so those tests skipped in verify and failed on the PR: on 12-28 a ban on `utm_*` matched a publisher's own link. The verify step now builds `/pro` first, and the rehearsal puts tracking parameters on every publisher link.
 
 ## The monthly resilience snapshot (2026-11-01)
 

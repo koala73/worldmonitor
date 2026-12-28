@@ -208,6 +208,22 @@ describe('crawlable pulse refresh rehearsal', () => {
     assert.equal(audited(withForecast(true)), false, 'a short cohort is rehearsed with the audit lifted');
   });
 
+  it('puts feed tracking parameters on publisher links, as some feeds do every week', () => {
+    const base = { ...capture(), headlines: [{ title: 'Strip', url: 'https://publisher.example/strip' }] };
+    base.countries.AE.developments = {
+      headlines: [{ title: 'A', url: 'https://publisher.example/a' }],
+      brief: { sources: [{ url: 'https://publisher.example/a?id=1' }] },
+      timeline: [{ sourceUrl: 'https://publisher.example/b', domain: 'publisher.example' }],
+    };
+    const drifted = driftLivePulseCapture(base, { targetDate: '2026-10-26' });
+    assert.equal(drifted.headlines[0].url, 'https://publisher.example/strip?utm_source=rss&ref=rss', 'the welcome strip links');
+    const { headlines, brief, timeline } = drifted.countries.AE.developments;
+    assert.equal(headlines[0].url, 'https://publisher.example/a?utm_source=rss&ref=rss');
+    assert.equal(brief.sources[0].url, 'https://publisher.example/a?id=1&utm_source=rss&ref=rss');
+    assert.equal(timeline[0].sourceUrl, 'https://publisher.example/b?utm_source=rss&ref=rss');
+    assert.equal(timeline[0].domain, 'publisher.example');
+  });
+
   it('drifts values but not dates when the capture is already today', () => {
     const drifted = driftLivePulseCapture(capture(), { targetDate: '2026-10-19' });
     assert.equal(drifted.capturedAt, '2026-10-19');
@@ -218,7 +234,7 @@ describe('crawlable pulse refresh rehearsal', () => {
     const steps = readRehearsedSteps(readFileSync(resolve(repoRoot, REFRESH_WORKFLOW_PATH), 'utf8'));
     assert.deepEqual(steps.map(({ name }) => name), ['Rebuild published artifacts', 'Verify published artifacts']);
     assert.match(steps[0].run, /npm run build:crawlable-corpus/);
-    assert.match(steps[1].run, /node scripts\/run-data-tests\.mjs/);
+    assert.match(steps[1].run, /npm run build:pro\n[\s\S]*node scripts\/run-data-tests\.mjs/, 'the /pro tests skip without a build');
     assert.ok(steps[1].env.PULSE_CONSUMERS, 'Verify published artifacts carries the pattern that selects its consumer suites');
     assert.equal(steps[0].env.CRAWLABLE_DEVELOPMENTS_COVERAGE_RATIO, '', 'a workflow expression resolves to empty, as on the schedule');
     // Dynamic consumer discovery must select suites that previously escaped the
@@ -226,6 +242,8 @@ describe('crawlable pulse refresh rehearsal', () => {
     const consumers = new RegExp(steps[1].env.PULSE_CONSUMERS);
     for (const suite of [
       'tests/crawlable-corpus.test.mjs',
+      'tests/deploy-config.test.mjs',
+      'tests/pro-welcome-a11y-built.test.mjs',
       'tests/llms-txt-mcp-tools.test.mjs',
       'tests/middleware-live-chokepoint-hub.test.mts',
       'tests/seo-geo-residue.test.mjs',
