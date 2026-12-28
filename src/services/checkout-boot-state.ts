@@ -34,6 +34,15 @@ const PENDING_INTENT_TTL_MS = 15 * 60 * 1000;
 
 let _watchersInitialized = false;
 let _pendingCheckoutRevision = 0;
+// A failed write can leave a previous selection readable. While storage is
+// out of sync, use the current selection (or null after a failed removal).
+let checkoutOverride: PendingCheckoutIntent | null | undefined;
+
+export function canResumeCheckoutAfterReload(): boolean {
+  if (checkoutOverride === undefined) return true;
+  loadPendingCheckoutIntent(); // Expire a stale selection before checking again.
+  return checkoutOverride === undefined;
+}
 
 export function getPendingCheckoutRevision(): number {
   return _pendingCheckoutRevision;
@@ -57,9 +66,13 @@ export function consumePostCheckoutFlag(): boolean {
 
 export function loadPendingCheckoutIntent(): PendingCheckoutIntent | null {
   try {
-    const raw = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as PendingCheckoutIntent;
+    let parsed = checkoutOverride;
+    if (parsed === undefined) {
+      const raw = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
+      if (!raw) return null;
+      parsed = JSON.parse(raw) as PendingCheckoutIntent;
+    }
+    if (!parsed) return null;
     if (typeof parsed.savedAt !== 'number' || Date.now() - parsed.savedAt > PENDING_INTENT_TTL_MS) {
       clearPendingCheckoutIntent();
       return null;
@@ -75,14 +88,13 @@ export function loadPendingCheckoutIntent(): PendingCheckoutIntent | null {
 
 export function savePendingCheckoutIntent(intent: PendingCheckoutIntent): void {
   _pendingCheckoutRevision++;
+  const stamped = { ...intent, savedAt: intent.savedAt ?? Date.now() };
   try {
-    const stamped: PendingCheckoutIntent = {
-      ...intent,
-      savedAt: intent.savedAt ?? Date.now(),
-    };
     sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify(stamped));
+    checkoutOverride = undefined;
   } catch {
-    // Ignore storage failures; the current page load still has the URL params.
+    checkoutOverride = stamped;
+    try { sessionStorage.removeItem(PENDING_CHECKOUT_KEY); } catch { /* storage blocked */ }
   }
 }
 
@@ -90,8 +102,9 @@ export function clearPendingCheckoutIntent(): void {
   _pendingCheckoutRevision++;
   try {
     sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+    checkoutOverride = undefined;
   } catch {
-    // Ignore storage failures.
+    checkoutOverride = null;
   }
 }
 

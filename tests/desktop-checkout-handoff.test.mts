@@ -332,6 +332,7 @@ const harnessPlugin: Plugin = {
 async function loadCheckoutModule(): Promise<{
   startCheckout: (productId: string) => Promise<boolean>;
   resumePendingCheckout: () => Promise<boolean>;
+  canResumeCheckoutAfterReload: () => boolean;
   initCheckoutWatchers: () => void;
   capturePendingCheckoutIntentFromUrl: () => unknown;
   DESKTOP_CHECKOUT_HANDOFF_MESSAGE: string;
@@ -340,7 +341,8 @@ async function loadCheckoutModule(): Promise<{
     absWorkingDir: process.cwd(),
     stdin: {
       contents:
-        `export { startCheckout, resumePendingCheckout, initCheckoutWatchers, capturePendingCheckoutIntentFromUrl, DESKTOP_CHECKOUT_HANDOFF_MESSAGE } from './src/services/checkout.ts';`,
+        `export { canResumeCheckoutAfterReload } from './src/services/checkout-boot-state.ts';
+         export { startCheckout, resumePendingCheckout, initCheckoutWatchers, capturePendingCheckoutIntentFromUrl, DESKTOP_CHECKOUT_HANDOFF_MESSAGE } from './src/services/checkout.ts';`,
       resolveDir: process.cwd(),
       loader: 'ts',
     },
@@ -411,6 +413,34 @@ describe('pending checkout resume', () => {
       } else {
         assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
       }
+    });
+  }
+
+  for (const blockedRemoval of [false, true]) {
+    it(`resumes only the latest selection after a failed write (removal blocked: ${blockedRemoval})`, async () => {
+      resetHarness(false, { currentUser: null });
+      const h = globalThis.__desktopCheckoutHarness;
+      h.authPending = true;
+      const checkout = await loadCheckoutModule();
+      sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ ...pendingIntent(), savedByUserId: null, discountCode: 'old' }));
+      checkout.initCheckoutWatchers();
+      const write = sessionStorage.setItem.bind(sessionStorage);
+      sessionStorage.setItem = (key, value) => {
+        if (key === PENDING_CHECKOUT_KEY) throw new DOMException('Full', 'QuotaExceededError');
+        write(key, value);
+      };
+      if (blockedRemoval) sessionStorage.removeItem = () => { throw new DOMException('Blocked', 'SecurityError'); };
+      window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutDiscount=new`;
+      checkout.capturePendingCheckoutIntentFromUrl();
+      if (!blockedRemoval) assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+      assert.equal(checkout.canResumeCheckoutAfterReload(), false);
+      h.onAuthState({ user: null });
+      h.currentUser = { id: 'user_1', email: 'buyer@example.com' };
+      h.onAuthState({ user: h.currentUser });
+      assert.equal(await checkout.resumePendingCheckout(), true);
+      assert.equal(h.requestBodies[0]?.discountCode, 'new');
+      assert.equal(checkout.canResumeCheckoutAfterReload(), !blockedRemoval);
+      assert.equal(await checkout.resumePendingCheckout(), false);
     });
   }
 

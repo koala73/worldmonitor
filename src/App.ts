@@ -309,6 +309,7 @@ import {
   installFollowedCountriesAuthListener,
 } from '@/services/followed-countries';
 import {
+  canResumeCheckoutAfterReload,
   capturePendingCheckoutIntentFromUrl,
   initCheckoutWatchers,
   loadPendingCheckoutIntent,
@@ -2663,7 +2664,9 @@ export class App {
     // reads it from here, including after a sign-up that happens later.
     captureBusinessInviteFromUrl();
     this.removeDashboardReloadGuard = registerDashboardReloadGuard(() =>
-      this.accountSettingsIntent.canResumeAfterReload() && this.digestTrialIntent.canResumeAfterReload(),
+      this.accountSettingsIntent.canResumeAfterReload()
+      && this.digestTrialIntent.canResumeAfterReload()
+      && canResumeCheckoutAfterReload(),
     );
 
     // Self-hosted installs: ask the sidecar for the desktop-key verdict. Never
