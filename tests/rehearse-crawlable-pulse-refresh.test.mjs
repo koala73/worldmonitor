@@ -231,6 +231,22 @@ describe('crawlable pulse refresh rehearsal', () => {
     assert.equal(timeline[0].domain, 'publisher.example');
   });
 
+  it('moves every epoch clock with the capture, so no section reads as stale or from another run', () => {
+    const base = capture();
+    const at = base.capturedAtMs - 3_600_000;
+    base.forecastScorecard.generatedAt = at;
+    base.forecastScorecard.horizonGrades = { generatedAt: at, grades: [] };
+    base.forecastScorecard.scorecard = { generatedAt: at, receipts: [{ forecastAt: at, resolvedAt: at }], skill: { count: 67 } };
+    base.liveTopics = { quakes: [{ occurredAtMs: at, magnitude: 5.1 }] };
+    const drifted = driftLivePulseCapture(base, { targetDate: '2026-10-26' });
+    const moved = at + 7 * 86_400_000;
+    assert.equal(drifted.forecastScorecard.generatedAt, moved);
+    assert.equal(drifted.forecastScorecard.horizonGrades.generatedAt, moved, 'horizon grades stay from the scorecard run');
+    assert.deepEqual(drifted.forecastScorecard.scorecard.receipts, [{ forecastAt: moved, resolvedAt: moved }]);
+    assert.deepEqual(drifted.liveTopics.quakes, [{ occurredAtMs: moved, magnitude: 5.1 }]);
+    assert.equal(drifted.forecastScorecard.scorecard.skill.count, 67);
+  });
+
   it('drifts values but not dates when the capture is already today', () => {
     const drifted = driftLivePulseCapture(capture(), { targetDate: '2026-10-19' });
     assert.equal(drifted.capturedAt, '2026-10-19');
@@ -284,6 +300,7 @@ describe('crawlable pulse refresh rehearsal', () => {
     assert.equal(needsRehearsal(['docs/snapshots/crawlable-live-pulse-2026-12-07.json'], { consumers, readSource }), true);
     assert.equal(needsRehearsal(['scripts/crawlable-chokepoint-live.mjs'], { consumers, readSource }), true);
     assert.equal(needsRehearsal(['tests/helpers/crawlable-live-pulse-shape.mjs'], { consumers, readSource }), true);
+    assert.equal(needsRehearsal(['pro-test/prerender.mjs'], { consumers, readSource }), true, 'the verify step builds /pro');
     assert.equal(
       needsRehearsal(['scripts/generate-inventory-facts.mjs'], { consumers, readSource, entryScripts: ['scripts/generate-inventory-facts.mjs'] }),
       true,
@@ -301,6 +318,7 @@ describe('crawlable pulse refresh rehearsal', () => {
       'tests/*.test.mts',
       'tests/helpers/crawlable-live-pulse-shape.mjs',
       'docs/snapshots/crawlable-live-pulse-*.json',
+      'pro-test/**',
       REFRESH_WORKFLOW_PATH,
       REHEARSAL_WORKFLOW_PATH,
     ]) {

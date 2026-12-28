@@ -76,11 +76,15 @@ export const REHEARSAL_TRIGGERS = [
   /^docs\/snapshots\/crawlable-live-pulse-[^/]+\.json$/,
   /^scripts\/(crawlable-[\w-]+|chokepoint-[\w-]+|answer-facts|crisis-map|freeze-crawlable-live-pulse|rehearse-crawlable-pulse-refresh)\.mjs$/,
   /^tests\/helpers\/crawlable-live-pulse-shape\.mjs$/,
+  // The verify step builds /pro, whose welcome page prerenders the teaser strip.
+  /^pro-test\//,
   /^\.github\/workflows\/(crawlable-pulse-refresh|crawlable-pulse-rehearsal)\.yml$/,
 ];
 
 const DAY_MS = 86_400_000;
 const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+const EPOCH_MS_KEY_RE = /At(?:Ms)?$/;
+const MIN_EPOCH_MS = Date.UTC(2020, 0, 1);
 const METHODOLOGY_VERSION_RE = /^v(\d+)$/;
 // The reading half of a CII record. Advisory, sanctions and developments name
 // the country itself, so moving them would publish one country's text under
@@ -105,16 +109,22 @@ function rotate(values) {
   return values.length < 2 ? values : [...values.slice(1), values[0]];
 }
 
-function shiftTimestamps(value, deltaMs, capturedAt, targetDate) {
+// Dates come as ISO strings and as epoch milliseconds under *At and *AtMs keys.
+// Every one moves together: a clock left behind reads as stale, or as another
+// run's, and hides the branch a current capture renders.
+function shiftTimestamps(value, deltaMs, capturedAt, targetDate, key = '') {
+  if (typeof value === 'number') {
+    return EPOCH_MS_KEY_RE.test(key) && value > MIN_EPOCH_MS ? value + deltaMs : value;
+  }
   if (typeof value === 'string') {
     if (value === capturedAt) return targetDate;
     if (ISO_TIMESTAMP_RE.test(value)) return new Date(Date.parse(value) + deltaMs).toISOString();
     return value;
   }
-  if (Array.isArray(value)) return value.map((item) => shiftTimestamps(item, deltaMs, capturedAt, targetDate));
+  if (Array.isArray(value)) return value.map((item) => shiftTimestamps(item, deltaMs, capturedAt, targetDate, key));
   if (value && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, shiftTimestamps(item, deltaMs, capturedAt, targetDate)]),
+      Object.entries(value).map(([name, item]) => [name, shiftTimestamps(item, deltaMs, capturedAt, targetDate, name)]),
     );
   }
   return value;
@@ -182,15 +192,6 @@ export function readCrisisMapViews(root = REPO_ROOT) {
 export function driftLivePulseCapture(capture, { targetDate, crisisMapViews = {} }) {
   const deltaMs = Date.parse(`${targetDate}T00:00:00Z`) - Date.parse(`${capture.capturedAt}T00:00:00Z`);
   const drifted = bumpMethodologyVersions(shiftTimestamps(capture, deltaMs, capture.capturedAt, targetDate));
-  if (typeof drifted.capturedAtMs === 'number') drifted.capturedAtMs += deltaMs;
-  if (typeof drifted.forecastScorecard?.attemptedAtMs === 'number') {
-    drifted.forecastScorecard.attemptedAtMs += deltaMs;
-  }
-  // The scorecard's age is attemptedAtMs minus generatedAt. Left behind, it
-  // reads as stale, which holds the accuracy audit whatever the cohort says.
-  for (const record of [drifted.forecastScorecard, drifted.forecastScorecard?.scorecard]) {
-    if (typeof record?.generatedAt === 'number' && record.generatedAt > 0) record.generatedAt += deltaMs;
-  }
 
   // The top-level headlines feed the welcome strip, the rest the country pages.
   if (drifted.headlines) drifted.headlines = addFeedTrackingParams(drifted.headlines);
