@@ -1976,9 +1976,6 @@
           "path": "scripts/seed-china-decision-signals.mjs"
         },
         {
-          "path": "scripts/seed-resilience-scores.mjs"
-        },
-        {
           "path": "scripts/shared/news-catalog.json"
         },
         {

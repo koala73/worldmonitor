@@ -280,7 +280,7 @@ Use `https://` for an address on another host: some seeders send your operator k
 
 Do not put `API_BASE_URL` in `.env`. Compose also passes that value to the `ais-relay` and `seeders` containers, where `localhost` is the container itself, and `ais-relay` sends `WORLDMONITOR_RELAY_KEY` to that address.
 
-Seeders that call the API, including `seed-resilience-scores.mjs`, require `API_BASE_URL` and have no production default. `./scripts/run-seeders.sh` sets it to this stack; when running one directly, export it first.
+`seed-resilience-scores.mjs` requires `API_BASE_URL` and has no default. `./scripts/run-seeders.sh` sets it to this stack; export it before running the resilience seeder directly. Other API seeders may default to the production API.
 
 Three seeders (`seed-infra.mjs`, `seed-military-maritime-news.mjs` and `seed-service-statuses.mjs`) only ask the API to refresh its own caches. They need no key on a self-hosted install: they use the same anonymous session as the dashboard. `seed-insights.mjs` reads the news digest the same way.
 
@@ -324,7 +324,7 @@ set -a; . ./.env; set +a
 
 export UPSTASH_REDIS_REST_URL=http://localhost:8079
 export UPSTASH_REDIS_REST_TOKEN="${REDIS_TOKEN:?set REDIS_TOKEN in .env first}"
-# Seeders that call the API, such as seed-resilience-scores.mjs, require this.
+# Required by seed-resilience-scores.mjs; sets the local API for other seeders.
 export API_BASE_URL=http://localhost:3000
 node scripts/seed-earthquakes.mjs
 node scripts/seed-military-flights.mjs
