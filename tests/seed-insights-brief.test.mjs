@@ -1760,6 +1760,30 @@ describe('lead repair drops a citation-only sentence (#13105)', () => {
     );
   });
 
+  it('drops a comma-less connective-plus-citation sentence', () => {
+    const result = compose(
+      'Russia rejected a permanent ceasefire in Ukraine [1]. Meanwhile [2]. The US sought direct talks with Iran [2].',
+    );
+    assert.equal(result.rejection, null);
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(
+      result.brief.lead,
+      'Russia rejected a permanent ceasefire in Ukraine [1]. The US sought direct talks with Iran [2].',
+    );
+  });
+
+  it('drops "However: [2]." the same way', () => {
+    const result = compose(
+      'Russia rejected a permanent ceasefire in Ukraine [1]. However: [2]. The US sought direct talks with Iran [2].',
+    );
+    assert.equal(result.rejection, null);
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(
+      result.brief.lead,
+      'Russia rejected a permanent ceasefire in Ukraine [1]. The US sought direct talks with Iran [2].',
+    );
+  });
+
   it('keeps a short factual sentence that cites a story', () => {
     const lead = 'Iran ignored its letter [2]. Russia rejected a permanent ceasefire in Ukraine [1].';
     const result = compose(lead);

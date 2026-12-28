@@ -48,9 +48,13 @@ const LEADING_CONNECTIVE = new RegExp(
   `^(?:${LEAD_CONNECTIVE})\\s*,\\s+(?=[\\p{L}\\p{N}"'\\u201c\\u2018(])`,
   'iu',
 );
-// Same words, but the following-word lookahead is dropped so a connective
-// plus only a citation still counts as empty of claim.
-const LEADING_CONNECTIVE_PREFIX = new RegExp(`^(?:${LEAD_CONNECTIVE})\\s*,\\s*`, 'iu');
+// Same words, but the comma is optional: "Meanwhile [2]." and "However: [2]."
+// are empty of claim. LEADING_CONNECTIVE still requires the comma, so a
+// company named Meanwhile that opens a factual sentence is not stripped.
+const LEADING_CONNECTIVE_PREFIX = new RegExp(
+  `^(?:${LEAD_CONNECTIVE})\\b[\\s,;:!?\\u2013\\u2014."'\\u201c\\u2018]*`,
+  'iu',
+);
 
 function isCitationOnlyLeadSentence(sentence) {
   const remainder = String(sentence)
