@@ -2771,6 +2771,15 @@ describe('CI workflow coverage', () => {
     );
   });
 
+  it('counts Linux canary screenshot colors even for rich renders (#10008)', () => {
+    const smoke = workflowStepBlock(desktopCanaryWorkflow, 'Smoke-test AppImage');
+    assert.match(
+      smoke,
+      /^\s*COLORS=\$\(identify\s+-format\s+['"]%k['"]\s+['"]?screenshot\.png['"]?\s/m,
+      'the verbose output omits the color count for high-color screenshots',
+    );
+  });
+
   it('prefetches the AppImage tools before every Linux Tauri build', () => {
     // One GitHub 504 on a bundler tool download failed the canary
     // (run 42567226797): the bundler fetches them without retry.
