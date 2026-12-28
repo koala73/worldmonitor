@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import handler from '../api/dashboard-shell.ts';
 import middleware from '../middleware.ts';
 import { SHELL_BRIEF_MARKER } from '../shared/shell-brief.ts';
+import { DASHBOARD_EDGE_CACHE_CONTROL } from './helpers/edge-cache-control.mjs';
 
 const ROOT = new URL('..', import.meta.url);
 const INDEX_HTML = readFileSync(new URL('index.html', ROOT), 'utf8');
@@ -93,6 +94,12 @@ describe('GET /api/dashboard-shell', () => {
       assert.ok(maxAge > 0 && maxAge <= 60, `${header}: ${value}`);
       assert.match(value, /stale-while-revalidate=\d+/, `${header} must serve stale while it refreshes`);
     }
+  });
+
+  it('sends the edge cache header the live sweep expects from production', async () => {
+    stubUpstreams();
+    const response = await handler(new Request(SHELL_URL));
+    assert.equal(response.headers.get('cdn-cache-control'), DASHBOARD_EDGE_CACHE_CONTROL);
   });
 
   it('keeps brief text that looks like markup or a replacement pattern inside the script', async () => {
