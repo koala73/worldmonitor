@@ -78,10 +78,12 @@ describe('GET /api/dashboard-shell', () => {
     assert.deepEqual(calls.sort(), [`${REDIS_URL}/get/news%3Ainsights%3Av1`, 'https://www.worldmonitor.app/dashboard.html']);
   });
 
-  it('keeps a page with a brief no longer than a minute at either CDN (#13100)', async () => {
-    // The seeder rewrites the brief about every ten minutes and the fast
-    // bootstrap tier is no-store. A page cached for ten minutes showed one
-    // brief in the skeleton and a different one when the panel hydrated.
+  it('tells both CDNs a page with a brief is fresh for at most a minute (#13100)', async () => {
+    // The seeder rewrites the brief about every ten minutes. A page cached for
+    // ten minutes showed one brief in the skeleton and a different one when
+    // the panel hydrated. This bounds the advertised freshness, not the age of
+    // every served copy: Vercel can still serve one stale copy while it
+    // refreshes.
     stubUpstreams();
     const response = await handler(new Request(SHELL_URL));
     assert.equal(response.headers.get('x-wm-shell-brief'), 'included');

@@ -27,13 +27,17 @@ const BRIEF_TIMEOUT_MS = 600;
 // Must pass the middleware bot gate: no BOT_UA token, at least 10 chars.
 const USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitorDashboardShell/1.0)';
 
-// Browsers always revalidate. Both CDNs keep a page for one minute and serve
-// it while they refresh, so a visitor waits for this function only on a server
-// that has no copy at all. One minute because the seeder rewrites the brief
-// about every ten minutes and the app reads it from the no-store fast tier: a
-// page kept for ten minutes (#13100) showed one brief in the skeleton and a
-// different one when the panel hydrated. A page without a brief is kept the
-// same way. The page script drops a brief older than an hour.
+// Browsers always revalidate. Cloudflare keeps a page for one minute and then
+// refetches it from Vercel; Vercel keeps it for one minute and serves its copy
+// while it refreshes, so a visitor waits for this function only on a server
+// that has no copy at all. A quiet Vercel region can therefore hand out one
+// copy older than a minute before it refreshes. One minute because the seeder
+// rewrites the brief about every ten minutes, and the app's fast tier (served
+// from Cloudflare KV, normally at most about 3 minutes behind Redis) carries
+// the same key: a page kept for ten minutes (#13100) showed one brief in the
+// skeleton and a different one when the panel hydrated. A page without a
+// brief is kept the same way. The page script drops a brief older than an
+// hour.
 const PAGE_CACHE = {
   'Cache-Control': 'public, max-age=0, must-revalidate',
   'CDN-Cache-Control': 'public, s-maxage=60, stale-while-revalidate=60',
