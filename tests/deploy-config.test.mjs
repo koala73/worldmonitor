@@ -1694,7 +1694,7 @@ const INDEX_NOISE_IN_HREF = /href\s*[:=]\s*["'`][^"'`]*[?&](?:utm_[a-z0-9_]+|ref
 // same-site query stays in the scan, as does one with an interpolated host.
 function withoutExternalUrls(source) {
   return source.replace(/(?<=["'`])https?:\/\/([a-z0-9.-]+)[/?#][^\s"'`<>\\]*/gi, (url, host) =>
-    /(^|\.)worldmonitor\.app$/i.test(host) ? url : '');
+    /(^|\.)worldmonitor\.app\.?$/i.test(host) ? url : '');
 }
 
 function readWelcomeSources() {
@@ -2258,6 +2258,7 @@ describe('welcome landing page routing', () => {
       'href="/dashboard?ref=welcome-nav"',
       'href="https://worldmonitor.app/dashboard?ref=welcome-nav"',
       'href="https://tech.worldmonitor.app/dashboard?a=1&ref=welcome-nav"',
+      'href="https://tech.worldmonitor.app./dashboard?ref=welcome-nav"',
       'href:`https://${host}/dashboard?ref=welcome-nav`',
       'href="/dashboard?returnTo=https://publisher.example/story&ref=welcome-nav"',
     ]) {
