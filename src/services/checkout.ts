@@ -783,7 +783,7 @@ export async function startCheckout(
           reauthRetry: true,
           savedByUserId: user.id,
           productId,
-          referralCode: options?.referralCode,
+          referralCode: effectiveReferral,
           discountCode: options?.discountCode,
           checkoutContext,
         });

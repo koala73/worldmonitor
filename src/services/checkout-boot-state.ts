@@ -42,7 +42,14 @@ let checkoutOverride: PendingCheckoutIntent | null | undefined;
 
 export function canResumeCheckoutAfterReload(): boolean {
   if (checkoutOverride === null) removeStoredCheckoutIntent();
-  else if (checkoutOverride) loadPendingCheckoutIntent(); // Expire a stale selection.
+  else {
+    try {
+      sessionStorage.getItem(PENDING_CHECKOUT_KEY);
+    } catch {
+      return false;
+    }
+    loadPendingCheckoutIntent(); // Purge reload-stale or expired storage before leaving.
+  }
   return checkoutOverride === undefined;
 }
 
@@ -129,6 +136,14 @@ export function initCheckoutWatchers(): void {
   if (_watchersInitialized) return;
   _watchersInitialized = true;
 
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('wm:explicit-sign-out', () => {
+      clearCheckoutAttempt('signout');
+      clearPendingCheckoutIntent();
+      try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
+    });
+  }
+
   const initialRevision = getPendingCheckoutRevision();
   let _lastUserId: string | null = null;
   let _initialized = false;
@@ -159,7 +174,9 @@ export function initCheckoutWatchers(): void {
       const isSignIn = _lastUserId === null && nextId !== null;
       if (!isSignIn) {
         clearCheckoutAttempt('signout');
-        clearPendingCheckoutIntent();
+        const pending = nextId === null ? loadPendingCheckoutIntent() : null;
+        const isSameBuyerPassiveReauth = pending?.reauthRetry === true && pending.savedByUserId === _lastUserId;
+        if (!isSameBuyerPassiveReauth) clearPendingCheckoutIntent();
         try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
       }
     }

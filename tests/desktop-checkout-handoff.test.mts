@@ -160,6 +160,7 @@ function resetHarness(
     ...overrides,
   };
 
+  const windowListeners = new Map<string, Set<(event: unknown) => void>>();
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: new MemoryStorage() });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: new MemoryStorage() });
   Object.defineProperty(globalThis, 'window', {
@@ -167,9 +168,17 @@ function resetHarness(
     value: {
       addEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => {
         if (type === 'pageshow') globalThis.__desktopCheckoutHarness.pageShowListeners.add(fn);
+        let set = windowListeners.get(type);
+        if (!set) { set = new Set(); windowListeners.set(type, set); }
+        set.add(fn as (event: unknown) => void);
       },
       removeEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => {
         if (type === 'pageshow') globalThis.__desktopCheckoutHarness.pageShowListeners.delete(fn);
+        windowListeners.get(type)?.delete(fn as (event: unknown) => void);
+      },
+      dispatchEvent: (event: { type: string }) => {
+        for (const fn of windowListeners.get(event.type) ?? []) fn(event);
+        return true;
       },
       setInterval: () => 1,
       clearInterval: () => {},
@@ -454,6 +463,48 @@ describe('pending checkout resume', () => {
     assert.equal(globalThis.__desktopCheckoutHarness.requestBodies[0]?.discountCode, 'fresh');
   });
 
+  it('purges a reload-stale selection during canResumeCheckoutAfterReload before hosted recovery can resurrect it', async () => {
+    for (const blockedRemoval of [false, true]) {
+      resetHarness(false, { currentUser: null });
+      sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ ...pendingIntent(), savedByUserId: null }));
+      const remove = sessionStorage.removeItem.bind(sessionStorage);
+      if (blockedRemoval) {
+        sessionStorage.removeItem = () => { throw new DOMException('Blocked', 'SecurityError'); };
+      }
+      Object.defineProperty(window, 'performance', {
+        configurable: true,
+        value: { getEntriesByType: () => [{ type: 'reload' }] },
+      });
+      const refreshed = await loadCheckoutModule();
+      assert.equal(refreshed.canResumeCheckoutAfterReload(), !blockedRemoval);
+      if (blockedRemoval) {
+        sessionStorage.removeItem = remove;
+        assert.equal(refreshed.canResumeCheckoutAfterReload(), true);
+      }
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+      // Returning from hosted sign-in arrives as a normal navigation; the purged intent must not resurrect.
+      Object.defineProperty(window, 'performance', {
+        configurable: true,
+        value: { getEntriesByType: () => [{ type: 'navigate' }] },
+      });
+      globalThis.__desktopCheckoutHarness.currentUser = { id: 'user_2', email: 'second@example.com' };
+      const returned = await loadCheckoutModule();
+      assert.equal(await returned.resumePendingCheckout(), false);
+      assert.equal(globalThis.__desktopCheckoutHarness.requestBodies.length, 0);
+    }
+  });
+
+  it('fails closed in canResumeCheckoutAfterReload when sessionStorage reads throw', async () => {
+    resetHarness(false, { currentUser: null });
+    sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ ...pendingIntent(), savedByUserId: null }));
+    const get = sessionStorage.getItem.bind(sessionStorage);
+    sessionStorage.getItem = () => { throw new DOMException('Blocked', 'SecurityError'); };
+    const checkout = await loadCheckoutModule();
+    assert.equal(checkout.canResumeCheckoutAfterReload(), false);
+    sessionStorage.getItem = get;
+    assert.equal(checkout.canResumeCheckoutAfterReload(), true);
+  });
+
   it('retires an older referral while preserving a fresh handoff at sign-out', async () => {
     resetHarness(false, { currentUser: null });
     const h = globalThis.__desktopCheckoutHarness;
@@ -556,6 +607,75 @@ describe('pending checkout resume', () => {
       assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
     });
   }
+
+  for (const sameBuyer of [true, false]) {
+    it(`preserves a buyer-bound 401 reauthRetry across passive session expiry while retiring referral (same buyer: ${sameBuyer})`, async () => {
+      resetHarness(false);
+      const h = globalThis.__desktopCheckoutHarness;
+      const checkout = await loadCheckoutModule();
+      checkout.initCheckoutWatchers();
+      h.responseStatus = 401;
+      localStorage.setItem('wm-referral-capture', JSON.stringify({ code: 'partner123', capturedAt: Date.now() }));
+      assert.equal(await checkout.startCheckout(PRODUCT_ID), false);
+      assert.equal(h.signInCalls, 1);
+      const buyer = h.currentUser;
+      // Passive Clerk session expiry emits user: null while modal recovery is in progress.
+      h.currentUser = null;
+      h.onAuthState({ user: null });
+      // Browser-wide referral is retired immediately on session end, while the buyer-bound reauth intent survives.
+      assert.equal(localStorage.getItem('wm-referral-capture'), null);
+      assert.notEqual(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+      // Re-authentication completes in-tab.
+      h.responseStatus = 200;
+      h.currentUser = sameBuyer ? buyer : { id: 'user_2', email: 'second@example.com' };
+      h.onAuthState({ user: h.currentUser });
+      assert.equal(await checkout.resumePendingCheckout(), sameBuyer);
+      assert.equal(h.requestBodies.length, sameBuyer ? 2 : 1);
+      if (sameBuyer) {
+        assert.equal(h.requestBodies[1]?.referralCode, 'partner123');
+      } else {
+        await checkout.startCheckout(PRODUCT_ID);
+        assert.equal(h.requestBodies.length, 2);
+        assert.equal(h.requestBodies[1]?.referralCode, undefined);
+      }
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    });
+  }
+
+  it('clears a 401 reauthRetry intent on explicit sign-out, direct user switch, or unowned savedByUserId', async () => {
+    // 1. Explicit sign-out clears even a same-buyer reauthRetry intent.
+    resetHarness(false);
+    let h = globalThis.__desktopCheckoutHarness;
+    let checkout = await loadCheckoutModule();
+    checkout.initCheckoutWatchers();
+    h.responseStatus = 401;
+    assert.equal(await checkout.startCheckout(PRODUCT_ID), false);
+    assert.notEqual(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    window.dispatchEvent({ type: 'wm:explicit-sign-out' } as Event);
+    assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+
+    // 2. Direct user_1 -> user_2 switch clears a reauthRetry intent immediately.
+    resetHarness(false);
+    h = globalThis.__desktopCheckoutHarness;
+    checkout = await loadCheckoutModule();
+    checkout.initCheckoutWatchers();
+    h.responseStatus = 401;
+    assert.equal(await checkout.startCheckout(PRODUCT_ID), false);
+    assert.notEqual(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    h.currentUser = { id: 'user_2', email: 'second@example.com' };
+    h.onAuthState({ user: h.currentUser });
+    assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+
+    // 3. user_1 -> null clears a reauthRetry intent owned by another/null user.
+    resetHarness(false);
+    h = globalThis.__desktopCheckoutHarness;
+    checkout = await loadCheckoutModule();
+    checkout.initCheckoutWatchers();
+    sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ ...pendingIntent(), reauthRetry: true, savedByUserId: 'user_2' }));
+    h.currentUser = null;
+    h.onAuthState({ user: null });
+    assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+  });
 
   it('resumes a current catalog product and clears the intent on success', async () => {
     const { h, load, result } = await deferredResume();
