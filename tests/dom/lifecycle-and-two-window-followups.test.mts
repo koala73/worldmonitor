@@ -147,6 +147,29 @@ describe('orbital route and evidence watcher disposal', () => {
     expect(openOrbitalWatchMock).not.toHaveBeenCalled();
   });
 
+  it('keeps a share link open when a queued empty hashchange fires, but cancels on a non-orbital hash', async () => {
+    const unsub = watchOrbitalRoute(() => null);
+    try {
+      window.location.hash = '#orbital=48.86,2.29';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      // Queued follow-up event after takeOrbitalShareLink() already cleared the hash
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(openOrbitalShareLinkMock).toHaveBeenCalledTimes(1);
+
+      openOrbitalShareLinkMock.mockReset();
+      window.location.hash = '#orbital=48.86,2.29';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      // Genuinely newer navigation to a non-orbital hash before the import settles
+      window.location.hash = '#other-section';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(openOrbitalShareLinkMock).not.toHaveBeenCalled();
+    } finally {
+      unsub();
+    }
+  });
+
   it('does not open orbital watch for a non-share route after watchOrbitalRoute is disposed mid-import', async () => {
     const unsub = watchOrbitalRoute(() => null);
     window.location.hash = '#orbital=48.8612,2.2945&view=full';

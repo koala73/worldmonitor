@@ -83,6 +83,10 @@ export function watchOrbitalRoute(map: () => OrbitalTrackSurface | null = () => 
       const currentEpoch = ++epoch;
       const isCurrent = () => !disposed && currentEpoch === epoch;
       applyRoute(map, isCurrent);
+    } else if (window.location.hash !== '') {
+      // Navigating to a non-orbital hash cancels any pending share-link import,
+      // while a queued empty-hash event after takeOrbitalShareLink() does not.
+      ++epoch;
     }
     routed = next;
   };
