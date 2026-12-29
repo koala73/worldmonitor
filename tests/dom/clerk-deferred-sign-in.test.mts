@@ -220,6 +220,10 @@ describe('Sign In clicked before Clerk loads', () => {
         hosted!.click();
         await vi.advanceTimersByTimeAsync(1);
         if (state === 'replaced') {
+          const toasts = document.querySelectorAll('.toast-notification');
+          expect(toasts).toHaveLength(1);
+          expect(toasts[0]!.classList.contains('toast-notification--raised')).toBe(false);
+          expect(toasts[0]!.classList.contains('toast-notification--center')).toBe(false);
           await vi.advanceTimersByTimeAsync(500);
           expect(fake.redirectToSignUp).not.toHaveBeenCalled();
           expect(document.body.textContent).toContain('Try again');
@@ -232,6 +236,10 @@ describe('Sign In clicked before Clerk loads', () => {
           redirectUrl: location.origin + '/dashboard',
         });
         if (state === 'rejected') {
+          const toasts = document.querySelectorAll('.toast-notification');
+          expect(toasts).toHaveLength(1);
+          expect(toasts[0]!.classList.contains('toast-notification--raised')).toBe(false);
+          expect(toasts[0]!.classList.contains('toast-notification--center')).toBe(false);
           await vi.advanceTimersByTimeAsync(500);
           expect(document.body.textContent).toContain('Try again');
         }
@@ -242,6 +250,64 @@ describe('Sign In clicked before Clerk loads', () => {
       }
     },
   );
+
+  it('defers restoring hosted recovery toast when redirect rejects while hidden', async () => {
+    const original = location.href;
+    history.replaceState(null, '', '/dashboard');
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementation(() => {});
+    let rejectRedirect: ((err: Error) => void) | undefined;
+    fake.redirectToSignIn.mockImplementation(() => new Promise<void>((_, reject) => {
+      rejectRedirect = reject;
+    }));
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      const unregister = clerk.registerDashboardReloadGuard(() => true);
+      await clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(40_100);
+      const hosted = Array.from(document.querySelectorAll<HTMLButtonElement>('.toast-notification-action'))
+        .find(b => b.textContent === 'Open sign-in page');
+      expect(hosted).toBeDefined();
+      hosted!.click();
+      hidden.mockReturnValue(true);
+      rejectRedirect!(new Error('offline'));
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(document.querySelector('.toast-notification')).toBeNull();
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      const toasts = document.querySelectorAll('.toast-notification');
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]!.classList.contains('toast-notification--raised')).toBe(false);
+      expect(toasts[0]!.textContent).toContain('Try again');
+      expect(toasts[0]!.textContent).toContain('Open sign-in page');
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(document.querySelector('.toast-notification')).not.toBeNull();
+      unregister();
+    } finally {
+      hidden.mockRestore();
+      history.replaceState(null, '', original);
+      vi.useRealTimers();
+    }
+  });
+
+  it('dispatches wm:explicit-sign-out when signOut() is invoked', async () => {
+    const fake = installFakeClerk({ id: 'user_1' });
+    Object.assign(fake, { signOut: vi.fn(async () => {}) });
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    const events: string[] = [];
+    const onSignOut = (ev: Event) => events.push(ev.type);
+    window.addEventListener('wm:explicit-sign-out', onSignOut);
+    try {
+      await clerk.signOut({ stayOnPage: true });
+      expect(events).toEqual(['wm:explicit-sign-out']);
+    } finally {
+      window.removeEventListener('wm:explicit-sign-out', onSignOut);
+    }
+  });
 
   it.each(['missing', 'hidden', 'legal links only'])('reports a %s form once without opening a second modal', async (state) => {
     const fake = installFakeClerk(null);
