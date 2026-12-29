@@ -69,10 +69,10 @@ ARG VITE_COUNTRY_OVERRIDES_URL
 ARG VITE_PMTILES_URL
 RUN npm run build:pro
 
-# tsc + vite build directly like the sidecar image's builder. `npm run build`
+# Type-check and build directly like the sidecar image's builder. `npm run build`
 # would chain build:blog (blog-site has its own lockfile, not installed here)
 # and the prebuild openapi/agent-skills generators.
-RUN npx tsc && npx vite build
+RUN npm run typecheck:frontend && npx vite build
 RUN test -s dist/product-facts.json
 # The SPA entry point. vite.config.ts's dashboardHtmlOutputPlugin renames
 # index.html -> dashboard.html, and docker/nginx.conf.template both indexes it

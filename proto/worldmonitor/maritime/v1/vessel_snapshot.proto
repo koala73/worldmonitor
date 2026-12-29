@@ -20,13 +20,10 @@ message VesselSnapshot {
   // Relay health status.
   AisSnapshotStatus status = 5;
   // Recent position reports for individual vessels. Only populated when the
-  // request sets include_candidates=true — empty otherwise.
+  // request sets include_candidates=true in a World Monitor app.
   repeated SnapshotCandidateReport candidate_reports = 6;
   // Recent position reports for tanker vessels (AIS ship type 80-89). Only
-  // populated when the request sets include_tankers=true — empty otherwise.
-  // Reuses the SnapshotCandidateReport message shape; the field is parallel
-  // to candidate_reports (military-detection) so adding tanker-rendering
-  // doesn't change the meaning of the existing surface.
+  // populated when the request sets include_tankers=true in a World Monitor app.
   repeated SnapshotCandidateReport tanker_reports = 7;
 }
 
@@ -38,6 +35,8 @@ message AisSnapshotStatus {
   int32 vessels = 2;
   // Total AIS messages processed in the current session.
   int32 messages = 3;
+  // AIS providers with positions in the last 2 h, e.g. "aisstream".
+  repeated string sources = 4;
 }
 
 // SnapshotCandidateReport is a per-vessel position report attached to a

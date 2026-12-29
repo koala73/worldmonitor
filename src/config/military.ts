@@ -779,6 +779,12 @@ export function getUSNIRegionApproxCoords(regionText: string): { lat: number; lo
   return { lat, lon };
 }
 
+const COMPILED_MILITARY_CALLSIGNS: ReadonlyArray<{ pattern: CallsignPattern; regex: RegExp }> =
+  ALL_MILITARY_CALLSIGNS.map(pattern => ({ pattern, regex: new RegExp(pattern.pattern, 'i') }));
+
+const UK_PREFERRED_OPERATORS = new Set<MilitaryOperator>(['rn', 'raf']);
+const US_PREFERRED_OPERATORS = new Set<MilitaryOperator>(['usn', 'usaf', 'usa', 'usmc']);
+
 /**
  * Helper function to identify aircraft by callsign
  */
@@ -787,19 +793,22 @@ export function identifyByCallsign(callsign: string, originCountry?: string): Ca
   const origin = originCountry?.toLowerCase().trim();
 
   // Prefer country-specific operators to disambiguate (e.g. NAVY → USN vs RN)
-  const preferred: MilitaryOperator[] = [];
-  if (origin === 'united kingdom' || origin === 'uk') preferred.push('rn', 'raf');
-  if (origin === 'united states' || origin === 'usa') preferred.push('usn', 'usaf', 'usa', 'usmc');
+  const preferred = origin === 'united kingdom' || origin === 'uk'
+    ? UK_PREFERRED_OPERATORS
+    : origin === 'united states' || origin === 'usa'
+      ? US_PREFERRED_OPERATORS
+      : null;
 
-  if (preferred.length > 0) {
-    for (const pattern of ALL_MILITARY_CALLSIGNS) {
-      if (!preferred.includes(pattern.operator)) continue;
-      if (new RegExp(pattern.pattern, 'i').test(normalized)) return pattern;
+  if (preferred) {
+    for (const entry of COMPILED_MILITARY_CALLSIGNS) {
+      if (!preferred.has(entry.pattern.operator)) continue;
+      if (entry.regex.test(normalized)) return entry.pattern;
     }
   }
 
-  for (const pattern of ALL_MILITARY_CALLSIGNS) {
-    if (new RegExp(pattern.pattern, 'i').test(normalized)) return pattern;
+  for (const entry of COMPILED_MILITARY_CALLSIGNS) {
+    if (preferred?.has(entry.pattern.operator)) continue;
+    if (entry.regex.test(normalized)) return entry.pattern;
   }
 
   return undefined;

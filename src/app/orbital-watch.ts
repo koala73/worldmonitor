@@ -1,4 +1,5 @@
 import { parseOrbitElements, type GeoPoint, type OrbitElements } from '../../shared/orbital/pass-geometry.js';
+import { reportOpenFailure } from '@/services/open-failure';
 import { getOrbitalPassClient, type PointPassLookup } from '@/services/orbital/pass-client';
 import type { PointPass } from '@/services/orbital/pass-job';
 import { profileFor } from '@/services/orbital/pass-query';
@@ -555,7 +556,8 @@ export function openOrbitalWatch(at: GeoPoint, returnFocusTo: HTMLElement | null
 /** Opens the image viewer in Compare on the pair found around a map event (#10713 unit 2). */
 export function openOrbitalEventCompare({ point, anchor, pair }: OrbitalEventCompareDetail): void {
   void import('@/components/OrbitalImageViewer').then(({ openOrbitalImageViewer, subjectForEvent }) =>
-    openOrbitalImageViewer(subjectForEvent(point, anchor, pair, Date.now()), document.getElementById('mapContainer'), undefined, { compareKey: pair.before.key }));
+    openOrbitalImageViewer(subjectForEvent(point, anchor, pair, Date.now()), document.getElementById('mapContainer'), undefined, { compareKey: pair.before.key }))
+    .catch(reportOpenFailure('orbital-viewer'));
 }
 
 /** Opens the lookup with no place yet, focused on its search field. */

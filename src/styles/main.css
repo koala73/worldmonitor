@@ -415,6 +415,40 @@ canvas,
   z-index: 600;
 }
 
+.telegram-reconnect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--fs-body);
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.telegram-reconnect button {
+  flex: none;
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+}
+
+.telegram-reconnect button:hover {
+  background: var(--border);
+}
+
 .header-left {
   display: flex;
   align-items: center;
@@ -1209,13 +1243,13 @@ canvas,
   padding: 9px 16px;
   padding-bottom: calc(9px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid rgba(217, 119, 6, 0.32);
-  background: linear-gradient(0deg, rgba(217, 119, 6, 0.14), rgba(217, 119, 6, 0.08));
+  background: linear-gradient(0deg, rgba(217, 119, 6, 0.14), rgba(217, 119, 6, 0.08)), var(--bg);
   color: var(--text);
 }
 
 .cached-mode-banner--unavailable {
   border-top-color: rgba(239, 68, 68, 0.32);
-  background: linear-gradient(0deg, rgba(239, 68, 68, 0.14), rgba(239, 68, 68, 0.08));
+  background: linear-gradient(0deg, rgba(239, 68, 68, 0.14), rgba(239, 68, 68, 0.08)), var(--bg);
 }
 
 /* Clear the bottom-right search FAB (56px @ right:16px, mobile only) so the
@@ -5400,6 +5434,12 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
   box-sizing: border-box;
 }
 
+.toast-notification.toast-notification--center {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+}
+
 .toast-notification-action {
   background: transparent;
   border: 1px solid var(--accent);
@@ -9419,8 +9459,15 @@ a.prediction-link:hover {
   background: var(--overlay-heavy);
 }
 
+.monitor-save-error {
+  color: var(--semantic-critical-text, var(--semantic-critical));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+}
+
 .monitor-tag {
   display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
@@ -9431,6 +9478,7 @@ a.prediction-link:hover {
 }
 
 .monitor-tag-color {
+  flex-shrink: 0;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -9567,6 +9615,12 @@ a.prediction-link:hover {
   opacity: 0.7;
 }
 
+/* A one-row shell is too short for the radar's full box, so drop the space its scale leaves. */
+.panel-deferred-shell .panel-error-radar {
+  flex-shrink: 0;
+  margin-block: -11px;
+}
+
 .panel-error-radar .panel-radar-dot.error {
   background: var(--semantic-warning, #ff8844);
   box-shadow: 0 0 6px var(--semantic-warning, #ff8844);
@@ -9577,6 +9631,22 @@ a.prediction-link:hover {
   color: var(--text-dim);
   opacity: 0.7;
   margin-top: 2px;
+}
+
+.panel-error-reload {
+  /* The shell of a panel whose code never arrived ignores the pointer. */
+  pointer-events: auto;
+  padding: 6px 12px;
+  background: var(--overlay-medium);
+  border: 1px solid var(--overlay-heavy);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  cursor: pointer;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
+.panel-error-reload:hover {
+  background: var(--overlay-heavy);
 }
 
 .panel-error-icon {
@@ -15559,6 +15629,10 @@ button.popup-link {
   color: var(--text-muted);
   margin-top: 12px;
   text-align: right;
+}
+
+.popup-attribution a {
+  color: inherit;
 }
 
 .flight-photo {

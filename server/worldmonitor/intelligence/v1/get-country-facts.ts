@@ -253,10 +253,16 @@ function uniqueLabels(values: Array<string | undefined>): string[] {
   return labels;
 }
 
+let enRegionDisplayNames: Intl.DisplayNames | null | undefined;
+
 function displayCountryName(code: string): string {
   try {
-    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? '';
+    if (enRegionDisplayNames === undefined) {
+      enRegionDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
+    }
+    return enRegionDisplayNames?.of(code) ?? '';
   } catch {
+    enRegionDisplayNames = null;
     return '';
   }
 }

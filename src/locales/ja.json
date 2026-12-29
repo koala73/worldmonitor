@@ -1003,7 +1003,8 @@
       "flowVsNormal": "~{{current}} 百万バレル/日（平常時 {{baseline}} 百万バレル/日の {{pct}}%）",
       "coverageTransits": "通過 {{date}}",
       "coverageFlow": "フロー {{date}}",
-      "coverageStatus": "ステータス {{date}}"
+      "coverageStatus": "ステータス {{date}}",
+      "noAisCoverage": "AIS信号カバレッジなし"
     },
     "tradePolicy": {
       "tariffs": "関税",
@@ -2222,7 +2223,10 @@
       "showMap": "地図を表示",
       "hideMap": "地図を非表示",
       "clearTrails": "トレイルをクリア",
-      "locate": "現在地を表示"
+      "locate": "現在地を表示",
+      "aisNotice": "船舶位置情報が不完全または遅延している場合があります。航海、安全、またはコンプライアンス用途には使用できません。",
+      "aisNoCoverage": "AIS信号カバレッジなし: {{names}}",
+      "aisCredits": "船舶データ:"
     },
     "mapLocate": {
       "locating": "現在地を取得中…",
@@ -4693,6 +4697,8 @@
   "common": {
     "loading": "読み込み中...",
     "error": "エラー",
+    "openFailed": "開けませんでした。接続を確認して、もう一度お試しください。",
+    "openFailedOther": "開けませんでした。",
     "noData": "データなし",
     "noDataAvailable": "データなし",
     "retrying": "再試行中...",
@@ -4886,6 +4892,11 @@
       "tabbedComparison": "地域別紛争イベントのタブ付き比較"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegramの通知",
+    "message": "Telegramへのダイジェスト配信は一時停止中です。通知設定でチャットを確認してください。",
+    "action": "Telegramを再接続"
+  },
   "connectivity": {
     "offlineCached": "オフライン — {{freshness}}からのキャッシュデータを表示しています。",
     "offlineUnavailable": "オフライン — ライブデータは現在利用できません。",
@@ -4964,7 +4975,7 @@
     "newTabOptionsHint": "既に作成したタブは変わりません。",
     "useThisTabPanels": "このタブのパネルを使用",
     "useDefaultPanels": "デフォルトパネルを使用",
-    "newTabPanelsNotSaved": "保存できませんでした。このブラウザはサイトストレージをブロックしています。",
+    "newTabPanelsNotSaved": "保存できません。このサイトのサイトデータを許可するか、ブラウザストレージを解放してからもう一度お試しください。",
     "team": "チーム",
     "teamDashboards": "チームダッシュボード"
   },
@@ -5453,7 +5464,7 @@
     "cancel": "キャンセル",
     "saved": "このタブは{{countries}}にフォーカスされています。",
     "cleared": "フォーカスがクリアされました。このタブは世界全体を表示します。",
-    "notSaved": "保存できませんでした。このブラウザはサイトストレージをブロックしています。",
+    "notSaved": "保存できません。このサイトのサイトデータを許可するか、ブラウザストレージを解放してからもう一度お試しください。",
     "plusNeighbours_other": "+ {{count}}個の隣国",
     "filter": {
       "showing": "{{countries}}を表示中",

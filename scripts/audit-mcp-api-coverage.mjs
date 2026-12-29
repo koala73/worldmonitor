@@ -334,7 +334,6 @@ function classifyHandler(source) {
   if (hasFetch) classification = 'fetch-on-miss';
   else if (hasWrite) classification = 'mutating';
   else if (hasRead) classification = 'pure-read';
-  else if (imported.size === 0) classification = 'unknown';
   else classification = 'unknown';
 
   return { classification, annotations, importedHelpers: imported };

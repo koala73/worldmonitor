@@ -83,6 +83,7 @@ env:
     server/_shared/usage-identity.ts
     server/_shared/usage.ts
     server/_shared/user-api-key.ts
+    server/_shared/vessel-position-access.ts
     server/auth-session.ts
     server/cors.ts
     server/error-mapper.ts

@@ -555,6 +555,7 @@ export async function buildMarkdownTwinResponse(
       });
     }
     if (!redirectTarget) break;
+    await siblingRes.body?.cancel().catch(() => {});
 
     if (redirectTarget.origin !== requestUrl.origin) {
       const body = `# ${heading}\n\nThis resource redirects to [${redirectTarget.href}](${redirectTarget.href}).\n`;

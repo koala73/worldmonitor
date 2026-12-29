@@ -127,7 +127,15 @@ export async function discover(fetchImpl, mcpUrl, signal) {
   });
   if (!res.ok) throw new AuthError(`Sign-in is not available at ${origin} (HTTP ${res.status}).`);
   const meta = await readJson(res);
-  if (!meta || new URL(String(meta.issuer || ''), 'http://invalid').origin !== origin) {
+  let issuerOrigin = null;
+  if (meta && typeof meta.issuer === 'string' && meta.issuer) {
+    try {
+      issuerOrigin = new URL(meta.issuer, 'http://invalid').origin;
+    } catch {
+      issuerOrigin = null;
+    }
+  }
+  if (issuerOrigin !== origin) {
     throw new AuthError(`Sign-in metadata at ${origin} names a different issuer.`);
   }
   return {

@@ -463,7 +463,7 @@ describe('tab sync driver', () => {
     await settle();
     assert.deepEqual(stopped, ['unavailable']);
     assert.equal(host.state.tabs.length, 1);
-    assert.equal(prepareTabSyncSignIn('user_a', true).willSync, false);
+    assert.deepEqual(prepareTabSyncSignIn('user_a', true), { willSync: false, windowsShareTabs: true });
   });
 
   it('reconnects after an error, and stops after repeated failures', async () => {

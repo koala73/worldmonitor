@@ -11,6 +11,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/maritime/v1/service_server';
 
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
+import { wereVesselPositionsWithheld } from '../../../_shared/vessel-position-access';
 
 // ========================================================================
 // Helpers
@@ -40,6 +41,10 @@ const SEVERITY_MAP: Record<string, AisDisruptionSeverity> = {
 // payload, defeating the bbox parameter entirely.
 const SNAPSHOT_CACHE_TTL_BASE_MS = 300_000; // 5 min for non-bbox / non-tanker reads
 const SNAPSHOT_CACHE_TTL_LIVE_MS = 60_000;  // 60 s for live tanker / bbox reads
+// How long the last good snapshot may stand in while the relay or its AIS feed
+// is down. Long enough to ride out a reconnect; after that the honest answer is
+// "unavailable", not vessel positions from an hour ago.
+const SNAPSHOT_MAX_STALE_MS = 600_000;
 
 // 1° bbox quantization for cache-key reuse: a user panning a few decimal
 // degrees should hit the same cache slot as another user nearby. Done
@@ -133,15 +138,20 @@ async function fetchVesselSnapshot(
     return slot.inFlight;
   }
 
-  slot.inFlight = fetchVesselSnapshotFromRelay(includeCandidates, includeTankers, bbox);
-  try {
-    const result = await slot.inFlight;
+  // Concurrent callers share this promise, so the stale fallback belongs inside it.
+  const refresh = async (): Promise<VesselSnapshot | undefined> => {
+    const result = await fetchVesselSnapshotFromRelay(includeCandidates, includeTankers, bbox);
     if (result) {
       slot.snapshot = result;
       slot.timestamp = Date.now();
       touchSlot(key, slot);
+      return result;
     }
-    return result ?? slot.snapshot; // serve stale on relay failure
+    return Date.now() - slot.timestamp < SNAPSHOT_MAX_STALE_MS ? slot.snapshot : undefined;
+  };
+  slot.inFlight = refresh();
+  try {
+    return await slot.inFlight;
   } finally {
     slot.inFlight = null;
   }
@@ -204,6 +214,10 @@ async function fetchVesselSnapshotFromRelay(
     if (!data || !Array.isArray(data.disruptions) || !Array.isArray(data.density)) {
       return undefined;
     }
+    // The relay answers 200 with empty or ageing arrays while its AIS feed is
+    // disabled, disconnected or silent. That is a blind sensor, not an empty sea.
+    const rawStatus = (data.status && typeof data.status === 'object') ? data.status : {};
+    if (rawStatus.currentPositionReady !== true) return undefined;
 
     const densityZones: AisDensityZone[] = data.density.map((z: any): AisDensityZone => ({
       id: String(z.id || ''),
@@ -235,7 +249,6 @@ async function fetchVesselSnapshotFromRelay(
       description: String(d.description || ''),
     }));
 
-    const rawStatus = (data.status && typeof data.status === 'object') ? data.status : {};
     const candidateReports = (includeCandidates && Array.isArray(data.candidateReports))
       ? data.candidateReports.map(toCandidateReport).filter((r: SnapshotCandidateReport | null): r is SnapshotCandidateReport => r !== null)
       : [];
@@ -252,6 +265,7 @@ async function fetchVesselSnapshotFromRelay(
         connected: Boolean(rawStatus.connected),
         vessels: Number.isFinite(Number(rawStatus.vessels)) ? Number(rawStatus.vessels) : 0,
         messages: Number.isFinite(Number(rawStatus.messages)) ? Number(rawStatus.messages) : 0,
+        sources: Array.isArray(data.sources) ? data.sources.map(String) : [],
       },
       candidateReports,
       tankerReports,
@@ -319,9 +333,12 @@ function extractAndValidateBbox(req: GetVesselSnapshotRequest): { swLat: number;
 }
 
 export async function getVesselSnapshot(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: GetVesselSnapshotRequest,
 ): Promise<GetVesselSnapshotResponse> {
+  // The gateway already removed the position parameters for a caller outside
+  // our own apps (#11665); this only reports that it did.
+  const positionsWithheld = wereVesselPositionsWithheld(ctx?.request);
   try {
     const bbox = extractAndValidateBbox(req);
     const snapshot = await fetchVesselSnapshot(
@@ -333,11 +350,12 @@ export async function getVesselSnapshot(
       snapshot,
       fetchedAt: snapshot?.snapshotAt ?? 0,
       dataAvailable: Boolean(snapshot),
+      positionsWithheld,
     };
   } catch (err) {
     // BboxValidationError carries statusCode=400; rethrowing lets the
     // gateway error-mapper surface it as HTTP 400 with the reason string.
     if (err instanceof BboxValidationError) throw err;
-    return { snapshot: undefined, fetchedAt: 0, dataAvailable: false };
+    return { snapshot: undefined, fetchedAt: 0, dataAvailable: false, positionsWithheld };
   }
 }

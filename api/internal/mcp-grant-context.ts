@@ -301,7 +301,6 @@ async function readBoundClient(
         return jsonError('UNKNOWN_CLIENT', 'The OAuth client is not registered.', 400);
       case 'invalid_redirect_uri':
         return jsonError('INVALID_REDIRECT_URI', 'The registered redirect URI is malformed.', 400);
-      case 'invalid_nonce':
       default:
         return jsonError('INVALID_NONCE', 'The authorization nonce is missing or expired.', 400);
     }

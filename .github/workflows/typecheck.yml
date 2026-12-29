@@ -15,12 +15,8 @@ permissions:
   contents: read
 
 jobs:
-  # One job. The classifier used to be its own job (typecheck-changes), which
-  # held a runner and a slot under the account's concurrent-job cap for a few
-  # seconds of `gh api`. It is now this job's first step, and every later step
-  # runs only when code changed. The job keeps the `typecheck` name: branch
-  # protection requires that check-run name. A docs-only PR still reports a
-  # passing `typecheck`, as a skipped job did before.
+  # Skip the dependency setup and typechecks when the shared classifier finds
+  # no code changes. Keep the typecheck check-run name for branch protection.
   typecheck:
     # No secrets needed — run for all PRs including forks
     runs-on: ubuntu-latest
@@ -28,23 +24,27 @@ jobs:
       contents: read
       pull-requests: read
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "$EVENT_NAME" = "push" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          classifier=.github/scripts/lint-code-changes.sh
+          # Compare the exact bytes Bash would read, including line endings.
+          if [ "$EVENT_NAME" = pull_request ] &&
+             git fetch --no-tags --depth=1 origin "$PR_BASE_SHA" &&
+             base_blob=$(git rev-parse --verify "$PR_BASE_SHA:$classifier") &&
+             checkout_blob=$(git hash-object --no-filters "$classifier") &&
+             [ "$base_blob" = "$checkout_blob" ]; then
+            bash "$classifier"
+          else
+            printf '%s\n' code=true markdown=true docs=true >> "$GITHUB_OUTPUT"
           fi
-          FILES=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files" \
-            --paginate --jq '.[].filename')
-          CODE=$(echo "$FILES" | grep -vcE '\.md$|^docs/|^src-tauri/|^CHANGELOG\.md$|^LICENSE$|\.github/workflows/(build-desktop|docker-publish)\.yml$' || echo 0)
-          echo "code=$( [ "$CODE" -gt 0 ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
-      - if: steps.diff.outputs.code == 'true'
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - if: steps.diff.outputs.code == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
@@ -55,15 +55,16 @@ jobs:
         uses: ./.github/actions/install-pro-deps
       - name: Run typechecks
         if: steps.diff.outputs.code == 'true'
-        # Run all six TypeScript projects in parallel with bounded concurrency
+        # Run the TypeScript projects in parallel with bounded concurrency
         # (matching the 2 physical cores on ubuntu-latest, same pattern as
-        # lint-code.yml). Covers src/, api/server (+ Convex string-call &
+        # lint-code.yml). Covers src/, Web Workers, api/server (+ Convex string-call &
         # Sentry probe-filter drift checks), contract tests, e2e/, convex/
         # (direct tsc, no npx startup cost), and pro-test/. All checks run to
         # completion so one push reports every failure.
         run: >-
           node scripts/run-parallel-checks.mjs --concurrency=2
           typecheck
+          typecheck:workers
           typecheck:api
           typecheck:contract-tests
           typecheck:e2e

@@ -33,6 +33,16 @@ import {
 const MIDSENTENCE_DOTTED_ACRONYM = /\b[A-Z]\.(?:[A-Z]\.?)+(?=\s+(?:\p{Ll}|(?:\[\d{1,3}\])+(?:[.!?]|$)))/gu;
 // A lead unit the split ended at a dotted acronym it could not prove mid-clause.
 const ENDS_WITH_DOTTED_ACRONYM = /\b[A-Z]\.(?:[A-Z]\.)+\s*$/u;
+// #13101: a connective that links back to the sentence before it. When the
+// repair drops the lead's opening sentence, the survivor that now opens the
+// brief must not start with one ("Meanwhile, the US sought…"). The comma is
+// required: without it the word may be the subject ("Meanwhile", a company) or
+// open a clause ("However the US responds, …"). Only a word may follow, so a
+// bare citation ("Meanwhile, [2].") is never left as the opener. The list holds
+// only connectives the proper-noun gate lets through (SENTENCE_START_AMBIGUOUS
+// in shared/brief-llm-core.js); any other capitalized opener such as
+// "Separately" already drops its sentence.
+const LEADING_CONNECTIVE = /^(?:meanwhile|however|moreover|additionally|furthermore|still|simultaneously|concurrently|in\s+addition|in\s+contrast|in\s+turn|in\s+the\s+meantime|at\s+the\s+same\s+time|by\s+contrast)\s*,\s+(?=[\p{L}\p{N}"'\u201c\u2018(])/iu;
 
 /**
  * #5947: why a synthesized brief was rejected, as a bounded closed vocabulary.
@@ -676,6 +686,32 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
   }
   const survivors = leadDecisions.filter((decision) => decision.accepted);
   const survivingSentences = survivors.map((decision) => decision.text);
+  // #13101: the opening sentence was dropped, so a connective on the new first
+  // sentence points at nothing. Only the opener: a later connective still has
+  // an accepted sentence before it.
+  if (survivingSentences.length > 0 && !leadDecisions[0].accepted) {
+    const opener = survivingSentences[0];
+    const connective = opener.match(LEADING_CONNECTIVE)?.[0].replace(/\s*,\s*$/u, '');
+    // A cited headline that uses the word as a name ("Meanwhile expands
+    // insurance sales") makes it the subject, not a connective.
+    const citedTitles = [...opener.matchAll(/\[(\d{1,3})\]/g)]
+      .map((match) => topStories[Number.parseInt(match[1], 10) - 1]?.primaryTitle ?? '');
+    // Followed by a lowercase word, so a Title Case headline ("Talks Still
+    // Stalled") does not count.
+    const asName = connective === undefined ? null : new RegExp(
+      `(?:^|[^\\p{L}\\p{N}])${connective.split(/\s+/u).join('\\s+')}\\s+\\p{Ll}`,
+      'u',
+    );
+    const namedInHeadline = asName !== null && citedTitles.some((title) => asName.test(title));
+    const stripped = namedInHeadline ? opener : opener.replace(LEADING_CONNECTIVE, '');
+    if (stripped !== opener) {
+      // Capitalize a plain lowercase word ("the"), never a mixed-case name
+      // ("eBay", "iPhone") that the proper-noun gate accepted as written.
+      survivingSentences[0] = /^\p{Ll}+(?![\p{L}\p{N}])/u.test(stripped)
+        ? stripped.charAt(0).toUpperCase() + stripped.slice(1)
+        : stripped;
+    }
+  }
   const sourceAttributions = survivors.filter((decision) => decision.attributionMatches > 0).length;
   if (survivingSentences.length === 0) {
     // Total failure classifies exactly as before: the first failing sentence's

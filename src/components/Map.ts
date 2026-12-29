@@ -77,7 +77,7 @@ import { getCachedCountryScoreValue } from '@/services/cached-risk-scores';
 import { getLoadedAlertsNearLocation } from '@/services/geo-convergence-lazy';
 import { getCountryAtCoordinates, getCountryMapBbox } from '@/services/country-geometry';
 import { ensurePipelineRoutes, getCachedPipelineRoutes, resolveStaticPipelineRoutes } from '@/services/pipeline-routes';
-import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
+import { installLongPressContextMenu, isMapControlTarget, MAP_OVERLAY_SELECTOR } from '@/utils/long-press';
 import { TIME_RANGE_MS, intervalOverlapsTimeRange, outageTimeRangeCutoff, type TimeRange } from '@/utils/time-range';
 
 import type { CountryClickPayload } from './DeckGLMap';
@@ -1302,7 +1302,7 @@ export class MapComponent {
       'wheel',
       (e) => {
         // Let open overlays such as the layer list scroll instead of zooming the map.
-        if (e.target instanceof Element && e.target.closest('.layer-toggles, .map-legend, .layer-help-popup, .layer-explanation-popup, .map-popup')) return;
+        if (e.target instanceof Element && e.target.closest(MAP_OVERLAY_SELECTOR)) return;
         e.preventDefault();
 
         // Check if this is a pinch gesture (ctrlKey is set for trackpad pinch)
@@ -1403,6 +1403,8 @@ export class MapComponent {
       const touch2 = e.touches[1];
 
       if (e.touches.length === 2 && touch1 && touch2) {
+        // No pinch start was recorded, e.g. it began on map chrome; leave it alone.
+        if (lastTouchDist <= 0) return;
         e.preventDefault();
 
         const dist = Math.hypot(
@@ -1528,7 +1530,10 @@ export class MapComponent {
       // 110m topology (105 KB vs 739 KB, ~86% fewer SVG arc vertices). Desktop
       // seamlessly upgrades to 50m on zoom >= 2 via maybeUpgradeWorldTopology().
       const worldResponse = await fetch(worldTopologyUrl(true), { signal: createTimeoutSignal(15_000) });
-      this.worldData = await worldResponse.json();
+      if (!worldResponse.ok) throw new Error(`World topology HTTP ${worldResponse.status}`);
+      const worldData = await worldResponse.json();
+      if (this.destroyed) return;
+      this.worldData = worldData;
       if (this.worldData) {
         const countries = topojson.feature(
           this.worldData,
@@ -4596,7 +4601,7 @@ export class MapComponent {
           }));
           tooltip.appendChild(pinBtn);
         });
-      });
+      }).catch(() => { previewDiv.textContent = t('components.deckgl.webcam.previewUnavailable'); });
     } else {
       previewDiv.remove();
     }
@@ -4615,7 +4620,7 @@ export class MapComponent {
     const currentZoom = this.state.zoom ?? 3;
     import('@/services/webcams').then(({ fetchWebcams, getClusterCellSize }) => {
       const margin = Math.max(0.5, getClusterCellSize(currentZoom));
-      fetchWebcams(10, {
+      return fetchWebcams(10, {
         w: cam.lng - margin, s: cam.lat - margin,
         e: cam.lng + margin, n: cam.lat + margin,
       }).then(result => {
@@ -4646,10 +4651,10 @@ export class MapComponent {
           list.appendChild(item);
         }
         tooltip.appendChild(list);
-      }).catch(() => {
-        if (!tooltip.isConnected) return;
-        header.textContent = `\u{1F4F7} ${t('components.deckgl.webcam.listFailed')}`;
       });
+    }).catch(() => {
+      if (!tooltip.isConnected) return;
+      header.textContent = `\u{1F4F7} ${t('components.deckgl.webcam.listFailed')}`;
     });
   }
 

@@ -108,15 +108,19 @@ function report(result: Awaited<ReturnType<typeof exploreInterleavings>>) {
   return `${result.violation.message}\nafter ${result.runs} runs, in this order:\n  ${result.violation.trace.join('\n  ')}`;
 }
 
-const saved = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, log: console.log, warn: console.warn, error: console.error };
+const saved = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, dateNow: Date.now, log: console.log, warn: console.warn, error: console.error };
 
 describe('notification relay dedup claims against failed requests', () => {
   before(() => {
+    // Time stands still, so replaying an order sends the same timestamps.
+    const startedAt = saved.dateNow();
     globalThis.setTimeout = ((fn: () => void) => saved.setTimeout(fn, 0)) as typeof setTimeout;
+    Date.now = () => startedAt;
     console.log = console.warn = console.error = () => {};
   });
   after(() => {
     Object.assign(globalThis, { fetch: saved.fetch, setTimeout: saved.setTimeout });
+    Date.now = saved.dateNow;
     Object.assign(console, { log: saved.log, warn: saved.warn, error: saved.error });
   });
 

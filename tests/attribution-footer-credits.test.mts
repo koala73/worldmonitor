@@ -24,4 +24,18 @@ describe('attributionFooterHtml extra credits', () => {
     const html = attributionFooterHtml({ sourceType: 'curated', creditName: 'X' });
     assert.equal((html.match(/attr-credit/g) ?? []).length, 1);
   });
+
+  test('renders structured extraCreditParts with plain qualifiers and paired licence links intact', () => {
+    const html = attributionFooterHtml({
+      sourceType: 'ais',
+      creditName: 'AIS',
+      extraCreditParts: [[
+        { text: 'AISHub contributors', href: 'https://www.aishub.net' },
+        { text: ' · volunteer data (' },
+        { text: 'ODbL 1.0', href: 'https://opendatacommons.org/licenses/odbl/1-0/' },
+        { text: ')' },
+      ]],
+    });
+    assert.match(html, /AISHub contributors<\/a> · volunteer data \(<a href="https:\/\/opendatacommons\.org\/licenses\/odbl\/1-0\/"/);
+  });
 });

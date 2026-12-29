@@ -177,10 +177,11 @@ describe("Proof #6: fresh agent using ONLY /api/internal/mcp matches delivered d
     // 6. Verify 3 zero-PII audit rows were persisted in Convex internalMcpAuditLogs
     await Promise.all(pendingAudits);
     const audits = await t.run(async (dbCtx) => dbCtx.db.query("internalMcpAuditLogs").collect());
-    expect(audits.map((a) => a.tool)).toEqual([
-      "list_experiments",
-      "get_readout",
+    // Background audit writes can finish in a different order than the calls.
+    expect(audits.map((a) => a.tool).sort()).toEqual([
       "get_digest",
+      "get_readout",
+      "list_experiments",
     ]);
     expect(audits.every((a) => a.outcome === "ok")).toBe(true);
   });

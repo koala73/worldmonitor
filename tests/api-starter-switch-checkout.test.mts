@@ -154,7 +154,7 @@ const stubSources: Record<string, string> = {
   // assertion below vacuous.
   './referral-capture': `
     export const loadActiveReferral = () => globalThis.__apiSwitchCheckoutHarness.storedReferral;
-    export { isAffiliateCode } from './src/services/referral-capture.ts';
+    export { isAffiliateCode, clearReferralOnAttribution } from './src/services/referral-capture.ts';
   `,
   './checkout-duplicate-dialog': `
     export const showDuplicateSubscriptionDialog = () => {};

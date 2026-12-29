@@ -202,10 +202,15 @@ export async function resumePendingCheckout(options?: {
   const savedBy = intent.savedByUserId;
   if (savedBy != null && savedBy !== clerkUser.id) {
     console.log('[checkout] resumePendingCheckout: intent belongs to different user, discarding');
+    // A hosted return can restore a different buyer before the watcher sees a sign-out.
+    clearCheckoutAttempt('signout');
     clearPendingCheckoutIntent();
     return false;
   }
 
+  // A failed catalog import leaves the selection available for retry.
+  // Claim anonymous handoffs before that await so another buyer cannot resume them.
+  if (savedBy == null) savePendingCheckoutIntent({ ...intent, savedByUserId: clerkUser.id });
   const revision = getPendingCheckoutRevision();
   const isCurrentIntent = () => (
     revision === getPendingCheckoutRevision() && getCurrentClerkUser()?.id === clerkUser.id
@@ -229,7 +234,10 @@ export async function resumePendingCheckout(options?: {
   }
 
   console.log(`[checkout] resumePendingCheckout: starting checkout for ${productId}`);
-  const success = await startCheckout(
+  // Consume before sending. A refresh must not replay a failed request or
+  // a dismissed payment dialog. A product-load failure above is still retryable.
+  clearPendingCheckoutIntent();
+  return startCheckout(
     productId,
     {
       referralCode: intent.referralCode,
@@ -238,11 +246,10 @@ export async function resumePendingCheckout(options?: {
     {
       fallbackToPricingPage: false,
       analyticsSurface: 'dashboard-resume',
+      resumedIntent: intent,
       checkoutContext: intent.checkoutContext,
     },
   );
-  if (success) clearPendingCheckoutIntent();
-  return success;
 }
 
 let _checkoutInFlight = false;
@@ -442,12 +449,14 @@ export async function startCheckout(
   behavior?: {
     fallbackToPricingPage?: boolean;
     analyticsSurface?: CheckoutSurface;
+    resumedIntent?: PendingCheckoutIntent;
     analyticsAttribution?: CheckoutAttribution;
     checkoutContext?: CheckoutContext;
     onAttemptSaved?: (attempt: CheckoutAttempt) => void;
   },
 ): Promise<boolean> {
   if (_checkoutInFlight) return false;
+  const checkoutRevision = getPendingCheckoutRevision();
   const fallbackToPricingPage = behavior?.fallbackToPricingPage ?? true;
   const desktopRuntime = isDesktopRuntime();
 
@@ -762,9 +771,19 @@ export async function startCheckout(
       // The `upstream` snapshot captured above identifies which layer
       // emitted it (WORLDMONITOR-RN).
       if (error.code === 'unauthorized' || error.code === 'session_expired') {
+        // Allow one reauthentication handoff without renewing the original TTL
+        // or overwriting a newer selection made while the request was in flight.
+        if (checkoutRevision !== getPendingCheckoutRevision()) return false;
+        if (behavior?.resumedIntent?.reauthRetry) {
+          renderCheckoutErrorSurface(error, false, checkoutContext);
+          return false;
+        }
         savePendingCheckoutIntent({
+          savedAt: behavior?.resumedIntent?.savedAt,
+          reauthRetry: true,
+          savedByUserId: user.id,
           productId,
-          referralCode: options?.referralCode,
+          referralCode: effectiveReferral,
           discountCode: options?.discountCode,
           checkoutContext,
         });
@@ -1062,10 +1081,8 @@ function renderCheckoutErrorSurface(
  * transitions through three states that are observable via the
  * `data-entitlement-state` attribute:
  *   - `pending` (initial): "Payment received! Unlocking..."
- *   - `active`: "Premium activated — reloading..." (set either on
- *               mount when already entitled, or when the entitlement
- *               watcher fires free→pro). Lets the watcher trigger the
- *               actual reload so the banner persists across it.
+ *   - `active`: "Premium activated." Dismiss after five seconds if
+ *               the one-shot reload guard keeps the dashboard open.
  *   - `timeout`: after 30s with no transition, swap to an explicit
  *               "Refresh if features haven't unlocked" CTA + Sentry
  *               warning. Never silently disappears.
@@ -1204,13 +1221,6 @@ export function showCheckoutSuccess(
     return;
   }
 
-  // If the user is already entitled when the banner fires (PR-4 merged
-  // the inline check — PR-3276's P1 #251 deleted the one-line
-  // computeInitialBannerState helper as an identity function, so the
-  // check is now direct). Auto-dismiss via CLASSIC_AUTO_DISMISS_MS
-  // (PR-4 fix for the fast-path hang). PR-11 adds email-banner +
-  // email-watcher cleanup so the stop callback doesn't leak into the
-  // tab's lifetime when this fast-path fires with a backfill sub active.
   // Clerk can hydrate after the return. Until then no snapshot can prove
   // this buyer's activation. A later sign-out or switch ends this wait.
   let cancelled = false;
@@ -1227,12 +1237,9 @@ export function showCheckoutSuccess(
     return !cancelled && (!buyerKey || buyerKey === accountKey) && isPurchaseActive(options.productId);
   };
   if (purchaseActive()) {
+    stopEmailWatchers();
     currentState = 'active';
     setBannerText(banner, 'active', currentMaskedEmail);
-    setTimeout(() => {
-      stopEmailWatchers();
-      dismissBanner(banner);
-    }, CLASSIC_AUTO_DISMISS_MS);
     return;
   }
 
@@ -1375,7 +1382,8 @@ function setBannerText(
     return;
   }
   if (state === 'active') {
-    banner.textContent = 'Premium activated — reloading…';
+    banner.textContent = 'Premium activated.';
+    window.setTimeout(() => dismissBanner(banner), CLASSIC_AUTO_DISMISS_MS);
     return;
   }
   if (state === 'sign-in-required') {

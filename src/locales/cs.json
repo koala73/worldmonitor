@@ -1003,7 +1003,8 @@
       "flowVsNormal": "~{{current}} mil. barelů/den ({{pct}}% z normálu {{baseline}} mil. barelů/den)",
       "coverageTransits": "tranzity {{date}}",
       "coverageFlow": "tok {{date}}",
-      "coverageStatus": "stav {{date}}"
+      "coverageStatus": "stav {{date}}",
+      "noAisCoverage": "Žádné pokrytí AIS"
     },
     "tradePolicy": {
       "tariffs": "Cla",
@@ -2249,7 +2250,10 @@
       "showMap": "Zobrazit mapu",
       "hideMap": "Skrýt mapu",
       "clearTrails": "Vymazat stopy",
-      "locate": "Zobrazit moji polohu"
+      "locate": "Zobrazit moji polohu",
+      "aisNotice": "Polohy plavidel mohou být neúplné nebo zpožděné. Není určeno pro navigaci, bezpečnost nebo compliance.",
+      "aisNoCoverage": "Žádné pokrytí AIS: {{names}}",
+      "aisCredits": "Data o plavidlech:"
     },
     "mapLocate": {
       "locating": "Zjišťování polohy…",
@@ -4792,6 +4796,8 @@
   "common": {
     "loading": "Načítání...",
     "error": "Chyba",
+    "openFailed": "Nepodařilo se to otevřít. Zkontrolujte připojení a zkuste to znovu.",
+    "openFailedOther": "Nepodařilo se to otevřít.",
     "noData": "Data nejsou k dispozici",
     "noDataAvailable": "Nejsou k dispozici žádná data",
     "retrying": "Opakuji pokus...",
@@ -4985,6 +4991,11 @@
       "tabbedComparison": "Tabelované porovnání konfliktních událostí podle regionu"
     }
   },
+  "telegramReconnect": {
+    "label": "Oznámení přes Telegram",
+    "message": "Posílání přehledů přes Telegram je pozastaveno. Potvrďte chat v nastavení oznámení.",
+    "action": "Znovu připojit Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — zobrazuji data z mezipaměti z {{freshness}}.",
     "offlineUnavailable": "Offline — živá data nejsou aktuálně dostupná.",
@@ -5063,7 +5074,7 @@
     "newTabOptionsHint": "Karty, které již máte, se nemění.",
     "useThisTabPanels": "Použít panely této karty",
     "useDefaultPanels": "Použít výchozí panely",
-    "newTabPanelsNotSaved": "Nepodařilo se uložit. Tento prohlížeč blokuje ukládání dat na webu.",
+    "newTabPanelsNotSaved": "Nepodařilo se uložit. Povolte data webu pro tento web nebo uvolněte úložiště prohlížeče a zkuste to znovu.",
     "team": "Tým",
     "teamDashboards": "Týmové dashboardy"
   },
@@ -5552,7 +5563,7 @@
     "cancel": "Zrušit",
     "saved": "Tato karta je zaměřena na {{countries}}.",
     "cleared": "Zaměření vymazáno. Tato karta ukazuje celý svět.",
-    "notSaved": "Nelze uložit. Tento prohlížeč blokuje ukládání na webu.",
+    "notSaved": "Nepodařilo se uložit. Povolte data webu pro tento web nebo uvolněte úložiště prohlížeče a zkuste to znovu.",
     "plusNeighbours_one": "+ {{count}} sousední země",
     "plusNeighbours_few": "+ {{count}} sousední země",
     "plusNeighbours_many": "+ {{count}} sousedů",

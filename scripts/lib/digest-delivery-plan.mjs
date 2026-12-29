@@ -29,6 +29,8 @@ function briefStoriesToFormatterShape(briefStories, corroborationByClusterId) {
     phase: 'sustained',
     // Formatters do not render this field, but downstream card identity does.
     hash: typeof story?.clusterId === 'string' ? story.clusterId : '',
+    // Set on a story a localized brief had to leave in English.
+    ...(story?.lang === 'en' ? { lang: 'en' } : {}),
     // #9213: a BriefStory does not carry the verdict; its raw story does.
     ...(corroborationByClusterId.get(story?.clusterId) ? { corroboration: corroborationByClusterId.get(story.clusterId) } : {}),
   }));

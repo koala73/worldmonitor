@@ -745,7 +745,7 @@ function scopedFlowLines(head: readonly string[], pool: readonly FlowRow[], hold
   const withDetail = details.filter((d) => d.length > 0).length;
   const left = (shown: number) => `The inflows by type and the foreign holdings are given for ${shown} of the ${withDetail} countries.`;
   const fixed = [...head, ...totals, ...holdingsOnly].join('\n').length;
-  const fit = (reserve: number) => {
+  const fitDetails = (reserve: number) => {
     let room = MAX_DATASET_BLOCK_CHARS - fixed - reserve;
     return details.map((d) => {
       const cost = d.reduce((sum, line) => sum + line.length + 1, 0);
@@ -755,8 +755,8 @@ function scopedFlowLines(head: readonly string[], pool: readonly FlowRow[], hold
     });
   };
   // Room for the closing line is taken only when some detail has to go.
-  let shown = fit(0);
-  if (shown.filter(Boolean).length < withDetail) shown = fit(left(0).length + 1);
+  let shown = fitDetails(0);
+  if (shown.filter(Boolean).length < withDetail) shown = fitDetails(left(0).length + 1);
   const count = shown.filter(Boolean).length;
   return [
     ...head,

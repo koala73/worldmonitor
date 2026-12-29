@@ -1,13 +1,15 @@
 import type { MilitaryVessel, MilitaryVesselCluster, USNIFleetReport, USNIVesselEntry } from '@/types';
 import { pickClusterAnchor } from './military-cluster-anchor';
 import { getRpcBaseUrl } from '@/services/rpc-client';
+import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import type { BreakerDataState } from '@/utils/circuit-breaker';
 import { createCircuitBreaker } from '@/utils';
 import { getUSNIRegionApproxCoords, getUSNIRegionCoords, HULL_HOMEPORT } from '@/config/military';
 import type { GetUSNIFleetReportResponse } from '@/generated/client/worldmonitor/military/v1/service_client';
 import { MilitaryServiceClient } from '@/services/generated-rpc-clients';
 
-const client = new MilitaryServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
+// Every caller gets the same report, so read the shared public URL that the CDN can serve.
+const client = new MilitaryServiceClient(getRpcBaseUrl(), { fetch: publicRpcFetch });
 
 const breaker = createCircuitBreaker<USNIFleetReport | null>({
   name: 'USNI Fleet Tracker',

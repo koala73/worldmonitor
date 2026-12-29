@@ -1967,25 +1967,16 @@
           "path": "scripts/freeze-resilience-ranking.mjs"
         },
         {
+          "path": "scripts/lib/warm-ping-api.mjs"
+        },
+        {
           "path": "scripts/openapi-inject-servers.mjs"
         },
         {
           "path": "scripts/seed-china-decision-signals.mjs"
         },
         {
-          "path": "scripts/seed-infra.mjs"
-        },
-        {
-          "path": "scripts/seed-insights.mjs"
-        },
-        {
-          "path": "scripts/seed-military-maritime-news.mjs"
-        },
-        {
           "path": "scripts/seed-resilience-scores.mjs"
-        },
-        {
-          "path": "scripts/seed-service-statuses.mjs"
         },
         {
           "path": "scripts/shared/news-catalog.json"
@@ -4144,6 +4135,20 @@
       "references": [
         {
           "path": "scripts/seed-fsi-eu.mjs"
+        }
+      ]
+    },
+    {
+      "host": "data.fieldmaps.io",
+      "provider": "data.fieldmaps.io",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit \"OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps\" and link to https://fieldmaps.io/.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/build-dtm-admin1-points.mjs"
         }
       ]
     },
@@ -16247,18 +16252,6 @@
         },
         {
           "path": "scripts/seed-hyperliquid-flow.mjs"
-        },
-        {
-          "path": "scripts/seed-infra.mjs"
-        },
-        {
-          "path": "scripts/seed-insights.mjs"
-        },
-        {
-          "path": "scripts/seed-military-maritime-news.mjs"
-        },
-        {
-          "path": "scripts/seed-service-statuses.mjs"
         },
         {
           "path": "scripts/seed-wb-indicators.mjs"

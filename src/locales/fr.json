@@ -2236,7 +2236,8 @@
       "flowVsNormal": "~{{current}} mb/j ({{pct}}% de la normale de {{baseline}} mb/j)",
       "coverageTransits": "transits {{date}}",
       "coverageFlow": "flux {{date}}",
-      "coverageStatus": "statut {{date}}"
+      "coverageStatus": "statut {{date}}",
+      "noAisCoverage": "Aucune couverture AIS"
     },
     "positiveNewsFeed": {
       "noStories": "Aucune histoire dans cette catégorie pour le moment"
@@ -2254,7 +2255,10 @@
       "showMap": "Afficher la carte",
       "hideMap": "Masquer la carte",
       "clearTrails": "Effacer les traces",
-      "locate": "Afficher ma position"
+      "locate": "Afficher ma position",
+      "aisNotice": "Les positions des navires peuvent être incomplètes ou retardées. Non destiné à la navigation, la sécurité ou la conformité.",
+      "aisNoCoverage": "Aucune couverture AIS : {{names}}",
+      "aisCredits": "Données des navires :"
     },
     "mapLocate": {
       "locating": "Localisation…",
@@ -4759,6 +4763,8 @@
   "common": {
     "loading": "Chargement...",
     "error": "Erreur",
+    "openFailed": "Ouverture impossible. Vérifiez votre connexion et réessayez.",
+    "openFailedOther": "Ouverture impossible.",
     "noData": "Aucune donnée disponible",
     "retrying": "Nouvelle tentative...",
     "failedToLoad": "Échec du chargement des données",
@@ -4952,6 +4958,11 @@
       "tabbedComparison": "Comparaison par onglets des événements de conflit par région"
     }
   },
+  "telegramReconnect": {
+    "label": "Notifications Telegram",
+    "message": "Les envois de synthèses sur Telegram sont suspendus. Confirmez votre discussion dans les paramètres de notification.",
+    "action": "Reconnecter Telegram"
+  },
   "connectivity": {
     "offlineCached": "Hors ligne — affichage des données en cache de {{freshness}}.",
     "offlineUnavailable": "Hors ligne — les données en direct ne sont pas disponibles.",
@@ -5030,7 +5041,7 @@
     "newTabOptionsHint": "Les onglets que vous avez déjà ne changent pas.",
     "useThisTabPanels": "Utiliser les panneaux de cet onglet",
     "useDefaultPanels": "Utiliser les panneaux par défaut",
-    "newTabPanelsNotSaved": "Impossible d'enregistrer. Ce navigateur bloque le stockage des données du site.",
+    "newTabPanelsNotSaved": "Impossible d'enregistrer. Autorisez les données du site pour ce site ou libérez de l'espace de stockage du navigateur, puis réessayez.",
     "team": "Équipe",
     "teamDashboards": "Dashboards d'équipe"
   },
@@ -5519,7 +5530,7 @@
     "cancel": "Annuler",
     "saved": "Cet onglet est concentré sur {{countries}}.",
     "cleared": "Concentration effacée. Cet onglet affiche le monde entier.",
-    "notSaved": "Impossible d'enregistrer. Ce navigateur bloque le stockage sur le site.",
+    "notSaved": "Impossible d'enregistrer. Autorisez les données du site pour ce site ou libérez de l'espace de stockage du navigateur, puis réessayez.",
     "plusNeighbours_one": "+ {{count}} voisin",
     "plusNeighbours_many": "+ {{count}} voisins",
     "plusNeighbours_other": "+ {{count}} voisins",

@@ -1252,6 +1252,10 @@ input.panel-input {
   padding: 6px 8px 2px;
 }
 
+.disp-source-note a {
+  color: inherit;
+}
+
 .disp-movements-table th:first-child { width: 50%; }
 .disp-movements-table th:nth-child(2) { width: 30%; }
 .disp-movements-table th:nth-child(3) { width: 20%; }

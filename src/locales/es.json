@@ -999,7 +999,8 @@
       "flowVsNormal": "~{{current}} mb/d ({{pct}}% de {{baseline}} mb/d normal)",
       "coverageTransits": "tránsitos {{date}}",
       "coverageFlow": "flujo {{date}}",
-      "coverageStatus": "estado {{date}}"
+      "coverageStatus": "estado {{date}}",
+      "noAisCoverage": "Sin cobertura AIS"
     },
     "tradePolicy": {
       "tariffs": "Aranceles",
@@ -2254,7 +2255,10 @@
       "showMap": "Mostrar mapa",
       "hideMap": "Ocultar mapa",
       "clearTrails": "Borrar rastros",
-      "locate": "Mostrar mi ubicación"
+      "locate": "Mostrar mi ubicación",
+      "aisNotice": "Las posiciones de buques pueden estar incompletas o retrasadas. No apto para navegación, seguridad ni cumplimiento normativo.",
+      "aisNoCoverage": "Sin cobertura AIS: {{names}}",
+      "aisCredits": "Datos de buques:"
     },
     "mapLocate": {
       "locating": "Localizando…",
@@ -4759,6 +4763,8 @@
   "common": {
     "loading": "Cargando...",
     "error": "Error",
+    "openFailed": "No se pudo abrir. Comprueba tu conexión e inténtalo de nuevo.",
+    "openFailedOther": "No se pudo abrir.",
     "noData": "No hay datos disponibles",
     "retrying": "Reintentando...",
     "failedToLoad": "Error al cargar los datos",
@@ -4952,6 +4958,11 @@
       "tabbedComparison": "Comparación con pestañas de eventos de conflicto por región"
     }
   },
+  "telegramReconnect": {
+    "label": "Notificaciones de Telegram",
+    "message": "Los resúmenes de Telegram están en pausa. Confirma tu chat en los ajustes de notificaciones.",
+    "action": "Volver a conectar Telegram"
+  },
   "connectivity": {
     "offlineCached": "Sin conexión — mostrando datos en caché de {{freshness}}.",
     "offlineUnavailable": "Sin conexión — los datos en vivo no están disponibles.",
@@ -5030,7 +5041,7 @@
     "newTabOptionsHint": "Las pestañas que ya tienes no cambian.",
     "useThisTabPanels": "Usa los paneles de esta pestaña",
     "useDefaultPanels": "Usa los paneles predeterminados",
-    "newTabPanelsNotSaved": "No se pudo guardar. Este navegador está bloqueando el almacenamiento del sitio.",
+    "newTabPanelsNotSaved": "No se pudo guardar. Permite datos del sitio para este sitio o libera espacio de almacenamiento del navegador e intenta de nuevo.",
     "team": "Equipo",
     "teamDashboards": "Dashboards del equipo"
   },
@@ -5519,7 +5530,7 @@
     "cancel": "Cancelar",
     "saved": "Esta pestaña está enfocada en {{countries}}.",
     "cleared": "Enfoque borrado. Esta pestaña muestra el mundo entero.",
-    "notSaved": "No se pudo guardar. Este navegador está bloqueando el almacenamiento del sitio.",
+    "notSaved": "No se pudo guardar. Permite datos del sitio para este sitio o libera espacio de almacenamiento del navegador e intenta de nuevo.",
     "plusNeighbours_one": "+ {{count}} vecino",
     "plusNeighbours_many": "+ {{count}} vecinos",
     "plusNeighbours_other": "+ {{count}} vecinos",

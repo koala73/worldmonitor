@@ -13,12 +13,14 @@ import {
   getFilteredOptionalChannels,
   getFilteredChannelRegions,
 } from '@/services/live-channels';
+import { STORAGE_KEYS } from '@/config/variants/base';
 import { t } from '@/services/i18n';
 import { parseSourceEntry, type Candidate, type EntryProblem } from '@/services/live-video/model';
 import { escapeHtml } from '@/utils/sanitize';
 import { toApiUrl } from '@/services/runtime';
 import { resolveUserCountryCode } from '@/utils/user-location';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { showToast } from '@/utils/toast';
 
 
 /**
@@ -45,6 +47,9 @@ let activeRegionTab = 'na';
 function channelInitials(name: string): string {
   return name.split(/[\s-]+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
 }
+
+const CHANNEL_NAME_MAX_LENGTH = 100;
+const SOURCE_URL_MAX_LENGTH = 2048;
 
 export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise<void> {
   const appEl = containerEl ?? document.getElementById('app');
@@ -73,14 +78,23 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
   channels = loadChannelsFromStorage();
   let suppressRowClick = false;
   let searchQuery = '';
+  let hasUnsavedChanges = false;
+
+  function saveChannels(): void {
+    const saved = saveChannelsToStorage(channels);
+    hasUnsavedChanges = !saved;
+    if (!saved) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
+  }
 
   /** Reads current row order from DOM and persists to storage. */
   function applyOrderFromDom(listEl: HTMLElement): void {
     const rows = listEl.querySelectorAll<HTMLElement>('.live-news-manage-row');
     const ids = Array.from(rows).map((el) => el.dataset.channelId).filter((id): id is string => !!id);
     const map = new Map(channels.map((c) => [c.id, c]));
-    channels = ids.map((id) => map.get(id)).filter((c): c is LiveChannel => !!c);
-    saveChannelsToStorage(channels);
+    // A channel another window added mid-drag has no row here yet.
+    const unlisted = channels.filter((c) => !ids.includes(c.id));
+    channels = [...ids.map((id) => map.get(id)).filter((c): c is LiveChannel => !!c), ...unlisted];
+    saveChannels();
   }
 
   function setupListDnD(listEl: HTMLElement): void {
@@ -155,7 +169,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
       removeX.addEventListener('click', (e) => {
         e.stopPropagation();
         channels = channels.filter((c) => c.id !== ch.id);
-        saveChannelsToStorage(channels);
+        saveChannels();
         renderList(listEl);
       });
       row.appendChild(removeX);
@@ -228,6 +242,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
     editHint.hidden = true;
     if (sourceInput) {
       sourceInput.type = 'text';
+      sourceInput.maxLength = SOURCE_URL_MAX_LENGTH;
       sourceInput.className = 'live-news-manage-edit-handle';
       sourceInput.value = customChannelEntry(ch) ?? '';
       sourceInput.placeholder = t('components.liveNews.channelOrVideoUrl') ?? 'YouTube channel or video URL';
@@ -242,6 +257,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
     const nameInput = document.createElement('input');
     nameInput.type = 'text';
     nameInput.className = 'live-news-manage-edit-name';
+    nameInput.maxLength = CHANNEL_NAME_MAX_LENGTH;
     nameInput.value = ch.name ?? '';
     nameInput.placeholder = t('components.liveNews.displayName') ?? 'Display name';
     row.appendChild(nameInput);
@@ -252,7 +268,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
     removeBtn.textContent = t('components.liveNews.remove') ?? 'Remove';
     removeBtn.addEventListener('click', () => {
       channels = channels.filter((c) => c.id !== ch.id);
-      saveChannelsToStorage(channels);
+      saveChannels();
       renderList(listEl);
     });
     row.appendChild(removeBtn);
@@ -273,7 +289,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
       }
       if (next) {
         channels = next;
-        saveChannelsToStorage(channels);
+        saveChannels();
       }
       renderList(listEl);
     });
@@ -418,7 +434,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
         if (channels.some((c) => c.id === ch.id)) return;
         channels.push({ ...ch });
       }
-      saveChannelsToStorage(channels);
+      saveChannels();
       renderList(listEl);
       renderAvailableChannels(listEl);
     });
@@ -455,16 +471,16 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
           <div class="live-news-manage-add">
             <div class="live-news-manage-add-field">
               <label class="live-news-manage-add-label" for="liveChannelsHandle">${escapeHtml(t('components.liveNews.channelOrVideoUrl') ?? 'YouTube channel or video URL')}</label>
-              <input type="text" class="live-news-manage-handle" id="liveChannelsHandle" placeholder="youtube.com/channel/UC… or youtube.com/watch?v=…" aria-describedby="liveChannelsHandleHint" />
+              <input type="text" class="live-news-manage-handle" id="liveChannelsHandle" maxlength="${SOURCE_URL_MAX_LENGTH}" placeholder="youtube.com/channel/UC… or youtube.com/watch?v=…" aria-describedby="liveChannelsHandleHint" />
               <div class="live-news-manage-hint" id="liveChannelsHandleHint" hidden></div>
             </div>
             <div class="live-news-manage-add-field">
               <label class="live-news-manage-add-label" for="liveChannelsHlsUrl">${escapeHtml(t('components.liveNews.hlsUrl') ?? 'HLS Stream URL (optional)')}</label>
-              <input type="text" class="live-news-manage-handle" id="liveChannelsHlsUrl" placeholder="https://example.com/stream.m3u8" />
+              <input type="text" class="live-news-manage-handle" id="liveChannelsHlsUrl" maxlength="${SOURCE_URL_MAX_LENGTH}" placeholder="https://example.com/stream.m3u8" />
             </div>
             <div class="live-news-manage-add-field">
               <label class="live-news-manage-add-label" for="liveChannelsName">${escapeHtml(t('components.liveNews.displayName') ?? 'Display name (optional)')}</label>
-              <input type="text" class="live-news-manage-name" id="liveChannelsName" placeholder="" />
+              <input type="text" class="live-news-manage-name" id="liveChannelsName" maxlength="${CHANNEL_NAME_MAX_LENGTH}" placeholder="" />
             </div>
             <button type="button" class="live-news-manage-add-btn" id="liveChannelsAddBtn">${escapeHtml(t('components.liveNews.addChannel') ?? 'Add channel')}</button>
           </div>
@@ -478,6 +494,21 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
   setupListDnD(listEl);
   renderList(listEl);
   renderAvailableChannels(listEl);
+
+  // Every change here saves the whole list, so take what another window saved first.
+  const onStorage = (e: StorageEvent): void => {
+    if (!listEl.isConnected) {
+      window.removeEventListener('storage', onStorage);
+      return;
+    }
+    if (e.key !== STORAGE_KEYS.liveChannels || !e.newValue) return;
+    if (hasUnsavedChanges) return;
+    channels = loadChannelsFromStorage();
+    if (listEl.querySelector('.live-news-manage-row-editing, .live-news-manage-row-dragging')) return;
+    renderList(listEl);
+    renderAvailableChannels(listEl);
+  };
+  window.addEventListener('storage', onStorage);
 
   const sourceHint = document.getElementById('liveChannelsHandleHint');
   const hideSourceHint = () => {
@@ -503,7 +534,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
     const missing = getMissingDefaultChannels();
     if (missing.length === 0) return;
     channels = [...channels, ...missing];
-    saveChannelsToStorage(channels);
+    saveChannels();
     renderList(listEl);
   });
 
@@ -523,7 +554,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
     const addChannel = (channel: LiveChannel) => {
       if (channels.some((c) => c.id === channel.id)) return;
       channels.push(channel);
-      saveChannelsToStorage(channels);
+      saveChannels();
       renderList(listEl);
       if (handleInput) handleInput.value = '';
       if (hlsInput) hlsInput.value = '';

@@ -606,17 +606,32 @@ export function deriveOriginKind(req: Request): OriginKind | null {
 
 type DeliveryFailure = 'timeout' | 'fetch-error' | `http-${number}`;
 
-interface BreakerSample {
-  ts: number;
-  failure: DeliveryFailure | null;
+interface BreakerBucket {
+  sec: number;
+  lastTs: number;
+  total: number;
+  failed: number;
+  reasons: Record<string, number>;
 }
 
-const breakerSamples: BreakerSample[] = [];
+// 1-second buckets bound memory to <= ~301 entries across the 5-minute window
+// while preserving the exact numerator and denominator at any delivery volume.
+let breakerBuckets: BreakerBucket[] = [];
+let breakerHead = 0;
+let breakerTotalCount = 0;
+let breakerFailureCount = 0;
 let recovery: { retryAt: number; probing: boolean } | null = null;
 
-function pruneOldSamples(now: number): void {
-  while (breakerSamples.length > 0 && now - breakerSamples[0]!.ts > CB_WINDOW_MS) {
-    breakerSamples.shift();
+function pruneOldBuckets(now: number): void {
+  while (breakerHead < breakerBuckets.length && now - breakerBuckets[breakerHead]!.lastTs > CB_WINDOW_MS) {
+    const expired = breakerBuckets[breakerHead]!;
+    breakerTotalCount -= expired.total;
+    breakerFailureCount -= expired.failed;
+    breakerHead++;
+  }
+  if (breakerHead >= 64 && breakerHead * 2 >= breakerBuckets.length) {
+    breakerBuckets = breakerBuckets.slice(breakerHead);
+    breakerHead = 0;
   }
 }
 
@@ -628,27 +643,47 @@ function recordDelivery(failure: DeliveryFailure | null, probe: boolean): void {
   }
   // A normal delivery started before the trip cannot decide recovery.
   if (recovery) return;
-  pruneOldSamples(now);
-  breakerSamples.push({ ts: now, failure });
+  pruneOldBuckets(now);
 
-  if (breakerSamples.length < CB_MIN_SAMPLES) return;
-  let failures = 0;
-  for (const s of breakerSamples) if (s.failure) failures++;
-  const ratio = failures / breakerSamples.length;
+  const sec = Math.floor(now / 1000);
+  const last = breakerHead < breakerBuckets.length ? breakerBuckets[breakerBuckets.length - 1] : undefined;
+  let bucket: BreakerBucket;
+  if (last && last.sec === sec) {
+    bucket = last;
+    bucket.lastTs = now;
+  } else {
+    bucket = { sec, lastTs: now, total: 0, failed: 0, reasons: {} };
+    breakerBuckets.push(bucket);
+  }
+  bucket.total++;
+  breakerTotalCount++;
+  if (failure) {
+    bucket.failed++;
+    breakerFailureCount++;
+    bucket.reasons[failure] = (bucket.reasons[failure] ?? 0) + 1;
+  }
+
+  if (breakerTotalCount < CB_MIN_SAMPLES) return;
+  const ratio = breakerFailureCount / breakerTotalCount;
   if (ratio > CB_TRIP_FAILURE_RATIO) {
     recovery = { retryAt: now + CB_WINDOW_MS, probing: false };
     // The triggering delivery can itself be successful. Record only bounded
     // failure categories, never upstream response bodies or exception text.
     const reasons: Record<string, number> = {};
-    for (const { failure } of breakerSamples) {
-      if (failure) reasons[failure] = (reasons[failure] ?? 0) + 1;
+    for (let i = breakerHead; i < breakerBuckets.length; i++) {
+      for (const [k, count] of Object.entries(breakerBuckets[i]!.reasons)) {
+        reasons[k] = (reasons[k] ?? 0) + count;
+      }
     }
     console.error('[usage-telemetry] circuit breaker tripped', {
       ratio: ratio.toFixed(3),
-      samples: breakerSamples.length,
+      samples: breakerTotalCount,
       reasons,
     });
-    breakerSamples.length = 0;
+    breakerBuckets = [];
+    breakerHead = 0;
+    breakerTotalCount = 0;
+    breakerFailureCount = 0;
   }
 }
 
@@ -759,9 +794,13 @@ export async function sendToAxiom(events: UsageEvent[]): Promise<void> {
       body: JSON.stringify(batch),
       signal: controller.signal,
     });
+    request.catch(() => {});
     const resp = await Promise.race([request, timeout]);
     if (!resp) failure = 'timeout';
-    else if (!resp.ok) failure = `http-${resp.status}`;
+    else {
+      if (!resp.ok) failure = `http-${resp.status}`;
+      void resp.body?.cancel().catch(() => {});
+    }
   } catch (err) {
     failure = err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'fetch-error';
   } finally {

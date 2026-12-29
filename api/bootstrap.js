@@ -521,9 +521,10 @@ export default async function handler(req, ctx) {
     const tierSet = tier === 'slow' ? SLOW_KEYS : FAST_KEYS;
     registry = Object.fromEntries(Object.entries(BOOTSTRAP_CACHE_KEYS).filter(([k]) => tierSet.has(k)));
   } else {
-    const requested = url.searchParams.get('keys')?.split(',').filter(Boolean).sort();
-    registry = requested
-      ? Object.fromEntries(Object.entries(BOOTSTRAP_CACHE_KEYS).filter(([k]) => requested.includes(k)))
+    const requested = url.searchParams.get('keys')?.split(',').filter(Boolean);
+    const requestedSet = requested ? new Set(requested) : null;
+    registry = requestedSet
+      ? Object.fromEntries(Object.entries(BOOTSTRAP_CACHE_KEYS).filter(([k]) => requestedSet.has(k)))
       : BOOTSTRAP_CACHE_KEYS;
   }
 
