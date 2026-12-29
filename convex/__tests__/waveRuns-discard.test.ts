@@ -135,73 +135,78 @@ describe("discard never makes emailed recipients eligible again", () => {
     });
     const before = await state(t);
     await expect(t.mutation(internal.broadcast.waveRuns.discardWaveRun, { runId, reason: "test" })).rejects.toThrow(/discard/i);
-    expect(await t.query(internal.broadcast.waveRuns._listFailedWaveRunsForCleanup, {})).toEqual([]);
+    expect(await t.query(internal.broadcast.waveRuns._listFailedWaveRunsForCleanup, { cursor: null })).toMatchObject({ runIds: [] });
     expect(await t.mutation(internal.broadcast.waveRuns._cleanupDiscardedWavePickedContacts, { runId })).toEqual({ deleted: 0, unstamped: 0, hasMore: false });
     expect(await state(t)).toEqual(before);
   });
 });
 
 // The daily cron is the safety net for a failed run the operator forgot to
-// discard. `_listFailedWaveRunsForCleanup` used to `take(100)` and only then
-// filter: every row in the range shares one index key, so that is always the
-// OLDEST 100 failed runs, and nothing ever moves a run out of that prefix —
-// cleanup deletes `wavePickedContacts` rows and unstamps registrations but
-// never patches the `waveRuns` row, and a run that failed after its broadcast
-// was created is never cleanable at all. Once 100 such runs sit at the head,
-// the net reaches nothing newer, and every contact a forgotten wave pushed
-// stays stamped and excluded from every future wave for good.
-describe("the daily cleanup scan is not starved by uncleanable failed runs", () => {
+// discard. Failed runs share one index key and never leave it, so the scan has
+// to get past the ones it can do nothing for: runs that failed after their
+// broadcast was created, and runs an earlier tick already cleaned.
+describe("the daily cleanup scan is not starved by older failed runs", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
   const DAY = 24 * 60 * 60 * 1000;
+  const cleanup = internal.broadcast.waveRuns.cleanupDiscardedWavePickedContactsAction;
 
-  async function seedFailedRuns(count: number, make: (i: number) => Record<string, unknown>) {
+  type Run = { runId: string; ageMs: number; failureSubstatus: string; broadcastId?: string };
+
+  /** Failed runs, oldest first, each with one picked contact left to clean. */
+  async function seedFailedRuns(runs: Run[]) {
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
-      for (let i = 0; i < count; i++) {
+      for (const { runId, ageMs, ...failure } of runs) {
         await ctx.db.insert("waveRuns", {
-          runId: `blocker-${i}`, waveLabel: `blocker-wave-${i}`,
+          runId, waveLabel: `wave-${runId}`,
           requestedCount: 1, batchSize: 1, totalCount: 1, underfilled: false,
-          pushedCount: 0, failedCount: 0,
-          status: "failed", createdAt: Date.now() - 10 * DAY, updatedAt: Date.now() - 10 * DAY,
-          ...make(i),
+          pushedCount: 0, failedCount: 1, status: "failed",
+          createdAt: Date.now() - ageMs, updatedAt: Date.now() - ageMs,
+          ...failure,
+        });
+        await ctx.db.insert("wavePickedContacts", {
+          runId, normalizedEmail: `${runId}@example.com`, status: "failed",
         });
       }
     });
     return t;
   }
 
-  test("a newer cleanable run is found behind 100 permanently uncleanable ones", async () => {
-    // Failed AFTER the broadcast was created: never cleanable, and never
-    // leaves the `status: "failed"` range.
-    const t = await seedFailedRuns(100, (i) => ({
-      broadcastId: `broadcast-${i}`, failureSubstatus: "send-broadcast-failed",
-    }));
-    await t.run(async (ctx) => {
-      await ctx.db.insert("waveRuns", {
-        runId: "forgotten-run", waveLabel: "forgotten-wave",
-        requestedCount: 1, batchSize: 1, totalCount: 1, underfilled: false,
-        pushedCount: 1, failedCount: 0,
-        status: "failed", failureSubstatus: "persist-failed",
-        createdAt: Date.now() - 2 * DAY, updatedAt: Date.now() - 2 * DAY,
-      });
-    });
-    expect(await t.query(internal.broadcast.waveRuns._listFailedWaveRunsForCleanup, {}))
-      .toEqual(["forgotten-run"]);
+  const many = (count: number, make: (i: number) => Omit<Run, "ageMs">): Run[] =>
+    Array.from({ length: count }, (_, i) => ({ ...make(i), ageMs: 10 * DAY }));
+
+  const hasContacts = (t: Awaited<ReturnType<typeof seedFailedRuns>>, runId: string) =>
+    t.run(async (ctx) => (await ctx.db.query("wavePickedContacts")
+      .withIndex("by_runId", (q) => q.eq("runId", runId)).first()) !== null);
+
+  test("a cleanable run is reached past more than one page of uncleanable ones", async () => {
+    const t = await seedFailedRuns([
+      ...many(250, (i) => ({
+        runId: `blocker-${i}`, broadcastId: `broadcast-${i}`, failureSubstatus: "send-broadcast-failed",
+      })),
+      { runId: "forgotten-run", ageMs: 2 * DAY, failureSubstatus: "persist-failed" },
+    ]);
+    expect(await t.action(cleanup, {})).toMatchObject({ deleted: 1 });
+    expect(await hasContacts(t, "forgotten-run")).toBe(false);
+    expect(await hasContacts(t, "blocker-0")).toBe(true);
   });
 
-  test("the per-tick cleanup budget still caps how many runs are returned", async () => {
-    const t = await seedFailedRuns(130, () => ({ failureSubstatus: "persist-failed" }));
-    const candidates = await t.query(internal.broadcast.waveRuns._listFailedWaveRunsForCleanup, {});
-    expect(candidates).toHaveLength(100);
-    expect(candidates[0]).toBe("blocker-0");
+  test("one tick cleans at most 100 runs, and the next one moves on to newer work", async () => {
+    const t = await seedFailedRuns([
+      ...many(100, (i) => ({ runId: `old-${i}`, failureSubstatus: "persist-failed" })),
+      { runId: "forgotten-run", ageMs: 2 * DAY, failureSubstatus: "persist-failed" },
+    ]);
+    expect(await t.action(cleanup, {})).toMatchObject({ deleted: 100 });
+    expect(await hasContacts(t, "forgotten-run")).toBe(true);
+    expect(await t.action(cleanup, {})).toMatchObject({ deleted: 1 });
+    expect(await hasContacts(t, "forgotten-run")).toBe(false);
   });
 
-  test("positive control: a run inside the 24h window is still left alone", async () => {
-    const t = await seedFailedRuns(1, () => ({
-      failureSubstatus: "persist-failed", updatedAt: Date.now() - 60 * 1000,
-    }));
-    expect(await t.query(internal.broadcast.waveRuns._listFailedWaveRunsForCleanup, {})).toEqual([]);
+  test("a run inside the 24h window is still left alone", async () => {
+    const t = await seedFailedRuns([{ runId: "recent", ageMs: 60 * 1000, failureSubstatus: "persist-failed" }]);
+    expect(await t.action(cleanup, {})).toMatchObject({ deleted: 0 });
+    expect(await hasContacts(t, "recent")).toBe(true);
   });
 });

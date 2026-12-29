@@ -2426,13 +2426,26 @@ export const cleanupDiscardedWavePickedContactsAction = internalAction({
     }
 
     // No specific runId — scan failed runs >24h old.
-    const candidates = await ctx.runQuery(
-      internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+    const candidates: string[] = [];
+    let cursor: string | null = null;
+    let scanned = 0;
+    do {
+      const page: { runIds: string[]; scanned: number; cursor: string | null } =
+        await ctx.runQuery(
+          internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
+          { cursor },
+        );
+      candidates.push(...page.runIds);
+      scanned += page.scanned;
+      cursor = page.cursor;
+    } while (
+      cursor !== null
+      && candidates.length < CLEANUP_CANDIDATES_PER_TICK
+      && scanned < CLEANUP_MAX_SCANNED_PER_TICK
     );
     let totalDeleted = 0;
     let totalUnstamped = 0;
-    for (const runId of candidates) {
+    for (const runId of candidates.slice(0, CLEANUP_CANDIDATES_PER_TICK)) {
       const result = await ctx.runMutation(
         internal.broadcast.waveRuns._cleanupDiscardedWavePickedContacts,
         { runId },
@@ -2511,42 +2524,42 @@ const CLEANUP_SCAN_PAGE_SIZE = 200;
 const CLEANUP_MAX_SCANNED_PER_TICK = 2_000;
 
 /**
- * Page the scan, don't truncate it.
+ * One page of the cleanup scan: the runs on it that still have something to
+ * clean, and where the next page starts.
  *
- * Every row in this range shares one index key, so `take(N)` always returns
- * the OLDEST N failed runs — and nothing moves a run out of that prefix:
+ * Every row in this range shares one index key, so a bounded read always
+ * returns the OLDEST failed runs, and nothing moves a run out of that prefix:
  * `_cleanupDiscardedWavePickedContacts` deletes `wavePickedContacts` rows and
  * unstamps registrations but never patches the `waveRuns` row, and a run that
- * failed after its broadcast was created is never cleanable at all. Filtering
- * after the bound therefore let N already-cleaned or never-cleanable runs sit
- * at the head of the range forever, and the 24h safety net silently stopped
- * reaching anything newer.
+ * failed after its broadcast was created is never cleanable at all. So the
+ * action pages past them, and a run with no contact rows left is not a
+ * candidate: otherwise runs already cleaned would use up the tick's budget and
+ * the 24h safety net would stop reaching anything newer.
+ *
+ * A Convex function may call `.paginate()` only once, hence one page per query.
  */
 export const _listFailedWaveRunsForCleanup = internalQuery({
-  args: {},
-  handler: async (ctx) => {
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const page = await ctx.db
+      .query("waveRuns")
+      .withIndex("by_status", (q) => q.eq("status", "failed"))
+      .paginate({ cursor, numItems: CLEANUP_SCAN_PAGE_SIZE });
     const runIds: string[] = [];
-    let cursor: string | null = null;
-    let scanned = 0;
-    while (
-      runIds.length < CLEANUP_CANDIDATES_PER_TICK
-      && scanned < CLEANUP_MAX_SCANNED_PER_TICK
-    ) {
-      const page = await ctx.db
-        .query("waveRuns")
-        .withIndex("by_status", (q) => q.eq("status", "failed"))
-        .paginate({ cursor, numItems: CLEANUP_SCAN_PAGE_SIZE });
-      scanned += page.page.length;
-      for (const run of page.page) {
-        if (run.updatedAt >= cutoff || !canUnstampAbandonedWave(run)) continue;
-        runIds.push(run.runId);
-        if (runIds.length >= CLEANUP_CANDIDATES_PER_TICK) break;
-      }
-      if (page.isDone) break;
-      cursor = page.continueCursor;
+    for (const run of page.page) {
+      if (run.updatedAt >= cutoff || !canUnstampAbandonedWave(run)) continue;
+      const remaining = await ctx.db
+        .query("wavePickedContacts")
+        .withIndex("by_runId", (q) => q.eq("runId", run.runId))
+        .first();
+      if (remaining) runIds.push(run.runId);
     }
-    return runIds;
+    return {
+      runIds,
+      scanned: page.page.length,
+      cursor: page.isDone ? null : page.continueCursor,
+    };
   },
 });
 
