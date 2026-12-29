@@ -237,7 +237,9 @@ describe('mobile P0 navigation shell (#5201)', () => {
     assert.match(rule[1], /overflow-y: auto;/);
     assert.match(rule[1], /overscroll-behavior: contain;/);
     const map = readFileSync(new URL('../src/components/Map.ts', import.meta.url), 'utf8');
-    assert.match(map, /'wheel',\s*\(e\) => \{\s*\/\/[^\n]*\n\s*if \(e\.target instanceof Element && e\.target\.closest\('\.layer-toggles[^']*'\)\) return;\s*e\.preventDefault\(\);/);
+    const longPress = readFileSync(new URL('../src/utils/long-press.ts', import.meta.url), 'utf8');
+    assert.match(map, /'wheel',\s*\(e\) => \{\s*\/\/[^\n]*\n\s*if \(e\.target instanceof Element && e\.target\.closest\(MAP_OVERLAY_SELECTOR\)\) return;\s*e\.preventDefault\(\);/);
+    assert.match(longPress, /export const MAP_OVERLAY_SELECTOR\s*=\s*'[^']*\.layer-toggles[^']*';/);
   });
 });
 

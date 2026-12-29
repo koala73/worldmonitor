@@ -106,7 +106,7 @@ export function attributionFooterHtml(input: AttributionFooterInput): string {
   if (input.classifierVersion) parts.push(`classifier ${escapeHtml(input.classifierVersion)}`);
 
   const credit = (name: string, url?: string) => (url
-    ? ` · <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="attr-credit">${escapeHtml(name)}</a>`
+    ? ` · <a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="attr-credit">${escapeHtml(name)}</a>`
     : ` · <span class="attr-credit">${escapeHtml(name)}</span>`);
   const structuredCredit = (segments: ReadonlyArray<{ text: string; href?: string }>) => {
     const inner = segments.map((part) => (part.href
