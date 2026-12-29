@@ -538,7 +538,7 @@ const NUMBERLESS_NAMES = {
  */
 function withoutNumberlessNames(want, got, source, text, lang) {
   return (NUMBERLESS_NAMES[lang] ?? []).reduce((left, { as, re, value }) => {
-    const count = (numbers) => numbers.filter((n) => n.values.includes(value)).length;
+    const count = (numbers) => numbers.filter((n) => n.values.every((v) => v === value)).length;
     const named = [...source.matchAll(as)].map((m) => m.index + m[0].length);
     const unnamed = Math.min(text.match(re)?.length ?? 0, named.length - (text.match(as)?.length ?? 0), count(left) - count(got));
     const ends = named.slice(0, Math.max(0, unnamed));
@@ -806,7 +806,7 @@ const overlaps = (a, b) => a.some((x) => b.some((y) => sameValue(x, y)));
 
 // A source number an ordinal may translate: a rank or an anniversary ("47th",
 // "forty-seventh", "47 years since"), not a count, an age or a duration.
-const RANK_AFTER_RE = /^(?:st|nd|rd|th| years? (?:since|after))\b/i;
+const RANK_AFTER_RE = /^(?:(?:st|nd|rd|th| years? (?:(?:have passed )?since|after))\b| years on(?=[,.;:]|$))/i;
 const isRank = (n, source) => Boolean(n.rank) || RANK_AFTER_RE.test(source.slice(n.end));
 
 /** Whether a source number and an output number are the same number. */

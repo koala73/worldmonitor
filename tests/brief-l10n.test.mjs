@@ -908,6 +908,8 @@ describe('translate prompt and parser', () => {
         // "Ethnic" is spelled like the "two" of twelve.
         ['Ethnic violence kills three people', 'مقتل ثلاثة أشخاص في العنف الإثني', 'ar'],
         ['Report on ethnic cleansing names three officials', 'تقرير عن تطهير إثني يذكر ثلاثة مسؤولين', 'ar'],
+        ['47 years have passed since the Soviet invasion', 'الذكرى السابعة والأربعون للغزو السوفيتي', 'ar'],
+        ['Afghanistan, 47 years on, marks the Soviet invasion', 'أفغانستان تحيي الذكرى السابعة والأربعين للغزو السوفيتي', 'ar'],
       ]);
       reject([
         [ANNIVERSARY, 'شهدت أفغانستان الذكرى السابعة والستين للتدخل العسكري السوفيتي.', 'ar'],
@@ -922,6 +924,7 @@ describe('translate prompt and parser', () => {
         ['Blast kills 47-year-old man at the market', 'انفجار في السوق في الذكرى السابعة والأربعين يقتل رجلاً', 'ar'],
         ['Blast kills forty-seven at the market', 'انفجار في السوق في الذكرى السابعة والأربعين', 'ar'],
         ['He was sentenced to 47 years in prison', 'حكم عليه في الذكرى السابعة والأربعين', 'ar'],
+        ['He spent 47 years on death row in Kabul', 'قضى الذكرى السابعة والأربعين في انتظار الإعدام في كابول', 'ar'],
         ['Blast kills man, 47 years old, at the market', 'انفجار في السوق في الذكرى السابعة والأربعين يقتل رجلاً', 'ar'],
         [YEMEN, 'أسفرت غارة جوية على سوق مكتظ في اليمن عن وقوع عشر وفيات.', 'ar'],
         [YEMEN, 'أسفرت غارة جوية على سوق مكتظ في اليمن عن وقوع ثلاث عشرة وفاة.', 'ar'],
@@ -938,6 +941,7 @@ describe('translate prompt and parser', () => {
         // The name does not take the place of a "one" or a digit beside it.
         ['Ligue 1 match leaves one person dead', 'مقتل شخص واحد في مباراة بالدوري الفرنسي', 'ar'],
         ['Ligue 1 stadium collapse kills one person, officials said on Monday.', 'انهيار ملعب في الدوري الفرنسي يقتل واحدا، قال مسؤولون يوم الاثنين.', 'ar'],
+        ['Ligue 1 match drew 1,000 fans on Saturday', 'مباراة الدوري الفرنسي جذبت 1,000 مشجع يوم السبت', 'ar'],
         ['Ligue 1: 2 players injured', 'أصيب في الدوري الفرنسي 2 من اللاعبين', 'ar'],
         [LIGUE, 'سعي نادي تولوز لضم منتصر طالبي يهدد بزعزعة التوازن التنافسي في الدوري الفرنسي (1).', 'ar'],
         [POSTWAR, 'Der Verlauf des Konflikts stellt den Zusammenhalt der NATO sowie die internationale Nachkriegsordnung auf die Probe.', 'de'],
