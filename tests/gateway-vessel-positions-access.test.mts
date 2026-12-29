@@ -125,8 +125,9 @@ function lastRelayAsked() {
 }
 
 function assertNoSharedCacheEntry(res: Response, label: string) {
-  assert.match(res.headers.get('Cache-Control') ?? '', /private|no-store/, `${label}: Cache-Control must not be shared`);
+  assert.equal(res.headers.get('Cache-Control'), 'no-store', `${label}: Cache-Control must be no-store`);
   assert.equal(res.headers.get('CDN-Cache-Control'), null, `${label}: no CDN entry`);
+  assert.equal(res.headers.get('Vercel-CDN-Cache-Control'), null, `${label}: no Vercel CDN entry`);
 }
 
 let session: string;
@@ -197,6 +198,7 @@ describe('vessel positions stay in the World Monitor apps (#11665)', { concurren
     const res = await get(`${POSITION_QUERY}&${freshBox()}`, { 'X-Api-Key': key });
     assertPositions(await read(res), 'desktop key');
     assert.deepEqual(lastRelayAsked(), { candidates: 'true', tankers: 'true' });
+    assertNoSharedCacheEntry(res, 'desktop key');
   });
 
   it('an api-scope user key gets density, disruptions and counts but no positions', async () => {
@@ -297,11 +299,10 @@ describe('vessel positions stay in the World Monitor apps (#11665)', { concurren
     const query = () => `${POSITION_QUERY}&${freshBox()}`;
     const allowed = await get(query(), { 'X-WorldMonitor-Key': session, Origin: 'https://www.worldmonitor.app' });
     assertPositions(await read(allowed), 'session');
-    assert.equal(allowed.headers.get('Cache-Control'), 'no-store', 'session reply');
+    assertNoSharedCacheEntry(allowed, 'session reply');
     const withheld = await get(query(), { 'X-WorldMonitor-Key': OPERATOR_KEY });
     assertWithheld(await read(withheld), 'operator key');
-    assert.equal(withheld.headers.get('Cache-Control'), 'no-store', 'withheld reply');
-    assert.equal(withheld.headers.get('CDN-Cache-Control'), null);
+    assertNoSharedCacheEntry(withheld, 'withheld reply');
     const density = await get(freshBox(), { 'X-WorldMonitor-Key': session, Origin: 'https://www.worldmonitor.app' });
     await read(density);
     assert.notEqual(density.headers.get('Cache-Control'), 'no-store', 'a density-only poll keeps its cache tier');

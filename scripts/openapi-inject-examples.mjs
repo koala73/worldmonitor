@@ -1810,6 +1810,7 @@ function injectSpecExamples(spec) {
         });
         if (path === VESSEL_SNAPSHOT_PATH && example?.snapshot && typeof example.snapshot === 'object') {
           example.snapshot.candidateReports = [];
+          if ('tankerReports' in example.snapshot) example.snapshot.tankerReports = [];
           example.positionsWithheld = true;
         }
         changed = setExample(media, example) || changed;

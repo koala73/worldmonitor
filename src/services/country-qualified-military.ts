@@ -53,7 +53,7 @@ export async function loadHostCountryMilitaryActivity(source: CountryBriefSource
     // Ship positions stay in our own apps (#11665). An API key, operator key or
     // MCP connection gets the snapshot without them: its empty list says
     // nothing about how many ships there are, so no vessel is counted.
-    if (result.positionsWithheld) return { vessels: null, disruptions: result.snapshot.disruptions ?? [], at: result.snapshot.snapshotAt, invalidReports: 0, positionsWithheld: true };
+    if (result.positionsWithheld) return { vessels: null, disruptions: result.snapshot.disruptions ?? [], at: result.snapshot.snapshotAt, invalidReports: 0 };
     let invalidReports = 0;
     for (const report of result.snapshot.candidateReports) {
       const vessel = classifyMilitaryVessel(report);
@@ -63,7 +63,7 @@ export async function loadHostCountryMilitaryActivity(source: CountryBriefSource
       if (Date.now() - report.timestamp > 3_600_000) continue;
       vessels.set(vessel.id, vessel);
     }
-    return { vessels: [...vessels.values()] as MilitaryVessel[] | null, disruptions: result.snapshot.disruptions ?? [], at: result.snapshot.snapshotAt, invalidReports, positionsWithheld: false };
+    return { vessels: [...vessels.values()] as MilitaryVessel[] | null, disruptions: result.snapshot.disruptions ?? [], at: result.snapshot.snapshotAt, invalidReports };
   };
   const [flightResult, aisResult, fleetResult] = await Promise.allSettled([
     flightRead(), aisRead(), source.military.getUSNIFleetReport({ forceRefresh: false }, { signal }).then(mapProtoToReport),

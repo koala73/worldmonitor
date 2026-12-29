@@ -178,8 +178,12 @@ async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSi
     emptySnapshotFallback,
     {
       cacheKey: includeCandidates ? 'candidates' : 'density',
-      shouldCache: (result) => result.dataAvailable && result.snapshot !== undefined,
+      // Withheld replies must not poison recovery after switching callers, and
+      // position-bearing candidate snapshots carry Cache-Control: no-store so
+      // they stay out of persistent IndexedDB storage.
+      shouldCache: (result) => result.dataAvailable && result.snapshot !== undefined && (!includeCandidates || !result.positionsWithheld),
       evictOnRefreshFailure: includeCandidates,
+      persist: !includeCandidates,
     },
   );
 
