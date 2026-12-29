@@ -59,7 +59,10 @@ function formatAisEta(eta) {
 
 /** Decode the aisstream.io wire format, which Open Waters /v0 also speaks. */
 export function decodeAisstreamFrame(frame) {
-  if (typeof frame?.error === 'string' && frame.error.trim()) return { kind: 'error', message: frame.error };
+  if (typeof frame?.error === 'string' && frame.error.trim()) {
+    const message = sanitizeLogField(frame.error);
+    if (message) return { kind: 'error', message };
+  }
   const meta = frame?.MetaData;
   if (!meta) return null;
 

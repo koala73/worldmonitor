@@ -58735,7 +58735,7 @@ components:
                          confirmed absent.. Warning: Values > 2^53 may lose precision in JavaScript
                 dataAvailable:
                     type: boolean
-                    description: True when snapshot is populated; false means current AIS data is unavailable.
+                    description: True when snapshot is populated; false means degraded (AIS unavailable).
                 positionsWithheld:
                     type: boolean
                     description: |-
