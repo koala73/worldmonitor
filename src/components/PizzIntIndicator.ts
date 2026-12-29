@@ -160,7 +160,9 @@ export class PizzIntIndicator {
   private describeEvidence(items: TensionEvidence[]): string {
     if (items.length === 0) return '';
     const lang = getCurrentLanguageTag();
-    const count = (n: number) => new Intl.NumberFormat(lang, { maximumFractionDigits: n < 10 ? 1 : 0 }).format(n);
+    const fmtFrac = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 });
+    const fmtInt = new Intl.NumberFormat(lang, { maximumFractionDigits: 0 });
+    const count = (n: number) => (n < 10 ? fmtFrac : fmtInt).format(n);
     let regions: Intl.DisplayNames | null = null;
     try { regions = new Intl.DisplayNames([lang], { type: 'region' }); } catch { /* runtime without region names */ }
     const country = (code: string) => regions?.of(code) ?? code;

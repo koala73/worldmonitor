@@ -27,6 +27,8 @@ export class TechEventsPanel extends Panel {
   private loading = true;
   private error: string | null = null;
   private onMapNavigate: ((lat: number, lng: number) => void) | null = null;
+  private badgeDayLocale = '';
+  private badgeDayFmt: Intl.DateTimeFormat | null = null;
 
   constructor(id: string, private getLatestNews?: () => NewsItem[]) {
     super({ id, title: t('panels.events'), showCount: true, infoTooltip: t('components.techEvents.infoTooltip') });
@@ -165,7 +167,12 @@ export class TechEventsPanel extends Panel {
         : format(startDate);
     };
     // Only the number: some locales add a word or a dot to a day on its own.
-    const badgeDay = new Intl.DateTimeFormat(getLocale(), { day: 'numeric' }).formatToParts(startDate)
+    const locale = getLocale();
+    if (locale !== this.badgeDayLocale || !this.badgeDayFmt) {
+      this.badgeDayLocale = locale;
+      this.badgeDayFmt = new Intl.DateTimeFormat(locale, { day: 'numeric' });
+    }
+    const badgeDay = this.badgeDayFmt.formatToParts(startDate)
       .find(part => part.type === 'day')?.value ?? '';
 
     const typeIcons: Record<string, string> = {

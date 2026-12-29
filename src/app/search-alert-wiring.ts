@@ -10,18 +10,28 @@ import { subscribeRuntimeConfig } from '@/services/runtime-config';
 import { fetchSentAlerts, type SentAlert } from '@/services/sent-alerts';
 import { subscribeWidgetAccess } from '@/services/widget-store';
 
+let cachedAlertTimeLocale = '';
+let cachedAlertTimeFmt: Intl.DateTimeFormat | null = null;
+
 /** "Reuters · Sent 17 Nov, 09:42" in the viewer's language and time zone. */
 function describeSentAlert(alert: SentAlert): string {
   let time: string;
   try {
-    time = new Intl.DateTimeFormat(getLocale(), {
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(alert.sentAt);
+    const locale = getLocale();
+    if (locale !== cachedAlertTimeLocale || !cachedAlertTimeFmt) {
+      cachedAlertTimeLocale = locale;
+      cachedAlertTimeFmt = new Intl.DateTimeFormat(locale, {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+    time = cachedAlertTimeFmt.format(alert.sentAt);
   } catch {
-    time = new Date(alert.sentAt).toISOString().slice(0, 16).replace('T', ' ');
+    time = Number.isFinite(alert.sentAt)
+      ? new Date(alert.sentAt).toISOString().slice(0, 16).replace('T', ' ')
+      : '';
   }
   const sent = t('modals.search.sentAlertTime', { time });
   return alert.source ? `${alert.source} · ${sent}` : sent;

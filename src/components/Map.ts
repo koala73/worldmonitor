@@ -1528,7 +1528,10 @@ export class MapComponent {
       // 110m topology (105 KB vs 739 KB, ~86% fewer SVG arc vertices). Desktop
       // seamlessly upgrades to 50m on zoom >= 2 via maybeUpgradeWorldTopology().
       const worldResponse = await fetch(worldTopologyUrl(true), { signal: createTimeoutSignal(15_000) });
-      this.worldData = await worldResponse.json();
+      if (!worldResponse.ok) throw new Error(`World topology HTTP ${worldResponse.status}`);
+      const worldData = await worldResponse.json();
+      if (this.destroyed) return;
+      this.worldData = worldData;
       if (this.worldData) {
         const countries = topojson.feature(
           this.worldData,
