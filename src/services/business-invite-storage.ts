@@ -38,6 +38,7 @@ export function storePendingBusinessInvite(invite: PendingBusinessInvite): void 
     storage()?.setItem(BUSINESS_INVITE_STORAGE_KEY, JSON.stringify(invite));
   } catch {
     // Quota or privacy-mode denial: the module copy still serves this page load.
+    try { storage()?.removeItem(BUSINESS_INVITE_STORAGE_KEY); } catch { /* storage blocked */ }
   }
 }
 
@@ -91,15 +92,36 @@ export function clearPendingBusinessInvite(invite: PendingBusinessInvite): void 
   removeStoredInvite();
 }
 
-function removeStoredInvite(): boolean {
-  cleanupPending = true;
+function hasValidStoredInvite(store: Storage): boolean {
+  const raw = store.getItem(BUSINESS_INVITE_STORAGE_KEY);
+  if (!raw) return false;
   try {
-    const store = storage();
-    if (!store) return false;
+    return isInvite(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
+
+function removeStoredInvite(): boolean {
+  const store = storage();
+  if (!store) {
+    cleanupPending = false;
+    return true;
+  }
+  try {
     store.removeItem(BUSINESS_INVITE_STORAGE_KEY);
     cleanupPending = false;
     return true;
   } catch {
+    try {
+      if (!hasValidStoredInvite(store)) {
+        cleanupPending = false;
+        return true;
+      }
+    } catch {
+      // Cannot verify storage is empty/invalid; fail closed until cleanup succeeds.
+    }
+    cleanupPending = true;
     return false;
   }
 }

@@ -4049,6 +4049,7 @@ export class App {
       this.unsubAiFlow?.();
       this.unsubFreeTier?.();
       this.removeDashboardReloadGuard?.();
+      this.removeDashboardReloadGuard = undefined;
       this.unsubAccountSettingsIntent?.();
       this.disposeTelegramNotice?.();
       this.unsubDigestTrialIntent?.();

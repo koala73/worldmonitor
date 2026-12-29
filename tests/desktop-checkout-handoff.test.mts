@@ -505,6 +505,21 @@ describe('pending checkout resume', () => {
     assert.equal(checkout.canResumeCheckoutAfterReload(), true);
   });
 
+  it('does not wedge canResumeCheckoutAfterReload when sessionStorage is null or removeItem throws on an absent key', async () => {
+    resetHarness(false, { currentUser: null });
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: null });
+    const noStorage = await loadCheckoutModule();
+    assert.equal(noStorage.canResumeCheckoutAfterReload(), true);
+    noStorage.initCheckoutWatchers();
+    assert.equal(noStorage.canResumeCheckoutAfterReload(), true);
+
+    resetHarness(false, { currentUser: null });
+    sessionStorage.removeItem = () => { throw new DOMException('Blocked', 'SecurityError'); };
+    const writeBlocked = await loadCheckoutModule();
+    writeBlocked.initCheckoutWatchers();
+    assert.equal(writeBlocked.canResumeCheckoutAfterReload(), true);
+  });
+
   it('retires an older referral while preserving a fresh handoff at sign-out', async () => {
     resetHarness(false, { currentUser: null });
     const h = globalThis.__desktopCheckoutHarness;
@@ -675,6 +690,38 @@ describe('pending checkout resume', () => {
     h.currentUser = null;
     h.onAuthState({ user: null });
     assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+  });
+
+  it('still saves 401 reauthRetry when passive user -> null fires before the 401 returns, but aborts on explicit sign-out', async () => {
+    for (const explicitSignOut of [false, true]) {
+      resetHarness(false);
+      const h = globalThis.__desktopCheckoutHarness;
+      const checkout = await loadCheckoutModule();
+      checkout.initCheckoutWatchers();
+      h.responseStatus = 401;
+      const originalFetch = globalThis.fetch;
+      let releaseFetch!: () => void;
+      const fetchGate = new Promise<void>((resolve) => { releaseFetch = resolve; });
+      globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+        await fetchGate;
+        return originalFetch(...args);
+      }) as typeof fetch;
+      try {
+        const pending = checkout.startCheckout(PRODUCT_ID);
+        await new Promise((resolve) => setImmediate(resolve));
+        if (explicitSignOut) {
+          window.dispatchEvent({ type: 'wm:explicit-sign-out' } as Event);
+        }
+        h.currentUser = null;
+        h.onAuthState({ user: null });
+        releaseFetch();
+        assert.equal(await pending, false);
+        assert.equal(h.signInCalls, explicitSignOut ? 0 : 1);
+        assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY) !== null, !explicitSignOut);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }
   });
 
   it('resumes a current catalog product and clears the intent on success', async () => {

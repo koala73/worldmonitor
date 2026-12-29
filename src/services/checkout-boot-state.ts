@@ -40,15 +40,29 @@ let _pendingCheckoutRevision = 0;
 // out of sync, use the current selection (or null after a failed removal).
 let checkoutOverride: PendingCheckoutIntent | null | undefined;
 
+function readSessionStorage(): Storage | null | 'blocked' {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    return 'blocked';
+  }
+}
+
 export function canResumeCheckoutAfterReload(): boolean {
   if (checkoutOverride === null) removeStoredCheckoutIntent();
   else {
-    try {
-      sessionStorage.getItem(PENDING_CHECKOUT_KEY);
-    } catch {
-      return false;
+    const store = readSessionStorage();
+    if (store === 'blocked') return false;
+    if (store) {
+      try {
+        store.getItem(PENDING_CHECKOUT_KEY);
+      } catch {
+        return false;
+      }
+      loadPendingCheckoutIntent(); // Purge reload-stale or expired storage before leaving.
+    } else if (checkoutOverride) {
+      loadPendingCheckoutIntent(); // Expire an in-memory selection when storage is absent.
     }
-    loadPendingCheckoutIntent(); // Purge reload-stale or expired storage before leaving.
   }
   return checkoutOverride === undefined;
 }
@@ -120,10 +134,27 @@ export function clearPendingCheckoutIntent(): void {
 }
 
 function removeStoredCheckoutIntent(): void {
+  const store = readSessionStorage();
+  if (store === null) {
+    checkoutOverride = undefined;
+    return;
+  }
+  if (store === 'blocked') {
+    checkoutOverride = null;
+    return;
+  }
   try {
-    sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+    store.removeItem(PENDING_CHECKOUT_KEY);
     checkoutOverride = undefined;
   } catch {
+    try {
+      if (store.getItem(PENDING_CHECKOUT_KEY) === null) {
+        checkoutOverride = undefined;
+        return;
+      }
+    } catch {
+      // Cannot verify absence; keep checkoutOverride = null until cleanup succeeds.
+    }
     checkoutOverride = null;
   }
 }
@@ -176,7 +207,11 @@ export function initCheckoutWatchers(): void {
         clearCheckoutAttempt('signout');
         const pending = nextId === null ? loadPendingCheckoutIntent() : null;
         const isSameBuyerPassiveReauth = pending?.reauthRetry === true && pending.savedByUserId === _lastUserId;
-        if (!isSameBuyerPassiveReauth) clearPendingCheckoutIntent();
+        if (nextId !== null || (pending !== null && !isSameBuyerPassiveReauth)) {
+          clearPendingCheckoutIntent();
+        } else if (pending === null) {
+          removeStoredCheckoutIntent();
+        }
         try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
       }
     }
