@@ -1003,7 +1003,8 @@
       "flowVsNormal": "~{{current}} 百万桶/天（正常值 {{baseline}} 百万桶/天的 {{pct}}%）",
       "coverageTransits": "过境 {{date}}",
       "coverageFlow": "流量 {{date}}",
-      "coverageStatus": "状态 {{date}}"
+      "coverageStatus": "状态 {{date}}",
+      "noAisCoverage": "无AIS覆盖"
     },
     "tradePolicy": {
       "tariffs": "关税",
@@ -2222,7 +2223,10 @@
       "showMap": "显示地图",
       "hideMap": "隐藏地图",
       "clearTrails": "清除轨迹",
-      "locate": "显示我的位置"
+      "locate": "显示我的位置",
+      "aisNotice": "船舶位置可能不完整或延迟。不用于导航、安全或合规。",
+      "aisNoCoverage": "无AIS覆盖：{{names}}",
+      "aisCredits": "船舶数据："
     },
     "mapLocate": {
       "locating": "正在定位…",

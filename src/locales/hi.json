@@ -1114,7 +1114,8 @@
       "flowVsNormal": "~{{current}} mb/d ({{baseline}} mb/d सामान्य का {{pct}}%)",
       "coverageTransits": "पारगमन {{date}}",
       "coverageFlow": "प्रवाह {{date}}",
-      "coverageStatus": "स्थिति {{date}}"
+      "coverageStatus": "स्थिति {{date}}",
+      "noAisCoverage": "AIS कवरेज नहीं"
     },
     "tradePolicy": {
       "overview": "ओवरव्यू",
@@ -2608,7 +2609,10 @@
       "showMap": "मानचित्र दिखाएं",
       "hideMap": "मानचित्र छिपाएं",
       "clearTrails": "ट्रेल साफ करें",
-      "locate": "मेरा स्थान दिखाएँ"
+      "locate": "मेरा स्थान दिखाएँ",
+      "aisNotice": "जहाज की स्थितियाँ अधूरी या विलंबित हो सकती हैं। नेविगेशन, सुरक्षा या अनुपालन के लिए नहीं।",
+      "aisNoCoverage": "AIS कवरेज नहीं: {{names}}",
+      "aisCredits": "जहाज डेटा:"
     },
     "mapLocate": {
       "locating": "स्थान खोजा जा रहा है…",

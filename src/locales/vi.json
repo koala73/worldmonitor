@@ -1003,7 +1003,8 @@
       "flowVsNormal": "~{{current}} mb/ngày ({{pct}}% mức bình thường {{baseline}} mb/ngày)",
       "coverageTransits": "quá cảnh {{date}}",
       "coverageFlow": "lưu lượng {{date}}",
-      "coverageStatus": "trạng thái {{date}}"
+      "coverageStatus": "trạng thái {{date}}",
+      "noAisCoverage": "Không có phủ sóng AIS"
     },
     "tradePolicy": {
       "tariffs": "Thuế quan",
@@ -2222,7 +2223,10 @@
       "showMap": "Hiển thị bản đồ",
       "hideMap": "Ẩn bản đồ",
       "clearTrails": "Xóa dấu vết",
-      "locate": "Hiển thị vị trí của tôi"
+      "locate": "Hiển thị vị trí của tôi",
+      "aisNotice": "Vị trí tàu có thể không đầy đủ hoặc bị trễ. Không dùng cho điều hướng, an toàn hoặc tuân thủ.",
+      "aisNoCoverage": "Không có phủ sóng AIS: {{names}}",
+      "aisCredits": "Dữ liệu tàu:"
     },
     "mapLocate": {
       "locating": "Đang định vị…",

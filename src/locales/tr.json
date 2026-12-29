@@ -1007,7 +1007,8 @@
       "flowVsNormal": "~{{current}} milyon varil/gün (normal düzey {{baseline}} milyon varil/gün; oran %{{pct}})",
       "coverageTransits": "geçişler {{date}}",
       "coverageFlow": "akış {{date}}",
-      "coverageStatus": "durum {{date}}"
+      "coverageStatus": "durum {{date}}",
+      "noAisCoverage": "AIS kapsaması yok"
     },
     "tradePolicy": {
       "tariffs": "Gümrük Tarifeleri",
@@ -2238,7 +2239,10 @@
       "showMap": "Haritayı Göster",
       "hideMap": "Haritayı Gizle",
       "clearTrails": "İzleri Temizle",
-      "locate": "Konumumu göster"
+      "locate": "Konumumu göster",
+      "aisNotice": "Gemi konumları eksik veya gecikmeli olabilir. Navigasyon, güvenlik veya uyum için kullanılmaz.",
+      "aisNoCoverage": "AIS kapsaması yok: {{names}}",
+      "aisCredits": "Gemi verileri:"
     },
     "mapLocate": {
       "locating": "Konum bulunuyor…",

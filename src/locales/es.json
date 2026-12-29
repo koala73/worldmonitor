@@ -999,7 +999,8 @@
       "flowVsNormal": "~{{current}} mb/d ({{pct}}% de {{baseline}} mb/d normal)",
       "coverageTransits": "tránsitos {{date}}",
       "coverageFlow": "flujo {{date}}",
-      "coverageStatus": "estado {{date}}"
+      "coverageStatus": "estado {{date}}",
+      "noAisCoverage": "Sin cobertura AIS"
     },
     "tradePolicy": {
       "tariffs": "Aranceles",
@@ -2254,7 +2255,10 @@
       "showMap": "Mostrar mapa",
       "hideMap": "Ocultar mapa",
       "clearTrails": "Borrar rastros",
-      "locate": "Mostrar mi ubicación"
+      "locate": "Mostrar mi ubicación",
+      "aisNotice": "Las posiciones de buques pueden estar incompletas o retrasadas. No apto para navegación, seguridad ni cumplimiento normativo.",
+      "aisNoCoverage": "Sin cobertura AIS: {{names}}",
+      "aisCredits": "Datos de buques:"
     },
     "mapLocate": {
       "locating": "Localizando…",

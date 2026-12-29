@@ -1792,7 +1792,8 @@
       "flowVsNormal": "~{{current}} mb/d ({{pct}}% van {{baseline}} mb/d normaal)",
       "coverageTransits": "passages {{date}}",
       "coverageFlow": "stroom {{date}}",
-      "coverageStatus": "status {{date}}"
+      "coverageStatus": "status {{date}}",
+      "noAisCoverage": "Geen AIS-dekking"
     },
     "positiveNewsFeed": {
       "noStories": "Nog geen verhalen in deze categorie"
@@ -1819,7 +1820,10 @@
       "showMap": "Kaart tonen",
       "hideMap": "Kaart verbergen",
       "clearTrails": "Sporen wissen",
-      "locate": "Mijn locatie tonen"
+      "locate": "Mijn locatie tonen",
+      "aisNotice": "Scheepsposities kunnen onvolledig of vertraagd zijn. Niet geschikt voor navigatie, veiligheid of naleving.",
+      "aisNoCoverage": "Geen AIS-dekking: {{names}}",
+      "aisCredits": "Scheepsgegevens:"
     },
     "mapLocate": {
       "locating": "Locatie bepalen…",

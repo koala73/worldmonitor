@@ -1003,7 +1003,8 @@
       "flowVsNormal": "~{{current}} mil. barelů/den ({{pct}}% z normálu {{baseline}} mil. barelů/den)",
       "coverageTransits": "tranzity {{date}}",
       "coverageFlow": "tok {{date}}",
-      "coverageStatus": "stav {{date}}"
+      "coverageStatus": "stav {{date}}",
+      "noAisCoverage": "Žádné pokrytí AIS"
     },
     "tradePolicy": {
       "tariffs": "Cla",
@@ -2249,7 +2250,10 @@
       "showMap": "Zobrazit mapu",
       "hideMap": "Skrýt mapu",
       "clearTrails": "Vymazat stopy",
-      "locate": "Zobrazit moji polohu"
+      "locate": "Zobrazit moji polohu",
+      "aisNotice": "Polohy plavidel mohou být neúplné nebo zpožděné. Není určeno pro navigaci, bezpečnost nebo compliance.",
+      "aisNoCoverage": "Žádné pokrytí AIS: {{names}}",
+      "aisCredits": "Data o plavidlech:"
     },
     "mapLocate": {
       "locating": "Zjišťování polohy…",

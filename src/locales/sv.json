@@ -1792,7 +1792,8 @@
       "flowVsNormal": "~{{current}} mb/d ({{pct}}% av {{baseline}} mb/d normalt)",
       "coverageTransits": "transiteringar {{date}}",
       "coverageFlow": "flöde {{date}}",
-      "coverageStatus": "status {{date}}"
+      "coverageStatus": "status {{date}}",
+      "noAisCoverage": "Ingen AIS-täckning"
     },
     "positiveNewsFeed": {
       "noStories": "Inga berättelser i denna kategori ännu"
@@ -1819,7 +1820,10 @@
       "showMap": "Visa karta",
       "hideMap": "Dölj karta",
       "clearTrails": "Rensa spår",
-      "locate": "Visa min plats"
+      "locate": "Visa min plats",
+      "aisNotice": "Fartygspositioner kan vara ofullständiga eller försenade. Inte avsett för navigation, säkerhet eller regelefterlevnad.",
+      "aisNoCoverage": "Ingen AIS-täckning: {{names}}",
+      "aisCredits": "Fartygsdata:"
     },
     "mapLocate": {
       "locating": "Hämtar plats…",

@@ -23,6 +23,7 @@ import { getRpcBaseUrl } from '@/services/rpc-client';
 
 import type { SnapshotCandidateReport } from '@/generated/client/worldmonitor/maritime/v1/service_client';
 import { MaritimeServiceClient } from '@/services/generated-rpc-clients';
+import { recordAisSources } from '@/services/maritime/ais-sources';
 
 const client = new MaritimeServiceClient(getRpcBaseUrl(), {
   fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
@@ -60,6 +61,7 @@ interface CacheSlot {
 }
 
 const cache = new Map<string, CacheSlot>();
+let latestTankerFetchSeq = 0;
 
 // Read the clock at the point of use: a slow fetch can outlast the limit.
 const isServable = (slot: CacheSlot): boolean => Date.now() - slot.dataAt < MAX_STALE_MS;
@@ -86,7 +88,10 @@ function bboxFor(c: ChokepointRegistryEntry): {
   };
 }
 
-async function fetchOne(c: ChokepointRegistryEntry, signal?: AbortSignal): Promise<{ tankers: SnapshotCandidateReport[]; dataAt: number }> {
+async function fetchOne(
+  c: ChokepointRegistryEntry,
+  signal?: AbortSignal,
+): Promise<{ tankers: SnapshotCandidateReport[]; dataAt: number; sources?: string[] }> {
   const bbox = bboxFor(c);
   const resp = await client.getVesselSnapshot(
     {
@@ -109,7 +114,11 @@ async function fetchOne(c: ChokepointRegistryEntry, signal?: AbortSignal): Promi
       : now;
   const dataAt = Math.min(rawAt, now);
   if (now - dataAt >= MAX_STALE_MS) throw new Error('AIS snapshot stale');
-  return { tankers: resp.snapshot.tankerReports, dataAt };
+  return {
+    tankers: resp.snapshot.tankerReports,
+    dataAt,
+    sources: resp.snapshot.status?.sources,
+  };
 }
 
 /**
@@ -134,6 +143,9 @@ export async function fetchLiveTankers(
   const targets = chokepoints ?? getDefaultChokepoints();
   const now = Date.now();
   const { signal } = options;
+  const fetchSeq = ++latestTankerFetchSeq;
+  const observedSources: string[] = [];
+  let sawDefinedSources = false;
 
   const results = await Promise.allSettled(
     targets.map(async (c) => {
@@ -148,12 +160,18 @@ export async function fetchLiveTankers(
         throw new DOMException('aborted before fetch', 'AbortError');
       }
       try {
-        const { tankers, dataAt } = await fetchOne(c, signal);
+        const { tankers, dataAt, sources } = await fetchOne(c, signal);
         // Re-check abort after the fetch resolves: prevents a slow
         // resolver from clobbering cache after the caller cancelled.
         if (signal?.aborted) {
           if (slot && isServable(slot)) return { chokepoint: c, tankers: slot.data, stale: true };
           throw new DOMException('aborted after fetch', 'AbortError');
+        }
+        if (sources !== undefined) {
+          sawDefinedSources = true;
+          for (const s of sources) {
+            if (s && !observedSources.includes(s)) observedSources.push(s);
+          }
         }
         cache.set(c.id, { data: tankers, fetchedAt: now, dataAt });
         return { chokepoint: c, tankers, stale: false };
@@ -167,6 +185,12 @@ export async function fetchLiveTankers(
       }
     }),
   );
+
+  // Publish observed feeds once per refresh so concurrent chokepoint calls
+  // cannot race or overwrite newer refreshes with stale sources.
+  if (sawDefinedSources && !signal?.aborted && fetchSeq === latestTankerFetchSeq) {
+    recordAisSources(observedSources);
+  }
 
   return results
     .filter((r): r is PromiseFulfilledResult<ChokepointTankers> => r.status === 'fulfilled')

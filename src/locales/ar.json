@@ -2275,7 +2275,8 @@
       "flowVsNormal": "~{{current}} مليون برميل/يوم ({{pct}}% من المعدل الطبيعي {{baseline}} مليون برميل/يوم)",
       "coverageTransits": "العبور {{date}}",
       "coverageFlow": "التدفق {{date}}",
-      "coverageStatus": "الحالة {{date}}"
+      "coverageStatus": "الحالة {{date}}",
+      "noAisCoverage": "لا توجد تغطية AIS"
     },
     "positiveNewsFeed": {
       "noStories": "لا توجد قصص في هذه الفئة بعد"
@@ -2302,7 +2303,10 @@
       "showMap": "إظهار الخريطة",
       "hideMap": "إخفاء الخريطة",
       "clearTrails": "مسح المسارات",
-      "locate": "إظهار موقعي"
+      "locate": "إظهار موقعي",
+      "aisNotice": "قد تكون مواضع السفن غير مكتملة أو متأخرة. غير مخصصة للملاحة أو السلامة أو الامتثال.",
+      "aisNoCoverage": "لا توجد تغطية AIS: {{names}}",
+      "aisCredits": "بيانات السفن:"
     },
     "mapLocate": {
       "locating": "جارٍ تحديد الموقع…",

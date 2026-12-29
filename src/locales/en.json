@@ -1194,6 +1194,7 @@
       "factCoverage": "Usable coverage",
       "warningsUnavailable": "Warnings unavailable",
       "transitCountUnavailable": "Transit count unavailable",
+      "noAisCoverage": "No AIS coverage",
       "coverageTimeUnavailable": "Coverage time unavailable",
       "partialCoverage": "partial coverage",
       "avg7dVsBaseline": "7d avg {{avg}}/day vs {{baseline}}/day baseline",
@@ -2751,7 +2752,10 @@
       "showMap": "Show Map",
       "hideMap": "Hide Map",
       "clearTrails": "Clear trails",
-      "locate": "Show my location"
+      "locate": "Show my location",
+      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
+      "aisNoCoverage": "No AIS coverage: {{names}}",
+      "aisCredits": "Ship data:"
     },
     "mapLocate": {
       "locating": "Locating…",

@@ -77,7 +77,7 @@ import { getCachedCountryScoreValue } from '@/services/cached-risk-scores';
 import { getLoadedAlertsNearLocation } from '@/services/geo-convergence-lazy';
 import { getCountryAtCoordinates, getCountryMapBbox } from '@/services/country-geometry';
 import { ensurePipelineRoutes, getCachedPipelineRoutes, resolveStaticPipelineRoutes } from '@/services/pipeline-routes';
-import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
+import { installLongPressContextMenu, isMapControlTarget, MAP_OVERLAY_SELECTOR } from '@/utils/long-press';
 import { TIME_RANGE_MS, intervalOverlapsTimeRange, outageTimeRangeCutoff, type TimeRange } from '@/utils/time-range';
 
 import type { CountryClickPayload } from './DeckGLMap';
@@ -1302,7 +1302,7 @@ export class MapComponent {
       'wheel',
       (e) => {
         // Let open overlays such as the layer list scroll instead of zooming the map.
-        if (e.target instanceof Element && e.target.closest('.layer-toggles, .map-legend, .layer-help-popup, .layer-explanation-popup, .map-popup')) return;
+        if (e.target instanceof Element && e.target.closest(MAP_OVERLAY_SELECTOR)) return;
         e.preventDefault();
 
         // Check if this is a pinch gesture (ctrlKey is set for trackpad pinch)
@@ -1403,6 +1403,8 @@ export class MapComponent {
       const touch2 = e.touches[1];
 
       if (e.touches.length === 2 && touch1 && touch2) {
+        // No pinch start was recorded, e.g. it began on map chrome; leave it alone.
+        if (lastTouchDist <= 0) return;
         e.preventDefault();
 
         const dist = Math.hypot(

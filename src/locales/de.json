@@ -995,7 +995,8 @@
       "flowVsNormal": "~{{current}} Mio. Fass/Tag ({{pct}}% des Normalwerts von {{baseline}} Mio. Fass/Tag)",
       "coverageTransits": "Transite {{date}}",
       "coverageFlow": "Fluss {{date}}",
-      "coverageStatus": "Status {{date}}"
+      "coverageStatus": "Status {{date}}",
+      "noAisCoverage": "Keine AIS-Abdeckung"
     },
     "tradePolicy": {
       "tariffs": "Zölle",
@@ -2217,7 +2218,10 @@
       "showMap": "Karte anzeigen",
       "hideMap": "Karte ausblenden",
       "clearTrails": "Spuren löschen",
-      "locate": "Meinen Standort anzeigen"
+      "locate": "Meinen Standort anzeigen",
+      "aisNotice": "Schiffspositionen können unvollständig oder verzögert sein. Nicht für Navigation, Sicherheit oder Compliance geeignet.",
+      "aisNoCoverage": "Keine AIS-Abdeckung: {{names}}",
+      "aisCredits": "Schiffsdaten:"
     },
     "mapLocate": {
       "locating": "Standort wird ermittelt…",

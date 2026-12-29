@@ -1114,7 +1114,8 @@
       "flowVsNormal": "~{{current}} میلیون بشکه در روز ({{pct}}% از سطح عادی {{baseline}} میلیون بشکه در روز)",
       "coverageTransits": "ترانزیت‌ها {{date}}",
       "coverageFlow": "جریان {{date}}",
-      "coverageStatus": "وضعیت {{date}}"
+      "coverageStatus": "وضعیت {{date}}",
+      "noAisCoverage": "بدون پوشش AIS"
     },
     "tradePolicy": {
       "overview": "نمای کلی",
@@ -2611,7 +2612,10 @@
       "showMap": "نمایش نقشه",
       "hideMap": "پنهان کردن نقشه",
       "clearTrails": "پاک کردن ردها",
-      "locate": "نمایش موقعیت من"
+      "locate": "نمایش موقعیت من",
+      "aisNotice": "موقعیت کشتی‌ها ممکن است ناقص یا تأخیری باشد. برای ناوبری، ایمنی یا انطباق قابل استفاده نیست.",
+      "aisNoCoverage": "بدون پوشش AIS: {{names}}",
+      "aisCredits": "داده‌های کشتی:"
     },
     "mapLocate": {
       "locating": "در حال یافتن موقعیت…",

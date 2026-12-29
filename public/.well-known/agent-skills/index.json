@@ -21,7 +21,7 @@
       "type": "skill-md",
       "description": "Retrieve live disruption status for the 13 monitored maritime chokepoints (Suez, Hormuz, Malacca, Bab el-Mandeb, Panama, and more). Use when the user asks whether a strait or canal is disrupted, congested, or safe for shipping right now.",
       "url": "https://worldmonitor.app/.well-known/agent-skills/check-chokepoint-status/SKILL.md",
-      "digest": "sha256:da40bbf8fafd7188ddc88e96fab559381f8739f9aae32de289f4df9339fd2e85"
+      "digest": "sha256:add50e5b8119ca076bc29994ed1258eca714d8c1c0d9af4c8b1707a5ae30aac5"
     },
     {
       "name": "check-country-risk",

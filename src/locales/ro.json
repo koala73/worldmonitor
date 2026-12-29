@@ -1011,7 +1011,8 @@
       "flowVsNormal": "~{{current}} mb/z ({{pct}}% din {{baseline}} mb/z normal)",
       "coverageTransits": "tranzite {{date}}",
       "coverageFlow": "flux {{date}}",
-      "coverageStatus": "stare {{date}}"
+      "coverageStatus": "stare {{date}}",
+      "noAisCoverage": "Nicio acoperire AIS"
     },
     "tradePolicy": {
       "tariffs": "Tarife vamale",
@@ -2254,7 +2255,10 @@
       "showMap": "Arată harta",
       "hideMap": "Ascunde harta",
       "clearTrails": "Șterge urmele",
-      "locate": "Arată locația mea"
+      "locate": "Arată locația mea",
+      "aisNotice": "Pozițiile navelor pot fi incomplete sau întârziate. Nu se folosește pentru navigație, siguranță sau conformitate.",
+      "aisNoCoverage": "Nicio acoperire AIS: {{names}}",
+      "aisCredits": "Date nave:"
     },
     "mapLocate": {
       "locating": "Se determină locația…",

@@ -1114,7 +1114,8 @@
       "flowVsNormal": "~mapipa milioni {{current}}/siku ({{pct}}% ya kawaida ya mapipa milioni {{baseline}}/siku)",
       "coverageTransits": "mapito {{date}}",
       "coverageFlow": "mtiririko {{date}}",
-      "coverageStatus": "hali {{date}}"
+      "coverageStatus": "hali {{date}}",
+      "noAisCoverage": "Hakuna kufuatilia AIS"
     },
     "tradePolicy": {
       "overview": "Muhtasari",
@@ -2611,7 +2612,10 @@
       "showMap": "Onyesha Ramani",
       "hideMap": "Ficha Ramani",
       "clearTrails": "Njia wazi",
-      "locate": "Onyesha mahali nilipo"
+      "locate": "Onyesha mahali nilipo",
+      "aisNotice": "Nafasi za meli zinaweza kuwa hazijakamilika au zimechelewa. Usitumie kwa urambazaji, usalama au kufuata sheria.",
+      "aisNoCoverage": "Hakuna kufuatilia AIS: {{names}}",
+      "aisCredits": "Data ya meli:"
     },
     "mapLocate": {
       "locating": "Inatafuta mahali…",

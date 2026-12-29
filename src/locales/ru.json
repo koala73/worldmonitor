@@ -1015,7 +1015,8 @@
       "flowVsNormal": "~{{current}} млн баррелей/сут ({{pct}}% от нормы {{baseline}} млн баррелей/сут)",
       "coverageTransits": "транзиты {{date}}",
       "coverageFlow": "поток {{date}}",
-      "coverageStatus": "статус {{date}}"
+      "coverageStatus": "статус {{date}}",
+      "noAisCoverage": "Нет покрытия AIS"
     },
     "tradePolicy": {
       "tariffs": "Тарифы",
@@ -2270,7 +2271,10 @@
       "showMap": "Показать карту",
       "hideMap": "Скрыть карту",
       "clearTrails": "Очистить следы",
-      "locate": "Показать моё местоположение"
+      "locate": "Показать моё местоположение",
+      "aisNotice": "Позиции судов могут быть неполными или отсроченными. Не использовать для навигации, безопасности или соответствия требованиям.",
+      "aisNoCoverage": "Нет покрытия AIS: {{names}}",
+      "aisCredits": "Данные о судах:"
     },
     "mapLocate": {
       "locating": "Определение местоположения…",

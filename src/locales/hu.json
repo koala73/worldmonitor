@@ -1114,7 +1114,8 @@
       "flowVsNormal": "~{{current}} mb/nap (a szokásos {{baseline}} mb/nap {{pct}}%-a)",
       "coverageTransits": "tranzitok {{date}}",
       "coverageFlow": "forgalom {{date}}",
-      "coverageStatus": "állapot {{date}}"
+      "coverageStatus": "állapot {{date}}",
+      "noAisCoverage": "Nincs AIS lefedettség"
     },
     "tradePolicy": {
       "overview": "Áttekintés",
@@ -2608,7 +2609,10 @@
       "showMap": "Térkép megjelenítése",
       "hideMap": "Térkép elrejtése",
       "clearTrails": "Nyomok törlése",
-      "locate": "Saját helyzet megjelenítése"
+      "locate": "Saját helyzet megjelenítése",
+      "aisNotice": "A hajópozíciók hiányosak vagy késleltetett adatok lehetnek. Nem használható navigációhoz, biztonsági vagy megfelelőségi célokra.",
+      "aisNoCoverage": "Nincs AIS lefedettség: {{names}}",
+      "aisCredits": "Hajóadatok:"
     },
     "mapLocate": {
       "locating": "Helymeghatározás…",

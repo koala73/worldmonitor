@@ -1629,6 +1629,8 @@ function exampleForSchema(schema, spec, context = {}, depth = 0, seen = new Set(
     // unreadable — a 200 example with unavailable:true is a contract footgun.
     const key = normalizeKey(name || context.name || '');
     if (key === 'unavailable' || key.endsWith('unavailable')) return false;
+    // A coverage gap withholds the AIS fields the same example shows as observed.
+    if (key === 'aiscoveragegap') return false;
     // Rollout/feature flags default OFF. The generic `true` default is wrong for a
     // block whose whole design is "every gate starts false and flips one at a time":
     // it published an example showing Company Monitoring mostly-enabled next to

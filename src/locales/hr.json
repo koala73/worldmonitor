@@ -1121,7 +1121,8 @@
       "flowVsNormal": "~{{current}} mil. bbl/dan ({{pct}}% od normalnih {{baseline}} mil. bbl/dan)",
       "coverageTransits": "tranziti {{date}}",
       "coverageFlow": "protok {{date}}",
-      "coverageStatus": "status {{date}}"
+      "coverageStatus": "status {{date}}",
+      "noAisCoverage": "Nema AIS pokrivanja"
     },
     "tradePolicy": {
       "overview": "Pregled",
@@ -2628,7 +2629,10 @@
       "showMap": "Prikaži mapu",
       "hideMap": "Sakrij mapu",
       "clearTrails": "Očisti tragove",
-      "locate": "Prikaži moju lokaciju"
+      "locate": "Prikaži moju lokaciju",
+      "aisNotice": "Pozicije broda mogu biti nepotpune ili odgođene. Nije za navigaciju, sigurnost ili usklađenost.",
+      "aisNoCoverage": "Nema AIS pokrivanja: {{names}}",
+      "aisCredits": "Podaci o brodovima:"
     },
     "mapLocate": {
       "locating": "Određivanje lokacije…",

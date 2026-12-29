@@ -33,7 +33,8 @@ const COMPONENTS_DIR = 'src/components';
 // 163: both can show before, or without, the full dictionary.
 // 51: common.openFailedOther, for a failure that is not the connection, and the
 // not-saved notice naming full storage as well as blocked storage.
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239 + 1390 + 862 + 163 + 51;
+// The map's ship-data notice, coverage gap and credits label add 196 (#11665).
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239 + 1390 + 862 + 163 + 51 + 196;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

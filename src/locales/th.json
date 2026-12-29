@@ -1003,7 +1003,8 @@
       "flowVsNormal": "~{{current}} ล้านบาร์เรล/วัน ({{pct}}% ของระดับปกติ {{baseline}} ล้านบาร์เรล/วัน)",
       "coverageTransits": "การผ่าน {{date}}",
       "coverageFlow": "ปริมาณการไหล {{date}}",
-      "coverageStatus": "สถานะ {{date}}"
+      "coverageStatus": "สถานะ {{date}}",
+      "noAisCoverage": "ไม่มีความครอบคลุม AIS"
     },
     "tradePolicy": {
       "tariffs": "ภาษีศุลกากร",
@@ -2222,7 +2223,10 @@
       "showMap": "แสดงแผนที่",
       "hideMap": "ซ่อนแผนที่",
       "clearTrails": "ล้างรอยทาง",
-      "locate": "แสดงตำแหน่งของฉัน"
+      "locate": "แสดงตำแหน่งของฉัน",
+      "aisNotice": "ตำแหน่งเรืออาจไม่สมบูรณ์หรือล่าช้า ไม่ใช้สำหรับการเดินเรือ ความปลอดภัย หรือการปฏิบัติตามข้อกำหนด",
+      "aisNoCoverage": "ไม่มีความครอบคลุม AIS: {{names}}",
+      "aisCredits": "ข้อมูลเรือ:"
     },
     "mapLocate": {
       "locating": "กำลังระบุตำแหน่ง…",

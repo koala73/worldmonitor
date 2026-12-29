@@ -1122,7 +1122,8 @@
       "flowVsNormal": "~{{current}} млн барелів/день ({{pct}}% від норми {{baseline}} млн барелів/день)",
       "coverageTransits": "транзити {{date}}",
       "coverageFlow": "потік {{date}}",
-      "coverageStatus": "статус {{date}}"
+      "coverageStatus": "статус {{date}}",
+      "noAisCoverage": "Немає покриття AIS"
     },
     "tradePolicy": {
       "overview": "Огляд",
@@ -2645,7 +2646,10 @@
       "showMap": "Показати карту",
       "hideMap": "Сховати карту",
       "clearTrails": "Очистити траси",
-      "locate": "Показати моє місцезнаходження"
+      "locate": "Показати моє місцезнаходження",
+      "aisNotice": "Позиції суден можуть бути неповними або затриманими. Не для навігації, безпеки або відповідності вимогам.",
+      "aisNoCoverage": "Немає покриття AIS: {{names}}",
+      "aisCredits": "Дані суден:"
     },
     "mapLocate": {
       "locating": "Визначення місцезнаходження…",

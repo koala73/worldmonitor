@@ -1806,7 +1806,8 @@
       "flowVsNormal": "~{{current}} mb/d ({{pct}}% de {{baseline}} mb/d normal)",
       "coverageTransits": "trânsitos {{date}}",
       "coverageFlow": "fluxo {{date}}",
-      "coverageStatus": "status {{date}}"
+      "coverageStatus": "status {{date}}",
+      "noAisCoverage": "Sem cobertura AIS"
     },
     "positiveNewsFeed": {
       "noStories": "Ainda não há histórias nesta categoria"
@@ -1833,7 +1834,10 @@
       "showMap": "Mostrar mapa",
       "hideMap": "Ocultar mapa",
       "clearTrails": "Limpar rastros",
-      "locate": "Mostrar minha localização"
+      "locate": "Mostrar minha localização",
+      "aisNotice": "As posições dos navios podem estar incompletas ou atrasadas. Não é para navegação, segurança ou conformidade.",
+      "aisNoCoverage": "Sem cobertura AIS: {{names}}",
+      "aisCredits": "Dados de navios:"
     },
     "mapLocate": {
       "locating": "Localizando…",

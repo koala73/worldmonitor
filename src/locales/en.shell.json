@@ -550,7 +550,10 @@
       "hideMap": "Hide Map",
       "showMap": "Show Map",
       "clearTrails": "Clear trails",
-      "locate": "Show my location"
+      "locate": "Show my location",
+      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
+      "aisNoCoverage": "No AIS coverage: {{names}}",
+      "aisCredits": "Ship data:"
     },
     "panel": {
       "addPanel": "Add Panel",

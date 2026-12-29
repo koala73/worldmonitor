@@ -1007,7 +1007,8 @@
       "flowVsNormal": "~{{current}} εκ. βαρ./ημ. ({{pct}}% του κανονικού {{baseline}} εκ. βαρ./ημ.)",
       "coverageTransits": "διελεύσεις {{date}}",
       "coverageFlow": "ροή {{date}}",
-      "coverageStatus": "κατάσταση {{date}}"
+      "coverageStatus": "κατάσταση {{date}}",
+      "noAisCoverage": "Χωρίς κάλυψη AIS"
     },
     "tradePolicy": {
       "tariffs": "Δασμοί",
@@ -2238,7 +2239,10 @@
       "showMap": "Εμφάνιση χάρτη",
       "hideMap": "Απόκρυψη χάρτη",
       "clearTrails": "Εκκαθάριση ιχνών",
-      "locate": "Εμφάνιση της τοποθεσίας μου"
+      "locate": "Εμφάνιση της τοποθεσίας μου",
+      "aisNotice": "Οι θέσεις των πλοίων ενδέχεται να είναι ελλιπείς ή καθυστερημένες. Δεν προορίζεται για πλοήγηση, ασφάλεια ή συμμόρφωση.",
+      "aisNoCoverage": "Χωρίς κάλυψη AIS: {{names}}",
+      "aisCredits": "Δεδομένα πλοίων:"
     },
     "mapLocate": {
       "locating": "Εντοπισμός…",
