@@ -261,6 +261,7 @@ export const COUNTRY_VIEW_TOOLS: ToolDef[] = [{
       value: { type: 'object', description: 'The section\'s raw data when state is ready; its shape depends on the section.' },
       retrievedAt: { type: 'string', description: 'When the data was read, ISO 8601.' },
       reason: { type: 'string', description: 'Why state is locked or unavailable.' },
+      positionsWithheld: { type: 'boolean', description: 'Set on an unavailable vessels section when this connection never receives ship positions.' },
     },
     required: ['state', 'section'],
     anyOf: [
@@ -392,7 +393,7 @@ export const COUNTRY_VIEW_TOOLS: ToolDef[] = [{
     }
     if (section === 'flights' && (!Array.isArray(value?.flights) || (!value.flights.length && !(parsed.data.arguments?.cursor && value.pagination?.totalCount > 0)))) return { state: 'unavailable', section, reason: 'Flight observations are unavailable or unconfirmed. An empty provider response is not evidence of zero activity.' };
     if (section === 'fleet' && !value?.report) return { state: 'unavailable', section, reason: 'The reported fleet roster is unavailable.' };
-    if (section === 'vessels' && (!value?.dataAvailable || !value.snapshot?.status?.connected || !Number.isFinite(value.snapshot.snapshotAt) || value.snapshot.snapshotAt <= 0 || Date.now() - value.snapshot.snapshotAt > 3_600_000 || value.snapshot.snapshotAt > Date.now() + 300_000)) return { state: 'unavailable', section, reason: 'The live AIS snapshot is unavailable or stale.' };
+    if (section === 'vessels' && (!value?.dataAvailable || !value.snapshot?.status?.connected || !Number.isFinite(value.snapshot.snapshotAt) || value.snapshot.snapshotAt <= 0 || Date.now() - value.snapshot.snapshotAt > 3_600_000 || value.snapshot.snapshotAt > Date.now() + 300_000)) return { state: 'unavailable', section, reason: 'The live AIS snapshot is unavailable or stale.', ...(value?.positionsWithheld === true ? { positionsWithheld: true } : {}) };
     if (section === 'monthlyTrade' && !value?.series?.length) return { state: 'unavailable', section, reason: 'No monthly trade data; this is not zero trade.' };
     return { state: 'ready', section, value, retrievedAt };
   },

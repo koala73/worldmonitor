@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CountrySectionError } from '@/services/country-brief-error';
+import { createHostCountryFetch } from '@/services/country-brief-host-transport';
+import { MaritimeServiceClient } from '@/generated/client/worldmonitor/maritime/v1/service_client';
 import type { CountryBriefSource } from '@/services/country-brief-source';
 
 vi.mock('@/utils', () => import('@/utils/circuit-breaker'));
@@ -209,6 +211,23 @@ describe('AIS ship positions withheld from this connection', () => {
     expect(summary.signalCounts).toMatchObject({ militaryVessels: null, militaryVesselsInCountry: null });
     expect(summary.deniedSignalFields).toEqual(['militaryVessels', 'militaryVesselsInCountry']);
     expect(summary.coverage).toBe('partial');
+  });
+  it.each([
+    { name: 'withheld', positionsWithheld: true, vessels: null },
+    { name: 'merely down', positionsWithheld: undefined, vessels: 1 },
+  ])('reads a degraded snapshot through the host transport when positions are $name', async ({ positionsWithheld, vessels }) => {
+    const hostFetch = createHostCountryFetch(async (_name, args) => ({
+      state: 'unavailable', section: (args as { section: string }).section, reason: 'The live AIS snapshot is unavailable or stale.', ...(positionsWithheld ? { positionsWithheld } : {}),
+    }));
+    const client = new MaritimeServiceClient('https://www.worldmonitor.app', { fetch: hostFetch });
+    const reader = source(vi.fn().mockResolvedValue({ flights: [flight('own')], pagination: { nextCursor: '' } }));
+    reader.vessels.getVesselSnapshot = (request, options) => client.getVesselSnapshot(request, options);
+    reader.military.getUSNIFleetReport = vi.fn().mockResolvedValue({ report: { articleDate: '2026-12-20', timestamp: Date.now(), vessels: [
+      { name: 'USS Controlled', hullNumber: 'DDG-1', vesselType: 'destroyer', region: 'Controlled', regionLat: 38, regionLon: -77, deploymentStatus: 'deployed' },
+    ] } });
+    const summary = await loadHostCountryMilitaryActivity(reader, 'US', 'United States', new AbortController().signal);
+    expect(summary.signalCounts.militaryVessels).toBe(vessels);
+    expect(summary.deniedSignalFields).toEqual(vessels === null ? ['militaryVessels', 'militaryVesselsInCountry'] : []);
   });
 });
 

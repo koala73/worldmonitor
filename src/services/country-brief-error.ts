@@ -5,6 +5,8 @@ export class CountrySectionError extends Error {
     public readonly state: 'locked' | 'unavailable',
     message: string,
     public readonly refusal?: McpRefusalUiModel,
+    /** The connection never receives ship positions, whatever the outage. */
+    public readonly positionsWithheld = false,
   ) {
     super(message);
   }

@@ -64,7 +64,7 @@ Global counts and the disruptions in one region:
 curl -s --get -H "X-WorldMonitor-Key: $WM_API_KEY" \
   'https://api.worldmonitor.app/api/maritime/v1/get-vessel-snapshot' \
   | jq '{fetchedAt, dataAvailable, vessels: .snapshot.status.vessels,
-         redSea: [.snapshot.disruptions[] | select(.location.latitude > 12 and .location.latitude < 30 and .location.longitude > 32 and .location.longitude < 44)]}'
+         redSea: [.snapshot.disruptions[]? | select(.location.latitude > 12 and .location.latitude < 30 and .location.longitude > 32 and .location.longitude < 44)]}'
 ```
 
 ## Content safety

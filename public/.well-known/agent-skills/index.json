@@ -126,7 +126,7 @@
       "type": "skill-md",
       "description": "Retrieve current shipping market stress from carrier and freight indicators. Use when the user asks whether supply chains or container shipping are under pressure right now.",
       "url": "https://worldmonitor.app/.well-known/agent-skills/monitor-supply-chain-stress/SKILL.md",
-      "digest": "sha256:ab50b636badc8059b1776d148a56fe3a85c76d3cf12c4c871b37a7a9bcac0782"
+      "digest": "sha256:f2026f7786d4d0ebc3163b0359957b0e65c171076fad58570f5360cfcdf520f8"
     },
     {
       "name": "monitor-webcams",
@@ -210,7 +210,7 @@
       "type": "skill-md",
       "description": "Retrieve a point-in-time AIS vessel-traffic snapshot with vessel counts, traffic-density zones and disruptions. Use when the user asks how busy shipping is in an area, or whether maritime traffic is disrupted. Individual ship positions are not available through the API.",
       "url": "https://worldmonitor.app/.well-known/agent-skills/track-vessel-traffic/SKILL.md",
-      "digest": "sha256:52ce5acfb92527b693d3d36234546f334b4ec2053816ba4345f5e1e1837ac1be"
+      "digest": "sha256:2f0f91e596e399aefaa3e87fd6923e03b6ff4b41670106fadfd9b3ac31c0a553"
     }
   ]
 }

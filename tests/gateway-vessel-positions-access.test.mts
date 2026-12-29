@@ -314,9 +314,22 @@ describe('vessel positions stay in the World Monitor apps (#11665)', { concurren
     assert.equal(body.snapshot?.densityZones?.length, 1);
   });
 
-  it('a Docker self-host serves its own relay to its operator keys unchanged', async () => {
-    process.env.LOCAL_API_MODE = 'docker';
-    const res = await get(`${POSITION_QUERY}&${freshBox()}`, { 'X-WorldMonitor-Key': OPERATOR_KEY });
-    assertPositions(await read(res), 'docker self-host');
+  for (const mode of ['docker', 'tauri-sidecar']) {
+    it(`a ${mode} deployment serves its own relay to its operator keys unchanged`, async () => {
+      process.env.LOCAL_API_MODE = mode;
+      const res = await get(`${POSITION_QUERY}&${freshBox()}`, { 'X-WorldMonitor-Key': OPERATOR_KEY });
+      assertPositions(await read(res), mode);
+    });
+  }
+
+  it('an unreachable relay still says positions were withheld', async () => {
+    const stubbed = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return url.startsWith(RELAY) ? new Response('down', { status: 503 }) : stubbed(input, init);
+    }) as typeof fetch;
+    const body = await read(await get(`${POSITION_QUERY}&${freshBox()}`, { 'X-WorldMonitor-Key': OPERATOR_KEY }));
+    assert.equal(body.dataAvailable, false);
+    assert.equal(body.positionsWithheld, true);
   });
 });

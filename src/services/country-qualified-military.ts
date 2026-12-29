@@ -43,7 +43,11 @@ export async function loadHostCountryMilitaryActivity(source: CountryBriefSource
   let aisPositionsWithheld = false;
   const aisRead = async () => {
     const vessels = new Map<string, MilitaryVessel>();
-    const result = await source.vessels.getVesselSnapshot({ neLat: 0, neLon: 0, swLat: 0, swLon: 0, includeCandidates: true, includeTankers: false }, { signal });
+    const result = await source.vessels.getVesselSnapshot({ neLat: 0, neLon: 0, swLat: 0, swLon: 0, includeCandidates: true, includeTankers: false }, { signal }).catch((error: unknown) => {
+      // The host transport reports a degraded snapshot as an error, not a reply.
+      aisPositionsWithheld = error instanceof CountrySectionError && error.positionsWithheld;
+      throw error;
+    });
     aisPositionsWithheld = result.positionsWithheld === true;
     if (!result.dataAvailable || !result.snapshot || !result.snapshot.status?.connected || !Number.isFinite(result.snapshot.snapshotAt) || result.snapshot.snapshotAt <= 0 || Date.now() - result.snapshot.snapshotAt > 3_600_000 || result.snapshot.snapshotAt > Date.now() + 300_000) throw new Error('AIS snapshot unavailable or stale');
     // Ship positions stay in our own apps (#11665). An API key, operator key or
