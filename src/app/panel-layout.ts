@@ -2660,12 +2660,11 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private onPanelFilterChanged(key: string, value: string | null): void {
-    const before = this.activeTab()?.panelFilters?.[key];
     this.adoptStoredTabs();
     const tab = this.activeTab();
     if (!tab || !this.tabsState) return;
-    // Taking the other window's choice put it on screen over this newer one.
-    if (tab.panelFilters?.[key] !== before) this.ctx.panels[key]?.setFilterChoice?.(value);
+    // Taking another window's filters puts the stored choice on screen over this newer one.
+    this.ctx.panels?.[key]?.setFilterChoice?.(value);
     const next = setPanelFilter(tab.panelFilters, key, value);
     if (next) tab.panelFilters = next;
     else delete tab.panelFilters;

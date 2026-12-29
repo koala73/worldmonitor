@@ -361,6 +361,21 @@ describe('dashboard tabs in two windows', () => {
     expect(storedTab('Main')!.panelFilters).toEqual({ forecast: 'ASIA' });
   });
 
+  it('keeps the filter just picked when another window changed another panel\'s filter', async () => {
+    type FilterWindow = TestWindow & { onPanelFilterChanged(key: string, value: string | null): void };
+    const a = await openWindow() as FilterWindow;
+    a.onPanelFilterChanged('forecast', 'EU');
+    const b = await openWindow() as FilterWindow;
+    const choice = { forecast: 'EU' };
+    const panel = { setFilterChoice: (value: string | null) => { choice.forecast = value ?? ''; } };
+    (b.ctx as unknown as { panels: Record<string, unknown> }).panels = { forecast: panel };
+    a.onPanelFilterChanged('live-webcams', 'europe');
+    choice.forecast = 'ASIA';
+    b.onPanelFilterChanged('forecast', 'ASIA');
+    expect(choice.forecast).toBe('ASIA');
+    expect(storedTab('Main')!.panelFilters).toEqual({ forecast: 'ASIA', 'live-webcams': 'europe' });
+  });
+
   it('keeps both windows\' tabs when an account is signed in with sync turned off', async () => {
     const { startTabSyncForUser } = await import('@/services/tab-cloud-sync-lazy');
     const a = await openWindow();
