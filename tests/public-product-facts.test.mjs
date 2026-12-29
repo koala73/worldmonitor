@@ -398,6 +398,23 @@ describe('public product facts generation contract', () => {
     assert.equal(summaryPlans['API Business'].price_usd_monthly, plans.api_business.price);
   });
 
+  it('distinguishes API keys from MCP access and hands Enterprise enquiries to a human', () => {
+    const plans = Object.fromEntries(machineReadablePricing().plans.map(plan => [plan.name, plan]));
+    for (const [name, key] of Object.entries({
+      Free: 'free', Pro: 'pro_monthly', 'Pro Business': 'pro_business_monthly',
+      API: 'api_starter', 'API Business': 'api_business', Enterprise: 'enterprise',
+    })) {
+      assert.equal(plans[name].api_key_included, PRODUCT_CATALOG[key].features.apiAccess, name);
+    }
+    const enquiry = plans.Enterprise.enquiry;
+    assert.equal(enquiry.form_url, 'https://www.worldmonitor.app/pro#enterprise-contact');
+    assert.deepEqual(enquiry.required_fields, ['name', 'email', 'organization']);
+    assert.deepEqual(enquiry.optional_fields, ['phone', 'message']);
+    assert.equal(enquiry.email_type, 'work');
+    assert.equal(enquiry.agent_action, 'draft_only');
+    assert.deepEqual(enquiry.human_actions, ['review', 'verify', 'submit']);
+  });
+
   it('publishes valid, available, canonical offers in source and built HTML', () => {
     const facts = readJson('shared/product-facts.generated.json');
     const pricingUrl = facts.product.pricingUrl;
