@@ -166,6 +166,7 @@ const layers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   stockExchanges: false,
   financialCenters: false,
   centralBanks: false,

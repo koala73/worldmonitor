@@ -108,9 +108,9 @@ it('limits checkout sessions per client IP across accounts before the relay', as
   globalThis.fetch = async (_input, init) => {
     const commands = JSON.parse(String(init?.body)) as unknown[][];
     return Response.json(commands.map((command) => {
-      // evalsha <sha> 3 <currentKey> <previousKey> <dynamicLimitKey> <limit> ...
+      // eval(sha) <script|sha> <numKeys> <currentKey> <previousKey> [dynamicLimitKey] <limit> ...
       const key = String(command[3]).replace(/:\d+$/, '');
-      const limit = Number(command[6]);
+      const limit = Number(command[3 + Number(command[2])]);
       const count = (buckets.get(key) ?? 0) + 1;
       buckets.set(key, count);
       return { result: [limit - count, limit] };

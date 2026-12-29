@@ -8,7 +8,7 @@ import { ClimateServiceClient, IntelligenceServiceClient, MarketServiceClient, M
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { premiumFetch } from '@/services/premium-fetch';
 import { hasPremiumAccess } from '@/services/panel-gating';
-import { fetchMultiSectorCostShock, fetchMultiSectorExposure, fetchBypassOptions, fetchChokepointStatus, HS2_SHORT_LABELS, SEEDED_HS2_CODES } from '@/services/supply-chain';
+import { HS2_SHORT_LABELS, SEEDED_HS2_CODES } from '../../shared/hs2-sectors';
 
 function createCountryBriefSource(fetcher: typeof fetch & { clear?: () => void; settleMandatoryReads?: (signal?: AbortSignal) => Promise<void>; selectAdmission?: (token: string) => void }, mode: 'website' | 'host') {
   const base = mode === 'host' ? 'https://www.worldmonitor.app' : getRpcBaseUrl();
@@ -96,11 +96,11 @@ function createCountryBriefSource(fetcher: typeof fetch & { clear?: () => void; 
     demographics: async (code: string, signal: AbortSignal) => mode === 'website' ? (await import('@/services/resilience')).getDemographicsCapability({ countryCode: code, signal }) : resilience.getDemographicsCapability({ countryCode: code }, { signal }),
     factors: async (code: string, signal: AbortSignal) => mode === 'website' ? (await import('@/services/scorecard')).getFiveFactorScorecard(code, signal) : scorecard.getFiveFactorScorecard({ countryCode: code }, { signal }),
     resilience: async (code: string, signal: AbortSignal) => mode === 'website' ? (await import('@/services/resilience')).getResilienceScore(code) : resilience.getResilienceScore({ countryCode: code }, { signal }),
-    cost: (code: string, chokepoint: string, days: number, signal: AbortSignal) => mode === 'website' ? fetchMultiSectorCostShock(code, chokepoint, days, { signal }) : supply.getMultiSectorCostShock({ iso2: code, chokepointId: chokepoint, closureDays: days }, { signal }),
-    bypass: (chokepointId: string, signal: AbortSignal) => mode === 'website' ? fetchBypassOptions(chokepointId, 'container', 100) : supply.getBypassOptions({ chokepointId, cargoType: 'container', closurePct: 100 }, { signal }),
-    chokepoints: (signal: AbortSignal) => mode === 'website' ? fetchChokepointStatus() : supply.getChokepointStatus({}, { signal }),
+    cost: async (code: string, chokepoint: string, days: number, signal: AbortSignal) => mode === 'website' ? (await import('@/services/supply-chain')).fetchMultiSectorCostShock(code, chokepoint, days, { signal }) : supply.getMultiSectorCostShock({ iso2: code, chokepointId: chokepoint, closureDays: days }, { signal }),
+    bypass: async (chokepointId: string, signal: AbortSignal) => mode === 'website' ? (await import('@/services/supply-chain')).fetchBypassOptions(chokepointId, 'container', 100) : supply.getBypassOptions({ chokepointId, cargoType: 'container', closurePct: 100 }, { signal }),
+    chokepoints: async (signal: AbortSignal) => mode === 'website' ? (await import('@/services/supply-chain')).fetchChokepointStatus() : supply.getChokepointStatus({}, { signal }),
     exposure: async (code: string, signal: AbortSignal) => {
-      if (mode === 'website') return fetchMultiSectorExposure(code);
+      if (mode === 'website') return (await import('@/services/supply-chain')).fetchMultiSectorExposure(code);
       const results = await Promise.all(SEEDED_HS2_CODES.map(async hs2 => {
         const exposure = await supply.getCountryChokepointIndex({ iso2: code, hs2 }, { signal });
         if (!exposure.exposures.length) return null;

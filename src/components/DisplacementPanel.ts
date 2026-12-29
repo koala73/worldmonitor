@@ -2,7 +2,8 @@ import { Panel } from './Panel';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import type { UnhcrSummary, CountryDisplacement, CrossBorderData, CrossBorderSituation, DisplacementEventCountrySummary, DisplacementEventsData, InternalDisplacementData, InternalDisplacementOperation } from '@/services/displacement';
 import { formatPopulation } from '@/services/displacement';
-import { t } from '@/services/i18n';
+import { DTM_REGION_POINTS_CREDIT_HTML } from '@/services/displacement/internal';
+import { getLocale, t } from '@/services/i18n';
 import { renderFollowedOnlyChip, type FollowedOnlyChipHandle } from '@/utils/followed-only-chip';
 import { isFollowed, subscribe as subscribeFollowed } from '@/services/followed-countries';
 import { toIso2 } from '@/utils/country-codes';
@@ -38,7 +39,6 @@ export class DisplacementPanel extends Panel {
       showCount: true,
       trackActivity: true,
       infoTooltip: t('components.displacement.infoTooltip'),
-      defaultRowSpan: 2,
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.renderContent() });
     this.showLoading(t('common.loadingDisplacement'));
@@ -227,12 +227,13 @@ export class DisplacementPanel extends Panel {
       { label: t('components.displacement.refugees'), value: formatPopulation(g.refugees), cls: 'disp-stat-refugees' },
       { label: t('components.displacement.asylumSeekers'), value: formatPopulation(g.asylumSeekers), cls: 'disp-stat-asylum' },
       { label: t('components.displacement.idps'), value: formatPopulation(g.idps), cls: 'disp-stat-idps' },
+      { label: t('components.displacement.stateless'), value: formatPopulation(g.stateless), cls: 'disp-stat-stateless' },
       { label: t('components.displacement.total'), value: formatPopulation(g.total), cls: 'disp-stat-total' },
     ];
     return stats.map(s =>
-      `<div class="disp-stat-box ${s.cls}">
-        <span class="disp-stat-value">${s.value}</span>
-        <span class="disp-stat-label">${s.label}</span>
+      `<div class="disp-stat-box panel-stat ${s.cls}">
+        <span class="disp-stat-value panel-stat-value">${s.value}</span>
+        <span class="disp-stat-label panel-stat-label">${s.label}</span>
       </div>`
     ).join('');
   }
@@ -278,14 +279,15 @@ export class DisplacementPanel extends Panel {
       const rows = displayed.map(c => {
         const hostTotal = c.hostTotal || 0;
         const count = this.activeTab === 'origins' ? c.refugees + c.asylumSeekers : hostTotal;
-        const total = this.activeTab === 'origins' ? c.totalDisplaced : hostTotal;
-        const badgeCls = total >= 1_000_000 ? 'disp-crisis'
-          : total >= 500_000 ? 'disp-high'
-            : total >= 100_000 ? 'disp-elevated'
+        // UNHCR's unknown-origin bucket (UNK) is not a country, so it gets no status.
+        const graded = toIso2(c.code) ? count : 0;
+        const badgeCls = graded >= 1_000_000 ? 'disp-crisis'
+          : graded >= 500_000 ? 'disp-high'
+            : graded >= 100_000 ? 'disp-elevated'
               : '';
-        const badgeLabel = total >= 1_000_000 ? t('components.displacement.badges.crisis')
-          : total >= 500_000 ? t('components.displacement.badges.high')
-            : total >= 100_000 ? t('components.displacement.badges.elevated')
+        const badgeLabel = graded >= 1_000_000 ? t('components.displacement.badges.crisis')
+          : graded >= 500_000 ? t('components.displacement.badges.high')
+            : graded >= 100_000 ? t('components.displacement.badges.elevated')
               : '';
         const badgeHtml = badgeLabel
           ? `<span class="disp-badge ${badgeCls}">${badgeLabel}</span>`
@@ -346,7 +348,7 @@ export class DisplacementPanel extends Panel {
       const source = s.source || 'UNHCR Operational Data Portal';
       const sourceLink = /^https:\/\//.test(s.sourceUrl) ? `<a href="${escapeHtml(s.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source)}</a>` : escapeHtml(source);
       const windows = s.last7Days !== undefined || s.last30Days !== undefined
-        ? `${s.last7Days === undefined ? '—' : s.last7Days.toLocaleString('en-US')} / ${s.last30Days === undefined ? '—' : s.last30Days.toLocaleString('en-US')}` : '';
+        ? `${s.last7Days === undefined ? '—' : s.last7Days.toLocaleString(getLocale())} / ${s.last30Days === undefined ? '—' : s.last30Days.toLocaleString(getLocale())}` : '';
       if (windows) { change = windows; period = t('components.displacement.last7And30'); }
       if (s.changePct !== undefined) period += ` (${s.changePct > 0 ? '+' : ''}${s.changePct.toFixed(0)}%)`;
       return `<tr class="disp-row" data-lat="${s.lat ?? ''}" data-lon="${s.lon ?? ''}" tabindex="0">
@@ -458,7 +460,7 @@ export class DisplacementPanel extends Panel {
           </thead>
           <tbody>${rows}</tbody>
         </table>
-        <div class="disp-source-note">${escapeHtml(t('components.displacement.internalNote'))}</div>`;
+        <div class="disp-source-note">${escapeHtml(t('components.displacement.internalNote'))} ${DTM_REGION_POINTS_CREDIT_HTML}</div>`;
   }
 
   public override destroy(): void {

@@ -17,7 +17,9 @@
 //      forecast id, a webcam id) are derived from that tool's live result.
 //   2. The call must answer HTTP 200 within its deadline, carry no JSON-RPC
 //      error, not set result.isError, and return structuredContent that
-//      validates against the tool's own advertised outputSchema.
+//      validates against the tool's own advertised outputSchema. tools/list
+//      ships no outputSchema (the Claude Connectors Directory limits it to
+//      250 KB), so the schema comes from describe_tool, once per tool.
 //   3. A failed call is retried once after a pause, so a single transient
 //      upstream blip does not page anyone. A second failure is a finding.
 //
@@ -39,6 +41,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 import { formatSafeError } from './mcp-smoke-http.mjs';
+import { collectToolSchemaWireFailures } from './mcp-schema-wire-check.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 
 export const DEFAULT_MCP_URL = 'https://worldmonitor.app/mcp';
@@ -49,15 +52,20 @@ const PROTOCOL_VERSION = '2025-06-18';
 // Per-call deadline. LLM-backed tools (analyze_situation, verify_claim, …) and
 // live flight search are the slowest legitimate answers.
 const CALL_DEADLINE_MS = 90_000;
-const RETRY_DELAY_MS = 15_000;
+// A failing call is retried once, in a second pass after every tool has had its
+// first call. The gap must outlast the server's default negative cache
+// (CACHED_FETCH_NEGATIVE_TTL_SECONDS, 120s): inside it a repeated call gets the
+// cached failure back without reaching the upstream (#11251). Handlers that set
+// a longer negative TTL (trade, company, quote tools) still answer from cache.
+export const RETRY_DELAY_MS = 130_000;
 // Paced well under the per-credential 60/min MCP limit: at most CONCURRENCY
 // calls in flight and at least MIN_START_GAP_MS between call starts (≤ 40/min).
 const CONCURRENCY = 3;
 const MIN_START_GAP_MS = 1_500;
 // No call or retry starts after this budget; tools not reached are reported as
-// budget_exhausted findings. Worst case after the budget: an in-flight call,
-// its retry pause and its retry (~3.3 min), so report + issue publication
-// always land inside the workflow's 30-minute job timeout.
+// budget_exhausted findings, and a failure whose retry was not reached keeps its
+// first result. Worst case after the budget: one in-flight call (90s), so report
+// + issue publication always land inside the workflow's 30-minute job timeout.
 const RUN_BUDGET_MS = 20 * 60_000;
 
 function isoDateOffset(days, now = new Date()) {
@@ -74,6 +82,10 @@ function isoDateOffset(days, now = new Date()) {
 export function buildFixtures(now = new Date()) {
   return {
     get_country_history: { country_code: 'US' },
+    extract_entities: { text: 'Paris and Berlin' },
+    get_price_and_debt_indicators: { dataset: ['bigmac'] },
+    get_investigation: { investigation_id: 'inv-canary-probe' },
+    get_sensor_health: { sensor_id: 'sensor-canary-probe' },
     get_defense_industrial_base: { country_code: 'DE' },
     get_point_satellite_passes: { lat: 39.74, lon: -104.99 },
     get_country_imagery_evidence: { country_code: 'UA' },
@@ -162,9 +174,31 @@ function firstString(obj, listKeys, idKeys) {
   return null;
 }
 
-/** Tools the canary calls: advertised, explicitly readOnlyHint: true. */
+// Keep one result per operation when several share a read-only listing.
+// Only send the advertised name on the wire, including for describe_tool.
+// A symbol keeps remote metadata from choosing another call target.
+const listedTool = Symbol('listedTool');
+const groupedProbes = [
+  ['get_news_clusters', 'extract_entities', 'operation', 'entities'],
+  ['search_intel_history', 'get_intel_timeline', 'mode', 'timeline'],
+  ['search_intel_history', 'get_similar_events', 'mode', 'similar'],
+  ['get_country_imagery_evidence', 'get_watched_site_imagery', 'view', 'images'],
+  ['list_investigations', 'get_investigation', 'investigation_id'],
+  ['list_zero_day_sensors', 'get_sensor_health', 'sensor_id'],
+  ['get_economic_data', 'get_price_and_debt_indicators', 'dataset', 'bigmac'],
+];
+
 export function selectCanaryTools(tools) {
-  return tools.filter((t) => t?.annotations?.readOnlyHint === true);
+  const selected = tools.filter((t) => t?.annotations?.readOnlyHint === true);
+  for (const [name, probe, field, value] of groupedProbes) {
+    const tool = selected.find(t => t.name === name);
+    const schema = tool?.inputSchema?.properties?.[field];
+    if (!schema || tools.some(t => t.name === probe)) continue;
+    if (value && !(schema.items ?? schema).enum?.includes(value)) continue;
+    const selector = value && !schema.items ? { [field]: value } : {};
+    selected.push({ ...tool, name: probe, [listedTool]: { tool, selector } });
+  }
+  return selected;
 }
 
 /** True when the input schema rejects {}: top-level required, or every oneOf/anyOf branch requires a key. */
@@ -309,8 +343,8 @@ export function redactCredential(text, key) {
   return out;
 }
 
-// An advertised outputSchema that is missing or cannot compile is itself a
-// contract failure: skipping the check would let any payload pass.
+// An outputSchema that is missing or cannot compile is itself a contract
+// failure: skipping the check would let any payload pass.
 function compileValidator(ajv, tool) {
   if (!tool.outputSchema || typeof tool.outputSchema !== 'object') {
     return { validate: null, error: 'tool advertises no outputSchema' };
@@ -389,6 +423,7 @@ export async function runCanary({
 
   const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false });
   const structuredByTool = new Map();
+  const callCounts = new Map();
   const waiters = new Map();
   const done = (name) => {
     if (!waiters.has(name)) {
@@ -406,20 +441,68 @@ export async function runCanary({
     if (wait > 0) await sleep(wait);
   };
 
-  async function callOnce(tool, args, validate, acceptRpcErrorCodes) {
+  // A schema already on the listed tool wins; otherwise describe_tool supplies
+  // it. One read per tool, kept for the retry pass, with one retry for a
+  // transient failure.
+  const describedSchemas = new Map();
+  async function withOutputSchema(tool) {
+    if (tool.outputSchema !== undefined) {
+      const [error] = collectToolSchemaWireFailures([tool], { requireOutputSchema: true });
+      return error ? { error: truncate(error, 200) } : { tool };
+    }
+    if (!describedSchemas.has(tool.name)) {
+      let failure;
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        if (budgetSpent()) break;
+        await pace();
+        // pace() can wait past the budget; no call starts after it.
+        if (budgetSpent()) break;
+        const r = await rpc('tools/call', { name: 'describe_tool', arguments: { tool_name: tool.name } });
+        const verdict = evaluateCall(r, null);
+        const definition = verdict.structuredContent;
+        if (!verdict.ok) {
+          failure = `describe_tool ${verdict.kind}: ${verdict.detail}`;
+        } else if (definition.name !== tool.name) {
+          failure = 'describe_tool returned a missing or mismatched tool name';
+        } else {
+          const [defect] = collectToolSchemaWireFailures([definition], { requireOutputSchema: true });
+          if (!defect) {
+            describedSchemas.set(tool.name, definition.outputSchema);
+            break;
+          }
+          failure = truncate(defect, 200);
+        }
+        // A retry that cannot start inside the budget is not waited for; the
+        // first failure stands.
+        if (attempt === 1) {
+          if (Date.now() + retryDelayMs >= budgetEndsAt) break;
+          await sleep(retryDelayMs);
+        }
+      }
+      if (!describedSchemas.has(tool.name)) {
+        if (failure === undefined) return { budgetSpent: true };
+        return { error: `could not read the outputSchema: ${failure}` };
+      }
+    }
+    return { tool: { ...tool, outputSchema: describedSchemas.get(tool.name) } };
+  }
+
+  async function callOnce(probeName, targetName, args, validate, acceptRpcErrorCodes) {
     if (budgetSpent()) return BUDGET_EXHAUSTED;
     await pace();
     if (budgetSpent()) return BUDGET_EXHAUSTED;
-    const r = await rpc('tools/call', { name: tool.name, arguments: args });
+    // Sibling probes share a wire name but each gets its own retry.
+    callCounts.set(probeName, (callCounts.get(probeName) ?? 0) + 1);
+    const r = await rpc('tools/call', { name: targetName, arguments: args });
     return { ...evaluateCall(r, validate, { acceptRpcErrorCodes }), ms: r.ms };
   }
 
-  async function runTool(tool) {
+  async function runTool(tool, passTools, attempts) {
     const fixture = resolveFixture(fixtures[tool.name]);
     let args = fixture.args;
     if (typeof fixture.derive === 'function') {
-      const inCanary = canaryTools.some((t) => t.name === fixture.after);
-      if (inCanary) await done(fixture.after).p;
+      const inPass = passTools.some((t) => t.name === fixture.after);
+      if (inPass) await done(fixture.after).p;
       const upstream = structuredByTool.get(fixture.after);
       args = upstream ? fixture.derive(upstream) : null;
       if (!args) {
@@ -430,42 +513,71 @@ export async function runCanary({
       }
     }
 
-    const { validate, error: schemaError } = compileValidator(ajv, tool);
+    const target = tool[listedTool]?.tool ?? tool;
+    if (tool[listedTool]) args = { ...args, ...tool[listedTool].selector };
+    const { tool: described, error: describeError, budgetSpent: outOfBudget } = await withOutputSchema(target);
+    if (outOfBudget) return { name: tool.name, ...BUDGET_EXHAUSTED, attempts };
+    if (describeError) return { name: tool.name, ok: false, kind: 'schema_invalid', detail: describeError, attempts: 0, ms: 0 };
+    const { validate, error: schemaError } = compileValidator(ajv, described);
     if (schemaError) return { name: tool.name, ok: false, kind: 'schema_invalid', detail: schemaError, attempts: 0, ms: 0 };
-    let outcome = await callOnce(tool, args, validate, fixture.acceptRpcErrorCodes);
-    let attempts = 1;
-    if (!outcome.ok && outcome.kind !== 'budget_exhausted') {
-      await sleep(retryDelayMs);
-      outcome = await callOnce(tool, args, validate, fixture.acceptRpcErrorCodes);
-      attempts = 2;
-    }
+    const outcome = await callOnce(tool.name, target.name, args, validate, fixture.acceptRpcErrorCodes);
     if (outcome.structuredContent) structuredByTool.set(tool.name, outcome.structuredContent);
     if (tool.name === 'get_mcp_allowance') report.credential = outcome.kind === 'accepted_error' ? 'operator' : (outcome.ok ? 'user' : 'unknown');
     return { name: tool.name, ok: outcome.ok, kind: outcome.kind, detail: outcome.detail, attempts, ms: outcome.ms,
       ...(outcome.stale ? { stale: true, cachedAt: outcome.cachedAt } : {}) };
   }
 
-  // Tools whose output feeds another fixture run first so dependents can wait.
-  const queue = [...canaryTools].sort((a, b) => Number(Boolean(fixtures[a.name]?.derive)) - Number(Boolean(fixtures[b.name]?.derive)));
-  const results = [];
-  const worker = async () => {
-    while (queue.length) {
-      const tool = queue.shift();
-      let result;
-      try {
-        result = await runTool(tool);
-      } catch (err) {
-        result = { name: tool.name, ok: false, kind: 'canary_error', detail: truncate(err.message, 200), attempts: 0, ms: 0 };
+  async function runPass(passTools, attempts) {
+    waiters.clear();
+    // Tools whose output feeds another fixture run first so dependents can wait.
+    const queue = [...passTools].sort((a, b) => Number(Boolean(fixtures[a.name]?.derive)) - Number(Boolean(fixtures[b.name]?.derive)));
+    const results = [];
+    const worker = async () => {
+      while (queue.length) {
+        const tool = queue.shift();
+        let result;
+        try {
+          result = await runTool(tool, passTools, attempts);
+        } catch (err) {
+          result = { name: tool.name, ok: false, kind: 'canary_error', detail: truncate(err.message, 200), attempts, ms: 0 };
+        }
+        result.detail = redactCredential(result.detail, key);
+        results.push(result);
+        done(tool.name).resolve();
+        log(`${result.ok ? 'PASS' : 'FAIL'} ${tool.name} ${result.ms}ms${attempts > 1 ? ' (retry)' : ''}${result.detail ? ` — ${result.detail}` : ''}`);
       }
-      result.detail = redactCredential(result.detail, key);
-      results.push(result);
-      done(tool.name).resolve();
-      log(`${result.ok ? 'PASS' : 'FAIL'} ${tool.name} ${result.ms}ms${result.attempts > 1 ? ' (retried)' : ''}${result.detail ? ` — ${result.detail}` : ''}`);
-    }
-  };
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    };
+    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    return results;
+  }
 
-  report.results = results.sort((a, b) => a.name.localeCompare(b.name));
+  // Each tool gets at most two real calls. A dependent that could not chain
+  // runs again with its upstream, so its first real call may come in pass 2
+  // and earn a pass 3.
+  const byName = new Map((await runPass(canaryTools, 1)).map((r) => [r.name, r]));
+  for (let attempts = 2; ; attempts += 1) {
+    const failing = (name) => {
+      const r = byName.get(name);
+      return r && !r.ok && r.kind !== 'budget_exhausted' && r.kind !== 'schema_invalid';
+    };
+    const retryNames = new Set();
+    for (const t of canaryTools) {
+      if (!failing(t.name)) continue;
+      const calls = callCounts.get(t.name) ?? 0;
+      if (calls === 1) retryNames.add(t.name);
+    }
+    for (const t of canaryTools) {
+      const upstream = fixtures[t.name]?.after;
+      if (failing(t.name) && (callCounts.get(t.name) ?? 0) === 0 && retryNames.has(upstream)) retryNames.add(t.name);
+    }
+    if (retryNames.size === 0 || Date.now() + retryDelayMs >= budgetEndsAt) break;
+    await sleep(retryDelayMs);
+    for (const result of await runPass(canaryTools.filter((t) => retryNames.has(t.name)), attempts)) {
+      if (result.kind !== 'budget_exhausted') byName.set(result.name, result);
+    }
+  }
+
+  report.results = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
   return report;
 }
 
@@ -503,7 +615,7 @@ export function renderMarkdown(report, { runUrl = '' } = {}) {
     lines.push(`Answered with \`stale: true\` (not a failure; seed freshness is alarmed by /api/health): ${stale.map((s) => `\`${cell(s.name)}\``).join(', ')}.`, '');
   }
   lines.push(
-    'Each read-only tool is called with a real credential; a call passes when it answers HTTP 200 with no JSON-RPC error, no `isError`, and `structuredContent` that validates against the tool\'s advertised `outputSchema`. Failed calls are retried once before they count.',
+    'Each read-only tool is called with a real credential; a call passes when it answers HTTP 200 with no JSON-RPC error, no `isError`, and `structuredContent` that validates against the tool\'s advertised `outputSchema`. Failed calls are retried once, after the server\'s default two-minute failure cache, before they count.',
     '',
     'Run locally: `MCP_CANARY_KEY=wm_... node scripts/mcp-tool-canary.mjs --only <tool>`.',
   );

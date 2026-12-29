@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isMainModule } from './lib/main-module.mjs';
+import { snapshotFreshnessAsOf } from './check-crawlable-live-pulse.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -106,7 +107,7 @@ export function assertGithubStarsSnapshotFresh(
   const ageDays = (Date.parse(`${currentUtcDate}T00:00:00Z`) - Date.parse(`${snapshot.capturedAt}T00:00:00Z`)) / 86_400_000;
   if (!(ageDays <= MAX_GITHUB_STARS_SNAPSHOT_AGE_DAYS)) {
     throw new Error(
-      `star snapshot ${snapshot.snapshotFile} is ${Math.round(ageDays)} days old (max ${MAX_GITHUB_STARS_SNAPSHOT_AGE_DAYS}); run npm run freeze:github-stars`,
+      `star snapshot ${snapshot.snapshotFile} is ${Math.round(ageDays)} days old (max ${MAX_GITHUB_STARS_SNAPSHOT_AGE_DAYS}) as of ${currentUtcDate}; run npm run freeze:github-stars`,
     );
   }
 }
@@ -151,7 +152,10 @@ export function injectStarsInteractionCounter(html, snapshot) {
 }
 
 if (isMainModule(import.meta.url, process.argv[1])) {
+  // A release-tag publish sets SNAPSHOT_FRESHNESS_AS_OF to the tagged commit's
+  // UTC date; see snapshotFreshnessAsOf for the contract.
+  const asOf = snapshotFreshnessAsOf();
   const snapshot = latestValidGithubStarsSnapshot(join(process.cwd(), 'docs/snapshots'));
-  assertGithubStarsSnapshotFresh(snapshot);
+  assertGithubStarsSnapshotFresh(snapshot, new Date(asOf.ms).toISOString().slice(0, 10));
   console.log(`GitHub star snapshot is fresh: ${snapshot.snapshotFile}`);
 }

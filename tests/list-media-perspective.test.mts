@@ -10,6 +10,7 @@ import { MEDIA_PERSPECTIVE_CACHE_PREFIX } from '../server/worldmonitor/news/v1/l
 import { unM49RegionCountries } from '../server/_shared/un-m49-regions';
 import { createNewsServiceRoutes, type ListMediaPerspectiveResponse } from '../src/generated/server/worldmonitor/news/v1/service_server';
 import { validateGeneratedRequest } from '../server/request-validator';
+import { framingTitleHash, framingUrlHash, MEDIA_FRAMING_METHOD, MEDIA_FRAMING_PROMPT_VERSION, mediaFramingKey } from '../shared/media-framing.js';
 
 // Each test sets its own revocations; drop the previous test's memoized read.
 beforeEach(__resetRevocationMemoForTest);
@@ -66,6 +67,16 @@ async function request(params: Record<string, string | string[]>) {
   return { req, res, payload: await res.json() as ListMediaPerspectiveResponse };
 }
 
+function storeFraming(subject: string, labels: Array<[headline: { link: string; title: string }, framing: string, model?: string]>, promptVersion = MEDIA_FRAMING_PROMPT_VERSION) {
+  cache.set(mediaFramingKey(subject), {
+    promptVersion,
+    method: MEDIA_FRAMING_METHOD,
+    updatedAt: Date.now(),
+    labels: Object.fromEntries(labels.map(([headline, framing, model = 'fixture/model']) =>
+      [framingUrlHash(headline.link), { framing, model, link: headline.link, titleHash: framingTitleHash(headline.title), publishedAt: Date.now() }])),
+  });
+}
+
 function group(payload: ListMediaPerspectiveResponse, homeCountry: string, audience: string) {
   return payload.groups.find(entry => entry.homeCountry === homeCountry && entry.audience === audience);
 }
@@ -86,7 +97,8 @@ beforeEach(() => {
     const target = String(url);
     if (target.startsWith('https://redis.example.test/get/')) {
       const key = decodeURIComponent(target.slice('https://redis.example.test/get/'.length));
-      return Response.json({ result: writes.has(key) ? JSON.stringify(writes.get(key)) : null });
+      const value = writes.has(key) ? writes.get(key) : cache.get(key);
+      return Response.json({ result: value === undefined ? null : JSON.stringify(value) });
     }
     if (target === 'https://redis.example.test/') {
       const [command, key, value, , ttl] = JSON.parse(String(init?.body)) as string[];
@@ -334,5 +346,80 @@ describe('ListMediaPerspective', () => {
     assert.deepEqual(blind.payload.groups, []);
     assert.equal(drainResponseHeaders(blind.req)?.['X-No-Cache'], '1');
     assert.equal(writes.size, 1);
+  });
+
+  it('reads cached framing labels and leaves the rest unlabeled', async () => {
+    const items = Array.from({ length: 24 }, (_, index) => article('Al Arabiya', `Saudi Arabia report ${index}`));
+    put('Al Arabiya', items);
+    const oldest = items.at(-1)!;
+    storeFraming('SA', [
+      [items[0]!, 'favorable', 'model/b'],
+      [items[1]!, 'critical', 'model/a'],
+      [oldest, 'hostile', 'model/a'],
+      [items[2]!, 'not-a-label'],
+    ]);
+
+    const { payload } = await request({ subject_country: 'SA' });
+    const saudi = group(payload, 'SA', 'international')!;
+    assert.equal(saudi.headlineCount, 24);
+    assert.equal(saudi.headlines.length, 20, 'fixture premise: the oldest headline is past the cap');
+    assert.deepEqual(saudi.headlines.slice(0, 4).map(entry => entry.framing), ['favorable', 'critical', '', '']);
+    assert.deepEqual(saudi.framing, {
+      favorable: 1, neutral: 0, critical: 1, hostile: 1, unlabeled: 21,
+      method: MEDIA_FRAMING_METHOD, model: 'model/a,model/b', promptVersion: MEDIA_FRAMING_PROMPT_VERSION,
+    }, 'counts cover every headline in the group, not only the returned ones');
+  });
+
+  it('ignores labels from another subject or prompt version', async () => {
+    const saudi = article('Al Arabiya', 'Saudi Arabia hosts ceasefire talks');
+    put('Al Arabiya', [saudi]);
+    storeFraming('IR', [[saudi, 'hostile']]);
+    assert.equal(group((await request({ subject_country: 'SA' })).payload, 'SA', 'international')!.headlines[0]!.framing, '');
+
+    storeFraming('SA', [[{ ...saudi, title: 'Saudi Arabia snubs ceasefire talks' }, 'hostile']]);
+    const rewritten = (await request({ subject_country: 'SA', window_hours: '48' })).payload;
+    assert.equal(group(rewritten, 'SA', 'international')!.headlines[0]!.framing, '', 'a label for an earlier headline text at the same link is ignored');
+
+    storeFraming('SA', [[saudi, 'hostile']], 'v0');
+    const { payload } = await request({ subject_country: 'SA', window_hours: '24' });
+    const stale = group(payload, 'SA', 'international')!;
+    assert.equal(stale.headlines[0]!.framing, '');
+    assert.deepEqual(stale.framing, { favorable: 0, neutral: 0, critical: 0, hostile: 0, unlabeled: 1, method: '', model: '', promptVersion: '' });
+    assert.equal(payload.state, 'complete', 'missing labels do not make the response partial');
+  });
+
+  it('ignores cached framing labels with empty or blank model or method', async () => {
+    const valid = article('Al Arabiya', 'Saudi Arabia signs energy accord');
+    const blankModel = article('Al Arabiya', 'Saudi Arabia opens trade summit');
+    const emptyModel = article('Al Arabiya', 'Saudi Arabia reviews budget');
+    put('Al Arabiya', [valid, blankModel, emptyModel]);
+    storeFraming('SA', [
+      [valid, 'favorable', 'model/a'],
+      [blankModel, 'critical', '   '],
+      [emptyModel, 'hostile', ''],
+    ]);
+
+    const { payload } = await request({ subject_country: 'SA' });
+    const saudi = group(payload, 'SA', 'international')!;
+    assert.deepEqual(saudi.headlines.map(entry => entry.framing), ['favorable', '', '']);
+    assert.deepEqual(saudi.framing, {
+      favorable: 1, neutral: 0, critical: 0, hostile: 0, unlabeled: 2,
+      method: MEDIA_FRAMING_METHOD, model: 'model/a', promptVersion: MEDIA_FRAMING_PROMPT_VERSION,
+    }, 'empty or whitespace models are rejected instead of producing leading commas');
+
+    cache.set(mediaFramingKey('SA'), {
+      promptVersion: MEDIA_FRAMING_PROMPT_VERSION,
+      method: '   ',
+      updatedAt: Date.now(),
+      labels: {
+        [framingUrlHash(valid.link)]: { framing: 'favorable', model: 'model/a', link: valid.link, titleHash: framingTitleHash(valid.title), publishedAt: Date.now() },
+      },
+    });
+    const blankMethod = await request({ subject_country: 'SA', window_hours: '48' });
+    const saudiBlankMethod = group(blankMethod.payload, 'SA', 'international')!;
+    assert.deepEqual(saudiBlankMethod.framing, {
+      favorable: 0, neutral: 0, critical: 0, hostile: 0, unlabeled: 3,
+      method: '', model: '', promptVersion: '',
+    });
   });
 });

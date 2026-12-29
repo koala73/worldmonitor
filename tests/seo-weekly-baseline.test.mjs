@@ -20,6 +20,7 @@ import {
 } from '../scripts/seo-umami-collect.mjs';
 import {
   AI_SURFACE_REASON,
+  aiOverviewSurfaceReason,
   buildWeeklyBaseline,
   findPreviousBaseline,
   runCli,
@@ -406,6 +407,107 @@ describe('weekly baseline: Umami referrals', () => {
       assert.deepEqual(window.metrics, Object.fromEntries(REFERRAL_METRICS.map((metric) => [metric, null])));
     }
   });
+
+  it('propagates landing-page attribution, pricing views, and AI segments into the weekly baseline and scorecard', async () => {
+    const snapshots = await allSnapshots();
+    snapshots.umami = {
+      ...snapshots.umami,
+      events: {
+        endpoint: 'metrics?type=event',
+        availability: 'available',
+        reason: null,
+        basis: 'sum-of-daily-values',
+        daysReported: 28,
+        outcomeMetrics: { signUps: 42, proConversions: 7, apiActions: 5, mcpActions: 3 },
+        top: [],
+      },
+      entryPages: {
+        endpoint: 'metrics/expanded?type=entry',
+        availability: 'available',
+        reason: null,
+        basis: 'sum-of-daily-values',
+        daysReported: 28,
+        visits: 20_000,
+        visitorDays: 18_000,
+        pageviews: 20_000,
+        paths: 50,
+        dashboardLaunches: 18_500,
+        byFamily: { homepage: { visits: 9_500, visitorDays: 8_800, pageviews: 9_500, paths: 1, top: [] } },
+        top: [],
+      },
+      pathPages: {
+        endpoint: 'metrics/expanded?type=path',
+        availability: 'available',
+        reason: null,
+        basis: 'sum-of-daily-values',
+        daysReported: 28,
+        paths: 80,
+        pricingViews: 1_250,
+        top: [],
+      },
+      aiAttribution: {
+        chatgpt: {
+          signal: 'utmSource=chatgpt.com',
+          entryPages: {
+            endpoint: 'metrics/expanded?type=entry&utmSource=chatgpt.com',
+            availability: 'available',
+            reason: null,
+            basis: 'sum-of-daily-values',
+            daysReported: 28,
+            visits: 165,
+            visitorDays: 150,
+            pageviews: 165,
+            paths: 4,
+            dashboardLaunches: 140,
+            byFamily: {
+              homepage: { visits: 110, visitorDays: 100, pageviews: 110, paths: 1, top: [] },
+              dashboard: { visits: 30, visitorDays: 28, pageviews: 30, paths: 1, top: [] },
+              tools: { visits: 25, visitorDays: 22, pageviews: 25, paths: 2, top: [] },
+            },
+            top: [],
+          },
+          pathPages: {
+            endpoint: 'metrics/expanded?type=path&utmSource=chatgpt.com',
+            availability: 'available',
+            reason: null,
+            basis: 'sum-of-daily-values',
+            daysReported: 28,
+            paths: 6,
+            pricingViews: 12,
+            top: [],
+          },
+          events: {
+            endpoint: 'metrics?type=event&utmSource=chatgpt.com',
+            availability: 'available',
+            reason: null,
+            basis: 'sum-of-daily-values',
+            daysReported: 28,
+            outcomeMetrics: { signUps: 4, proConversions: 1, apiActions: 0, mcpActions: 1 },
+            top: [],
+          },
+        },
+      },
+    };
+    const { baseline, markdown } = build(snapshots);
+    const w28 = windowOf(baseline.referrals, '28d');
+    assert.deepEqual(w28.metrics, {
+      sessions: snapshots.umami.totals.visits,
+      dashboardLaunches: 18_500,
+      pricingViews: 1_250,
+      signUps: 42,
+      proConversions: 7,
+      activations: null,
+      apiActions: 5,
+      mcpActions: 3,
+    });
+    assert.equal(baseline.referrals.segments.length, 3);
+    assert.equal(
+      baseline.referrals.segments.find((s) => s.referrerFamily === 'chatgpt' && s.landingPageFamily === 'tools').metrics.sessions,
+      25,
+    );
+    assert.match(markdown, /\| ChatGPT \| 165 \| 140 \|/);
+    assert.match(markdown, /\| Tools \| 25 \|/);
+  });
 });
 
 describe('weekly baseline: AI surfaces and context', () => {
@@ -421,6 +523,37 @@ describe('weekly baseline: AI surfaces and context', () => {
     }
     assert.deepEqual(baseline.aiObservations, []);
     assert.match(markdown, /Actual observations: 0\./);
+  });
+
+  it('points the Google AI Overview row at the aio snapshot without counting it as reviewed-query coverage', async () => {
+    const aio = {
+      observedAt: `${DATE}T06:01:00.000Z`,
+      availability: 'available',
+      totalCitations: 102,
+      uniqueUrls: 31,
+    };
+    const without = build(await allSnapshots());
+    const { baseline, markdown } = build({ ...(await allSnapshots()), aio });
+    const overview = baseline.aiSurfaces.find((surface) => surface.platform === 'google_ai_overview');
+    assert.equal(overview.status, 'unavailable');
+    assert.equal(overview.reason, aiOverviewSurfaceReason(aio));
+    assert.match(overview.reason, /DataForSEO Labs reports 102 US Google searches .* across 31 URLs/);
+    // The scorecard lives in scorecards/, so the snapshot link climbs one level.
+    assert.match(markdown, /\| Google AI Overview \| Unavailable — .*\[aio\/2026-11-02\.md\]\(\.\.\/aio\/2026-11-02\.md\)/);
+    for (const surface of baseline.aiSurfaces.filter((entry) => entry.platform !== 'google_ai_overview')) {
+      assert.equal(surface.reason, AI_SURFACE_REASON);
+    }
+    assert.deepEqual(baseline.aiObservations, []);
+    assert.match(markdown, /Actual observations: 0\./);
+    assert.equal(baseline.observedAt, without.baseline.observedAt, 'the aio snapshot does not move the observation time');
+    assert.match(aiOverviewSurfaceReason({ ...aio, availability: 'partial' }), /reports at least 102/);
+  });
+
+  it('refuses an aio snapshot from another day', async () => {
+    const aio = { observedAt: '2026-11-01T06:00:00.000Z', availability: 'available', totalCitations: 1, uniqueUrls: 1 };
+    assert.throws(() => build({ gsc: null, aio }), /Search Console snapshot/);
+    const snapshots = await allSnapshots();
+    assert.throws(() => build({ ...snapshots, aio }), /aio snapshot was observed on 2026-11-01, not 2026-11-02/);
   });
 
   it('carries the comparable context but not the previous limitations', async () => {
@@ -466,7 +599,7 @@ describe('weekly baseline: the committed template', () => {
 
   it('starts a new series, instead of failing, when query-set.json has moved past the template', async () => {
     assert.notEqual(template.querySetId, currentQuerySet.querySetId);
-    const { baseline, markdown, compared } = await weekOf('2026-11-17', template);
+    const { baseline, markdown, compared } = await weekOf('2026-12-01', template);
     assert.equal(compared, false);
     assert.equal(baseline.querySetId, currentQuerySet.querySetId);
     assert.match(markdown, new RegExp(`Not compared with \`${template.baselineId}\`: it was measured with query set`));
@@ -474,7 +607,7 @@ describe('weekly baseline: the committed template', () => {
   });
 
   it('carries the site-wide context and the reviewed queue forward, without the template edit note', async () => {
-    const { baseline } = await weekOf('2026-11-17', template);
+    const { baseline } = await weekOf('2026-12-01', template);
     for (const field of ['geography', 'locale', 'device']) {
       assert.match(baseline.collectionContext[field], /site-wide aggregates/);
       assert.equal(baseline.collectionContext[field], template.collectionContext[field]);
@@ -486,10 +619,31 @@ describe('weekly baseline: the committed template', () => {
   });
 
   it('compares the following week within the new series', async () => {
-    const first = await weekOf('2026-11-17', template);
-    const { markdown, compared } = await weekOf('2026-11-24', first.baseline);
+    const first = await weekOf('2026-12-01', template);
+    const { markdown, compared } = await weekOf('2026-12-08', first.baseline);
     assert.equal(compared, true);
-    assert.match(markdown, /Compared `2026-11-17` with `2026-11-24`\./);
+    assert.match(markdown, /Compared `2026-12-01` with `2026-12-08`\./);
     assert.match(markdown, /Geography: All countries \(site-wide aggregates\)/);
+  });
+
+  it('hydrates declaredPages from the previous GSC snapshot when the previous baseline predates the field', async () => {
+    const prevBaseline = readJson('docs/research/seo-ai-visibility/baselines/2026-12-08.json');
+    const prevGsc = readJson('docs/research/seo-ai-visibility/gsc/2026-12-08.json');
+    const currGsc = readJson('docs/research/seo-ai-visibility/gsc/2026-12-15.json');
+    const { baseline, markdown, compared } = buildWeeklyBaseline({
+      date: '2026-12-15',
+      snapshots: { gsc: currGsc },
+      querySet: currentQuerySet,
+      previous: prevBaseline,
+      previousGsc: prevGsc,
+      repositoryRevision: REVISION,
+    });
+    assert.equal(compared, true);
+    assert.equal(baseline.search.googleSearchConsole.windows[0].declaredPages, 810);
+    assert.match(
+      markdown,
+      /- Declared inventory changes: googleSearchConsole \(28d\): declared 1087 → 810 \(-277\), indexed 954 → 785 \(-169\), indexed share 87\.8% → 96\.9%/,
+    );
+    assert.match(markdown, /- Indexing regressions: none or unavailable/);
   });
 });

@@ -170,6 +170,7 @@ export const PANEL_SCOPE_BEHAVIOUR: Readonly<Record<string, PanelScopeBehaviour>
   'threat-timeline': 'unsupported', // Threat Timeline
   'strategic-posture': 'unsupported', // AI Strategic Posture
   forecast: 'unsupported', // AI Forecasts
+  'investigation-war-room': 'global', // Investigation War Room
   cii: 'filters', // Country Instability
   'strategic-risk': 'unsupported', // Strategic Risk Overview
   'gdelt-intel': 'unsupported', // Live Intelligence
@@ -195,12 +196,14 @@ export const PANEL_SCOPE_BEHAVIOUR: Readonly<Record<string, PanelScopeBehaviour>
   'radiation-watch': 'filters', // Radiation Watch
   'thermal-escalation': 'unsupported', // Thermal Escalation
   'oref-sirens': 'unsupported', // Israel Sirens
+  'ukraine-sirens': 'unsupported', // Ukraine Sirens
   'telegram-intel': 'unsupported', // Telegram Intel
   'x-intel': 'unsupported', // X News Accounts
-  'national-debt': 'unsupported', // Global Debt Clock
+  'national-debt': 'unsupported', // National Debt Clock
   'cross-source-signals': 'unsupported', // Cross-Source Signals
   'regional-intelligence': 'unsupported', // Regional Intelligence
   deduction: 'unsupported', // Deduct Situation
+  'media-perspective': 'unsupported', // Media Perspective
   'geo-hubs': 'unsupported', // Geopolitical Hubs
 });
 
@@ -219,6 +222,7 @@ export const PANEL_SCOPE_REASONS: Readonly<Record<string, string>> = Object.free
   'threat-timeline': 'Server top stories are cut before the panel; items carry a headline and coordinates, not a country.',
   'satellite-fires': 'Covers 9 fixed countries only: for any other focus an empty list would read as "no fires" when the feed does not look there.',
   'oref-sirens': 'Covers Israel only: filtering by country adds nothing, and an empty list for another focus would read as quiet.',
+  'ukraine-sirens': 'Covers Ukraine only: filtering by country adds nothing, and an empty list for another focus would read as quiet.',
   'ukmto-incidents': 'Incidents sit in sea areas (Red Sea, Gulf of Aden) that belong to no single country; needs a sea-area to countries table.',
   'trade-policy': 'Six data sets of mixed shape; tariffs and customs revenue are US-only.',
   'regional-intelligence': 'Boards are macro regions, not countries: needs a region chosen from the focus, not a filter.',
@@ -226,6 +230,7 @@ export const PANEL_SCOPE_REASONS: Readonly<Record<string, string>> = Object.free
   'live-webcams': 'Feeds belong to five regions, some to none ("Space"); the region pill travels with the tab instead.',
   'windy-webcams': 'At most 4 pinned cameras the user chose: filtering them hides the user\'s own pins.',
   'cross-source-signals': 'Signals name a theatre, not a country.',
+  'media-perspective': 'Stories are news clusters with no subject country, and the Countries tab has its own country picker.',
   'strategic-risk': 'A composite overview already cut to the top 5 countries and zones.',
   cascade: 'Driven by the infrastructure node the user picks, not by country.',
   'gdelt-intel': 'Fetched per topic; a country filter would need a new query.',

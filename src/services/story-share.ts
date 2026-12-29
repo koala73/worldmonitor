@@ -34,18 +34,6 @@ export function generateStoryDeepLink(
   return `${getCanonicalApiOrigin()}/api/story?${params.toString()}`;
 }
 
-// Parse deep link parameters
-export function parseStoryParams(url: URL): { countryCode: string; type: string } | null {
-  const countryCode = url.searchParams.get('c');
-  if (!countryCode) return null;
-  const safeCountryCode = sanitizeCountryCode(countryCode);
-  if (!safeCountryCode) return null;
-  return {
-    countryCode: safeCountryCode,
-    type: sanitizeStoryType(url.searchParams.get('t'))
-  };
-}
-
 // Share text templates for different platforms
 export const shareTexts = {
   twitter: (data: StoryData) =>

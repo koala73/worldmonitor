@@ -142,18 +142,6 @@ export function getMoverRecordStrings(): string[] {
   return formatMoverRecords(records);
 }
 
-/** Test hook: reset module state. */
-export function resetClsMoverTrackingForTesting(): void {
-  observer?.disconnect();
-  observer = null;
-  if (onPageShow && typeof window !== 'undefined') window.removeEventListener('pageshow', onPageShow);
-  onPageShow = null;
-  records = [];
-  cache = null;
-  lastRefresh = 0;
-  started = false;
-}
-
 /**
  * Start shift-time geometry tracking. Browser-only, idempotent, and inert
  * when PerformanceObserver/layout-shift is unavailable. Reads ~80 panel rects

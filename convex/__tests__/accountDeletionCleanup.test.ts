@@ -1,6 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Doc } from "../_generated/dataModel";
+import { internal } from "../_generated/api";
 import { runEraseBatch } from "../accountDeletion/batches";
 import { ERASE_WRITE_BUDGET, tombstoneUserId } from "../accountDeletion/registry";
 import { getFeaturesForPlan } from "../lib/entitlements";
@@ -152,6 +153,58 @@ describe("account deletion cleanup", () => {
     });
     await t.run((ctx) => runEraseBatch(ctx, deletionId));
     expect(await t.run((ctx) => ctx.db.query("entitlements").collect())).toEqual([]);
+  });
+
+  // A seat accepted by another account keeps the address it was sent to, which
+  // its holder may have since given up. Whoever verifies that address later
+  // must not be able to revoke the seat by deleting their own account.
+  async function seedSeatSentToThisAddress(t: ReturnType<typeof convexTest>) {
+    return t.run(async (ctx) => {
+      const accepted = await ctx.db.insert("businessProGrants", {
+        businessSubscriptionId: "sub_other_team", ownerUserId: "user_other_owner",
+        inviteeEmail: EMAIL, domain: "example.com", status: "accepted",
+        inviteeUserId: "user_seat_holder", createdAt: NOW, acceptedAt: NOW, expiresAt: END,
+      });
+      const pending = await ctx.db.insert("businessProGrants", {
+        businessSubscriptionId: "sub_third_team", ownerUserId: "user_third_owner",
+        inviteeEmail: EMAIL, domain: "example.com", status: "pending",
+        createdAt: NOW, expiresAt: END,
+      });
+      await ctx.db.insert("entitlements", {
+        userId: "user_seat_holder", planKey: "pro_monthly",
+        features: getFeaturesForPlan("pro_monthly"), validUntil: END, updatedAt: NOW,
+      });
+      return { accepted, pending };
+    });
+  }
+
+  async function expectSeatHolderKeepsSeat(
+    t: ReturnType<typeof convexTest>,
+    ids: { accepted: Doc<"businessProGrants">["_id"]; pending: Doc<"businessProGrants">["_id"] },
+  ) {
+    const grants = await t.run((ctx) => ctx.db.query("businessProGrants").collect());
+    expect(grants.map((grant) => grant._id)).toEqual([ids.accepted]);
+    const entitlement = await t.run((ctx) => ctx.db.query("entitlements")
+      .withIndex("by_userId", (q) => q.eq("userId", "user_seat_holder")).unique());
+    expect(entitlement?.planKey).toBe("pro_monthly");
+  }
+
+  test("keeps a seat another account accepted at the deleting account's address", async () => {
+    const t = convexTest(schema, modules);
+    const deletionId = await seedDeletion(t, "grants");
+    const ids = await seedSeatSentToThisAddress(t);
+    await t.run((ctx) => runEraseBatch(ctx, deletionId));
+    await expectSeatHolderKeepsSeat(t, ids);
+  });
+
+  test("the email-keyed repair also keeps a seat another account accepted", async () => {
+    const t = convexTest(schema, modules);
+    await seedDeletion(t, "external");
+    const ids = await seedSeatSentToThisAddress(t);
+    await t.mutation(internal.accountDeletion.batches.completeEmailKeyedErasure, {
+      userId: USER, verifiedEmail: EMAIL,
+    });
+    await expectSeatHolderKeepsSeat(t, ids);
   });
 
   test("anonymizes referee identity across batches without deleting or duplicating earned credits", async () => {

@@ -71,8 +71,8 @@ describe('api/mcp.ts — per-tool annotations coverage (v1.7.0)', () => {
     const tools = body.result?.tools ?? [];
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      mod.__testing__.TOOL_REGISTRY.map((tool) => tool.name).sort(),
-      'tools/list names must match TOOL_REGISTRY exactly',
+      mod.LISTED_TOOL_REGISTRY.map((tool) => tool.name).sort(),
+      'tools/list names must match LISTED_TOOL_REGISTRY exactly',
     );
     const failures = [];
     for (const t of tools) {

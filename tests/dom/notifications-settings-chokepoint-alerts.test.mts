@@ -58,10 +58,6 @@ vi.mock('@/services/entitlements', () => ({
   },
 }));
 
-vi.mock('@/services/market-watchlist', () => ({
-  getMarketWatchlistEntries: () => [],
-}));
-
 vi.mock('@/utils/country-chip-picker', () => ({
   loadFollowedCountriesSafe: () => [],
   mountCountryChipPicker: () => ({
@@ -116,7 +112,7 @@ beforeEach(() => {
   while (cleanups.length) cleanups.pop()?.();
   document.body.replaceChildren();
   channelMocks.getChannelsData.mockReset();
-  channelMocks.saveAlertRules.mockReset().mockResolvedValue(undefined);
+  channelMocks.saveAlertRules.mockReset().mockResolvedValue({});
 });
 
 afterAll(() => {

@@ -265,6 +265,21 @@ describe('travel risk draft for a Thailand, Vietnam and Indonesia trip', () => {
     for (const country of ['TH', 'VN', 'ID']) assert.equal(blockOf(document, 'access', country, 'Airspace').status, 'not_covered');
   });
 
+  it('carries the reason for a not-covered topic into the summary, not a bare label', () => {
+    const paragraph = document.summary.countries.find((country) => country.countryCode === 'TH').paragraph;
+    assert.match(
+      paragraph,
+      /Instability index: not covered \(the Country Instability Index scores \d+ countries and Thailand is not one of them\)/,
+    );
+    assert.match(
+      paragraph,
+      /Airspace: not covered \(this draft reads airspace restrictions for Thailand only from monitored airport NOTAMs and does not assess national airspace closures or overflight warnings\)/,
+    );
+    // A clause that stops at the label reads as "nothing to report", which is
+    // the opposite of what a not-covered block means.
+    assert.doesNotMatch(paragraph, /not covered[;.]/);
+  });
+
   it('lists disrupted airports first and marks the ones serving listed cities', () => {
     const airports = blockOf(document, 'access', 'TH', 'Monitored airports');
     assert.equal(airports.status, 'reported');
@@ -328,6 +343,14 @@ describe('travel risk draft with missing data', () => {
     assert.match(markdown, /\| unavailable: the source snapshot is not in the cache \|/);
   });
 
+  it('carries each unavailable reason into the summary, not a bare label', () => {
+    const { document } = buildTravelRiskResult(TRIP, sourcesDown(), NOW);
+    const paragraph = document.summary.countries.find((country) => country.countryCode === 'TH').paragraph;
+    assert.match(paragraph, /Armed conflict events: unavailable \(the source snapshot is not in the cache\)/);
+    assert.match(paragraph, /Curated hotspots: unavailable \(the hotspot model could not run: the read failed\)/);
+    assert.doesNotMatch(paragraph, /unavailable[;.]/, 'every unavailable clause names why');
+  });
+
   it('keeps the seasonal calendar when every live feed is down, because it does not read them', () => {
     const { document } = buildTravelRiskResult(TRIP, sourcesDown(), NOW);
     assert.equal(blockOf(document, 'hazards', 'TH', 'Seasonal hazards').status, 'reported');
@@ -372,6 +395,28 @@ describe('travel risk draft with missing data', () => {
     const vn = blockOf(document, 'hazards', 'VN', 'Weather alerts');
     assert.equal(vn.status, 'reported');
     assert.match(vn.statement, /WMO SWIC.*did not refresh/);
+  });
+
+  it('says which earthquake agency did not refresh, with or without matching events', () => {
+    const sources = fullSources();
+    for (const value of [sources.feeds.earthquakes.value, { earthquakes: [] }]) {
+      sources.feeds.earthquakes = ok(value, { failedProviders: ['emsc'] });
+      const { document } = buildTravelRiskResult(TRIP, sources, NOW);
+      assert.match(blockOf(document, 'hazards', 'VN', 'Earthquakes').statement, /Note: EMSC did not refresh/);
+    }
+    sources.feeds.earthquakes = ok({ earthquakes: [] });
+    assert.doesNotMatch(blockOf(buildTravelRiskResult(TRIP, sources, NOW).document, 'hazards', 'VN', 'Earthquakes').statement, /did not refresh/);
+  });
+
+  it('notes a failed provider in the sources table', () => {
+    const sources = fullSources();
+    sources.feeds.earthquakes = ok(sources.feeds.earthquakes.value, { failedProviders: ['emsc', 'nrcan'] });
+    sources.feeds.weather = ok(sources.feeds.weather.value, { failedProviders: ['swic'] });
+    const { document } = buildTravelRiskResult(TRIP, sources, NOW);
+    const note = (pattern) => document.sources.find((row) => pattern.test(row.source)).note;
+    assert.equal(note(/^Earthquakes/), 'EMSC and Natural Resources Canada did not refresh at the last update');
+    assert.equal(note(/^Weather|weather alerts/i), 'WMO SWIC did not refresh at the last update');
+    assert.equal(document.sources.filter((row) => /did not refresh/.test(row.note ?? '')).length, 2);
   });
 
   it('neutralises Markdown and HTML in feed text so a headline cannot add links, images or tags', () => {

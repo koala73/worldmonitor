@@ -30,6 +30,7 @@
         "https://www.npmjs.com/package/worldmonitor",
         "https://x.com/worldmonitorai",
         "https://x.com/eliehabib",
+        "https://www.youtube.com/@WorldMonitorai",
         "https://www.wired.com/story/world-monitor-elie-habib/"
       ]
     }
@@ -118,6 +119,8 @@
                       "features",
                       "pro-intelligence-suite",
                       "data-sources",
+                      "data-sources/news-and-feed-aggregation",
+                      "data-sources/energy-and-aviation-pipelines",
                       "global-procurement-intelligence",
                       "hotspots"
                     ]
@@ -196,7 +199,8 @@
                     "group": "News methodology",
                     "pages": [
                       "methodology/news-digest-and-briefing",
-                      "methodology/news-credibility"
+                      "methodology/news-credibility",
+                      "methodology/physical-verification"
                     ]
                   },
                   {
@@ -256,6 +260,7 @@
                 "pages": [
                   "map-engine",
                   "orbital-surveillance",
+                  "orbital-watch",
                   "military-tracking",
                   "maritime-intelligence",
                   "natural-disasters",
@@ -375,6 +380,7 @@
                   "mcp-jmespath",
                   "mcp-error-catalog",
                   "api-oauth",
+                  "enterprise-managed-auth",
                   "api-notifications"
                 ]
               }
@@ -417,18 +423,21 @@
           },
           {
             "tab": "API Reference",
-            "openapi": "api/worldmonitor.openapi.yaml",
-            "groups": [
+            "dropdowns": [
               {
-                "group": "Overview",
+                "dropdown": "Overview",
+                "icon": "book-open",
                 "pages": [
                   "api-reference",
+                  "armed-conflicts-python",
+                  "chokepoint-status-api",
                   "api-versioning"
                 ]
               },
               {
-                "group": "Geopolitical",
-                "pages": [
+                "dropdown": "Geopolitical",
+                "icon": "globe",
+                "groups": [
                   {
                     "group": "Conflicts",
                     "openapi": "api/ConflictService.openapi.yaml"
@@ -456,12 +465,21 @@
                   {
                     "group": "Sanctions",
                     "openapi": "api/SanctionsService.openapi.yaml"
+                  },
+                  {
+                    "group": "Safety",
+                    "openapi": "api/SafetyService.openapi.yaml"
+                  },
+                  {
+                    "group": "Scorecards",
+                    "openapi": "api/ScorecardService.openapi.yaml"
                   }
                 ]
               },
               {
-                "group": "Natural Events",
-                "pages": [
+                "dropdown": "Natural Events",
+                "icon": "volcano",
+                "groups": [
                   {
                     "group": "Natural Disasters",
                     "openapi": "api/NaturalService.openapi.yaml"
@@ -489,8 +507,9 @@
                 ]
               },
               {
-                "group": "Economy & Markets",
-                "pages": [
+                "dropdown": "Economy & Markets",
+                "icon": "chart-line",
+                "groups": [
                   {
                     "group": "Economic",
                     "openapi": "api/EconomicService.openapi.yaml"
@@ -526,8 +545,9 @@
                 ]
               },
               {
-                "group": "Infrastructure & Transport",
-                "pages": [
+                "dropdown": "Infrastructure & Transport",
+                "icon": "plane",
+                "groups": [
                   {
                     "group": "Aviation",
                     "openapi": "api/AviationService.openapi.yaml"
@@ -543,12 +563,23 @@
                   {
                     "group": "Resilience",
                     "openapi": "api/ResilienceService.openapi.yaml"
+                  },
+                  {
+                    "group": "Shipping v2",
+                    "openapi": "api/ShippingV2Service.openapi.yaml"
+                  },
+                  {
+                    "group": "Shipping v2 webhooks",
+                    "pages": [
+                      "api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed"
+                    ]
                   }
                 ]
               },
               {
-                "group": "Health & Environment",
-                "pages": [
+                "dropdown": "Health & Environment",
+                "icon": "heart-pulse",
+                "groups": [
                   {
                     "group": "Public Health",
                     "openapi": "api/HealthService.openapi.yaml"
@@ -560,12 +591,17 @@
                   {
                     "group": "Webcams",
                     "openapi": "api/WebcamService.openapi.yaml"
+                  },
+                  {
+                    "group": "Orbital",
+                    "openapi": "api/OrbitalService.openapi.yaml"
                   }
                 ]
               },
               {
-                "group": "Other",
-                "pages": [
+                "dropdown": "Other",
+                "icon": "layer-group",
+                "groups": [
                   {
                     "group": "News",
                     "openapi": "api/NewsService.openapi.yaml"
@@ -585,6 +621,30 @@
                   {
                     "group": "Batch",
                     "openapi": "api/BatchService.openapi.yaml"
+                  },
+                  {
+                    "group": "Scenarios",
+                    "openapi": "api/ScenarioService.openapi.yaml"
+                  },
+                  {
+                    "group": "Company Monitoring",
+                    "openapi": "api/CompanyMonitoringService.openapi.yaml"
+                  },
+                  {
+                    "group": "Feedback",
+                    "openapi": "api/FeedbackService.openapi.yaml"
+                  },
+                  {
+                    "group": "Leads",
+                    "openapi": "api/LeadsService.openapi.yaml"
+                  },
+                  {
+                    "group": "Investigations",
+                    "openapi": "api/InvestigationsService.openapi.yaml"
+                  },
+                  {
+                    "group": "Incidents",
+                    "openapi": "api/IncidentsService.openapi.yaml"
                   }
                 ]
               }
@@ -633,7 +693,8 @@
         "footer": {
           "socials": {
             "github": "https://github.com/koala73/worldmonitor",
-            "x": "https://x.com/worldmonitorai"
+            "x": "https://x.com/worldmonitorai",
+            "youtube": "https://www.youtube.com/@WorldMonitorai"
           },
           "links": [
             {
@@ -663,6 +724,10 @@
                 {
                   "label": "X",
                   "href": "https://x.com/worldmonitorai"
+                },
+                {
+                  "label": "YouTube",
+                  "href": "https://www.youtube.com/@WorldMonitorai"
                 },
                 {
                   "label": "状态",
@@ -722,6 +787,8 @@
                       "zh/features",
                       "zh/pro-intelligence-suite",
                       "zh/data-sources",
+                      "zh/data-sources/news-and-feed-aggregation",
+                      "zh/data-sources/energy-and-aviation-pipelines",
                       "zh/global-procurement-intelligence",
                       "zh/hotspots"
                     ]
@@ -800,7 +867,8 @@
                     "group": "新闻方法论",
                     "pages": [
                       "zh/methodology/news-digest-and-briefing",
-                      "zh/methodology/news-credibility"
+                      "zh/methodology/news-credibility",
+                      "zh/methodology/physical-verification"
                     ]
                   },
                   {
@@ -857,6 +925,7 @@
                 "pages": [
                   "zh/map-engine",
                   "zh/orbital-surveillance",
+                  "zh/orbital-watch",
                   "zh/military-tracking",
                   "zh/maritime-intelligence",
                   "zh/natural-disasters",
@@ -976,6 +1045,7 @@
                   "zh/mcp-jmespath",
                   "zh/mcp-error-catalog",
                   "zh/api-oauth",
+                  "zh/enterprise-managed-auth",
                   "zh/api-notifications"
                 ]
               }
@@ -1018,18 +1088,21 @@
           },
           {
             "tab": "API 参考",
-            "openapi": "api/worldmonitor.openapi.yaml",
-            "groups": [
+            "dropdowns": [
               {
-                "group": "概览",
+                "dropdown": "概览",
+                "icon": "book-open",
                 "pages": [
                   "zh/api-reference",
+                  "zh/armed-conflicts-python",
+                  "zh/chokepoint-status-api",
                   "zh/api-versioning"
                 ]
               },
               {
-                "group": "地缘政治",
-                "pages": [
+                "dropdown": "地缘政治",
+                "icon": "globe",
+                "groups": [
                   {
                     "group": "冲突",
                     "openapi": "api/ConflictService.openapi.yaml"
@@ -1057,12 +1130,21 @@
                   {
                     "group": "制裁",
                     "openapi": "api/SanctionsService.openapi.yaml"
+                  },
+                  {
+                    "group": "安全",
+                    "openapi": "api/SafetyService.openapi.yaml"
+                  },
+                  {
+                    "group": "评分卡",
+                    "openapi": "api/ScorecardService.openapi.yaml"
                   }
                 ]
               },
               {
-                "group": "自然事件",
-                "pages": [
+                "dropdown": "自然事件",
+                "icon": "volcano",
+                "groups": [
                   {
                     "group": "自然灾害",
                     "openapi": "api/NaturalService.openapi.yaml"
@@ -1090,8 +1172,9 @@
                 ]
               },
               {
-                "group": "经济与市场",
-                "pages": [
+                "dropdown": "经济与市场",
+                "icon": "chart-line",
+                "groups": [
                   {
                     "group": "经济",
                     "openapi": "api/EconomicService.openapi.yaml"
@@ -1127,8 +1210,9 @@
                 ]
               },
               {
-                "group": "基础设施与交通",
-                "pages": [
+                "dropdown": "基础设施与交通",
+                "icon": "plane",
+                "groups": [
                   {
                     "group": "航空",
                     "openapi": "api/AviationService.openapi.yaml"
@@ -1144,12 +1228,23 @@
                   {
                     "group": "韧性",
                     "openapi": "api/ResilienceService.openapi.yaml"
+                  },
+                  {
+                    "group": "航运 v2",
+                    "openapi": "api/ShippingV2Service.openapi.yaml"
+                  },
+                  {
+                    "group": "航运 v2 Webhook",
+                    "pages": [
+                      "zh/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed"
+                    ]
                   }
                 ]
               },
               {
-                "group": "健康与环境",
-                "pages": [
+                "dropdown": "健康与环境",
+                "icon": "heart-pulse",
+                "groups": [
                   {
                     "group": "公共卫生",
                     "openapi": "api/HealthService.openapi.yaml"
@@ -1161,12 +1256,17 @@
                   {
                     "group": "网络摄像头",
                     "openapi": "api/WebcamService.openapi.yaml"
+                  },
+                  {
+                    "group": "轨道",
+                    "openapi": "api/OrbitalService.openapi.yaml"
                   }
                 ]
               },
               {
-                "group": "其他",
-                "pages": [
+                "dropdown": "其他",
+                "icon": "layer-group",
+                "groups": [
                   {
                     "group": "新闻",
                     "openapi": "api/NewsService.openapi.yaml"
@@ -1186,6 +1286,30 @@
                   {
                     "group": "批量",
                     "openapi": "api/BatchService.openapi.yaml"
+                  },
+                  {
+                    "group": "情景",
+                    "openapi": "api/ScenarioService.openapi.yaml"
+                  },
+                  {
+                    "group": "公司监测",
+                    "openapi": "api/CompanyMonitoringService.openapi.yaml"
+                  },
+                  {
+                    "group": "反馈",
+                    "openapi": "api/FeedbackService.openapi.yaml"
+                  },
+                  {
+                    "group": "线索",
+                    "openapi": "api/LeadsService.openapi.yaml"
+                  },
+                  {
+                    "group": "调查",
+                    "openapi": "api/InvestigationsService.openapi.yaml"
+                  },
+                  {
+                    "group": "公共安全事件",
+                    "openapi": "api/IncidentsService.openapi.yaml"
                   }
                 ]
               }
@@ -1209,7 +1333,8 @@
   "footer": {
     "socials": {
       "github": "https://github.com/koala73/worldmonitor",
-      "x": "https://x.com/worldmonitorai"
+      "x": "https://x.com/worldmonitorai",
+      "youtube": "https://www.youtube.com/@WorldMonitorai"
     },
     "links": [
       {
@@ -1239,6 +1364,10 @@
           {
             "label": "X",
             "href": "https://x.com/worldmonitorai"
+          },
+          {
+            "label": "YouTube",
+            "href": "https://www.youtube.com/@WorldMonitorai"
           },
           {
             "label": "Status",
@@ -1276,6 +1405,386 @@
     {
       "source": "/contact",
       "destination": "/support"
+    },
+    {
+      "source": "/terminal-dashboard",
+      "destination": "/cli-dashboard"
+    },
+    {
+      "source": "/desktop",
+      "destination": "/desktop-app"
+    },
+    {
+      "source": "/oauth-server",
+      "destination": "/api-oauth"
+    },
+    {
+      "source": "/wm-analyst",
+      "destination": "/panels/chat-analyst"
+    },
+    {
+      "source": "/methodology/country-instability-index",
+      "destination": "/country-instability-index"
+    },
+    {
+      "source": "/notifications",
+      "destination": "/api-notifications"
+    },
+    {
+      "source": "/mcp/overview",
+      "destination": "/mcp-overview"
+    },
+    {
+      "source": "/mcp/tools",
+      "destination": "/mcp-tools-reference"
+    },
+    {
+      "source": "/mcp-tools/historical",
+      "destination": "/mcp-tools/historical-intelligence"
+    },
+    {
+      "source": "/shipping-chokepoint-status-api",
+      "destination": "/chokepoint-status-api"
+    },
+    {
+      "source": "/api-reference/shipping-chokepoint-status-api",
+      "destination": "/chokepoint-status-api"
+    },
+    {
+      "source": "/global-procurement",
+      "destination": "/global-procurement-intelligence"
+    },
+    {
+      "source": "/procurement-intelligence",
+      "destination": "/global-procurement-intelligence"
+    },
+    {
+      "source": "/api",
+      "destination": "/api-reference"
+    },
+    {
+      "source": "/zh/mcp",
+      "destination": "/zh/mcp-overview"
+    },
+    {
+      "source": "/self-hosting/llm-configuration",
+      "destination": "/self-hosting"
+    },
+    {
+      "source": "/ai-configuration",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/webhooks",
+      "destination": "/api-notifications"
+    },
+    {
+      "source": "/troubleshooting",
+      "destination": "/support"
+    },
+    {
+      "source": "/zh/docs/getting-started",
+      "destination": "/zh/getting-started"
+    },
+    {
+      "source": "/accounts-signup",
+      "destination": "/accounts"
+    },
+    {
+      "source": "/analyst",
+      "destination": "/panels/chat-analyst"
+    },
+    {
+      "source": "/terminal",
+      "destination": "/cli-dashboard"
+    },
+    {
+      "source": "/api-quickstart",
+      "destination": "/usage-quickstart"
+    },
+    {
+      "source": "/morning-brief",
+      "destination": "/morning-world-risk-brief"
+    },
+    {
+      "source": "/incident-feed-api",
+      "destination": "/incident-feed"
+    },
+    {
+      "source": "/notification-webhooks",
+      "destination": "/api-notifications"
+    },
+    {
+      "source": "/open-datasets/chokepoint-status",
+      "destination": "/chokepoint-status-api"
+    },
+    {
+      "source": "/ai",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/ai-features",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/ai-providers",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/panels/ai-insights",
+      "destination": "/ai-intelligence"
+    },
+    {
+      "source": "/api-reference/authentication",
+      "destination": "/usage-auth"
+    },
+    {
+      "source": "/market-data",
+      "destination": "/finance-data"
+    },
+    {
+      "source": "/hyperliquid-flow",
+      "destination": "/finance-data"
+    },
+    {
+      "source": "/methodology/data-sources",
+      "destination": "/data-sources"
+    },
+    {
+      "source": "/data-sources/finance-and-economics",
+      "destination": "/data-sources"
+    },
+    {
+      "source": "/self-hosting/troubleshooting",
+      "destination": "/self-hosting"
+    },
+    {
+      "source": "/methodology/chokepoint-disruption-scoring",
+      "destination": "/methodology/chokepoints"
+    },
+    {
+      "source": "/methodology/source-credibility",
+      "destination": "/methodology/news-credibility"
+    },
+    {
+      "source": "/methodology/sdmx-lbs",
+      "destination": "/methodology/capital-flows"
+    },
+    {
+      "source": "/panels/social-velocity",
+      "destination": "/panels/indicators-and-signals"
+    },
+    {
+      "source": "/supply-chain",
+      "destination": "/panels/supply-chain"
+    },
+    {
+      "source": "/map-layers",
+      "destination": "/features"
+    },
+    {
+      "source": "/layers",
+      "destination": "/features"
+    },
+    {
+      "source": "/live-tv",
+      "destination": "/features"
+    },
+    {
+      "source": "/desktop-application",
+      "destination": "/desktop-app"
+    },
+    {
+      "source": "/news-feeds",
+      "destination": "/panels/news-feeds"
+    },
+    {
+      "source": "/ai-forecasts",
+      "destination": "/panels/forecast"
+    },
+    {
+      "source": "/algorithms/geographic-convergence",
+      "destination": "/geographic-convergence"
+    },
+    {
+      "source": "/algorithms/country-instability-index",
+      "destination": "/country-instability-index"
+    },
+    {
+      "source": "/zh/api-reference/aviationservice/:slug*",
+      "destination": "/api-reference/aviationservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/batchservice/:slug*",
+      "destination": "/api-reference/batchservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/climateservice/:slug*",
+      "destination": "/api-reference/climateservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/commerceservice/:slug*",
+      "destination": "/api-reference/commerceservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/companymonitoringservice/:slug*",
+      "destination": "/api-reference/companymonitoringservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/conflictservice/:slug*",
+      "destination": "/api-reference/conflictservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/consumerpricesservice/:slug*",
+      "destination": "/api-reference/consumerpricesservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/cyberservice/:slug*",
+      "destination": "/api-reference/cyberservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/displacementservice/:slug*",
+      "destination": "/api-reference/displacementservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/economicservice/:slug*",
+      "destination": "/api-reference/economicservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/feedbackservice/:slug*",
+      "destination": "/api-reference/feedbackservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/forecastservice/:slug*",
+      "destination": "/api-reference/forecastservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/givingservice/:slug*",
+      "destination": "/api-reference/givingservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/healthservice/:slug*",
+      "destination": "/api-reference/healthservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/imageryservice/:slug*",
+      "destination": "/api-reference/imageryservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/infrastructureservice/:slug*",
+      "destination": "/api-reference/infrastructureservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/intelligenceservice/:slug*",
+      "destination": "/api-reference/intelligenceservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/investigationsservice/:slug*",
+      "destination": "/api-reference/investigationsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/leadsservice/:slug*",
+      "destination": "/api-reference/leadsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/maritimeservice/:slug*",
+      "destination": "/api-reference/maritimeservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/marketservice/:slug*",
+      "destination": "/api-reference/marketservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/militaryservice/:slug*",
+      "destination": "/api-reference/militaryservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/naturalservice/:slug*",
+      "destination": "/api-reference/naturalservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/newsservice/:slug*",
+      "destination": "/api-reference/newsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/orbitalservice/:slug*",
+      "destination": "/api-reference/orbitalservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/positiveeventsservice/:slug*",
+      "destination": "/api-reference/positiveeventsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/predictionservice/:slug*",
+      "destination": "/api-reference/predictionservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/radiationservice/:slug*",
+      "destination": "/api-reference/radiationservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/researchservice/:slug*",
+      "destination": "/api-reference/researchservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/resilienceservice/:slug*",
+      "destination": "/api-reference/resilienceservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/safetyservice/:slug*",
+      "destination": "/api-reference/safetyservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/sanctionsservice/:slug*",
+      "destination": "/api-reference/sanctionsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/scenarioservice/:slug*",
+      "destination": "/api-reference/scenarioservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/scorecardservice/:slug*",
+      "destination": "/api-reference/scorecardservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/seismologyservice/:slug*",
+      "destination": "/api-reference/seismologyservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/shippingv2service/listwebhooks",
+      "destination": "/api-reference/shippingv2service/listwebhooks"
+    },
+    {
+      "source": "/zh/api-reference/shippingv2service/registerwebhook",
+      "destination": "/api-reference/shippingv2service/registerwebhook"
+    },
+    {
+      "source": "/zh/api-reference/shippingv2service/routeintelligence",
+      "destination": "/api-reference/shippingv2service/routeintelligence"
+    },
+    {
+      "source": "/zh/api-reference/supplychainservice/:slug*",
+      "destination": "/api-reference/supplychainservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/thermalservice/:slug*",
+      "destination": "/api-reference/thermalservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/tradeservice/:slug*",
+      "destination": "/api-reference/tradeservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/unrestservice/:slug*",
+      "destination": "/api-reference/unrestservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/webcamservice/:slug*",
+      "destination": "/api-reference/webcamservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/wildfireservice/:slug*",
+      "destination": "/api-reference/wildfireservice/:slug*"
     }
   ]
 }

@@ -1,11 +1,17 @@
 // Cmd+K finds a headline the dashboard no longer holds: the real SearchModal
 // and the real HeadlineHistorySearch provider, with the server answer faked.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 
 import en from '@/locales/en.json';
 
 vi.mock('@/config/commands', () => ({ getAllCommands: () => [] }));
+const rpc = vi.hoisted(() => ({ archive: vi.fn(), free: vi.fn() }));
+vi.mock('@/services/generated-rpc-clients', () => ({
+  NewsServiceClient: class { searchHeadlineArchive = rpc.archive; searchHeadlines = rpc.free; },
+}));
+vi.mock('@/services/rpc-client', () => ({ getRpcBaseUrl: () => '' }));
+vi.mock('@/services/premium-fetch', () => ({ premiumFetch: vi.fn() }));
 vi.mock('@/services/analytics', () => ({ trackSearchUsed: vi.fn() }));
 vi.mock('@/utils/focus-trap', () => ({
   createFocusTrap: () => ({ activate: vi.fn(), deactivate: vi.fn() }),
@@ -21,7 +27,7 @@ import {
   HeadlineHistorySearch,
   type HeadlineHistoryResultData,
 } from '@/app/headline-history-search';
-import type { HistoryHeadline } from '@/services/headline-history';
+import { searchHeadlineHistory, resetHeadlineHistoryAccess, type HistoryHeadline } from '@/services/headline-history';
 import { headlineTitleKey } from '@/shared/headline-title-key';
 
 const SEARCH_DEBOUNCE_MS = 180;
@@ -41,17 +47,16 @@ let selected: SearchResult[];
 let loadedNews: string[];
 let loadedText: Map<string, string>;
 
-beforeAll(async () => {
-  if (!i18next.isInitialized) {
-    await i18next.init({
+beforeAll(() => {
+  if (!i18nEngine.isInitialized) {
+    i18nEngine.init({
       lng: 'en',
       fallbackLng: 'en',
-      resources: { en: { translation: en as Record<string, unknown> } },
-      interpolation: { escapeValue: false },
+      resources: { en: en as Record<string, unknown> },
     });
   } else {
-    i18next.addResourceBundle('en', 'translation', en as Record<string, unknown>, true, true);
-    await i18next.changeLanguage('en');
+    i18nEngine.addResourceBundle('en', en as Record<string, unknown>, true, true);
+    i18nEngine.changeLanguage('en');
   }
 });
 
@@ -77,13 +82,14 @@ afterEach(async () => {
 });
 
 /** Wires the modal to the provider the way SearchManager does. */
-function openModal(viewport: 'desktop' | 'mobile' = 'desktop'): void {
+function openModal(viewport: 'desktop' | 'mobile' = 'desktop', premiumLang?: string): void {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: viewport === 'mobile' ? 600 : 1200 });
   modal = new SearchModal(document.body, { placeholder: 'Search' });
   const current = modal;
   registerLoadedNews();
   provider = new HeadlineHistorySearch({
-    fetchHeadlines: async (query) => {
+    fetchHeadlines: async (query, signal, onLimited) => {
+      if (premiumLang) return searchHeadlineHistory(query, { signal, onLimited, lang: premiumLang, premium: true, variant: 'full' });
       requests.push(query);
       if (failNextRequest) {
         failNextRequest = false;
@@ -100,6 +106,7 @@ function openModal(viewport: 'desktop' | 'mobile' = 'desktop'): void {
     isOpenable: (link) => link.startsWith('https://'),
     formatAge: (date) => `${Math.round((NOW - date.getTime()) / HOUR)}h ago`,
     setPending: (pending) => current.setResultsPending(pending),
+    setCoverage: coverage => current.setHistoryCoverage(coverage),
     setTimeout: (callback, delay) => setTimeout(callback, delay),
     clearTimeout: (timer) => clearTimeout(timer),
     now: () => Date.now(),
@@ -241,13 +248,6 @@ describe('Cmd+K headline history', () => {
     ]);
   });
 
-  it('keeps a server match whose words are in another order than typed', async () => {
-    serverAnswers.set('iran sanctions', [headline('Sanctions on Iran widen after talks', 'https://www.reuters.com/widen')]);
-    openModal();
-    await search('Iran sanctions');
-    expect(rows().map((row) => row.title)).toEqual(['Sanctions on Iran widen after talks']);
-  });
-
   it('asks once per settled query, not per keystroke, and not again when its own results arrive', async () => {
     serverAnswers.set('hormuz', [headline('Strait of Hormuz tanker seized', 'https://www.reuters.com/hormuz')]);
     openModal();
@@ -273,7 +273,7 @@ describe('Cmd+K headline history', () => {
     expect(requests).toEqual(['hormuz']);
   });
 
-  it('says there are no results once the server has answered with none, or failed', async () => {
+  it('distinguishes a complete empty answer from failed history and clears the warning', async () => {
     openModal();
     type('zzzqqq');
     await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
@@ -285,7 +285,42 @@ describe('Cmd+K headline history', () => {
     failNextRequest = true;
     await search('yyywww');
     expect(document.querySelector('[data-search-pending]')).toBeNull();
-    expect(document.querySelector('.search-empty')?.textContent).toContain('No results');
+    expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('Headline history is unavailable');
+    expect(document.querySelector('.search-empty')?.textContent).not.toContain('No results');
+    await search('');
+    expect(document.querySelector('[data-search-coverage]')).toBeNull();
+    await search('zzzqqq');
+    expect(document.querySelector('[data-search-coverage]')).toBeNull();
+  });
+
+  it('labels a refused archive on subsequent queries, including with loaded matches', async () => {
+    resetHeadlineHistoryAccess();
+    rpc.archive.mockRejectedValueOnce({ statusCode: 403 });
+    rpc.free.mockResolvedValue({ state: 'complete', headlines: [], windowHours: 24 });
+    loadedNews = ['Hormuz shipping insurance rises'];
+    rpc.free.mockResolvedValueOnce({
+      state: 'complete', windowHours: 24,
+      headlines: [headline(loadedNews[0]!, 'https://www.reuters.com/hormuz')],
+    });
+    openModal('desktop', 'en');
+    await search('hormuz');
+    expect(rows()).toHaveLength(1);
+    expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('24 hours');
+    expect(document.querySelector('.search-result-headline')).toBeNull();
+    replaceLoadedNews([]);
+    expect(rows().map(row => row.title)).toEqual(['Hormuz shipping insurance rises']);
+    expect(document.querySelector('.search-result-headline')).not.toBeNull();
+    await search('yyywww');
+    expect(document.querySelector('[data-search-coverage]')?.textContent).toContain('24 hours');
+    expect(rpc.archive).toHaveBeenCalledTimes(1);
+    resetHeadlineHistoryAccess();
+  });
+
+  it('does not warn for a complete one-day language', async () => {
+    rpc.archive.mockResolvedValueOnce({ state: 'complete', headlines: [], windowHours: 24 });
+    openModal('desktop', 'uk');
+    await search('hormuz');
+    expect(document.querySelector('[data-search-coverage]')).toBeNull();
   });
 
   it('leaves a live flight lookup alone', async () => {
@@ -383,16 +418,6 @@ describe('Cmd+K headline history', () => {
     expect(selected).toHaveLength(1);
     expect(selected[0]!.type).toBe('headline');
     expect((selected[0]!.data as HeadlineHistoryResultData).link).toBe('https://www.reuters.com/hormuz');
-  });
-
-  it('never lists a link that is not a web address', async () => {
-    serverAnswers.set('hormuz', [
-      headline('Hormuz script link', 'javascript:alert(1)'),
-      headline('Hormuz real link', 'https://www.reuters.com/real'),
-    ]);
-    openModal();
-    await search('hormuz');
-    expect(rows().map((row) => row.title)).toEqual(['Hormuz real link']);
   });
 
   it('empties its source when the modal closes, so nothing fetched for one query outlives it', async () => {

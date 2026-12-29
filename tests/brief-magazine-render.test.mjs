@@ -804,6 +804,27 @@ describe('renderBriefMagazine — v4 clusterId field (Sprint 1 canonical contrac
     }
   });
 
+  it('marks every text of a story left in English, and only those', () => {
+    const partial = (/** @type {string} */ lang) => {
+      const env = /** @type {any} */ (structuredClone({ ...v4Envelope(), version: 5, lang }));
+      env.data.stories[0].lang = 'en';
+      env.data.digest.threads[0].lang = 'en';
+      return env;
+    };
+    const ar = renderBriefMagazine(partial('ar'));
+    const body = ar.slice(ar.indexOf('<body'));
+    assert.equal(body.match(/ lang="en"/g)?.length, 5);
+    for (const tag of ['<p class="thread" lang="en" dir="ltr">', '<span class="tag" lang="en" dir="ltr">', '<h3 lang="en" dir="ltr">', '<p class="desc" lang="en" dir="ltr">', '<p class="note" lang="en" dir="ltr">']) {
+      assert.equal(body.split(tag).length, 2, tag);
+    }
+    const dePage = renderBriefMagazine(partial('de'));
+    const de = dePage.slice(dePage.indexOf('<body'));
+    assert.ok(de.includes('<h3 lang="en">'));
+    assert.ok(!de.includes('dir="ltr"'));
+    // A shared page is English throughout, so nothing on it is marked.
+    assert.ok(!renderBriefMagazine(partial('ar'), { publicMode: true }).includes('<h3 lang'));
+  });
+
   it('localizes the threads page label for a private v5 envelope', () => {
     const v5 = /** @type {any} */ ({ ...v4Envelope(), version: 5, lang: 'fr' });
     assert.ok(renderBriefMagazine(v5).includes('<div class="label mono">Les fils du jour</div>'));
@@ -1008,6 +1029,37 @@ describe('renderBriefMagazine — Share button (non-public views)', () => {
     assert.ok(
       html.includes('&quot;evil&quot;'),
       'hostile quotes are HTML-escaped in data-share-url',
+    );
+  });
+
+  it('reserves top clearance above the page counter when Share button renders', () => {
+    const env = envelope();
+    const withShare = renderBriefMagazine(env, { shareUrl: SHARE_URL });
+    const withoutShare = renderBriefMagazine(env);
+    const publicHtml = renderBriefMagazine(env, { publicMode: true, shareUrl: SHARE_URL });
+
+    assert.ok(withShare.includes('<body class="has-share">'), 'has-share class set when Share renders');
+    assert.ok(withoutShare.includes('<body>'), 'plain body when Share is absent');
+    assert.ok(!withoutShare.includes('<body class="has-share">'), 'no has-share body class when Share is absent');
+    assert.ok(publicHtml.includes('<body>'), 'plain body on public view');
+
+    const css = withShare.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    assert.match(css, /--share-top:\s*max\(10px,\s*1\.5vh\);/);
+    assert.match(css, /--share-band:\s*calc\(var\(--share-top\) \+ 40px\);/);
+    assert.match(
+      css,
+      /body\.has-share \.page \{\s*border-top: var\(--share-band\) solid transparent;\s*padding-top: max\(8px, calc\(6vh - var\(--share-band\)\)\);\s*\}/,
+    );
+    assert.match(css, /body\.has-share \.cover\.back \{\s*padding-top: 0; padding-bottom: 6vh;\s*\}/);
+    assert.match(css, /body\.has-share \.cover\.back \.meta-bottom \{\s*position: static; margin-top: 2vh; padding: 0;\s*\}/);
+    assert.match(css, /body\.has-share \.page-number \{\s*top: max\(4px, calc\(5vh - var\(--share-band\)\)\);\s*\}/);
+    assert.match(
+      css,
+      /@media \(max-width: 640px\) \{[\s\S]*?body\.has-share \.page \{\s*padding-top: max\(8px, calc\(5vh - var\(--share-band\)\)\);\s*\}[\s\S]*?body\.has-share \.page-number \{\s*top: max\(4px, calc\(4vh - var\(--share-band\)\)\);\s*\}/,
+    );
+    assert.match(
+      css,
+      /\.wm-share \{[^}]*top: var\(--share-top\); inset-inline-end: 4vw;[^}]*font-size: clamp\(11px, 0\.8vw, 14px\);[^}]*line-height: 1\.2;/,
     );
   });
 });

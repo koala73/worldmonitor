@@ -2,6 +2,8 @@
 
 <!-- Brief description of what this PR does -->
 
+<!-- Fixes #<n> when this PR completes the issue (GitHub closes it on merge). Refs #<n> for partial work; say what stays open. -->
+
 ## Type of change
 
 - [ ] Bug fix

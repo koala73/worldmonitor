@@ -20,7 +20,6 @@ import {
   reservoirNextPassText,
 } from './reservoir-levels-view';
 import type { ResolvedScope } from '@/services/tab-focus';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { reservoirNextPassExpiresAt, type ReservoirNextPass } from '@/services/orbital/reservoir-next-pass-expiry';
 import { loadReservoirNextPasses } from '@/services/climate/reservoir-context-loader';
 import { STRATEGIC_RESERVOIR_SITES } from '@/services/climate/reservoir-context';
@@ -92,9 +91,8 @@ export class ReservoirLevelsPanel extends Panel {
     this.requestNextPasses();
   }
 
-  // Predicted ICESat-2 crossings come from Orbital pass geometry, so only with Orbital Watch on.
   private requestNextPasses(): void {
-    if (!ORBITAL_WATCH_ENABLED || this.nextPassRequested) return;
+    if (this.nextPassRequested) return;
     this.nextPassRequested = true;
     void loadReservoirNextPasses(STRATEGIC_RESERVOIR_SITES, { signal: this.signal }).then((passes) => {
       this.nextPassRequested = false;

@@ -28,6 +28,8 @@ import { validateBearerToken } from '../server/auth-session';
 // From the canonical shared module, not via api/mcp/upgrade — the checkout edge
 // function has no reason to depend on the MCP transport tree (#6716).
 import { normalizeCheckoutAttributionSource } from '../shared/mcp-attribution';
+import { parseWelcomeExperiment } from '../shared/welcome-experiment-contract';
+import { parseCheckoutAuthExperiment } from '../shared/checkout-auth-experiment';
 import { normalizeAcquisitionSource } from '../shared/acquisition-source';
 import { publicCheckoutError } from '../shared/checkout-errors';
 
@@ -184,6 +186,8 @@ export default async function handler(
     referralCode?: string;
     attributionSource?: string;
     acquisition?: unknown;
+    welcomeExperiment?: unknown;
+    authExperiment?: unknown;
     bypassPendingGuard?: boolean;
   };
   try {
@@ -233,6 +237,8 @@ export default async function handler(
         referralCode: body.referralCode,
         attributionSource,
         acquisition,
+        welcomeExperiment: parseWelcomeExperiment(body.welcomeExperiment),
+        authExperiment: parseCheckoutAuthExperiment(body.authExperiment),
         bypassPendingGuard: body.bypassPendingGuard,
       }),
       signal: AbortSignal.timeout(15_000),
@@ -279,6 +285,11 @@ export default async function handler(
         return completeStandaloneIdempotency(idempotency, json(blockedBody, 409, cors));
       }
       console.error('[create-checkout] Relay error:', resp.status, data);
+      captureSilentError(new Error(`Checkout relay returned HTTP ${resp.status}`), {
+        tags: { route: 'api/create-checkout', step: 'relay-http', httpStatus: String(resp.status) },
+        fingerprint: ['api/create-checkout', 'relay-http', 'error'],
+        ctx,
+      });
       // A reached relay returning 500 is an application/provider failure. Keep
       // it distinct from an edge-to-relay fetch failure (the catch below),
       // which remains 502 and is eligible for the browser's single retry.

@@ -17,7 +17,7 @@ import { jsonResponse } from './_json-response.js';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from './_sentry-edge.js';
 // @ts-expect-error — JS module, no declaration file
-import { extractConvexErrorKind, isOpaqueConvexServerError, readConvexErrorNumber } from './_convex-error.js';
+import { extractConvexErrorKind, isAuthProviderDiscoveryFailure, isCloudflareEdgeError, isOpaqueConvexServerError, readConvexErrorNumber } from './_convex-error.js';
 import {
   beginStandaloneIdempotency,
   completeStandaloneIdempotency,
@@ -585,7 +585,7 @@ export function buildSentryContext(
   const errName = err instanceof Error ? err.name : 'unknown';
   const requestIdMatch = msg.match(/\[Request ID:\s*([a-f0-9]+)\]/i);
   const convexRequestId = requestIdMatch?.[1];
-  // Order matters: UNAUTHENTICATED is more specific than the request-id
+  // Order matters: after auth discovery, UNAUTHENTICATED is more specific than the request-id
   // server-error shape and must be checked first. Auth drift is its own bucket
   // so it groups separately from genuine Convex 5xx in the Sentry dashboard.
   // SERVICE_UNAVAILABLE (Convex platform 503) is also its own bucket — it
@@ -603,7 +603,10 @@ export function buildSentryContext(
     // non-default serializer may emit (`"code": "X"`), mirroring `hasConvexCode`
     // in _convex-error.js so this Sentry bucket and the kind→503 mapping stay in
     // lockstep — a with-whitespace body classifies identically on both sides.
-    ?? (/UNAUTHENTICATED|"code":\s*"Unauthenticated"/.test(msg) ? 'convex_auth_drift'
+    // AuthProviderDiscoveryFailed comes first: its message embeds the body Clerk's
+    // host returned, and words in that body must not pick the bucket.
+    ?? (isAuthProviderDiscoveryFailure(msg) ? 'convex_auth_discovery_failed'
+      : /UNAUTHENTICATED|"code":\s*"Unauthenticated"/.test(msg) ? 'convex_auth_drift'
       : /"code":\s*"ServiceUnavailable"/.test(msg) ? 'convex_service_unavailable'
       // Convex platform 500 — runtime can't recover the request. Same
       // 503-with-Retry-After remediation as ServiceUnavailable in
@@ -619,7 +622,7 @@ export function buildSentryContext(
       // and genuine 503s when triaging (WORLDMONITOR-PG).
       : /"code":\s*"WorkerOverloaded"/.test(msg) ? 'convex_worker_overloaded'
       : isOpaqueConvexServerError(msg) ? 'convex_server_error'
-      // Cloudflare edge error (520-527) fronting the Convex deployment — see
+      // Cloudflare edge error (520-527, 502, 1001) fronting the Convex deployment — see
       // _convex-error.js. Mapped to SERVICE_UNAVAILABLE (503 + Retry-After)
       // there; kept as its own Sentry bucket so on-call can tell CDN-layer
       // transients apart from genuine Convex platform 5xx (WORLDMONITOR-PG).
@@ -628,7 +631,7 @@ export function buildSentryContext(
       // CF body text would otherwise be mis-bucketed as transport_timeout.
       // A genuine client AbortSignal.timeout never carries an `error code: 52x`
       // substring, so this ordering steals no real-timeout events.
-      : /error code:\s*52[0-7]\b/i.test(msg) ? 'transport_cloudflare'
+      : isCloudflareEdgeError(msg) ? 'transport_cloudflare'
       // Response-body JSON parse failure (truncated/corrupt Convex response —
       // WORLDMONITOR-YV). Keyed on the error NAME, not message substrings,
       // mirroring the detector in _convex-error.js so the 503 mapping and

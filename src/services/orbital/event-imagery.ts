@@ -11,13 +11,21 @@ import type { GeoPoint } from '../../../shared/orbital/pass-geometry.js';
 import type { ArchiveRequestOptions } from './archive-result';
 import type { ImagingProfileId } from './archive-stac';
 import type { MatchedAcquisition } from './match';
-import { CLEAR_LOOK_CLOUD_PCT, imageGrid, searchSceneHistory } from './scene-history';
+import { imageGrid, isClearScene, searchSceneHistory } from './scene-history';
 
 const DAY_MS = 86_400_000;
 /** How far past the event the window reaches, when that is not in the future. */
 export const EVENT_AFTER_DAYS = 30;
 /** Optical first; radar when cloud or smoke leaves the optical pair incomplete. */
 export const EVENT_PROFILES: readonly ImagingProfileId[] = ['sentinel-2', 'sentinel-1'];
+
+/** Whether an imagery comparison is anchored on when an event occurred or when it was first reported. */
+export type EventAnchorKind = 'occurrence' | 'report';
+
+export interface EventAnchor {
+  readonly timeMs: number;
+  readonly kind: EventAnchorKind;
+}
 
 export type EventPair =
   | { status: 'ok'; profileId: ImagingProfileId; windowEndMs: number; scenes: MatchedAcquisition[]; before: MatchedAcquisition; after: MatchedAcquisition }
@@ -33,7 +41,7 @@ export const eventWindowEndMs = (eventMs: number, nowMs: number): number =>
 
 const usable = (scene: MatchedAcquisition): boolean =>
   scene.imageUrl !== null && imageGrid(scene.imageUrl) === 'north-up'
-  && (scene.profileId === 'sentinel-1' || (scene.cloudCoverPct !== null && scene.cloudCoverPct < CLEAR_LOOK_CLOUD_PCT));
+  && isClearScene({ ...scene, timeMs: scene.startMs, cloudApplies: scene.profileId !== 'sentinel-1' });
 
 /** The last usable scene before the event and the first at or after it. */
 export function pickEventPair(eventMs: number, scenes: readonly MatchedAcquisition[]): { before: MatchedAcquisition | null; after: MatchedAcquisition | null } {
@@ -50,6 +58,11 @@ export function pickEventPair(eventMs: number, scenes: readonly MatchedAcquisiti
   return { before, after };
 }
 
+export interface EventPairOptions extends ArchiveRequestOptions {
+  /** Ordered sensor profiles to try; defaults to `EVENT_PROFILES`. */
+  profiles?: readonly ImagingProfileId[];
+}
+
 export interface EventPairDependencies {
   searchHistory?: typeof searchSceneHistory;
 }
@@ -59,16 +72,17 @@ export async function findEventPair(
   point: GeoPoint,
   eventMs: number,
   nowMs: number,
-  options: ArchiveRequestOptions = {},
+  options: EventPairOptions = {},
   deps: EventPairDependencies = {},
 ): Promise<EventPair> {
   const search = deps.searchHistory ?? searchSceneHistory;
+  const profiles = options.profiles?.length ? options.profiles : EVENT_PROFILES;
   const anchorMs = clampEventMs(eventMs, nowMs);
   const windowEndMs = eventWindowEndMs(eventMs, nowMs);
   let answered = false;
   let anyFailed = false;
   let anyAfter = false;
-  for (const profileId of EVENT_PROFILES) {
+  for (const profileId of profiles) {
     const history = await search(point, profileId, windowEndMs, options);
     if (options.signal?.aborted) return { status: 'failed' };
     if (history.status !== 'ok') {

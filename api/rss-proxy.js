@@ -2,6 +2,7 @@ import { getCorsHeaders, isDisallowedOrigin } from './_cors.js';
 import { validateApiKey } from './_api-key.js';
 import { checkRateLimit } from './_rate-limit.js';
 import { getRelayBaseUrl, getRelayHeaders } from './_relay.js';
+import { FEED_CHARSET_SNIFF_BYTES, decodeFeedBody, feedEncoding, isSingleByteEncoding } from './_feed-charset.js';
 import { relayFailureLevel } from './_relay-failure-level.js';
 import { isAllowedDomain, hostMatchForms } from './_rss-allowed-domain-match.js';
 import { RSS_BROWSER_UA, rssFetchHeadersForHost } from './_rss-fetch-headers.js';
@@ -130,6 +131,18 @@ function rssProxyErrorFingerprint(step, error) {
   return ['rss-proxy', step, name];
 }
 
+// Copies into one doubling buffer: keeping each chunk would let a publisher that
+// sends tiny chunks hold many times the byte cap in per-chunk overhead.
+function appendBytes(buffer, length, chunk) {
+  let target = buffer;
+  if (length + chunk.byteLength > buffer.byteLength) {
+    target = new Uint8Array(Math.max(buffer.byteLength * 2, length + chunk.byteLength));
+    target.set(buffer.subarray(0, length));
+  }
+  target.set(chunk, length);
+  return target;
+}
+
 // Own the deadline through body consumption, without changing other relay callers.
 async function fetchRssResponse(url, options, timeoutMs) {
   const controller = new AbortController();
@@ -157,7 +170,12 @@ async function fetchRssResponse(url, options, timeoutMs) {
       }
       if (!response.body) return result;
       reader = response.body.getReader();
-      const decoder = new TextDecoder();
+      const contentType = response.headers.get('content-type');
+      // Chosen once enough bytes are in to read the feed's declaration.
+      let decoder = null;
+      // Raw bytes: the undecoded head, then the whole body of a single-byte
+      // feed, whose label can only be checked against all of it.
+      let raw = new Uint8Array(FEED_CHARSET_SNIFF_BYTES);
       let bytes = 0;
       // End offset of the last complete item, and how far we have scanned for
       // one. Scanning resumes a seam short of the tail so a close tag split
@@ -170,10 +188,20 @@ async function fetchRssResponse(url, options, timeoutMs) {
       while (true) {
         const { done, value } = await reader.read();
         controller.signal.throwIfAborted();
-        if (done) break;
+        if (done && decoder) break;
         // Fetch exposes decoded bytes; Content-Length may describe compressed data.
-        bytes += value.byteLength;
-        result.data += decoder.decode(value, { stream: true });
+        if (!done) {
+          if (!decoder || isSingleByteEncoding(decoder.encoding)) raw = appendBytes(raw, bytes, value);
+          bytes += value.byteLength;
+        }
+        if (!decoder) {
+          if (!done && bytes < FEED_CHARSET_SNIFF_BYTES) continue;
+          const head = raw.subarray(0, bytes);
+          decoder = new TextDecoder(feedEncoding(head, contentType));
+          result.data = decoder.decode(head, { stream: true });
+        } else {
+          result.data += decoder.decode(value, { stream: true });
+        }
 
         ITEM_CLOSE_PATTERN.lastIndex = scannedTo;
         for (let m = ITEM_CLOSE_PATTERN.exec(result.data); m; m = ITEM_CLOSE_PATTERN.exec(result.data)) {
@@ -187,16 +215,21 @@ async function fetchRssResponse(url, options, timeoutMs) {
           bounded = true;
           break;
         }
+        if (done) break;
       }
       result.data += decoder.decode();
       if (bounded) {
         // A single item wider than the byte cap leaves nothing well-formed to
         // keep, so that stays a hard failure.
         if (keepTo < 0) throw new Error('Feed body too large');
-        const kept = result.data.slice(0, keepTo);
-        result.data = kept + closeOpenElements(kept);
+        result.data = result.data.slice(0, keepTo);
         void reader.cancel().catch(() => {});
       }
+      if (isSingleByteEncoding(decoder.encoding)) {
+        // One byte per character, so the text length is also the byte length.
+        result.data = decodeFeedBody(raw.subarray(0, result.data.length), contentType);
+      }
+      if (bounded) result.data += closeOpenElements(result.data);
       return result;
     })()]);
   } catch (error) {

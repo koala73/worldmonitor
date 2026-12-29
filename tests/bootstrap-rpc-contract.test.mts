@@ -7,6 +7,7 @@ import rpc from '../api/infrastructure/v1/[rpc].ts';
 import bootstrap from '../api/bootstrap.js';
 import { issueSessionToken } from '../api/_session.js';
 import { BOOTSTRAP_CACHE_KEYS } from '../shared/bootstrap-tier-keys.js';
+import { __resetRevocationMemoForTest } from '../server/_shared/digest-revocations.ts';
 import { assembleBootstrapTierPayload } from '../scripts/publish-bootstrap-tiers.mjs';
 import { sanitizeBootstrapValue as edgeSanitize } from '../api/_bootstrap-public-payload.js';
 import { sanitizeBootstrapValue as workerSanitize } from '../scripts/_bootstrap-public-payload.mjs';
@@ -17,7 +18,7 @@ async function setup(t: TestContext) {
   for (const [name, value] of Object.entries({
     WM_SESSION_SECRET: 'bootstrap-contract-synthetic-secret-32',
     UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'fixture',
-    VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_SHA: 'abcdef123456', BOOTSTRAP_R2_SHADOW_MEASURE: '0',
+    VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_SHA: 'abcdef123456',
   })) {
     const previous = process.env[name]; process.env[name] = value;
     t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
@@ -27,6 +28,7 @@ async function setup(t: TestContext) {
   t.mock.method(console, 'warn', (...args: unknown[]) => warnings.push(args.map(String).join(' ')));
   t.after(() => assert.ok(warnings.every(line => !line.includes('[rate-limit]')), warnings.join('\n')));
   const values = new Map<string, unknown>();
+  const revoked: { urls: string[] | null } = { urls: [] };
   const reads: string[] = [];
   const origins = new Set<string>();
   t.after(() => assert.ok([...origins].every(origin => origin === 'https://redis.test')));
@@ -35,6 +37,14 @@ async function setup(t: TestContext) {
     origins.add(origin);
     assert.equal(origin, 'https://redis.test');
     const commands = JSON.parse(String(init?.body));
+    if (Array.isArray(commands[0]) && commands.every(([op]: string[]) => op === 'SMEMBERS')) {
+      // Answer by exact key: the set lives unprefixed, as the seeder that
+      // writes the snapshot reads it, even on a preview deployment.
+      return Response.json(commands.map(([, key]: string[]) => {
+        if (revoked.urls === null) return { error: 'ERR unavailable' };
+        return { result: key === 'news:digest:revoked-urls:v1' ? revoked.urls : [] };
+      }));
+    }
     if (!Array.isArray(commands[0]) || commands.some(([op]: string[]) => op !== 'GET')) {
       return rateRedis.fetchImpl(input, init);
     }
@@ -46,7 +56,7 @@ async function setup(t: TestContext) {
   });
   const token = (await issueSessionToken()).token;
   const request = (query: string) => rpc(new Request(PATH + query, { headers: { 'X-WorldMonitor-Key': token, Origin: 'https://worldmonitor.app' } }));
-  return { values, reads, request };
+  return { values, reads, request, revoked };
 }
 
 test('session RPC rejects unbounded and ambiguous selectors before reading seeds', async t => {
@@ -83,6 +93,22 @@ test('several fast/slow keys are served together; on-demand keys still go one at
   assert.equal(onDemand.status, 400);
   assert.deepEqual(reads, []);
   assert.equal((await request('?keys=torontoRoads')).status, 200);
+});
+
+test('keys that left the slow tier for on-demand still combine with tiered keys', async t => {
+  // Twenty-five panel-only keys moved off the slow tier to keep them out of
+  // every visitor download. A combined read costs no more than it did when they
+  // rode that tier, so API callers keep their multi-key requests.
+  const { request, reads, values } = await setup(t);
+  values.set(BOOTSTRAP_CACHE_KEYS.bisPolicy, { rates: [{ countryCode: 'US' }] });
+  const response = await request('?keys=bisPolicy&keys=bisExchange&keys=insights');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body.data), ['bisPolicy']);
+  assert.deepEqual(body.missing.toSorted(), ['bisExchange', 'insights']);
+  assert.deepEqual(reads.toSorted(), [
+    BOOTSTRAP_CACHE_KEYS.bisPolicy, BOOTSTRAP_CACHE_KEYS.bisExchange, BOOTSTRAP_CACHE_KEYS.insights,
+  ].toSorted());
 });
 
 test('RPC, public bootstrap and publisher apply the same transforms and cutover fallback', async t => {
@@ -244,4 +270,33 @@ test('published RPC query schema documents the multi-key selector', () => {
   assert.equal(keys.schema.items.minLength, 1);
   const tier = parameters.find((parameter: { name: string }) => parameter.name === 'tier');
   assert.equal(tier.schema.pattern, '^(fast|slow)$');
+});
+
+test('both bootstrap transports drop revoked Cyber Incidents sources, and fail closed when the set is unreadable', async t => {
+  __resetRevocationMemoForTest();
+  t.after(() => __resetRevocationMemoForTest());
+  const { request, values, revoked } = await setup(t);
+  const source = (link: string) => ({ title: `Report ${link}`, link, publisher: 'Example Wire', publishedAt: 2 });
+  const incident = (id: string, links: string[]) => ({
+    id, victim: id.split(':')[1], country: 'AU', kind: 'breach', lat: -33, lon: 151, firstReportedAt: 1, lastReportedAt: 2, sources: links.map(link => ({ ...source(link), victim: id.split(':')[1] })),
+  });
+  values.set(BOOTSTRAP_CACHE_KEYS.cyberIncidents, {
+    generatedAt: 3, windowDays: 7,
+    incidents: [incident('AU:woolworths', ['https://example.com/a', 'https://example.com/revoked']), incident('AU:other', ['https://example.com/revoked'])],
+  });
+  revoked.urls = ['https://example.com/revoked'];
+  const expected = [['AU:woolworths', ['https://example.com/a']]];
+  const shape = (snapshot: { incidents: { id: string; sources: { link: string }[] }[] }) =>
+    snapshot.incidents.map(entry => [entry.id, entry.sources.map(item => item.link)]);
+
+  const rpcBody = await (await request('?keys=cyberIncidents')).json();
+  assert.deepEqual(shape(JSON.parse(rpcBody.data.cyberIncidents)), expected);
+  const edgeBody = await (await bootstrap(new Request('https://api.worldmonitor.app/api/bootstrap?keys=cyberIncidents&public=1', { headers: { Origin: 'https://worldmonitor.app' } }))).json();
+  assert.deepEqual(shape(edgeBody.data.cyberIncidents), expected);
+
+  __resetRevocationMemoForTest();
+  revoked.urls = null;
+  const failed = await (await request('?keys=cyberIncidents')).json();
+  assert.equal(failed.data.cyberIncidents, undefined);
+  assert.deepEqual(failed.missing, ['cyberIncidents']);
 });

@@ -1,5 +1,6 @@
 import type { Plugin } from 'vite';
 import type { ManifestTransform, RuntimeCaching } from 'workbox-build';
+import { appendSkewProtectionQuery } from './vercel-skew-protection';
 
 export const appChunkRuntimeCache: RuntimeCaching = {
   urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/assets\/.+\.(?:js|css)$/i.test(url.pathname),
@@ -7,12 +8,20 @@ export const appChunkRuntimeCache: RuntimeCaching = {
   options: {
     cacheName: 'app-chunks',
     // Retain a complete build; the generated-worker guard checks this capacity.
-    expiration: { maxEntries: 512, maxAgeSeconds: 30 * 24 * 60 * 60 },
+    expiration: { maxEntries: 768, maxAgeSeconds: 30 * 24 * 60 * 60 },
     cacheableResponse: { statuses: [200] },
   },
 };
 
-export function createDashboardPrecache(): { plugin: Plugin; manifestTransform: ManifestTransform } {
+/**
+ * Under Vercel Skew Protection the page loads every shell chunk as
+ * `assets/<file>?dpl=<id>`. Precache entries must use the same URL: Workbox
+ * installs a `revision: null` entry with a default-mode fetch, which reuses the
+ * page's HTTP cache only when the URLs match. A bare URL downloads the shell again.
+ */
+export function createDashboardPrecache(
+  skewDeploymentId: string | null = null,
+): { plugin: Plugin; manifestTransform: ManifestTransform } {
   let shellFiles: Set<string> | undefined;
 
   return {
@@ -47,7 +56,12 @@ export function createDashboardPrecache(): { plugin: Plugin; manifestTransform: 
       const included = new Set(manifest.map(({ url }) => url));
       const missing = [...files].filter((file) => !included.has(file));
       if (missing.length) throw new Error(`[pwa] dashboard precache is missing: ${missing.join(', ')}`);
-      return { manifest, warnings: [] };
+      if (!skewDeploymentId) return { manifest, warnings: [] };
+      const deploymentId = skewDeploymentId;
+      return {
+        manifest: manifest.map((entry) => ({ ...entry, url: appendSkewProtectionQuery(entry.url, deploymentId) })),
+        warnings: [],
+      };
     },
   };
 }

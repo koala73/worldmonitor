@@ -39,7 +39,7 @@ test('passwordless localhost desk still requires request intent on metered route
 
 test('hosted metered routes check request intent after cookie authentication', { timeout: 15000 }, async t => {
   const base = await startDesk(t, { DESK_PASSWORD: 'test-desk-password' });
-  const login = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', body: 'password=test-desk-password' });
+  const login = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', headers: { Origin: base }, body: 'password=test-desk-password' });
   assert.equal(login.status, 303);
   const cookie = login.headers.get('set-cookie').split(';')[0];
   for (const headers of [{ 'Sec-Fetch-Site': 'cross-site' }, {}, { Origin: 'https://attacker.example' }]) {
@@ -54,6 +54,6 @@ test('hosted metered routes check request intent after cookie authentication', {
   const sameOrigin = await fetch(`${base}/api/grade`, { headers: { Cookie: cookie, Origin: base } });
   assert.equal(sameOrigin.status, 400);
   assert.equal((await sameOrigin.json()).error, 'headline required');
-  const config = await fetch(`${base}/api/config`, { headers: { Cookie: cookie } });
+  const config = await fetch(`${base}/api/config`, { headers: { Cookie: cookie, Origin: base } });
   assert.equal(config.status, 200);
 });

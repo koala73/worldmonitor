@@ -1,5 +1,5 @@
-import countryNames from '../../shared/country-names.json';
-import iso2ToIso3 from '../../shared/iso2-to-iso3.json';
+import countryNames from '../../scripts/shared/country-names.json';
+import iso2ToIso3 from '../../scripts/shared/iso2-to-iso3.json';
 import sovereignStatus from '../../scripts/shared/sovereign-status.json';
 
 export const G20_COUNTRIES = [
@@ -454,7 +454,7 @@ export function buildReleaseGateFixtures(): ReleaseGateFixtureMap {
   fixtures['intelligence:gpsjam:v2'] = { hexes: gpsHexes };
   fixtures['unrest:events:v1'] = { events: unrestEvents };
   fixtures['conflict:ucdp-events:v1'] = { events: ucdpEvents };
-  fixtures[`displacement:summary:v1:${new Date().getFullYear()}`] = { summary: { countries: displacementCountries } };
+  fixtures[`displacement:summary:v1:${new Date().getUTCFullYear()}`] = { summary: { countries: displacementCountries } };
   fixtures['intelligence:social:reddit:v1'] = { posts: socialPosts };
   fixtures['news:threat:summary:v1'] = threatSummary;
 

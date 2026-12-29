@@ -43,7 +43,7 @@ Driven by the relay's poll cycle; the panel reads on mount and on relevant exter
 
 The curated full feed includes [Saudi Civil Defense](https://t.me/SaudiDCD) as a Tier 1 government source. Its official emergency notices are primary government reports; the source rating does not establish independent confirmation of every incident.
 
-Posts no older than 15 minutes enter the existing LLM classification pass. Only high or critical results can produce breaking-news notifications, with the original Telegram link and Saudi Arabia country scope. Routine posts, incomplete text, invalid timestamps, and failed classifications do not produce alerts. Normal subscription rules, severity filters, quiet hours, and delivery deduplication still apply. Adding a custom channel does not enable notifications from it.
+Posts no older than 15 minutes enter the existing LLM classification pass. A post that consists only of the channel's early-warning template (its full fixed sentence in Arabic and/or English, with only the region, governorate or city name varying) publishes as `high` without calling the model; a post that consists only of the all-clear template is dropped. Only high or critical results can produce breaking-news notifications, with the original Telegram link and Saudi Arabia country scope. Routine posts, incomplete text, invalid timestamps, and failed classifications do not produce alerts. Normal subscription rules, severity filters, quiet hours, and delivery deduplication still apply. Adding a custom channel does not enable notifications from it.
 
 This path requires the Telegram relay, a configured classification provider, Redis, and the notification worker. Deployment and a natural successful delivery are separate from local fixture tests.
 

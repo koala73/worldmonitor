@@ -23,14 +23,19 @@ import {
 
 import {
   loadEnvFile,
+  loadSharedConfig,
   markPreservableFetchFailure,
+  readExistingSeedMetaStrict,
   readSeedSnapshot,
   runSeed,
   writeExtraKey,
   writeExtraKeyWithMeta,
 } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
+import { GDELT_COUNTRY_NAMES } from './_conflict-gdelt.mjs';
+import { countryMentionTerms, mentionsCountry } from './shared/country-mention.js';
 import {
+  carriedOutletMatcher,
   extractGdeltBulkCsv,
   GDELT_BULK_TOPICS,
   isGdeltGeoMaterializationRecord,
@@ -103,6 +108,7 @@ const INTEL_TTL = 86_400;
 const TIMELINE_TTL = 7 * 86_400;
 const STATE_TTL = 14 * 86_400;
 const DYAD_TTL = 92 * 86_400;
+const DYAD_SCORES_KEY = 'gdelt:bulk:dyad-scores:v1';
 // Outlives the 30-day history so a long materializer outage resumes from the
 // stored days instead of rebuilding all of them.
 const COUNTRY_EVENTS_TTL = 32 * 86_400;
@@ -296,7 +302,14 @@ export async function fetchGdeltBulkFiles({
     maxPerKind: MAX_CATCHUP_FILES_PER_KIND,
   });
   if (descriptors.length === 0) {
-    throw new Error('GDELT bulk manifest has no newer GKG or export snapshot');
+    const error = new Error('GDELT bulk manifest has no newer GKG or export snapshot');
+    // GDELT lists a new file every 15 minutes, a few minutes late. A tick that
+    // runs before the next file is listed (or soon after a redeploy's run) finds
+    // the cursor already current: a wait, not a fault. runSeed still exits 75
+    // once the last publish passes maxStaleMin. A tail with no readable
+    // descriptor at all stays alarming.
+    const caughtUp = parseGdeltBulkDescriptors(manifest.toString('utf8'), { maxPerKind: 1 }).length > 0;
+    throw caughtUp ? markPreservableFetchFailure(error) : error;
   }
   validateCurrentFeedCohort(descriptors.map((descriptor) => ({ descriptor })), nowMs);
   const downloaded = await mapWithConcurrency(
@@ -324,6 +337,53 @@ export async function fetchGdeltBulkFiles({
     },
   );
   return downloaded;
+}
+
+// GDELT geocodes by the places an article mentions, so a headline is attached
+// only when it names the event's country.
+const MAX_CONFLICT_HEADLINE_CHARS = 200;
+const ISO2_BY_CONFLICT_COUNTRY = new Map(
+  Object.entries(GDELT_COUNTRY_NAMES).map(([iso2, name]) => [name, iso2]),
+);
+
+// The GKG parser stores article URLs in WHATWG form without a fragment; an
+// export row keeps the URL as GDELT wrote it.
+function articleUrlKey(value) {
+  try {
+    const url = new URL(String(value || ''));
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function conflictHeadlineFinder(gkgBatches) {
+  const titleByUrl = new Map();
+  for (const batch of gkgBatches) {
+    for (const record of batch.records) {
+      const key = articleUrlKey(record?.url);
+      if (key && record?.title && !titleByUrl.has(key)) titleByUrl.set(key, record.title);
+    }
+  }
+  const termsByIso2 = new Map();
+  return (event) => {
+    const title = titleByUrl.get(articleUrlKey(event?.url));
+    const iso2 = ISO2_BY_CONFLICT_COUNTRY.get(event?.country);
+    if (!title || !iso2) return '';
+    if (!termsByIso2.has(iso2)) termsByIso2.set(iso2, countryMentionTerms(iso2));
+    if (!mentionsCountry(title, termsByIso2.get(iso2))) return '';
+    return title.length > MAX_CONFLICT_HEADLINE_CHARS
+      ? `${title.slice(0, MAX_CONFLICT_HEADLINE_CHARS - 1).trimEnd()}…`
+      : title;
+  };
+}
+
+function withConflictHeadlines(events, headlineFor) {
+  return events.map((event) => {
+    const title = headlineFor(event);
+    return title ? { ...event, title } : event;
+  });
 }
 
 // Rebuild incomplete past days of an export-derived history, newest first.
@@ -569,14 +629,41 @@ function feedCoverage({
   };
 }
 
+// Topic lists rank outlets the dashboard already carries first (#12042).
+function loadCarriedOutletMatcher() {
+  return carriedOutletMatcher({
+    allowedDomains: loadSharedConfig('rss-allowed-domains.json'),
+    newsCatalog: loadSharedConfig('news-catalog.json'),
+  });
+}
+
+// True when Redis never answered or stopped sending the body (timeout, reset).
+// An answered error, or an answer that is not readable JSON, is not an outage.
+function isRedisReadOutage(error) {
+  return [error, error?.cause].some((err) => err?.name === 'TimeoutError'
+    || (err instanceof TypeError && /^(fetch failed|terminated)$/.test(err.message)));
+}
+
+// The multi-MB state body can stall past its timeout on every attempt
+// (2026-12-11, 2026-12-16). Nothing has been written at that point, so the tick
+// may ride on last-good data like a GDELT outage does.
+async function readMaterializerSnapshot(key) {
+  try {
+    return await readSeedSnapshot(key, { strict: true, timeoutMs: SNAPSHOT_READ_TIMEOUT_MS });
+  } catch (error) {
+    throw isRedisReadOutage(error) ? markPreservableFetchFailure(error) : error;
+  }
+}
+
 export async function fetchMaterializedGdelt(deps = {}) {
   const {
     _now = () => Date.now(),
-    _readSnapshot = (key) => readSeedSnapshot(key, { strict: true, timeoutMs: SNAPSHOT_READ_TIMEOUT_MS }),
+    _readSnapshot = readMaterializerSnapshot,
     _fetchFiles = fetchGdeltBulkFiles,
     _repairDyadHistory = repairDyadHistory,
     _repairCountryEventsHistory = repairCountryEventsHistory,
     _dyadRepairBudgetMs = DYAD_REPAIR_BUDGET_MS,
+    _loadCarriedOutletMatcher = loadCarriedOutletMatcher,
   } = deps;
   const nowMs = _now();
   // The country index is read back from its own key rather than carried in
@@ -629,18 +716,21 @@ export async function fetchMaterializedGdelt(deps = {}) {
       timelines: previousTimelines,
       reference: previousState?.reference,
       countryIndex: previousCountryIndex,
+      topicGate: previousState?.topicGate,
     },
     nowMs,
+    isCarriedOutlet: _loadCarriedOutletMatcher(),
   });
   if (materialized.freshTopicCount === 0) {
     throw new Error('GDELT bulk materializer has no fresh GDELT topic matches');
   }
 
+  const conflictHeadline = conflictHeadlineFinder(currentGkgBatches);
   const exportBatches = downloaded
     .filter(({ descriptor }) => descriptor.kind === 'export')
     .map(({ descriptor, events, csv }) => ({
       timestamp: descriptor.timestamp,
-      events: events ?? mapGdeltExportToConflictEvents(csv),
+      events: withConflictHeadlines(events ?? mapGdeltExportToConflictEvents(csv), conflictHeadline),
     }));
   const latestExport = exportBatches.map(({ timestamp }) => timestamp).sort().at(-1);
   const oldestExport = exportBatches.map(({ timestamp }) => timestamp).sort().at(0);
@@ -784,6 +874,7 @@ export async function fetchMaterializedGdelt(deps = {}) {
           .at(-1) || previousState?.cursor?.export || '',
       },
       recentGkgBatches: compactedGeoBatches,
+      topicGate: materialized.topicGate,
       timelines: materialized.timelines,
       reference: materialized.reference,
       conflict: conflictPayload,
@@ -825,10 +916,46 @@ export function declareRecords(data) {
   );
 }
 
+const GDELT_BULK_DEGRADED_CODES = new Set([
+  'GDELT_BULK_OUTPUTS_INCOMPLETE',
+  'GDELT_BULK_CURSOR_WRITE_FAILED',
+]);
+
+async function readPreviousGdeltMetaSafely(reader) {
+  try {
+    return { previousMeta: await reader(), historyReadFailed: false };
+  } catch {
+    return { previousMeta: null, historyReadFailed: true };
+  }
+}
+
+function nextGdeltDegradedPatch(errorCode, errorReason, previousMeta, { historyReadFailed = false, ...extra } = {}) {
+  let consecutiveSourceFailures;
+  if (historyReadFailed) {
+    consecutiveSourceFailures = null;
+  } else if (GDELT_BULK_DEGRADED_CODES.has(previousMeta?.lastSourceFailureCode)) {
+    consecutiveSourceFailures = Number.isInteger(previousMeta?.consecutiveSourceFailures)
+      && previousMeta.consecutiveSourceFailures >= 1
+      ? Math.min(previousMeta.consecutiveSourceFailures + 1, 100)
+      : null;
+  } else {
+    consecutiveSourceFailures = 1;
+  }
+  return {
+    sourceState: 'degraded',
+    errorCode,
+    lastSourceFailureCode: errorCode,
+    consecutiveSourceFailures,
+    errorReason,
+    ...extra,
+  };
+}
+
 export async function afterPublish(data, _meta, deps = {}) {
   const {
     _writeExtraKey = writeExtraKey,
     _writeExtraKeyWithMeta = writeExtraKeyWithMeta,
+    _readExistingSeedMeta = () => readExistingSeedMetaStrict('intelligence', 'gdelt-intel'),
     _writeActivationMarker = () => writeActivation(COUNTRY_ARTICLES_ACTIVATION_KEY),
     _writeDyadActivationMarker = () => writeActivation('seed-activated:gdelt:bulk:dyad-tension'),
     _writeCountryEventsActivationMarker = () => writeActivation(COUNTRY_EVENTS_ACTIVATION_KEY),
@@ -854,6 +981,16 @@ export async function afterPublish(data, _meta, deps = {}) {
     ],
   );
   outputOperations.push(
+    {
+      // Keep the replay cursor and daily buckets out of the dashboard read.
+      label: DYAD_SCORES_KEY,
+      run: () => _writeExtraKeyWithMeta(
+        DYAD_SCORES_KEY,
+        { updatedAt: data._dyads.updatedAt, tensionPairs: data._dyads.tensionPairs },
+        3 * GDELT_SNAPSHOT_INTERVAL_MS / 1000,
+        data._dyads.tensionPairs.length,
+      ),
+    },
     {
       label: GDELT_BULK_DYAD_KEY,
       run: () => _writeExtraKeyWithMeta(
@@ -943,17 +1080,19 @@ export async function afterPublish(data, _meta, deps = {}) {
     // already-successful publish into FATAL exit 1 — precisely the #5478
     // incident the predecessor fixed with a degrade-not-crash afterPublish.
     // The cursor is deliberately NOT advanced, so the next tick replays the
-    // same static cohort idempotently, and the error status + reason land on
-    // seed-meta so health alarms instead of the process crash-looping.
+    // same static cohort idempotently, and consecutiveSourceFailures lets
+    // health absorb a single transient failure before alarming SEED_ERROR.
     const summary = failures.map((error) => error?.message || error).join('; ');
     console.warn(`  WARNING: GDELT bulk output publication incomplete (cursor held): ${summary}`);
+    const { previousMeta, historyReadFailed } = await readPreviousGdeltMetaSafely(_readExistingSeedMeta);
     return {
       completionState: 'DEGRADED',
-      freshnessMetaPatch: {
-        status: 'error',
-        errorReason: 'gdelt_bulk_outputs_incomplete',
-        failedOutputs: failures.length,
-      },
+      freshnessMetaPatch: nextGdeltDegradedPatch(
+        'GDELT_BULK_OUTPUTS_INCOMPLETE',
+        'gdelt_bulk_outputs_incomplete',
+        previousMeta,
+        { historyReadFailed, failedOutputs: failures.length },
+      ),
     };
   }
   // State is the cursor/rolling accumulator. Write it last so a partial output
@@ -964,15 +1103,26 @@ export async function afterPublish(data, _meta, deps = {}) {
     // Same reasoning: a cursor write failure must not crash a run whose
     // products all landed. Holding the cursor replays the cohort next tick.
     console.warn(`  WARNING: GDELT bulk cursor write failed (cohort will replay): ${error?.message || error}`);
+    const { previousMeta, historyReadFailed } = await readPreviousGdeltMetaSafely(_readExistingSeedMeta);
     return {
       completionState: 'DEGRADED',
-      freshnessMetaPatch: {
-        status: 'error',
-        errorReason: 'gdelt_bulk_cursor_write_failed',
-      },
+      freshnessMetaPatch: nextGdeltDegradedPatch(
+        'GDELT_BULK_CURSOR_WRITE_FAILED',
+        'gdelt_bulk_cursor_write_failed',
+        previousMeta,
+        { historyReadFailed },
+      ),
     };
   }
-  return { completionState: 'OK' };
+  return {
+    completionState: 'OK',
+    freshnessMetaPatch: {
+      sourceState: 'ok',
+      errorCode: null,
+      lastSourceFailureCode: null,
+      consecutiveSourceFailures: 0,
+    },
+  };
 }
 
 export const RUN_SEED_OPTS = {
@@ -985,8 +1135,9 @@ export const RUN_SEED_OPTS = {
   schemaVersion: 1,
   maxStaleMin: 45,
   // The 15-minute worker exits 0 on a tick GDELT never answered, or stopped
-  // sending a body mid-download, while the last publish is inside maxStaleMin,
-  // so one blip does not crash the service.
+  // sending a body mid-download, or that found no file newer than its cursor,
+  // or whose Redis state read stalled, while the last publish is inside
+  // maxStaleMin, so one blip does not crash the service.
   allowPreservedFetchFailure: true,
   contentMeta: gdeltBulkContentMeta,
   // The fetch boundary accepts a source cohort up to two hours old. One more

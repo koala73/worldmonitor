@@ -445,8 +445,9 @@ describe('per-mission coverage', () => {
   });
 
   it('is reproducible from its generator', () => {
-    const source = readFileSync(new URL('../shared/orbital/mission-coverage.data.js', import.meta.url), 'utf8');
-    assert.equal(readFileSync(new URL('../scripts/shared/orbital/mission-coverage.data.js', import.meta.url), 'utf8'), source);
+    const source = readFileSync(new URL('../scripts/shared/orbital/mission-coverage.data.js', import.meta.url), 'utf8');
+    const wrapper = readFileSync(new URL('../shared/orbital/mission-coverage.data.js', import.meta.url), 'utf8').trim();
+    assert.equal(wrapper, "export { default } from '../../scripts/shared/orbital/mission-coverage.data.js';");
     assert.match(source, /generate-orbital-mission-coverage\.mjs/);
   });
 });

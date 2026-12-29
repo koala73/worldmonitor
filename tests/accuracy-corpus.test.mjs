@@ -29,7 +29,7 @@ import { GO_FORWARD_SINCE_MS, SKILL_MIN_FAMILIES, SKILL_MIN_OUTCOME_FAMILIES, co
 import { MARKET_ALERT_BASE_RATE_RULE, MARKET_ALERT_RESOLUTION_RULE, buildScorecard } from '../scripts/_market-alert-ledger.mjs';
 import { MARKET_ALERT_TYPES } from '../scripts/shared/market-alert-core.js';
 import { FORECAST_ACCURACY_AUDIT_OVERRIDE, STANDING_ACCURACY_AUDIT } from '../shared/forecast-accuracy-audit.js';
-import { resolveLatestLivePulseSnapshotPath } from '../scripts/build-crawlable-corpus.mjs';
+import { resolveCommittedLivePulseSnapshotPath, resolveLatestLivePulseSnapshotPath } from '../scripts/build-crawlable-corpus.mjs';
 import { wilsonInterval } from '../scripts/_forecast-scorecard.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -2198,7 +2198,7 @@ describe('accuracy record under audit (#8990)', () => {
 
   it('keeps every static surface free of score claims', () => {
     // llms-full.txt is generated from the committed capture, so it is score-free exactly while that capture holds the audit.
-    const capture = JSON.parse(read(relative(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)))).forecastScorecard;
+    const capture = JSON.parse(read(relative(repoRoot, resolveCommittedLivePulseSnapshotPath(repoRoot)))).forecastScorecard;
     const surfaces = accuracyStateAudit(classifyAccuracyState(capture)) ? [...STATIC_SURFACES, 'public/llms-full.txt'] : STATIC_SURFACES;
     for (const path of surfaces) assert.deepEqual(claimsIn(read(path)), [], `${path} states accuracy as a verdict`);
     const post = read(BLOG);

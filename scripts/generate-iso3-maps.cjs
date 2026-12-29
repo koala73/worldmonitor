@@ -53,11 +53,11 @@ const sorted2to3 = Object.fromEntries(
 );
 
 // Write files
-const out3to2 = path.join(root, 'shared', 'iso3-to-iso2.json');
+const out3to2 = path.join(root, 'scripts', 'shared', 'iso3-to-iso2.json');
 fs.writeFileSync(out3to2, JSON.stringify(sorted3to2, null, 2) + '\n');
 console.log(`Wrote ${Object.keys(sorted3to2).length} entries to ${out3to2}`);
 
-const out2to3 = path.join(root, 'shared', 'iso2-to-iso3.json');
+const out2to3 = path.join(root, 'scripts', 'shared', 'iso2-to-iso3.json');
 fs.writeFileSync(out2to3, JSON.stringify(sorted2to3, null, 2) + '\n');
 console.log(`Wrote ${Object.keys(sorted2to3).length} entries to ${out2to3}`);
 

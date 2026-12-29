@@ -53,6 +53,13 @@ export interface ProBannerDecisionInput {
    * query failed), so no snapshot will arrive to settle a signed-in user.
    */
   entitlementUnavailable: boolean;
+  /**
+   * True while the post-checkout success/activation banner is actively waiting
+   * for entitlement unlock or prompting the buyer to sign in. Suppresses the
+   * "Upgrade to Pro" upsell so a just-paid buyer never sees it under "Payment
+   * received!" (WORLDMONITOR-1HT).
+   */
+  checkoutActivationActive?: boolean;
 }
 
 /**
@@ -254,7 +261,7 @@ export function stabilizeProBannerPremium(
  * still has no entitlement snapshot, do not mount the upsell.
  */
 export function decideProBannerMount(input: ProBannerDecisionInput): ProBannerDecision {
-  if (input.inIframe || input.dismissed) return 'suppress';
+  if (input.inIframe || input.dismissed || input.checkoutActivationActive) return 'suppress';
   if (input.hasPremiumAccess) return 'suppress';
 
   const hydrationPending = input.authPending && input.clerkConfigured;

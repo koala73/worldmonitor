@@ -24,6 +24,8 @@ const REFRESH_HINT =
   'ANTHROPIC_API_KEY=... node scripts/translate-locales.mjs && npm run locales:zh-tw';
 
 const NEW_TRANSLATED_KEYS = [
+  'components.climateNews.restoreOriginal',
+  'components.climateNews.translate',
   ...['emptyExposure', 'emptyExposurePartial', 'partialExposureLoading', 'partialExposure']
     .map(key => `focus.filter.${key}`),
   ...['upcomingForecast', 'currentForecast', 'expiredForecast', 'validFrom', 'validUntil']
@@ -52,7 +54,17 @@ const ENGLISH_CEILING = {
   // de 278 -> 166, ru 377 -> 61, uk 2708 -> 95: copied English prose in those
   // catalogues was translated. What remains is brands, typed command examples,
   // acronyms, and words spelled the same in that language.
-  ar: 359, bg: 250, cs: 292, de: 173, el: 359, es: 433,
+  // ru 67 -> 68, uk 101 -> 102: the data-center popup names its data provider, "451 Research", a brand
+  // that stays in Latin script (S&P Global's attribution requires the name as written).
+  // de 173 -> 174: the intel-history domain badge "Cyber" (#11245) is the
+  // German term the catalogue already uses for its cyber filter and layer.
+  // de 174 -> 175: the Pro strip's promotion badge "Black Friday" is the term
+  // German retail uses as written.
+  // de 175 -> 177: the map webcam card and marker toggle add "Webcam" and
+  // "Marker", the German terms the catalogue already uses for both.
+  // de 177 -> 178: the NOTAM tooltip adds the aviation unit "{{value}} ft",
+  // which German aviation writes as is.
+  ar: 359, bg: 250, cs: 292, de: 178, el: 359, es: 433,
   // fr 425 -> 426: "Concentration" (supply vulnerability) and "Normal"
   // (divergence regime) are spelled identically in French. Both are correct
   // translations, not placeholder copies.
@@ -68,7 +80,7 @@ const ENGLISH_CEILING = {
   // and German keeps the "SIGINT" type label.
   // de 170 -> 173, ru 66 -> 67: the fire popup adds the brand "NASA FIRMS" (both),
   // the unit "{{value}} MW" and "Region", which is also the German word.
-  ru: 67, sv: 490, sw: 393, th: 307, tr: 404, uk: 101,
+  ru: 68, sv: 490, sw: 393, th: 307, tr: 404, uk: 102,
   vi: 185, zh: 358, 'zh-TW': 358,
 };
 

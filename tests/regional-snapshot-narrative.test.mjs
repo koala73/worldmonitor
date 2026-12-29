@@ -102,6 +102,17 @@ const evidenceFixture = [
 // buildNarrativePrompt
 // ────────────────────────────────────────────────────────────────────────────
 
+function assertBuffersOriented(userPrompt) {
+  const pressures = userPrompt.match(/PRESSURES \(([^)]*)\): ([^|\n]*)/);
+  const buffers = userPrompt.match(/BUFFERS \(([^)]*)\): ([^|\n]*)/);
+  assert.ok(pressures && buffers, 'balance is split into pressures and buffers');
+  assert.match(pressures[1], /higher.*more risk/i);
+  assert.match(buffers[1], /higher.*less risk/i);
+  assert.match(buffers[2], /maritime_access=\d\.\d\d/);
+  assert.doesNotMatch(pressures[2], /maritime/);
+  assert.doesNotMatch(userPrompt, /\bmaritime=/);
+}
+
 describe('buildNarrativePrompt', () => {
   it('returns system + user prompt strings', () => {
     const { systemPrompt, userPrompt } = buildNarrativePrompt(menaRegion, stubSnapshot(), evidenceFixture);
@@ -111,8 +122,13 @@ describe('buildNarrativePrompt', () => {
 
   it('includes balance axes in the user prompt', () => {
     const { userPrompt } = buildNarrativePrompt(menaRegion, stubSnapshot(), evidenceFixture);
-    assert.match(userPrompt, /coercive=0\.72/);
-    assert.match(userPrompt, /net=0\.03/);
+    assert.match(userPrompt, /coercive_pressure=0\.72/);
+    assert.match(userPrompt, /net_balance=0\.03/);
+  });
+
+  it('presents maritime access as a buffer where a higher value means lower risk', () => {
+    const { userPrompt } = buildNarrativePrompt(menaRegion, stubSnapshot(), evidenceFixture);
+    assertBuffersOriented(userPrompt);
   });
 
   it('includes top actors and regime in the user prompt', () => {
@@ -438,21 +454,21 @@ describe('provider fallback on malformed response (P2 fix)', () => {
   it('falls through when paid OpenRouter returns prose and the free rung returns valid JSON', async () => {
     const callLlm = buildFallbackMock([
       { text: 'Sure, here is a summary of the situation...', provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' },
-      { text: validPayload, provider: 'openrouter-free', model: 'google/gemma-4-26b-a4b-it:free' },
+      { text: validPayload, provider: 'openrouter-free-backup', model: 'nvidia/nemotron-3.5-super-vl:free' },
     ]);
     const result = await generateRegionalNarrative(menaRegion, stubSnapshot(), evidenceFixture, { callLlm });
-    assert.equal(result.provider, 'openrouter-free');
-    assert.equal(result.model, 'google/gemma-4-26b-a4b-it:free');
+    assert.equal(result.provider, 'openrouter-free-backup');
+    assert.equal(result.model, 'nvidia/nemotron-3.5-super-vl:free');
     assert.equal(result.narrative.situation.text, 'Iran flexes naval posture.');
   });
 
   it('falls through when paid OpenRouter returns truncated JSON and the free rung succeeds', async () => {
     const callLlm = buildFallbackMock([
       { text: '{"situation": {"text": "Iran flexes nav', provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' },
-      { text: validPayload, provider: 'openrouter-free', model: 'google/gemma-4-26b-a4b-it:free' },
+      { text: validPayload, provider: 'openrouter-free-backup', model: 'nvidia/nemotron-3.5-super-vl:free' },
     ]);
     const result = await generateRegionalNarrative(menaRegion, stubSnapshot(), evidenceFixture, { callLlm });
-    assert.equal(result.provider, 'openrouter-free');
+    assert.equal(result.provider, 'openrouter-free-backup');
     assert.equal(result.narrative.situation.text, 'Iran flexes naval posture.');
   });
 
@@ -467,16 +483,16 @@ describe('provider fallback on malformed response (P2 fix)', () => {
     });
     const callLlm = buildFallbackMock([
       { text: allEmpty, provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' },
-      { text: validPayload, provider: 'openrouter-free', model: 'google/gemma-4-26b-a4b-it:free' },
+      { text: validPayload, provider: 'openrouter-free-backup', model: 'nvidia/nemotron-3.5-super-vl:free' },
     ]);
     const result = await generateRegionalNarrative(menaRegion, stubSnapshot(), evidenceFixture, { callLlm });
-    assert.equal(result.provider, 'openrouter-free');
+    assert.equal(result.provider, 'openrouter-free-backup');
   });
 
   it('returns empty narrative when every provider returns malformed output', async () => {
     const callLlm = buildFallbackMock([
       { text: 'prose one', provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' },
-      { text: 'prose two', provider: 'openrouter-free', model: 'google/gemma-4-26b-a4b-it:free' },
+      { text: 'prose two', provider: 'openrouter-free-backup', model: 'nvidia/nemotron-3.5-super-vl:free' },
     ]);
     const result = await generateRegionalNarrative(menaRegion, stubSnapshot(), evidenceFixture, { callLlm });
     assert.deepEqual(result.narrative, emptyNarrative());

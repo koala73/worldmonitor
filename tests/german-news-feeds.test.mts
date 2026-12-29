@@ -14,11 +14,13 @@ import { SOURCE_TYPES, getSourceProvenanceState } from '../shared/source-provena
 import { SOURCE_TIERS } from '../server/_shared/source-tiers';
 import type { Feed } from '../src/types';
 import { applyMigrationChain, buildMigrations, migrateGermanRssSourcesV10 } from '../src/utils/cloud-prefs-migrations';
+import { EU_PUBLIC_SAFETY_SOURCES } from '../shared/eu-public-safety-sources.ts';
 
-// Opt-in packs appended after this one.
+// Opt-in and later packs appended after this one.
 const laterAdditions = new Set<string>([
   ...JSON.parse(readFileSync('shared/country-news-opt-ins.json', 'utf8')),
   ...JSON.parse(readFileSync('shared/publisher-direct-opt-ins.json', 'utf8')),
+  ...EU_PUBLIC_SAFETY_SOURCES.map((s) => s.sourceId),
 ]);
 const SOURCES = [
   { name: 'Deutschlandfunk', url: 'https://www.deutschlandfunk.de/nachrichten-100.rss', domain: 'deutschlandfunk.de' },

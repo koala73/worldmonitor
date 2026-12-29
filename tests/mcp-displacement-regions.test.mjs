@@ -86,6 +86,8 @@ test('view regions reads only the DTM snapshot, keeps whole operations and attri
   assert.equal(data.operations[0].operation, 'Armed Clashes in Sudan (Overview)');
   assert.equal(data.operations[0].flows[0].originName, 'Khartoum', 'regions and flows ride along whole');
   assert.equal(data.attribution.sourceUrl, 'https://dtm.iom.int/');
+  assert.equal(data.attribution.locationSourceUrl, 'https://fieldmaps.io/');
+  assert.equal(data.attribution.locationSource, 'OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps');
   assert.match(data.attribution.notice, /do not add/);
   assert.equal(result.stale, false);
   assert.equal(result.cached_at, new Date(NOW - 60_000).toISOString());

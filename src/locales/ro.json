@@ -244,7 +244,6 @@
       "help": "Score de dovezi înghețate v1 pentru alimente, energie, demografie, tehnologie și apărare. Extindeți o linie pentru a inspecta intrările, proveniența surselor și motivele datelor lipsă.",
       "loading": "Se încarcă scorul pe cinci factori…",
       "unavailable": "Scorul pe cinci factori nu este disponibil.",
-      "proLocked": "Actualizați la PRO pentru scorul de reziliență pe cinci factori",
       "insufficient": "Date insuficiente",
       "notAvailable": "Indisponibil",
       "noEvidence": "Nu există dovezi disponibile pentru acest pilon.",
@@ -303,6 +302,40 @@
     },
     "defenseIndustrialBase": {
       "proLocked": "Actualizare la PRO pentru dependența furnizorilor de arme și capacitatea militară"
+    },
+    "intelMemory": {
+      "title": "Memorie istorică a informațiilor",
+      "help": "Arhivă de 180 de zile a evenimentelor notabile de conflict, militare, energetice, tulburări civile, cibernetice, maritime, catastrofe naturale și aviatice, cu potrivire semantică a precedenților la cerere.",
+      "loading": "Se încarcă memorie istorică a informațiilor…",
+      "proLocked": "Faceți upgrade la PRO pentru memorie istorică de 180 de zile și căutare de precedente",
+      "unavailable": "Memorie istorică a informațiilor nu este disponibilă temporar.",
+      "retry": "Reîncercați",
+      "empty": "Niciun eveniment arhivat din informații nu se potrivește acestei țări și domeniu în perioada de 180 de zile.",
+      "partial": "Acoperirea arhivei este parțială pentru această interogare; înregistrările disponibile rămân vizibile.",
+      "domainFilterLabel": "Filtrați informațiile istorice după domeniu",
+      "domains": {
+        "all": "Toate",
+        "conflict": "Conflict",
+        "military": "Militar",
+        "energy": "Energie",
+        "unrest": "Tulburări",
+        "cyber": "Cyber",
+        "maritime": "Maritim",
+        "natural": "Pericole naturale",
+        "aviation": "Aviație"
+      },
+      "loadMore": "Încărcați mai mult",
+      "loadingMore": "Se încarcă mai mult…",
+      "loadMoreError": "Nu s-au putut încărca evenimente suplimentare. Încercați din nou.",
+      "sourceLink": "Sursă ↗",
+      "similarTitle": "Găsiți evenimente similare din trecut",
+      "useLatestHeadline": "Folosiți cel mai recent titlu",
+      "similarPlaceholder": "Descrieți o situație în curs de dezvoltare (minimum 10 caractere)…",
+      "findSimilar": "Găsiți evenimente similare",
+      "similarMinLength": "Introduceți cel puțin 10 caractere pentru a căuta precedente istorice.",
+      "similarLoading": "Se caută precedente istorice…",
+      "similarEmpty": "Niciun eveniment similar din trecut nu a trecut pragul de similaritate.",
+      "similarUnavailable": "Căutarea de precedente nu este disponibilă temporar. Încercați din nou."
     }
   },
   "header": {
@@ -383,7 +416,9 @@
     "panelCatCommodityEcon": "Economie și comerț",
     "panelCatHappyNews": "Știri bune",
     "panelCatHappyPlanet": "Planetă și donații",
-    "embed": "Încorporează"
+    "embed": "Încorporează",
+    "searchPlaceholder": "Caută țară, subiect, simbol, panou…",
+    "searchMobilePlaceholder": "Caută țară, subiect…"
   },
   "panels": {
     "liveNews": "Știri Live",
@@ -426,6 +461,7 @@
     "etfFlows": "Fluxuri de fonduri Bitcoin",
     "stablecoins": "Monede stabile",
     "deduction": "Deducție Situație",
+    "mediaPerspective": "Perspectiva presei",
     "ucdpEvents": "Evenimente de conflict armat",
     "giving": "Donații Globale",
     "displacement": "Refugiați și deplasări forțate",
@@ -496,7 +532,8 @@
     "fx": "Cursuri de schimb valutar",
     "ukmtoIncidents": "Incidente UKMTO",
     "reservoirLevels": "Niveluri strategice ale apei",
-    "gridDisruptionClock": "Cronometrul întreruperilor de curent în statele SUA"
+    "gridDisruptionClock": "Cronometrul întreruperilor de curent în statele SUA",
+    "ukraineSirens": "Sirene Ucraina"
   },
   "commands": {
     "prefixes": {
@@ -578,7 +615,8 @@
         "outages": "Comutați întreruperile de internet",
         "tradeRoutes": "Comutați rutele comerciale",
         "canadaRoads": "Comută stratul de drumuri din Canada",
-        "canadaAlerts": "Comută stratul de alerte de urgență provinciale din Canada"
+        "canadaAlerts": "Comută stratul de alerte de urgență provinciale din Canada",
+        "cyberIncidents": "Comutare incidente cibernetice"
       },
       "view": {
         "dark": "Comutați în mod întunecat",
@@ -646,7 +684,15 @@
       "flightNotFound": "Nu s-a găsit poziție live pentru {{callsign}}",
       "addPanel": "Adaugă",
       "sentAlerts": "Alerte trimise către tine",
-      "sentAlertTime": "Trimisă {{time}}"
+      "sentAlertTime": "Trimisă {{time}}",
+      "trySearching": "Încearcă să cauți",
+      "searchAllIntel": "Caută în toate datele",
+      "countryBrief": "Profil de țară",
+      "oilEnergy": "Petrol și energie",
+      "popularSearches": "Căutări populare",
+      "historyUnavailable": "Istoricul titlurilor nu este disponibil. Celelalte rezultate rămân vizibile.",
+      "historyLimited": "Istoricul titlurilor este limitat la ultimele {{hours}} de ore.",
+      "noPartialMatches": "Nicio potrivire în rezultatele disponibile"
     },
     "signal": {
       "title": "DESCOPERIRE INFORMAȚII",
@@ -688,7 +734,6 @@
     "story": {
       "generating": "Se generează articolul...",
       "close": "Închide",
-      "shareTitle": "Partajează articolul",
       "save": "Salvează",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -798,74 +843,13 @@
       "freePanelLimit": "Plan gratuit: max {{max}} panouri. Upgrade la PRO pentru nelimitat.",
       "freeSourceLimit": "Plan gratuit: max {{max}} surse. Upgrade la PRO pentru nelimitat."
     },
-    "countryIntel": {
-      "identifying": "Se identifică țara...",
-      "locating": "Se localizează regiunea...",
-      "instabilityIndex": "Indicele de instabilitate",
-      "protests": "proteste",
-      "militaryAircraft": "aeronave militare",
-      "militaryVessels": "nave militare",
-      "outages": "întreruperi",
-      "earthquakes": "cutremure",
-      "loadingIndex": "Se încarcă index...",
-      "loadingMarkets": "Se încarcă piețele de predicții...",
-      "generatingBrief": "Se generează rezumatul...",
-      "cached": "În cache",
-      "fresh": "Proaspăt",
-      "noMarkets": "Nu au fost găsite piețe de predicție",
-      "predictionMarkets": "Piețe de predicții",
-      "unavailable": "Rezumat AI indisponibil momentan."
-    },
     "countryBrief": {
-      "identifying": "Se identifică țara...",
-      "locating": "Se localizează regiunea...",
-      "limitedCoverage": "Acoperire limitată",
-      "instabilityIndex": "Indicele de instabilitate",
-      "notTracked": "Nesupravegheat — {{country}} nu se află pe lista de nivel 1 din Country Instability Index",
-      "intelBrief": "Rezumat informativ",
-      "generatingBrief": "Se generează rezumatul...",
-      "topNews": "Știri de top",
-      "activeSignals": "Semnale active",
-      "timeline": "Cronologie de 7 zile",
-      "predictionMarkets": "Piețe de predicții",
-      "loadingMarkets": "Se încarcă piețele de predicții...",
-      "infrastructure": "Expunerea infrastructurii",
-      "briefUnavailable": "Rezumat AI indisponibil momentan.",
-      "cached": "În cache",
-      "fresh": "Proaspăt",
-      "noMarkets": "Nu au fost găsite piețe de predicție",
-      "loadingIndex": "Se încarcă index...",
-      "components": {
-        "unrest": "Neliniște",
-        "conflict": "Conflict",
-        "security": "Activitate militară",
-        "information": "Informații"
-      },
-      "signals": {
-        "protests": "proteste",
-        "militaryAir": "mil. aeronave",
-        "militarySea": "mil. vase",
-        "outages": "întreruperi",
-        "earthquakes": "cutremure",
-        "displaced": "strămutați",
-        "climate": "Risc climatic",
-        "conflictEvents": "evenimente conflictuale",
-        "activeStrikes": "lovituri active",
-        "aviationDisruptions": "întreruperi la aeroport",
-        "gpsJammingZones": "Zone de interferență de navigație"
-      },
-      "timeAgo": {
-        "m": "acum {{count}}m",
-        "h": "acum {{count}}h",
-        "d": "{{count}}d acum"
-      },
       "infra": {
         "pipeline": "Conducte",
         "cable": "Cabluri submarine",
         "datacenter": "Centre de date",
         "base": "Bazele militare",
-        "nuclear": "Nuclear apropiat",
-        "port": "Porturi"
+        "nuclear": "Nuclear apropiat"
       }
     }
   },
@@ -946,7 +930,6 @@
     },
     "economic": {
       "indicators": "Indicatori",
-      "gov": "Guvern",
       "noSpending": "Fără premii guvernamentale recente",
       "awards": "premii",
       "noIndicatorData": "Nicio dată de indicator încă — Federal Reserve Economic Data se poate încă încărca",
@@ -983,7 +966,9 @@
       "upstreamUnavailable": "Datele lanțului de aprovizionare sunt temporar indisponibile — afișează datele din cache",
       "spikeAlert": "Salt detectat — rata semnificativ peste media pe 52 de săptămâni",
       "warnings": "avertisment(e)",
-      "aisDisruptions": "Perturbații în urmărirea navelor",
+      "aisDisruptions_one": "{{count}} perturbare în urmărirea navelor",
+      "aisDisruptions_few": "{{count}} perturbări în urmărirea navelor",
+      "aisDisruptions_other": "{{count}} de perturbări în urmărirea navelor",
       "disruption": "Perturbare",
       "vessels": "nave",
       "incidents7d": "Evenimente (7z)",
@@ -994,6 +979,7 @@
       "topProducers": "Producători de top",
       "risk": "Risc",
       "wowChange": "Variație săptămânală",
+      "asOf": "la {{date}}",
       "riskLevel": "Nivel de risc",
       "flowUnavailable": "Date de flux indisponibile",
       "containerRates": "Rate containere",
@@ -1009,9 +995,23 @@
       "withheldNote": "W nedivulgat",
       "productionCaption": "Ponderea fiecărei țări în producția reală. Stratul de zăcăminte de pe hartă arată unde se află resursa; acest tabel arată cine o extrage sau o rafinează.",
       "productionProLocked": "Upgrade la PRO pentru ponderi de țară ale minelor și rafinăriilor cu concentrare (indice de concentrare a producătorilor) pe etapă.",
+      "navigationWarningsUnavailable": "Avertismentele de navigație nu sunt disponibile. Date AIS și de tranzit pentru {{total}}/{{total}}, acoperire completă pentru 0. Scorurile pot scădea din cauza avertismentelor lipsă.",
       "partialTransitCoverage": "Date de tranzit indisponibile pentru {{names}}",
       "oilPipelinesUnavailable": "Datele conductelor de petrol nu sunt disponibile",
-      "gasPipelinesUnavailable": "Datele conductelor de gaze nu sunt disponibile"
+      "gasPipelinesUnavailable": "Datele conductelor de gaze nu sunt disponibile",
+      "factWarning": "Avertisment",
+      "factTraffic": "Trafic vs normal",
+      "factCoverage": "Acoperire utilizabilă",
+      "warningsUnavailable": "Avertismente indisponibile",
+      "transitCountUnavailable": "Numărul tranzitelor indisponibil",
+      "coverageTimeUnavailable": "Timp acoperire indisponibil",
+      "partialCoverage": "acoperire parțială",
+      "avg7dVsBaseline": "medie 7z {{avg}}/zi vs linie de bază {{baseline}}/zi",
+      "baselinePerDay": "linie de bază {{baseline}}/zi",
+      "flowVsNormal": "~{{current}} mb/z ({{pct}}% din {{baseline}} mb/z normal)",
+      "coverageTransits": "tranzite {{date}}",
+      "coverageFlow": "flux {{date}}",
+      "coverageStatus": "stare {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Tarife vamale",
@@ -1116,7 +1116,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "Actualizat {{timeAgo}}",
       "tensionsTitle": "Tensiuni geopolitice",
-      "tensionsSource": "Tensiuni: World Monitor pe baza evenimentelor GDELT",
       "insufficientData": "Date insuficiente",
       "evidenceStrikes": "Atacuri raportate în 3 zile ({{countries}}): {{value}}",
       "evidenceAirports": "Aeroporturi afectate: {{value}}",
@@ -1129,13 +1128,8 @@
       "evidenceSanctions": "Noi sancțiuni SUA săptămâna aceasta ({{country}}): {{value}}",
       "evidenceUsual": "(de obicei {{value}})",
       "pizzaUnavailable": "Activitatea pizzeriilor nu este disponibilă",
-      "source": "Sursa:",
       "statusClosed": "ÎNCHIS",
       "statusSpike": "SALT",
-      "statusHigh": "MARE",
-      "statusElevated": "RIDICAT",
-      "statusNominal": "NOMINAL",
-      "statusQuiet": "LINIȘTIT",
       "justNow": "tocmai acum",
       "minutesAgo": "acum {{m}}m",
       "hoursAgo": "acum {{h}}h",
@@ -1169,7 +1163,7 @@
         "auxiliary": "Auxiliar",
         "navalVessels": "Nave Militare"
       },
-      "infoTooltip": "<strong>Metodologie</strong><p>Agregă aeronave militare și nave militare pe teatru.</p><ul><li><strong>Normal:</strong> Activitate de referință</li><li><strong>Ridicat:</strong> Deasupra pragului (50+ aeronave)</li><li><strong>Critic:</strong> Concentrare ridicată (100+ aeronave)</li></ul><p><strong>Capabil de atac aerian:</strong> Cisterne + Avertizare timpurie aeriană + Avioane de vânătoare prezente în număr suficient pentru operații susținute.</p>",
+      "infoTooltip": "<strong>Metodologie</strong><p>Numără avioane militare și nave maritime monitorizate în fiecare teatru de operații.</p><ul><li><strong>Normal:</strong> Sub pragul teatrului</li><li><strong>Ridicat:</strong> Numărătoarea atinge 3 la 8, în funcție de teatru</li><li><strong>Critic:</strong> Numărătoarea atinge 8 la 20, în funcție de teatru</li></ul><p>Navele contribuie la numărătoare până la jumătate din pragul ridicat, deci navele singure nu vor ridica niciodată un nivel.</p><p><strong>Capabil de lovituri:</strong> Tancuri de combustibil + Avertizare timpurie aeriană + Avioane de luptă prezente în numere suficiente pentru operații susținute.</p>",
       "scanningTheaters": "Se scanează teatrele de operațiuni",
       "positions": "Pozițiile aeronavei",
       "navalVesselsLoading": "Nave navale",
@@ -1211,14 +1205,13 @@
       },
       "emojiKeyLabel": "Cheia Emoji",
       "emojiKeyAir": "Active Aeriene",
-      "emojiKeyNaval": "Active Navale"
+      "emojiKeyNaval": "Active Navale",
+      "instabilityChip": "Instabilitate {{score}}",
+      "instabilityNote": "Scor de instabilitate {{nation}}: {{score}} din 100. Afișat pentru context. Nu modifică nivelul, care numără aeronavele și navele din teatrul de operații."
     },
     "countryBrief": {
       "moreActions": "Mai multe acțiuni",
       "shareLink": "Distribuie linkul",
-      "shareStory": "Distribuie povestea",
-      "printPdf": "Imprimare / PDF",
-      "exportData": "Exportați datele",
       "sources": {
         "summary": "Surse și ferestre · {{count}} grupuri",
         "note": "Ferestrele surselor diferă; nu este un total pe 24 de ore.",
@@ -1252,7 +1245,15 @@
         "conflict": "Zonă de Conflict",
         "diseaseAlert": "Alertă Boală",
         "diseaseWarning": "Avertisment Boală",
-        "diseaseWatch": "Supraveghere Boală"
+        "diseaseWatch": "Supraveghere Boală",
+        "resilienceVeryLow": "Reziliență: Foarte scăzută",
+        "resilienceLow": "Reziliență: Scăzută",
+        "resilienceModerate": "Reziliență: Moderată",
+        "resilienceHigh": "Reziliență: Înaltă",
+        "resilienceVeryHigh": "Reziliență: Foarte înaltă",
+        "breakthrough": "Progres decisiv",
+        "happyCountry": "Țară fericită",
+        "instabilityScale": "Scara de instabilitate"
       },
       "layerGuide": "Ghid de straturi",
       "layerWarningTitle": "Notificare de performanță",
@@ -1277,7 +1278,7 @@
         "techHQs": "Sedii centrale tech",
         "accelerators": "Acceleratoare",
         "cloudRegions": "Regiunile cloud",
-        "aiDataCenters": "Centre de date AI",
+        "aiDataCenters": "Centre de date",
         "underseaCables": "Cabluri submarine",
         "internetOutages": "Întreruperea internetului",
         "cyberThreats": "Amenințări cibernetice",
@@ -1324,7 +1325,22 @@
         "canadaAlerts": "Alerte Canada",
         "notamAirspace": "Restricții de spațiu aerian NOTAM",
         "no2Activity": "Activitate industrială",
-        "reservoirLevels": "Niveluri ale apei"
+        "reservoirLevels": "Niveluri ale apei",
+        "radiationWatch": "Monitorizare radiații",
+        "aircraftEmergencies": "Urgențe aeriene",
+        "resilienceScore": "Reziliența țărilor",
+        "sanctions": "Sancțiuni",
+        "miningSites": "Situri de extracție",
+        "processingPlants": "Fabrici de prelucrare",
+        "commodityPorts": "Porturi de mărfuri",
+        "webcams": "Camere web live",
+        "diseaseOutbreaks": "Focare de boli",
+        "storageFacilities": "Depozite de stocare",
+        "fuelShortages": "Lipsuri de combustibil",
+        "liveTankers": "Poziții live ale navelor-cisternă",
+        "hormuzBypass": "Ocolire Ormuz STS",
+        "aiLabs": "Laboratoare de Cercetare AI",
+        "cyberIncidents": "Incidente cibernetice"
       },
       "tooltip": {
         "earthquake": "Cutremur",
@@ -1337,7 +1353,6 @@
         "protestsCount": "{{count}} proteste",
         "techHQsCount": "{{count}} sediul tehnic",
         "techEventsCount": "{{count}} evenimente tehnice",
-        "dataCentersCount": "{{count}} centre de date",
         "underseaCable": "Cablu submarin",
         "pipeline": "Conducta",
         "conflictZone": "Zona de conflict",
@@ -1348,7 +1363,6 @@
         "advisory": "avertizare",
         "repairShip": "Navă de reparații",
         "internetOutage": "Întreruperea internetului",
-        "medium": "mediu",
         "news": "Știri",
         "undisclosed": "Nedezvăluită",
         "stake": "participație",
@@ -1358,7 +1372,93 @@
         "lastMonth": "luna trecută",
         "sourceUnhcrOdp": "Sursa: Portalul de date operaționale al UNHCR",
         "displaced": "strămutați",
-        "sourceIdmc": "Sursă: IDMC"
+        "sourceIdmc": "Sursă: IDMC",
+        "forecastTrack": "Traiectorie previzionată",
+        "pastTrack": "Traiectorie anterioară",
+        "forecastCone": "Con de incertitudine previzionat",
+        "notObservedFootprint": "Nu este o amprentă de furtună observată",
+        "imdCyclone": "Ciclon IMD",
+        "forecastWindRadii": "Raze de vânt previzionate {{threshold}} kt",
+        "imdSource": "India Meteorological Department · nu este o amprentă observată",
+        "vsBaseline": "{{delta}} vs linie de bază",
+        "notamClosure": "ÎNCHIDERE NOTAM",
+        "noNo2Region": "Nicio regiune de activitate NO2",
+        "plantTypes": {
+          "smelter": "Topitorie",
+          "refinery": "Rafinărie",
+          "separation": "Instalație de separare",
+          "processing": "Instalație de prelucrare"
+        },
+        "gpsJamming": "Perturbație GPS",
+        "trafficAnomaly": "Anomalie de trafic",
+        "positiveEvent": "Eveniment pozitiv",
+        "happiness": "Fericire",
+        "noCiiData": "Fără date privind instabilitatea țării",
+        "noResilienceData": "Fără date de reziliență",
+        "insufficientData": "Date insuficiente",
+        "lowConfidence": "Încredere scăzută",
+        "outsideHeadlineRanking": "În afara clasamentului principal",
+        "visualBand": "Bandă vizuală",
+        "apiLevel": "Nivel API",
+        "renewable": "Energii regenerabile",
+        "resolution": "Rezoluție",
+        "webcam": "Cameră web",
+        "parties": "Părți implicate",
+        "casualties": "Victime",
+        "escalation": "Escaladare: {{score}}/5",
+        "usniInPort": "în port, conform USNI",
+        "usniApprox": "aproximativ, conform USNI",
+        "activity": "Activitate",
+        "ddosTarget": "Țintă DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} din traficul de atac",
+        "wildfire": "Incendiu de vegetație",
+        "fire": "Incendiu",
+        "brightness": "Luminozitate",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Deplasare forțată",
+        "refugees": "Refugiați",
+        "level": "Nivel",
+        "launchFrequency": "Frecvență de lansare",
+        "avgDelay": "medie {{minutes}} min",
+        "noUcdpData": "Nu au fost găsite date UCDP.",
+        "historyLoadFailed": "Nu s-a putut încărca istoricul.",
+        "namedFinancialCenter": "Centrul financiar {{name}}",
+        "basesCount_one": "{{value}} bază",
+        "basesCount_few": "{{value}} baze",
+        "basesCount_other": "{{value}} de baze",
+        "cases_one": "{{value}} caz",
+        "cases_few": "{{value}} cazuri",
+        "cases_other": "{{value}} de cazuri",
+        "sourcesReporting_one": "{{value}} sursă raportează",
+        "sourcesReporting_few": "{{value}} surse raportează",
+        "sourcesReporting_other": "{{value}} de surse raportează",
+        "webcamsCount_one": "{{value}} cameră web",
+        "webcamsCount_few": "{{value}} camere web",
+        "webcamsCount_other": "{{value}} de camere web",
+        "conflictEventsCount_one": "{{value}} eveniment de conflict",
+        "conflictEventsCount_few": "{{value}} evenimente de conflict",
+        "conflictEventsCount_other": "{{value}} de evenimente de conflict",
+        "fatalitiesCount_one": "{{value}} deces",
+        "fatalitiesCount_few": "{{value}} decese",
+        "fatalitiesCount_other": "{{value}} de decese",
+        "climateTypes": {
+          "warm": "Anomalie termică pozitivă",
+          "cold": "Anomalie termică negativă",
+          "wet": "Anomalie de precipitații",
+          "dry": "Anomalie de secetă",
+          "mixed": "Anomalie mixtă"
+        },
+        "renewableTypes": {
+          "solar": "Solară",
+          "wind": "Eoliană",
+          "hydro": "Hidroenergie",
+          "geothermal": "Geotermală"
+        },
+        "recoveryStatus": {
+          "recovered": "Recuperat",
+          "recovering": "În recuperare",
+          "stabilized": "Stabilizat"
+        }
       },
       "layerHelp": {
         "title": "Ghid pentru straturi de hartă",
@@ -1389,7 +1489,7 @@
           "techHQs": "Sedii centrale ale companiilor tech",
           "techAccelerators": "Y Combinator, Techstars, 500 de locații Startup-uri",
           "infraCables": "Cabluri majore submarine de fibră optică (backbone internet)",
-          "infraDatacenters": "Clustere de calcul AI >=10.000 de GPU",
+          "infraDatacenters": "Centre de date AI cu cel puțin 10.000 GPU-uri, afișate ca cercuri violet dimensionate după putere. Harta WebGL arată și toate celelalte centre de date pentru care avem locații",
           "infraOutages": "Întreruperea internetului și întreruperile serviciului",
           "naturalEventsTech": "Cutremururi, furtuni, incendii (pot afecta centrele de date)",
           "weatherAlerts": "Alerte oficiale de vreme severă de la serviciile meteorologice naționale (NWS, ECCC, WMO SWIC)",
@@ -1418,7 +1518,6 @@
           "militaryActivity": "Urmărirea aeronavelor militare și a navelor în timp real",
           "infraCablesFull": "Cabluri majore submarine de fibră optică (20 de rute principale)",
           "infraPipelinesFull": "Conducte de petrol/gaze (Nord Stream, TAPI etc.)",
-          "infraDatacentersFull": "Numai clustere de calcul AI >=10.000 de GPU",
           "transportShipping": "Pozițiile live ale navelor din transponderi de nave",
           "transportDelays": "Întârzieri la aeroport și opriri la sol (FAA)",
           "naturalEventsFull": "Cutremurele (USGS) + furtuni, incendii, vulcani, inundații (NASA EONET)",
@@ -1442,7 +1541,10 @@
           "canadaAlerts": "Alerte provinciale de siguranță publică de la Alberta Emergency Alert, B.C. Evacuation Orders and Alerts și SaskAlert.",
           "notamAirspace": "Restricții temporare de zbor și spațiu aerian restricționat, de pericol și interzis din NOTAM-urile FAA, în vigoare acum sau începând în următoarele 24 de ore",
           "no2Activity": "Direcția activității NO2 din Sentinel-5P pentru 167 de țări și 32 de clustere industriale: cea mai recentă fereastră de 56 de zile față de aceleași date din anii anteriori, după o bandă moartă de 10%. Conține date Copernicus Sentinel modificate.",
-          "reservoirLevels": "Nivelul suprafeței apei în lacuri de acumulare și lacuri strategice, din lidarul satelitar NASA ICESat-2, față de nivelul obișnuit al lunii. NASA publică fiecare trecere la aproximativ două luni după măsurare."
+          "reservoirLevels": "Nivelul suprafeței apei în lacuri de acumulare și lacuri strategice, din lidarul satelitar NASA ICESat-2, față de nivelul obișnuit al lunii. NASA publică fiecare trecere la aproximativ două luni după măsurare.",
+          "techAILabs": "Laboratoare de cercetare AI din sector corporativ, universități, guvern și organizații non-profit",
+          "cyberIncidents": "Organizații și țări raportate ca fiind atacate în ultimele 7 zile, plasate în țara victimei. Un model de limbaj citește victima din titlurile știrilor și rezumatele acestora; fiecare marcaj are legări către sursele sale.",
+          "dataCenters": "Fiecare centru de date pentru care avem o locație. Cercurile violet sunt campusuri AI din Epoch AI și CNAS; punctele albastre provin din harta voluntarilor OpenStreetMap și din setul de date PNNL 2026 (locații și putere IT din 451 Research de S&P Global). Cercurile mai mari indică mai multă putere (putere IT pentru siturile mapate, putere de facility pentru campusuri AI); un campus AI fără putere raportată este dimensionat după numărul de GPU-uri. Acoperirea de știri este inegală pe țări"
         },
         "notes": {
           "timeAffects": "Afectează: cutremure, vreme, proteste, întreruperi"
@@ -1461,10 +1563,74 @@
         "exitShort": "Ieși",
         "reset": "Resetează măsurarea",
         "exit": "Ieși din măsurare"
+      },
+      "explainLayer": "Explicați stratul {{layer}}",
+      "timeRange": "Interval de timp",
+      "markerBudget": "{{shown}}/{{total}} marcatori",
+      "markerBudgetHint": "Se afișează {{shown}} din {{total}} marcatori — cei mai semnificativi și cei mai apropiați de vizualizarea curentă. Harta limitează marcatorii pe strat pentru a menține interactivitatea; defilați sau măriți/micșorați pentru a aduce alții în vedere.",
+      "webcamMarker": "Marcator",
+      "webcamModeToggle": "Comutare stil marcator cameră web",
+      "webcamIconMode": "mod pictogramă",
+      "webcamEmojiMode": "mod emoji",
+      "webcam": {
+        "openOnWindy": "Deschideți pe Windy ↗",
+        "poweredByWindy": "Oferit de Windy",
+        "previewUnavailable": "Previzualizare indisponibilă",
+        "loadingPreview": "Se încarcă previzualizarea…",
+        "loadingList": "Se încarcă lista…",
+        "listFailed": "Nu s-a putut încărca lista camerelor web",
+        "countLoading_one": "{{value}} cameră web — se încarcă…",
+        "countLoading_few": "{{value}} camere web — se încarcă…",
+        "countLoading_other": "{{value}} de camere web — se încarcă…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Spațiul aerian închis",
+          "tfr": "Restricție temporară de zbor",
+          "prohibited": "Zonă interzisă",
+          "restricted": "Zonă restricționată",
+          "danger": "Zonă de pericol",
+          "military": "Zonă de operații militare",
+          "reserved": "Rezervare spațiu aerian",
+          "overflight": "Restricție de survol"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft deasupra solului",
+        "anyAltitude": "Orice altitudine",
+        "andHigher": "{{from}} și mai sus",
+        "upTo": "Până la {{to}}",
+        "groundTo": "Sol până la {{to}}",
+        "range": "{{from}} la {{to}}",
+        "at": "La {{at}}",
+        "startsToday": "Începe azi la {{time}}",
+        "startsOn": "Începe {{date}}, {{time}}",
+        "permanent": "Permanent",
+        "todayAt": "azi la {{time}}",
+        "setTimesUntil": "La ore stabilite până la {{until}}",
+        "until": "Până la {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Intensificare",
+          "weakening": "Diminuare",
+          "unchanged": "Nemodificat",
+          "pending": "Linie de bază în așteptare",
+          "excluded": "Nicio citire"
+        },
+        "exclusions": {
+          "requestFailed": "Cererea la sursă a eșuat",
+          "baselineBackfillPending": "Umplere linie de bază în așteptare",
+          "insufficientValidDays": "Zile valide insuficiente",
+          "insufficientBaselineYears": "Ani de linie de bază insuficienți"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs ani anteriori",
+        "industrialCluster": "Cluster industrial",
+        "country": "Țară",
+        "kindLine": "{{kind}} · activitate NO2",
+        "window": "{{start}} la {{end}} · {{days}} zile valide"
       }
     },
     "cii": {
-      "noSignals": "Nu au fost detectate semnale de instabilitate",
       "infoTooltip": "<strong>Metodologie</strong><ul><li><strong>U</strong>nrest: dezordine civilă și proteste</li><li><strong>C</strong>conflict: intensitatea conflictului armat</li><li><strong>S</strong>siguranță: zboruri/nave militare peste teritoriu</li><li><strong>I</strong>nformație: știri și proximitate punct focal știri și viteză de corelație (locații strategice)</li></ul><em>Valorile U:C:S:I arată scorurile componente.</em> Focal Point Detection corelează entitățile de știri cu semnalele hărții pentru scoruri precise.",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "Include bază per-țară + multiplicator de evenimente — consultați /docs/methodology/cii-risk-scores pentru tabelul publicat",
@@ -1526,7 +1692,6 @@
       "frameworkNote": "Se aplică doar la analizele generate de client",
       "loadingServerInsights": "Se încarcă informații server...",
       "usingCachedBrief": "Se folosește rezumatul din cache...",
-      "multiPerspectiveAnalysis": "Analiză din mai multe perspective...",
       "generatingBriefSub": "Se generează rezumatul: {{msg}}",
       "breakingConfirmed": "ULTIMA ORĂ ȘI CONFIRMATE",
       "multiSource": "Multi-sursă",
@@ -1548,14 +1713,16 @@
       "tonePositive": "Pozitiv",
       "overall": "General: {{tone}}",
       "signalTypesEvents": "{{types}} tipuri de semnale • {{events}} evenimente",
-      "newsSignals": "{{news}} știri • {{signals}} semnale",
+      "newsSignals_one": "{{news}} știri • {{count}} semnal",
+      "newsSignals_few": "{{news}} știri • {{count}} semnale",
+      "newsSignals_other": "{{news}} știri • {{count}} semnale",
       "sources_few": "{{count}} surse",
       "provenanceTitle": "Proveniență acoperire: câte articole ingerate și surse distincte din care a fost selectat acest rezumat",
       "compiledFrom": "Compilat din {{stories}} povești din {{sources}} surse",
       "briefFreshness": "Generat {{minutes}}m în urmă · cea mai nouă sursă {{hours}}h vechime",
       "briefStoryDetails": "Detalii despre știre ({{count}})",
       "streamIdleStopLabel": "Oprește video live când este inactiv",
-      "streamIdleStopDesc": "Oprește Live News și Live Webcams după această perioadă fără activitate și afișează o notificare în panou.",
+      "streamIdleStopDesc": "Oprește Live News și Live Webcams după această perioadă fără activitate și afișează o notificare în panou. Live News continuă să fie redat cât timp sunetul este pornit.",
       "streamIdleStopNever": "Niciodată",
       "liveNewsAutoplayLabel": "Redare automată a știrilor live",
       "liveNewsAutoplayDesc": "Începe redarea videoclipului cu știri live, fără sunet, imediat ce acesta apare pe ecran. Dezactivați această opțiune pentru a încărca videoclipul doar când îl porniți dvs."
@@ -1605,8 +1772,7 @@
       "noRisks": "Nu au fost detectate riscuri semnificative",
       "levels": {
         "high": "Mare",
-        "medium": "Moderat",
-        "low": "Scăzut"
+        "medium": "Moderat"
       },
       "trend": "Tendință",
       "trends": {
@@ -1614,19 +1780,9 @@
         "deEscalating": "În de-escaladare",
         "stable": "Stabil"
       },
-      "insufficientData": "Date insuficiente",
-      "unableToAssess": "Nu se poate evalua nivelul de risc.",
-      "enableDataSources": "Activați sursele de date pentru a începe monitorizarea.",
-      "requiredDataSources": "Surse de date obligatorii",
-      "optionalSources": "Surse opționale",
-      "enableCoreFeeds": "Activați fluxurile de bază",
-      "waitingForData": "Se așteaptă date...",
       "refresh": "Actualizează",
-      "learningMode": "Modul de învățare - {{minutes}}m până la fiabil",
-      "noData": "fără date",
-      "enable": "Activați",
       "convergenceMetric": "Convergență",
-      "ciiDeviation": "Abatere a indicelui de instabilitate la nivel de țară",
+      "topCiiScore": "Cel mai mare scor de instabilitate al unei țări",
       "infraEvents": "Evenimente Infra",
       "highAlerts": "Alerte mari",
       "topRisks": "Principalele riscuri",
@@ -1740,7 +1896,10 @@
       },
       "infoTooltip": "NASA FIRMS VIIRS detectii termice prin satelit în regiunile de conflict monitorizate. Intensitate mare = luminozitate >360K și încredere >80%.",
       "possibleExplosions": "{{count}} posibilă(e) explozie(explozie)",
-      "explosionTooltip": "Semnătură termică în concordanță cu explozie (putere radiantă de incendiu >80 MW, luminozitate >380 K)"
+      "explosionTooltip": "Semnătură termică în concordanță cu explozie (putere radiantă de incendiu >80 MW, luminozitate >380 K)",
+      "agencyReports": "Incendii raportate de agenții",
+      "agencyDates": "Datele agenției",
+      "shownOfTotal": "Se afișează {{shown}} din {{total}} înregistrări de incendii"
     },
     "ucdpEvents": {
       "stateBased": "Bazat pe stat",
@@ -1755,32 +1914,14 @@
       "infoTooltip": "<strong>Evenimente de conflict armat</strong> Date despre conflict la nivel de eveniment de la Universitatea Uppsala (UCDP).<ul><li><strong>De stat</strong>: Guvern vs grup rebel</li><li><strong>Non-statal</strong>: Grup armat vs grup armat</li><li><strong>Unilateral</strong>: Violența împotriva civililor este cea mai bună estimare (scăzut). Dublatele ACLED sunt filtrate automat."
     },
     "giving": {
-      "activityIndex": "Index de activitate",
-      "trend": "Tendinţă",
-      "estDailyFlow": "EST. Flux zilnic",
-      "cryptoDaily": "Cripto zilnic",
       "tabs": {
         "platforms": "Platforme",
         "categories": "Categorii",
-        "crypto": "Cripto",
         "institutional": "Instituţional"
       },
       "platform": "Platformă",
-      "dailyVol": "Vol. zilnic",
-      "velocity": "Viteză",
-      "freshness": "Date",
-      "category": "Categorie",
-      "share": "Distribuie",
-      "trending": "TENDINŢĂ",
-      "dailyInflow": "Flux de 24 de ore",
-      "wallets": "Portofele",
-      "ofTotal": "% din total",
-      "topReceivers": "Principalii beneficiari",
       "oecdOda": "Asistență oficială pentru dezvoltare Organizația pentru Cooperare și Dezvoltare Economică",
-      "cafIndex": "Indicele CAF",
       "candidGrants": "Granturi Candid",
-      "dataLag": "Întârziere date",
-      "infoTooltip": "<strong>Indexul activității globale de donații</strong> Index compozit care urmărește donațiile personale pe platformele de crowdfunding și portofelele cripto.<ul><li><strong>Platforme</strong>: eșantionarea campaniilor GoFundMe, GlobalGiving, JustGiving</li><li><strong>Crypto</strong>: fluxuri de portofel de caritate în lanț, fluxuri de portofel de caritate GivingEnda Bloc)</li><li><strong>Instituțional</strong>: ODA OECD, CAF World Giving Index, Granturi Candid</li></ul>Indexul este direcțional (nu sume exacte în dolari). Combină eșantionarea în direct cu rapoartele anuale publicate.",
       "benchmarkTitle": "Repere globale pentru donații",
       "benchmarkInfoTooltip": "<strong>Repere globale pentru donații</strong> Afirmații publicate ale platformelor și instituțiilor cu perioade sursă și status de verificare. Cifrele anuale sunt estimări, nu activitate în timp real.",
       "status": {
@@ -1805,6 +1946,7 @@
       "refugees": "Refugiati",
       "asylumSeekers": "Solicitanții de azil",
       "idps": "Persoane strămutate intern",
+      "stateless": "Apatrizi",
       "total": "Total",
       "origins": "Țări de origine",
       "hosts": "Țări gazdă",
@@ -1825,7 +1967,6 @@
       "latestChange": "Ultima modificare",
       "accelerating": "În accelerare",
       "inDays": "în {{days}} zile",
-      "crossBorderNote": "Portalul de date operaționale al Agenției ONU pentru Refugiați: persoanele care au traversat granițe în fiecare criză, din cele mai recente rapoarte ale țărilor. Situațiile se suprapun, deci nu sunt adăugate împreună.",
       "last7And30": "Ultimele 7 / 30 de zile",
       "staleReport": "Raport învechit",
       "reported": "Număr",
@@ -1882,8 +2023,12 @@
       "none": "Nicio descoperire recentă",
       "monitoring": "MONITORIZARE",
       "scanning": "Se scanează pentru corelații și anomalii...",
-      "reviewRecommended": "{{count}} descoperiri de informații - se recomandă revizuire",
-      "count": "{{count}} descoperiri",
+      "reviewRecommended_one": "{{count}} descoperire de informații - se recomandă revizuire",
+      "reviewRecommended_few": "{{count}} descoperiri de informații - se recomandă revizuire",
+      "reviewRecommended_other": "{{count}} de descoperiri de informații - se recomandă revizuire",
+      "count_one": "{{count}} descoperire",
+      "count_few": "{{count}} descoperiri",
+      "count_other": "{{count}} descoperiri",
       "detected": "{{count}} DETECTAT",
       "critical": "{{count}} CRITICE",
       "highPriority": "{{count}} PRIORITATE MARE",
@@ -1909,7 +2054,8 @@
         "minutesAgo": "{{count}}m în urmă",
         "hoursAgo": "{{count}}h în urmă",
         "daysAgo": "{{count}}d acum"
-      }
+      },
+      "breakingAlertsNotSaved": "Nu s-a putut salva. Permiteți datele site-ului pentru acest site sau eliberați spațiul de stocare al browserului, apoi încercați din nou."
     },
     "countryTimeline": {
       "now": "acum",
@@ -1974,7 +2120,6 @@
       "divested": "Cesionat",
       "asset": "Activ",
       "country": "Țara",
-      "sector": "Sector",
       "investment": "Investiție",
       "year": "Anul",
       "noMatch": "Nicio investiție nu corespunde filtrelor",
@@ -2043,10 +2188,8 @@
       "closePanel": "Închide panou",
       "collapsePanel": "Restrânge panou",
       "expandPanel": "Extinide panou",
-      "addPanel": "Adaugă panou"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Etichetele hărții sunt afișate în engleză pentru limba vietnameză."
+      "addPanel": "Adaugă panou",
+      "addPanelsMore": "Adaugă panouri (încă {{count}})"
     },
     "serviceStatus": {
       "checkingServices": "Se verifică serviciile...",
@@ -2063,31 +2206,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>Starea serviciilor</strong> Starea operațională în timp real a platformelor cloud majore, infrastructurii financiare și serviciilor de internet critice. Sursă: pagini oficiale de stare (AWS, Azure, GCP, Cloudflare, burse). Incidentele pot indica evenimente de perturbare mai ample."
-    },
-    "verification": {
-      "title": "Lista de verificare pentru verificarea informațiilor",
-      "hint": "Bazat pe cadrul Bellingcat SSM",
-      "verdicts": {
-        "verified": "VERIFICAT",
-        "likely": "PROBABIL AUTENTICE",
-        "uncertain": "INCERT",
-        "unreliable": "NEFIABIL"
-      },
-      "notesTitle": "Note de verificare",
-      "noNotes": "Nu au fost adăugate note",
-      "addNotePlaceholder": "Adăugați o notă de verificare...",
-      "add": "Adăugați",
-      "resetChecklist": "Resetează lista de verificare",
-      "checks": {
-        "recency": "Marca temporală recentă confirmată",
-        "geolocation": "Locație verificată",
-        "source": "Sursa primară identificată",
-        "crossref": "Referințe încrucișate cu alte surse",
-        "noAi": "Fără artefacte de generare AI",
-        "noRecrop": "Imagini nereciclate/vechi",
-        "metadata": "Metadatele verificate",
-        "context": "Context stabilit"
-      }
     },
     "liveNews": {
       "audioUnavailable": "Sunet indisponibil",
@@ -2145,13 +2263,39 @@
       "noCountry": "Nicio țară la locația dvs. Folosiți Căutare pentru a găsi un loc."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Perturbări ale internetului</strong> Întreruperi, atacuri DDoS și anomalii de trafic în timp real din monitorizarea globală a rețelelor:<ul><li><strong>Întreruperi</strong>: pierderi de conectivitate pe țări detectate prin BGP</li><li><strong>DDoS</strong>: rapoarte de atacuri volumetrice pe protocol și vector</li><li><strong>Anomalii</strong>: tipare de trafic neobișnuite din Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Întreruperi de Internet</strong> Întreruperi de internet în timp real, atacuri DDoS și anomalii de trafic din monitorizarea rețelei globale:<ul><li><strong>Întreruperi</strong>: Rapoarte de întreruperi Cloudflare Radar pe țară, comparate cu măsurători de accesibilitate IODA atunci când datele IODA sunt disponibile</li><li><strong>DDoS</strong>: Rapoarte de atacuri volumetrice după protocol și vector</li><li><strong>Anomalii</strong>: Modele de trafic neobișnuite din Cloudflare Radar</li></ul>",
       "noOutages": "Nu sunt întreruperi active detectate",
       "noDdos": "Nu sunt disponibile date DDoS",
       "noAnomalies": "Nu sunt detectate anomalii de trafic",
       "byProtocol": "Protocol de atac",
       "byVector": "Vector de atac",
-      "topTargets": "Țări țintă principale"
+      "topTargets": "Țări țintă principale",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: pe întreg teritoriul",
+        "radarRegional": "Radar: regional",
+        "radarNone": "Nu e în Radar",
+        "band": {
+          "normal": "IODA: normal",
+          "degraded": "IODA: degradat",
+          "outage": "IODA: întrerupere",
+          "blackout": "IODA: pană totală",
+          "unmeasured": "IODA: nemăsurat"
+        },
+        "verdict": {
+          "agree": "Ambele surse detectează întreruperea",
+          "disagree": "Sursele nu se acordă: IODA indică țara ca accesibilă",
+          "partial": "IODA detectează doar o mică scădere",
+          "regional": "Întrerupere regională; IODA măsoară întreaga țară",
+          "iodaOnly": "IODA detectează o scădere pe care Cloudflare Radar nu o raportează",
+          "unmeasured": "IODA nu are o citire curentă pentru această țară"
+        },
+        "ratio": "Accesibilitate {{pct}}% din mediana celor 28 de zile",
+        "allNormal": "IODA indică toate {{count}} țările măsurate ca accesibile",
+        "noneInFocus": "Nicio întrerupere IODA sau Radar în țările selectate",
+        "caveat": "IODA compară citirile recente ale fiecărei țări cu mediana sa de 28 de zile. O întrerupere care durează săptămâni devine linia de bază și se citește ca normală.",
+        "attribution": "Sursă: IODA, Georgia Tech · actualizat {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Mărfuri</strong> Prețurile mărfurilor tranzacționabile non-energetice, cu accent pe metale și materiale. Prețurile energiei sunt în Energie; indicatorii de stres macro în Stres macro.",
@@ -2222,7 +2366,6 @@
       "noCarrierData": "Niciun date despre companii încă.",
       "noTrackingData": "Niciun date de urmărire a aeronavelor.",
       "noNews": "Niciun știri de aviație.",
-      "enterRoute": "Introduceți ruta și căutați prețuri.",
       "searchFlights": "Căutați Zboruri",
       "bestDates": "Cele Mai Bune Date",
       "enterRouteAndDate": "Introduceți o rută și o dată pentru a căuta",
@@ -2304,6 +2447,7 @@
       "infoTooltip": "<strong>Financial Stress Indicator</strong> Raport World Monitor dintre creditele cu randament ridicat și obligațiuni pe termen lung, ajustat pentru volatilitatea acțiunilor și spread-ul randamentului ridicat: (HYG / TLT) / (VIX × spread randament ridicat / 100). Aceasta nu este Indicele de Stres Financiar al Bancii Federale din Kansas City. O citire de 1,5 sau mai mare indică stres redus; sub 0,3 indică stres ridicat.",
       "title": "Indicatorul de Stres Financiar",
       "usFsiValue": "Valoarea indicatorului de stres financiar al SUA",
+      "asOf": "la {{date}}",
       "cissTitle": "EU CISS (Stres Sistemic Zona Euro)",
       "notAvailable": "N/A",
       "interpretation": {
@@ -2416,7 +2560,6 @@
     },
     "energyComplex": {
       "noData": "Datele energetice temporar indisponibile - va reîncerca",
-      "liveTape": "Bandă Live",
       "liveTapeSource": "Cote de piață",
       "infoTooltip": "<strong>Complexul energetic</strong> Semnale energetice fizice și tranzacționabile într-un singur loc:<ul><li><strong>Metrice US Energy Information Administration</strong>: WTI, Brent, producție SUA și stocuri</li><li><strong>Bandă live</strong>: Prețuri energetice tranzacționabile precum crude și gaze naturale</li><li><strong>Scop</strong>: Separarea stresului energetic fizic de panouri macroeconomice și de mărfuri mai largi</li></ul>",
       "marketTape": "Cotații de piață",
@@ -2575,8 +2718,11 @@
       "infoTooltip": "<strong>Sector Heatmap</strong> Performanța sectorului S&P 500 în colțul ochiului. Intensitatea culorii reflectă magnitudinea schimbării zilnice. Verde = câștiguri, Roșu = pierderi."
     },
     "fuelPrices": {
+      "unit": "USD/l",
       "infoTooltip": "<strong>Fuel Prices</strong> Prețuri retail la benzină și motorină în peste 30 de țări, normalizate la USD/litru pentru comparație. Prețurile provin din programe oficiale de date deschise ale guvernelor și sunt actualizate săptămânal. Țările cu cele mai ieftine și cele mai scumpe prețuri sunt evidențiate. Modificarea de la o săptămână la alta este afișată atunci când sunt disponibile date din săptămâna anterioară.",
-      "countries": "țări"
+      "countries": "țări",
+      "observedStale": "{{date}}, de acum {{days}} zile",
+      "monthlyMean": "media pentru {{month}}"
     },
     "faoFoodPriceIndex": {
       "infoTooltip": "<strong>FAO Food Price Index</strong> Indicele Prețului Alimentelor al Organizației pentru Alimentație și Agricultură a ONU urmărește prețurile de export internaționale pentru un coș de mărfuri alimentare (Cereale, Produse lactate, Carne, Uleiuri, Zahăr), baza 2014-2016=100. Actualizat lunar în prima vineri a fiecărei luni.",
@@ -2594,7 +2740,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>Climate News</strong> Cele mai recente informații despre mediu și climat de la Carbon Brief, UNEP, NASA, The Guardian și alte surse de autoritate. Actualizat la fiecare 30 de minute.",
-      "loadError": "Știrile climatice sunt temporar indisponibile"
+      "loadError": "Știrile climatice sunt temporar indisponibile",
+      "restoreOriginal": "Restabilește textul original",
+      "translate": "Tradu"
     },
     "liquidityShifts": {
       "title": "Schimbări de lichiditate",
@@ -2629,7 +2777,13 @@
       "headline": "Rapoarte zilnice AI prin email sau Slack",
       "tagline": "plus WM Analyst, reguli de alertă și MCP pentru Claude",
       "cta": "Upgrade la Pro →",
-      "dismiss": "Închide"
+      "dismiss": "Închide",
+      "promoBadge": "Black Friday prelungit",
+      "promoHeadline": "{{savings}}% reducere la Pro pentru primul an",
+      "promoTagline": "{{perMonth}} pe lună în loc de {{monthly}}, facturare anuală. Anulați oricând. Se încheie {{date}}.",
+      "promoHeadlineYearlyOnly": "{{percent}}% reducere la Pro Yearly pentru primul an",
+      "promoTaglineYearlyOnly": "Anulează oricând. Se încheie {{date}}.",
+      "promoCta": "Obține oferta"
     },
     "billingState": {
       "onHoldDesc": "Plata a eșuat. Actualizează metoda de plată pentru a restabili accesul premium.",
@@ -2655,6 +2809,9 @@
       "retry": "Încearcă din nou",
       "retrying": "Se încearcă din nou…",
       "dismiss": "Închide"
+    },
+    "checkoutPendingBanner": {
+      "message": "Nu am putut confirma plata. Dacă ați aprobat-o, planul începe automat. Dacă nu, încercați din nou."
     },
     "proActivation": {
       "badge": "PRO",
@@ -2776,7 +2933,7 @@
       "footer": {
         "updated": "Actualizat {{time}}",
         "dataset": "set de date {{date}}",
-        "source": "Sursă: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Sursă: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} nou",
@@ -2868,7 +3025,21 @@
       "saved": "Ultima actualizare cunoscută {{time}} · Se caută actualizări",
       "savedOffline": "Ultima actualizare cunoscută {{time}} · Fără conexiune",
       "localSignals": "Pe baza semnalelor încărcate în tabloul de bord",
-      "emptySaved": "Nu a existat convergență în ultima actualizare cunoscută."
+      "emptySaved": "Nu a existat convergență în ultima actualizare cunoscută.",
+      "signalTypes": {
+        "militaryFlight": "Zbor militar",
+        "militaryVessel": "Navă militară",
+        "aisGap": "Întrerupere AIS",
+        "conflictEvent": "Eveniment de conflict",
+        "escalationOutage": "Întrerupere comunicații",
+        "newsSeverity": "Știri grave",
+        "sanctionsNews": "Știri despre sancțiuni",
+        "marketMove": "Mișcare de piață",
+        "commoditySpike": "Salt al mărfurilor",
+        "earthquake": "Cutremur",
+        "infraOutage": "Întrerupere infrastructură",
+        "other": "Semnal"
+      }
     },
     "thermalEscalation": {
       "title": "Escaladare termică",
@@ -3317,6 +3488,90 @@
       },
       "warningAge": "Timp de la prima avertizare încă în vigoare",
       "days": "{{amount}} z"
+    },
+    "externalNavigation": {
+      "blocked": "Browserul tău a blocat deschiderea unei noi file.",
+      "openLink": "Deschide {{host}}"
+    },
+    "mediaPerspective": {
+      "tooltip": "Ce tipuri de publicații au relatat fiecare subiect, care nu, și cum au relatat publicațiile din fiecare țară despre o țară aleasă.",
+      "tabStories": "Subiecte",
+      "tabCountries": "Țări",
+      "outletCount": "Publicații: {{count}}",
+      "headlineCount": "Titluri: {{count}}",
+      "groups": {
+        "state": "Publicații afiliate statului",
+        "wire": "Agenții de presă",
+        "mainstream": "Publicații de știri majore",
+        "official": "Guvern și surse oficiale",
+        "specialist": "Publicații de specialitate și analiză",
+        "other": "Alte publicații sau neverificate"
+      },
+      "loadingStories": "Se încarcă relatările din fluxurile de știri…",
+      "noStories": "Niciun subiect nu are încă relatări de la 3 sau mai multe publicații.",
+      "storyMethodCluster": "Fiecare subiect grupează titlurile dintr-un grup de știri. Apar doar subiectele relatate de 3 sau mai multe publicații diferite.",
+      "storyMethodGroups": "Grupurile de publicații provin din lista de surse verificată a WorldMonitor: întâi afilierea la stat, apoi tipul publicației.",
+      "storyMethodNoCoverage": "„Fără relatări” enumeră grupurile care au relatat alte subiecte actuale, dar nu pe acesta.",
+      "storyMethodWording": "„Formulare diferită” marchează un titlu care folosește mai multe cuvinte pe care nicio altă publicație nu le-a folosit pentru același subiect. Se compară doar titlurile în limba principală a subiectului.",
+      "coveredBy": "Relatat de",
+      "noCoverageFrom": "Fără relatări de la",
+      "differentWording": "Formulare diferită",
+      "uniqueWords": "Cuvinte folosite doar de această publicație: {{terms}}",
+      "chooseCountryPrompt": "Alegeți o țară pentru a vedea cum au relatat-o publicațiile din fiecare țară.",
+      "readingCountry": "Se citesc relatările despre {{country}}…",
+      "countryUnavailable": "Relatările despre această țară nu au putut fi citite acum.",
+      "tryAgain": "Încercați din nou",
+      "countryCovered": "Țara relatată",
+      "chooseCountry": "Alegeți o țară",
+      "outletsFrom": "Publicații din",
+      "allCountries": "Toate țările",
+      "partial": "Unele fluxuri nu s-au încărcat. Această vizualizare este parțială.",
+      "noOutletCovered": "Nicio publicație nu a relatat despre {{country}} în această perioadă.",
+      "framingNotLabelled": "Încadrarea nu este încă etichetată.",
+      "outletCountry": "Țara publicației: {{country}}",
+      "notRecorded": "Neînregistrat",
+      "audienceDomestic": "Public intern",
+      "audienceInternational": "Public internațional",
+      "audienceUnknown": "Public neînregistrat",
+      "framing": "Încadrare: {{counts}}",
+      "framingFavorable": "Favorabilă: {{count}}",
+      "framingNeutral": "Neutră: {{count}}",
+      "framingCritical": "Critică: {{count}}",
+      "framingHostile": "Ostilă: {{count}}",
+      "framingUnlabeled": "Neetichetată: {{count}}",
+      "noCoverageFromCountries": "Fără relatări de la publicații din",
+      "chooseRegionHint": "Alegeți de unde sunt publicațiile pentru a vedea ce țări nu au avut relatări.",
+      "unattributed": "Titluri de la publicații fără țară de origine înregistrată: {{count}}.",
+      "countryMethodScope": "Titluri din ultimele {{hours}} ore care menționează {{country}}, grupate după țara de origine a publicației și publicul căruia i se adresează.",
+      "countryMethodFeeds": "Fluxuri citite: {{cached}} din {{total}}.",
+      "countryMethodLabels": "Etichete de încadrare: {{method}}.",
+      "countryMethodNoLabels": "Etichete de încadrare: niciuna încă.",
+      "howBuilt": "Cum este construită această vizualizare",
+      "upgrade": "Treceți la Pro",
+      "gateDescription": "Relatările pe țări fac parte din Pro. Vedeți cum au relatat publicațiile din fiecare țară despre orice țară și de unde au lipsit relatările.",
+      "noOutletFromRegion": "Nicio publicație din {{region}} nu a relatat despre {{country}} în această perioadă.",
+      "intlOrganisations": "Organizații internaționale",
+      "checkingPlan": "Se verifică planul tău…",
+      "storyMethodSharedWording": "„Același text\" arată cinci sau mai multe cuvinte consecutive pe care titlurile din diferite redacții le împărtășesc. Este text preluat de la agenție când Reuters, AP sau AFP au folosit și ei cuvintele respective, sau un titlu creditează una dintre ele. Un match arată că cuvintele sunt identice, nu și motivul.",
+      "sameWording": "Același text",
+      "sameWordingWire": "Text preluat de la agenție, surse: {{count}}",
+      "sameWordingUnrelated": "Surse neînrudite: {{count}}",
+      "audienceDiaspora": "Public din diasporă"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Constructorul de Widget nu a putut fi deschis. Reîncărcați pagina și încercați din nou."
+    },
+    "ukraineSirens": {
+      "checking": "Se verifică alertele de raid aerian din Ucraina...",
+      "noAlerts": "Nicio alertă activă în {{total}} regiuni monitorizate",
+      "unavailable": "Feed sirene indisponibil",
+      "reasonStale": "Timestamp-ul feed-ului upstream este mai vechi de 10 minute — nu se afișează stare de siguranță.",
+      "reasonFrozen": "Feed-ul de alerte upstream pare înghețat (nicio alertă nouă activă în ultimele 24 de ore).",
+      "reasonOffline": "Imposibil de accesat feed-ul de alerte de raid aerian din Ucraina.",
+      "activeSirens": "{{count}} din {{total}} regiuni sub alertă de raid aerian",
+      "clearing": "se anulează",
+      "justNow": "acum",
+      "infoTooltip": "<strong>Sirene Ucraina</strong><br>Alerte de raid aerian per-județ din Ucraina via Ubilling Aerial Alerts, monitorizate la fiecare 15 secunde.<br><br>Exclud alertele permanente din 2022 (județul Luhansk, Sevastopol, Crimeea) și mențin alertele anulate timp de 90 de secunde pentru a preveni oscilații."
     }
   },
   "popups": {
@@ -3511,7 +3766,11 @@
       "health": {
         "evidence": "DOVENTE DE SĂNĂTATE"
       },
-      "description": "Cablu de telecomunicații submarin care transportă trafic internațional de internet. Aceste cabluri de fibră optică formează coloana vertebrală a conectivității globale la internet, transmitând peste 95% din datele intercontinentale."
+      "description": "Cablu de telecomunicații submarin care transportă trafic internațional de internet. Aceste cabluri de fibră optică formează coloana vertebrală a conectivității globale la internet, transmitând peste 95% din datele intercontinentale.",
+      "history": "Ultima activitate raportată de NGA",
+      "routeHistory": "Istoricul rutei · Cablu neconfirmat",
+      "routeNotice": "Notificare de rută · Cablu neconfirmat",
+      "countryContext": "Întrerupere în țară · Cauză neconfirmată"
     },
     "repairShip": {
       "note": "Urmărirea navei de reparații indică desfășurarea activă către locul defectului.",
@@ -3586,10 +3845,10 @@
     "fatalities": "DECIDE",
     "actors": "ACTORI",
     "near": "Aproape de",
-    "moreEvents": "mai multe evenimente",
     "monitoring": "Monitorizare",
     "viewUSGS": "Vizualizare pe USGS",
     "viewNRCan": "Vizualizare pe Earthquakes Canada",
+    "viewEMSC": "Vizualizare pe EMSC",
     "expired": "A expirat",
     "timeAgo": {
       "s": "Acum {{count}}",
@@ -3634,7 +3893,11 @@
         "sourceDate": "Data publicării sursei",
         "metadataReviewedAt": "Metadate verificate",
         "firstOperationalDate": "Data primei puneri în funcțiune (set de date)",
-        "freshness": "Instantaneu salvat al setului de date. Starea și specificațiile actuale se pot fi schimbat."
+        "freshness": "Instantaneu salvat al setului de date. Starea și specificațiile actuale se pot fi schimbat.",
+        "leadSponsor": "Sponsor principal (Sovereign AI Index)",
+        "budget": "Bugetul raportat al proiectului",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Setul de date Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "OPERAȚIONAL",
@@ -3648,20 +3911,16 @@
       "sector": "SECTOR",
       "attribution": "Date: Epoch AI GPU Clusters",
       "chips": "chipsuri",
-      "cluster": {
-        "title": "{{count}} Centre de date",
-        "totalChips": "TOTAL CHIPURI",
-        "totalPower": "PUTERE TOTALĂ",
-        "operational": "OPERAȚIONAL",
-        "planned": "PLANIFICAT",
-        "moreDataCenters": "+ {{count}} mai multe centre de date",
-        "sampledSites": "Se afișează o listă eșantionată de site-uri {{count}}."
-      },
       "sectors": {
         "private": "Privat",
         "public": "Public",
         "publicPrivate": "Public/Privat"
-      }
+      },
+      "attributionSovereign": "Date: CNAS Sovereign AI Index",
+      "attributionBoth": "Date: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Date: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Date: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "ECHIVALENTE H100 (EST.)"
     },
     "startupHub": {
       "tiers": {
@@ -3835,13 +4094,23 @@
     },
     "financialCenter": {
       "gfciRank": "RANK GFCI",
-      "specialties": "SPECIALITATI"
+      "specialties": "SPECIALITĂȚI",
+      "types": {
+        "global": "Global",
+        "regional": "Regional",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "MONETA"
     },
     "commodityHub": {
-      "commodities": "MĂRFURI"
+      "commodities": "MĂRFURI",
+      "types": {
+        "exchange": "Bursă",
+        "port": "Port",
+        "refinery": "Rafinărie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Evenimente conexe"
@@ -3888,13 +4157,16 @@
       "unknown": "Necunoscut",
       "critical": "Critic",
       "high": "Ridicat",
+      "veryHigh": "Foarte ridicat",
       "medium": "Mediu",
       "low": "Scăzut",
+      "veryLow": "Foarte scăzut",
       "elevated": "Crescut",
       "normal": "Normal",
       "spike": "Vârf",
       "watch": "Supraveghere",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Confirmat"
     },
     "statusValues": {
       "active": "Activ",
@@ -3926,7 +4198,10 @@
       "operational": "Operațional",
       "reduced": "Redus",
       "offline": "Scos din funcțiune",
-      "disputed": "Disputat"
+      "disputed": "Disputat",
+      "flowing": "Flux activ",
+      "cancelled": "Anulat",
+      "closed": "Închis"
     },
     "aptTactics": {
       "reconnaissance": "Recunoaștere",
@@ -4082,7 +4357,6 @@
         "conflictSince": "Conflict din",
         "peaceAgreements": "Acorduri de pace",
         "recordedFatalities": "Decese înregistrate",
-        "totalFatalities": "Total decese",
         "operationalSince": "În funcțiune din",
         "treaties": "Tratate",
         "iaeaStatus": "Statut AIEA",
@@ -4308,6 +4582,53 @@
         "death": "Decese",
         "encounter": "Cazuri înregistrate la frontieră"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Știri de ultimă oră",
+      "high": "Activitate ridicată",
+      "elevated": "Activitate crescută",
+      "recent": "Mențiuni recente"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CORPORATIV",
+        "academic": "ACADEMIC",
+        "government": "GUVERNAMENTAL",
+        "nonprofit": "NON-PROFIT",
+        "industry": "INDUSTRIE",
+        "researchInstitute": "INSTITUT DE CERCETARE"
+      },
+      "founded": "FONDAT",
+      "parent": "ENTITATE MAMĂ",
+      "focusAreas": "DOMENII DE FOCALIZARE",
+      "labsCount": "{{count}} LABORATOARE"
+    },
+    "cyberIncident": {
+      "countryTitle": "Atacuri cibernetice raportate în {{country}}",
+      "kinds": {
+        "breach": "Scurgere de date",
+        "ransomware": "Ransomware",
+        "ddos": "Atac DDoS",
+        "intrusion": "Intruziune",
+        "other": "Atac cibernetic"
+      },
+      "firstReported": "Raportare inițială",
+      "lastReported": "Ultimă raportare",
+      "sources": "Titluri din surse",
+      "countryLevel": "Nicio organizație unică nu este asignată acestui marcaj.",
+      "method": "Un model de limbaj a citit victima și tipul atacului din aceste titluri și rezumatele lor. Marcajul este plasat în țara victimei, nu la o adresă."
+    },
+    "allDataCenter": {
+      "title": "Centru de date",
+      "unnamed": "Centru de date fără denumire",
+      "operator": "OPERATOR",
+      "country": "ȚARĂ",
+      "itPower": "PUTERE IT",
+      "powerSource": "451 Research",
+      "noteOsm": "Cartografiat de voluntarii OpenStreetMap. Acoperirea este inegală pe țări, iar prezența aici nu indică ce se execută în interior.",
+      "note451": "Locație dintr-un dataset de cercetare; nu are nume. Acoperirea este inegală pe țări.",
+      "viewOnOsm": "Vizualizare pe OpenStreetMap",
+      "dataset": "Datasetul PNNL Global Data Center Environmental Footprint (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4396,12 +4717,16 @@
     "indexFell": "Indicele de instabilitate a scăzut de la {{from}} la {{to}} ({{change}}). Driver: {{driver}}",
     "geoAlert": "Alertă geografică: {{location}}",
     "cascadeAlert": "Alertă în cascadă de infrastructură",
-    "infraAlert": "Alertă de infrastructură: {{name}}",
-    "countriesAffected": "{{count}} țări afectate, cel mai mare impact: {{impact}}",
     "alert": "Alertă: {{location}}",
     "multipleRegions": "Regiuni multiple",
     "trending": "Tendințe „{{term}}” - {{count}} mențiuni în {{hours}}h",
-    "eventsDetected": "{{count}} evenimente detectate în regiune ({{lat}}°, {{lon}}°)"
+    "eventsDetected": "{{count}} evenimente detectate: {{types}} ({{lat}}°, {{lon}}°)",
+    "eventTypes": {
+      "protest": "proteste",
+      "military_flight": "zboruri militare",
+      "military_vessel": "nave militare",
+      "earthquake": "activitate seismică"
+    }
   },
   "intel": {
     "topics": {
@@ -4476,7 +4801,6 @@
     "security": "Activitate militară",
     "information": "Informații",
     "shareStory": "Distribuie povestea",
-    "exportImage": "Exportați imaginea",
     "exportPdf": "Exportă PDF",
     "new": "NOU",
     "live": "ÎN DIRECT",
@@ -4492,9 +4816,6 @@
   },
   "preferences": {
     "display": "Afișare",
-    "intelligence": "Inteligență",
-    "media": "Media",
-    "panels": "Panouri",
     "dataAndCommunity": "Date și comunitate",
     "theme": "Temă",
     "themeDesc": "Automat urmează preferințele sistemului.",
@@ -4552,7 +4873,9 @@
         "lapsed": "Planul Pro al contului nu este activ.",
         "unavailable": "Nu s-a putut atinge World Monitor pentru a verifica această cheie. Încearcă mai târziu."
       }
-    }
+    },
+    "productAnalytics": "Analiză de produs",
+    "productAnalyticsDesc": "Înregistrează vizualizări de pagini și utilizare de funcții pentru a vedea ce funcționează. Când ești conectat, evenimentele conțin ID-ul contului și planul tău. Dezactivează pentru a opri toată analiza de produs; un cont conectat păstrează această alegere pe fiecare dispozitiv."
   },
   "contextMenu": {
     "openCountryBrief": "Deschide prezentarea țării",
@@ -4629,6 +4952,11 @@
       "tabbedComparison": "Comparație cu file a evenimentelor de conflict după regiune"
     }
   },
+  "telegramReconnect": {
+    "label": "Notificări Telegram",
+    "message": "Trimiterea rezumatelor pe Telegram este suspendată. Confirmă conversația în setările de notificare.",
+    "action": "Reconectează Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — afișare date cache din {{freshness}}.",
     "offlineUnavailable": "Offline — datele live sunt indisponibile în acest moment.",
@@ -4644,16 +4972,16 @@
     "features": {
       "orefSirens1": "Alerte în timp real pentru rachete și rachete Israel",
       "orefSirens2": "Hartă zonelor de sirenă cu clasificare amenințărilor",
-      "telegramIntel1": "Canale de informații deschise Telegram selectate",
-      "telegramIntel2": "Actualizări conflicte și geopolitice aproape în timp real",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Alerte de raid aerian per-județ din Ucraina în timp real",
+      "ukraineSirens2": "Feed Kyiv conștient de DST cu garduri anti-stare-veche și anti-upstream-înghețat"
     }
   },
   "auth": {
     "signIn": "Conectare",
     "createAccount": "Creare cont",
-    "freeReason": "Gratuit: salvează aspectul, urmărește țări, alerte",
+    "freeReason": "Gratuit: salvează aspectul și alertele",
     "settings": "Setări",
     "planBilling": "Plan și facturare",
     "passkeyOffer": {}
@@ -4757,7 +5085,8 @@
     "resilienceMissing": "Reziliență indisponibilă",
     "noEvents": "Nu au fost capturate titluri selectate pentru această dată. Acest lucru nu dovedește absența evenimentelor.",
     "unlock90": "Deblocați 90 de zile cu Pro",
-    "unlock365": "Deblocați 365 de zile cu un plan API"
+    "unlock365": "Deblocați 365 de zile cu un plan API",
+    "snapshotNoteWithTime": "Instantaneu zilnic ({{time}} UTC) · Indicele de Instabilitate în timp real de mai sus se actualizează pe parcursul zilei."
   },
   "layerExplanation": {
     "labels": {
@@ -5038,6 +5367,38 @@
           "2": "Starea de actualitate a datelor",
           "3": "Rezumat informativ"
         }
+      },
+      "fires": {
+        "category": "Evenimente naturale",
+        "purpose": "Afișează anomalii termice satelitare active și detecții de incendii pentru a identifica incendii majore, facle industriale și focare din apropierea conflictelor.",
+        "source": "Detecții termice satelitare NASA FIRMS combinate cu fluxurile canadiene CWFIS și BC prin serviciul seed-fire-detections.",
+        "freshness": "Actualizat la fiecare 10 minute din NASA FIRMS și agenții de incendii; trecerile satelitare au o întârziere de la minute la câteva ore.",
+        "confidence": "Detecțiile cu FRP ridicat sunt semnale termice fiabile, însă sateliții nu disting fără context local incendiile de pădure de arderile agricole sau faclele industriale.",
+        "limitations": {
+          "0": "Harta limitează detecțiile afișate la 500 per actualizare; rândul stratului arată afișate/total când sunt trunchiate.",
+          "1": "Norii denși, fumul sau intervalele dintre trecerile orbitale pot întârzia sau ascunde incendiile active."
+        },
+        "related": {
+          "0": "Stratul Evenimente naturale",
+          "1": "Stratul Alerte meteo",
+          "2": "Stratul Anomalii climatice"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cibernetic",
+        "purpose": "Marchează fiecare țară în care o organizație a fost raportată ca fiind atacată în ultimele 7 zile: scurgeri de date, ransomware, atacuri DDoS și intruziuni. Un marcator reprezintă victima, niciodată atacatorul.",
+        "source": "Titluri din rezumatul de știri World Monitor clasificate ca cibernetice. Un model lingvistic identifică victima, țara acesteia și tipul de atac, iar fiecare marcator trimite la titlurile din care provine.",
+        "freshness": "Extrase la fiecare 30 de minute din rezumatul actual de știri. Un incident rămâne afișat 7 zile după ultima raportare.",
+        "confidence": "Bun pentru a identifica care organizații și țări apar în știri ca victime. Un raport este păstrat doar dacă victima numită apare în titlu sau în rezumatul acestuia.",
+        "limitations": {
+          "0": "Un marcator se află pe țara victimei, deplasat pentru ca mai mulți să încapă. Poziția sa în interiorul țării nu are nicio semnificație.",
+          "1": "Acoperirea urmează fluxurile de știri: un atac fără titlu în rezumat nu este afișat, iar o afirmație neconfirmată rămâne până la expirarea ferestrei sale.",
+          "2": "Un raport care nu numește nicio organizație este afișat ca un marcator la nivel de țară."
+        },
+        "related": {
+          "0": "strat Amenințări cibernetice",
+          "1": "Panou știri de securitate cibernetică"
+        }
       }
     },
     "fallback": {
@@ -5062,7 +5423,8 @@
     "current": "Sursă verificată",
     "reportedClaims": "Rapoarte ale editorului. Afirmațiile pot fi încă investigate.",
     "occurred": "Incident",
-    "reported": "Publicat"
+    "reported": "Publicat",
+    "listed": "Înregistrat"
   },
   "panelVariants": {
     "finance": {
@@ -5329,7 +5691,8 @@
       "agoHours": "acum {{count}} h",
       "agoDays": "acum {{count}} z",
       "clear": "Senin",
-      "clouded": "Nori {{pct}}%",
+      "cloudAtPoint": "Nori la punct",
+      "sceneCloud": "Nebulozitatea scenei {{pct}}%",
       "tabImage": "Scenă",
       "tabChange": "Compară",
       "metaAcquired": "Achiziționată",
@@ -5339,7 +5702,9 @@
       "metaScene": "Nori în scenă",
       "metaSun": "Înălțime soare",
       "showCloudy": "Include datele înnorite ({{count}})",
-      "eventMark": "Eveniment {{date}}"
+      "eventMark": "Eveniment {{date}}",
+      "reportAnchor": "Ancorat la prima raportare · {{date}}",
+      "reportMark": "Prima raportare {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5477,7 +5842,7 @@
       "change": "Schimbă locația",
       "showUtc": "UTC",
       "showLocal": "Ora locală",
-      "alert": "Alertă înaintea fiecărei treceri deschise deasupra punctului și la fiecare imagine nouă fără nori.",
+      "alert": "Alertă pentru ferestrele de achiziție și schimbările confirmate.",
       "alertCta": "Setează alertă · Pro",
       "height": {
         "collapsed": "Panou restrâns. Extindeți la jumătate din înălțime",
@@ -5569,7 +5934,7 @@
       "clouded": "Nori la punct · {{pct}}%",
       "cloudShadow": "Umbră la punct",
       "spotNotChecked": "Nor la punct necunoscut",
-      "sceneCloud": "Scenă {{pct}}% nori · punct necunoscut",
+      "sceneCloud": "Nebulozitatea scenei {{pct}}% · punct necunoscut",
       "radar": "Radar · neafectat de nori"
     },
     "tile": {
@@ -5587,17 +5952,29 @@
       "latest": "Cea mai recentă imagine",
       "nextPass": "Următoarea trecere",
       "noImage": "Nu s-a găsit nicio imagine recentă",
+      "noGeostationary": "Niciun cadru geostaționar în jurul acestei avertizări",
       "noPass": "Nicio trecere în următoarele 72 de ore",
       "openEvidence": "Deschide dovezile",
       "compareEvent": "Înainte / după",
       "compareEventLocked": "Înainte / după · Pro",
+      "compareReport": "Imagini în jurul datei raportării",
+      "compareReportLocked": "Imagini în jurul datei raportării · Pro",
       "compareSearching": "Se caută imagini înainte și după {{date}}…",
       "compareNoAfter": "Încă nu există o imagine clară după {{date}}.",
+      "predatesEvent": "Realizată înainte de începerea acestui eveniment, pe {{date}}",
       "compareNoAfterWindow": "Nicio imagine clară în cele {{days}} de zile după {{date}}.",
       "compareNoBefore": "Nicio imagine clară înainte de {{date}} în intervalul arhivei.",
       "compareFailed": "Căutarea în arhivă a eșuat. Încercați din nou.",
       "imageAlt": "Vedere din satelit de la {{source}}",
       "unavailable": "Imaginile din satelit nu s-au încărcat.",
+      "evidenceWildfires": "Extindere optică și radar a zonei arse",
+      "evidenceFloods": "Extinderea apei prin radar (trece prin nori)",
+      "evidenceFloodsOptical": "Extindere optică a apei (radar indisponibil)",
+      "evidenceStorms": "Cadru meteo geostaționar în jurul orei avertizării",
+      "evidenceVolcanoes": "Extindere optică de cenușă, lavă și arsuri",
+      "evidenceVolcanoesRadar": "Modificare de suprafață radar (optică obturată)",
+      "evidenceLandslides": "Modificare optică a suprafeței",
+      "evidenceLandslidesRadar": "Modificare de versant radar (optică obturată)",
       "fire": {
         "title": "Detecție incendii prin satelit",
         "detected": "Detectat",
@@ -5618,7 +5995,9 @@
         "mosaicNoLayer": "Niciun mozaic zilei nu este disponibil pentru acest satelit.",
         "mosaicUnavailable": "Mozaicul zilei nu s-a încărcat.",
         "mosaicAlt": "Mozaic zilei NASA GIBS {{source}} pentru {{date}}"
-      }
+      },
+      "startTerminal": "Terminal de plecare",
+      "endTerminal": "Terminal de destinație"
     },
     "site": {
       "heading": "Loc monitorizat",
@@ -5755,7 +6134,8 @@
           "seatCap": "Toate cele 4 locuri sunt ocupate. Elimină mai întâi un loc.",
           "ownerDomain": "Emailul tău de cont trebuie să fie dintr-un domeniu de companie pentru a invita coechipieri.",
           "self": "Nu te poți invita pe tine însuți.",
-          "inviteeDomain": "Emailul persoanei invitate trebuie să fie dintr-un domeniu de companie."
+          "inviteeDomain": "Emailul persoanei invitate trebuie să fie dintr-un domeniu de companie.",
+          "rateLimited": "Ai atins limita maximă de 20 de invitații într-o fereastră mobilă de 24 de ore. Așteaptă înainte de a invita alți colegi."
         }
       },
       "enterpriseSeats": {
@@ -5792,7 +6172,73 @@
           "removeSelf": "Nu poți elimina propriul tău loc. Contactează suportul pentru a schimba administratorul.",
           "tooMany": "Invită până la 10 persoane odată.",
           "rateLimited": "Ai atins numărul maxim de invitații permise pe zi. Încearcă din nou mâine."
+        },
+        "ema": {
+          "heading": "Conectare din Claude",
+          "statusOn": "Activat",
+          "statusOff": "Dezactivat",
+          "turnOn": "Activează",
+          "turnOff": "Dezactivează",
+          "description": "Cu Enterprise Managed Auth, membrii organizației tale Claude conectează World Monitor în Claude fără o conectare separată. Doar conectări emise de Claude; membrii primesc acces doar pentru citire.",
+          "setupGuide": "Ghid de configurare",
+          "tenantId": "ID Tenant",
+          "copy": "Copiază",
+          "copied": "ID Tenant copiat",
+          "copyFailed": "Nu s-a putut copia ID-ul Tenant",
+          "issuersLabel": "Emitenți Claude de încredere",
+          "noIssuers": "Niciun emitent încă. Fă clic pe „Connect” în configurarea conectării automate din Claude sau lipește aici URL-ul emitentului Claude.",
+          "issuerLabel": "URL-ul emitentului Claude",
+          "add": "Adaugă",
+          "added": "Emitent adăugat",
+          "removed": "Emitent eliminat",
+          "confirmRemove": "Nu mai ai încredere în {{issuer}}? Membrii care s-au conectat prin acesta își păstrează accesul timp de până la o oră.",
+          "confirmTurnOff": "Dezactivezi conectarea din Claude? Membrii deja conectați își păstrează accesul timp de până la o oră.",
+          "errors": {
+            "invalid": "Introdu un URL de emitent Claude în formatul https://identity.anthropic.com/issuers/<issuer-id>.",
+            "limit": "Acest cont are deja încredere în numărul maxim de 10 emitenți. Elimină mai întâi unul.",
+            "failed": "Nu s-a putut actualiza conectarea din Claude. Încearcă din nou.",
+            "loadFailed": "Nu s-au putut încărca setările de conectare din Claude."
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "Treceți la plata anuală",
+        "offerLine": "Black Friday: {{perMonth}} pe lună în loc de {{monthly}}, facturare anuală. Adică cu {{percent}}% mai puțin decât plata lunară în primul an. Se reînnoiește la {{renewal}} pe an. Anulați oricând.",
+        "title": "Treceți la Pro Yearly",
+        "confirm": "Treceți acum",
+        "dismiss": "Mai târziu",
+        "previewMoves": "Abonamentul dvs. Pro Monthly trece acum la Pro Yearly.",
+        "previewChargeOffer": "Plătiți astăzi {{charge}}: primul an cu {{percent}}% reducere, minus partea neutilizată din această lună.",
+        "previewCharge": "Plătiți astăzi {{charge}}, minus partea neutilizată din această lună.",
+        "previewRestart": "Perioada de facturare reîncepe astăzi.",
+        "renewsPriceDate": "Pe {{date}} se reînnoiește la {{price}} pe an, plus eventualele taxe.",
+        "renewsPrice": "Se reînnoiește la {{price}} pe an, plus eventualele taxe.",
+        "renewsListDate": "Pe {{date}} se reînnoiește la prețul Pro Yearly.",
+        "renewsList": "Se reînnoiește la prețul Pro Yearly.",
+        "previewTerms": "Anulați oricând înainte de atunci și nu veți mai fi taxat. Dacă plata eșuează, rămâneți pe Pro Monthly.",
+        "offerNotApplied": "Oferta nu este disponibilă pentru această schimbare. Iată prețul fără ofertă.",
+        "quoteChanged": "Oferta nu mai este disponibilă, iar planul dvs. nu s-a schimbat. Iată prețul fără ofertă.",
+        "chargeChanged": "Prețul s-a schimbat față de estimarea anterioară, iar planul dvs. nu s-a schimbat. Iată noul preț.",
+        "successTitle": "Ați trecut la Pro Yearly",
+        "successBody": "Planul dvs. se schimbă imediat ce plata este confirmată, de obicei în decurs de un minut.",
+        "done": "Gata",
+        "cancelScheduledTitle": "Reactivați mai întâi Pro Monthly",
+        "cancelScheduledBody": "Abonamentul dvs. Pro Monthly are anularea programată la sfârșitul acestei perioade. Reactivați-l mai întâi în portalul de facturare, apoi treceți la Pro Yearly.",
+        "openPortal": "Deschide portalul de facturare",
+        "failedTitle": "Schimbare neconfirmată",
+        "failedBody": "Nu am putut confirma schimbarea. Verificați planul dvs. în portalul de facturare înainte de a încerca din nou sau trimiteți un email la support@worldmonitor.app.",
+        "accountChangedTitle": "Cont schimbat",
+        "accountChangedBody": "Ați schimbat contul după această estimare. Porniți din nou schimbarea din contul pe care doriți să-l treceți la Pro Yearly.",
+        "unavailable": "Nu putem calcula prețul schimbării în acest moment. Încercați din nou peste câteva minute sau trimiteți un email la support@worldmonitor.app.",
+        "declinedTitle": "Plată refuzată",
+        "declinedBody": "Plata dvs. a fost refuzată și planul dvs. nu s-a schimbat. Actualizați metoda de plată în portalul de facturare, apoi încercați din nou."
+      },
+      "dataExport": {
+        "heading": "Datele tale",
+        "desc": "Descarcă o copie JSON a datelor pe care acest cont le stochează: profil, preferințe, alerte, chei (fără secrete), înregistrări de facturare și istoric de e-mailuri.",
+        "button": "Descarcă datele mele",
+        "preparing": "Se pregătește descărcarea…",
+        "failed": "Descărcarea a eșuat. Încearcă din nou sau scrie la support de la e-mailul tău de cont."
       }
     },
     "keywords": {

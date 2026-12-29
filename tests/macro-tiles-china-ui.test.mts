@@ -80,7 +80,7 @@ describe('MacroTilesPanel China launch surface', () => {
     assert.match(html, /Released 2026-07-16T02:00:00\.000Z/);
     assert.match(html, /original/);
     assert.match(html, /National Bureau of Statistics of China/);
-    assert.match(html, /class="macro-summary-card"/);
+    assert.match(html, /class="macro-summary-card[ "]/);
     assert.match(html, /class="macro-summary-state macro-summary-state--positive"/);
     assert.match(html, /data-state="strengthening">Strengthening<\/span>/);
     assert.doesNotMatch(html, /style=/);

@@ -96,6 +96,7 @@ curl -s https://worldmonitor.app/mcp \
 | 名称 | 类型 | 描述 |
 |------|------|-------------|
 | `country` | string | 按 ISO 3166-1 alpha-2 或 alpha-3 代码或国家名称筛选制裁实体和压力评分。无法识别的输入返回 Invalid params。省略此筛选条件可匹配没有国家代码的条目，包括四个美国受限方清单中的条目。 |
+| `authority` | string | 按发布制裁机构筛选实体、压力条目和变更事件：`"US"`、`"EU"`、`"UK"`、`"UN"` 或 `"CA"`。 |
 | `entity_type` | string | 筛选为一种实体类型（不区分大小写的子串，例如 "vessel"、"aircraft"、"individual"、"entity"；CSL 行为 "unspecified"）。 |
 | `query` | string | 仅保留名称包含此文本的制裁实体（不区分大小写）。 |
 | `screen` | string | 按名称、别名或 IMO 编号筛选，长度 2-200 字符；实体筛选时不要提供 `changes_since_days`。 |
@@ -130,7 +131,7 @@ curl -s https://worldmonitor.app/mcp \
 
 ### `get_test_site_seismicity`
 
-核试验场地震监测：对已知核试验场附近的 USGS 地震按扩散风险关注度评分。监测已知核试验场（丰溪里、罗布泊、新地岛、内华达国家安全区、塞米巴拉金斯克及其他历史试验场）100 公里范围内的地震事件，并根据震级、距离和深度给出 0–100 评分。关注度等级：low、moderate、elevated、critical。包含每个试验场的汇总（事件数、最高关注度、最大震级）。
+核试验场地震监测：对已知核试验场附近的地震按扩散风险关注度评分。监测已知核试验场（丰溪里、罗布泊、新地岛、内华达国家安全区、塞米巴拉金斯克及其他历史试验场）100 公里范围内的地震事件，并根据震级、距离和深度给出 0–100 评分。关注度等级：low、moderate、elevated、critical。包含每个试验场的汇总（事件数、最高关注度、最大震级）。
 
 **参数（工具特定）：**
 

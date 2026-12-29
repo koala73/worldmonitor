@@ -219,6 +219,28 @@ describe('deferred dashboard App graph', () => {
     assert.equal(check.status, 1, check.stderr);
     assert.ok(check.stderr.includes('deferred App chunk "App" grew'), check.stderr);
   });
+
+  test('strips ?dpl= skew-protection query strings from deferred App imports and preload lists', () => {
+    const dist = makeDeferredAppFixture({ appBytes: 100_000, appDeps: { 'vendor-Ef56Gh78.js': 20_000 } });
+    writeEntryLoader(
+      dist,
+      10_000,
+      [`assets/${FIXTURE_APP}?dpl=dpl_123`, 'assets/vendor-Ef56Gh78.js?dpl=dpl_123'],
+      [
+        `P(async()=>{const{App:r}=await import("./${FIXTURE_APP}?dpl=dpl_123").then(i=>i.c0);return{App:r}},__vite__mapDeps([0,1]))`,
+      ],
+    );
+    const html = readFileSync(join(dist, 'dashboard.html'), 'utf8').replace(
+      /(\/assets\/[^"']+)/g,
+      '$1?dpl=dpl_123',
+    );
+    writeFileSync(join(dist, 'dashboard.html'), html);
+
+    const measured = measureDistChunks(dist);
+    assert.deepEqual(Object.keys(measured.deferred.chunks).sort(), ['App', 'vendor']);
+    assert.equal(measured.deferred.chunks.App.raw, 100_000);
+    assert.equal(measured.deferred.chunks.vendor.raw, 20_000);
+  });
 });
 
 describe('chunkNameFromFileName', () => {

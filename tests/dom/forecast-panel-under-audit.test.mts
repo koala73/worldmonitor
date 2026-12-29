@@ -9,7 +9,6 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
 
 import type { Forecast, GetForecastScorecardResponse } from '@/services/forecast';
 import { ForecastPanel } from '@/components/ForecastPanel';
@@ -197,24 +196,4 @@ describe('ForecastPanel under the accuracy audit (#8990)', () => {
     expect(css).toMatch(/\.fc-res-slot\[data-unverified\] \.fc-res-chip, \.fc-res-slot\[data-unverified\] \.fc-res-mark \{ color: var\(--text-secondary/);
   });
 
-  it('translates the notice into every catalogue', () => {
-    const en = JSON.parse(readFileSync('src/locales/en.json', 'utf8')).components.forecast.audit;
-    for (const file of readdirSync('src/locales').filter((f) => /^[a-z]{2}(-[A-Z]{2})?\.json$/.test(f) && f !== 'en.json')) {
-      const audit = JSON.parse(readFileSync(`src/locales/${file}`, 'utf8')).components?.forecast?.audit;
-      for (const key of ['label', 'hint', 'unverified'] as const) {
-        expect(typeof audit?.[key], `${file} ${key}`).toBe('string');
-        expect(audit[key], `${file} ${key} must not be English`).not.toBe(en[key]);
-      }
-      expect(audit.hint, `${file} hint keeps the date token`).toContain('{{date}}');
-      expect(`${audit.label} ${audit.hint} ${audit.unverified}`, `${file} leftover English`).not.toMatch(/accuracy|under audit|forecasts?\b|scored|recorded|withdrawn/i);
-    }
-  });
-
-  it('drops the market-calibration claim from the tooltip in every catalogue (#8990 finding 9)', () => {
-    for (const file of readdirSync('src/locales').filter((f) => /^[a-z]{2}(-[A-Z]{2})?\.json$/.test(f))) {
-      const tooltip: string = JSON.parse(readFileSync(`src/locales/${file}`, 'utf8')).components.forecast.infoTooltip;
-      expect(tooltip.match(/<li>/g), `${file} keeps the two remaining bullets`).toHaveLength(2);
-      expect(tooltip, file).not.toMatch(/Calibrated against prediction market/);
-    }
-  });
 });

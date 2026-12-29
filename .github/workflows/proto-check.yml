@@ -25,6 +25,7 @@ env:
     scripts/generate-scorecard-edge-mirrors.mjs
     scripts/lib/main-module.mjs
     scripts/lib/openapi-codegen.mjs
+    scripts/lib/redis-byte-meter.cjs
     scripts/openapi-inject-async-jobs.mjs
     scripts/openapi-inject-billing-verification.mjs
     scripts/openapi-inject-china-corridors.mjs
@@ -59,6 +60,7 @@ env:
     server/_shared/cache-contract.ts
     server/_shared/client-ip.ts
     server/_shared/country-history-access.ts
+    server/_shared/incident-access.ts
     server/_shared/deprecation-policy.ts
     server/_shared/desktop-key-meter.ts
     server/_shared/desktop-key-principal.ts
@@ -103,12 +105,13 @@ env:
     shared/desktop-key-access.js
     shared/embed-access.ts
     shared/embed-panels.ts
-    shared/event-triggers.json
-    shared/iso2-to-iso3.json
+    scripts/shared/event-triggers.json
+    scripts/shared/iso2-to-iso3.json
     shared/openapi-filter-param-contracts.json
     shared/source-provenance-declarations.ts
     shared/source-provenance.ts
     shared/telegram-channel-trust.ts
+    shared/telegram-source-tiers.json
     shared/x-account-source-tiers.json
     shared/x-account-trust.ts
     src/shared/premium-paths.ts
@@ -163,8 +166,28 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
-          PR_JSON=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")
-          FILES_JSON=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --slurp)
+          gh_api_retry() {
+            local attempt=1 max_attempts="${GH_API_RETRY_MAX_ATTEMPTS:-5}" out status delay="${GH_API_RETRY_DELAY_SECONDS:-2}"
+            while true; do
+              if out=$(gh api "$@"); then
+                printf '%s' "$out"
+                return 0
+              else
+                status=$?
+              fi
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                return "$status"
+              fi
+              echo "gh api failed on attempt $attempt (exit $status); retrying..." >&2
+              if [ "$delay" -gt 0 ]; then
+                sleep $(( delay * (1 << (attempt - 1)) ))
+              fi
+              attempt=$(( attempt + 1 ))
+            done
+          }
+
+          PR_JSON=$(gh_api_retry "repos/$REPOSITORY/pulls/$PR_NUMBER")
+          FILES_JSON=$(gh_api_retry "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --slurp)
 
           EXPECTED_FILE_COUNT=$(jq -er '.changed_files | numbers' <<< "$PR_JSON")
           RETURNED_FILE_COUNT=$(jq -er '[.[][]?] | length' <<< "$FILES_JSON")
@@ -255,7 +278,7 @@ jobs:
       - name: Restore the trusted main Makefile
         run: git show origin/main:Makefile > Makefile
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # setup-go v6 uses GOTOOLCHAIN=local; match the pinned sebuf toolchain requirement.
           go-version: '1.26'
@@ -268,9 +291,17 @@ jobs:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
 
+      # Restore-only: go-tools-cache.yml writes this key on main (#12525, #12526).
+      - name: Restore buf BSR module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: buf-cache-${{ runner.os }}-${{ hashFiles('proto/buf.lock') }}
+
       - name: Install buf
         run: |
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          echo "BUF_CACHE_DIR=$HOME/.cache/buf" >> "$GITHUB_ENV"
           export PATH="$(go env GOPATH)/bin:$PATH"
           make install-buf
         env:
@@ -317,7 +348,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: '24'
           cache: 'npm'
@@ -325,7 +356,7 @@ jobs:
       - name: Install Node dependencies
         run: npm ci --ignore-scripts
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # setup-go v6 uses GOTOOLCHAIN=local; match the pinned sebuf toolchain requirement.
           go-version: '1.26'
@@ -337,6 +368,13 @@ jobs:
         with:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
+
+      # Restore-only: go-tools-cache.yml writes this key on main (#12525, #12526).
+      - name: Restore buf BSR module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: buf-cache-${{ runner.os }}-${{ hashFiles('proto/buf.lock') }}
 
       # Fork-controlled make can write GITHUB_PATH or GITHUB_ENV. GitHub
       # applies those files to later steps, so a fake git could hide drift.
@@ -373,8 +411,29 @@ jobs:
           GO_BIN="$(go env GOPATH)/bin"
           echo "$GO_BIN" >> "$GITHUB_PATH"
           export PATH="$GO_BIN:$PATH"
+          export BUF_CACHE_DIR="$HOME/.cache/buf"
           "$MAKE_BIN" install-buf install-plugins
-          "$MAKE_BIN" generate
+          run_make_generate_with_retry() {
+            local attempt=1 status=0 delay="${BUF_RETRY_DELAY_SECONDS:-5}" out
+            while true; do
+              if out=$("$MAKE_BIN" generate 2>&1); then
+                printf '%s\n' "$out"
+                return 0
+              else
+                status=$?
+              fi
+              printf '%s\n' "$out" >&2
+              if [ "$attempt" -ge 3 ] || ! grep -qE 'could not get module data for remote module|buf\.build|internal: internal error|connection reset|TLS handshake timeout' <<< "$out"; then
+                return "$status"
+              fi
+              echo "make generate hit transient buf.build error on attempt $attempt (exit $status); retrying..." >&2
+              if [ "$delay" -gt 0 ]; then
+                sleep $(( attempt * delay ))
+              fi
+              attempt=$(( attempt + 1 ))
+            done
+          }
+          run_make_generate_with_retry
 
           read -r -a GENERATED_PATH_ARRAY <<< "$GENERATED_PATHS"
           EXCLUSIONS=()
@@ -550,7 +609,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: '24'
           cache: 'npm'
@@ -558,7 +617,7 @@ jobs:
       - name: Install Node dependencies
         run: npm ci --ignore-scripts
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # setup-go v6 uses GOTOOLCHAIN=local; match the pinned sebuf toolchain requirement.
           go-version: '1.26'
@@ -570,6 +629,13 @@ jobs:
         with:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
+
+      # Restore-only: go-tools-cache.yml writes this key on main (#12525, #12526).
+      - name: Restore buf BSR module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: buf-cache-${{ runner.os }}-${{ hashFiles('proto/buf.lock') }}
 
       - name: Install plugins, generate, and verify merge-result freshness
         env:
@@ -600,8 +666,29 @@ jobs:
           GO_BIN="$(go env GOPATH)/bin"
           echo "$GO_BIN" >> "$GITHUB_PATH"
           export PATH="$GO_BIN:$PATH"
+          export BUF_CACHE_DIR="$HOME/.cache/buf"
           "$MAKE_BIN" install-buf install-plugins
-          "$MAKE_BIN" generate
+          run_make_generate_with_retry() {
+            local attempt=1 status=0 delay="${BUF_RETRY_DELAY_SECONDS:-5}" out
+            while true; do
+              if out=$("$MAKE_BIN" generate 2>&1); then
+                printf '%s\n' "$out"
+                return 0
+              else
+                status=$?
+              fi
+              printf '%s\n' "$out" >&2
+              if [ "$attempt" -ge 3 ] || ! grep -qE 'could not get module data for remote module|buf\.build|internal: internal error|connection reset|TLS handshake timeout' <<< "$out"; then
+                return "$status"
+              fi
+              echo "make generate hit transient buf.build error on attempt $attempt (exit $status); retrying..." >&2
+              if [ "$delay" -gt 0 ]; then
+                sleep $(( attempt * delay ))
+              fi
+              attempt=$(( attempt + 1 ))
+            done
+          }
+          run_make_generate_with_retry
 
           read -r -a GENERATED_PATH_ARRAY <<< "$GENERATED_PATHS"
           EXCLUSIONS=()

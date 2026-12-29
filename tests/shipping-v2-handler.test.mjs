@@ -315,7 +315,7 @@ describe('ShippingV2Service handlers', () => {
       assert.equal(allKey, 'webhook:all:v1');
       assert.equal(JSON.parse(raw).subscriberId, subscriberId);
       assert.equal(ttl, String(86400 * 30));
-      assert.equal(cap, '10');
+      assert.equal(cap, '25');
     });
 
     it('uses the authenticated enterprise cookie for ownership when wms_ is also present', async () => {

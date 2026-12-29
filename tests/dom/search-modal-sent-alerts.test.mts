@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 
 import en from '@/locales/en.json';
 
@@ -24,13 +24,13 @@ const ALERT_TITLE = 'Iran closes Hormuz strait to tankers';
 
 let modal: SearchModal | null = null;
 
-beforeAll(async () => {
-  const resources = { en: { translation: en as Record<string, unknown> } };
-  if (!i18next.isInitialized) {
-    await i18next.init({ lng: 'en', fallbackLng: 'en', resources, interpolation: { escapeValue: false } });
+beforeAll(() => {
+  const resources = { en: en as Record<string, unknown> };
+  if (!i18nEngine.isInitialized) {
+    i18nEngine.init({ lng: 'en', fallbackLng: 'en', resources });
   } else {
-    i18next.addResourceBundle('en', 'translation', resources.en.translation, true, true);
-    await i18next.changeLanguage('en');
+    i18nEngine.addResourceBundle('en', resources.en, true, true);
+    i18nEngine.changeLanguage('en');
   }
 });
 

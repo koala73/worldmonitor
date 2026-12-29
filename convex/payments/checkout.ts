@@ -28,8 +28,10 @@ import { isTrustedReturnUrlOrigin } from "./returnUrlOrigin";
 import {
   CHECKOUT_RATE_LIMITED,
   CHECKOUT_RATE_LIMIT_MAX_ATTEMPTS,
+  CHECKOUT_RATE_LIMIT_RETRY_BUDGET_MS,
   isCheckoutTimedOutOutcome,
   isCheckoutRateLimitedOutcome,
+  checkoutRetryDeadline,
   runCheckoutWithRateLimitRetry,
   type CheckoutRateLimitedOutcome,
   type CheckoutTimedOutOutcome,
@@ -38,6 +40,7 @@ import {
   recordTerminalCheckoutRateLimit,
   recordTerminalCheckoutTimeout,
 } from "./checkoutRateLimitAlarm";
+import { authExperiment, type AuthExperiment, welcomeExperiment, type WelcomeExperiment } from "../lib/welcomeExperiment";
 import { recordCreatedCheckoutSession } from "./checkoutSessionLog";
 
 // MCP paid-funnel campaign marker (#6716). Imported, never re-declared: a
@@ -46,10 +49,31 @@ import { recordCreatedCheckoutSession } from "./checkoutSessionLog";
 // docs/solutions/security-issues/mcp-quota-credential-class-vs-plan-family-scoping-bypass.md.
 // The Convex runtime imports from `shared/` elsewhere (convex/apiKeys.ts,
 // convex/companyMonitoring/*), so there is no module-boundary reason to fork it.
-import { normalizeCheckoutAttributionSource as normalizeAttributionSource } from "../../shared/mcp-attribution";
+import { normalizeAgentClientSource } from "../../shared/agent-client-source";
+import { MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE, normalizeCheckoutAttributionSource as normalizeAttributionSource } from "../../shared/mcp-attribution";
 import { acquisitionCheckoutMetadata } from "../../shared/acquisition-source";
+import { activePromoFor } from "../../shared/promo-campaign";
 
 const ACTIVE_SUBSCRIPTION_EXISTS = "ACTIVE_SUBSCRIPTION_EXISTS";
+
+/**
+ * Payment methods a pass checkout offers. Dodo shows WeChat Pay only on
+ * one-time checkouts, which is why the pass exists, and the pass is the
+ * WeChat Pay option (owner decision 2026-12-04): card buyers use the
+ * subscription button. Dodo's docs recommend a card fallback; it is left out
+ * on purpose, and PASS_BILLING_CURRENCY keeps WeChat Pay available to every
+ * buyer. Mainland Alipay (`ali_pay`) is in the SDK enum but undocumented by
+ * Dodo; add it once they confirm it.
+ */
+export const PASS_PAYMENT_METHODS = ["we_chat_pay"] as const;
+/**
+ * Dodo offers WeChat Pay only for USD or CNY billing, so a pass buyer whose
+ * billing country would default to another currency (AED, HKD) would see no
+ * way to pay. Pinned to CNY: China pays the ¥199 country price, everyone else
+ * the converted list price (live probe 2026-12-04: US CN¥266.50, AE CN¥279.82
+ * with VAT, both under WeChat's ¥1,000 cap).
+ */
+export const PASS_BILLING_CURRENCY = "CNY" as const;
 const PAYMENT_IN_PROGRESS = "PAYMENT_IN_PROGRESS";
 
 const CHECKOUT_ADMISSION_LIMIT = 5;
@@ -82,11 +106,16 @@ export const admitCheckout = internalMutation({
   },
 });
 
-function requireCheckoutProduct(productId: string): void {
-  const allowed = Object.values(PRODUCT_CATALOG).some(
-    (entry) => entry.dodoProductId === productId && entry.currentForCheckout && entry.selfServe,
+export function requireCheckoutProduct(productId: string, checkoutChannel?: "mcp"): void {
+  const entry = Object.values(PRODUCT_CATALOG).find(
+    (candidate) => candidate.dodoProductId === productId && candidate.currentForCheckout && candidate.selfServe,
   );
-  if (!allowed) {
+  // A channel-only plan is sold only through that channel's checkout. The
+  // channel is set by the MCP edge's relay call, never by the browser:
+  // attributionSource cannot decide this, because the web checkout forwards
+  // it from the /pro page's UTM parameters.
+  const channelAllowed = entry?.offerChannel === undefined || entry.offerChannel === checkoutChannel;
+  if (!entry || !channelAllowed) {
     throw new ConvexError({
       code: "INVALID_CHECKOUT_PRODUCT",
       message: "This product is not available for checkout.",
@@ -153,6 +182,30 @@ function checkoutCustomerPrefill(
   };
 }
 
+/**
+ * Did Dodo refuse the session because of its discount code? The SDK's
+ * APIError carries the response body on `.error`. Probed live on 2026-11-26
+ * with a code that does not exist, on both checkoutSessions.create and
+ * subscriptions.previewChangePlan: the SDK throws NotFoundError, status 404,
+ * `.error` = { code: "NOT_FOUND", message: "Discount code '<code>' doesn't
+ * exist" }, `.message` "404 Discount code '<code>' doesn't exist". NOT_FOUND
+ * is not discount-specific, so the 4xx message naming a discount is what
+ * matches it. The expired and exhausted shapes were not probed; the
+ * `DISCOUNT_*` / `INVALID_DISCOUNT*` code match is kept for them.
+ * Rate limits and server errors are never discount rejections. The in-place
+ * Pro Yearly switch (billing.ts) uses the same test for change-plan calls.
+ */
+export function isDiscountRejection(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const status = (err as { status?: unknown }).status;
+  if (typeof status !== "number" || status < 400 || status >= 500 || status === 429) return false;
+  const body = (err as { error?: unknown }).error;
+  const code = typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
+  if (typeof code === "string" && /^(DISCOUNT_|INVALID_DISCOUNT)/i.test(code)) return true;
+  const message = err instanceof Error ? err.message : "";
+  return /discount/i.test(message);
+}
+
 // ---------------------------------------------------------------------------
 // Shared checkout session creation logic
 // ---------------------------------------------------------------------------
@@ -164,8 +217,12 @@ interface CheckoutArgs {
   referralCode?: string;
   /** MCP paid-funnel attribution (#6716). Parallel to referralCode. */
   attributionSource?: string;
+  checkoutChannel?: "mcp";
+  mcpClientSource?: string;
   /** First-touch acquisition source from the browser; re-validated here. */
   acquisition?: unknown;
+  welcomeExperiment?: WelcomeExperiment;
+  authExperiment?: AuthExperiment;
 }
 
 interface UserInfo {
@@ -205,6 +262,32 @@ function buildBlockedCheckoutResponse(
     blocked: true,
     ...buildBlockedCheckoutPayload(subscription),
   };
+}
+
+interface BlockingPaidEntitlementInfo {
+  planKey: string;
+  displayName: string;
+}
+
+function buildBlockedPaidEntitlementResponse(entitlement: BlockingPaidEntitlementInfo) {
+  return {
+    blocked: true,
+    code: ACTIVE_SUBSCRIPTION_EXISTS,
+    message: `This account already has active ${entitlement.displayName} access. A separate MCP Pro subscription is not needed.`,
+    subscription: null,
+    entitlementPlanKey: entitlement.planKey,
+    hasBillingPortal: false,
+  };
+}
+
+async function getCheckoutBlockingPaidEntitlement(
+  ctx: ActionCtx,
+  userId: string,
+): Promise<BlockingPaidEntitlementInfo | null> {
+  return await ctx.runQuery(
+    internal.payments.billing.getCheckoutBlockingPaidEntitlement,
+    { userId },
+  );
 }
 
 async function getCheckoutBlockingSubscription(
@@ -294,6 +377,7 @@ async function _createCheckoutSession(
   ctx: ActionCtx,
   args: CheckoutArgs,
   user: UserInfo,
+  attributionDeadline: number,
 ): Promise<
   | (Omit<Awaited<ReturnType<typeof createDodoCheckoutSession>>, "session_id"> & { anonymous_claim_token?: string })
   | CheckoutRateLimitedOutcome
@@ -399,6 +483,11 @@ async function _createCheckoutSession(
   if (planKey) {
     metadata.wm_plan_key = planKey;
   }
+  const isPass = Boolean(planKey && PRODUCT_CATALOG[planKey]?.pass);
+  const returnParams = new URL(returnUrl).searchParams;
+  // A desktop retry must retain the originating account confirmation.
+  const webCancellation = !isPass && !args.checkoutChannel
+    && returnParams.get("wm_checkout") === "return" && returnParams.get("wm_src") !== "desktop";
   if (args.referralCode) {
     // `affonso_referral` is the Dodo ↔ Affonso vendor-contracted metadata
     // key — Dodo forwards values on this exact key to Affonso's referral-
@@ -417,33 +506,67 @@ async function _createCheckoutSession(
     // subscriptionHelpers on first subscription.active.
     metadata.wm_attribution = attributionSource;
   }
+  if (args.checkoutChannel === "mcp" && attributionSource === MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE) {
+    const source = normalizeAgentClientSource(args.mcpClientSource);
+    if (source) {
+      metadata.wm_mcp_client = source;
+    } else {
+      // Attribution is optional. A lookup failure must not prevent payment.
+      const grant = await ctx.runQuery(internal.mcpProTokens.hasNonChatGptMcpGrant, {
+        userId: user.userId,
+        includeClientSource: true,
+      }).catch(() => null);
+      if (grant?.connectedClientSource) {
+        metadata.wm_mcp_connected_client = grant.connectedClientSource;
+      }
+    }
+  }
   // First-touch channel (UTM, referrer host, landing page) so subscriptions
   // carry channel next to billing country. Only `wm_acq_*` keys, re-validated.
   Object.assign(metadata, acquisitionCheckoutMetadata(args.acquisition));
 
-  try {
-    // A 429 here is Dodo rate-limiting our shared API key (account-level, not
-    // per-user/IP — see #6027), so absorb transient limits with the bounded
-    // server-side ladder before falling back to the typed rate_limited outcome.
-    // The seam pins the SDK to maxRetries: 0 (lib/dodo.ts), so the ladder is
-    // the only retry layer — one attempt is exactly one provider request.
-    const result = await runCheckoutWithRateLimitRetry(
+  // The running promotion applies its own code to every checkout for its
+  // product, whatever surface started it. A code the caller sent wins; an
+  // empty one (a bare ?discount= link) counts as none.
+  const callerDiscountCode = args.discountCode || undefined;
+  const promo = callerDiscountCode ? null : activePromoFor(args.productId, Date.now());
+
+  // A 429 here is Dodo rate-limiting our shared API key (account-level, not
+  // per-user/IP — see #6027), so absorb transient limits with the bounded
+  // server-side ladder before falling back to the typed rate_limited outcome.
+  // The seam pins the SDK to maxRetries: 0 (lib/dodo.ts), so the ladder is
+  // the only retry layer — one attempt is exactly one provider request.
+  // One time budget for the whole checkout, so a list-price retry after a
+  // rejected promo code cannot push past the edge relay's 15s abort.
+  const deadlineMs = checkoutRetryDeadline();
+  const createSession = (applyPromo: boolean) => {
+    const discountCode = callerDiscountCode ?? (applyPromo && promo ? promo.discountCode : undefined);
+    const sessionMetadata = applyPromo && promo ? { ...metadata, wm_promo: promo.id } : metadata;
+    return runCheckoutWithRateLimitRetry(
       () =>
         createDodoCheckoutSession({
           product_cart: [{ product_id: args.productId, quantity: 1 }],
           return_url: returnUrl,
+          ...(webCancellation
+            ? { cancel_url: `https://www.worldmonitor.app/pro?wm_checkout_cancel=${encodeURIComponent(args.productId)}` }
+            : {}),
           // Prefill the signed-in email and name so buyers don't retype them.
           // #2809 dropped this because Dodo made prefilled fields read-only;
           // the allow_customer_editing_* flags below keep both editable, so a
           // buyer can still bill a different address. Identity stays on
           // metadata.wm_user_id + HMAC signature, never on this email.
           ...checkoutCustomerPrefill(loginEmail, user.name),
-          ...(args.discountCode ? { discount_code: args.discountCode } : {}),
-          ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+          ...(discountCode ? { discount_code: discountCode } : {}),
+          ...(Object.keys(sessionMetadata).length > 0 ? { metadata: sessionMetadata } : {}),
+          ...(isPass
+            ? { allowed_payment_method_types: [...PASS_PAYMENT_METHODS], billing_currency: PASS_BILLING_CURRENCY }
+            : {}),
           // Country, plus state/ZIP only where tax needs them, instead of a
           // full street address.
           minimal_address: true,
           feature_flags: {
+            // Dodo's hosted wallet-first flow. Keep channel and pass policies intact.
+            ...(planKey === "pro_monthly" || planKey === "pro_annual" ? { single_page: true } : {}),
             allow_discount_code: true,
             allow_customer_editing_email: true,
             allow_customer_editing_name: true,
@@ -455,12 +578,30 @@ async function _createCheckoutSession(
         }),
       {
         attemptTimeoutMs: CHECKOUT_PROVIDER_ATTEMPT_TIMEOUT_MS,
+        deadlineMs,
         onRetry: (delayMs) =>
           console.warn(
             `[checkout] Dodo checkout failed for user=${user.userId} product=${args.productId}; retrying in ${delayMs}ms`,
           ),
       },
     );
+  };
+
+  try {
+    let result: Awaited<ReturnType<typeof createSession>>;
+    try {
+      result = await createSession(promo !== null);
+    } catch (err) {
+      // Dodo refused our own promo code (expired early, exhausted, edited in
+      // the dashboard). Sell at the list price rather than fail the checkout:
+      // one more ladder without the code, inside the same time budget. A
+      // caller-supplied code keeps the old behavior.
+      if (!promo || !isDiscountRejection(err)) throw err;
+      console.warn(
+        `[checkout] promo_code_rejected promo=${promo.id} user=${user.userId} product=${args.productId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      result = await createSession(false);
+    }
     if (isCheckoutTimedOutOutcome(result)) {
       await recordTerminalCheckoutTimeout(ctx, {
         userId: user.userId,
@@ -485,11 +626,20 @@ async function _createCheckoutSession(
       return result;
     }
     const { session_id: sessionId, ...session } = result;
+    const eligible = !anonymousClaimToken && !args.checkoutChannel;
+    const inBudget = Date.now() < attributionDeadline;
+    if (eligible && (args.welcomeExperiment || args.authExperiment) && !inBudget) {
+      console.warn("[checkout-session-log] attribution skipped: checkout budget elapsed");
+    }
     await recordCreatedCheckoutSession(ctx, {
       userId: user.userId,
       productId: args.productId,
       ...(sessionId ? { sessionId } : {}),
+      ...(args.checkoutChannel ? { checkoutChannel: args.checkoutChannel } : {}),
+      ...(attributionSource ? { attributionSource } : {}),
       anonymous: anonymousClaimToken !== null,
+      welcomeExperiment: eligible && inBudget ? args.welcomeExperiment : undefined,
+      authExperiment: eligible && inBudget ? args.authExperiment : undefined,
     });
     return anonymousClaimToken
       ? { ...session, anonymous_claim_token: anonymousClaimToken }
@@ -529,33 +679,56 @@ export const internalCreateCheckout = internalAction({
     discountCode: v.optional(v.string()),
     referralCode: v.optional(v.string()),
     attributionSource: v.optional(v.string()),
+    /** Set only by the MCP edge relay; unlocks `offerChannel: "mcp"` plans. */
+    checkoutChannel: v.optional(v.literal("mcp")),
+    mcpClientSource: v.optional(v.string()),
     acquisition: v.optional(acquisitionValidator),
+    welcomeExperiment: v.optional(welcomeExperiment),
+    authExperiment: v.optional(authExperiment),
     // "Start a new checkout anyway" — skips ONLY the pending-payment guard
     // (#4438). The subscription guard still applies.
     bypassPendingGuard: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    // Count admission time against optional analytics, without shortening
+    // the provider retry budget or spending the edge relay's return margin.
+    const attributionDeadline = Date.now() + CHECKOUT_RATE_LIMIT_RETRY_BUDGET_MS;
     if (!args.userId) {
       throw new ConvexError("userId is required");
     }
-    requireCheckoutProduct(args.productId);
-    if (args.bypassPendingGuard) {
+    requireCheckoutProduct(args.productId, args.checkoutChannel);
+    // Passes and MCP-only offers are bound to a signed-in account, and an
+    // anonymous buyer's claim moves subscriptions only.
+    const targetPlanKey = resolveProductToPlan(args.productId);
+    const isMcpOffer = Boolean(targetPlanKey && PRODUCT_CATALOG[targetPlanKey]?.offerChannel === "mcp");
+    if (targetPlanKey && (PRODUCT_CATALOG[targetPlanKey]?.pass || isMcpOffer) && ANON_ID_V4_REGEX.test(args.userId)) {
+      throw new ConvexError({
+        code: "INVALID_CHECKOUT_PRODUCT",
+        message: "Sign in to buy this product.",
+      });
+    }
+    const bypassPendingGuard = Boolean(args.bypassPendingGuard) && !isMcpOffer;
+    if (bypassPendingGuard) {
       // Audit trail: the user confirmed "start a new checkout anyway" past a
       // pending-payment block. Logged server-side so a future double-charge
       // investigation has the bypass record (#4438 review — the original
       // incident was undetected stacked payments).
       console.info(`[checkout] pending-payment guard bypassed user=${args.userId} product=${args.productId}`);
     }
-    // Both guards concurrently (no shared data); subscription block still wins,
-    // bypass skips the pending query (#4438 review).
-    const [blocking, pending] = await Promise.all([
+    const [blocking, blockingEntitlement, pending] = await Promise.all([
       getCheckoutBlockingSubscription(ctx, args.userId, args.productId),
-      args.bypassPendingGuard
+      isMcpOffer
+        ? getCheckoutBlockingPaidEntitlement(ctx, args.userId)
+        : Promise.resolve(null),
+      bypassPendingGuard
         ? Promise.resolve(null)
         : getCheckoutBlockingPendingPayment(ctx, args.userId, args.productId),
     ]);
     if (blocking) {
       return buildBlockedCheckoutResponse(blocking);
+    }
+    if (blockingEntitlement) {
+      return buildBlockedPaidEntitlementResponse(blockingEntitlement);
     }
     if (pending) {
       return buildPendingBlockedResponse(pending);
@@ -568,13 +741,18 @@ export const internalCreateCheckout = internalAction({
         discountCode: args.discountCode,
         referralCode: args.referralCode,
         attributionSource: args.attributionSource,
+        checkoutChannel: args.checkoutChannel,
+        mcpClientSource: args.mcpClientSource,
         acquisition: args.acquisition,
+        welcomeExperiment: args.welcomeExperiment,
+        authExperiment: args.authExperiment,
       },
       {
         userId: args.userId,
         email: args.email,
         name: args.name,
       },
+      attributionDeadline,
     );
   },
 });

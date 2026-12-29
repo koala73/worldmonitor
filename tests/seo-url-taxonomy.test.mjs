@@ -188,4 +188,12 @@ describe('URL taxonomy for rows Search Console reports', () => {
     assert.equal(kindForContentType('image/svg+xml'), 'subresource');
     assert.equal(kindForContentType('application/rss+xml'), 'feed');
   });
+
+  it('classifies /schema-feed.jsonl and application/x-ndjson as data, not html', () => {
+    const classified = classifyUrl('https://www.worldmonitor.app/schema-feed.jsonl');
+    assert.equal(classified.family, 'site_infrastructure');
+    assert.equal(classified.kind, 'data');
+    assert.equal(kindForContentType('application/x-ndjson; charset=utf-8'), 'data');
+    assert.equal(kindForContentType('application/jsonl'), 'data');
+  });
 });

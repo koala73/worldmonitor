@@ -1,3 +1,4 @@
+import { onlyNavigationWarningsMissing } from './chokepoint-coverage';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { premiumFetch } from '@/services/premium-fetch';
 import type { CargoType } from '@/config/bypass-corridors';
@@ -97,12 +98,11 @@ const emptyShipping: GetShippingRatesResponse = { indices: [], fetchedAt: '', up
 const emptyChokepoints: GetChokepointStatusResponse = { chokepoints: [], fetchedAt: '', upstreamUnavailable: false };
 const emptyMinerals: GetCriticalMineralsResponse = { minerals: [], fetchedAt: '', upstreamUnavailable: false };
 const isCacheableChokepointStatus = (value: GetChokepointStatusResponse): boolean =>
-  value.chokepoints.length > 0 && !value.upstreamUnavailable;
+  value.chokepoints.length > 0 && (!value.upstreamUnavailable || onlyNavigationWarningsMissing(value.chokepoints));
 
 // A hydrated response is returned immediately for first paint, then refreshed
 // once in the background. The breaker coalesces the normal cached case; this
-// service-owned promise also coalesces degraded hydration, which is deliberately
-// not admitted to the breaker cache.
+// service-owned promise also coalesces hydration that the breaker cannot cache.
 const chokepointHydrationRefreshes = new WeakMap<
   GetChokepointStatusResponse,
   Promise<GetChokepointStatusResponse>
@@ -310,15 +310,8 @@ export async function fetchCountryChokepointIndex(
   }
 }
 
-/** Top 10 HS2 sectors seeded for chokepoint exposure. */
-export const SEEDED_HS2_CODES = ['27', '84', '85', '87', '30', '72', '39', '29', '10', '62'] as const;
-
-/** Short labels for display. */
-export const HS2_SHORT_LABELS: Record<string, string> = {
-  '27': 'Energy', '84': 'Machinery', '85': 'Electronics', '87': 'Vehicles',
-  '30': 'Pharma', '72': 'Iron & Steel', '39': 'Plastics', '29': 'Chemicals',
-  '10': 'Cereals', '62': 'Apparel',
-};
+import { HS2_SHORT_LABELS, SEEDED_HS2_CODES } from '../../../shared/hs2-sectors';
+export { HS2_SHORT_LABELS, SEEDED_HS2_CODES };
 
 export interface SectorExposureSummary {
   hs2: string;

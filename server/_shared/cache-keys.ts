@@ -38,7 +38,9 @@ export const DIGEST_ACCUMULATOR_KEY_PREFIX = 'digest:accumulator:v1:';
  * the rollout window for category/isFeelGood/isOpinion residue.
  * Shadow scoring key (written by notification-relay.cjs, which owns the live
  * value — the constant here is documentation only, not imported):
- *   shadow:score-log:v5            ZSet   score=epoch_ms, member=JSON{ts,importanceScore,severity,eventType,title,source,publishedAt,corroborationCount,variant}
+ *   shadow:score-log:v5            ZSet   score=epoch_ms (dequeue time), member=JSON{ts,importanceScore,severity,eventType,title,source,publishedAt,corroborationCount,variant,outcome}
+ *                                         outcome = the relay's per-rule tally for the event (#10976, see deliverToRules);
+ *                                         { stopped: 'pending' } from dequeue until delivery ends, then the row is swapped in one transaction
  *   shadow:score-log:v3            ZSet   legacy (weight rebalance) — self-prunes via 7d ZREMRANGEBYSCORE
  *   shadow:score-log:v2            ZSet   legacy (stale-score fix) — self-prunes
  *   shadow:score-log:v1            ZSet   legacy (pre-PR #3069) — self-prunes
@@ -110,11 +112,16 @@ export const CHINA_CORRIDOR_CONTROL_TOWERS_KEY =
 // client parse for its 15-minute TTL.
 export const CHINA_ACTIVITY_NOWCAST_KEY =
   'economic:china:activity-nowcast:v2';
+// Short-lived answer of the get-china-decision-signals RPC. Not the seeder's
+// canonical `intelligence:china-decision-signals:v1`, which is built from it.
+export const CHINA_DECISION_SIGNALS_RPC_KEY =
+  'intelligence:china-decision-signals:rpc:v1';
 export const CHINA_CORRIDOR_DIRECTIONAL_HISTORY_KEY =
   'economic:china:corridor-directional-history:v1';
 
 export const ENERGY_MIX_KEY_PREFIX = 'energy:mix:v1:';
 export const ENERGY_EXPOSURE_INDEX_KEY = 'energy:exposure:v1:index';
+export const EU_GAS_STORAGE_KEY = 'economic:eu-gas-storage:v1';
 export const GAS_STORAGE_KEY_PREFIX = 'energy:gas-storage:v1:';
 export const GAS_STORAGE_COUNTRIES_KEY = 'energy:gas-storage:v1:_countries';
 export const ELECTRICITY_KEY_PREFIX = 'energy:electricity:v1:';
@@ -177,6 +184,7 @@ export const CHOKEPOINT_STATUS_KEY = 'supply_chain:chokepoints:v4' as const;
  * The authored source lives in shared/ so the publisher can consume it too.
  */
 export { BOOTSTRAP_CACHE_KEYS, BOOTSTRAP_TIERS } from '../../shared/bootstrap-tier-keys.js';
+export { isMultiKeyReadableKey } from '../../shared/bootstrap-tier-keys.js';
 
 export const PORTWATCH_PORT_ACTIVITY_KEY_PREFIX = 'supply_chain:portwatch-ports:v1:';
 export const PORTWATCH_PORT_ACTIVITY_COUNTRIES_KEY = 'supply_chain:portwatch-ports:v1:_countries';

@@ -21,56 +21,21 @@ import { SIMILARITY_THRESHOLD, SUPPRESSED_TRENDING_TERMS, jaccardSimilarity, tok
 // #6428: `sourceCount` is the ARTICLE count and stays that way — ranking,
 // velocity and ISQ all read it as volume. Corroboration badges need a
 // publisher count, which is a different question and gets its own field.
-import { publisherFamilyFor } from './publisher-families.js';
+import { publisherFamilyFor, publisherFamilyForDomain } from './publisher-families.js';
 import { detectSyndication } from './syndication.js';
+import {
+  PROTO_TO_THREAT_LEVEL,
+  effectivePubDateMs,
+  protoThreatLevelToLabel,
+} from './news-item-fields.js';
+
+export { PROTO_TO_THREAT_LEVEL, effectivePubDateMs, protoThreatLevelToLabel };
 
 export const MAX_CLUSTER_NEWS_ITEMS = 1000;
 
 const THREAT_PRIORITY = {
   critical: 5, high: 4, medium: 3, low: 2, info: 1,
 };
-
-/**
- * Proto threat-level enum -> the ThreatLevel labels this module's clustering
- * works in. Single source of truth for both the client digest loader and the
- * server-side MCP tools; a second hand-maintained copy is exactly the drift
- * this module exists to prevent.
- */
-export const PROTO_TO_THREAT_LEVEL = {
-  THREAT_LEVEL_UNSPECIFIED: 'info',
-  THREAT_LEVEL_LOW: 'low',
-  THREAT_LEVEL_MEDIUM: 'medium',
-  THREAT_LEVEL_HIGH: 'high',
-  THREAT_LEVEL_CRITICAL: 'critical',
-};
-
-/** Proto threat level -> label, falling back to 'info' for unknown values. */
-export function protoThreatLevelToLabel(value) {
-  return PROTO_TO_THREAT_LEVEL[value] ?? 'info';
-}
-
-/**
- * Returns the timestamp a ranking/recency comparator should use for this
- * item. Items flagged `pubDateMissing: true` get 0 — they sort last in
- * "newest first" comparators and fail every positive-duration recency gate.
- */
-export function effectivePubDateMs(item) {
-  if (item.pubDateMissing === true) return 0;
-  if (item.pubDate instanceof Date) {
-    const ms = item.pubDate.getTime();
-    return Number.isFinite(ms) ? ms : 0;
-  }
-  if (typeof item.pubDate === 'number') {
-    // Filter NaN / Infinity. Cache-deserialized entries or future numeric
-    // pubDate constructors should never claim freshness with a non-finite
-    // stamp — sort comparators on NaN have unspecified behavior per the
-    // JS spec.
-    return Number.isFinite(item.pubDate) ? item.pubDate : 0;
-  }
-  // String case (serialized form, e.g. from cache deserialization).
-  const ms = new Date(item.pubDate).getTime();
-  return Number.isFinite(ms) ? ms : 0;
-}
 
 export function aggregateThreats(items) {
   const withThreat = items.filter(i => i.threat);
@@ -108,6 +73,33 @@ export function aggregateThreats(items) {
   };
 }
 
+// Reworded reports of one event share fewer words than the 0.5 threshold asks
+// for, so a pair whose headlines (outlet credit removed) score at least
+// RESCUE_SIMILARITY still merges when they name enough of the same distinctive
+// terms and come from two different outlets. The outlet check keeps one
+// publisher's templated series apart.
+const RESCUE_SIMILARITY = 1 / 3;
+const RESCUE_MIN_SHARED_TERMS = 4;
+const PUBLISHER_CREDIT = /\s[-–—|]\s+([^-–—|]{1,60})$/;
+
+function splitPublisherCredit(title) {
+  const match = PUBLISHER_CREDIT.exec(title);
+  if (!match || match[1].trim().split(/\s+/).length > 6) return { headline: title, credit: '' };
+  return { headline: title.slice(0, match.index), credit: match[1].trim() };
+}
+
+function sharedDistinctiveTerms(a, b) {
+  let shared = 0;
+  for (const token of a) {
+    if (b.has(token) && !SUPPRESSED_TRENDING_TERMS.has(token) && !/^\d+$/.test(token)) shared++;
+  }
+  return shared;
+}
+
+function isRewordedReport(a, b) {
+  return jaccardSimilarity(a, b) >= RESCUE_SIMILARITY && sharedDistinctiveTerms(a, b) >= RESCUE_MIN_SHARED_TERMS;
+}
+
 function generateClusterId(items) {
   const sorted = [...items].sort((a, b) => a.pubDate.getTime() - b.pubDate.getTime());
   const first = sorted[0];
@@ -140,11 +132,16 @@ export function clusterNewsCore(items, getSourceTier, tokenizeTitle = tokenize) 
 
   const tokenCache = new Map();
   const tokenList = [];
+  const headlineTokenList = [];
+  const publisherList = [];
   const invertedIndex = new Map();
   for (const item of itemsWithTier) {
     const tokens = tokenizeTitle(item.title);
     tokenCache.set(item.title, tokens);
     tokenList.push(tokens);
+    const { headline, credit } = splitPublisherCredit(item.title);
+    headlineTokenList.push(credit ? tokenizeTitle(headline) : tokens);
+    publisherList.push(publisherFamilyForDomain(credit) || publisherFamilyFor(credit || item.source));
   }
 
   for (let index = 0; index < tokenList.length; index++) {
@@ -191,7 +188,10 @@ export function clusterNewsCore(items, getSourceTier, tokenizeTitle = tokenize) 
       const tokensJ = tokenList[j];
       const similarity = jaccardSimilarity(tokensI, tokensJ);
 
-      if (similarity >= SIMILARITY_THRESHOLD) {
+      const sameEvent = similarity >= SIMILARITY_THRESHOLD
+        || (publisherList[i] !== publisherList[j]
+          && isRewordedReport(headlineTokenList[i], headlineTokenList[j]));
+      if (sameEvent) {
         cluster.push(otherItem);
         assigned.add(j);
       }

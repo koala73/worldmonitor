@@ -33,7 +33,7 @@ import {
   signBusinessInviteToken,
   verifyBusinessInviteToken,
 } from "../lib/identitySigning";
-import { isBusinessPlan, isCoveringAt } from "./subscriptionHelpers";
+import { hasAccessAt, isBusinessPlan, isCoveringAt } from "./subscriptionHelpers";
 
 const MAX_SEATS = 4;
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -66,6 +66,19 @@ async function touchBusinessSeatLock(
   businessSubscriptionId: string,
   now: number,
 ): Promise<void> {
+  // Always patch the covering subscriptions document first so even a
+  // brand-new subscription's first concurrent invite burst triggers Convex
+  // document-level OCC serialization (a lazily inserted lock row alone cannot
+  // serialize parallel first-ever inserts).
+  const sub = await ctx.db
+    .query("subscriptions")
+    .withIndex("by_dodoSubscriptionId", (q) =>
+      q.eq("dodoSubscriptionId", businessSubscriptionId),
+    )
+    .unique();
+  if (sub) {
+    await ctx.db.patch(sub._id, { seatLockTouchedAt: now });
+  }
   const lock = await ctx.db
     .query("businessSeatLocks")
     .withIndex("by_businessSubscriptionId", (q) =>
@@ -94,9 +107,10 @@ async function getCoveringBusinessSubscription(
     .query("subscriptions")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .collect();
-  return subs.find(
-    (s) => isBusinessPlan(s.planKey) && isCoveringAt(s, at),
-  ) ?? null;
+  // Prefer a row that grants access: a failed renewal past its access grace
+  // still covers for billing and must not hide another, live Business row.
+  const business = subs.filter((s) => isBusinessPlan(s.planKey) && isCoveringAt(s, at));
+  return business.find((s) => hasAccessAt(s, at)) ?? business[0] ?? null;
 }
 
 /**
@@ -139,7 +153,10 @@ export const inviteSeats = mutation({
 
     const now = Date.now();
     const businessSub = await getCoveringBusinessSubscription(ctx, userId, now);
-    if (!businessSub) {
+    // A failed renewal past its access grace still covers for billing, but
+    // its seats would grant nothing (pickBestAcceptedBusinessGrant reads
+    // hasAccessAt), so new invites wait until the owner fixes payment.
+    if (!businessSub || !hasAccessAt(businessSub, now)) {
       throw new ConvexError({ kind: "OWNER_NOT_BUSINESS" });
     }
 
@@ -175,9 +192,20 @@ export const inviteSeats = mutation({
         q.eq("businessSubscriptionId", businessSub.dodoSubscriptionId),
       )
       .collect();
-    const existingByEmail = new Map(
-      existingGrants.map((g) => [g.inviteeEmail, g]),
-    );
+    // Only index live grants (accepted or unexpired pending) by email. An older
+    // grant revived by extendBusinessInvite can precede a newer revoked/expired
+    // row for the same address, and a naive Map would let the inactive row
+    // shadow the live one and issue a second simultaneous seat.
+    const existingByEmail = new Map<string, (typeof existingGrants)[number]>();
+    for (const g of existingGrants) {
+      const holds = g.status === "accepted" || (g.status === "pending" && g.expiresAt > now);
+      if (!holds) continue;
+      const emailKey = g.inviteeEmail.trim().toLowerCase();
+      const prev = existingByEmail.get(emailKey);
+      if (!prev || (prev.status !== "accepted" && g.status === "accepted")) {
+        existingByEmail.set(emailKey, g);
+      }
+    }
 
     // Separate new invites from duplicates before the cap check so a duplicate
     // re-invite is idempotent even when the cap is full.
@@ -219,6 +247,17 @@ export const inviteSeats = mutation({
       throw new ConvexError({ kind: "SEAT_CAP_REACHED" });
     }
 
+    // Rolling 24-hour invite cap under touchBusinessSeatLock so an owner
+    // cannot alternate inviteSeats + removeSeat to trigger unlimited emails.
+    const INVITE_WINDOW_MS = 24 * 60 * 60 * 1000;
+    const MAX_INVITES_PER_WINDOW = 20;
+    const recentInvites = existingGrants.filter(
+      (g) => g.createdAt > now - INVITE_WINDOW_MS,
+    ).length;
+    if (recentInvites + newEmails.length > MAX_INVITES_PER_WINDOW) {
+      throw new ConvexError({ kind: "INVITE_RATE_LIMITED" });
+    }
+
     for (const email of newEmails) {
       const grantId = await ctx.db.insert("businessProGrants", {
         businessSubscriptionId: businessSub.dodoSubscriptionId,
@@ -254,6 +293,7 @@ async function sendSeatEmail(ctx: Pick<ActionCtx, "runQuery">, opts: {
   to: string;
   subject: string;
   html: string;
+  idempotencyKey: string;
   skipLogContext: string;
   failureLabel: string;
   successLog: string;
@@ -275,6 +315,7 @@ async function sendSeatEmail(ctx: Pick<ActionCtx, "runQuery">, opts: {
       purpose: "transactional",
       userAgent: USER_AGENT,
       timeoutMs: RESEND_FETCH_TIMEOUT_MS,
+      idempotencyKey: opts.idempotencyKey,
     });
   } catch (err) {
     if (err instanceof ResendSendError) {
@@ -319,19 +360,32 @@ export function businessInviteEmailHtml(args: { ownerEmail: string; acceptUrl: s
   });
 }
 
+async function hashEmailForIdempotencyKey(email: string): Promise<string> {
+  const bytes = new TextEncoder().encode(email.trim().toLowerCase());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /**
  * Notifies a revoked invitee that their team access ended. Scheduled from the
  * revoke-on-lapse path in subscriptionHelpers.
  */
 export const sendTeamAccessEndedEmail = internalAction({
-  args: { inviteeEmail: v.string() },
+  args: {
+    inviteeEmail: v.string(),
+    grantId: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const html = teamAccessEndedEmailHtml();
+    const idempotencyKey = args.grantId
+      ? `business-seat-revoked/${args.grantId}`
+      : `business-seat-revoked/${await hashEmailForIdempotencyKey(args.inviteeEmail)}`;
 
     await sendSeatEmail(ctx, {
       to: args.inviteeEmail,
       subject: "Your WorldMonitor team access has ended",
       html,
+      idempotencyKey,
       skipLogContext: "team-access-ended email",
       failureLabel: "team-access-ended email",
       successLog: `[businessSeats] Team-access-ended email sent to ${args.inviteeEmail.split("@")[0]}@...`,
@@ -363,6 +417,7 @@ export const sendBusinessInviteEmail = internalAction({
       to: args.inviteeEmail,
       subject: "You've been invited to WorldMonitor Pro",
       html,
+      idempotencyKey: `business-seat-invite/${args.grantId}/${args.expiresAt ?? "initial"}`,
       skipLogContext: "invite email",
       failureLabel: "invite email",
       successLog: `[businessSeats] Invite email sent to ${args.inviteeEmail.split("@")[0]}@... (grant ${args.grantId.slice(0, 8)}...)`,
@@ -509,7 +564,7 @@ export const acceptBusinessInvite = mutation({
         q.eq("dodoSubscriptionId", grant.businessSubscriptionId),
       )
       .unique();
-    if (!businessSub || !isBusinessPlan(businessSub.planKey) || !isCoveringAt(businessSub, now)) {
+    if (!businessSub || !isBusinessPlan(businessSub.planKey) || !hasAccessAt(businessSub, now)) {
       throw new ConvexError({ kind: "BUSINESS_NOT_ACTIVE" });
     }
 
@@ -569,7 +624,7 @@ export const extendBusinessInvite = internalMutation({
         q.eq("dodoSubscriptionId", grant.businessSubscriptionId),
       )
       .unique();
-    if (!businessSub || !isBusinessPlan(businessSub.planKey) || !isCoveringAt(businessSub, now)) {
+    if (!businessSub || !isBusinessPlan(businessSub.planKey) || !hasAccessAt(businessSub, now)) {
       throw new ConvexError({ kind: "BUSINESS_NOT_ACTIVE" });
     }
     // The owner may have re-invited the same address after this invite lapsed.

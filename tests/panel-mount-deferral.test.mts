@@ -10,6 +10,7 @@ import {
   getInitialPanelMountBudget,
   shouldDeferInitialPanelMount,
 } from '../src/app/panel-mount-deferral';
+import { PANEL_NATURAL_FOOTPRINTS } from '../src/config/panel-footprints';
 
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
 const originalHTMLElement = Object.getOwnPropertyDescriptor(globalThis, 'HTMLElement');
@@ -42,34 +43,6 @@ function restoreDom(): void {
   else delete (globalThis as { HTMLElement?: unknown }).HTMLElement;
   if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
   else delete (globalThis as { window?: unknown }).window;
-}
-
-interface ParsedNaturalFootprint {
-  rowSpan?: number;
-  className?: string;
-}
-
-// Lightweight parse of the flat (one-entry-per-line) DEFERRED_PANEL_NATURAL_FOOTPRINTS
-// registry from panel-layout.ts source, so the e2e footprint test runs against the
-// real registry without importing panel-layout.ts (which needs the app bundler).
-function parseNaturalFootprintRegistry(src: string): Map<string, ParsedNaturalFootprint> {
-  const declIdx = src.indexOf('DEFERRED_PANEL_NATURAL_FOOTPRINTS');
-  const open = src.indexOf('{', src.indexOf('= {', declIdx));
-  const end = src.indexOf('\n};', open);
-  const block = src.slice(open, end === -1 ? undefined : end);
-  const map = new Map<string, ParsedNaturalFootprint>();
-  const entryRe = /(?:'([^']+)'|([A-Za-z0-9_-]+))\s*:\s*\{([^}]*)\}/g;
-  let match: RegExpExecArray | null;
-  while ((match = entryRe.exec(block))) {
-    const key = match[1] ?? match[2];
-    const body = match[3] ?? '';
-    const rowSpan = body.match(/rowSpan:\s*([2-4])/);
-    map.set(key, {
-      rowSpan: rowSpan ? Number(rowSpan[1]) : undefined,
-      className: /panel-wide/.test(body) ? 'panel-wide' : undefined,
-    });
-  }
-  return map;
 }
 
 function createFullPanel(id: string): HTMLElement {
@@ -281,7 +254,6 @@ describe('panel mount deferral', () => {
   it('reserves the same footprint classes the real panel applies after hydration', async () => {
     const document = installDom();
     const panelSrc = await readFile(new URL('../src/components/Panel.ts', import.meta.url), 'utf8');
-    const layoutSrc = await readFile(new URL('../src/app/panel-layout.ts', import.meta.url), 'utf8');
 
     // Pin the real panel's footprint formulas: a tall panel gets `span-${N}`
     // (only when N > 1) and a wide panel carries the `panel-wide` class. The
@@ -289,19 +261,19 @@ describe('panel mount deferral', () => {
     // mirrored in panel-mount-deferral must break this test.
     assert.match(
       panelSrc,
-      /options\.defaultRowSpan\s*&&\s*options\.defaultRowSpan\s*>\s*1/,
+      /defaultRowSpan\s*&&\s*defaultRowSpan\s*>\s*1/,
       'Panel must only reserve a row span class when defaultRowSpan > 1',
     );
     assert.match(
       panelSrc,
-      /classList\.add\(`span-\$\{options\.defaultRowSpan\}`\)/,
+      /classList\.add\(`span-\$\{defaultRowSpan\}`\)/,
       'Panel must apply its row span as the `span-${N}` class the shell reserves',
     );
 
-    const registry = parseNaturalFootprintRegistry(layoutSrc);
-    assert.ok(registry.size > 0, 'expected DEFERRED_PANEL_NATURAL_FOOTPRINTS entries');
+    const entries = Object.entries(PANEL_NATURAL_FOOTPRINTS);
+    assert.ok(entries.length > 0, 'expected PANEL_NATURAL_FOOTPRINTS entries');
 
-    for (const [panelId, natural] of registry) {
+    for (const [panelId, natural] of entries) {
       const shell = createDeferredPanelShell(
         panelId,
         panelId,

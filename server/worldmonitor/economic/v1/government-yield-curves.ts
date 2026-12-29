@@ -1,3 +1,5 @@
+import { normalizeYmd } from '../../../_shared/calendar-range';
+
 /**
  * Shared multi-country yield-curve model: covered-market registry, Redis key
  * shapes, and seed→response normalization for GetGovernmentYieldCurve.
@@ -5,7 +7,7 @@
  * Storage follows the US Treasury par-curve pattern (#8481): a canonical key
  * per market plus a `:latest` key plus per-year shards, because one GET of a
  * full daily history exceeds the Redis read budget. Markets without history
- * (OECD monthly, ChinaBond latest-only) publish canonical + `:latest` only.
+ * (OECD monthly) publish canonical + `:latest` only.
  */
 
 export type YieldMeasure = 'par' | 'spot' | 'benchmark' | 'monthly-10y';
@@ -66,7 +68,7 @@ export function findCoveredMarket(country: string): CoveredMarket | undefined {
 }
 
 function businessDayMs(isoDate: string): number | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return undefined;
+  if (!normalizeYmd(isoDate)) return undefined;
   const ms = Date.parse(`${isoDate}T00:00:00Z`);
   return Number.isFinite(ms) ? ms : undefined;
 }

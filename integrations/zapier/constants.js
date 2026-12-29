@@ -19,8 +19,8 @@ const PATHS = {
   naturalEvents: '/api/natural/v1/list-natural-events',
 };
 
-// Surface-neutral event registry (shared/event-triggers.json at the repo
-// root). Zapier bundles only this folder, so the file is mirrored here;
+// Surface-neutral event registry (scripts/shared/event-triggers.json in the
+// repo). Zapier bundles only this folder, so the file is mirrored here;
 // test/event-registry.test.js pins the copy to the canonical one.
 const EVENT_REGISTRY = require('./event-triggers.json');
 

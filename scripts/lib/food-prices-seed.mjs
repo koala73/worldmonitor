@@ -11,11 +11,18 @@ export const FOOD_FETCH_MARGIN_MS = 15_000;
 
 /** Merge validated reports without erasing last-good prices or regressing country context dates. */
 export function mergeFoodSnapshot(previous, incoming, source = undefined) {
-  if (!incoming.observations.length && previous?.observations?.length) {
+  const latestDate = snapshot => {
+    if (snapshot?.observations?.length) return snapshot.observations.map(row => row.date).sort().at(-1);
+    // A complete INSEE report can explicitly mark all prices missing for its reference month.
+    const report = snapshot?.refreshedReports?.[0];
+    return source?.id === 'insee' && report?.allPricesMissing === true ? report.date : '';
+  };
+  const previousDate = latestDate(previous);
+  const incomingDate = latestDate(incoming);
+  if (!incomingDate && (previousDate || previous?.observations?.length)) {
     throw new Error('food observations missing; retain last-good prices');
   }
-  const latestDate = rows => (rows ?? []).map(row => row.date).sort().at(-1) ?? '';
-  if (incoming.observations.length && latestDate(previous?.observations) > latestDate(incoming.observations)) {
+  if (incomingDate && previousDate > incomingDate) {
     throw new Error('food report regressed; retain last-good prices');
   }
   const oldContexts = new Map((previous?.contexts ?? []).map(context => [context.countryCode, context]));

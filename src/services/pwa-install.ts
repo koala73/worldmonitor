@@ -1,50 +1,19 @@
-import { isDesktopRuntime } from '@/services/desktop-runtime';
 import { track } from '@/services/analytics';
 import { t } from '@/services/i18n';
 import { declareOverlay } from '@/utils/open-modal';
 import { createFocusTrap } from '@/utils/focus-trap';
+import {
+  clearDeferredInstallPrompt,
+  getInstallOffer,
+  initPwaInstall,
+  needsIosInstall,
+  registerPwaInstalledTracker,
+  subscribeInstallListeners,
+} from './pwa-install-init';
 
-interface InstallPromptEvent extends Event {
-  prompt(): Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
+registerPwaInstalledTracker(() => track('pwa-installed'));
 
-type InstallOffer = { kind: 'hidden' } | { kind: 'ios' } | { kind: 'native'; event: InstallPromptEvent };
-let deferredPrompt: InstallPromptEvent | null = null;
-let installed = false;
-const listeners = new Set<() => void>();
-
-function isStandalone(): boolean {
-  return installed || window.matchMedia('(display-mode: standalone)').matches
-    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-}
-
-function isEmbeddedBrowser(): boolean {
-  return /FBAN|FBAV|Instagram|Line\/|MicroMessenger|Twitter|TikTok|Snapchat|; wv\)|\bwv\b|WebView/i.test(navigator.userAgent)
-    || window.self !== window.top;
-}
-
-function isIos(): boolean {
-  return /iPhone|iPad|iPod/.test(navigator.userAgent)
-    || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-}
-
-export function needsIosInstall(): boolean {
-  return !isDesktopRuntime() && !isStandalone() && !isEmbeddedBrowser() && isIos()
-    && /Version\/.*Safari\//.test(navigator.userAgent)
-    && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
-}
-
-function getOffer(): InstallOffer {
-  if (isDesktopRuntime() || isStandalone() || isEmbeddedBrowser()) return { kind: 'hidden' };
-  if (needsIosInstall()) return { kind: 'ios' };
-  if (!isIos() && deferredPrompt) return { kind: 'native', event: deferredPrompt };
-  return { kind: 'hidden' };
-}
-
-function notify(): void {
-  listeners.forEach(listener => listener());
-}
+export { initPwaInstall, needsIosInstall };
 
 function installIcon(path: string): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -57,32 +26,6 @@ function installIcon(path: string): SVGSVGElement {
   shape.setAttribute('d', path);
   svg.append(shape);
   return svg;
-}
-
-export function initPwaInstall(): () => void {
-  const onPrompt = (event: Event) => {
-    if (isDesktopRuntime() || isStandalone() || isEmbeddedBrowser() || isIos()) return;
-    event.preventDefault();
-    deferredPrompt = event as InstallPromptEvent;
-    notify();
-  };
-  const onInstalled = () => {
-    installed = true;
-    deferredPrompt = null;
-    notify();
-    track('pwa-installed');
-  };
-  const displayMode = window.matchMedia('(display-mode: standalone)');
-  window.addEventListener('beforeinstallprompt', onPrompt);
-  window.addEventListener('appinstalled', onInstalled);
-  displayMode.addEventListener('change', notify);
-  return () => {
-    window.removeEventListener('beforeinstallprompt', onPrompt);
-    window.removeEventListener('appinstalled', onInstalled);
-    displayMode.removeEventListener('change', notify);
-    deferredPrompt = null;
-    installed = false;
-  };
 }
 
 export function openIosInstallSheet(): void {
@@ -161,7 +104,7 @@ export function mountInstallEntry(container: HTMLElement): () => void {
   button.append(installIcon('M12 3v12m-4-4 4 4 4-4M5 17v4h14v-4'), label, installIcon('m9 6 6 6-6 6'));
   let shown = false;
   const recordShown = () => {
-    const offer = getOffer();
+    const offer = getInstallOffer();
     if (!shown && offer.kind !== 'hidden') {
       shown = true;
       track('pwa-install-entry-shown', { platform: offer.kind });
@@ -171,7 +114,7 @@ export function mountInstallEntry(container: HTMLElement): () => void {
     if (entries.some(entry => entry.isIntersecting)) recordShown();
   });
   const render = () => {
-    const offer = getOffer();
+    const offer = getInstallOffer();
     if (offer.kind === 'hidden') {
       button.remove();
       return;
@@ -182,7 +125,7 @@ export function mountInstallEntry(container: HTMLElement): () => void {
     }
   };
   const onClick = async () => {
-    const offer = getOffer();
+    const offer = getInstallOffer();
     if (offer.kind === 'hidden') return;
     track('pwa-install-clicked', { platform: offer.kind });
     if (offer.kind === 'ios') {
@@ -195,8 +138,7 @@ export function mountInstallEntry(container: HTMLElement): () => void {
       container.tabIndex = -1;
       container.focus({ preventScroll: true });
     }
-    deferredPrompt = null;
-    notify();
+    clearDeferredInstallPrompt();
     try {
       await offer.event.prompt();
       const { outcome } = await offer.event.userChoice;
@@ -206,11 +148,11 @@ export function mountInstallEntry(container: HTMLElement): () => void {
     }
   };
   button.addEventListener('click', onClick);
-  listeners.add(render);
+  const unsubscribe = subscribeInstallListeners(render);
   render();
   return () => {
     observer.disconnect();
-    listeners.delete(render);
+    unsubscribe();
     button.removeEventListener('click', onClick);
     button.remove();
   };

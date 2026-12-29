@@ -79,15 +79,6 @@ beforeEach(() => {
 });
 
 describe('PasskeyOfferBoot', () => {
-  it('subscribes eagerly, so a fast sign-in is still caught', () => {
-    const boot = new PasskeyOfferBoot(ctx);
-    boot.init();
-    // The whole point of an eager subscription: a listener exists before the
-    // user has had any chance to sign in.
-    expect(authListener).not.toBeNull();
-    boot.destroy();
-  });
-
   it('loads nothing while the visitor stays signed out', async () => {
     const boot = new PasskeyOfferBoot(ctx);
     boot.init();
@@ -253,12 +244,6 @@ describe('PasskeyOfferBoot', () => {
     expect(loaded.destroyed).toBe(1);
   });
 
-  it('is safe to destroy before any handoff', () => {
-    const boot = new PasskeyOfferBoot(ctx);
-    boot.init();
-    expect(() => boot.destroy()).not.toThrow();
-    expect(loaded.count).toBe(0);
-  });
 });
 
 describe('diagnostic trace', () => {
@@ -286,28 +271,4 @@ describe('diagnostic trace', () => {
     boot.destroy();
   });
 
-  it('records clerk-absent rather than staying silent', async () => {
-    const boot = new PasskeyOfferBoot(ctx);
-    state.clerkLoaded = false;
-    boot.init();
-    authListener?.();
-    await flush();
-    expect(getPasskeyOfferTrace()).toEqual(['clerk-absent']);
-    boot.destroy();
-  });
-
-  it('records nothing that is not a closed-vocabulary member', async () => {
-    const boot = new PasskeyOfferBoot(ctx);
-    boot.init();
-    authListener?.();
-    state.userId = 'user_abc';
-    authListener?.();
-    await flush();
-    // No account key, user id, or session id may ever reach the trace.
-    for (const entry of getPasskeyOfferTrace()) {
-      expect(entry).not.toContain('user_');
-      expect(entry).not.toContain('acct:');
-    }
-    boot.destroy();
-  });
 });

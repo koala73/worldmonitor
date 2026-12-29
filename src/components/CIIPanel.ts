@@ -2,6 +2,7 @@ import { Panel } from './Panel';
 import { getCSSColor } from '@/utils';
 import type { CountryScore } from '@/services/country-instability';
 import { t } from '../services/i18n';
+import { countryLabel } from './map-popup-i18n';
 import { h, rawHtml, setTrustedHtml, trustedHtml, type TrustedHtml } from '@/utils/dom-utils';
 import type { CachedRiskScores } from '@/services/cached-risk-scores';
 import { toCountryScore } from '@/services/cached-risk-scores';
@@ -48,7 +49,6 @@ export class CIIPanel extends Panel {
       // present in every locale immediately. Translators can localize the link
       // asynchronously without holding back the transparency feature.
       infoTooltip: `${t('components.cii.infoTooltip')} ${t('components.cii.methodologyLink')}`,
-      defaultRowSpan: 2,
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.renderList() });
     this.showLoading(t('common.loading'));
@@ -128,7 +128,7 @@ export class CIIPanel extends Panel {
     });
     const handle = renderFollowButton({
       countryCode: country.code,
-      countryName: country.name,
+      countryName: countryLabel(country.name, country.code),
       size: 'sm',
     });
     setTrustedHtml(followHost, trustedHtml(handle.html, "legacy direct innerHTML migration"));
@@ -147,7 +147,7 @@ export class CIIPanel extends Panel {
       followHost,
       h('div', { className: 'cii-header' },
         h('span', { className: 'cii-emoji' }, emoji),
-        h('span', { className: 'cii-name', role: 'button', tabindex: '0' }, country.name),
+        h('span', { className: 'cii-name', role: 'button', tabindex: '0' }, countryLabel(country.name, country.code)),
         scopeTagNode(row),
         h('span', { className: 'cii-score' }, String(country.score)),
         this.buildTrendArrow(country.trend, country.change24h),

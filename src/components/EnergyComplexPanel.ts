@@ -7,7 +7,7 @@ import { sparklineSpanHtml } from './_sparkline-span';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { formatPrice, formatChange, getChangeClass } from '@/utils';
 import { miniSparkline } from '@/utils/sparkline';
-import { eiaWeeklySpotProvenance, isCrudeOilTicker } from '../../shared/oil-price-observation';
+import { eiaWeeklySpotProvenance, isEnergyFuturesTicker } from '../../shared/oil-price-observation';
 import { oilTapeObservationLabel } from './_oil-tape-observation';
 
 function hasAnalytics(data: OilAnalytics | null): boolean {
@@ -27,7 +27,6 @@ export class EnergyComplexPanel extends Panel {
     super({
       id: 'energy-complex',
       title: t('panels.energyComplex'),
-      defaultRowSpan: 2,
       infoTooltip: t('components.energyComplex.infoTooltip'),
     });
   }
@@ -164,23 +163,26 @@ export class EnergyComplexPanel extends Panel {
     const latestWeek = this.crudeWeeks[0] ?? null;
     const wowChange = latestWeek?.weeklyChangeMb ?? null;
     const wowSign = wowChange !== null && wowChange > 0 ? '+' : '';
-    const wowClass = wowChange === null ? '' : wowChange > 0 ? 'change-negative' : 'change-positive';
+    const wowClass = wowChange === null ? '' : wowChange > 0 ? 'change-positive' : 'change-negative';
     const crudeSparklineValues = this.crudeWeeks.slice().reverse().map(w => w.stocksMb);
 
     // US nat gas storage
     const latestNg = this.natGasWeeks[0] ?? null;
     const ngChange = latestNg?.weeklyChangeBcf ?? null;
     const ngSign = ngChange !== null && ngChange > 0 ? '+' : '';
-    const ngClass = ngChange === null ? '' : ngChange > 0 ? 'change-negative' : 'change-positive';
+    const ngClass = ngChange === null ? '' : ngChange > 0 ? 'change-positive' : 'change-negative';
     const ngSparklineValues = this.natGasWeeks.slice().reverse().map(w => w.storBcf);
 
     // EU gas storage
     const euFillPct = this.euGas?.fillPct ?? null;
-    const euChange1d = this.euGas?.fillPctChange1d ?? null;
+    // Trend 'unknown' means the seeder had no consecutive gas day to diff; the RPC sends that change as 0.
+    const euChange1d = this.euGas?.trend === 'unknown' ? null : this.euGas?.fillPctChange1d ?? null;
     const euSign = euChange1d !== null && euChange1d > 0 ? '+' : '';
     const euClass = euChange1d === null ? '' : euChange1d > 0 ? 'change-positive' : 'change-negative';
     const euTrend = this.euGas?.trend ?? '';
     const euSparklineValues = (this.euGas?.history ?? []).slice().reverse().map(h => h.fillPct);
+    // Without a daily change, colour the sparkline by the direction of the history it draws.
+    const euSparklineDirection = euSparklineValues.length > 1 ? euSparklineValues[euSparklineValues.length - 1]! - euSparklineValues[0]! : null;
 
     this.setSafeContent(unsafeRawHtml(`
       <div class="energy-complex-content">
@@ -200,13 +202,13 @@ export class EnergyComplexPanel extends Panel {
                   ].filter(Boolean).join(' · ')
                 : date;
               return `
-                <div class="energy-summary-card">
+                <div class="energy-summary-card panel-stat">
                   <div class="energy-summary-head">
-                    <span class="energy-summary-name">${escapeHtml(metric.name)}</span>
+                    <span class="energy-summary-name panel-stat-label">${escapeHtml(metric.name)}</span>
                     <span class="energy-summary-trend" style="color:${escapeHtml(trendColor)}">${escapeHtml(getTrendIndicator(metric.trend))}</span>
                   </div>
                   ${isOilPrice ? `<div class="indicator-date">${escapeHtml(t('components.energyComplex.eiaWeeklySpot'))}</div>` : ''}
-                  <div class="energy-summary-value">${escapeHtml(formatOilValue(metric.current, metric.unit))} <span class="energy-unit">${escapeHtml(metric.unit)}</span></div>
+                  <div class="energy-summary-value panel-stat-value">${escapeHtml(formatOilValue(metric.current, metric.unit))} <span class="energy-unit">${escapeHtml(metric.unit)}</span></div>
                   <div class="energy-summary-change" style="color:${escapeHtml(trendColor)}">${escapeHtml(change)}</div>
                   <div class="indicator-date">${escapeHtml(priceDate)}</div>
                 </div>
@@ -244,11 +246,11 @@ export class EnergyComplexPanel extends Panel {
           <div class="energy-tape-section" style="margin-top:8px">
             <div class="energy-section-title">EU Gas Storage (Fill %)</div>
             <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
-              ${miniSparkline(euSparklineValues, euChange1d, 80, 22)}
+              ${miniSparkline(euSparklineValues, euChange1d ?? euSparklineDirection, 80, 22)}
               <div>
                 <span class="commodity-price">${escapeHtml(euFillPct.toFixed(1))}%</span>
-                ${euChange1d !== null ? `<span class="commodity-change ${escapeHtml(euClass)}" style="margin-left:6px">${escapeHtml(euSign + euChange1d.toFixed(2))}% 1d</span>` : ''}
-                ${euTrend ? `<span style="margin-left:6px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(euTrend)}</span>` : ''}
+                ${euChange1d !== null ? `<span class="commodity-change ${escapeHtml(euClass)}" style="margin-left:6px">${escapeHtml(euSign + euChange1d.toFixed(2))} pp 1d</span>` : ''}
+                ${euTrend ? `<span style="margin-left:6px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(euTrend)}</span>` : ''}
               </div>
             </div>
             <div class="indicator-date" style="margin-top:2px">${escapeHtml(this.euGas?.updatedAt ?? '')}</div>
@@ -265,7 +267,7 @@ export class EnergyComplexPanel extends Panel {
                   ${sparklineSpanHtml(item)}
                   <div class="commodity-price">${escapeHtml(formatPrice(item.price!))}</div>
                   <div class="commodity-change ${getChangeClass(item.change ?? 0)}">${formatChange(item.change ?? 0)}</div>
-                  ${isCrudeOilTicker(item.symbol) ? `<div class="indicator-date">${escapeHtml(oilTapeObservationLabel(item))}</div>` : ''}
+                  ${isEnergyFuturesTicker(item.symbol) ? `<div class="indicator-date">${escapeHtml(oilTapeObservationLabel(item))}</div>` : ''}
                 </div>
               `).join('')}
             </div>

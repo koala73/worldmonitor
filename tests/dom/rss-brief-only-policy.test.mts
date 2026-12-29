@@ -39,8 +39,7 @@ vi.mock('@/services/ml-worker', async (importOriginal) => {
     ...actual,
     mlWorker: {
       ...actual.mlWorker,
-      get isAvailable() { return true; },
-      isModelLoaded: () => true,
+      get canStoreHeadlines() { return true; },
       vectorStoreIngest: memoryMocks.vectorStoreIngest,
     },
   };
@@ -164,6 +163,17 @@ describe('brief-only RSS fetch policy', () => {
     releaseFrance();
   });
 
+  it('hands stored headlines over with a live check of the Headline Memory setting', async () => {
+    proxyMocks.fetchWithProxy.mockImplementation(async () => new Response(overlappingRss(OVERLAPPING_TITLES)));
+    await fetchFeed({ name: 'Memory feed', url: 'https://example.com/memory.xml' });
+
+    expect(memoryMocks.vectorStoreIngest).toHaveBeenCalledOnce();
+    const [, stillAllowed] = memoryMocks.vectorStoreIngest.mock.calls[0] as unknown as [unknown, () => boolean];
+    expect(stillAllowed()).toBe(true);
+    memoryMocks.isHeadlineMemoryEnabled.mockReturnValue(false);
+    expect(stillAllowed()).toBe(false);
+  });
+
   it('looks beyond five raw headlines, then returns at most five reviewed items', async () => {
     const unreviewed = Array.from({ length: 5 }, (_, index) => `Italy reference page ${index} - Britannica`);
     const reviewed = Array.from({ length: 6 }, (_, index) => `Italy trade report ${index} - Reuters`);
@@ -177,5 +187,17 @@ describe('brief-only RSS fetch policy', () => {
       reviewed.slice(0, 5).map(title => title.replace(' - Reuters', '')),
     );
     expect((await fetchFeed(feed, feedOptions)).map(item => item.title)).toEqual(unreviewed);
+  });
+
+  it('decodes titles whose entities the publisher escaped twice', async () => {
+    proxyMocks.fetchWithProxy.mockResolvedValue(new Response(overlappingRss(['Summit &amp;#8211; talks resume']), {
+      status: 200,
+      headers: { 'Content-Type': 'application/rss+xml' },
+    }));
+    const items = await fetchFeed(
+      { name: 'Double-escaped fixture', url: 'https://example.com/double-escaped.xml' },
+      { policy: BRIEF_ONLY_RSS_FETCH_POLICY },
+    );
+    expect(items.map(item => item.title)).toEqual(['Summit \u2013 talks resume']);
   });
 });

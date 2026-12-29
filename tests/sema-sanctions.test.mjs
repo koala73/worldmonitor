@@ -316,6 +316,13 @@ describe('dedup identity is not unique-name', () => {
     assert.equal(row.id, 'SDN:2');
   });
 
+  it('keeps OFAC alias order through the merge so the bounded screening index holds the leading aliases', () => {
+    const ofac = { id: 'SDN:3', name: 'VTB Bank', sourceLists: ['SDN'], programs: ['SDN'], _aliases: ['Банк ВТБ', 'Bank VTB', 'Acme Bank Ltd'], _identifiers: [] };
+    const sema = { id: 'sema-ca:vtb:1', name: 'ACME BANK LTD', sourceLists: [SEMA_SOURCE], programs: ['SEMA'], _aliases: ['Alpha Bank Ltd'], _identifiers: [] };
+    const [row] = mergeSanctionEntries({ ofac: [ofac], sema: [sema] });
+    assert.deepEqual(row._aliases, ['Банк ВТБ', 'Bank VTB', 'Acme Bank Ltd', 'Alpha Bank Ltd', 'ACME BANK LTD']);
+  });
+
   it('does not let a single-token alias absorb a distinct designation', () => {
     // Live shape: OFAC's Iranian entity "ALLIANCE" vs SEMA's "AI Alliance Russia"
     // (alias "Alliance"). A bare one-word alias is not identity — merging here
@@ -575,7 +582,7 @@ describe('seeder merge, health, railway, no new surface', () => {
     assert.doesNotMatch(seedSrc, /ais-relay/);
     assert.doesNotMatch(seedSrc, /SanctionsPressurePanel/);
     assert.doesNotMatch(parseSrc, /proto\/worldmonitor/);
-    assert.equal(SANCTIONS_SOURCE_VERSION, 'ofac-sls-advanced-xml+sema-ca-json-v4');
+    assert.equal(SANCTIONS_SOURCE_VERSION, 'ofac-sls-advanced-xml+eu-fsf-xml+uk-fcdo-xml+un-sc-xml+sema-ca-json-v5');
     assert.match(seedSrc, /sourceVersion:\s*SANCTIONS_SOURCE_VERSION/);
   });
 
@@ -754,7 +761,7 @@ describe('UI and seed surface SEMA beside OFAC', () => {
     assert.match(panelSrc, /semaError/);
     assert.match(panelSrc, /summary\.sema/);
     assert.match(panelSrc, /sourceLists/);
-    assert.match(localeEn, /Source: Office of Foreign Assets Control · GAC SEMA/);
+    assert.match(localeEn, /Source: Office of Foreign Assets Control.*GAC SEMA/);
     assert.match(localeEn, /"sema": "SEMA"/);
     assert.match(serviceSrc, /semaCount/);
     assert.match(serviceSrc, /semaError/);

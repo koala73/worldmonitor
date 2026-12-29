@@ -17,6 +17,7 @@ import {
   planPublication,
   ROLLUP_MAX_AGE_MS,
   siteKey,
+  ARCHIVE_SEARCH_GROUPS,
   STAC_SEARCH_URL,
   stacSearchBody,
 } from './_orbital-sites.mjs';
@@ -47,6 +48,7 @@ import {
 import { isMainModule } from './lib/main-module.mjs';
 import orbitalSiteAlerts from './lib/orbital-site-alerts.cjs';
 import { publishNotificationEventOutcome } from './regional-snapshot/alert-emitter.mjs';
+import { notificationQueueingEnabled } from './shared/notification-dedup.cjs';
 import { SITE_WATER_PERCENT } from './shared/orbital-site-water.mjs';
 import { WATCHED_SITES, WATCHED_SITES_VERSION } from './shared/orbital-watched-sites.generated.mjs';
 
@@ -111,21 +113,27 @@ export function makeArchiveSearch({ fetchImpl = (...args) => globalThis.fetch(..
   }
   // Follows the search's `next` link (a POST body with a token) so a busy site is not cut at one
   // page, but reads no further page once the caller's deadline has passed.
-  async function search(body, deadlineMs = Infinity) {
+  // Several bodies run in turn and merge; a body not reached before the deadline leaves the search incomplete.
+  async function search(bodies, deadlineMs = Infinity) {
     const features = [];
-    let next = body;
-    for (let pages = 0; next && pages < MAX_SEARCH_PAGES && (pages === 0 || clock() < deadlineMs); pages += 1) {
-      const json = await page(next);
-      if (Array.isArray(json?.features)) features.push(...json.features);
-      const link = Array.isArray(json?.links) ? json.links.find((l) => l?.rel === 'next' && l.body?.token) : null;
-      next = link ? { ...body, ...link.body } : null;
+    let complete = true;
+    for (const [index, body] of (Array.isArray(bodies) ? bodies : [bodies]).entries()) {
+      if (index > 0 && clock() >= deadlineMs) { complete = false; break; }
+      let next = body;
+      for (let pages = 0; next && pages < MAX_SEARCH_PAGES && (pages === 0 || clock() < deadlineMs); pages += 1) {
+        const json = await page(next);
+        if (Array.isArray(json?.features)) features.push(...json.features);
+        const link = Array.isArray(json?.links) ? json.links.find((l) => l?.rel === 'next' && l.body?.token) : null;
+        next = link ? { ...body, ...link.body } : null;
+      }
+      if (next !== null) complete = false;
     }
     // Newest first: a search cut short lacks the oldest scenes, which change scoring must not skip past.
     const acquisitions = acquisitionsFromStac(features);
-    acquisitions.complete = next === null;
+    acquisitions.complete = complete;
     return acquisitions;
   }
-  const searchArchive = (site, nowMs, deadlineMs) => search(stacSearchBody(site, nowMs), deadlineMs);
+  const searchArchive = (site, nowMs, deadlineMs) => search(ARCHIVE_SEARCH_GROUPS.map((collections) => stacSearchBody(site, nowMs, collections)), deadlineMs);
   searchArchive.backfill = (site, nowMs, deadlineMs) => search(backfillSearchBody(site, nowMs, ARCHIVE_LOOKBACK_DAYS), deadlineMs).catch((error) => {
     throw error instanceof ArchiveRefusal ? new ScoringRefusal(error.message) : error;
   });
@@ -229,7 +237,10 @@ export function publicationCommands(plan, { canonicalKey, payload, ttlSeconds })
 
 /** Watched-site alerts over the records a run just published; their state lives beside the site keys. */
 export function redisSiteAlerts({ credentials = getRedisCredentials, publish = publishNotificationEventOutcome, now = Date.now } = {}) {
-  return (records, { shadow }) => {
+  return async (records, { shadow }) => {
+    // Leave the alert state alone: marking skipped events as fired would hold
+    // back new windows and changes once notifications are turned on (#12779).
+    if (!notificationQueueingEnabled()) return { published: 0, failed: 0, stateWritten: false };
     const { url, token } = credentials();
     return orbitalSiteAlerts.publishOrbitalSiteAlerts(records, {
       shadow,
@@ -366,12 +377,7 @@ export function buildSeedOptions(publishAtomically) {
   };
 }
 
-/** Orbital Watch ships dark (#10710): watched-site seeding waits for the launch flag. */
-export const orbitalSitesEnabled = (env = process.env) => (env.ORBITAL_WATCH_ENABLED ?? '').trim().toLowerCase() === 'true';
-
-if (isMainModule(import.meta.url, process.argv[1]) && !orbitalSitesEnabled()) {
-  console.log('  SKIPPED: Orbital Watch ships dark (#10710); set ORBITAL_WATCH_ENABLED=true to seed watched sites');
-} else if (isMainModule(import.meta.url, process.argv[1])) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   const searchArchive = makeArchiveSearch();
   const { fetchSites, publishAtomically } = makeFetchSites({
     store: redisSiteStore(),

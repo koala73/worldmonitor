@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { COUNTRY_SIGNAL_BYTES, countrySignalResponseSchema, countrySignalOutcomeSchema } from '../../../shared/country-signal-observations';
 import { RAW_SIGNAL_READS, RAW_SIGNAL_FAMILIES, RAW_SIGNAL_BODY_BYTES, RAW_SIGNAL_ENVELOPE_BYTES, failedRawSignal, validateRawSignal, assembleRawSignals, type RawSignalsValue } from '../../../shared/country-raw-signals';
-import { COUNTRY_READERS, countryReaderSchema, countryViewSchema, panelAdmissionSchema, type CountryReader } from '../../../shared/country-brief-host';
+import { COUNTRY_READERS, countryPickerViewSchema, countryReaderSchema, countryViewSchema, panelAdmissionSchema, type CountryReader } from '../../../shared/country-brief-host';
 import { BRIEF_TOPICS } from '../../../shared/country-brief-sections';
 import { resolveCountryArg } from '../_country-args';
 import { normalizeFoodStocksCommodity } from '../../../server/worldmonitor/resilience/v1/_food-stocks-query';
@@ -12,11 +12,16 @@ import { fetchMcpDownstream } from '../downstream';
 import type { ToolDef } from '../types';
 import { COUNTRY_VIEW_UI_URI } from '../ui/news-dashboard-app';
 import { describedPanelReceipt } from './news-dashboard';
+import { anyAbortSignal } from '../../_abort-signal.js';
 
 const COUNTRY_SECTION_BUDGET_BYTES = 524288;
 
-function countryViewArguments(params: Record<string, unknown>) {
-  const parsed = countryViewSchema.safeParse(Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'jmespath')));
+function countryViewArguments(params: Record<string, unknown>): { countryCode?: string; topic: string } {
+  const args = Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'jmespath'));
+  // No country: the view opens on its country picker. A refresh still needs a country.
+  const picker = countryPickerViewSchema.safeParse(args);
+  if (picker.success) return { topic: picker.data.topic };
+  const parsed = countryViewSchema.safeParse(args);
   const countryCode = parsed.success ? resolveCountryArg(parsed.data.country_code) : null;
   if (!parsed.success || !countryCode) throw new RpcValidationError('open_country_brief', [{ field: 'country_code', description: 'Supply a recognized country and topic.' }]);
   return { countryCode, topic: parsed.data.topic };
@@ -37,7 +42,7 @@ function countrySectionArguments(params: Record<string, unknown>) {
 
 // What each section reader returns and what its arguments mean. The zod
 // schemas in shared/country-brief-host.ts carry the constraints; the prose
-// here is what tools/list advertises on every nested `arguments` property, so
+// here is what describe_tool returns on every nested `arguments` property, so
 // an agent can fill a branch without a failed call first. The module-load
 // guard below fails when a reader gains an argument this map does not cover.
 const ISO2 = 'Country to read, as an ISO 3166-1 alpha-2 code such as "DE".';
@@ -92,6 +97,29 @@ const COUNTRY_SECTION_DOCS: Record<CountryReader, { summary: string; args: Recor
   imf: { summary: 'IMF macro datasets: macro, growth, labor and external accounts.', args: { keys: 'The datasets read: IMF macro, growth, labor and external-accounts indicators.' } },
 };
 
+// tools/list form of `arguments`: one line naming each section's keys ("?"
+// marks an optional one), with the value a fixed key must carry and the
+// choices of an enumerated one, so a call can be filled from the list alone.
+// Omit optional keys that cannot change the result. The 41
+// described oneOf branches are 27 KB and nest 8 levels, past the tools/list
+// budgets; describe_tool returns them.
+function listedSectionArguments(): string {
+  return (Object.keys(COUNTRY_READERS) as CountryReader[]).map((section) => {
+    const schema = z.toJSONSchema(COUNTRY_READERS[section].args, { io: 'input' }) as { properties?: Record<string, { const?: unknown; enum?: unknown[] }>; required?: string[] };
+    const keys = Object.entries(schema.properties ?? {}).flatMap(([key, property]) => {
+      const required = schema.required?.includes(key) === true;
+      // Only zero bounds and 100-row pages are valid for these readers.
+      // Neither constraint emits a JSON Schema const.
+      const vesselBound = section === 'vessels' && ['ne_lat', 'ne_lon', 'sw_lat', 'sw_lon'].includes(key);
+      if (!required && (vesselBound || (section === 'flights' && key === 'page_size'))) return [];
+      if (property.const !== undefined) return required ? [`${key}=${JSON.stringify(property.const)}`] : [];
+      const name = required ? key : `${key}?`;
+      return [property.enum ? `${name}=${property.enum.map(value => JSON.stringify(value)).join('|')}` : name];
+    });
+    return `${section}: ${keys.join(', ') || 'none'}`;
+  }).join('; ');
+}
+
 function describedSectionArguments(section: CountryReader): Record<string, unknown> {
   const schema = z.toJSONSchema(COUNTRY_READERS[section].args, { io: 'input' }) as Record<string, unknown>;
   const docs = COUNTRY_SECTION_DOCS[section];
@@ -117,7 +145,7 @@ async function beforeSignalsDeadline<T>(work: Promise<T>, signal: AbortSignal): 
 
 async function collectRawSignals(countryCode: string, base: string, context: Parameters<typeof buildAuthHeaders>[0], execution: Parameters<typeof fetchMcpDownstream>[2]) {
   const cancellation = new AbortController();
-  const deadline = AbortSignal.any([cancellation.signal, AbortSignal.timeout(15_000)]);
+  const deadline = anyAbortSignal([cancellation.signal, AbortSignal.timeout(15_000)]);
   const sources = {} as RawSignalsValue['sources'];
   let next = 0;
   const worker = async () => {
@@ -163,29 +191,33 @@ export const COUNTRY_VIEW_TOOLS: ToolDef[] = [{
   name: 'open_country_brief',
   title: 'Open the interactive country brief view',
   _subscriptionOnly: true,
-  description: 'Open the interactive WorldMonitor country brief for one country and return {countryCode, topic, panelRequest}; the host renders the embedded view, which then loads its assessment, source evidence, resilience, security, economy, resources and society sections progressively over the authenticated connection. The tool itself returns only the resolved country and topic: no assessment text, scores or section data reach the caller. topic (default overview) selects which section group the view opens on. Requires a paid plan; weight 2 on API plans. On dedicated paid plans one country request covers the view\'s internal section loads, same-country opens reuse it for five minutes, and refresh with request_id starts a new request. Read-only.',
+  description: 'Open the interactive WorldMonitor country brief for one country and return {countryCode, topic, panelRequest}; the host renders the embedded view, which then loads its assessment, source evidence, resilience, security, economy, resources and society sections progressively over the authenticated connection. The tool itself returns only the resolved country and topic: no assessment text, scores or section data reach the caller. topic (default overview) selects which section group the view opens on. Without country_code the view opens on its country picker, the result carries only topic, and nothing is charged; the user then picks a country in the view. Requires a paid plan; weight 2 on API plans. On dedicated paid plans one country request covers the view\'s internal section loads, same-country opens reuse it for five minutes, and refresh with request_id starts a new request. Read-only.',
   _uiResourceUri: COUNTRY_VIEW_UI_URI,
   _openaiEntrypoints: [{ type: 'global' }, { type: 'thread' }],
+  _antigravityEntrypoints: [
+    { type: 'aux_pane', title: 'WorldMonitor Country Brief' },
+    { type: 'global', title: 'WorldMonitor Country Brief' },
+  ],
   _outputBudgetBytes: 4096,
   _apiPaths: [],
   inputSchema: {
     type: 'object',
     properties: {
-      country_code: { type: 'string', minLength: 2, maxLength: 100, description: 'Country to open, as an ISO alpha-2 or alpha-3 code or a country name, such as "DE", "DEU" or "Germany".' },
+      country_code: { type: 'string', minLength: 2, maxLength: 100, description: 'Country to open, as an ISO alpha-2 or alpha-3 code or a country name, such as "DE", "DEU" or "Germany". Omitted: the view opens on its country picker; refresh and request_id then are not accepted.' },
       topic: { type: 'string', enum: Object.keys(BRIEF_TOPICS), description: 'Section group the view opens on: economy covers economy and trade, resources covers resources and infrastructure, sources lists the source evidence, all shows every group. Omitted: overview.' },
       request_id: { type: 'string', format: 'uuid', description: 'Stable ID for an explicit refresh. Retries with the same ID share one paid admission.' },
       refresh: { type: 'boolean', description: 'Start a new paid panel request and refresh loaded observations. Default false reuses the current same-country request.' },
     },
-    required: ['country_code'],
+    required: [],
   },
   outputSchema: {
     type: 'object',
     properties: {
-      countryCode: { type: 'string', description: 'Resolved country, ISO alpha-2.' },
+      countryCode: { type: 'string', description: 'Resolved country, ISO alpha-2. Absent when the view opened on its country picker.' },
       topic: { type: 'string', enum: Object.keys(BRIEF_TOPICS), description: 'Section group the view opens on.' },
       panelRequest: describedPanelReceipt(panelAdmissionSchema, 'Dedicated paid plans only: the paid country request this open admitted or reused.'),
     },
-    required: ['countryCode', 'topic'],
+    required: ['topic'],
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   _validateArgs: countryViewArguments,
@@ -195,7 +227,7 @@ export const COUNTRY_VIEW_TOOLS: ToolDef[] = [{
 }, {
   name: 'get_country_brief_section',
   title: 'Structured country data, one section',
-  description: 'Read one named structured data section for a country, raw values without narrative, and return {state: ready|locked|unavailable, section, value, retrievedAt, reason}. 41 readers selected by section: country facts and risk, energy, reservoirs and maritime, markets, trade, supply chain, resilience and demographics, defense, NO2 activity, China signals, housing and IMF macro, military flights, AIS vessels, the USNI fleet and signalsRaw; each oneOf branch documents one section. Each section takes its own arguments object (key names differ: country_code, countryCode or iso2; numeric M49 codes for trade; HS codes for products) and rejects unknown keys. flights pages 100 rows at a time through cursor. signalsRaw returns attributed earthquake, Internet-outage, travel-advisory and thermal samples and needs a verified same-country paid panel token; every other section works with an ordinary paid credential. Unavailable evidence is unknown, not zero. Requires a paid plan; one downstream read, weight 2 on API plans.',
+  description: 'Read one named structured data section for a country, raw values without narrative, and return {state: ready|locked|unavailable, section, value, retrievedAt, reason}. 41 readers selected by section: country facts and risk, energy, reservoirs and maritime, markets, trade, supply chain, resilience and demographics, defense, NO2 activity, China signals, housing and IMF macro, military flights, AIS vessels, the USNI fleet and signalsRaw. Each section takes its own arguments object (key names differ: country_code, countryCode or iso2; M49 strings for trade; HS codes for products) and rejects unknown keys. flights pages 100 rows at a time through cursor. signalsRaw returns attributed earthquake, Internet-outage, travel-advisory and thermal samples. Both signalsRaw and countrySignals require a verified same-country paid panel token. Unavailable evidence is unknown, not zero. Requires a paid plan; one downstream read, weight 2 on API plans.',
   _subscriptionOnly: true,
   _weight: 2,
   _outputBudgetBytes: COUNTRY_SECTION_BUDGET_BYTES,
@@ -216,6 +248,10 @@ export const COUNTRY_VIEW_TOOLS: ToolDef[] = [{
         ...((args.required as string[] | undefined)?.length ? { required: ['arguments'] } : {}),
       };
     }),
+  },
+  _listInputProperties: {
+    section: { type: 'string', enum: Object.keys(COUNTRY_READERS), description: 'Dataset to read. countrySignals and signalsRaw need a panel_request for the same country as arguments.country_code.' },
+    arguments: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: `Arguments for the chosen section; unknown keys are rejected and "?" marks an optional key. country_code, countryCode and iso2 take an ISO 3166-1 alpha-2 code such as "DE"; reporter_code and reporting_country a UN M49 code such as "840"; chokepointId and chokepoint_id a registry id such as "hormuz_strait" or "suez"; hs2 an HS chapter such as "27". For food only, countryCode also accepts "WORLD" for global stocks. monthlyTrade covers Malaysia only. vessels returns a global snapshot. Keys per section: ${listedSectionArguments()}` },
   },
   outputSchema: {
     type: 'object',

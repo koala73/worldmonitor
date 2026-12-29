@@ -6,6 +6,7 @@ export interface ScreenOffset {
 
 const MERCATOR_TILE = 512;
 const MAX_MERCATOR_LAT = 85.051129;
+const MAX_GLOBE_POV_LAT = 89;
 
 const wrapLon = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
@@ -22,7 +23,8 @@ export function mercatorCenterForOffset(lat: number, lon: number, zoom: number, 
 /**
  * The globe point of view that draws (lat, lon) `offset` pixels from the canvas centre, for a
  * camera `altitude` globe radii above the surface with a vertical field of view of `fovDeg`.
- * Close to the surface the visible patch is nearly flat, which is when an offset matters.
+ * Solved on the sphere, the point lies `offset` away from the centre along a great circle in the
+ * offset's screen direction, so the framing holds near the poles and far above the surface.
  */
 export function globeCenterForOffset(
   lat: number,
@@ -33,10 +35,30 @@ export function globeCenterForOffset(
   offset: ScreenOffset,
 ): { lat: number; lon: number } {
   if (viewportHeight <= 0) return { lat, lon };
-  const degPerPx = ((2 * altitude * Math.tan((fovDeg * Math.PI) / 360)) / viewportHeight) * (180 / Math.PI);
-  const centreLat = Math.max(-89, Math.min(89, lat + offset.y * degPerPx));
-  const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
-  return { lat: centreLat, lon: wrapLon(lon - (offset.x * degPerPx) / cos) };
+  const rad = Math.PI / 180;
+  const bearing = Math.atan2(offset.x, -offset.y);
+  const phi = lat * rad;
+  const centreAt = (distance: number) => {
+    const a = Math.cos(distance);
+    const b = Math.sin(distance) * Math.cos(bearing);
+    const sin = Math.sin(phi) / Math.hypot(a, b);
+    const centrePhi = Math.abs(sin) > 1 ? Number.NaN : Math.asin(sin) - Math.atan2(b, a);
+    const dLon = Math.atan2(Math.sin(bearing) * Math.sin(distance) * Math.cos(centrePhi), a - Math.sin(centrePhi) * Math.sin(phi));
+    return { lat: centrePhi / rad, lon: wrapLon(lon - dLon / rad) };
+  };
+  const reachable = (distance: number) => Math.abs(centreAt(distance).lat) <= MAX_GLOBE_POV_LAT;
+  let distance = (Math.hypot(offset.x, offset.y) * 2 * altitude * Math.tan((fovDeg * rad) / 2)) / viewportHeight;
+  if (!reachable(distance)) {
+    // Close to a pole a north-up camera cannot sit far enough away; use the largest offset it can.
+    let reached = 0;
+    for (let step = 0; step < 32; step++) {
+      const mid = (reached + distance) / 2;
+      if (reachable(mid)) reached = mid; else distance = mid;
+    }
+    distance = reached;
+  }
+  const centre = centreAt(distance);
+  return { lat: Math.max(-MAX_GLOBE_POV_LAT, Math.min(MAX_GLOBE_POV_LAT, centre.lat)), lon: centre.lon };
 }
 
 /** Whether (lat, lon) faces a camera above (povLat, povLon) at `altitude` globe radii. */

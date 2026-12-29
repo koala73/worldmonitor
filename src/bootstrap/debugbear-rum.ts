@@ -36,8 +36,8 @@ import { getDeviceTier } from '../utils/device-tier';
 type DebugBearRumEvent =
   | ['presampling', number]
   | ['error' | 'unhandledrejection', Event]
-  | ['metric1' | 'metric2' | 'metric3', number]
-  | ['tag1' | 'tag2' | 'tag3' | 'tag4', string];
+  | ['metric1' | 'metric2' | 'metric3' | 'metric4', number]
+  | ['tag1' | 'tag2' | 'tag3' | 'tag4' | 'tag5', string];
 
 declare global {
   interface Window {
@@ -56,6 +56,11 @@ export function shouldEnableDebugBearRum(hostname: string): boolean {
 /** Identifies a Sentry frame emitted by the configured DebugBear collector. */
 export function isDebugBearRumScriptFrame(filename: string): boolean {
   return DEBUGBEAR_RUM_SCRIPT_PATHNAMES.some((path) => filename.endsWith(path)) || /debugbear/i.test(filename);
+}
+
+/** WebDriver and CDP-driven browsers expose navigator.webdriver === true. */
+export function isAutomatedBrowser(): boolean {
+  return typeof navigator !== 'undefined' && navigator.webdriver === true;
 }
 
 function loadDebugBearRumScript(): void {
@@ -92,6 +97,10 @@ function abandonDebugBearRum(): void {
 export function initDebugBearRum(): void {
   if (debugBearRumStarted || typeof window === 'undefined' || typeof document === 'undefined') return;
   if (!shouldEnableDebugBearRum(window.location.hostname)) return;
+  // Email link scanners open campaign links in automated Chrome and click
+  // every price and toggle; their software-rendered 1920x1080 views raised
+  // RUM alerts on /, /pro and /dashboard (2026-12-07) that no visitor saw.
+  if (isAutomatedBrowser()) return;
   if (Math.random() * 100 >= DEBUGBEAR_RUM_SAMPLE_RATE) return;
 
   debugBearRumStarted = true;
@@ -175,6 +184,16 @@ export function reportBootstrapTransferRum(sample: BootstrapTransferRumSample): 
     ['tag2', sample.outcome],
     ['tag3', sample.device_class],
   );
+}
+
+/**
+ * The north-star timing from first-data-mark.ts: `metric4` is ms from
+ * navigation start to the first real data painted, `tag5` names what painted
+ * it (`shell-brief`, `shell-headlines` or a panel id).
+ */
+export function reportFirstDataRum(ms: number, source: string): void {
+  if (!debugBearRumStarted || typeof window === 'undefined' || !window.dbbRum) return;
+  window.dbbRum.push(['metric4', ms], ['tag5', source]);
 }
 
 export function resetDebugBearRumForTesting(): void {

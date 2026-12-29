@@ -467,6 +467,27 @@ export interface OrefWave {
   timestampMs: number;
 }
 
+export interface ListUkraineAlertsRequest {
+}
+
+export interface ListUkraineAlertsResponse {
+  available: boolean;
+  unavailableReason: string;
+  alerts: UkraineOblastAlert[];
+  source: string;
+  feedTimestampMs: number;
+  fetchedAtMs: number;
+  totalMonitoredOblasts: number;
+}
+
+export interface UkraineOblastAlert {
+  id: string;
+  name: string;
+  nameUk: string;
+  changedAtMs: number;
+  held: boolean;
+}
+
 export interface ListTelegramFeedRequest {
   limit: number;
   topic: string;
@@ -1079,6 +1100,7 @@ export interface CountryPortActivityResponse {
   fetchedAt: string;
   available: boolean;
   stale: boolean;
+  dataAsOf: string;
 }
 
 export interface PortActivityEntry {
@@ -1092,6 +1114,8 @@ export interface PortActivityEntry {
   exportTankerDwt: number;
   anomalySignal: boolean;
   prevTankerCalls30d?: number;
+  importTankerTonnes: number;
+  exportTankerTonnes: number;
 }
 
 export interface GetChinaDecisionSignalsRequest {
@@ -1369,6 +1393,7 @@ export interface GetIntelTimelineRequest {
   to: number;
   limit: number;
   cursor?: string;
+  region?: string;
 }
 
 export interface GetIntelTimelineResponse {
@@ -1802,6 +1827,29 @@ export class IntelligenceServiceClient {
     }
 
     return await resp.json() as ListOrefAlertsResponse;
+  }
+
+  async listUkraineAlerts(_req: ListUkraineAlertsRequest, options?: IntelligenceServiceCallOptions): Promise<ListUkraineAlertsResponse> {
+    let path = "/api/intelligence/v1/list-ukraine-alerts";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as ListUkraineAlertsResponse;
   }
 
   async listTelegramFeed(req: ListTelegramFeedRequest, options?: IntelligenceServiceCallOptions): Promise<ListTelegramFeedResponse> {
@@ -2344,6 +2392,7 @@ export class IntelligenceServiceClient {
     if (req.to != null && req.to !== 0) params.set("to", String(req.to));
     if (req.limit != null && req.limit !== 0) params.set("limit", String(req.limit));
     if (req.cursor != null && req.cursor !== "") params.set("cursor", String(req.cursor));
+    if (req.region != null && req.region !== "") params.set("region", String(req.region));
     const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
 
     const headers: Record<string, string> = {

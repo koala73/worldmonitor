@@ -1,15 +1,26 @@
 ---
-title: "Geopolitical Alerts in Slack and Telegram"
-description: "Connect Slack or Telegram to World Monitor, choose supported alerts or digests, and configure scope and quiet hours. Understand access and delivery limits."
-metaTitle: "Geopolitical Alerts in Slack and Telegram | World Monitor"
-keywords: "geopolitical alerts app, telegram news alerts, discord intelligence alerts, microsoft teams alerts, web push breaking news, alert fatigue quiet hours, intelligence notifications"
+title: "How to Get Telegram or Slack Alerts When a Conflict Escalates"
+description: "Create a World Monitor alert rule for the countries you follow and receive critical events in Telegram, Slack, email, or browser push. Setup steps, free vs. Pro ($39.99/month) limits, and what real-time alerts send."
+metaTitle: "Telegram and Slack Alerts for Conflicts by Country | World Monitor"
+keywords: "telegram conflict alerts, geopolitical alerts app, telegram news alerts, slack conflict alerts, discord intelligence alerts, microsoft teams alerts, alert fatigue quiet hours, intelligence notifications"
 audience: "Analysts, ops and security teams, traders, journalists, anyone who can't watch a dashboard all day"
 heroImage: "/blog/images/blog/alerts-notification-channels-worldmonitor.jpg"
 pubDate: "2026-07-21"
-modifiedDate: "2026-11-17"
+modifiedDate: "2026-12-01"
 ---
 
-World Monitor can deliver geopolitical alerts through Slack and Telegram using its notification settings. Connect the destination, choose supported event types and delivery modes, then check scope and quiet hours. Slack and Telegram require paid access; the free alert options shown in the product use a more limited set of channels and rules.
+**To get a Telegram message when a conflict escalates in a country you follow, connect Telegram in World Monitor's notification settings, turn on notifications, and add your countries under Country scope.** Telegram, Slack, Discord, Microsoft Teams, and webhooks are included in [Pro](https://www.worldmonitor.app/pro) ($39.99/month or $359.99/year, one named user). A free World Monitor account already includes real-time critical alerts by **email and browser push** for up to **3 followed countries**. Real-time delivery uses critical severity (with event-specific exceptions below for enabled Pro watched-site/reservoir alerts and aviation recovery notices); High and All sensitivity levels arrive in a scheduled digest instead.
+
+Setup takes four steps:
+
+1. Open **Settings → Notifications** in the dashboard while signed in and choose **Connect** next to Telegram (or **Add to Slack** for Slack).
+2. Follow the generated pairing link or command and complete the bot's confirmation step. Opening the bot alone does not finish pairing.
+3. Choose **Real-time (immediate)** (critical events) or a Pro digest cadence, switch **Enable notifications** on, and add the countries you follow under **Country scope**. You can also turn on opt-in alerts for **Chokepoint disruption alerts**, **Watchlist story alerts**, and (on Pro) **Satellite imaging windows**, **Confirmed imagery changes**, or **Reservoir alerts**.
+4. Set your **Timezone** and **Quiet Hours**.
+
+What to expect: a real-time rule is quiet most days because general real-time alerts require critical severity (enabled Pro watched-site and reservoir alerts, plus aviation traffic-collapse recovery notices, have event-specific exceptions described below). Local events (conflict, sirens, severe weather, airport disruption) reach you only for the countries in your Country scope; global critical events (such as a market-wide move or national airspace shutdown) reach every rule regardless of country scope. World Monitor relays published reports and does not verify them on the ground, so open the linked source before acting on an alert. It is not a life-safety warning system; if you or people close to you are in an affected area, rely on official local emergency alerts.
+
+The same notification settings deliver across seven channels: Telegram, Slack, Discord, Microsoft Teams, email, browser push, and HMAC-SHA256 signed webhooks.
 
 *Cover: an archived dashboard image. Displayed readings and interface details are illustrative, not current observations.*
 
@@ -61,6 +72,14 @@ For each important delivered item, open the original source and inspect the time
 The public [notification settings implementation](https://github.com/koala73/worldmonitor/blob/760126f7dc/src/services/notifications-settings.ts) documents the behavior behind this guide.
 
 ## Frequently Asked Questions
+
+**How much does it cost for one person to get alerts on major world events as they happen?**
+
+$0 on a free World Monitor account for real-time critical alerts delivered by email and browser push for up to 3 followed countries. Pro ($39.99/month or $359.99/year for one named user) unlocks all seven channels — Telegram, Slack, Discord, Microsoft Teams, email, browser push, and webhooks — plus up to 50 countries or worldwide scope, High/All sensitivity, and daily, twice-daily, or weekly digests. The live dashboard itself is free with no account.
+
+**Can a small security team use this to hear about incidents near its offices?**
+
+Alert rules filter by country and severity, not by a radius around a street address. Pro's watched-site alerts cover satellite imaging windows and confirmed radar changes at registry sites, not local incident geofencing. A team that needs alerts within a fixed radius of an office or phone-call escalation should look at a dedicated alerting service; teams monitoring exposure by country can use Pro or Pro Business (each seat is one named person).
 
 **Do Slack and Telegram alerts require code?**
 

@@ -16,10 +16,10 @@ test('the bbox generator preserves dateline containment and all committed copies
       cpSync(new URL(path, root), join(dir, path));
     }
     execFileSync(process.execPath, [join(dir, 'scripts/generate-country-bboxes.cjs')]);
-    for (const path of ['shared/country-bboxes.js', 'shared/country-bboxes.json', 'shared/country-bboxes.d.ts', 'scripts/shared/country-bboxes.json']) {
+    for (const path of ['shared/country-bboxes.js', 'shared/country-bboxes.d.ts', 'scripts/shared/country-bboxes.json']) {
       assert.equal(readFileSync(join(dir, path), 'utf8'), readFileSync(new URL(path, root), 'utf8'), path);
     }
-    const generated = JSON.parse(readFileSync(join(dir, 'shared/country-bboxes.json'), 'utf8'));
+    const generated = JSON.parse(readFileSync(join(dir, 'scripts/shared/country-bboxes.json'), 'utf8'));
     assert.deepEqual(generated.RU, [41.21, 19.6, 81.29, -169.7]);
     assert.deepEqual(generated.AQ, [-90, -180, -64.38, 180], 'polar geometry legitimately covers every longitude');
     assert.deepEqual(Object.entries(generated).filter(([, b]) => (b as number[])[3]! - (b as number[])[1]! >= 360).map(([code]) => code), ['AQ']);

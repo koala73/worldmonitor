@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import xPostBudget from '../lib/x-post-budget.cjs';
 import { defaultRedisEval } from '../lib/_upstash-pipeline.mjs';
 
@@ -63,6 +64,7 @@ export async function fetchJapanXOutcome({
   previousSource = null,
   maxCandidates = 15,
   fetchFn = globalThis.fetch,
+  log = console.info,
   budget = xPostBudget.createXPostBudget({
     evalCommand: defaultRedisEval,
     ...xPostBudget.X_SHARED_COVERAGE_MODEL,
@@ -76,7 +78,7 @@ export async function fetchJapanXOutcome({
     candidates: retained, availableDocumentUrls: [], acquiredAt: previousSource?.lastSuccessAt ?? null };
   const budgetRetryDue = previous?.ok === false
     && previous.errorCodes?.length === 1
-    && previous.errorCodes[0] === 'JMOD_X_BUDGET_UNAVAILABLE'
+    && /^JMOD_X_BUDGET_(UNAVAILABLE|DAILY_LIMIT|MONTHLY_LIMIT|COVERAGE_MODEL_MISMATCH)$/.test(previous.errorCodes[0])
     && now - Date.parse(previous.checkedAt) >= BUDGET_RETRY_MS;
   if (previousSlot === slot && !budgetRetryDue) {
     return { ...base, ok: previous.ok === true, errorCodes: previous.errorCodes ?? [],
@@ -84,6 +86,13 @@ export async function fetchJapanXOutcome({
   }
   const checkedAt = new Date(now).toISOString();
   const windowStart = new Date(now - WINDOW_MS).toISOString();
+  const runId = randomUUID();
+  const slotUtc = new Date(slot * JAPAN_X_SLOT_MS).toISOString();
+  const trace = (stage, fields) => {
+    try {
+      log(JSON.stringify({ event: 'japan_mod_x', runId, checkedAt, slotUtc, stage, ...fields }));
+    } catch { /* A logging failure must not interrupt a paid read. */ }
+  };
   let requestCount = 0;
   try {
     if (!token?.trim()) throw new Error('JMOD_X_AUTH_MISSING');
@@ -94,13 +103,15 @@ export async function fetchJapanXOutcome({
       expansions: 'attachments.media_keys', 'media.fields': 'url,alt_text,type' }).toString();
     const result = await budget.withReturnedPosts({ consumer: 'japan-mod', operation: 'x-candidate-discovery',
       requestedPosts: MAX_POSTS, coverageId: `japan-mod:slot-${slot % 2}`, coverageUnitPosts: MAX_POSTS,
-      previousModelCoverageUnit: false, execute: async (_, admission) => {
+      previousModelCoverageUnit: false, trace, execute: async (_, admission) => {
         xPostBudget.assertXPostBudgetAdmission(url, admission);
         requestCount++;
+        trace('x_request');
         const response = await fetchFn(url.href, { redirect: 'error',
           headers: { Authorization: `Bearer ${token.trim()}`, Accept: 'application/json',
             'User-Agent': 'WorldMonitor/2.10 (+https://worldmonitor.app)' },
           signal: AbortSignal.timeout(20000) });
+        trace('x_response', { status: Number.isInteger(response.status) ? response.status : null });
         const reader = response.body.getReader();
         const chunks = [];
         let bytes = 0;
@@ -116,22 +127,46 @@ export async function fetchJapanXOutcome({
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         return { response, body };
       } });
-    if (!result.allowed) throw new Error('JMOD_X_BUDGET_UNAVAILABLE');
+    if (!result.allowed) {
+      // A consumed slot cannot be reserved again. Keep hard denials distinct
+      // from a failed Redis admission check, which can recover on the next tick.
+      const reason = result.reason === 'budget_unavailable' ? 'UNAVAILABLE'
+        : ['already_run', 'daily_limit', 'monthly_limit', 'coverage_model_mismatch'].includes(result.reason)
+          ? result.reason.toUpperCase() : 'DENIED';
+      throw new Error(`JMOD_X_BUDGET_${reason}`);
+    }
     if (!result.completed) throw new Error('JMOD_X_BUDGET_UNSETTLED');
     if (!result.result?.response.ok) throw new Error(`JMOD_X_HTTP_${result.result?.response.status ?? 'ERROR'}`);
     const body = result.result.body;
     if (!body.data && body.meta?.result_count === 0 && !body.errors?.length) body.data = [];
     const rows = parseJapanXPosts(body);
+    if (!rows.length && previous?.ok === false) throw new Error('JMOD_X_EMPTY_AFTER_FAILURE');
     const candidates = [...new Map([...retained, ...rows].map(row => [row.sourceUrl, row])).values()]
       .sort((a, b) => Date.parse(b.publicationTime ?? b.publicationDay) - Date.parse(a.publicationTime ?? a.publicationDay))
       .slice(0, maxCandidates);
+    trace('outcome', { result: 'success', requestCount });
     return { ...base, ok: true, requestCount, acquiredAt: checkedAt,
       candidates, availableDocumentUrls: candidates.map(row => row.sourceUrl), errorCodes: [],
       xDiscovery: { checkedAt, ok: true, windowStart, windowEnd: new Date(now - 10000).toISOString(),
         postCount: body.meta.result_count, errorCodes: [] } };
   } catch (error) {
+    trace('outcome', { result: 'failed', requestCount });
     const code = /^JMOD_X_[A-Z0-9_]+$/.test(error?.message) ? error.message : 'JMOD_X_REQUEST_FAILED';
+    // Only a distinct admission attempt advances the episode. Cached ticks
+    // return the original discovery above, including its original deadline.
+    const retry = {};
+    if (code === 'JMOD_X_BUDGET_UNAVAILABLE') {
+      if (previous?.ok === true && previous.checkedAt === base.acquiredAt
+        && Number.isInteger(previous.postCount) && previous.postCount > 0 && retained.length > 0) {
+        retry.firstSourceFailureAt = now;
+        retry.consecutiveSourceFailures = 1;
+      } else if (Number.isSafeInteger(previous?.firstSourceFailureAt)
+        && Number.isInteger(previous.consecutiveSourceFailures) && previous.consecutiveSourceFailures > 0) {
+        retry.firstSourceFailureAt = previous.firstSourceFailureAt;
+        retry.consecutiveSourceFailures = Math.min(100, previous.consecutiveSourceFailures + 1);
+      }
+    }
     return { ...base, ok: false, requestCount, errorCodes: [code],
-      xDiscovery: { checkedAt, ok: false, errorCodes: [code] } };
+      xDiscovery: { checkedAt, ok: false, errorCodes: [code], ...retry } };
   }
 }

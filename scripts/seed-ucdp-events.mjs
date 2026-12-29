@@ -4,7 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { loadEnvFile } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
-import { compactUcdpDashboardPayload, UCDP_BOOTSTRAP_KEY, UCDP_BOOTSTRAP_META_KEY } from './_ucdp-dashboard.mjs';
+import {
+  buildUcdpCountryMonthsPayload,
+  compactUcdpDashboardPayload,
+  UCDP_BOOTSTRAP_KEY,
+  UCDP_BOOTSTRAP_META_KEY,
+  UCDP_COUNTRY_MONTHS_ACTIVATION_KEY,
+  UCDP_COUNTRY_MONTHS_KEY,
+  UCDP_COUNTRY_MONTHS_META_KEY,
+} from './_ucdp-dashboard.mjs';
+import { ucdpHistoryAfterPublish } from './_intel-history-collectors.mjs';
 // GED Candidate discovery/fetch/merge is shared with scripts/ais-relay.cjs so the
 // two UCDP writers cannot drift (they already had, on discovery concurrency and
 // probe timeout). CJS module imported from ESM, as seed-market-quotes.mjs does
@@ -122,11 +131,12 @@ async function discoverCandidateVersion(token, fetchPage = candidateFetcher(toke
   return found;
 }
 
-// Extend the TTL on the existing canonical key + its seed-meta instead of
+// Extend the TTL on all existing UCDP data keys + their seed-metas instead of
 // overwriting last-good data. Deliberately does NOT write a fresh seed-meta:
 // health must reflect the age of the data actually being served, not the time
 // of a failed attempt.
 async function extendExistingTtl(redisUrl, redisToken) {
+  if (!redisUrl || !redisToken) return;
   try {
     const expire = (key, ttl) => fetch(redisUrl, {
       method: 'POST',
@@ -134,11 +144,15 @@ async function extendExistingTtl(redisUrl, redisToken) {
       body: JSON.stringify(['EXPIRE', key, ttl]),
       signal: AbortSignal.timeout(5_000),
     });
-    const r1 = await expire(REDIS_KEY, 86400);
+    const r1 = await expire(REDIS_KEY, 86400).catch(() => ({ ok: false, status: 'network' }));
     if (!r1.ok) console.warn(`  EXPIRE ${REDIS_KEY} failed: HTTP ${r1.status}`);
-    const r2 = await expire('seed-meta:conflict:ucdp-events', 604800);
+    const r2 = await expire('seed-meta:conflict:ucdp-events', 604800).catch(() => ({ ok: false, status: 'network' }));
     if (!r2.ok) console.warn(`  EXPIRE seed-meta failed: HTTP ${r2.status}`);
-    if (r1.ok && r2.ok) console.log(`  Extended TTL on ${REDIS_KEY} and seed-meta`);
+    await expire(UCDP_BOOTSTRAP_KEY, 86400).catch(() => {});
+    await expire(UCDP_BOOTSTRAP_META_KEY, 604800).catch(() => {});
+    await expire(UCDP_COUNTRY_MONTHS_KEY, 86400).catch(() => {});
+    await expire(UCDP_COUNTRY_MONTHS_META_KEY, 604800).catch(() => {});
+    if (r1.ok && r2.ok) console.log(`  Extended TTL on ${REDIS_KEY}, projections, and seed-metas`);
   } catch (e) { console.warn(`  TTL extension failed: ${e.message}`); }
 }
 
@@ -168,6 +182,8 @@ function getMaxDateMs(events) {
   }
   return maxMs;
 }
+
+let canonicalPublished = false;
 
 async function main() {
   loadEnvFile(import.meta.url);
@@ -375,10 +391,12 @@ async function main() {
   if (!resp.ok) {
     const text = await resp.text().catch(() => '');
     console.error(`Redis SET failed: HTTP ${resp.status} — ${text.slice(0, 200)}`);
+    await extendExistingTtl(redisUrl, redisToken);
     process.exit(1);
   }
 
   const result = await resp.json();
+  canonicalPublished = true;
   console.log('  Redis SET result:', result);
 
   // Compact dashboard projection (#5300): rows the panel renders + aggregates and
@@ -386,7 +404,7 @@ async function main() {
   // must not fail the canonical publish; bootstrap falls back to reporting the key
   // missing and the client re-fetches from the RPC.
   try {
-    const compact = compactUcdpDashboardPayload(payload);
+    const compact = compactUcdpDashboardPayload({ ...payload, classificationDays: summary.classificationDays });
     const compactBody = JSON.stringify(['SET', UCDP_BOOTSTRAP_KEY, JSON.stringify(compact), 'EX', 86400]);
     const compactResp = await fetch(redisUrl, {
       method: 'POST',
@@ -407,6 +425,44 @@ async function main() {
     console.log(`  Wrote ${UCDP_BOOTSTRAP_KEY}: ${compact.events.length} rows, ${Object.keys(compact.classifications).length} classifications (from ${compact.totalEvents} events)`);
   } catch (e) {
     console.error(`  Compact projection write failed: ${e.message} — canonical key is published, dashboard will fall back to the RPC`);
+  }
+
+  // Per-country monthly totals (#12132) derived from `classificationDays` so WM
+  // Analyst can answer country conflict totals without reading the ~1.5 MB
+  // canonical key. Best-effort like the bootstrap projection above.
+  try {
+    const countryMonths = buildUcdpCountryMonthsPayload({ ...payload, classificationDays: summary.classificationDays });
+    const cmResp = await fetch(redisUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${redisToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['SET', UCDP_COUNTRY_MONTHS_KEY, JSON.stringify(countryMonths), 'EX', 86400]),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!cmResp.ok) throw new Error(`HTTP ${cmResp.status}`);
+
+    const cmMeta = JSON.stringify({
+      fetchedAt: Date.now(),
+      recordCount: countryMonths.countryCount,
+      newestMonth: countryMonths.newestMonth,
+    });
+    const cmMetaResp = await fetch(redisUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${redisToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['SET', UCDP_COUNTRY_MONTHS_META_KEY, cmMeta, 'EX', 604800]),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!cmMetaResp.ok) throw new Error(`seed-meta HTTP ${cmMetaResp.status}`);
+
+    const cmActResp = await fetch(redisUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${redisToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['SET', UCDP_COUNTRY_MONTHS_ACTIVATION_KEY, '1']),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!cmActResp.ok) throw new Error(`activation marker HTTP ${cmActResp.status}`);
+    console.log(`  Wrote ${UCDP_COUNTRY_MONTHS_KEY}: ${countryMonths.countryCount} countries (newestMonth: ${countryMonths.newestMonth || 'none'})`);
+  } catch (e) {
+    console.error(`  Country-months projection write failed: ${e.message} — canonical key is published`);
   }
 
   // Write seed-meta for health endpoint freshness tracking.
@@ -435,6 +491,11 @@ async function main() {
   }).catch(() => console.error('  seed-meta write failed'));
   console.log(`  Wrote seed-meta: ${metaKey}`);
 
+  // Intel-history (#11245). The relay's seedUcdpEvents runs the same hook, so
+  // whichever writer publishes appends the same rows under one ingest-health
+  // record. Fail-open: the hook logs and returns on every failure.
+  await ucdpHistoryAfterPublish(payload, { runId: `${Date.now()}-ucdp-backup` });
+
   const getResp = await fetch(`${redisUrl}/get/${encodeURIComponent(REDIS_KEY)}`, {
     headers: { Authorization: `Bearer ${redisToken}`, 'User-Agent': CHROME_UA },
     signal: AbortSignal.timeout(5_000),
@@ -455,7 +516,7 @@ export { buildVersionCandidates, discoverVersion, buildCandidateVersions, discov
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   main().catch(async (err) => {
-    if (err.code === 'UCDP_FETCH_DEADLINE') {
+    if (!canonicalPublished) {
       await extendExistingTtl(process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN);
     }
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);

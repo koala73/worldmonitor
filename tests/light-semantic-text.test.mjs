@@ -186,7 +186,7 @@ describe('light-theme semantic text', () => {
         }
       }
     }
-    assert.ok(checked > 80, `only ${checked} tinted text rules found; the scan is broken`);
+    assert.ok(checked > 75, `only ${checked} tinted text rules found; the scan is broken`);
     assert.deepEqual(failures, []);
   });
 

@@ -20,7 +20,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchCanadaBuys, fetchContractsFinder } from '../scripts/seed-global-tenders.mjs';
+import { fetchCanadaBuys, fetchContractsFinder, __testing__ as seeder } from '../scripts/seed-global-tenders.mjs';
+import { fetchSouthAfrica } from '../scripts/_global-tender-feeds.mjs';
+import { mergeTenderSourceResults } from '../scripts/_global-tenders.mjs';
 
 const CSV = [
   '"title-titre-eng","referenceNumber-numeroReference","noticeURL-URLavis-eng",'
@@ -119,4 +121,76 @@ test('HTTP 408 is retried because it is a transient upstream timeout', async () 
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+// eTenders (South Africa) drops about one TCP connect in twenty from Railway
+// and answers an occasional HTTP 500; a request one second later succeeds.
+// With a single attempt per daily run, three such runs in a row pushed
+// globalTendersSouthAfricaEtenders past its 72h budget on 2026-12-14.
+const SA_RELEASE = {
+  ocid: 'ocds-za-1', date: '2026-12-13T09:00:00Z', buyer: { name: 'Public agency' }, tag: ['tender'],
+  tender: { id: '77', title: 'Road maintenance', status: 'active', tenderPeriod: { endDate: '2027-01-20T10:00:00Z' } },
+};
+const connectTimeout = () => new TypeError('fetch failed', {
+  cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }),
+});
+
+for (const [label, firstAttempt] of [
+  ['a dropped connect', () => { throw connectTimeout(); }],
+  ['an HTTP 500', () => new Response('error', { status: 500 })],
+]) {
+  test(`South Africa eTenders survives ${label} on the first attempt`, async (t) => {
+    let attempts = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+      attempts++;
+      return attempts === 1 ? firstAttempt() : new Response(JSON.stringify({ releases: [SA_RELEASE] }));
+    });
+    process.env.WM_SEED_RETRY_DELAY_MS = '0';
+    t.after(() => { delete process.env.WM_SEED_RETRY_DELAY_MS; });
+    const result = await fetchSouthAfrica({ now: Date.parse('2026-12-14T00:00:00Z'),
+      fetchJsonFn: (url, options) => seeder.fetchResponse(url, options).then((response) => response.json()) });
+    assert.equal(attempts, 2);
+    assert.equal(result.status.state, 'ok');
+    assert.deepEqual(result.records.map((record) => record.sourceNoticeId), ['ocds-za-1']);
+  });
+}
+
+test('a failed source records the transport failure code, not only "fetch failed"', () => {
+  const statusFor = (reason) => mergeTenderSourceResults({
+    settled: [{ status: 'rejected', reason }], sourceNames: ['south-africa-etenders'],
+    attemptedAt: '2026-12-14T00:00:00.000Z',
+  }).sourceStatuses[0].error;
+  assert.equal(statusFor(connectTimeout()), 'fetch failed (UND_ERR_CONNECT_TIMEOUT)');
+  const unlisted = new TypeError('fetch failed', { cause: Object.assign(new Error('secret-host:443'), { code: 'EWHATEVER' }) });
+  assert.equal(statusFor(unlisted), 'fetch failed');
+  assert.equal(statusFor(Object.assign(new Error('HTTP 500'), { status: 500 })), 'HTTP 500');
+});
+
+test('South Africa eTenders does not wait out a Retry-After longer than its request budget', async (t) => {
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempts++;
+    return new Response('busy', { status: 503, headers: { 'Retry-After': '100' } });
+  });
+  process.env.WM_SEED_RETRY_DELAY_MS = '0';
+  t.after(() => { delete process.env.WM_SEED_RETRY_DELAY_MS; });
+  await assert.rejects(fetchSouthAfrica({ now: Date.parse('2026-12-14T00:00:00Z'),
+    fetchJsonFn: (url, options) => seeder.fetchResponse(url, options).then((response) => response.json()) }), /HTTP 503/);
+  assert.equal(attempts, 1);
+});
+
+test('a retry that runs out of request budget reports the upstream failure, not the budget', async (t) => {
+  let clock = Date.parse('2026-12-14T00:00:00Z');
+  t.mock.method(Date, 'now', () => clock);
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempts++;
+    clock += 76_000;
+    return new Response('error', { status: 500 });
+  });
+  process.env.WM_SEED_RETRY_DELAY_MS = '0';
+  t.after(() => { delete process.env.WM_SEED_RETRY_DELAY_MS; });
+  await assert.rejects(fetchSouthAfrica({ now: clock,
+    fetchJsonFn: (url, options) => seeder.fetchResponse(url, options).then((response) => response.json()) }), /HTTP 500/);
+  assert.equal(attempts, 1);
 });

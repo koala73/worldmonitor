@@ -6,7 +6,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 
 import { initTestI18n } from './helpers/i18n.mts';
 
@@ -63,7 +63,7 @@ describe('MarketImplicationsPanel', () => {
     expect(badges).not.toContain('MEDIUM');
     expect(badges).not.toContain('LOW');
 
-    const unscored = i18next.t('components.marketImplications.unscored');
+    const unscored = i18nEngine.t('components.marketImplications.unscored');
     expect(unscored).not.toBe('components.marketImplications.unscored');
     expect(content?.textContent).toContain(unscored);
   });

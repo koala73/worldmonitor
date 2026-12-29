@@ -106,9 +106,6 @@ import {
   resolveR2StorageConfig,
 } from '../scripts/_r2-storage.mjs';
 import {
-  evaluateForecastRunArtifacts,
-} from '../scripts/evaluate-forecast-run.mjs';
-import {
   diffForecastRuns,
   CANDIDATE_BRIER_DELTA,
 } from '../scripts/diff-forecast-runs.mjs';
@@ -5003,73 +5000,6 @@ describe('forecast replay lifecycle helpers', () => {
     ]);
   });
 
-  it('evaluates a run artifact set against deep lifecycle checks', () => {
-    const evaluation = evaluateForecastRunArtifacts({
-      generatedAt: Date.parse('2026-03-23T18:25:20.121Z'),
-      summary: {
-        runId: '1774288939672-9bvvqa',
-        forecastDepth: 'deep',
-        deepForecast: {
-          status: 'completed_no_material_change',
-          eligibleStateCount: 2,
-          selectedStateIds: ['state-1'],
-        },
-        quality: {
-          candidateRun: {
-            domainCounts: {
-              supply_chain: 3,
-            },
-          },
-          traced: {
-            domainCounts: {
-              supply_chain: 0,
-            },
-          },
-        },
-        worldStateSummary: {
-          impactExpansionMappedSignalCount: 0,
-          simulationInteractionCount: 80,
-          reportableInteractionCount: 80,
-        },
-      },
-      worldState: {
-        impactExpansion: {
-          mappedSignalCount: 0,
-        },
-        simulationState: {
-          interactionLedger: Array.from({ length: 80 }, (_, i) => ({ id: i + 1 })),
-          reportableInteractionLedger: Array.from({ length: 80 }, (_, i) => ({ id: i + 1 })),
-        },
-      },
-      runStatus: {
-        forecastRunId: '1774288939672-9bvvqa',
-        selectedDeepStateIds: ['state-1'],
-      },
-      snapshot: {
-        fullRunStateUnits: [
-          { id: 'state-1', label: 'Strait of Hormuz maritime disruption state' },
-        ],
-        impactExpansionCandidates: [
-          {
-            candidateStateId: 'state-1',
-            stateKind: 'maritime_disruption',
-            routeFacilityKey: 'strait_of_hormuz',
-            commodityKey: 'crude_oil',
-            marketContext: {
-              topBucketId: 'energy',
-            },
-          },
-        ],
-      },
-    });
-
-    assert.equal(evaluation.pass, false);
-    assert.equal(evaluation.status, 'fail');
-    assert.equal(evaluation.metrics.mappedSignalCount, 0);
-    assert.ok(evaluation.checks.some((check) => check.name === 'reportable_interactions_are_subset' && check.pass === false));
-    assert.ok(evaluation.checks.some((check) => check.name === 'eligible_high_value_deep_run_materializes_mapped_signals' && check.pass === false));
-  });
-
   it('diffs two forecast runs by lifecycle and publication metrics', () => {
     const diff = diffForecastRuns(
       {
@@ -6021,6 +5951,48 @@ describe('simulation package export', () => {
     const label = pkg.selectedTheaters[0].label;
     assert.ok(!label.includes('(supply_chain)'), `label must not contain stateKind suffix, got: "${label}"`);
     assert.equal(label, 'Black Sea maritime disruption state', `label should be stripped, got: "${label}"`);
+  });
+
+  it('theaters from distinct state units that share a base label get distinguishable labels', () => {
+    const freight = makeCandidate({
+      candidateStateId: 'state-redsea-freight',
+      candidateStateLabel: 'Red Sea energy disruption state',
+      routeFacilityKey: 'Red Sea',
+      dominantRegion: 'Red Sea',
+      commodityKey: 'shipping_freight',
+      rankingScore: 0.85,
+      marketContext: { ...makeCandidate().marketContext, topBucketId: 'freight', topBucketLabel: 'Freight' },
+    });
+    const energy = makeCandidate({
+      candidateStateId: 'state-redsea-energy',
+      candidateStateLabel: 'Red Sea energy disruption state (supply_chain)',
+      routeFacilityKey: 'Red Sea',
+      dominantRegion: 'Red Sea',
+      rankingScore: 0.8,
+    });
+    const blackSea = makeCandidate({
+      candidateStateId: 'state-blacksea',
+      candidateStateLabel: 'Black Sea maritime disruption state',
+      routeFacilityKey: 'Black Sea',
+      dominantRegion: 'Black Sea',
+      rankingScore: 0.75,
+    });
+    const pkg = buildSimulationPackageFromDeepSnapshot(makeSnapshot([freight, energy, blackSea]));
+    assert.deepStrictEqual(pkg.selectedTheaters.map((t) => t.label), [
+      'Red Sea energy disruption state · Freight',
+      'Red Sea energy disruption state · Energy',
+      'Black Sea maritime disruption state',
+    ]);
+  });
+
+  it('colliding theaters with no distinguishing context fall back to ordinals', () => {
+    const a = makeCandidate({ candidateStateId: 'state-a', candidateStateLabel: 'Red Sea maritime disruption state', rankingScore: 0.85 });
+    const b = makeCandidate({ candidateStateId: 'state-b', candidateStateLabel: 'Red Sea maritime disruption state (supply_chain)', rankingScore: 0.8 });
+    const pkg = buildSimulationPackageFromDeepSnapshot(makeSnapshot([a, b]));
+    assert.deepStrictEqual(pkg.selectedTheaters.map((t) => t.label), [
+      'Red Sea maritime disruption state · #1',
+      'Red Sea maritime disruption state · #2',
+    ]);
   });
 
   // P1 #010: inferEntityClassFromName — word-boundary fix

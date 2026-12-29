@@ -9,6 +9,7 @@ export const ISSUE_TITLE_PREFIX = 'Stacked merge integration:';
 const LEGACY_ISSUE_TITLE_PREFIX = 'Orphaned stacked merge:';
 
 const GH_CALL_TIMEOUT_MS = 30_000;
+const GH_READ_RETRY_DELAYS_MS = [1_000, 3_000, 8_000];
 const ANCESTRY_RETRY_ATTEMPTS = 3;
 const ANCESTRY_RETRY_MS = 2_000;
 
@@ -681,13 +682,30 @@ function readArg(argv, name) {
   return argv[index + 1];
 }
 
-function runGh(args, options = {}) {
-  const result = spawnSync('gh', args, {
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    timeout: GH_CALL_TIMEOUT_MS,
-    input: options.input,
-  });
+// `gh api` sends GET unless it is given a method or a body.
+function isGhRead(args) {
+  if (args[0] === 'issue') return args[1] === 'list';
+  return args[0] === 'api' && !args.includes('--method') && !args.includes('--input');
+}
+
+export function runGh(args, options = {}, { spawn = spawnSync, sleep = sleepSync } = {}) {
+  // Only reads are retried: a write that returned a 5xx may still have applied.
+  const delays = isGhRead(args) ? GH_READ_RETRY_DELAYS_MS : [];
+  let result;
+  for (let attempt = 0; ; attempt += 1) {
+    result = spawn('gh', args, {
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024,
+      timeout: GH_CALL_TIMEOUT_MS,
+      input: options.input,
+    });
+    const serverError = !result.signal && !result.error && result.status !== 0
+      && /\bHTTP 5\d\d\b/.test(String(result.stderr));
+    if (!serverError || attempt >= delays.length) break;
+    const delay = Math.round(delays[attempt] * (0.5 + Math.random() * 0.5));
+    console.error(`gh ${args.join(' ')}: ${String(result.stderr).trim()}; retrying in ${delay} ms`);
+    sleep(delay);
+  }
   if (result.signal) {
     const error = new Error(`gh ${args.join(' ')} timed out`);
     error.timedOut = true;

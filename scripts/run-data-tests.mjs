@@ -47,6 +47,22 @@ export function partitionTests(files, durations, total) {
   return shards.map(({ files: selected }) => selected);
 }
 
+// One entry of the recap printed after a failing run: where the test is, its
+// name, and the error it failed with. A parent that failed only because a
+// subtest did is left out; the subtest has its own entry.
+function describeFailure({ file, line, name, details }) {
+  const error = details?.error;
+  if (error?.failureType === 'subtestsFailed') return undefined;
+  const path = file ? relative(process.cwd(), file).split(sep).join('/') : '(unknown file)';
+  const location = line ? `${path}:${line}` : path;
+  const cause = error?.cause;
+  const message = cause instanceof Error
+    ? `${cause.name}${cause.code ? ` [${cause.code}]` : ''}: ${cause.message}`
+    : typeof cause === 'string' && cause ? cause : String(error?.message ?? error);
+  const heading = file && name === file ? location : `${location} › ${name}`;
+  return `${heading}\n${message.trimEnd().split('\n').map((text) => `    ${text}`.trimEnd()).join('\n')}\n`;
+}
+
 export async function main(args) {
   const { values, positionals } = parseArgs({
     args,
@@ -117,6 +133,7 @@ export async function main(args) {
   const abort = new AbortController();
   const running = new Map();
   let overdue = [];
+  const failures = [];
   const watchdog = setInterval(() => {
     const now = Date.now();
     overdue = [...running].filter(([, started]) => now - started > fileTimeout).map(([file]) => file);
@@ -139,6 +156,10 @@ export async function main(args) {
     events.on('test:complete', (data) => {
       if (data.file && data.name === data.file) running.delete(data.file);
     });
+    events.on('test:fail', (data) => {
+      const failure = describeFailure(data);
+      if (failure) failures.push(failure);
+    });
     events.on('test:summary', (data) => {
       if (!data.file) success = data.success;
       if (timingFd !== undefined) writeSync(timingFd, `${JSON.stringify({
@@ -149,6 +170,12 @@ export async function main(args) {
       })}\n`);
     });
     await pipeline(events, new spec(), process.stdout, { end: false });
+    // The spec reporter ends stdout with its own list of failures, but a shard
+    // log once ended without it and only the timing artifact named the file
+    // (#12380). Repeat each failed test and its error on stderr after the run.
+    if (failures.length) {
+      process.stderr.write(`\nData tests failed (${failures.length}):\n${failures.join('')}`);
+    }
     if (overdue.length) {
       for (const file of overdue) {
         console.error(`Data test file still running after --file-timeout=${fileTimeout}ms (a test hung or a handle was left open): ${relative(process.cwd(), file).split(sep).join('/')}`);

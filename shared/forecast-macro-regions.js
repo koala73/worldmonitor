@@ -440,6 +440,8 @@ const THEATER_TO_REGION = Object.freeze({
   'north africa': 'mena',
   'maghreb': 'mena',
   'levant': 'mena',
+  // The seeder emits "Israel/Gaza" as one theater (normalized to "israel gaza").
+  'israel gaza': 'mena',
   // East Asia theaters / corridors
   'south china sea': 'east-asia',
   'east china sea': 'east-asia',
@@ -533,6 +535,16 @@ export function getForecastMacroRegion(region) {
   }
 
   return null;
+}
+
+/**
+ * The macro region an ISO2 country code belongs to, or null if unassigned.
+ *
+ * @param {string} iso2
+ * @returns {ForecastMacroRegionId | null}
+ */
+export function getCountryForecastMacroRegion(iso2) {
+  return ISO2_TO_REGION[iso2] ?? null;
 }
 
 /**

@@ -6,6 +6,8 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { DIGEST_EMAIL_MAX_HTML_BYTES } from '../scripts/lib/digest-email-html.mjs';
 import { selectDigestChannelContent } from '../scripts/lib/digest-channel-content.mjs';
+import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
+import { claimDigestDelivery } from '../scripts/lib/digest-redis-batch.mjs';
 
 const require = createRequire(import.meta.url);
 const savedEnv = { ...process.env };
@@ -83,7 +85,8 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     const run = runInNewContext([
       'main', 'sendTelegram', 'sanitizeTelegramHtml', 'truncateTelegramHtml',
     ].map(productionFunction).join('\n') + '\nmain', {
-      Date, Map, Set, Intl, AbortSignal, process: { env: {} }, console: { log() {}, warn() {} },
+      Date, Map, Set, Intl, AbortSignal, process: { env: {}, exit: (code: number) => assert.equal(code, 1) }, console: { log() {}, warn() {} },
+      flushPendingLlmEvents: async () => {},
       DIGEST_EMAIL_MAX_HTML_BYTES,
       withDeliveryReports: async (deliver: () => Promise<unknown>) => deliver(),
       CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
@@ -96,11 +99,12 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         sends.push(JSON.parse(String(init?.body)));
         return Response.json({ ok: true });
       },
-      parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      fetchDigestRules, parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      claimDigestDelivery, redisPipeline: async () => [{ result: 1 }],
       fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
       composeBriefsForRun: async () => ({ briefByUser: new Map(), composeSuccess: 0, composeFailed: 0 }),
       readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),
-      getLastSentAt: async () => 0, isDue: () => true, isUserPro: async () => true,
+      getLastSentAt: async () => 0, isDue: () => true, getDigestDeliveryAccess: async () => ({ eligible: true, isPro: true, trialDay: null }),
       digestWindowStartMs: () => 0, buildDigest: async () => [{ title: 'Synthetic alert' }],
       selectDigestChannelContent,
       buildDigestDeliveryPlan: ({ rawStories }: any) => ({ formatterStories: rawStories, canonicalFormatterStories: rawStories, cooldownIterableStories: [], sourceCountByClusterId: new Map() }),
@@ -116,6 +120,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     assert.equal(reads, 1);
     assert.equal(sends.length, proof === 'verified' ? 1 : 0);
     assert.equal(metadata[0].sentCount, proof === 'verified' ? 1 : 0);
+    assert.equal(metadata[0].status, proof === 'legacy' ? 'error' : undefined);
     if (sends.length) assert.equal(sends[0].chat_id, '12345');
   });
 }

@@ -2,8 +2,8 @@
 //
 // The construct shipped flag-dark in PR #3407 with its activation anchor
 // written as PROSE in `docs/methodology/financial-system-exposure.md`
-// § "Sanctions-isolated jurisdiction sanity check": eight sanctions-isolated
-// jurisdictions must score < 20 before the flag flips. Nothing evaluated that
+// § "Sanctions-isolated jurisdiction sanity check": every sanctions-isolated
+// jurisdiction must score < 20 before the flag flips. Nothing evaluated that
 // sentence. It was unsatisfiable — Russia scored ~70 — and the construct sat
 // merged and inverted for three and a half months.
 //

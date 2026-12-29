@@ -1,6 +1,6 @@
 ---
 title: "Gemini and Antigravity: connect WorldMonitor"
-description: "Connect WorldMonitor to Google Antigravity, review Gemini custom-app OAuth limitations, and prepare Gemini Connected Apps and Antigravity Marketplace submissions."
+description: "Connect WorldMonitor to Google Antigravity, review Gemini custom-app OAuth limits, and prepare Gemini Connected Apps and Antigravity Marketplace submissions."
 ---
 
 WorldMonitor exposes its hosted MCP server at `https://worldmonitor.app/mcp` over Streamable HTTP, with OAuth 2.1 sign-in (PKCE, Dynamic Client Registration and Client ID Metadata Documents). Antigravity uses the same server, tools and entitlements as other supported clients. Gemini custom apps and Connected Apps sign in through Google's OAuth callbacks, which the redirect URI allowlist accepts. Pro-only tools stay Pro-only. See the [MCP Server overview](/mcp-overview) for auth, quotas and the tool list.
@@ -9,18 +9,18 @@ WorldMonitor exposes its hosted MCP server at `https://worldmonitor.app/mcp` ove
 
 ### Install the plugin
 
-The repository ships an Antigravity plugin manifest at `.antigravity-plugin/plugin.json`. It bundles the two MCP servers in `mcp_config.json` and the agent skills in `skills/`.
+The Antigravity plugin is published under the MIT license from [koala73/worldmonitor-antigravity](https://github.com/koala73/worldmonitor-antigravity), a copy of the `antigravity-plugin/` folder in this repository. It bundles the two MCP servers in `mcp_config.json` and skills that call the WorldMonitor MCP tools: `world-brief`, `country-briefing`, `conflict-pulse`, `chokepoint-check`, `hazard-watch` and `market-snapshot`. In the Antigravity App, the `worldmonitor` server also renders all 12 interactive [MCP Apps](/mcp-apps) (`io.modelcontextprotocol/ui`), opening `open_news_dashboard` (live news and 2D/3D map) and `open_country_brief` (country deep dive) in the right-hand side panel (`aux_pane`) or full-page **Plugins** view (`global`).
 
 ```bash
-git clone https://github.com/koala73/worldmonitor
-agy plugin validate ./worldmonitor
-agy plugin install ./worldmonitor
+agy plugin install https://github.com/koala73/worldmonitor-antigravity
 agy plugin list
 ```
 
-Validation of the repository reports compatibility warnings for `AGENTS.md`, `mcp.json`, and the root `plugin.json`. Antigravity uses `.antigravity-plugin/plugin.json`, `mcp_config.json`, and `skills/`; the other files support repository development and other clients. Before Marketplace submission, prepare a standalone bundle with the Antigravity manifest, README, logo, MCP configuration, and skills, then run `agy plugin validate --strict <bundle-directory>` and require zero errors and warnings.
+After installing, open `/plugin`, expand worldmonitor under Installed, and choose Sign in to run WorldMonitor's OAuth flow. Install from the plugin repository, not the main WorldMonitor repository: the main repository is the AGPL-licensed development repository and other clients' package.
 
-When the Marketplace listing is live, install it with `agy plugin install worldmonitor@antigravity-plugins-official`.
+To check the bundle from a checkout, run `agy plugin validate --strict antigravity-plugin`. It must report zero errors and warnings.
+
+When the Marketplace listing is live, install it with `agy plugin install worldmonitor@antigravity-plugins-partners`.
 
 ### Add the server manually
 
@@ -34,9 +34,9 @@ In the Antigravity IDE, open **... > MCP Servers** in the agent side panel and e
 }
 ```
 
-Antigravity's [MCP docs](https://antigravity.google/docs/mcp) use `serverUrl` for remote servers and also accept `url`, which the plugin's bundled `mcp_config.json` uses.
+Antigravity's [MCP docs](https://antigravity.google/docs/mcp) use `serverUrl` for remote servers, which the plugin's bundled `mcp_config.json` uses. They also accept `url`.
 
-Antigravity's OAuth callback, `https://antigravity.google/oauth-callback`, is already on the [redirect URI allowlist](/mcp-overview#redirect-uri-allowlist).
+Antigravity's [Client ID Metadata Document](https://antigravity.google/oauth/client-metadata.json) and OAuth callback, `https://antigravity.google/oauth-callback`, are already on the [CIMD](/mcp-overview#client-id-metadata-documents) and [redirect URI](/mcp-overview#redirect-uri-allowlist) allowlists.
 
 ## Gemini
 

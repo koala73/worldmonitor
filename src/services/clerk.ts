@@ -23,16 +23,42 @@
 
 import type { Clerk } from '@clerk/clerk-js';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
+import type { SignupIntent } from '../../shared/signup-intent';
+import { signupIntentProps } from '../../shared/clerk-signup-intent';
 import { EULA_PATH, PRIVACY_PATH, absoluteLegalUrl } from '../../shared/legal';
 import {
+  SIGN_IN_CODE_SUBTITLE,
+  SIGN_IN_REOPEN_MAX_WAIT_MS,
   SIGN_UP_CODE_SUBTITLE,
+  installSignInSignUpEscape,
   installSignUpSignInEscape,
+  createSignInToSignUpSwitch,
   createSignUpToSignInSwitch,
   type SignUpToSignInSwitch,
 } from '../../shared/clerk-sign-up-escape';
+import type { SignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
+import {
+  AUTH_BLOCKED_HINT,
+  AUTH_FORM_STATUS_DOM_EVENT,
+  type AuthFormStatusDomDetail,
+  AUTH_UNAVAILABLE_DOM_EVENT,
+  classifyAuthUnavailableThrown,
+  isAuthUnavailableAction,
+  isChineseInAppBrowserUserAgent,
+  type AuthUnavailableDomDetail,
+  type AuthUnavailableReason,
+} from '../../shared/checkout-unavailable-telemetry';
+import {
+  CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+  injectScript,
+  joinOrStartClerkLoad,
+  requireClerkSiteData,
+  SITE_DATA_BLOCKED_MESSAGE,
+  SiteDataBlockedError,
+} from '../../shared/clerk-umd-loader';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
-import { showToast } from '@/utils/toast';
+import { showToast, type ToastAction } from '@/utils/toast';
 
 type ClerkInstance = Clerk;
 type ClerkSession = NonNullable<ClerkInstance['session']>;
@@ -58,6 +84,8 @@ export function isClerkAuthEnabled(): boolean {
 }
 
 let clerkInstance: ClerkInstance | null = null;
+/** Last non-PII error summary from a failed initClerk() attempt, cleared on success. */
+let lastHydrationError: { name: string; message: string } | null = null;
 /** True once Frontend API calls go through the desktop Rust relay (#9396). */
 let desktopRelayActive = false;
 const PRODUCTION_CLERK_FAPI_HOST = 'clerk.worldmonitor.app';
@@ -75,9 +103,20 @@ let loadScheduled = false;
 const pendingSubscribers: Array<() => void> = [];
 const pendingSubscriberDetachers = new WeakMap<() => void, { detached: boolean }>();
 
+/**
+ * Clerk's modal backdrop defaults to z-index 10000, under dashboard layers
+ * that reach 10050 (the full-screen Country Brief at 10004, the mobile tab bar
+ * at 10003, the sign-up lifecycle overlay at 10050). A sign-up opened from one
+ * of them rendered behind it. 10500 clears every app layer and stays below
+ * Clerk's own dropdowns (11000) and tooltips (12000), which it portals out of
+ * the modal. Payment dialogs (>= 99990) still sit above auth on purpose.
+ * tests/clerk-modal-stacking.test.mts holds both bounds.
+ */
+export const CLERK_MODAL_Z_INDEX = 10500;
+
 const MONO_FONT = "'SF Mono', Monaco, 'Cascadia Code', 'Fira Code', 'DejaVu Sans Mono', monospace";
 
-function getAppearance() {
+export function getAppearance() {
   const isDark = typeof document !== 'undefined'
     ? document.documentElement.dataset.theme !== 'light'
     : true;
@@ -138,6 +177,7 @@ function getAppearance() {
           socialButtonsBlockButton: { borderColor: '#2a2a2a', color: '#e8e8e8', backgroundColor: '#141414' },
           socialButtonsBlockButtonText: { color: '#e8e8e8' },
           modalCloseButton: { color: '#888888' },
+          modalBackdrop: { zIndex: CLERK_MODAL_Z_INDEX },
         },
       }
     : {
@@ -166,6 +206,7 @@ function getAppearance() {
           footerActionLink: { color: '#16a34a' },
           identityPreviewEditButton: { color: '#16a34a' },
           socialButtonsBlockButton: { borderColor: '#d4d4d4' },
+          modalBackdrop: { zIndex: CLERK_MODAL_Z_INDEX },
         },
       };
 }
@@ -244,21 +285,7 @@ export function clerkRuntimeLoadOptions(desktop: boolean): { standardBrowser?: f
 
 let umdLoadPromise: Promise<void> | null = null;
 
-/** Inject a <script> from the Frontend API and resolve on load. */
-function injectScript(src: string, attrs?: Record<string, string>): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = src;
-    script.async = true;
-    if (attrs) for (const [k, v] of Object.entries(attrs)) script.setAttribute(k, v);
-    script.addEventListener('load', () => resolve(), { once: true });
-    script.addEventListener('error', () => {
-      script.remove();
-      reject(new Error(`[clerk] failed to load ${src}`));
-    }, { once: true });
-    document.head.appendChild(script);
-  });
-}
+export { CLERK_SCRIPT_LOAD_TIMEOUT_MS, injectScript };
 
 /**
  * Load the Clerk SDK + UI controller from the Frontend API via <script> tags.
@@ -275,8 +302,12 @@ function injectScript(src: string, attrs?: Record<string, string>): Promise<void
  * clerk-auth-gotchas skill. Clears the cached promise on failure so a transient
  * network error doesn't permanently poison auth.
  */
-function loadClerkUmd(publishableKey: string): Promise<void> {
-  if (getClerkInstance() && getClerkUICtor()) return Promise.resolve();
+async function loadClerkUmd(
+  publishableKey: string,
+  timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+): Promise<void> {
+  requireClerkSiteData();
+  if (getClerkInstance() && getClerkUICtor()) return;
   if (umdLoadPromise) return umdLoadPromise;
   umdLoadPromise = (async () => {
     const host = clerkFapiHost(publishableKey);
@@ -285,12 +316,14 @@ function loadClerkUmd(publishableKey: string): Promise<void> {
     await Promise.all([
       getClerkUICtor()
         ? Promise.resolve()
-        : injectScript(`${base}/@clerk/ui@${CLERK_UI_VERSION}/dist/ui.browser.js`),
+        : injectScript(`${base}/@clerk/ui@${CLERK_UI_VERSION}/dist/ui.browser.js`, undefined, timeoutMs),
       getClerkInstance()
         ? Promise.resolve()
-        : injectScript(`${base}/@clerk/clerk-js@${CLERK_JS_VERSION}/dist/clerk.browser.js`, {
-            'data-clerk-publishable-key': publishableKey,
-          }),
+        : injectScript(
+            `${base}/@clerk/clerk-js@${CLERK_JS_VERSION}/dist/clerk.browser.js`,
+            { 'data-clerk-publishable-key': publishableKey },
+            timeoutMs,
+          ),
     ]);
     if (!getClerkInstance()) throw new Error('[clerk] clerk.browser.js loaded but window.Clerk instance missing');
     if (!getClerkUICtor()) throw new Error('[clerk] ui.browser.js loaded but window.__internal_ClerkUICtor missing');
@@ -325,57 +358,77 @@ export function installClerkVirtualLinkGuard(target: Window): () => void {
   return () => target.removeEventListener('click', guard, true);
 }
 
-export async function initClerk(): Promise<void> {
+export interface ClerkLoadOptions {
+  /** Give interactive callers a full timeout window if joining a nearly-expired preload. */
+  freshTimeout?: boolean;
+  /** Override script timeout in tests; defaults to `CLERK_SCRIPT_LOAD_TIMEOUT_MS`. */
+  timeoutMs?: number;
+}
+
+export async function initClerk(options?: ClerkLoadOptions): Promise<void> {
   if (clerkInstance) return;
-  if (loadPromise) return loadPromise;
   if (!PUBLISHABLE_KEY) {
     console.warn('[clerk] VITE_CLERK_PUBLISHABLE_KEY not set, auth disabled');
     return;
   }
-  loadPromise = (async () => {
-    try {
-      let desktopRelay = false;
-      if (isDesktopRuntime()) {
-        const { installClerkDesktopRelay } = await import('@/services/clerk-desktop-relay');
-        desktopRelay = installClerkDesktopRelay(clerkFapiHost(PUBLISHABLE_KEY));
+  const start = (timeoutMs: number): Promise<void> => {
+    loadPromise = (async () => {
+      try {
+        let desktopRelay = false;
+        if (isDesktopRuntime()) {
+          const { installClerkDesktopRelay } = await import('@/services/clerk-desktop-relay');
+          desktopRelay = installClerkDesktopRelay(clerkFapiHost(PUBLISHABLE_KEY));
+        }
+        desktopRelayActive = desktopRelay;
+        await loadClerkUmd(PUBLISHABLE_KEY, timeoutMs);
+        const clerk = getClerkInstance();
+        if (!clerk) throw new Error('[clerk] window.Clerk unavailable after load');
+        // `clerkUICtor` is the UI controller from @clerk/ui — a runtime load()
+        // option the public types don't surface, so cast the options object.
+        await clerk.load({
+          clerkUICtor: getClerkUICtor(),
+          appearance: getAppearance(),
+          localization: {
+            userButton: {
+              action__manageAccount: 'Profile & security',
+            },
+            signUp: {
+              emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
+            },
+            signIn: {
+              emailCode: { subtitle: SIGN_IN_CODE_SUBTITLE },
+            },
+          },
+          afterSignOutUrl: getAfterSignOutUrl(),
+          ...clerkRuntimeLoadOptions(desktopRelay),
+        } as Parameters<typeof clerk.load>[0]);
+        clerkInstance = clerk;
+        lastHydrationError = null;
+        installClerkVirtualLinkGuard(window);
+        installSignUpEscapeToSignIn(clerk);
+        installSignInEscapeToSignUp(clerk);
+        attachPendingSubscribers();
+      } catch (e) {
+        loadPromise = null; // allow retry on next call
+        lastHydrationError = summarizeClerkHydrationError(e);
+        // Flip auth isPending → false for queued subscribers even though
+        // clerkInstance stays null. Without this, surfaces that defer while
+        // auth is pending (Pro banner #5728, AuthHeaderWidget skeletons)
+        // hang forever on permanent load failures (blocked CDN, CN in-app
+        // browsers). Leave the queue intact so a later successful retry can
+        // still attachListener + re-fire with a real session.
+        notifyPendingSubscribersOfHydrationFailure();
+        throw e;
       }
-      desktopRelayActive = desktopRelay;
-      await loadClerkUmd(PUBLISHABLE_KEY);
-      const clerk = getClerkInstance();
-      if (!clerk) throw new Error('[clerk] window.Clerk unavailable after load');
-      // `clerkUICtor` is the UI controller from @clerk/ui — a runtime load()
-      // option the public types don't surface, so cast the options object.
-      await clerk.load({
-        clerkUICtor: getClerkUICtor(),
-        appearance: getAppearance(),
-        localization: {
-          userButton: {
-            action__manageAccount: 'Profile & security',
-          },
-          signUp: {
-            emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
-          },
-        },
-        afterSignOutUrl: getAfterSignOutUrl(),
-        ...clerkRuntimeLoadOptions(desktopRelay),
-      } as Parameters<typeof clerk.load>[0]);
-      clerkInstance = clerk;
-      installClerkVirtualLinkGuard(window);
-      installSignUpEscapeToSignIn(clerk);
-      attachPendingSubscribers();
-    } catch (e) {
-      loadPromise = null; // allow retry on next call
-      // Flip auth isPending → false for queued subscribers even though
-      // clerkInstance stays null. Without this, surfaces that defer while
-      // auth is pending (Pro banner #5728, AuthHeaderWidget skeletons)
-      // hang forever on permanent load failures (blocked CDN, CN in-app
-      // browsers). Leave the queue intact so a later successful retry can
-      // still attachListener + re-fire with a real session.
-      notifyPendingSubscribersOfHydrationFailure();
-      throw e;
-    }
-  })();
-  return loadPromise;
+    })();
+    return loadPromise;
+  };
+  return joinOrStartClerkLoad(
+    () => loadPromise,
+    start,
+    options?.freshTimeout ?? true,
+    options?.timeoutMs ?? CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+  );
 }
 
 /**
@@ -399,7 +452,7 @@ export function scheduleClerkLoad(): void {
     // so a future `scheduleClerkLoad()` (e.g. retry after recovery from
     // a transient network blip) is not silently blocked by the guard —
     // initClerk's catch clears `loadPromise` for the same reason.
-    void initClerk().catch(() => {
+    void initClerk({ freshTimeout: false }).catch(() => {
       loadScheduled = false;
     });
   };
@@ -456,22 +509,76 @@ export function getClerk(): ClerkInstance | null {
   return clerkInstance;
 }
 
-// Chinese in-app browsers (WeChat/Weibo/QQ/UC/Baidu) routinely block or
-// time out script loads from Cloudflare-fronted third-party hosts like
-// clerk.worldmonitor.app — a `clerk-load-failed` there is environmental
-// (Great-Firewall-class), not actionable, and not a Clerk-CDN-outage
-// signal (WORLDMONITOR-T7). A real CDN outage still alarms via every
-// other browser, so the load-failure capture keeps its value.
-const CN_INAPP_BROWSER_RE = /MicroMessenger|Weibo|QQBrowser|UCBrowser|baiduboxapp/i;
+/**
+ * Map a dashboard Clerk surface failure reason + thrown error to the closed
+ * `auth-unavailable` telemetry vocabulary shared with `/pro` and the daily
+ * readout evaluator. Exported for testing.
+ */
+export function toDashboardAuthUnavailableReason(
+  reason: string,
+  err: unknown,
+): AuthUnavailableReason {
+  if (reason === 'desktop-browser-sign-in') return 'desktop_sign_in_failed';
+  if (
+    reason === 'ui-components-not-ready'
+    || reason === 'auth-form-not-visible'
+    || reason === 'sign-up-escape'
+    || reason === 'sign-in-escape'
+  ) {
+    return 'auth_open_failed';
+  }
+  return classifyAuthUnavailableThrown(err);
+}
 
 // Report a Clerk UI-open failure as a single handled Sentry event. The deferred
 // Sentry queue keeps @sentry/browser behind the shared scheduler, and telemetry
 // stays strictly best-effort — it must never throw into a click handler.
 function captureClerkSurfaceFailure(action: string, err: unknown, reason: string): void {
-  if (reason === 'clerk-load-failed' && typeof navigator !== 'undefined' && CN_INAPP_BROWSER_RE.test(navigator.userAgent)) return;
+  const failure = toDashboardAuthUnavailableReason(reason, err);
+  // These WebViews often cannot reach Clerk's CDN (WORLDMONITOR-T7).
+  if ((failure === 'clerk_load_failed' || failure === 'clerk_load_timeout') && isChineseInAppBrowserUserAgent()) return;
+  if (
+    isAuthUnavailableAction(action)
+    && typeof window !== 'undefined'
+    && typeof window.dispatchEvent === 'function'
+    && typeof CustomEvent === 'function'
+  ) {
+    try {
+      const detail: AuthUnavailableDomDetail = {
+        reason: failure,
+        action,
+      };
+      window.dispatchEvent(new CustomEvent<AuthUnavailableDomDetail>(AUTH_UNAVAILABLE_DOM_EVENT, { detail }));
+    } catch {
+      /* best-effort telemetry */
+    }
+  }
+  const normalized = err instanceof Error ? err : new Error(String(err));
+  const errorName = normalized.name || 'Error';
+  const form = authFormDiagnostics.get(normalized);
   enqueueSentryCall((Sentry) => {
-    Sentry.captureException(err instanceof Error ? err : new Error(String(err)), {
-      tags: { surface: 'clerk', action, reason },
+    Sentry.captureException(normalized, {
+      tags: {
+        surface: 'clerk', action, reason, kind: 'auth_surface_failed',
+        ...(form && { form_state: form.formState, page_translated: form.translated ? 'yes' : 'no' }),
+      },
+      ...(form && { contexts: { clerk_form: { ...form } } }),
+      fingerprint: ['dashboard-clerk', action, reason, errorName],
+    });
+  });
+}
+
+function captureLateAuthForm(action: string, waitedMs: number, form: AuthFormDiagnostics): void {
+  enqueueSentryCall((Sentry) => {
+    Sentry.captureMessage('Clerk form recheck after the sign-in timeout', {
+      level: 'info',
+      tags: {
+        surface: 'clerk', action, kind: 'auth_form_recheck',
+        form_late: form.formState === 'usable' ? 'arrived' : 'never',
+        form_state: form.formState, page_translated: form.translated ? 'yes' : 'no',
+      },
+      contexts: { clerk_form: { ...form, waitedMs } },
+      fingerprint: ['dashboard-clerk', 'auth-form-recheck'],
     });
   });
 }
@@ -484,7 +591,7 @@ export interface ClerkSurfaceFailureEffects {
 
 const defaultSurfaceFailureEffects: ClerkSurfaceFailureEffects = {
   notify: (message) => {
-    if (typeof document !== 'undefined') showToast(message, 6000);
+    if (typeof document !== 'undefined') showToast(message, 10_000, undefined, /* preserveAction */ true);
   },
   capture: captureClerkSurfaceFailure,
   log: (message, err) => console.error(message, err),
@@ -504,7 +611,8 @@ export function reportClerkSurfaceFailure(
   effects.log(`[clerk] ${action} failed (${reason}):`, err);
   effects.capture(action, err, reason);
   const what = action === 'open-sign-in' ? 'Sign in' : 'Create account';
-  effects.notify(`${what} could not open. Check your connection and try again.`);
+  const hint = err instanceof SiteDataBlockedError ? SITE_DATA_BLOCKED_MESSAGE : AUTH_BLOCKED_HINT;
+  effects.notify(`${what} could not open. ${hint}`);
 }
 
 function scheduleNextFrame(cb: () => void): void {
@@ -550,65 +658,293 @@ export function runClerkSurfaceOpen(
   }
 }
 
-function openLoadedClerkSignIn(): void {
+// The two code-card escape actions reopen the opposite form. Each new
+// launcher resets the context, including an ordinary header sign-in.
+let modalIntent: SignupIntent = 'other';
+
+function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
+  modalIntent = source;
   // Never pass withSignUp here. Under strict enumeration protection the served
   // Clerk UI turns an unknown email into a "no account found" notice instead of a
   // sign-up, and hides the footer Sign up link that new visitors need.
-  clerkInstance?.openSignIn({ appearance: getAppearance() });
+  clerkInstance?.openSignIn({ appearance: getAppearance(), ...signupIntentProps(source) });
 }
 
-function openClerkSurface(action: 'open-sign-in' | 'open-sign-up'): void {
+const CLERK_MODAL_SELECTOR = '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]';
+
+const CLERK_SIGN_UP_SELECTOR = '[data-clerk-component="SignUp"]';
+const CLERK_AUTH_SURFACE_SELECTOR = `${CLERK_MODAL_SELECTOR}, ${CLERK_SIGN_UP_SELECTOR}`;
+const CLERK_AUTH_CONTROL_SELECTOR = `:is(${CLERK_AUTH_SURFACE_SELECTOR}) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton, .toast-notification-action))`;
+
+type AuthControlRejection = 'disabled' | 'hiddenAncestor' | 'noBox' | 'cssHidden' | 'noPointer';
+
+function authControlRejection(control: HTMLElement): AuthControlRejection | null {
+  if (control.matches(':disabled')) return 'disabled';
+  if (control.closest('[hidden], [inert], [aria-hidden="true"]')) return 'hiddenAncestor';
+  if (!control.getClientRects().length) return 'noBox';
+  if (control.checkVisibility && !control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return 'cssHidden';
+  if (getComputedStyle(control).pointerEvents === 'none') return 'noPointer';
+  return null;
+}
+
+function hasUsableAuthForm(): boolean {
+  if (clerkInstance?.user) return true;
+  for (const control of document.querySelectorAll<HTMLElement>(CLERK_AUTH_CONTROL_SELECTOR)) {
+    if (!authControlRejection(control)) return true;
+  }
+  return false;
+}
+
+/**
+ * What the page held when the sign-in readiness check gave up (#13048). Counts
+ * and flags only: no text, values or attributes leave the browser.
+ */
+export interface AuthFormDiagnostics {
+  formState: 'no-modal' | 'empty-modal' | 'controls-rejected' | 'usable';
+  modalCount: number;
+  controlCount: number;
+  rejected: Record<AuthControlRejection, number>;
+  translated: boolean;
+}
+
+/** Exported for testing. */
+export function describeAuthFormState(doc: Document = document): AuthFormDiagnostics {
+  const rejected: Record<AuthControlRejection, number> = { disabled: 0, hiddenAncestor: 0, noBox: 0, cssHidden: 0, noPointer: 0 };
+  const modalCount = doc.querySelectorAll(CLERK_AUTH_SURFACE_SELECTOR).length;
+  const controls = doc.querySelectorAll<HTMLElement>(CLERK_AUTH_CONTROL_SELECTOR);
+  let usable = 0;
+  for (const control of controls) {
+    const why = authControlRejection(control);
+    if (why) rejected[why] += 1;
+    else usable += 1;
+  }
+  // Chrome's page translator marks <html> with translated-ltr/rtl and wraps
+  // translated text in <font>, which can break Clerk's React tree.
+  const translated = Array.from(doc.documentElement.classList).some(name => name.startsWith('translated-'))
+    || doc.querySelector('[class*="cl-"] font') !== null;
+  const formState = usable > 0 ? 'usable'
+    : modalCount === 0 ? 'no-modal'
+      : controls.length === 0 ? 'empty-modal'
+        : 'controls-rejected';
+  return { formState, modalCount, controlCount: controls.length, rejected, translated };
+}
+
+const authFormDiagnostics = new WeakMap<object, AuthFormDiagnostics>();
+
+const LATE_AUTH_FORM_WAIT_MS = 30_000;
+
+let currentSurfaceAttempt: AbortController | undefined;
+let pendingRetry: AbortSignal | undefined;
+
+function openClerkSurface(
+  action: 'open-sign-in' | 'open-sign-up',
+  source: SignupIntent,
+  route: 'auto' | 'in-app-retry' = 'auto',
+): Promise<void> {
+  const attempt = new AbortController();
+  const { signal } = attempt;
+  const activateAttempt = (): void => {
+    if (currentSurfaceAttempt === attempt) return;
+    currentSurfaceAttempt?.abort();
+    currentSurfaceAttempt = attempt;
+    pendingRetry = route === 'in-app-retry' ? signal : undefined;
+  };
+  const endRetry = () => {
+    if (pendingRetry === signal) pendingRetry = undefined;
+  };
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
     if (typeof document !== 'undefined') showToast('Sign-in is not available in this build.', 6000);
-    return;
+    return Promise.resolve();
   }
-  const open = action === 'open-sign-in'
-    ? openLoadedClerkSignIn
-    : () => clerkInstance?.openSignUp({ appearance: getAppearance() });
+  const signingIn = action === 'open-sign-in';
+  const open = signingIn
+    ? () => openLoadedClerkSignIn(source)
+    : () => {
+      modalIntent = source;
+      clerkInstance?.openSignUp({ appearance: getAppearance(), ...signupIntentProps(source) });
+    };
   // Distinct reasons so Sentry can tell the "components not attached" race
   // (the surface open threw) apart from a "Clerk bundle never loaded" failure
   // (initClerk rejected: dynamic-import 4xx/5xx, transient network) — querying
   // by `reason` must not mix the two or it dilutes the race alert signal.
   const onFail = (reason: string) => (err: unknown): void => {
+    endRetry();
+    if (signal.aborted) return;
     reportClerkSurfaceFailure(action, reason, err);
   };
-  const openClerk = (): void => runClerkSurfaceOpen(open, onFail('ui-components-not-ready'));
+  const openAndCheckForm = async (): Promise<void> => {
+    if (signal.aborted) return;
+    const startedAt = performance.now();
+    let wasHidden = document.hidden;
+    document.addEventListener('visibilitychange', () => { wasHidden = true; }, { signal, once: true });
+    let failure: { error: unknown } | undefined;
+    // Absence is a failure only if the modal never appeared. Clerk's
+    // sign-in/sign-up switches count as open during the transition.
+    let mounted = false;
+    const dismissed = (): boolean => {
+      if (isClerkModalOpen() || document.querySelector(CLERK_SIGN_UP_SELECTOR)) {
+        mounted = true;
+        endRetry();
+      } else if (mounted) attempt.abort();
+      return signal.aborted;
+    };
+    const readyOrDismissed = () => {
+      if (!hasUsableAuthForm()) return dismissed();
+      endRetry();
+      return true;
+    };
+    const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
+      signal,
+      isOpen: readyOrDismissed,
+      onOpenError: error => { failure = { error }; },
+    }).catch(() => false);
+    if (signal.aborted || visible) return;
+    const stale = () => signal.aborted || !!clerkInstance?.user;
+    const whenVisible = (run: () => void): void => {
+      const check = () => {
+        if (document.hidden) return;
+        document.removeEventListener('visibilitychange', check);
+        if (stale()) endRetry();
+        else run();
+      };
+      if (document.hidden) document.addEventListener('visibilitychange', check, { signal });
+      else check();
+    };
+    const emitStatus = (status: AuthFormStatusDomDetail['status']): void => {
+      try {
+        window.dispatchEvent(new CustomEvent<AuthFormStatusDomDetail>(AUTH_FORM_STATUS_DOM_EVENT, {
+          detail: { action, status },
+        }));
+      } catch { /* best-effort telemetry */ }
+    };
+    let retrying = false;
+    const retry = (): void => {
+      if (stale() || document.hidden || readyOrDismissed()) return;
+      retrying = true;
+      pendingRetry = signal;
+      // Clerk may still own the modal even if no controls mounted. Wait for
+      // its exit animation before reopening, as for the code-card switches.
+      try {
+        if (signingIn) clerkInstance?.closeSignIn();
+        else clerkInstance?.closeSignUp();
+      } catch { /* The failed modal may never have mounted. */ }
+      const deadline = performance.now() + SIGN_IN_REOPEN_MAX_WAIT_MS;
+      const reopen = () => {
+        if (stale()) return endRetry();
+        if (document.hidden) return whenVisible(reopen);
+        // A control that appears during the exit animation may disappear
+        // with the closing modal. Check readiness after that wait.
+        if (isClerkModalOpen() && performance.now() < deadline) return scheduleNextFrame(reopen);
+        if (hasUsableAuthForm()) return endRetry();
+        void openClerkSurface(action, source, 'in-app-retry');
+      };
+      scheduleNextFrame(reopen);
+    };
+    const finish = (): void => {
+      endRetry();
+      if (dismissed()) return;
+      const form = describeAuthFormState();
+      if (!wasHidden) captureLateAuthForm(action, Math.round(performance.now() - startedAt), form);
+      if (form.formState === 'usable') {
+        emitStatus('recovered');
+        return;
+      }
+      emitStatus('persistent');
+      const error = new Error('Clerk did not display an interactive sign-in form');
+      authFormDiagnostics.set(error, form);
+      reportClerkSurfaceFailure(action, 'auth-form-not-visible', error, {
+        ...defaultSurfaceFailureEffects,
+        notify: message => showNotice(message, { label: 'Try again', onClick: retry }),
+      });
+    };
+    const showNotice = (message: string, button?: ToastAction) => {
+      const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, button, /* preserveAction */ true);
+      // Clerk makes controls outside its dialog inert. Keep our notice in
+      // its focus scope without taking focus from the user's current action.
+      notice.style.zIndex = String(CLERK_MODAL_Z_INDEX + 1);
+      signal.addEventListener('abort', () => notice.remove(), { once: true });
+      const placeNotice = () => {
+        if (retrying || !notice.parentElement) return;
+        if (button && readyOrDismissed()) return notice.remove();
+        const dialog = document.querySelector<HTMLElement>('.cl-modalBackdrop [aria-modal="true"]');
+        const host = dialog && !authControlRejection(dialog) ? dialog : document.body;
+        if (notice.parentElement !== host) {
+          const focused = notice.querySelector<HTMLElement>(':focus');
+          host.append(notice);
+          focused?.focus({ preventScroll: true });
+        }
+        if (button) setTimeout(placeNotice, 500);
+      };
+      placeNotice();
+      return notice;
+    };
+    whenVisible(() => {
+      if (readyOrDismissed()) return;
+      if (failure) return onFail('ui-components-not-ready')(failure.error);
+      emitStatus('delayed');
+      const loading = showNotice(`${signingIn ? 'Sign in' : 'Create account'} is still loading…`);
+      void waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
+        signal,
+        isOpen: readyOrDismissed,
+      }).catch(() => false).then(() => {
+        loading.remove();
+        if (!signal.aborted) whenVisible(finish);
+      });
+    });
+  };
+  const openClerk = () => { void openAndCheckForm().catch(onFail('auth-form-not-visible')); };
   // The resume hook needs the loaded client, so it runs after the force-load too.
   const openSurface = (): void => {
     // Header Sign In is the only account action (#10464), so a mid-signup
     // click on it still resumes. The hook treats Sign In conservatively
     // (live, undismissed code only, never a resend) so it cannot trap a
     // returning user away from Clerk's sign-in form.
-    const intent = action === 'open-sign-in' ? 'sign-in' : 'sign-up';
+    const intent = signingIn ? 'sign-in' : 'sign-up';
     if (signUpResumeHook?.(openClerk, intent)) return;
     openClerk();
   };
   // Desktop: passkeys and Google cannot run in the WebView, so sign-in and
   // sign-up happen on www.worldmonitor.app in the default browser, with the
   // in-app card as the fallback.
-  const openForRuntime = (): void => {
+  const openForRuntime = async (): Promise<void> => {
+    if (signal.aborted) return;
+    // A retry continues the chosen form. Only a new launch chooses between
+    // the browser, the pending verification code and the Clerk modal.
+    if (route === 'in-app-retry') {
+      activateAttempt();
+      return openClerk();
+    }
     if (PUBLISHABLE_KEY && usesDesktopBrowserSignIn(desktopRelayActive, clerkFapiHost(PUBLISHABLE_KEY))) {
-      void startDesktopBrowserSignIn(openSurface).catch(onFail('desktop-browser-sign-in'));
+      // A duplicate click rejected by the desktop guard must leave the
+      // admitted run's in-app fallback and error reporting intact.
+      void startDesktopBrowserSignIn(openSurface, activateAttempt).catch(onFail('desktop-browser-sign-in'));
       return;
     }
-    openSurface();
+    activateAttempt();
+    return openSurface();
   };
   if (clerkInstance) {
-    openForRuntime();
-    return;
+    return openForRuntime();
   }
   // Deferred-load fast path: user clicked before the idle callback fired.
   // Force the load, then open once the SDK is live so the click never
-  // silently no-ops.
-  void initClerk()
-    .then(openForRuntime)
+  // silently no-ops. The header offers Sign In before Clerk loads when no
+  // session cookie is visible (#12481); if the load reveals a session anyway,
+  // there is nothing to sign in to, and on desktop opening would start a
+  // browser sign-in for an account that is already signed in.
+  activateAttempt();
+  return initClerk()
+    .then(() => {
+      if (clerkInstance?.user) return;
+      return openForRuntime();
+    })
     .catch(onFail('clerk-load-failed'));
 }
 
 let desktopBrowserSignIn: ((deps: import('@/services/desktop-browser-sign-in').BrowserSignInDeps) => Promise<unknown>) | null = null;
 
-async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
+async function startDesktopBrowserSignIn(openInApp: () => void, onAdmitted: () => void): Promise<void> {
   const clerk = clerkInstance;
   if (!clerk || !PUBLISHABLE_KEY) return;
   const [{ createSingleFlightSignIn }, { invokeTauri }, { showDesktopSignInWaiting }] = await Promise.all([
@@ -619,7 +955,10 @@ async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
   desktopBrowserSignIn ??= createSingleFlightSignIn(() => showToast('Finish signing in in your browser.', 6000));
   await desktopBrowserSignIn({
     fapiHost: clerkFapiHost(PUBLISHABLE_KEY),
-    start: (fapiHost) => invokeTauri('start_desktop_browser_sign_in', { fapiHost }),
+    start: (fapiHost) => {
+      onAdmitted();
+      return invokeTauri('start_desktop_browser_sign_in', { fapiHost });
+    },
     finish: () => invokeTauri('finish_desktop_browser_sign_in'),
     cancel: () => invokeTauri('cancel_desktop_browser_sign_in'),
     reloadClient: async () => {
@@ -638,26 +977,47 @@ async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
   });
 }
 
-/** Open the Clerk sign-in modal. */
-export function openSignIn(): void {
-  openClerkSurface('open-sign-in');
+/** Resolves after SDK loading and dispatch. Form readiness is checked in the background. */
+export function openSignIn(source: SignupIntent = 'other'): Promise<void> {
+  return openClerkSurface('open-sign-in', source);
+}
+
+function summarizeClerkHydrationError(err: unknown): { name: string; message: string } {
+  const sanitize = (raw: string): string => raw.replace(/\?[^\s'"`)]+/g, '').slice(0, 160);
+  if (err instanceof Error) {
+    return {
+      name: (err.name || 'Error').slice(0, 64),
+      message: sanitize(err.message || ''),
+    };
+  }
+  return {
+    name: 'ThrownValue',
+    message: sanitize(String(err)),
+  };
+}
+
+/** Last non-PII Clerk initialization failure, or null if not failed / since recovered. */
+export function getClerkHydrationError(): { name: string; message: string } | null {
+  return lastHydrationError ? { ...lastHydrationError } : null;
 }
 
 export function isClerkReady(): boolean {
   return clerkInstance !== null;
 }
 
-/** True when Clerk's sign-in (or other auth) modal is already on screen. */
+/** Dismissal watchers must ignore the gap between closing and retrying. */
 export function isClerkSignInOpen(): boolean {
+  return (!!pendingRetry && !pendingRetry.aborted) || isClerkModalOpen();
+}
+
+function isClerkModalOpen(): boolean {
   if (!clerkInstance || typeof document === 'undefined') return false;
   // Between closing sign-up and opening sign-in no Clerk form is on screen,
   // but sign-in is on its way: dismissal watchers (MCP grant) must not read
   // that gap as a cancel.
-  if (signUpEscapeSwitch?.inFlight()) return true;
+  if (signUpEscapeSwitch?.inFlight() || signInEscapeSwitch?.inFlight()) return true;
   try {
-    return Boolean(document.querySelector(
-      '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]',
-    ));
+    return Boolean(document.querySelector(CLERK_MODAL_SELECTOR));
   } catch {
     return false;
   }
@@ -682,14 +1042,10 @@ function scheduleClerkSurfaceRetry(cb: () => void): void {
 }
 
 export interface WaitForClerkSurfaceOpenOptions {
+  onOpenError?: (err: unknown) => void;
   /** When set, success means this predicate is true, not merely that open() did not throw. */
   isOpen?: () => boolean;
   signal?: AbortSignal;
-}
-
-function abortClerkSurfaceWait(signal?: AbortSignal): never {
-  signal?.throwIfAborted();
-  throw new DOMException('The operation was aborted.', 'AbortError');
 }
 
 /**
@@ -708,85 +1064,42 @@ export function waitForClerkSurfaceOpen(
   options?: WaitForClerkSurfaceOpenOptions,
 ): Promise<boolean> {
   return new Promise<boolean>((resolve, reject) => {
+    const { signal, isOpen, onOpenError } = options ?? {};
     let settled = false;
-    let waitCap: ReturnType<typeof setTimeout> | undefined;
     let presencePoll: ReturnType<typeof setTimeout> | undefined;
-    const signal = options?.signal;
-    const isOpen = options?.isOpen;
-
-    const cleanup = (): void => {
-      if (waitCap !== undefined) clearTimeout(waitCap);
-      if (presencePoll !== undefined) clearTimeout(presencePoll);
-      signal?.removeEventListener('abort', onAbort);
-    };
     const finish = (ok: boolean): void => {
       if (settled) return;
       settled = true;
-      cleanup();
-      resolve(ok);
+      clearTimeout(waitCap);
+      clearTimeout(presencePoll);
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve(ok);
     };
-    const failAbort = (): void => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      try {
-        abortClerkSurfaceWait(signal);
-      } catch (error) {
-        reject(error);
-      }
-    };
-    const onAbort = (): void => {
-      failAbort();
-    };
-
-    if (signal?.aborted) {
-      failAbort();
-      return;
-    }
+    const onAbort = () => finish(false);
+    const waitCap = setTimeout(() => finish(false), waitCapMs);
+    if (signal?.aborted) return onAbort();
     signal?.addEventListener('abort', onAbort, { once: true });
 
-    const surfaceReady = (): boolean => !isOpen || isOpen();
-    let opened = false;
-    const tryFinishOpened = (): void => {
-      if (settled || !opened) return;
-      if (surfaceReady()) finish(true);
+    const checkPresence = (): void => {
+      if (settled) return;
+      try {
+        if (!isOpen || isOpen()) finish(true);
+        else presencePoll = setTimeout(checkPresence, CLERK_SURFACE_RETRY_TIMEOUT_MS);
+      } catch {
+        // A failed readiness check must never repeat the SDK open.
+        finish(false);
+      }
     };
-    const pollForPresence = (): void => {
-      if (settled || !isOpen || presencePoll !== undefined) return;
-      presencePoll = setTimeout(() => {
-        presencePoll = undefined;
-        if (settled) return;
-        if (signal?.aborted) {
-          failAbort();
-          return;
-        }
-        tryFinishOpened();
-        if (!settled && opened) pollForPresence();
-      }, CLERK_SURFACE_RETRY_TIMEOUT_MS);
-    };
-
-    waitCap = setTimeout(() => finish(false), waitCapMs);
     runClerkSurfaceOpen(
       () => {
+        if (settled) return;
         open();
-        opened = true;
+        checkPresence();
       },
-      () => finish(false),
-      (retryOpen) => {
-        scheduleRetry(() => {
-          if (settled) return;
-          if (signal?.aborted) {
-            failAbort();
-            return;
-          }
-          retryOpen();
-          tryFinishOpened();
-          if (!settled && opened && isOpen) pollForPresence();
-        });
-      },
+      err => { finish(false); onOpenError?.(err); },
+      scheduleRetry,
     );
-    tryFinishOpened();
-    if (!settled && opened && isOpen) pollForPresence();
   });
 }
 
@@ -801,8 +1114,10 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
   } catch {
     return false;
   }
-  if (signal?.aborted) abortClerkSurfaceWait(signal);
+  signal?.throwIfAborted();
   if (!clerkInstance || typeof clerkInstance.openSignIn !== 'function') return false;
+  // WebMCP takes over the surface, including any pending dashboard notices.
+  currentSurfaceAttempt?.abort();
   return waitForClerkSurfaceOpen(
     openLoadedClerkSignIn,
     CLERK_SIGN_IN_OPEN_WAIT_MS,
@@ -820,8 +1135,8 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
  * first-class action rather than hiding it behind Clerk's sign-in
  * footer link.
  */
-export function openSignUp(): void {
-  openClerkSurface('open-sign-up');
+export function openSignUp(source: SignupIntent = 'other'): Promise<void> {
+  return openClerkSurface('open-sign-up', source);
 }
 
 /**
@@ -848,17 +1163,56 @@ function installSignUpEscapeToSignIn(clerk: ClerkInstance): void {
   installSignUpSignInEscape(document, () => {
     if (escapeSwitch.inFlight()) return;
     const emailAddress = clerk.client?.signUp?.emailAddress ?? null;
+    currentSurfaceAttempt?.abort();
     signUpEscapeHook?.();
     escapeSwitch.run(() => {
       runClerkSurfaceOpen(
         () => clerk.openSignIn({
           appearance: getAppearance(),
+          ...signupIntentProps(modalIntent),
           ...(emailAddress ? { initialValues: { emailAddress } } : {}),
         }),
         (err) => reportClerkSurfaceFailure('open-sign-in', 'sign-up-escape', err),
       );
     });
   });
+}
+
+let signInEscapeSwitch: SignUpToSignInSwitch | null = null;
+
+export type SignInEscapeFunnel = Pick<SignUpEscapeFunnel, 'shown' | 'clicked'>;
+
+let signInEscapeFunnel: SignInEscapeFunnel | null = null;
+
+export function registerSignInEscapeFunnel(funnel: SignInEscapeFunnel | null): void {
+  signInEscapeFunnel = funnel;
+}
+
+/**
+ * Add "New here? Create an account" to Clerk's sign-in code card. Under strict
+ * enumeration protection a new email typed into sign-in reaches that card and
+ * never gets a code.
+ */
+function installSignInEscapeToSignUp(clerk: ClerkInstance): void {
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+  const escapeSwitch = createSignInToSignUpSwitch(clerk);
+  signInEscapeSwitch = escapeSwitch;
+  installSignInSignUpEscape(document, () => {
+    if (escapeSwitch.inFlight()) return;
+    signInEscapeFunnel?.clicked();
+    const emailAddress = clerk.client?.signIn?.identifier ?? null;
+    currentSurfaceAttempt?.abort();
+    escapeSwitch.run(() => {
+      runClerkSurfaceOpen(
+        () => clerk.openSignUp({
+          appearance: getAppearance(),
+          ...signupIntentProps(modalIntent),
+          ...(emailAddress ? { initialValues: { emailAddress } } : {}),
+        }),
+        (err) => reportClerkSurfaceFailure('open-sign-up', 'sign-in-escape', err),
+      );
+    });
+  }, () => signInEscapeFunnel?.shown(clerk.client?.signIn?.id ?? null));
 }
 
 /**
@@ -905,9 +1259,17 @@ export function getClerkUserCreatedAt(): number | null {
   return createdAt instanceof Date ? createdAt.getTime() : Number(createdAt);
 }
 
-/** Sign out the current user. */
-export async function signOut(): Promise<void> {
+/** Sign out the current user. Pass `{ stayOnPage: true }` to suppress Clerk's afterSignOutUrl navigation. */
+export async function signOut(options?: { stayOnPage?: boolean; redirectUrl?: string }): Promise<void> {
   clearClerkTokenCache();
+  if (options?.stayOnPage) {
+    await clerkInstance?.signOut(() => {});
+    return;
+  }
+  if (options?.redirectUrl) {
+    await clerkInstance?.signOut({ redirectUrl: options.redirectUrl });
+    return;
+  }
   await clerkInstance?.signOut();
 }
 
@@ -1152,7 +1514,10 @@ export async function getClerkToken(): Promise<string | null> {
     if (myGen !== _tokenGen) return null;
     const session = clerkInstance?.session;
     if (!session) {
-      console.warn(`[clerk] getClerkToken: no session (clerkInstance=${!!clerkInstance}, user=${!!clerkInstance?.user})`);
+      // A signed-out visitor has no session by design. Only a user without one is unexpected.
+      if (clerkInstance?.user) {
+        console.warn('[clerk] getClerkToken: no session (clerkInstance=true, user=true)');
+      }
       return null;
     }
     try {
@@ -1322,7 +1687,14 @@ export function __setClerkInstanceForTests(instance: ClerkInstance | null): void
 
 
 /** Get current Clerk user metadata. Returns null if signed out. */
-export function getCurrentClerkUser(): { id: string; name: string; email: string; image: string | null; plan: 'free' | 'pro' } | null {
+export function getCurrentClerkUser(): {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  image: string | null;
+  plan: 'free' | 'pro';
+} | null {
   const user = clerkInstance?.user;
   if (!user) return null;
   const plan = (user.publicMetadata as Record<string, unknown>)?.plan;
@@ -1330,6 +1702,7 @@ export function getCurrentClerkUser(): { id: string; name: string; email: string
     id: user.id,
     name: user.fullName ?? user.firstName ?? 'User',
     email: user.primaryEmailAddress?.emailAddress ?? '',
+    emailVerified: user.primaryEmailAddress?.verification?.status === 'verified',
     image: user.imageUrl ?? null,
     plan: plan === 'pro' ? 'pro' : 'free',
   };

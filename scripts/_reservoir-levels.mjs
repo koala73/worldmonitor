@@ -757,7 +757,13 @@ export function reduceRows(rows, opts) {
 export const passKey = (p) => `${p.date}|${p.rgt}`;
 
 function comparePasses(a, b) {
-  return a.time < b.time ? -1 : a.time > b.time ? 1 : a.rgt - b.rgt;
+  const ta = Date.parse(a.time);
+  const tb = Date.parse(b.time);
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) {
+    if (Number.isFinite(ta) !== Number.isFinite(tb)) return Number.isFinite(ta) ? -1 : 1;
+    return (a.time < b.time ? -1 : a.time > b.time ? 1 : 0) || a.rgt - b.rgt;
+  }
+  return (ta - tb) || a.rgt - b.rgt;
 }
 
 // Compact tuple storage: [timeIso, rgt, levelM, madM, n, beamSpreadM|null, revision?].

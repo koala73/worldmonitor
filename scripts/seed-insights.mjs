@@ -36,6 +36,7 @@ import {
   synthesisSystemPrompt,
   synthesisUserPrompt,
   synthesisRejectionFeedback,
+  attributeLowCredibilityClaim,
 } from './_insights-brief.mjs';
 import {
   INSIGHTS_COMPOSER_THREW,
@@ -54,10 +55,10 @@ export {
   composeInsightsSynthesis,
   resolveInsightsSynthesis,
 };
+import { createWarmPingFetch, warmPingSkipReason } from './lib/warm-ping-api.mjs';
 import { buildLlmCallEvent, emitLlmEvents, flushPendingLlmEvents } from './lib/llm-telemetry.cjs';
 import {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } from './_llm-model-timeouts.mjs';
 // Import from the scripts mirror (`scripts/shared/`) — NOT the repo-root
@@ -116,12 +117,6 @@ const THREAT_HISTORY_DAY_MS = 24 * 60 * 60 * 1000;
 // (pinned by tests/seed-insights-threat-history.test.mjs). A category at the
 // cap may have dropped older items; one below it is complete.
 export const DIGEST_CATEGORY_CAP = 20;
-
-// Defense-in-depth auth — see seed-infra.mjs for the same pattern + rationale.
-// Set WORLDMONITOR_RELAY_KEY on the Railway service (must match a value in
-// Vercel's WORLDMONITOR_VALID_KEYS). Origin alone is no longer reliable
-// because CF/Vercel intermediaries may strip it and CF can cache the 401.
-const RELAY_API_KEY = process.env.WORLDMONITOR_RELAY_KEY || '';
 
 // Digest items store proto enum strings (THREAT_LEVEL_HIGH etc.) from toProtoItem().
 // Normalize to client-side lowercase values before propagating into insights output.
@@ -396,7 +391,7 @@ async function generateLegacySingleHeadlineBrief(topStories, { callBudgetMs } = 
     if (BRIEF_VALIDATOR_MODE === 'enforce') {
       console.warn(`  [brief_hallucination ENFORCE] dropped LLM summary: invented "${hallucinated}" not in headline; fell back to headline`);
       return {
-        worldBrief: topHeadline,
+        worldBrief: attributeLowCredibilityClaim(briefCluster, topHeadline),
         briefProvider: `${llmResult.provider}+headline-fallback`,
         briefModel: llmResult.model,
         worldBriefSources,
@@ -406,7 +401,7 @@ async function generateLegacySingleHeadlineBrief(topStories, { callBudgetMs } = 
     console.warn(`  [brief_hallucination SHADOW] would have dropped LLM summary: invented "${hallucinated}" not in headline`);
   }
   return {
-    worldBrief: llmResult.text,
+    worldBrief: attributeLowCredibilityClaim(briefCluster, llmResult.text),
     briefProvider: llmResult.provider,
     briefModel: llmResult.model,
     worldBriefSources,
@@ -447,8 +442,8 @@ async function readExistingInsights() {
 }
 
 // Provider config — mirrors server/_shared/llm.ts getProviderCredentials()
-// Order: Ollama → paid OpenRouter → two fixed free OpenRouter models.
-// Each free model stays a separate application-validated attempt.
+// Order: Ollama → paid OpenRouter → one fixed free OpenRouter model.
+// Each entry is a separate application-validated attempt.
 const LLM_PROVIDERS = [
   {
     name: 'ollama',
@@ -472,16 +467,6 @@ const LLM_PROVIDERS = [
     headers: (key) => ({ 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://worldmonitor.app', 'X-Title': 'World Monitor', 'User-Agent': CHROME_UA }),
     extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
     timeout: 20_000,
-  },
-  {
-    name: 'openrouter-free',
-    envKey: 'OPENROUTER_API_KEY',
-    apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    model: OPENROUTER_FREE_PRIMARY_MODEL,
-    headers: (key) => ({ 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://worldmonitor.app', 'X-Title': 'World Monitor', 'User-Agent': CHROME_UA }),
-    extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
-    timeout: 20_000,
-    maxRetries: 0,
   },
   {
     name: 'openrouter-free-backup',
@@ -577,7 +562,7 @@ async function callLLM(headline, options = {}) {
   // Measured on seed-insights 2026-08-20 before this change: of 9 gate
   // rejections, the fallback rescued 2 and the other 7 reached the
   // single-headline brief anyway, while 5 of 14 shipped briefs came from
-  // google/gemma-4-26b-a4b-it:free rather than deepseek-v4-flash. So the
+  // a free fallback model rather than deepseek-v4-flash. So the
   // demotion mostly did not save the run, and when it did it shipped the weaker
   // writer.
   //
@@ -790,19 +775,22 @@ function buildImportanceObservability(clusters, topStories) {
   };
 }
 
-async function warmDigestCache(language = 'en') {
-  const apiBase = process.env.API_BASE_URL || 'https://api.worldmonitor.app';
+export async function warmDigestCache(language = 'en') {
   const headers = {
     'User-Agent': CHROME_UA,
     Origin: 'https://worldmonitor.app',
   };
-  if (RELAY_API_KEY) headers['X-WorldMonitor-Key'] = RELAY_API_KEY;
   try {
-    const resp = await fetch(`${apiBase}/api/news/v1/list-feed-digest?variant=full&lang=${encodeURIComponent(language)}`, {
+    const resp = await createWarmPingFetch()(`/api/news/v1/list-feed-digest?variant=full&lang=${encodeURIComponent(language)}`, {
       headers,
       signal: AbortSignal.timeout(30_000),
     });
     if (resp.ok) {
+      const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
+      if (fallbackLang && fallbackLang !== language) {
+        console.warn(`  Digest warm returned ${fallbackLang} fallback for ${language}; ignoring for ${language} coverage`);
+        return null;
+      }
       const digest = await resp.json();
       if (isAcceptableDigest(digest)) {
         console.log(`  ${language} digest cache warmed via RPC`);
@@ -810,8 +798,8 @@ async function warmDigestCache(language = 'en') {
       }
       console.warn(`  Digest warm returned no acceptable ${language} digest`);
     } else {
-      const keyNote = RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — Origin-only auth)';
-      console.warn(`  Digest warm failed: HTTP ${resp.status}${keyNote}`);
+      const reason = warmPingSkipReason();
+      console.warn(`  Digest warm failed: HTTP ${resp.status}${reason ? ` (${reason})` : ''}`);
     }
   } catch (err) {
     console.warn(`  Digest warm failed: ${err.message}`);

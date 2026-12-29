@@ -107,6 +107,20 @@ export type PlanLimits = {
   desktopKeyRequestsPerDay: number;
   /** Per-account per-minute burst on desktop-key requests. Catalog wins, as above. */
   desktopKeyBurstPerMinute: number;
+  /**
+   * Max stored programmatic v2 webhook subscriptions per account
+   * (`/api/v2/shipping/webhooks`). `0` on plans without API access.
+   * Plan structure: the catalog value wins over a stored row in
+   * `mergeEntitlementFeatures`, so limit changes reach existing subscribers.
+   */
+  webhookSubscriptionsMax: number;
+  /**
+   * Max outbound webhook deliveries per UTC day across the account (for both
+   * programmatic v2 webhooks and notification-relay custom webhooks). `null`
+   * means unlimited (custom contract override only). Plan structure: catalog
+   * wins in `mergeEntitlementFeatures`.
+   */
+  webhookDeliveriesPerDay: number | null;
 };
 
 export type PlanLimitDimension =
@@ -287,6 +301,21 @@ export interface CatalogEntry {
   // portal that can't upgrade anyone.
   canChangePlanSelfServe?: boolean;
   publicVisible: boolean;
+  /**
+   * Set on a plan sold only inside one channel and never listed publicly.
+   * `"mcp"`: offered in MCP upgrade denials and on /mcp-upgrade, and accepted
+   * at checkout only with MCP attribution. Such a plan keeps
+   * `publicVisible: false`, so no pricing page or generated public file names it.
+   */
+  offerChannel?: "mcp";
+  /**
+   * Set on a one-time product that sells a fixed number of days of another
+   * plan instead of a subscription. Dodo offers WeChat Pay only on one-time
+   * checkouts, so this is how a buyer who cannot pay by card gets Pro. The
+   * payment itself is the access record: `passCoverageFromPayments` in
+   * subscriptionHelpers.ts stacks these payments into one paid-through date.
+   */
+  pass?: { days: number; grantsPlanKey: string };
 }
 
 // ---------------------------------------------------------------------------
@@ -314,7 +343,7 @@ const FREE_ALERT_CAPABILITIES: AlertCapabilityFields = {
 
 const PAID_ALERT_CAPABILITIES: AlertCapabilityFields = {
   alertMaxCountries: 50,
-  alertChannels: ["telegram", "slack", "email", "discord", "teams", "webhook", "web_push"],
+  alertChannels: ["telegram", "slack", "email", "discord", "teams", "notion", "webhook", "web_push"],
   alertSensitivities: ["all", "high", "critical"],
   alertDigestModes: ["realtime", "daily", "twice_daily", "weekly"],
   aiDigestAccess: true,
@@ -343,6 +372,8 @@ const FREE_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 0,
     desktopKeyRequestsPerDay: 0,
     desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 0,
+    webhookDeliveriesPerDay: 0,
   },
   prioritySupport: false,
   exportFormats: [],
@@ -371,6 +402,8 @@ const PRO_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 60,
     desktopKeyRequestsPerDay: DESKTOP_KEY_DAILY_CEILING,
     desktopKeyBurstPerMinute: DESKTOP_KEY_BURST_PER_MINUTE,
+    webhookSubscriptionsMax: 0,
+    webhookDeliveriesPerDay: 25,
   },
   prioritySupport: false,
   exportFormats: [],
@@ -410,6 +443,8 @@ const PRO_BUSINESS_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 60,
     desktopKeyRequestsPerDay: DESKTOP_KEY_DAILY_CEILING,
     desktopKeyBurstPerMinute: DESKTOP_KEY_BURST_PER_MINUTE,
+    webhookSubscriptionsMax: 0,
+    webhookDeliveriesPerDay: 50,
   },
   prioritySupport: true,
   exportFormats: ["csv", "json", "pdf"],
@@ -438,6 +473,8 @@ const API_STARTER_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 60,
     desktopKeyRequestsPerDay: 0,
     desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 5,
+    webhookDeliveriesPerDay: 500,
   },
   prioritySupport: false,
   exportFormats: ["csv", "json", "pdf"],
@@ -466,6 +503,8 @@ const API_BUSINESS_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 300,
     desktopKeyRequestsPerDay: 0,
     desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 25,
+    webhookDeliveriesPerDay: 5_000,
   },
   prioritySupport: true,
   // xlsx removed (#4974): no XLSX exporter exists anywhere in the product.
@@ -484,9 +523,7 @@ const API_BUSINESS_FEATURES: PlanFeatures = {
 // 10,000 requests a day and 300 a minute, the same as API Business, with MCP
 // charged to the REST budget — and apply to every Enterprise user outside a
 // pooled enterprise account. Larger allowances are set per contract, not here.
-// An unknown Dodo product also resolves here (FALLBACK_PLAN_KEY in
-// payments/subscriptionHelpers.ts), so this must stay a finite, sellable
-// default. The read-time merge (lib/entitlements.ts) applies these numbers to
+// The read-time merge (lib/entitlements.ts) applies these numbers to
 // stored Enterprise rows too. Pinned by tests/high-usage-alarm.test.mts and
 // convex/__tests__/entitlement-merge-enterprise.test.ts.
 const ENTERPRISE_FEATURES: PlanFeatures = {
@@ -504,6 +541,8 @@ const ENTERPRISE_FEATURES: PlanFeatures = {
     mcpBurstRequestsPerMinute: 300,
     desktopKeyRequestsPerDay: 0,
     desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 25,
+    webhookDeliveriesPerDay: 5_000,
   },
   prioritySupport: true,
   // xlsx + api-stream removed for the same reason xlsx left API Business
@@ -535,8 +574,9 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Core dashboard panels",
       "Global news feed",
       "Earthquake & weather alerts",
-      "Basic map view",
+      "Every map layer except Resilience",
       "3 dashboard tabs",
+      "Open source: self-host it free with your own AI keys",
     ],
     selfServe: false,
     highlighted: false,
@@ -559,7 +599,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Intel memory — historical search, timelines & similar events",
       "Physical metals divergence, minerals concentration & sovereign debt data",
       "Scheduled AI digest + alert rules engine",
-      "MCP + SDK access for Claude Desktop & other AI clients (50 calls/day)",
+      "Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day)",
       "Custom widgets & 10 dashboards (vs 3)",
       "Desktop key for the desktop app (2 keys)",
     ],
@@ -568,6 +608,47 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     highlighted: true,
     currentForCheckout: true,
     publicVisible: true,
+  },
+
+  // Pro sold at $14.99/month only to free accounts that an MCP client refused
+  // (owner decision 2026-11-27: a price test for agent-first users). Same
+  // features as Pro Monthly; never listed on /pro or any public catalog.
+  pro_monthly_mcp: {
+    dodoProductId: "pdt_0NsrAhTS4KiZl1LQy8DbS",
+    planKey: "pro_monthly_mcp",
+    displayName: "Pro Monthly (MCP)",
+    priceCents: 1499,
+    billingPeriod: "monthly",
+    tierGroup: "pro",
+    features: PRO_FEATURES,
+    marketingFeatures: [],
+    selfServe: true,
+    highlighted: false,
+    currentForCheckout: true,
+    publicVisible: false,
+    offerChannel: "mcp",
+  },
+
+  // 30 days of Pro sold as a one-time payment, so buyers in China can pay
+  // with WeChat Pay (Dodo offers it on one-time checkouts only). Owner
+  // decision 2026-12-04. The Dodo product is priced like Pro Monthly: USD
+  // 39.99 with a CN country price of CNY 199, so the product id sells Pro
+  // below list price nowhere outside China. Hidden from every public
+  // catalog; /pro shows it as a second button to China visitors.
+  pro_pass_30d: {
+    dodoProductId: "pdt_0NtLuFPcz8OtmlgBTgVTf",
+    planKey: "pro_pass_30d",
+    displayName: "Pro, 30 days",
+    priceCents: 3999,
+    billingPeriod: "none",
+    tierGroup: "pro",
+    features: PRO_FEATURES,
+    marketingFeatures: [],
+    selfServe: true,
+    highlighted: false,
+    currentForCheckout: true,
+    publicVisible: false,
+    pass: { days: 30, grantsPlanKey: "pro_monthly" },
   },
 
   pro_annual: {
@@ -600,7 +681,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Use for client work, internal tools & reporting",
       "Data export — CSV, JSON & PDF reports",
       "25 custom dashboards (vs 10)",
-      "MCP + SDK: 250 calls/day (vs 50)",
+      "Live data in your AI clients: 250 MCP calls/day (vs 50)",
       "Desktop key for the desktop app (3 keys)",
       "Priority support",
       "Travel risk assessment drafts in the dashboard and over MCP",
@@ -647,10 +728,10 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Full Pro dashboard included (1 named user)",
       "REST API + official SDKs (npm, PyPI, RubyGems, Go)",
       "License / API key included",
-      "Real-time data streams",
+      "Event webhooks & scheduled alerts",
       "60 requests/minute",
       "1,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
-      "Webhook notifications",
+      "5 webhook subscriptions · 500 deliveries/day",
     ],
     highlightFeatures: ["Commercial use — internal only, not customer-facing"],
     selfServe: true,
@@ -689,7 +770,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     marketingFeatures: [
       "Everything in API Starter",
       "R1–R3 redistribution rights for customer-facing products",
-      "300 requests/minute",
+      "300 requests/minute · 25 webhook subscriptions (5,000 deliveries/day)",
       "10,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
       "5 Pro licenses — invite users at any corporate email domain",
       "Shared team dashboards",
@@ -742,7 +823,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     marketingFeatures: [
       "Everything in Pro + API",
       "Shared team dashboards",
-      "10,000 API requests a day, more by contract",
+      "10,000 API requests a day & custom webhook/feed limits (more by contract)",
       "Dedicated support",
       "Custom integrations",
       "SLA guarantee (by contract)",
@@ -811,6 +892,8 @@ export const LEGACY_PRODUCT_ALIASES: Record<string, string> = {
  */
 export const PLAN_PRECEDENCE: Record<string, number> = {
   free: 0,
+  pro_pass_30d: 8, // never an entitlement plan: a pass grants pro_monthly
+  pro_monthly_mcp: 9, // same features as pro_monthly; the list-price plan wins a tie
   pro_monthly: 10,
   pro_annual: 11, // longer commitment outranks monthly at same tier
   // Pro Business shares tier 1 with Pro, so these entries are the ONLY thing
@@ -875,6 +958,14 @@ export function resolveProductToPlan(dodoProductId: string): string | null {
   );
   if (entry) return entry.planKey;
   return LEGACY_PRODUCT_ALIASES[dodoProductId] ?? null;
+}
+
+/** The pass a Dodo product sells, or null for a subscription product. */
+export function resolvePassProduct(
+  dodoProductId: string,
+): (CatalogEntry & { pass: NonNullable<CatalogEntry["pass"]> }) | null {
+  const entry = Object.values(PRODUCT_CATALOG).find((e) => e.dodoProductId === dodoProductId);
+  return entry?.pass ? { ...entry, pass: entry.pass } : null;
 }
 
 export function getCheckoutProducts(): CatalogEntry[] {

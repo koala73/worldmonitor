@@ -30,6 +30,11 @@ const vercelConfig = JSON.parse(
 const HOSTS = ['worldmonitor.app', 'www.worldmonitor.app', 'api.worldmonitor.app'];
 const get = (handler, host, path) => handler(new Request(`https://${host}${path}`, { headers: { host } }));
 
+// One handler, two placements: api/mcp-near-redis.ts takes requests that carry
+// a credential header (one rewrite per header), api/mcp.ts takes the rest.
+const MCP_ENTRIES = ['/api/mcp-near-redis', '/api/mcp-near-redis', '/api/mcp'];
+const rewriteDestinations = (source) => vercelConfig.rewrites.filter((r) => r.source === source).map((r) => r.destination);
+
 describe('protected-resource metadata — path-scoped /mcp document', () => {
   for (const host of HOSTS) {
     it(`${host} describes the /mcp resource, not the origin`, async () => {
@@ -178,6 +183,21 @@ describe('the MCP 401 challenge points at the path-scoped document', () => {
     }), undefined, { skip: false });
   };
 
+  it('challenges Claude Directory clients with their exact resource and serves it after rewriting', async () => {
+    const host = 'worldmonitor.app';
+    const endpoint = 'https://worldmonitor.app/mcp/claude';
+    const path = '/.well-known/oauth-protected-resource/mcp/claude';
+    assert.deepEqual(rewriteDestinations('/mcp/claude'), MCP_ENTRIES);
+    const res = await call(endpoint, host);
+    assert.equal(res.status, 401);
+    assert.ok(res.headers.get('www-authenticate').includes(`resource_metadata="https://${host}${path}"`));
+    for (const url of [path, '/api/oauth-protected-resource?resource=mcp%2Fclaude']) {
+      const doc = await (await get(prmHandler, host, url)).json();
+      assert.equal(doc.resource, endpoint);
+      assert.deepEqual(doc.authorization_servers, ['https://worldmonitor.app']);
+    }
+  });
+
   it('an unauthenticated data call answers with the path-scoped pointer', async () => {
     const res = await call('https://worldmonitor.app/mcp', 'worldmonitor.app');
     assert.equal(res.status, 401);
@@ -255,11 +275,9 @@ describe('the MCP 401 challenge points at the path-scoped document', () => {
   // The edge function observes the original path: production serves markdown at
   // /mcp and the JSON card at /.well-known/mcp, and both are rewritten to
   // /api/mcp — handler.ts picks between them by pathname. So the transport path
-  // is read from the pathname alone, with no tag on the rewrite.
-  it('the /mcp rewrite stays a plain path rewrite', () => {
-    const rewrite = vercelConfig.rewrites.find((r) => r.source === '/mcp');
-    assert.ok(rewrite, 'expected the /mcp rewrite');
-    assert.equal(rewrite.destination, '/api/mcp');
+  // is read from the pathname alone, with no tag on any /mcp rewrite.
+  it('the /mcp rewrites stay plain path rewrites', () => {
+    assert.deepEqual(rewriteDestinations('/mcp'), MCP_ENTRIES);
   });
 });
 
@@ -276,6 +294,7 @@ describe('routing', () => {
 
   for (const source of [
     '/.well-known/oauth-authorization-server/mcp',
+    '/.well-known/oauth-authorization-server/mcp/claude',
     '/.well-known/oauth-authorization-server/api/mcp',
   ]) {
     it(`${source} is rewritten to its handler ahead of the SPA catch-all`, () => {

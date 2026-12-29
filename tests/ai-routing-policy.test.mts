@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { callLlm, callLlmReasoningStream, resolveProviderChain } from '../server/_shared/llm.ts';
+import { callLlm, callLlmReasoning, callLlmReasoningStream, resolveProviderChain } from '../server/_shared/llm.ts';
 import { aiRoutingCacheSuffix, getAiRoutingDecisionForUser, toLlmRoutingPolicy } from '../server/_shared/ai-routing-policy.ts';
 import { toAnthropicMessages } from '../server/_shared/llm-anthropic.ts';
 import { classifyEvent } from '../server/worldmonitor/intelligence/v1/classify-event.ts';
@@ -16,8 +16,8 @@ const ENV_KEYS = [
   'OPENROUTER_API_KEY', 'OLLAMA_API_URL', 'LLM_API_URL', 'LLM_API_KEY', 'LLM_MODEL',
   'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'ANTHROPIC_REASONING_MODEL',
   'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN',
-  'CONVEX_SITE_URL', 'CONVEX_SERVER_SHARED_SECRET',
-  'LLM_REASONING_PROVIDER', 'LLM_REASONING_MODEL',
+  'CONVEX_SITE_URL', 'CONVEX_SERVER_SHARED_SECRET', 'WORLDMONITOR_VALID_KEYS',
+  'LLM_REASONING_PROVIDER', 'LLM_REASONING_MODEL', 'LOCAL_API_MODE', 'OLLAMA_MODEL',
 ] as const;
 const originalEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 const originalFetch = globalThis.fetch;
@@ -39,7 +39,10 @@ function stubUpstreams(opts: {
   completionText?: string;
   anthropicStatus?: number;
   anthropicUsage?: Record<string, unknown>;
+  anthropicStopReason?: string;
   streamStopReason?: string;
+  truncateStream?: boolean;
+  openrouterStatus?: number;
 } = {}) {
   const sent: Sent[] = [];
   const redisKeysRead: string[] = [];
@@ -61,6 +64,9 @@ function stubUpstreams(opts: {
 
     sent.push({ host: url.host, path: url.pathname, body });
     const text = opts.completionText ?? CLASSIFY_JSON;
+    if (url.host === 'openrouter.ai' && opts.openrouterStatus && opts.openrouterStatus !== 200) {
+      return new Response(JSON.stringify({ error: { code: opts.openrouterStatus, message: 'Insufficient credits' } }), { status: opts.openrouterStatus });
+    }
     if (url.host === 'api.anthropic.com') {
       if (opts.anthropicStatus && opts.anthropicStatus !== 200) {
         return new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'boom' } }), {
@@ -74,9 +80,13 @@ function stubUpstreams(opts: {
           ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
           ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hello ' } }],
           ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'analyst' } }],
-          ['content_block_stop', { type: 'content_block_stop', index: 0 }],
-          ['message_delta', { type: 'message_delta', delta: { stop_reason: opts.streamStopReason ?? 'end_turn', stop_sequence: null }, usage: { output_tokens: 2 } }],
-          ['message_stop', { type: 'message_stop' }],
+          ...(opts.truncateStream
+            ? []
+            : [
+                ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+                ['message_delta', { type: 'message_delta', delta: { stop_reason: opts.streamStopReason ?? 'end_turn', stop_sequence: null }, usage: { output_tokens: 2 } }],
+                ['message_stop', { type: 'message_stop' }],
+              ]),
         ];
         const sse = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
         return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
@@ -84,7 +94,7 @@ function stubUpstreams(opts: {
       return new Response(JSON.stringify({
         id: 'msg_1', type: 'message', role: 'assistant', model: body?.model,
         content: [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'text', text }],
-        stop_reason: 'end_turn', stop_sequence: null,
+        stop_reason: opts.anthropicStopReason ?? 'end_turn', stop_sequence: null,
         usage: opts.anthropicUsage ?? { input_tokens: 20, output_tokens: 8 },
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -100,13 +110,20 @@ function hosts(sent: Sent[]): string[] {
   return sent.map((s) => s.host);
 }
 
-const ctxFor = (path: string, userId?: string) => ({
+const ctxFor = (path: string, userId?: string, extraHeaders: Record<string, string> = {}) => ({
   request: new Request(`https://worldmonitor.app${path}`, {
-    headers: userId ? { 'x-user-id': userId } : {},
+    headers: { ...(userId ? { 'x-user-id': userId } : {}), ...extraHeaders },
   }),
   pathParams: {},
   headers: {},
 }) as never;
+
+// Translation requires Pro; an operator key resolves as premium.
+const PRO_KEY_HEADERS = { 'X-WorldMonitor-Key': 'test-operator-key' };
+const proCtxFor = (path: string, userId?: string) => {
+  process.env.WORLDMONITOR_VALID_KEYS = 'test-operator-key';
+  return ctxFor(path, userId, PRO_KEY_HEADERS);
+};
 
 const ANTHROPIC_ONLY: PolicyAnswer = { status: 200, policy: { allowedProviders: ['anthropic'] } };
 
@@ -266,6 +283,17 @@ describe('AI routing policy', () => {
       assert.doesNotMatch(text, /"done":true/);
     });
 
+    it('does not report an early-closed stream without message_stop as done', async () => {
+      stubUpstreams({ truncateStream: true });
+      const stream = callLlmReasoningStream({
+        messages: [{ role: 'user', content: 'hi' }],
+        routingPolicy: { allowedProviders: ['anthropic'] },
+      });
+      const text = await new Response(stream).text();
+      assert.match(text, /"delta":"Hello "/);
+      assert.doesNotMatch(text, /"done":true/);
+    });
+
     it('streams only from Anthropic under the policy', async () => {
       process.env.LLM_REASONING_PROVIDER = 'openrouter';
       const { sent } = stubUpstreams();
@@ -278,6 +306,47 @@ describe('AI routing policy', () => {
       assert.match(text, /"delta":"analyst"/);
       assert.match(text, /"done":true/);
       assert.deepEqual(hosts(sent), ['api.anthropic.com']);
+      assert.equal(sent[0]?.body?.model, 'claude-opus-5-5', 'a policy-routed stream keeps the configured Anthropic model');
+    });
+
+    it('a policy-routed reasoning call keeps the configured Anthropic model, not the unrestricted fallback model', async () => {
+      process.env.LLM_REASONING_PROVIDER = 'openrouter';
+      const { sent } = stubUpstreams({ completionText: 'analysis', openrouterStatus: 402 });
+      const result = await callLlmReasoning({
+        messages: [{ role: 'user', content: 'hi' }],
+        enableReasoning: false,
+        timeoutMs: 22_000,
+        routingPolicy: { allowedProviders: ['openrouter', 'anthropic'] },
+      });
+      assert.equal(result?.provider, 'anthropic');
+      assert.deepEqual(hosts(sent), ['openrouter.ai', 'api.anthropic.com']);
+      assert.equal(sent[1]?.body?.model, 'claude-opus-5-5');
+    });
+  });
+
+  describe('unrestricted user-text fallback', () => {
+    it('the reasoning stream falls back to Sonnet when OpenRouter is out of credit', async () => {
+      process.env.LLM_REASONING_PROVIDER = 'openrouter';
+      const { sent } = stubUpstreams({ openrouterStatus: 402 });
+      const text = await new Response(callLlmReasoningStream({
+        messages: [{ role: 'user', content: 'What does this mean for my portfolio?' }],
+        enableReasoning: false,
+      })).text();
+      assert.match(text, /"delta":"analyst"/);
+      assert.match(text, /"done":true/);
+      assert.deepEqual(hosts(sent), ['openrouter.ai', 'api.anthropic.com']);
+      assert.equal(sent[1]?.body?.model, 'claude-sonnet-5-5');
+    });
+
+    it('without an Anthropic key only the paid model is tried', async () => {
+      delete process.env.ANTHROPIC_API_KEY;
+      delete process.env.LLM_API_URL;
+      delete process.env.LLM_API_KEY;
+      process.env.LLM_REASONING_PROVIDER = 'openrouter';
+      const { sent } = stubUpstreams({ openrouterStatus: 402 });
+      const result = await callLlmReasoning({ messages: [{ role: 'user', content: 'hi' }], enableReasoning: false });
+      assert.equal(result, null);
+      assert.deepEqual(sent.map((s) => s.body?.model), ['deepseek/deepseek-v4-flash']);
     });
   });
 
@@ -323,7 +392,7 @@ describe('AI routing policy', () => {
         policies: { [RESTRICTED_USER]: ANTHROPIC_ONLY },
         completionText: 'Les sanctions ont été adoptées par le Sénat.',
       });
-      const res = await summarizeArticle(ctxFor('/api/news/v1/summarize-article', RESTRICTED_USER), {
+      const res = await summarizeArticle(proCtxFor('/api/news/v1/summarize-article', RESTRICTED_USER), {
         provider: 'openrouter',
         headlines: ['Senate passes sanctions package'],
         mode: 'translate',
@@ -343,7 +412,7 @@ describe('AI routing policy', () => {
         policies: { [RESTRICTED_USER]: ANTHROPIC_ONLY },
         completionText: '<<<TEXT>>>\nLe Sénat adopte le paquet de sanctions\n<<<END TEXT>>>',
       });
-      const res = await summarizeArticle(ctxFor('/api/news/v1/summarize-article', RESTRICTED_USER), {
+      const res = await summarizeArticle(proCtxFor('/api/news/v1/summarize-article', RESTRICTED_USER), {
         provider: 'openrouter', headlines: ['Senate passes sanctions package marker test'], mode: 'translate',
         geoContext: '', variant: 'fr', lang: 'en', systemAppend: '', bodies: [],
       } as never);
@@ -365,7 +434,7 @@ describe('AI routing policy', () => {
 
     it('summarize_article: an unrestricted caller cannot name the opt-in anthropic provider', async () => {
       const { sent } = stubUpstreams();
-      const res = await summarizeArticle(ctxFor('/api/news/v1/summarize-article'), {
+      const res = await summarizeArticle(proCtxFor('/api/news/v1/summarize-article'), {
         provider: 'anthropic', headlines: ['Senate passes sanctions package'], mode: 'translate',
         geoContext: '', variant: 'fr', lang: 'en', systemAppend: '', bodies: [],
       } as never);
@@ -379,13 +448,52 @@ describe('AI routing policy', () => {
         anthropicStatus: 529,
         completionText: 'Les sanctions ont été adoptées par le Sénat.',
       });
-      const res = await summarizeArticle(ctxFor('/api/news/v1/summarize-article', RESTRICTED_USER), {
+      const res = await summarizeArticle(proCtxFor('/api/news/v1/summarize-article', RESTRICTED_USER), {
         provider: 'ollama', headlines: ['Senate passes sanctions package'], mode: 'translate',
         geoContext: '', variant: 'fr', lang: 'en', systemAppend: '', bodies: [],
       } as never);
       assert.equal(res.status, 'SUMMARIZE_STATUS_SUCCESS');
       assert.equal(res.provider, 'openrouter');
       assert.deepEqual(hosts(sent), ['api.anthropic.com', 'openrouter.ai']);
+    });
+
+    it('summarize_article: a policy-routed answer cut off at the token limit falls back to the next allowed provider', async () => {
+      const { sent } = stubUpstreams({
+        policies: { [RESTRICTED_USER]: { status: 200, policy: { allowedProviders: ['anthropic', 'openrouter'] } } },
+        anthropicStopReason: 'max_tokens',
+        completionText: 'Les sanctions ont été adoptées par le Sénat.',
+      });
+      const res = await summarizeArticle(proCtxFor('/api/news/v1/summarize-article', RESTRICTED_USER), {
+        provider: 'openrouter', headlines: ['Senate passes sanctions package length test'], mode: 'translate',
+        geoContext: '', variant: 'fr', lang: 'en', systemAppend: '', bodies: [],
+      } as never);
+      assert.equal(res.status, 'SUMMARIZE_STATUS_SUCCESS');
+      assert.equal(res.provider, 'openrouter');
+      assert.deepEqual(hosts(sent), ['api.anthropic.com', 'openrouter.ai']);
+    });
+
+    it('summarize_article: a free desktop translation stays on the local model under a policy', async () => {
+      process.env.LOCAL_API_MODE = 'tauri-sidecar';
+      process.env.OLLAMA_API_URL = 'http://ollama.example.test';
+      process.env.OLLAMA_MODEL = 'qwen3:8b';
+      const { sent } = stubUpstreams({
+        policies: { [RESTRICTED_USER]: { status: 200, policy: { allowedProviders: ['ollama', 'openrouter'] } } },
+      });
+      const stubbed = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input instanceof Request ? input.url : input));
+        if (url.host === 'ollama.example.test' && init?.method === 'POST') {
+          sent.push({ host: url.host, path: url.pathname, body: null });
+          return new Response('boom', { status: 500 });
+        }
+        return stubbed(input, init);
+      }) as typeof fetch;
+      const res = await summarizeArticle(ctxFor('/api/news/v1/summarize-article', RESTRICTED_USER), {
+        provider: 'ollama', headlines: ['Senate passes sanctions package desktop'], mode: 'translate',
+        geoContext: '', variant: 'fr', lang: 'en', systemAppend: '', bodies: [],
+      } as never);
+      assert.notEqual(res.status, 'SUMMARIZE_STATUS_SUCCESS');
+      assert.ok(!hosts(sent).includes('openrouter.ai'), `free desktop translation reached ${hosts(sent).join(', ')}`);
     });
 
     it('search_intel_history: refuses instead of sending the query to OpenRouter embeddings', async () => {

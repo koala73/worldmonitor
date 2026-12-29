@@ -64,6 +64,14 @@ describe('latestByCountry (stock groups)', () => {
     assert.deepEqual(rows[1].location, { latitude: 15.4, longitude: 18.7 });
   });
 
+  it('keeps the latest real report over a later one dated on a day that does not exist', () => {
+    const rows = latestByCountry([
+      row({ date: '2026-02-28' }),
+      row({ individuals: 99_999, date: '2026-02-30' }),
+    ]);
+    assert.deepEqual(rows.map((r) => [r.individuals, r.date]), [[1000, '2026-02-28']]);
+  });
+
   it('drops rows without a usable name, count or date, and Null Island coordinates', () => {
     const rows = latestByCountry([
       row({ geomaster_name: '' }), row({ individuals: 'x' }), row({ individuals: -1 }), row({ date: 'n/a' }),
@@ -225,6 +233,23 @@ describe('fetchCrossBorderArrivals', () => {
     assert.equal(early.situations.find((s) => s.id === 'mediterranean').trend.latestDelta, 12033);
     const later = await fetchCrossBorderArrivals({ nowMs: Date.parse('2026-09-20T00:00:00Z'), previousHistory: {} });
     assert.equal(later.situations.find((s) => s.id === 'mediterranean').trend.latestDelta, 11676, 'the current month stays unjudged');
+  });
+
+  it('leaves a trend point dated on a day that does not exist out of the trend', async () => {
+    stub((url) => {
+      if (url.searchParams.get('sv_id') !== '100') return new Response('gone', { status: 404 });
+      if (url.pathname.endsWith('/timeseries')) {
+        return Response.json({ data: { timeseries: [
+          { year: 2026, month: 7, individuals: 10755 },
+          { year: 2026, month: 8, individuals: 11676 },
+          { year: 2026, month: 9, individuals: 12033 },
+          { data_date: '2026-09-31', individuals: 99_999 },
+        ] } });
+      }
+      return Response.json({ data: [row({ geomaster_name: 'Spain', individuals: 100, date: '2026-09-30' })] });
+    });
+    const result = await fetchCrossBorderArrivals({ nowMs: Date.parse('2026-10-02T00:00:00Z'), previousHistory: {} });
+    assert.equal(result.situations.find((s) => s.id === 'mediterranean').trend.latestDelta, 12033);
   });
 
   it('reads the previous history from Redis, unwrapping the Upstash result envelope', async () => {

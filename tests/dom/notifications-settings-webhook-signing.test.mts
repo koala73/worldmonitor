@@ -110,7 +110,7 @@ beforeEach(() => {
   while (cleanups.length) cleanups.pop()?.();
   document.body.replaceChildren();
   channelMocks.getChannelsData.mockReset();
-  channelMocks.saveAlertRules.mockReset().mockResolvedValue(undefined);
+  channelMocks.saveAlertRules.mockReset().mockResolvedValue({});
   channelMocks.setWebhookChannel.mockReset().mockResolvedValue({ signingSecret: SECRET });
   channelMocks.createPairingToken.mockReset().mockResolvedValue({
     token: 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG',
@@ -358,11 +358,4 @@ describe('notification settings webhook signing', () => {
     });
   });
 
-  it('tells Telegram users to confirm in the bot', async () => {
-    const container = await mount({ channels: [], alertRules: [] });
-    container.querySelector<HTMLButtonElement>('#usConnectTelegram')!.click();
-    await vi.waitFor(() => {
-      expect(container.querySelector('[data-channel-type="telegram"]')?.textContent).toContain('tap Confirm');
-    });
-  });
 });

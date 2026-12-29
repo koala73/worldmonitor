@@ -5,11 +5,12 @@
 //
 // The CLI is MCP-first. The MCP server (https://worldmonitor.app/mcp) is the
 // live, documented agent surface: `tools/list` is public. `get_sources` is the
-// only data tool callable without a key; other `tools/call` operations use a
-// user API key. A small REST escape hatch (`health`, `get <path>`) and an
+// only data tool callable without credentials; other `tools/call` operations
+// use a user API key or the OAuth sign-in from `worldmonitor login`
+// (./auth.mjs). A small REST escape hatch (`health`, `get <path>`) and an
 // OpenAPI listing (`list`) round it out for host-relative and self-hosted use.
 
-export const VERSION = '0.2.2';
+export const VERSION = '0.2.3';
 
 // Cloudflare's WAF challenges generic library User-Agents (node, curl,
 // python-requests, empty) on the API edge, so we always identify ourselves.
@@ -29,6 +30,35 @@ export const MCP_AUTH_ERROR_CODE = -32001;
 // hint away, whichever surface the user hit.
 export const AUTH_HINT =
   'Hint: this call needs a key — pass --api-key or set WORLDMONITOR_API_KEY (get one at https://worldmonitor.app/pro).';
+
+// Replace the MCP server's -32001 refusal. Its advice names OAuth flows of MCP
+// hosts; the CLI says what to run. `sent` is 'key', 'login', or undefined.
+export function mcpAuthMessage(rpc, error, sent) {
+  if (sent === 'key') {
+    // Server text reaches a terminal: escape control and text-direction characters.
+    const raw = escapeTerminalControls(String((error && error.message) || '')).trim();
+    const reason = raw.replace(/\.+$/, '') || 'API key rejected';
+    return `Error: ${reason}. Check the key passed with --api-key or set in WORLDMONITOR_API_KEY (keys: https://worldmonitor.app/pro).`;
+  }
+  if (sent === 'login') return LOGIN_EXPIRED_MESSAGE;
+  const name = rpc && rpc.method === 'tools/call' && rpc.params && rpc.params.name;
+  const subject = name || 'This call';
+  return [
+    `Error: ${subject} needs sign-in. Run \`worldmonitor login\` (a free account covers some data tools) or pass --api-key / set WORLDMONITOR_API_KEY (keys: https://worldmonitor.app/pro).`,
+    'Without signing in, `worldmonitor tools` and `worldmonitor call get_sources` work.',
+  ].join('\n');
+}
+
+export const LOGIN_EXPIRED_MESSAGE =
+  'Error: your World Monitor sign-in has expired or was revoked. Run `worldmonitor login` to sign in again.';
+
+// Calls the MCP server answers without any credential. A dead stored login
+// must not break them, so they are retried anonymously.
+export function isPublicRpc(rpc) {
+  if (!rpc) return false;
+  if (rpc.method === 'tools/list' || rpc.method === 'prompts/list' || rpc.method === 'resources/list') return true;
+  return rpc.method === 'tools/call' && rpc.params && rpc.params.name === 'get_sources';
+}
 
 // Thrown for bad invocations so run.mjs can exit with a distinct status (2) and
 // print usage rather than a stack trace.
@@ -217,11 +247,14 @@ function baseHeaders(apiKey) {
 // collected --key value params, with bare boolean flags kept as true.
 function collectArgs(parsed) {
   if (parsed.options.args !== undefined) {
+    let args;
     try {
-      return JSON.parse(parsed.options.args);
+      args = JSON.parse(parsed.options.args);
     } catch (err) {
       throw new UsageError(`--args must be valid JSON: ${err.message}`);
     }
+    if (!args || typeof args !== 'object' || Array.isArray(args)) throw new UsageError('--args must be a JSON object');
+    return args;
   }
   const args = {};
   for (const [k, v] of Object.entries(parsed.params)) args[k] = v === true ? true : String(v);
@@ -306,8 +339,7 @@ export function planRequest(parsed, config = {}) {
 
   if (Object.hasOwn(CURATED_COMMANDS, command)) {
     const spec = CURATED_COMMANDS[command];
-    const args = {};
-    for (const [k, v] of Object.entries(params)) args[k] = v === true ? true : String(v);
+    const args = collectArgs(parsed);
     spec.args.forEach((a, idx) => {
       if (positionals[idx] !== undefined) args[a.name] = positionals[idx];
     });
@@ -324,10 +356,29 @@ export function planRequest(parsed, config = {}) {
   throw new UsageError(`Unknown command: ${command || '(none)'}. Run \`worldmonitor --help\`.`);
 }
 
+// Characters a terminal can act on: C0 and C1 controls (U+009B is a one-byte
+// CSI, U+009D an OSC), DEL, and the bidi marks and overrides that reorder text.
+// Response data (feed headlines, upstream titles) is untrusted, so it reaches
+// the terminal with these written as \uXXXX escapes.
+const TERMINAL_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
+const escapeControl = (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`;
+
+export function escapeTerminalControls(text, keep = '') {
+  return String(text).replace(TERMINAL_CONTROLS, (ch) => (keep.includes(ch) ? ch : escapeControl(ch)));
+}
+
+// JSON output stays valid JSON with the same value: JSON.stringify already
+// escapes C0 inside strings, so the only raw C0 left is pretty-print newlines,
+// and every other control can only sit inside a string, where \uXXXX is legal.
+// With `--raw`, output is escaped only when it is bound for a terminal, so a
+// pipe still gets the characters the server sent.
 export function formatOutput(value, options = {}) {
-  if (options.raw && typeof value === 'string') return value;
-  if (options.compact) return JSON.stringify(value);
-  return JSON.stringify(value, null, 2);
+  if (options.raw && typeof value === 'string') {
+    return options.terminal ? escapeTerminalControls(value, '\n\t') : value;
+  }
+  const json = options.compact ? JSON.stringify(value) : JSON.stringify(value, null, 2);
+  if (json === undefined || (options.raw && !options.terminal)) return json;
+  return escapeTerminalControls(json, '\n');
 }
 
 // Flatten an OpenAPI document into printable operation rows, optionally scoped
@@ -354,8 +405,7 @@ export function summarizeSpec(spec, serviceFilter) {
 
 export function renderListing(rows) {
   if (!rows.length) return 'No operations found.';
-  const printable = (value) => String(value).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
-    ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const printable = escapeTerminalControls;
   const lines = rows.map(
     (r) => `${printable(r.method).padEnd(5)} ${printable(r.path)}${r.summary ? `  — ${printable(r.summary)}` : ''}`,
   );
@@ -373,11 +423,20 @@ DASHBOARD
   tui                      Interactive terminal dashboard: news, markets, conflict,
                            cyber, climate, predictions, live TV, intel, system
                            (--theme <id>, --no-anim, --fps <n>; no key required)
-  web                      Original web dashboard: starts the Vite dev server in a
-                           repository checkout, otherwise opens worldmonitor.app
+  web                      Original web dashboard: opens worldmonitor.app. From a
+                           checkout, node cli/bin/worldmonitor.mjs web starts its
+                           Vite dev server instead
                            (--hosted, --port <n>, --no-open, --url <url>)
 
-DATA COMMANDS (MCP tools/call — need --api-key except call get_sources)
+REGIONAL NAVIGATION WARNINGS (terminal only, no key required)
+  ukho <navarea-i|uk-coastal>  View dated UKHO warning references
+
+ACCOUNT
+  login                    Sign in with your World Monitor account in the browser.
+                           A free account covers some data tools (--no-open, --port <n>)
+  logout                   Sign out and revoke the stored sign-in
+
+DATA COMMANDS (MCP tools/call — need login or --api-key, except call get_sources)
   world                    Live global situation brief
   country <ISO>            AI strategic brief for a country (ISO alpha-2)
   risk <ISO>               Country risk / resilience scores
@@ -401,20 +460,24 @@ REST
   list [service]           List documented REST operations (from the live spec)
 
 FLAGS
-  --api-key <key>          User API key (or env WORLDMONITOR_API_KEY)
+  --api-key <key>          User API key (or env WORLDMONITOR_API_KEY); takes
+                           precedence over a login
   --mcp-url <url>          MCP endpoint (default ${DEFAULT_MCP_URL})
   --base-url <url>         REST base (default ${DEFAULT_BASE_URL})
   --args <json>            Typed arguments object for a tool call
   --timeout <ms>           Request timeout (default 30000)
-  --raw                    Print the response body verbatim
+  --raw                    Print the response body verbatim (control
+                           characters escaped on a terminal)
   --compact                Print single-line JSON
   -h, --help               Show this help
   -v, --version            Print version
 
 Any other --key value pair becomes a tool/request parameter, e.g.
+  worldmonitor login
+  worldmonitor markets
   worldmonitor risk IR --api-key wm_xxx
   worldmonitor conflicts --country IR --limit 5 --api-key wm_xxx
   worldmonitor call get_market_data --asset_class crypto --api-key wm_xxx
   worldmonitor tools
 
-Get an API key at https://worldmonitor.app/pro · docs https://worldmonitor.app/docs/cli`;
+Sign in with worldmonitor login, or get an API key at https://worldmonitor.app/pro · docs https://worldmonitor.app/docs/cli`;

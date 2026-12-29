@@ -3,6 +3,7 @@ import type {
   GetChokepointStatusRequest,
   GetChokepointStatusResponse,
   ChokepointInfo,
+  ChokepointLiveMonitor,
   FlowSource,
 } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 
@@ -23,6 +24,7 @@ import { CHOKEPOINT_STATUS_KEY as REDIS_CACHE_KEY } from '../../../_shared/cache
 import { narrowFlowSource } from '../../../_shared/flow-source';
 const TRANSIT_SUMMARIES_KEY = 'supply_chain:transit-summaries:v1';
 const FLOWS_KEY = 'energy:chokepoint-flows:v1';
+const HORMUZ_MONITOR_KEY = 'supply_chain:hormuz_monitor:v1';
 // NOTE: historical fallback via supply_chain:portwatch:v1 / corridorrisk / chokepoint_transits
 // was removed — those keys are ~500KB each, and reading them on top of the already-large
 // transit-summaries payload was causing Vercel-edge Redis timeouts (1.5s budget) and pinning
@@ -187,23 +189,23 @@ interface TransitSummariesPayload {
 /**
  * Date the threat-level classifications and descriptions were last reviewed.
  * Review quarterly or whenever a major geopolitical shift occurs.
- * Source: Lloyd's Joint War Committee Listed Areas + OSINT.
+ * Source: Lloyd's Joint War Committee Listed Areas (JWLA-035, 16 Sep 2026) + OSINT.
  */
-export const THREAT_CONFIG_LAST_REVIEWED = '2026-03-04';
+export const THREAT_CONFIG_LAST_REVIEWED = '2026-11-25';
 
 export const CHOKEPOINTS: ChokepointConfig[] = [
-  { id: 'suez', name: 'Suez Canal', lat: 30.45, lon: 32.35, primaryKeywords: ['suez canal', 'suez'], areaKeywords: ['suez canal', 'suez', 'gulf of suez', 'red sea'], routes: ['China-Europe (Suez)', 'Gulf-Europe Oil', 'Qatar LNG-Europe'], threatLevel: 'high', threatDescription: 'JWC Listed Area — adjacent to active Red Sea conflict and Iran-Israel war spillover', directions: ['northbound', 'southbound'] },
+  { id: 'suez', name: 'Suez Canal', lat: 30.45, lon: 32.35, primaryKeywords: ['suez canal', 'suez'], areaKeywords: ['suez canal', 'suez', 'gulf of suez', 'red sea'], routes: ['China-Europe (Suez)', 'Gulf-Europe Oil', 'Qatar LNG-Europe'], threatLevel: 'elevated', threatDescription: 'Not a JWC Listed Area (Egyptian waters excluded); the listed Southern Red Sea begins south of 25.5°N, where Houthis threaten shipping and Saudi ports', directions: ['northbound', 'southbound'] },
   { id: 'malacca_strait', name: 'Strait of Malacca', lat: 2.5, lon: 101.5, primaryKeywords: ['strait of malacca', 'malacca'], areaKeywords: ['strait of malacca', 'malacca', 'singapore strait'], routes: ['China-Middle East Oil', 'China-Europe (via Suez)', 'Japan-Middle East Oil'], threatLevel: 'normal', threatDescription: '', directions: ['northbound', 'southbound'] },
-  { id: 'hormuz_strait', name: 'Strait of Hormuz', lat: 26.56, lon: 56.25, primaryKeywords: ['strait of hormuz', 'hormuz'], areaKeywords: ['strait of hormuz', 'hormuz', 'persian gulf', 'arabian gulf', 'gulf of oman', 'iran naval', 'iran military'], routes: ['Gulf Oil Exports', 'Qatar LNG', 'Iran Exports'], threatLevel: 'war_zone', threatDescription: 'Active conflict — Iran-Israel war; Iranian naval blockade risk and mines reported in Persian Gulf', directions: ['eastbound', 'westbound'] },
-  { id: 'bab_el_mandeb', name: 'Bab el-Mandeb', lat: 12.58, lon: 43.33, primaryKeywords: ['bab el-mandeb', 'bab al-mandab'], areaKeywords: ['bab el-mandeb', 'bab al-mandab', 'mandeb', 'aden', 'houthi', 'yemen', 'gulf of aden', 'red sea'], routes: ['Suez-Indian Ocean', 'Gulf-Europe Oil', 'Red Sea Transit'], threatLevel: 'critical', threatDescription: 'JWC Listed Area — active Houthi attacks on commercial shipping', directions: ['northbound', 'southbound'] },
+  { id: 'hormuz_strait', name: 'Strait of Hormuz', lat: 26.56, lon: 56.25, primaryKeywords: ['strait of hormuz', 'hormuz'], areaKeywords: ['strait of hormuz', 'hormuz', 'persian gulf', 'arabian gulf', 'gulf of oman', 'iran naval', 'iran military'], routes: ['Gulf Oil Exports', 'Qatar LNG', 'Iran Exports'], threatLevel: 'war_zone', threatDescription: 'JWC Listed Area — active US/Israel-Iran war; repeated attacks on merchant ships in and around the strait', directions: ['eastbound', 'westbound'] },
+  { id: 'bab_el_mandeb', name: 'Bab el-Mandeb', lat: 12.58, lon: 43.33, primaryKeywords: ['bab el-mandeb', 'bab al-mandab'], areaKeywords: ['bab el-mandeb', 'bab al-mandab', 'mandeb', 'aden', 'houthi', 'yemen', 'gulf of aden', 'red sea'], routes: ['Suez-Indian Ocean', 'Gulf-Europe Oil', 'Red Sea Transit'], threatLevel: 'critical', threatDescription: 'JWC Listed Area — Houthi maritime embargo on Saudi-linked shipping and attacks on tankers', directions: ['northbound', 'southbound'] },
   { id: 'panama', name: 'Panama Canal', lat: 9.08, lon: -79.68, primaryKeywords: ['panama canal'], areaKeywords: ['panama canal', 'panama'], routes: ['US East Coast-Asia', 'US East Coast-South America', 'Atlantic-Pacific Bulk'], threatLevel: 'normal', threatDescription: '', directions: ['northbound', 'southbound'] },
   { id: 'taiwan_strait', name: 'Taiwan Strait', lat: 24.0, lon: 119.5, primaryKeywords: ['taiwan strait', 'formosa'], areaKeywords: ['taiwan strait', 'formosa', 'taiwan', 'south china sea'], routes: ['China-Japan Trade', 'Korea-Southeast Asia', 'Pacific Semiconductor'], threatLevel: 'elevated', threatDescription: 'Cross-strait military tensions and PLA exercises', directions: ['northbound', 'southbound'] },
   { id: 'cape_of_good_hope', name: 'Cape of Good Hope', lat: -34.36, lon: 18.49, primaryKeywords: ['cape of good hope', 'good hope'], areaKeywords: ['cape of good hope', 'good hope', 'cape town', 'south africa', 'cape agulhas'], routes: ['Asia-Europe (Cape Route)', 'Gulf-Americas Oil', 'Suez Bypass'], threatLevel: 'normal', threatDescription: '', directions: ['eastbound', 'westbound'] },
   { id: 'gibraltar', name: 'Strait of Gibraltar', lat: 35.96, lon: -5.35, primaryKeywords: ['strait of gibraltar', 'gibraltar'], areaKeywords: ['strait of gibraltar', 'gibraltar', 'mediterranean', 'algeciras', 'tangier'], routes: ['Atlantic-Mediterranean', 'Gulf-Europe Oil (final leg)', 'India-Europe'], threatLevel: 'normal', threatDescription: '', directions: ['eastbound', 'westbound'] },
-  { id: 'bosphorus', name: 'Bosporus Strait', lat: 41.12, lon: 29.05, primaryKeywords: ['bosphorus', 'bosporus', 'dardanelles', 'canakkale', 'turkish straits'], areaKeywords: ['bosphorus', 'bosporus', 'dardanelles', 'canakkale', 'istanbul', 'marmara', 'black sea', 'turkish straits', 'gallipoli', 'aegean'], routes: ['Russia Black Sea Exports', 'Ukraine Grain', 'Caspian Oil Transit', 'Aegean-Marmara Transit'], threatLevel: 'elevated', threatDescription: 'Montreux Convention restrictions; elevated due to Russia-Ukraine war and periodic Turkish traffic controls', directions: ['northbound', 'southbound'] },
+  { id: 'bosphorus', name: 'Bosporus Strait', lat: 41.12, lon: 29.05, primaryKeywords: ['bosphorus', 'bosporus', 'dardanelles', 'canakkale', 'turkish straits'], areaKeywords: ['bosphorus', 'bosporus', 'dardanelles', 'canakkale', 'istanbul', 'marmara', 'black sea', 'turkish straits', 'gallipoli', 'aegean'], routes: ['Russia Black Sea Exports', 'Ukraine Grain', 'Caspian Oil Transit', 'Aegean-Marmara Transit'], threatLevel: 'elevated', threatDescription: 'Montreux Convention restrictions; Russia-Ukraine war risk in the Black Sea beyond Turkish waters and periodic Turkish traffic controls', directions: ['northbound', 'southbound'] },
   { id: 'korea_strait', name: 'Korea Strait', lat: 34.0, lon: 129.0, primaryKeywords: ['korea strait', 'tsushima strait'], areaKeywords: ['korea strait', 'tsushima', 'busan', 'shimonoseki', 'sea of japan', 'east sea'], routes: ['Japan-Korea Trade', 'China-Japan (alternate)', 'Pacific-East Asia'], threatLevel: 'normal', threatDescription: '', directions: ['northbound', 'southbound'] },
   { id: 'dover_strait', name: 'Dover Strait', lat: 51.05, lon: 1.45, primaryKeywords: ['dover strait', 'strait of dover', 'english channel'], areaKeywords: ['dover', 'calais', 'english channel', 'north sea', 'pas-de-calais'], routes: ['North Sea-Atlantic', 'Europe Intra-Trade', 'UK-Continental Europe'], threatLevel: 'normal', threatDescription: '', directions: ['northbound', 'southbound'] },
-  { id: 'kerch_strait', name: 'Kerch Strait', lat: 45.33, lon: 36.60, primaryKeywords: ['kerch strait', 'kerch bridge'], areaKeywords: ['kerch', 'crimea', 'azov', 'sea of azov', 'black sea'], routes: ['Ukraine Grain (Azov)', 'Russia Azov Ports', 'Crimea Supply'], threatLevel: 'war_zone', threatDescription: 'Active conflict zone; Russia controls Kerch Bridge; Ukraine grain exports via Azov severely restricted', directions: ['northbound', 'southbound'] },
+  { id: 'kerch_strait', name: 'Kerch Strait', lat: 45.33, lon: 36.60, primaryKeywords: ['kerch strait', 'kerch bridge'], areaKeywords: ['kerch', 'crimea', 'azov', 'sea of azov', 'black sea'], routes: ['Ukraine Grain (Azov)', 'Russia Azov Ports', 'Crimea Supply'], threatLevel: 'war_zone', threatDescription: 'JWC Listed Area — active Russia-Ukraine war; November 2026 strikes dropped a Kerch Bridge span into the strait, disrupting Black Sea-Azov shipping', directions: ['northbound', 'southbound'] },
   { id: 'lombok_strait', name: 'Lombok Strait', lat: -8.47, lon: 115.72, primaryKeywords: ['lombok strait'], areaKeywords: ['lombok', 'bali', 'indonesia', 'nusa tenggara'], routes: ['Malacca Bypass (VLCCs)', 'Australia-Asia', 'Indian Ocean-Pacific'], threatLevel: 'normal', threatDescription: '', directions: ['northbound', 'southbound'] },
 ];
 
@@ -331,12 +333,6 @@ function makeInternalCtx(): { request: Request; pathParams: Record<string, strin
   return { request: new Request('http://internal'), pathParams: {}, headers: {} };
 }
 
-interface ChokepointFetchResult {
-  chokepoints: ChokepointInfo[];
-  sourceCoverageIncomplete: boolean;
-  hasAnyPublishedSource: boolean;
-}
-
 interface FlowEstimateEntry { currentMbd: number; baselineMbd: number; flowRatio: number; disrupted: boolean; source: string; hazardAlertLevel: string | null; hazardAlertName: string | null; latestDate?: string | null }
 
 // The taxonomy record lives in server/_shared/flow-source.ts (#6113) so this
@@ -414,10 +410,106 @@ function narrowServedSources(response: GetChokepointStatusResponse): GetChokepoi
   };
 }
 
-async function fetchChokepointData(): Promise<ChokepointFetchResult> {
+interface HormuzMonitorBlob {
+  lastPoll?: string;
+  hormuz?: {
+    summary?: {
+      totalCrossings?: number;
+      inbound?: number;
+      outbound?: number;
+      outboundIran?: number;
+      outboundOman?: number;
+      outboundUnidentified?: number;
+      inStrait?: number;
+    };
+    flows?: {
+      strait24hMbd?: number;
+      strait7dAvgMbd?: number;
+      fujairah7dAvgMbd?: number;
+      stsExports7dAvgMbd?: number;
+      totalMeasured7dAvgMbd?: number;
+      gas7dAvgKt?: number;
+      dryCargo24hKt?: number;
+    };
+    sanctionedCrossings24h?: number;
+  };
+  bab?: {
+    lastPoll?: string;
+    summary?: {
+      totalCrossings?: number;
+      northbound?: number;
+      southbound?: number;
+      inStrait?: number;
+      oilBarrels24h?: number;
+      oil7dAvgMbd?: number;
+      gasTons24h?: number;
+    };
+  } | null;
+}
+
+const finite = (v: unknown, fallback = 0): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+const HORMUZ_MONITOR_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6h — matches seeder maxContentAgeMin: 360
+const HORMUZ_MONITOR_MAX_FUTURE_SKEW_MS = 15 * 60 * 1000;
+
+function isMonitorFresh(lastPoll: string | undefined, fetchedAt: unknown, nowMs: number): boolean {
+  const pollMs = typeof lastPoll === 'string' && lastPoll.trim() ? Date.parse(lastPoll) : NaN;
+  const ts = Number.isFinite(pollMs) && pollMs > 0
+    ? pollMs
+    : (typeof fetchedAt === 'number' && Number.isFinite(fetchedAt) && fetchedAt > 0 ? fetchedAt : NaN);
+  if (!Number.isFinite(ts)) return false;
+  return ts <= nowMs + HORMUZ_MONITOR_MAX_FUTURE_SKEW_MS && nowMs - ts <= HORMUZ_MONITOR_MAX_AGE_MS;
+}
+
+export function buildChokepointLiveMonitor(
+  cpId: string,
+  rawMonitor: unknown,
+  nowMs = Date.now(),
+): ChokepointLiveMonitor | undefined {
+  if (!rawMonitor || typeof rawMonitor !== 'object') return undefined;
+  const maybeEnv = rawMonitor as Record<string, unknown>;
+  const blob = (maybeEnv.data && typeof maybeEnv.data === 'object' && '_seed' in maybeEnv
+    ? maybeEnv.data
+    : maybeEnv) as HormuzMonitorBlob & { fetchedAt?: unknown };
+
+  if (cpId === 'hormuz_strait') {
+    if (!isMonitorFresh(blob.lastPoll, blob.fetchedAt, nowMs)) return undefined;
+    const s = blob.hormuz?.summary;
+    const f = blob.hormuz?.flows;
+    if (!s || !f) return undefined;
+    const bypass7d = Math.round((finite(f.fujairah7dAvgMbd) + finite(f.stsExports7dAvgMbd)) * 100) / 100;
+    return {
+      in24h: Math.round(finite(s.inbound)),
+      out24h: Math.round(finite(s.outbound)),
+      oil7d: finite(f.strait7dAvgMbd),
+      bypass7d,
+      darkOut: Math.round(finite(s.outboundUnidentified)),
+    };
+  }
+
+  if (cpId === 'bab_el_mandeb') {
+    if (!isMonitorFresh(blob.bab?.lastPoll ?? blob.lastPoll, blob.fetchedAt, nowMs)) return undefined;
+    const s = blob.bab?.summary;
+    if (!s) return undefined;
+    return {
+      in24h: Math.round(finite(s.northbound)),
+      out24h: Math.round(finite(s.southbound)),
+      oil7d: finite(s.oil7dAvgMbd),
+      bypass7d: 0,
+      darkOut: 0,
+    };
+  }
+
+  return undefined;
+}
+
+async function fetchChokepointData() {
   const ctx = makeInternalCtx();
 
-  const [navResult, vesselResult, transitSummariesData, flowsData] = await Promise.all([
+  const [navResult, vesselResult, transitSummariesData, flowsData, hormuzMonitorRaw] = await Promise.all([
     listNavigationalWarnings(ctx, { area: '', pageSize: 0, cursor: '' }).catch((): ListNavigationalWarningsResponse => ({ warnings: [], pagination: undefined, dataAvailable: false })),
     // All-zero bbox = "no filter, full snapshot" per the new bbox extractor
     // in get-vessel-snapshot.ts. Previously this passed (-90, -180, 90, 180)
@@ -429,19 +521,19 @@ async function fetchChokepointData(): Promise<ChokepointFetchResult> {
     getVesselSnapshot(ctx, { neLat: 0, neLon: 0, swLat: 0, swLon: 0, includeCandidates: false, includeTankers: false }).catch((): GetVesselSnapshotResponse => ({ snapshot: undefined, fetchedAt: 0, dataAvailable: false })),
     getCachedJson(TRANSIT_SUMMARIES_KEY, true).catch(() => null) as Promise<TransitSummariesPayload | null>,
     getCachedJson(FLOWS_KEY, true).catch(() => null) as Promise<Record<string, FlowEstimateEntry> | null>,
+    getCachedJson(HORMUZ_MONITOR_KEY, true).catch(() => null),
   ]);
 
   const summaries = transitSummariesData?.summaries ?? {};
-  const transitSummariesMissing = Object.keys(summaries).length === 0;
-
   const warnings = navResult.warnings || [];
   const disruptions: AisDisruption[] = vesselResult.snapshot?.disruptions || [];
   const navigationalWarningsAvailable = navResult.dataAvailable === true;
   const aisSnapshotAvailable = vesselResult.dataAvailable === true;
 
-  const sourceCoverageIncomplete = transitSummariesMissing
-    || !navigationalWarningsAvailable
-    || !aisSnapshotAvailable;
+  const missingInputs: string[] = [];
+  if (!navigationalWarningsAvailable) missingInputs.push('navigationalWarnings');
+  if (!aisSnapshotAvailable) missingInputs.push('aisSnapshot');
+  const sharedSourceMissing = missingInputs.length > 0;
   const warningsByChokepoint = groupWarningsByChokepoint(warnings);
   const disruptionsByChokepoint = groupDisruptionsByChokepoint(disruptions);
   const threatConfigFresh = isThreatConfigFresh();
@@ -475,9 +567,12 @@ async function fetchChokepointData(): Promise<ChokepointFetchResult> {
       descriptions.push(`Traffic down ${anomaly.dropPct}% vs 30-day baseline, vessels may be transiting dark (AIS off)`);
     }
     if (descriptions.length === 0) {
-      descriptions.push(sourceCoverageIncomplete || !transitMovementAvailable
+      descriptions.push(sharedSourceMissing || !transitMovementAvailable
         ? 'No active disruptions reported by available sources; source coverage incomplete'
         : 'No active disruptions');
+    }
+    if (!navigationalWarningsAvailable) {
+      descriptions.push('Navigation warnings unavailable; disruption score is a lower bound');
     }
     if (!threatConfigFresh) {
       descriptions.push(THREAT_CONFIG_STALE_NOTE);
@@ -546,18 +641,20 @@ async function fetchChokepointData(): Promise<ChokepointFetchResult> {
         latestDate: flowsData[cp.id]!.latestDate ?? '',
       } : undefined,
       warRiskTier: threatLevelToWarRiskTier(cp.threatLevel),
+      liveMonitor: buildChokepointLiveMonitor(cp.id, hormuzMonitorRaw),
     };
   });
 
-  const hasAnyPublishedSource = navigationalWarningsAvailable
-    || aisSnapshotAvailable
-    || chokepoints.some((cp) => (
-      cp.transitSummary?.dataAvailable === true
-      || cp.transitSummary?.todayCountsAvailable === true
-      || cp.flowEstimate !== undefined
-    ));
+  const usableCount = chokepoints.filter(cp =>
+    cp.navigationalWarningsAvailable || cp.aisSnapshotAvailable
+    || cp.transitSummary?.dataAvailable || cp.transitSummary?.todayCountsAvailable
+    || cp.flowEstimate !== undefined
+  ).length;
 
-  return { chokepoints, sourceCoverageIncomplete, hasAnyPublishedSource };
+  const missingTransit = chokepoints.filter(cp => !cp.transitSummary?.dataAvailable);
+  if (missingTransit.length) missingInputs.push('transit');
+  const uncoveredIds = (sharedSourceMissing ? chokepoints : missingTransit).map(cp => cp.id);
+  return { chokepoints, usableCount, missingInputs, uncoveredIds };
 }
 
 export async function getChokepointStatus(
@@ -569,53 +666,26 @@ export async function getChokepointStatus(
       REDIS_CACHE_KEY,
       REDIS_CACHE_TTL,
       async () => {
-        const { chokepoints, sourceCoverageIncomplete, hasAnyPublishedSource } = await fetchChokepointData();
-        if (!hasAnyPublishedSource) return null;
-        // recordCount reflects the count of chokepoints with complete upstream data
-        // (not the canonical shape size — always 13). Lets api/health.js
-        // distinguish 13/13 healthy from a row-local transit shortfall or a
-        // global navigation/AIS outage through the minRecordCount threshold.
-        const coveredCount = chokepoints.filter((c) => (
-          c.transitSummary?.dataAvailable === true
-          && c.navigationalWarningsAvailable === true
-          && c.aisSnapshotAvailable === true
-        )).length;
-        // Persist WHICH ones are uncovered alongside the count. recordCount=11
-        // says two are missing and never which two, and the upstream usually
-        // recovers before anyone looks — on 2026-08-25 the partial ran ~4.5h and
-        // was already healthy by the time it was investigated. Bounded by the
-        // canonical set, so this cannot grow past 13 short ids.
-        const uncoveredIds = chokepoints
-          .filter((c) => (
-            c.transitSummary?.dataAvailable !== true
-            || c.navigationalWarningsAvailable !== true
-            || c.aisSnapshotAvailable !== true
-          ))
-          .map((c) => c.id);
-        // Response-level signal: if any canonical chokepoint lost upstream,
-        // flip upstreamUnavailable so clients can show a partial-coverage
-        // banner without breaking the cached response (data still useful).
-        const partialCoverage = coveredCount < chokepoints.length;
+        const { chokepoints, usableCount, missingInputs, uncoveredIds } = await fetchChokepointData();
+        if (!usableCount) return null;
+        const coveredCount = chokepoints.length - uncoveredIds.length;
         const response = {
           chokepoints,
           fetchedAt: new Date().toISOString(),
-          upstreamUnavailable: sourceCoverageIncomplete || partialCoverage,
+          upstreamUnavailable: missingInputs.length > 0,
         };
-        // Operator-facing only: api/health.js classifies this probe from
-        // minRecordCount and is deliberately left alone. Routing it through
-        // projectFailedDatasets would have surfaced it in the payload but also
-        // forced seedError, turning an upstream COVERAGE_PARTIAL into a
-        // SEED_ERROR — the wrong severity for a partial that self-heals.
-        // Healthy refreshes must still preserve the last shortfall — a full
-        // Redis SET that omits uncoveredChokepoints would erase the diagnostic
-        // the moment PortWatch recovers.
+        // Only uncovered IDs carry forward. Counts and missing inputs describe this refresh.
         void (async () => {
           const previous = uncoveredIds.length === 0
             ? await getCachedJson(CHOKEPOINT_SEED_META_KEY)
             : null;
           await setCachedJson(
             CHOKEPOINT_SEED_META_KEY,
-            buildChokepointSeedMeta(coveredCount, uncoveredIds, previous, Date.now()),
+            {
+              ...buildChokepointSeedMeta(coveredCount, uncoveredIds, previous, Date.now()),
+              usableCount,
+              missingInputs,
+            },
             CHOKEPOINT_SEED_META_TTL_SECONDS,
           );
         })().catch(() => {});

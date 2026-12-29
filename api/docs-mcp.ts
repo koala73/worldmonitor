@@ -1,6 +1,6 @@
 // First-party facade for the documentation MCP server at /docs/mcp
-// (vercel.json rewrite → /api/docs-mcp, ahead of the /docs/:match* Mintlify
-// rewrite). The upstream Mintlify server answers protocol-level failures —
+// (vercel.json rewrite → /api/docs-mcp). The upstream Mintlify server answers
+// protocol-level failures —
 // unknown tool, invalid arguments — as tool *results* (`result.isError: true`
 // with the code buried in `structuredContent`) instead of top-level JSON-RPC
 // error objects, which agents (and the orank "MCP error handling" check)
@@ -21,11 +21,13 @@ import { ENDPOINT_RATE_POLICIES, checkScopedRateLimit, checkIpScopedEdgeProof, g
 import { readBoundedRequestBody, RequestBodyTooLargeError } from './mcp/bounded-body';
 import { MAX_JSON_RPC_BODY_BYTES } from './mcp/body-limits';
 import { safeJsonRpcId } from './mcp/utils';
+import { anyAbortSignal } from './_abort-signal.js';
 
 export const config = { runtime: 'edge' };
 
 const UPSTREAM_URL = 'https://worldmonitor.mintlify.dev/docs/mcp';
 const UPSTREAM_TIMEOUT_MS = 30_000;
+const BROWSER_DOCS_PATH = '/docs/mcp-quickstart';
 const RATE_LIMIT_ERROR_CODE = -32029; // JSON-RPC code mirrored from api/mcp.ts
 
 const RATE_LIMIT_SCOPE = '/api/docs-mcp';
@@ -73,6 +75,7 @@ const STRIPPED_RESPONSE_HEADERS = new Set([
   'content-length',
   'transfer-encoding',
   'connection',
+  'set-cookie',
   'cache-control',
   'cdn-cache-control',
   'vercel-cdn-cache-control',
@@ -307,6 +310,17 @@ export default async function handler(req: Request): Promise<Response> {
     return jsonRpcErrorResponse(405, null, -32600, `Method ${req.method} not allowed`, { Allow: 'GET, POST, DELETE, OPTIONS' });
   }
 
+  // People link and type /docs/mcp expecting a docs page. A browser page load
+  // asks for text/html; an MCP client's GET asks for text/event-stream. Send
+  // the browser to the human guide instead of the endpoint's JSON.
+  const accept = (req.headers.get('accept') ?? '').toLowerCase();
+  if (req.method === 'GET' && accept.includes('text/html') && !accept.includes('text/event-stream')) {
+    return new Response(null, {
+      status: 302,
+      headers: withCors({ Location: BROWSER_DOCS_PATH, 'Cache-Control': 'no-store', Vary: 'Accept' }),
+    });
+  }
+
   if (req.method !== 'POST') {
     const limited = await docsMcpRateLimitResponse(req, null);
     if (limited) return limited;
@@ -315,7 +329,7 @@ export default async function handler(req: Request): Promise<Response> {
     const upstream = await fetch(UPSTREAM_URL, {
       // SSE clients reconnect; cap one listening session without applying the
       // short JSON-RPC budget to an otherwise healthy stream.
-      signal: AbortSignal.any([req.signal, AbortSignal.timeout(req.method === 'GET' ? 300_000 : 15_000)]),
+      signal: anyAbortSignal([req.signal, AbortSignal.timeout(req.method === 'GET' ? 300_000 : 15_000)]),
       method: req.method,
       headers: upstreamRequestHeaders(req),
     });

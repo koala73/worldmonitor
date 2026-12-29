@@ -1,5 +1,6 @@
 import { subscribeAuthState, type AuthSession } from '@/services/auth-state';
 import { isClerkAuthEnabled, mountUserButton, openSignIn } from '@/services/clerk';
+import { mayHaveClerkSession } from '@/services/clerk-session-hint';
 import { t } from '@/services/i18n';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 
@@ -7,12 +8,13 @@ export class AuthHeaderWidget {
   private container: HTMLElement;
   private unsubscribeAuth: (() => void) | null = null;
   private unmountUserButton: (() => void) | null = null;
-  private onSignInClick?: () => void;
+  private onSignInClick?: () => void | Promise<void>;
   private onSettingsClick?: () => void;
   private onBillingClick?: () => void;
+  private signInBtn: HTMLButtonElement | null = null;
 
   constructor(
-    onSignInClick?: () => void,
+    onSignInClick?: () => void | Promise<void>,
     onSettingsClick?: () => void,
     onBillingClick?: () => void,
   ) {
@@ -24,7 +26,12 @@ export class AuthHeaderWidget {
 
     this.unsubscribeAuth = subscribeAuthState((state: AuthSession) => {
       if (state.isPending) {
-        this.renderPending();
+        // Clerk loads on idle, often seconds after the header (#12481). With no
+        // Clerk session cookie the visitor is almost surely signed out, so give
+        // them the working button now; a click force-loads Clerk. A possible
+        // session keeps the placeholder so the avatar does not replace Sign In.
+        if (isClerkAuthEnabled() && !mayHaveClerkSession()) this.render(state);
+        else this.renderPending();
         return;
       }
       this.render(state);
@@ -45,6 +52,10 @@ export class AuthHeaderWidget {
   }
 
   private render(state: AuthSession): void {
+    // Clerk confirmed the visitor the early button assumed: keep that node, so
+    // focus and any in-flight click survive the settle.
+    if (!state.user && this.signInBtn) return;
+    this.signInBtn = null;
     this.unmountUserButton?.();
     this.unmountUserButton = null;
     this.container.classList.remove('auth-header-widget-pending');
@@ -59,6 +70,7 @@ export class AuthHeaderWidget {
   }
 
   private renderPending(): void {
+    this.signInBtn = null;
     this.unmountUserButton?.();
     this.unmountUserButton = null;
     this.container.classList.add('auth-header-widget-pending');
@@ -90,10 +102,22 @@ export class AuthHeaderWidget {
     signInBtn.className = 'auth-signin-btn';
     signInBtn.textContent = t('auth.signIn');
     signInBtn.addEventListener('click', () => {
-      if (this.onSignInClick) this.onSignInClick();
-      else openSignIn();
+      // Before Clerk loads, the open waits on the SDK download. Show that the
+      // click registered, and drop repeats that would open a second modal.
+      if (signInBtn.getAttribute('aria-busy') === 'true') return;
+      signInBtn.setAttribute('aria-busy', 'true');
+      const done = () => signInBtn.removeAttribute('aria-busy');
+      let opened: void | Promise<void>;
+      try {
+        opened = this.onSignInClick ? this.onSignInClick() : openSignIn();
+      } catch (err) {
+        done();
+        throw err;
+      }
+      void Promise.resolve(opened).finally(done);
     });
     this.container.appendChild(signInBtn);
+    this.signInBtn = signInBtn;
   }
 
   private renderSignedIn(): void {

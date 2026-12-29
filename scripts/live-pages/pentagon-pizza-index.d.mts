@@ -17,6 +17,9 @@ export const PIZZA_INDEX_SLUG: string;
 export const PIZZA_INDEX_PAGE_PATH: string;
 export const PIZZA_INDEX_STATUS_PATH: string;
 export const MAX_PUBLISHED_PIZZA_INDEX_AGE_MS: number;
+export function pizzaIndexLiveMeta(
+  reading: PizzaIndexView | PizzaIndexRecord | null,
+): { title: string; description: string } | null;
 export function pizzaIndexReading(payload: unknown, now?: number): PizzaIndexView | null;
 export function pizzaIndexRecord(view: PizzaIndexView | PizzaIndexRecord): PizzaIndexRecord;
 export function publishedPizzaIndex(livePulse: unknown, now?: number): PizzaIndexRecord | null;

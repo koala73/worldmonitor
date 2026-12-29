@@ -10,8 +10,10 @@ import {
   countFreePanelCapUsage,
   enforceFreePanelLimit,
   getEffectivePanelConfig,
+  getInitialPanelSettingsForVariant,
   isFreePanelCapCounted,
   restoreFreeMapPanelAccess,
+  resolvePanelDisplayName,
   restoreProGatedPanels,
   shouldDeferFreeTierEnforcement,
   userSetPanelEnabled,
@@ -31,6 +33,21 @@ describe('variant panel config resolution', () => {
     assert.equal(giving.name, 'Global Giving');
     assert.equal(giving.enabled, true);
     assert.equal(giving.priority, 1);
+  });
+
+  it('configures the Energy Atlas Energy Complex panel under the name its header renders', () => {
+    const en = JSON.parse(src('src/locales/en.json'));
+    const translate = (key: string): string => key.split('.').reduce((node, part) => node?.[part], en) ?? key;
+    const configured = getEffectivePanelConfig('energy-complex', 'energy').name;
+    assert.equal(configured, resolvePanelDisplayName('energy-complex', 'energy', translate, configured));
+  });
+
+  it('names the energy commodities panel the way its header renders, with WTI, Brent and NatGas in the energy complex', () => {
+    const en = JSON.parse(src('src/locales/en.json')) as { panels: Record<string, string> };
+    const energy = getInitialPanelSettingsForVariant('energy');
+
+    assert.equal(energy.commodities?.name, en.panels.commodities);
+    assert.equal(energy['energy-complex']?.enabled, true);
   });
 
   it('preserves commodity and energy labels for shared supply-chain panels', () => {
@@ -63,7 +80,11 @@ describe('variant panel config resolution', () => {
     const forecast = getEffectivePanelConfig('forecast', 'happy');
 
     assert.equal(forecast.name, 'AI Forecasts');
-    assert.equal(forecast.enabled, true);
+    assert.equal(forecast.enabled, false);
+
+    const politics = getEffectivePanelConfig('politics', 'happy');
+    assert.equal(politics.name, 'World News');
+    assert.equal(politics.enabled, true);
   });
 
   it('applies variant overrides on top of the variant-specific base config', () => {
@@ -74,24 +95,113 @@ describe('variant panel config resolution', () => {
     assert.equal(financeMap.priority, 1);
   });
 
-  it('keeps the global map available when free-tier defaults are clamped', () => {
-    const fullDefaults = Object.fromEntries(
-      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full') }]),
+  it('keeps the global map available when over-cap free-tier layouts are clamped', () => {
+    const allFullEnabled = Object.fromEntries(
+      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full'), enabled: true }]),
     );
 
-    const clamped = enforceFreePanelLimit(fullDefaults, false);
+    const clamped = enforceFreePanelLimit(allFullEnabled, false);
 
     assert.equal(clamped.map?.enabled, true);
     assert.equal(countFreePanelCapUsage(clamped), FREE_MAX_PANELS);
   });
 
-  it('restores stale over-cap free layouts where the cap disabled the map', () => {
-    const fullDefaults = Object.fromEntries(
-      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full') }]),
+  it('excludes locked Pro teaser panels from the free-tier 40-panel cap while still counting enhanced panels', () => {
+    const lockedCatalogKeys = [
+      'stock-analysis',
+      'stock-backtest',
+      'daily-market-brief',
+      'chat-analyst',
+      'global-procurement',
+      'trade-policy',
+      'latest-brief',
+      'market-implications',
+      'wsb-ticker-scanner',
+      'regional-intelligence',
+      'deduction',
+    ];
+    for (const key of lockedCatalogKeys) {
+      assert.equal(isFreePanelCapCounted(key), false, `${key} should be excluded from free panel cap`);
+      assert.equal(
+        isFreePanelCapCounted(key, { premium: undefined }),
+        false,
+        `${key} should stay excluded even when stored config lacks premium metadata`,
+      );
+    }
+
+    // Synthetic locked vs enhanced vs plain configs (for tests / non-catalog keys)
+    assert.equal(isFreePanelCapCounted('synthetic-locked', { premium: 'locked' }), false);
+    assert.equal(isFreePanelCapCounted('synthetic-enhanced', { premium: 'enhanced' }), true);
+    assert.equal(isFreePanelCapCounted('synthetic-free', {}), true);
+
+    // Enhanced and free catalog panels MUST still count against the 40-panel cap
+    for (const key of ['cii', 'strategic-risk', 'gdelt-intel', 'supply-chain', 'forecast', 'markets']) {
+      assert.equal(isFreePanelCapCounted(key), true, `${key} is usable on Free and must count toward the cap`);
+    }
+
+    // countFreePanelCapUsage excludes locked teasers but counts enhanced + free panels
+    const mixed: Record<string, { name: string; enabled: boolean; priority: number; premium?: 'locked' | 'enhanced' }> = {
+      map: { name: 'Global Map', enabled: true, priority: 1 },
+      'cw-custom': { name: 'Custom', enabled: true, priority: 1 },
+      'stock-analysis': { name: 'Stock Analysis', enabled: true, priority: 1, premium: 'locked' },
+      'trade-policy': { name: 'Trade Policy', enabled: true, priority: 1 }, // stripped stored premium
+      'synthetic-locked': { name: 'Synthetic Locked', enabled: true, priority: 1, premium: 'locked' },
+      'synthetic-enhanced': { name: 'Synthetic Enhanced', enabled: true, priority: 1, premium: 'enhanced' },
+      cii: { name: 'Country Instability', enabled: true, priority: 1, premium: 'enhanced' },
+      markets: { name: 'Markets', enabled: true, priority: 1 },
+    };
+    assert.equal(countFreePanelCapUsage(mixed), 3);
+
+    // enforceFreePanelLimit on an over-cap full layout keeps 40 genuinely free panels
+    // enabled (not 32 free + 8 locked) and leaves locked teaser panels untouched without proGated.
+    const allFullEnabled = Object.fromEntries(
+      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full'), enabled: true }]),
     );
-    const stale = enforceFreePanelLimit(fullDefaults, false);
+    const clamped = enforceFreePanelLimit(allFullEnabled, false, 'full');
+    const enabledFreePanels = Object.entries(clamped).filter(([key, cfg]) =>
+      cfg.enabled && key !== 'map' && key !== 'investigation-war-room' && !key.startsWith('cw-') && getEffectivePanelConfig(key, 'full').premium !== 'locked'
+    );
+    assert.equal(enabledFreePanels.length, FREE_MAX_PANELS);
+    assert.equal(countFreePanelCapUsage(clamped, 'full'), FREE_MAX_PANELS);
+    assert.equal(clamped['investigation-war-room']?.enabled, true);
+    assert.equal(clamped['investigation-war-room']?.proGated, undefined);
+
+    for (const key of lockedCatalogKeys) {
+      const defaultCfg = allFullEnabled[key];
+      if (!defaultCfg) continue;
+      assert.equal(
+        clamped[key]?.enabled,
+        defaultCfg.enabled,
+        `locked teaser ${key} must keep its enabled state under free cap`,
+      );
+      assert.equal(
+        clamped[key]?.proGated,
+        undefined,
+        `locked teaser ${key} must not be stamped proGated by the free count cap`,
+      );
+    }
+
+    // Finance variant also keeps 40 genuinely free panels + locked teasers untouched
+    const financeDefaults = Object.fromEntries(
+      VARIANT_DEFAULTS.finance.map((key) => [key, { ...getEffectivePanelConfig(key, 'finance') }]),
+    );
+    const clampedFinance = enforceFreePanelLimit(financeDefaults, false, 'finance');
+    const enabledFinanceFree = Object.entries(clampedFinance).filter(([key, cfg]) =>
+      cfg.enabled && key !== 'map' && !key.startsWith('cw-') && getEffectivePanelConfig(key, 'finance').premium !== 'locked'
+    );
+    assert.equal(enabledFinanceFree.length, FREE_MAX_PANELS);
+    assert.equal(countFreePanelCapUsage(clampedFinance, 'finance'), FREE_MAX_PANELS);
+    assert.equal(clampedFinance['stock-analysis']?.enabled, true);
+    assert.equal(clampedFinance['stock-analysis']?.proGated, undefined);
+  });
+
+  it('restores stale over-cap free layouts where the cap disabled the map', () => {
+    const allFullEnabled = Object.fromEntries(
+      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full'), enabled: true }]),
+    );
+    const stale = enforceFreePanelLimit(allFullEnabled, false);
     stale.map = { ...stale.map!, enabled: false };
-    const disabledCapPanel = Object.entries(fullDefaults).find(([key, panel]) =>
+    const disabledCapPanel = Object.entries(allFullEnabled).find(([key, panel]) =>
       isFreePanelCapCounted(key) && panel.enabled && !stale[key]?.enabled
     );
     assert.ok(disabledCapPanel, 'fixture should include a disabled over-cap panel');
@@ -105,10 +215,10 @@ describe('variant panel config resolution', () => {
   });
 
   it('does not force-enable a manually hidden map when the free layout is exactly at cap', () => {
-    const fullDefaults = Object.fromEntries(
-      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full') }]),
+    const allFullEnabled = Object.fromEntries(
+      VARIANT_DEFAULTS.full.map((key) => [key, { ...getEffectivePanelConfig(key, 'full'), enabled: true }]),
     );
-    const atCap = enforceFreePanelLimit(fullDefaults, false);
+    const atCap = enforceFreePanelLimit(allFullEnabled, false);
     atCap.map = { ...atCap.map!, enabled: false };
 
     const restored = restoreFreeMapPanelAccess(atCap);

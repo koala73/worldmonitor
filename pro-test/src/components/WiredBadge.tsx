@@ -6,8 +6,8 @@ export const WiredBadge = () => (
     href="https://www.wired.com/story/world-monitor-elie-habib/"
     target="_blank"
     rel="noreferrer"
-    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-wm-border bg-wm-card/50 text-wm-muted text-xs font-mono hover:border-wm-green/30 hover:text-wm-text transition-colors"
+    className="inline-flex items-center gap-1.5 text-xs font-mono text-wm-muted hover:text-wm-text transition-colors"
   >
-    {t('wired.asFeaturedIn')} <span className="text-wm-text font-bold">WIRED</span> <ExternalLink className="w-3 h-3" aria-hidden="true" />
+    {t('wired.asFeaturedIn')} <span className="text-wm-text font-medium">WIRED</span> <ExternalLink className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
   </a>
 );

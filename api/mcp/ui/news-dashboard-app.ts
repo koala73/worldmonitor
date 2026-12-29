@@ -2,11 +2,13 @@ import { rpcError, rpcOk } from '../rpc';
 import { UI_DOMAIN, UI_RESOURCE_MIME_TYPE } from './shell';
 import { buildPluginShell } from './_plugin-loader';
 
-// v4 carries preferredDisplayMode; hosts cache resource metadata by URI, so a new URI is how installed connectors pick it up.
-export const COUNTRY_VIEW_UI_URI = 'ui://worldmonitor/country-view-v4.html';
-export const NEWS_DASHBOARD_UI_URI = 'ui://worldmonitor/news-dashboard-v4.html';
-export const PREVIOUS_COUNTRY_VIEW_UI_URI = 'ui://worldmonitor/country-view-v3.html';
-export const PREVIOUS_NEWS_DASHBOARD_UI_URI = 'ui://worldmonitor/news-dashboard-v3.html';
+// v5 adds ChatGPT's _meta["openai/ui"] display modes; hosts cache resource metadata by URI, so a new URI is how installed connectors pick it up.
+export const COUNTRY_VIEW_UI_URI = 'ui://worldmonitor/country-view-v5.html';
+export const NEWS_DASHBOARD_UI_URI = 'ui://worldmonitor/news-dashboard-v5.html';
+export const PREVIOUS_COUNTRY_VIEW_UI_URI = 'ui://worldmonitor/country-view-v4.html';
+export const PREVIOUS_NEWS_DASHBOARD_UI_URI = 'ui://worldmonitor/news-dashboard-v4.html';
+export const LEGACY_COUNTRY_VIEW_V3_UI_URI = 'ui://worldmonitor/country-view-v3.html';
+export const LEGACY_NEWS_DASHBOARD_V3_UI_URI = 'ui://worldmonitor/news-dashboard-v3.html';
 export const LEGACY_COUNTRY_VIEW_V2_UI_URI = 'ui://worldmonitor/country-view-v2.html';
 export const LEGACY_NEWS_DASHBOARD_V2_UI_URI = 'ui://worldmonitor/news-dashboard-v2.html';
 export const LEGACY_COUNTRY_VIEW_UI_URI = 'ui://worldmonitor/country-view-v1.html';
@@ -24,8 +26,12 @@ const MAP_ASSET_ORIGINS = [
 // (MCP Apps spec, Host Behavior), which covers the inline SVG icons in the view
 // CSS, and a bare scheme here would also widen script-src and style-src.
 // preferredDisplayMode asks Claude to open the view in its side panel; hosts without one render inline.
+// ChatGPT reads display modes from _meta["openai/ui"] on the resource instead, and renders inline when it is absent.
+const CHATGPT_FULLSCREEN = { availableDisplayModes: ['inline', 'fullscreen'], preferredDisplayMode: 'fullscreen' };
+
 export const NEWS_DASHBOARD_META = {
   'openai/widgetDescription': 'Shows WorldMonitor news panels and an interactive hazard map for the requested query, with local topic, filter and layer navigation.',
+  'openai/ui': CHATGPT_FULLSCREEN,
   ui: {
     domain: UI_DOMAIN,
     preferredDisplayMode: 'fullscreen',
@@ -41,6 +47,7 @@ export const NEWS_DASHBOARD_META = {
 
 export const COUNTRY_VIEW_META = {
   'openai/widgetDescription': 'Shows a shared country deep dive whose sections load progressively for signed-in users.',
+  'openai/ui': CHATGPT_FULLSCREEN,
   ui: { domain: UI_DOMAIN, preferredDisplayMode: 'fullscreen', csp: { connectDomains: [ASSET_ORIGIN], resourceDomains: [ASSET_ORIGIN, 'https://upload.wikimedia.org'], frameDomains: [], baseUriDomains: [ASSET_ORIGIN] }, prefersBorder: true },
 };
 
@@ -49,15 +56,15 @@ export const MARKET_RADAR_META = {
   ui: { domain: UI_DOMAIN, csp: { connectDomains: [ASSET_ORIGIN], resourceDomains: [ASSET_ORIGIN], frameDomains: [], baseUriDomains: [ASSET_ORIGIN] }, prefersBorder: true },
 };
 
-export async function readNewsDashboard(id: unknown, corsHeaders: Record<string, string>, uri = NEWS_DASHBOARD_UI_URI): Promise<Response> {
-  return readPluginDocument(id, corsHeaders, 'plugin.html', 'pluginRoot', uri);
+export async function readNewsDashboard(id: unknown, corsHeaders: Record<string, string>, uri = NEWS_DASHBOARD_UI_URI, informOnly = false): Promise<Response> {
+  return readPluginDocument(id, corsHeaders, 'plugin.html', 'pluginRoot', uri, informOnly);
 }
 
-export async function readCountryView(id: unknown, corsHeaders: Record<string, string>, uri = COUNTRY_VIEW_UI_URI): Promise<Response> {
-  return readPluginDocument(id, corsHeaders, 'country.html', 'countryRoot', uri);
+export async function readCountryView(id: unknown, corsHeaders: Record<string, string>, uri = COUNTRY_VIEW_UI_URI, informOnly = false): Promise<Response> {
+  return readPluginDocument(id, corsHeaders, 'country.html', 'countryRoot', uri, informOnly);
 }
 
-export async function readPluginDocument(id: unknown, corsHeaders: Record<string, string>, entry: 'plugin.html' | 'country.html' | 'market.html', root: 'pluginRoot' | 'countryRoot' | 'marketRoot', uri: string): Promise<Response> {
+export async function readPluginDocument(id: unknown, corsHeaders: Record<string, string>, entry: 'plugin.html' | 'country.html' | 'market.html', root: 'pluginRoot' | 'countryRoot' | 'marketRoot', uri: string, informOnly = false): Promise<Response> {
   try {
     const response = await fetch(`${ASSET_ORIGIN}/plugin/${entry}`, {
       headers: { 'User-Agent': 'WorldMonitor-MCP/1.0' },
@@ -81,7 +88,7 @@ export async function readPluginDocument(id: unknown, corsHeaders: Record<string
       html += decoder.decode();
     } finally { await reader.cancel(); }
     if (!html.includes(`id="${root}"`) || !html.includes('<head>')) throw new Error('Invalid plugin build');
-    const text = buildPluginShell({ origin: ASSET_ORIGIN, entry, root });
+    const text = buildPluginShell({ origin: ASSET_ORIGIN, entry, root, ...(informOnly ? { informOnly: true } : {}) });
     return rpcOk(id, { contents: [{ uri, mimeType: UI_RESOURCE_MIME_TYPE, text, _meta: root === 'pluginRoot' ? NEWS_DASHBOARD_META : root === 'marketRoot' ? MARKET_RADAR_META : COUNTRY_VIEW_META }] }, corsHeaders);
   } catch {
     return rpcError(id, -32603, 'WorldMonitor dashboard assets are unavailable. Retry after the plugin build is deployed.', corsHeaders);

@@ -16,6 +16,17 @@ function resolveClassifyApiBase(env = process.env) {
   return (raw || DEFAULT_CLASSIFY_API_BASE).replace(/\/+$/, '');
 }
 
+// A relay with no API_BASE_URL targets production, where every warm-ping and
+// Classify digest read without WORLDMONITOR_RELAY_KEY is a 401. Copies of the
+// relay run that way: on 2026-12-24 a 25-minute Vercel sample held 11,782 such
+// 401s carrying the relay's user agent (about 20% of function CPU). Those loops
+// cannot succeed, so the relay does not start them. Returns null when they can.
+function relayApiLoopSkipReason(env = process.env) {
+  const relayKey = typeof env.WORLDMONITOR_RELAY_KEY === 'string' ? env.WORLDMONITOR_RELAY_KEY.trim() : '';
+  if (relayKey || resolveClassifyApiBase(env) !== DEFAULT_CLASSIFY_API_BASE) return null;
+  return `WORLDMONITOR_RELAY_KEY is not set and API_BASE_URL is unset, so ${DEFAULT_CLASSIFY_API_HOST} would answer 401; set API_BASE_URL to this install's API`;
+}
+
 function buildClassifyDigestUrl(variant, env = process.env) {
   const encodedVariant = encodeURIComponent(String(variant ?? ''));
   return `${resolveClassifyApiBase(env)}/api/news/v1/list-feed-digest?variant=${encodedVariant}&lang=en`;
@@ -78,6 +89,44 @@ function classifyDigestRetryDecision({ attempt = 0, error, status } = {}) {
     return { retry: true, delayMs: classifyDigestRetryDelayMs(attempt) };
   }
   return { retry: false, delayMs: 0 };
+}
+
+// The relay's cache warm-pings call the same API and lose the same boot race, but
+// their next try is a full interval (6-30 min) away. `request` runs once per
+// attempt so each gets its own timeout signal. Only a connection failure (undici
+// puts its code on `cause`) or a 502/503 is retried: a 504 or our own timeout
+// means the handler already ran long, so repeating it adds load. No retry starts
+// after WARM_PING_RETRY_WINDOW_MS: the loops do not wait for the previous run, so
+// a run longer than the 6-minute chokepoint interval could queue an alert twice.
+const WARM_PING_RETRY_WINDOW_MS = 60_000;
+
+async function fetchWarmPing(label, request, {
+  sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+  now = Date.now,
+  warn = console.warn,
+} = {}) {
+  const startedAt = now();
+  for (let attempt = 0; ; attempt++) {
+    let resp;
+    let failure;
+    try {
+      resp = await request();
+    } catch (error) {
+      failure = error;
+    }
+    const { retry, delayMs } = classifyDigestRetryDecision({
+      attempt,
+      error: failure?.cause,
+      status: resp?.status === 504 ? undefined : resp?.status,
+    });
+    if (!retry || now() - startedAt + delayMs > WARM_PING_RETRY_WINDOW_MS) {
+      if (failure) throw failure;
+      return resp;
+    }
+    await resp?.body?.cancel().catch(() => {});
+    warn(`[${label}] API not ready (${failure ? failure.cause.code || failure.cause.message : `HTTP ${resp.status}`}); retrying in ${delayMs / 1000}s`);
+    await sleep(delayMs);
+  }
 }
 
 // ── Build watch ──────────────────────────────────────────────────────────────
@@ -261,6 +310,7 @@ module.exports = {
   DEFAULT_CLASSIFY_API_BASE,
   CLASSIFY_DIGEST_RETRY_DELAYS_MS,
   resolveClassifyApiBase,
+  relayApiLoopSkipReason,
   buildClassifyDigestUrl,
   classifyDigestTransport,
   buildClassifyDigestHeaders,
@@ -270,4 +320,5 @@ module.exports = {
   isRetryableClassifyDigestStatus,
   classifyDigestRetryDelayMs,
   classifyDigestRetryDecision,
+  fetchWarmPing,
 };

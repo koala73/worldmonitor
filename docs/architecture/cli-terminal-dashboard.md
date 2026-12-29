@@ -20,9 +20,10 @@ path into a product surface of its own and makes the CLI worth installing.
 - `worldmonitor` on a TTY launches the TUI. `worldmonitor tui` is the explicit
   form. All existing subcommands (`tools`, `world`, `risk`, `call`, ...) keep
   working unchanged; non-TTY bare invocation still prints help.
-- `worldmonitor web` opens the original web dashboard: inside a repository
-  checkout it starts the Vite dev server and opens the browser; anywhere else it
-  opens the hosted dashboard in the default browser.
+- `worldmonitor web` opens the original web dashboard: when the CLI runs from a
+  repository checkout it starts that checkout's Vite dev server and opens the
+  browser; otherwise it opens the hosted dashboard in the default browser. It
+  never trusts a checkout found by searching the current directory.
 - Shows every bootstrap dataset the dashboard ships, grouped into views:
   Overview, News, Markets, Conflict, Cyber, Climate, Predictions, Live, Intel,
   System. Live view plays the real news channels and webcams in the terminal.
@@ -99,7 +100,7 @@ cli/src/tui/
   data/catalog.generated.json  live channels, webcams, world-map bitmap
   views/*.mjs           one module per tab (base.mjs holds shared pane behaviour)
   video.mjs             mpv / yt-dlp / browser fallback, http(s)-only link opener
-  web.mjs               `worldmonitor web`: local dev server in a checkout, else hosted
+  web.mjs               `worldmonitor web`: dev server of the CLI's own checkout, else hosted
   prefs.mjs             XDG prefs (theme, animations, last view)
 scripts/sync-tui-catalog.mjs   generates data/catalog.generated.json from src/config and public/data
 ```

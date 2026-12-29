@@ -27,13 +27,17 @@ const prepushMaxWorkers = optionalPositiveInteger('VITEST_MAX_THREADS');
  *      tail in a worktree. Adding a DOM environment to that glob would make it
  *      worse; a separate runner keeps the blast radius at these files only.
  *
- * happy-dom over jsdom: 6 transitive packages instead of ~30, and it boots per
- * file fast enough that the extra CI job stays under a few seconds.
+ * Use happy-dom by default for fast per-file startup. Suites that assert
+ * DOMPurify output opt into jsdom because happy-dom's Node.prototype.nodeName
+ * getter returns an empty string for elements (#11983).
  */
 export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // Only pro-test/ installs @sentry/react, and CI's dom-tests job installs
+      // the root dependencies alone. Every run resolves the same stub.
+      '@sentry/react': fileURLToPath(new URL('./tests/dom/helpers/sentry-react-stub.ts', import.meta.url)),
     },
   },
   test: {

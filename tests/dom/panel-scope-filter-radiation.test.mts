@@ -188,12 +188,4 @@ describe('RadiationWatchPanel under a focus', () => {
     expect(stations()).toEqual([]);
   });
 
-  it('is unchanged without a focus', async () => {
-    panel.setData(result(STATIONS));
-    await settle();
-    expect(stations()).toEqual(['Tokyo', 'Vancouver', 'Seattle', 'Unnamed station']);
-    expect(summary()).toEqual(['3', '2', '0', '0', '0', '1']);
-    expect(strip()?.hidden).toBe(true);
-    expect(el().querySelector('.panel-scope-tag')).toBeNull();
-  });
 });

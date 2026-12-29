@@ -13,13 +13,10 @@
  * every pre-existing tool is unchanged.
  */
 
-import { readJsonFromUpstash, redisPipeline, setCachedData } from '../../_upstash-json.js';
 import { extractEntitiesFromTitle } from '../../../shared/entity-extraction-core.js';
 import { getEntityById } from '../../../shared/entity-registry.js';
 import {
   DEFAULT_MIN_SPIKE_COUNT,
-  DEFAULT_SPIKE_MULTIPLIER,
-  computeKeywordSpikesFromStories,
   extractEntities as extractPatternEntities,
 } from '../../../shared/keyword-spike-core.js';
 import { clusterNewsCore, protoThreatLevelToLabel, topClusterKeywords } from '../../../shared/news-clustering-core.js';
@@ -30,6 +27,7 @@ import { getSourceProvenanceState } from '../../../shared/source-provenance.js';
 import { OUTLET_PROFILE_OUTPUT_PROPERTIES, OUTLET_PROFILE_REQUIRED, withOutletProfile } from '../../../server/_shared/outlet-profile';
 import { computeCredibilityScore } from '../../../shared/news-credibility.js';
 import { declaredSourceTier, getSourceTier } from '../../../server/_shared/source-tiers';
+import { loadKeywordSpikes } from '../../../server/_shared/keyword-spikes';
 import {
   CORROBORATION_OUTPUT_SCHEMA,
   DECLARED_TIER_SCHEMA,
@@ -44,6 +42,10 @@ import { CLAIM_CARD_MAX_HEADLINES, CLAIM_CARD_STATES, CLAIM_MAX_CHARS, buildClai
 import { FACT_CHECK_CAVEAT, FACT_CHECK_LABEL } from '../../../server/_shared/fact-checks';
 import { lookupFactChecks, type FactCheckLookup } from '../../../server/_shared/fact-check-search';
 import { searchClaimPool } from '../../../server/worldmonitor/news/v1/search-claim-headlines';
+import {
+  PHYSICAL_CLAIM_STATES,
+  PHYSICAL_VERDICT_CAVEAT,
+} from '../../../shared/physical-corroboration';
 import { buildAuthHeaders } from '../auth';
 import { fetchMcpDownstream } from '../downstream';
 import { assertToolFetchOk } from '../billing-denial';
@@ -67,7 +69,15 @@ const CLASSIFY_SEVERITIES = [
   'SEVERITY_LEVEL_HIGH', 'SEVERITY_LEVEL_MEDIUM', 'SEVERITY_LEVEL_LOW',
 ];
 const EXTRACT_TEXT_MAX_CHARS = 2048; // issue #5697's 2 KB arbitrary-text cap
-const NLP_DIGEST_TIMEOUT_MS = 6_000;
+// How long a tool waits for the digest, counted from the tool's start. A cold
+// list-feed-digest answers ~15 s after its request starts: its 14 s fetcher
+// timeout (DIGEST_RESPONSE_TIMEOUT_MS) ends the build and it serves the stale
+// fallback. 18 s covers that with 3 s for network and assembly. The rest of
+// the 25 s Edge first-byte ceiling (7 s) is the MCP request's own work: auth,
+// rate limit and quota reservation before the tool (a few Redis round trips),
+// then parsing and clustering after it. A digest slower than this (its own
+// response deadline is 22 s) is reported as a retryable source outage.
+const NLP_DIGEST_TIMEOUT_MS = 18_000;
 const NLP_UA = 'worldmonitor-mcp-edge/1.0';
 /** verify_claim's published fact-checks (#9094): cited ratings, never a WorldMonitor verdict. */
 type FactCheckBlock = { state: FactCheckLookup['state']; label: string; caveat: string; items: FactCheckLookup['factChecks'] };
@@ -89,12 +99,7 @@ const NLP_DIGEST_LINK_MAX_BYTES = 2_048;
 const NLP_DIGEST_SNIPPET_MAX_BYTES = 2_048;
 const NLP_DIGEST_METADATA_MAX_BYTES = 64;
 const NLP_DIGEST_NOTE_MAX_BYTES = 2_048;
-const KEYWORD_SPIKE_BASELINE_MS = 48 * 60 * 60 * 1000; // digest:accumulator retention
-const KEYWORD_SPIKE_CACHE_TTL_S = 600;
-const KEYWORD_SPIKE_MAX_STORIES = 800;
-const KEYWORD_SPIKE_MAX_STORED = 25;
 const KEYWORD_SPIKE_LINK_MAX_BYTES = 384;
-const DIGEST_ACCUMULATOR_KEY_MCP = 'digest:accumulator:v1:full:en';
 
 // `variant` is the original single-edition selector (full or tech) and stays
 // as an alias of `editions`. Edition category keys and the content languages
@@ -125,6 +130,8 @@ const NEWS_SCOPE_INPUT_PROPERTIES = {
     description: 'Dashboard editions whose headline pools to read, e.g. finance or energy. Pass this or variant, not both: the call errors unless editions is exactly [variant]. Omitted means the variant edition, full by default.',
   },
 } as const;
+const NLP_DIGEST_COVERAGE_STATES = ['complete', 'partial', 'stale', 'unavailable'] as const;
+type NlpDigestCoverageState = typeof NLP_DIGEST_COVERAGE_STATES[number];
 const NEWS_SCOPE_OUTPUT_PROPERTIES = {
   languages: { type: 'array', items: { type: 'string' }, description: 'Applied languages; present when languages or editions were passed.' },
   editions: { type: 'array', items: { type: 'string' }, description: 'Applied editions; present when languages or editions were passed.' },
@@ -132,7 +139,7 @@ const NEWS_SCOPE_OUTPUT_PROPERTIES = {
     type: 'object',
     description: 'Present on reads beyond one English edition. state is complete, partial (some sources were not cached; never read partial as quiet), stale or unavailable; cells lists each edition and language read.',
     properties: {
-      state: { type: 'string', enum: ['complete', 'partial', 'stale', 'unavailable'] },
+      state: { type: 'string', enum: [...NLP_DIGEST_COVERAGE_STATES] },
       cells: {
         type: 'array',
         items: {
@@ -217,8 +224,6 @@ type NlpDigestCategoryGroup = {
   items?: NlpDigestRawItem[];
 };
 
-const NLP_DIGEST_COVERAGE_STATES = ['complete', 'partial', 'stale', 'unavailable'] as const;
-type NlpDigestCoverageState = typeof NLP_DIGEST_COVERAGE_STATES[number];
 
 const NLP_DIGEST_COVERAGE_OUTPUT_SCHEMA = {
   type: 'object',
@@ -384,6 +389,8 @@ async function fetchNlpNewsItems(
   // the execution context fails typecheck instead of silently dropping the
   // self-hosted transport token.
   execution: McpToolExecutionContext | undefined,
+  // A caller that awaits other work first passes what is left of the budget.
+  timeoutMs = NLP_DIGEST_TIMEOUT_MS,
 ): Promise<NlpDigestFetch> {
   const pool = isPoolScope(scope);
   const scopeCategories = [...new Set(scope.editions.flatMap((edition) => NEWS_POOL_LAYOUT.editions[edition] ?? []))];
@@ -409,14 +416,29 @@ async function fetchNlpNewsItems(
   // One downstream call either way, so a widened read weighs what a default read does.
   const url = `${base}/api/news/v1/${path}?${query}`;
   const auth = await buildAuthHeaders(context, 'GET', url, null);
-  const res = await fetchMcpDownstream(url, {
-    headers: { ...auth, 'User-Agent': NLP_UA },
-    signal: AbortSignal.timeout(NLP_DIGEST_TIMEOUT_MS),
-  }, execution);
-  await assertToolFetchOk(res, path);
-  return pool
-    ? nlpPoolFetch(await res.json() as NlpPoolBody, category)
-    : nlpDigestFetch(await res.json() as NlpDigestBody, scope.editions[0]!, category);
+  try {
+    const res = await fetchMcpDownstream(url, {
+      headers: { ...auth, 'User-Agent': NLP_UA },
+      signal: AbortSignal.timeout(Math.max(0, timeoutMs)),
+    }, execution);
+    await assertToolFetchOk(res, path);
+    // Inside the try: the timeout also aborts the body read.
+    const body = await res.json();
+    return pool
+      ? nlpPoolFetch(body as NlpPoolBody, category)
+      : nlpDigestFetch(body as NlpDigestBody, scope.editions[0]!, category);
+  } catch (err) {
+    // A digest that did not answer in time is a source outage the caller can
+    // retry, not an implementation failure.
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      throw new McpSourceUnavailableError(
+        `${path} timed out`,
+        [],
+        [pool ? path : `news:digest:v1:${scope.editions[0]!}:en`],
+      );
+    }
+    throw err;
+  }
 }
 
 /** One digest item, bounded field by field. The caller has checked title and source. */
@@ -457,12 +479,10 @@ type NlpPoolBody = {
   generatedAt?: string;
 };
 
-const NLP_POOL_STATES = ['complete', 'partial', 'stale', 'unavailable'] as const;
-
 function nlpPoolFetch(body: NlpPoolBody, category: string): NlpDigestFetch {
   // An unrecognized state is not evidence of coverage.
-  const state = (NLP_POOL_STATES as readonly string[]).includes(body.state ?? '')
-    ? body.state as NlpPoolCoverage['state']
+  const state: NlpPoolCoverage['state'] = isNlpDigestCoverageState(body.state)
+    ? body.state
     : 'unavailable';
   const items: NlpNewsItem[] = [];
   for (const entry of body.items ?? []) {
@@ -682,6 +702,39 @@ function nlpRegistryEntities(titles: string[], limit: number) {
       .map(([value, mentionCount]) => ({ value, kind: patternEntityKind(value), mentionCount }))
       .sort((a, b) => b.mentionCount - a.mentionCount || a.value.localeCompare(b.value))
       .slice(0, limit),
+  };
+}
+
+function validateMcpPhysicalParams(claim: string, params: Record<string, unknown>, nowMs = Date.now()) {
+  const { lat, lon, claimed_at_ms: ts, media_urls: urls } = params;
+  const hasLat = lat != null;
+  if (hasLat !== (lon != null) || (hasLat && (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90 || typeof lon !== 'number' || !Number.isFinite(lon) || lon < -180 || lon > 180))) {
+    return { valid: null, error: 'lat/lon: invalid coordinates' };
+  }
+  if (ts != null && (typeof ts !== 'number' || !Number.isFinite(ts) || ts < 946684800000 || ts > nowMs + 86400000)) {
+    return { valid: null, error: 'claimed_at_ms: out of range' };
+  }
+  const mediaUrls: string[] = [];
+  if (urls !== undefined) {
+    if (!Array.isArray(urls) || urls.length > 5) return { valid: null, error: 'media_urls: max 5' };
+    for (const raw of urls) {
+      try {
+        if (typeof raw !== 'string') throw 0;
+        const trimmed = raw.trim();
+        if (trimmed.length > 2048 || new URL(trimmed).protocol !== 'https:') throw 0;
+        mediaUrls.push(trimmed);
+      } catch {
+        return { valid: null, error: 'media_urls: invalid URL' };
+      }
+    }
+  }
+  return {
+    valid: {
+      claim,
+      ...(hasLat ? { lat: lat as number, lon: lon as number } : {}),
+      ...(ts != null ? { claimedAtMs: Math.trunc(ts as number) } : {}),
+      mediaUrls,
+    },
   };
 }
 
@@ -1091,16 +1144,28 @@ export const NLP_TOOLS: ToolDef[] = [
   {
     name: 'verify_claim',
     title: 'Check a claim against news coverage',
+    // Up to two downstream fetches: news digest + opt-in physical verification.
+    _weight: 3,
     _outputBudgetBytes: 65536,
-    description: 'Return an evidence card for a claim or headline: how many live-headline clusters report the same event, a result state (corroborated, single-publisher, tier4-only, unknown, or not-found when the digest was searched and nothing reports it; unknown when there were no headlines to search), WorldMonitor\'s coverage verdict over the matched clusters, the publishers roster with declared tiers, matched headlines with fail-closed source provenance, a figure check (numbers and dates in the claim that no matched headline states) and first/last sighting. found=false means the claim was not matched, never that it is false; this is coverage, not accuracy. factChecks quotes ratings IFCN-verified fact-checkers published about a similar claim, each with checker, date and link; the rating is theirs and never changes state. Deterministic, no LLM. Requires a paid plan; one downstream search, weight 2 on API plans. It searches the English edition only. Read-only.',
+    description: 'Return an evidence card for a claim: cluster count, corroboration, publisher roster, headlines, figures, sightings, and IFCN factChecks (rating never changes state). include_physical adds sensor & media checks. found=false means not matched, never false; coverage, not accuracy. Deterministic, no LLM. Paid plan, weight 3 on API plans; English only. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
-        claim: { type: 'string', minLength: 1, maxLength: CLAIM_MAX_CHARS, description: 'The claim or headline to check, as one statement; its numbers and dates are checked against matched headlines in figures.' },
+        claim: { type: 'string', minLength: 1, maxLength: CLAIM_MAX_CHARS, description: 'Claim or headline to check; numbers/dates are checked in figures.' },
         variant: {
           type: 'string',
           enum: [...NLP_DIGEST_VARIANTS],
-          description: 'Headlines to search: full searches every fresh headline in the English full-edition feed caches (the full digest when that search is unavailable), tech the Tech dashboard digest. Omitted means full.',
+          description: 'Headlines to search: full (default, feed caches then digest) or tech.',
+        },
+        include_physical: { type: 'boolean', description: 'Run physical sensor and media checks.' },
+        lat: { type: 'number', minimum: -90, maximum: 90, description: 'Target latitude.' },
+        lon: { type: 'number', minimum: -180, maximum: 180, description: 'Target longitude.' },
+        claimed_at_ms: { type: 'integer', description: 'Event Unix epoch ms.' },
+        media_urls: {
+          type: 'array',
+          maxItems: 5,
+          description: 'Up to 5 HTTPS media URLs.',
+          items: { type: 'string', maxLength: 2048 },
         },
       },
       required: ['claim'],
@@ -1171,6 +1236,20 @@ export const NLP_TOOLS: ToolDef[] = [
             },
           },
         },
+        physical: {
+          type: 'object',
+          description: 'Physical verification result when include_physical is true.',
+          required: ['physicalState', 'degraded', 'caveat', 'observations', 'mediaOrigins', 'verdictTrace', 'generatedAtMs'],
+          properties: {
+            physicalState: { type: 'string', enum: [...PHYSICAL_CLAIM_STATES] },
+            degraded: { type: 'boolean' },
+            caveat: { type: 'string' },
+            observations: { type: 'array', items: { type: 'object' } },
+            mediaOrigins: { type: 'array', items: { type: 'object' } },
+            verdictTrace: { type: 'object' },
+            generatedAtMs: { type: 'number' },
+          },
+        },
         generatedAt: { type: 'string', description: 'When the searched headlines were read (ISO 8601); empty on an input error.' },
         variant: { type: 'string', enum: [...NLP_DIGEST_VARIANTS], description: 'Digest variant that was searched.' },
         digestCoverage: NLP_DIGEST_COVERAGE_OUTPUT_SCHEMA,
@@ -1179,44 +1258,137 @@ export const NLP_TOOLS: ToolDef[] = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _execute: async (params, base, context, execution) => {
+      const deadline = Date.now() + NLP_DIGEST_TIMEOUT_MS;
       // Not argStr: it lowercases, and the card echoes the claim as given.
       const claim = (typeof params.claim === 'string' ? params.claim : '').trim().slice(0, CLAIM_MAX_CHARS);
       const empty = { ...buildClaimCard(claim, []), generatedAt: '' };
       const variant = resolveNlpDigestVariant(params.variant);
       if (!claim) return { ...empty, error: 'claim is required' };
       if (!variant) return { ...empty, error: `variant must be one of: ${NLP_DIGEST_VARIANTS.join(', ')}` };
+      if (params.include_physical !== undefined && typeof params.include_physical !== 'boolean') {
+        return { ...empty, error: 'include_physical must be a boolean' };
+      }
 
-      // full searches every fresh headline in the feed caches, in-process like
-      // the fact-checks, not only the ~280 the digest serves. Other variants,
-      // and a search that could not run, use the variant's digest.
+      const includePhysical = params.include_physical === true;
+      let physicalInput: ReturnType<typeof validateMcpPhysicalParams>['valid'] = null;
+      if (includePhysical) {
+        const check = validateMcpPhysicalParams(claim, params as Record<string, unknown>);
+        if (!check.valid) {
+          return {
+            ...empty,
+            error: check.error ?? 'Invalid physical verification parameters',
+          };
+        }
+        physicalInput = check.valid;
+      }
+
+      const fetchPhysicalBlock = async () => {
+        const fallback = () => ({
+          physicalState: 'unavailable',
+          observations: [] as Array<Record<string, unknown>>,
+          mediaOrigins: [] as unknown[],
+          verdictTrace: {
+            claim, claimCategory: 'general', locationAbstained: true,
+            sensorsQueried: [], evidenceIds: [], rulesEvaluated: [], overrides: [], finalState: 'unavailable',
+          },
+          degraded: true,
+          caveat: PHYSICAL_VERDICT_CAVEAT,
+          generatedAtMs: Date.now(),
+        });
+        if (!physicalInput) return null;
+        try {
+          const url = `${base}/api/news/v1/verify-claim-physical`;
+          const body = JSON.stringify(physicalInput);
+          const headers = await buildAuthHeaders(context, 'POST', url, body);
+          const resp = await fetchMcpDownstream(url, {
+            method: 'POST',
+            headers: { ...headers, 'Content-Type': 'application/json', 'User-Agent': 'WorldMonitor-MCP/1.0' },
+            body,
+            signal: AbortSignal.timeout(Math.max(1_000, Math.min(8_500, deadline - Date.now()))),
+          }, execution);
+          if (resp.status === 400) {
+            const err = await resp.json().catch(() => null) as {
+              message?: string;
+              violations?: Array<{ field?: string; description?: string }>;
+            } | null;
+            const detail =
+              err?.violations?.map((v) => `${v.field ?? 'input'}: ${v.description ?? 'invalid'}`).join('; ') ||
+              err?.message;
+            return { error: detail || 'Invalid physical parameters' };
+          }
+          const payload = resp.ok ? await resp.json().catch(() => null) as ReturnType<typeof fallback> | null : null;
+          if (!payload || typeof payload.physicalState !== 'string') return { data: fallback() };
+          return {
+            data: {
+              ...payload,
+              observations: Array.isArray(payload.observations)
+                ? payload.observations.slice(0, 8).map((o) => ({
+                    ...o,
+                    summary: String(o.summary ?? '').slice(0, 240),
+                    evidenceIds: Array.isArray(o.evidenceIds) ? (o.evidenceIds as string[]).slice(0, 6) : [],
+                  }))
+                : [],
+              mediaOrigins: Array.isArray(payload.mediaOrigins) ? payload.mediaOrigins.slice(0, 5) : [],
+            },
+          };
+        } catch {
+          return { data: fallback() };
+        }
+      };
+
+      // Start physical verification concurrently without delaying or shrinking the
+      // headline/digest budget; digest waits only on claim pool + fact-check lookup.
+      const physicalPromise = fetchPhysicalBlock();
+
       const [search, factChecks] = await Promise.all([
         variant === 'full' ? searchClaimPool(claim).catch(() => null) : null,
         factCheckBlock(claim),
       ]);
+
+      let card: Record<string, unknown>;
       if (search && search.state !== 'unavailable') {
-        return {
+        card = {
           ...claimCardWithOutletProfiles(claim, search.candidates, search.searchedHeadlines),
-          factChecks,
           generatedAt: search.readAt,
           variant,
         };
+      } else {
+        // The claim pool searches the English full edition's feeds; other languages need translation first.
+        // The pool search and fact-check lookup above already spent part of the digest budget.
+        const digest = await fetchNlpNewsItems(
+          base, context, { languages: ['en'], editions: [variant], echo: false }, '', execution,
+          deadline - Date.now(),
+        );
+        card = {
+          ...claimCardWithOutletProfiles(claim, digest.items),
+          generatedAt: digest.generatedAt,
+          variant: digest.variant,
+          ...(digest.digestCoverage ? { digestCoverage: digest.digestCoverage } : {}),
+        };
       }
-      // The claim pool searches the English full edition's feeds; other languages need translation first.
-      const digest = await fetchNlpNewsItems(base, context, { languages: ['en'], editions: [variant], echo: false }, '', execution);
+
+      const physicalOutcome = await physicalPromise;
+      if (physicalOutcome && 'error' in physicalOutcome) {
+        return {
+          ...empty,
+          error: physicalOutcome.error,
+        };
+      }
+
+      const physicalBlock = physicalOutcome?.data;
       return {
-        ...claimCardWithOutletProfiles(claim, digest.items),
+        ...card,
         factChecks,
-        generatedAt: digest.generatedAt,
-        variant: digest.variant,
-        ...(digest.digestCoverage ? { digestCoverage: digest.digestCoverage } : {}),
+        ...(physicalBlock ? { physical: physicalBlock } : {}),
       };
     },
-    // search-fact-checks and search-claim-headlines: covered by the same
-    // in-process lookups they serve.
+    // search-fact-checks and search-claim-headlines run in-process; verify-claim-physical
+    // proxies POST /api/news/v1/verify-claim-physical when include_physical is true.
     _apiPaths: [
       'GET /api/news/v1/list-feed-digest',
       'GET /api/news/v1/search-fact-checks',
       'GET /api/news/v1/search-claim-headlines',
+      'POST /api/news/v1/verify-claim-physical',
     ],
   },
   {
@@ -1281,217 +1453,18 @@ export const NLP_TOOLS: ToolDef[] = [
       const minCount = nlpClampInt(params.min_count, 2, 20, DEFAULT_MIN_SPIKE_COUNT);
       const limit = nlpClampInt(params.limit, 1, 25, 10);
 
-      // v3 invalidates v2 title-only sampleHeadlines (no source/link/sourceNames).
-      const cacheKey = `intelligence:keyword-spikes:mcp:v3:${windowHours}h:${minCount}`;
-      // App-owned cache key (#7674): this tool is its own writer, so read and
-      // write it through the deployment-prefixed default. A preview deploy
-      // computes and caches into its own namespace instead of leaking into
-      // production rows.
-      // A cache-read failure must degrade to live computation, not surface as a
-      // tool error: readJsonFromUpstash throws on network failure (unlike
-      // redisPipeline, which returns null).
-      let cached: { spikes?: unknown[] } | null = null;
-      try {
-        cached = await readJsonFromUpstash(cacheKey) as { spikes?: unknown[] } | null;
-      } catch {
-        cached = null;
-      }
-      if (cached && Array.isArray(cached.spikes)) {
-        return { ...cached, spikes: cached.spikes.slice(0, limit) };
-      }
-
-      const nowMs = Date.now();
-      const windowMs = windowHours * 60 * 60 * 1000;
-      const windowStart = nowMs - windowMs;
-      const emptyResult = {
-        spikes: [] as unknown[],
-        window_hours: windowHours,
-        baseline_hours: 0,
-        story_count: 0,
-        sample_truncated: false,
-        generatedAt: new Date(nowMs).toISOString(),
-      };
-
-      // Read recent and pre-window cohorts independently. A single newest-first
-      // cap can be consumed entirely by a busy recent window, which proves
-      // nothing about whether older baseline rows exist.
-      // App-owned state (#7674): the digest route writes the accumulator and
-      // the story rows through the prefix-aware server helpers, so the MCP
-      // reader must request the same deployment-namespaced keys (runRedisPipeline
-      // (…, false) in server/worldmonitor/news/v1/list-feed-digest.ts). The
-      // unprefixed reads here made every preview deployment consume — and the
-      // spike cache write below leak into — the production namespace.
-      const zres = await redisPipeline([
-        [
-          'ZRANGE', DIGEST_ACCUMULATOR_KEY_MCP,
-          String(nowMs), String(windowStart),
-          'BYSCORE', 'REV', 'WITHSCORES', 'LIMIT', '0', String(KEYWORD_SPIKE_MAX_STORIES),
-        ],
-        [
-          'ZRANGE', DIGEST_ACCUMULATOR_KEY_MCP,
-          String(windowStart - 1), String(nowMs - KEYWORD_SPIKE_BASELINE_MS),
-          'BYSCORE', 'REV', 'WITHSCORES', 'LIMIT', '0', String(KEYWORD_SPIKE_MAX_STORIES),
-        ],
-      ]) as Array<{ result?: unknown; error?: unknown }> | null;
-      const recentFlat = zres?.[0]?.result;
-      const baselineFlat = zres?.[1]?.result;
-      if (!Array.isArray(recentFlat) || !Array.isArray(baselineFlat)) {
-        return { ...emptyResult, note: 'story accumulator unavailable or empty' };
-      }
-
-      if (recentFlat.length === 0 && baselineFlat.length === 0) {
-        return { ...emptyResult, note: 'story accumulator unavailable or empty' };
-      }
-
-      const parseEntries = (flat: unknown[]): {
-        entries: Array<{ hash: string; lastSeenMs: number }>;
-        malformed: boolean;
-      } => {
-        const entries: Array<{ hash: string; lastSeenMs: number }> = [];
-        let malformed = flat.length % 2 !== 0;
-        for (let i = 0; i + 1 < flat.length; i += 2) {
-          const rawHash = flat[i];
-          const hash = typeof rawHash === 'string' ? rawHash : '';
-          const lastSeenMs = Number(flat[i + 1]);
-          if (hash && Number.isFinite(lastSeenMs)) entries.push({ hash, lastSeenMs });
-          else malformed = true;
-        }
-        return { entries, malformed };
-      };
-      const recentParsed = parseEntries(recentFlat);
-      const baselineParsed = parseEntries(baselineFlat);
-      if (recentParsed.malformed || baselineParsed.malformed) {
-        return { ...emptyResult, note: 'story accumulator returned an unreadable payload' };
-      }
-
-      const recentEntries = recentParsed.entries;
-      const baselineEntries = baselineParsed.entries;
-      const sampleTruncated = recentEntries.length >= KEYWORD_SPIKE_MAX_STORIES
-        || baselineEntries.length >= KEYWORD_SPIKE_MAX_STORIES;
-      if (baselineEntries.length === 0) {
-        return {
-          ...emptyResult,
-          story_count: recentEntries.length,
-          sample_truncated: sampleTruncated,
-          note: 'baseline unavailable: no pre-window stories were present; spikes were not computed or cached',
-        };
-      }
-
-      const oldestBaselineMs = baselineEntries[baselineEntries.length - 1]!.lastSeenMs;
-      const baselineDurationMs = Math.min(
-        KEYWORD_SPIKE_BASELINE_MS - windowMs,
-        windowStart - oldestBaselineMs,
-      );
-      const entries = [...recentEntries, ...baselineEntries];
-
-      // Any chunk failure means the corpus is incomplete: spikes computed from
-      // it can be both false (missing baseline stories) and missing (dropped
-      // recent stories), so the result is reported with a note and never cached.
-      let degraded = false;
-      const chunkInto = <T,>(items: T[], size: number): T[][] => {
-        const chunks: T[][] = [];
-        for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
-        return chunks;
-      };
-
-      const titles = new Map<string, string>();
-      const links = new Map<string, string>();
-      const HMGET_CHUNK = 200;
-      const hmgetChunks = chunkInto(entries, HMGET_CHUNK);
-      const hmgetResults = await Promise.all(hmgetChunks.map(chunk => redisPipeline(
-        chunk.map(entry => ['HMGET', `story:track:v1:${entry.hash}`, 'title', 'link']),
-      ) as Promise<Array<{ result?: unknown }> | null>));
-      hmgetChunks.forEach((chunk, chunkIdx) => {
-        const res = hmgetResults[chunkIdx];
-        if (!Array.isArray(res) || res.length !== chunk.length) degraded = true;
-        chunk.forEach((entry, idx) => {
-          const reply = res?.[idx];
-          const fields = reply?.result;
-          if (!reply || Object.prototype.hasOwnProperty.call(reply, 'error')
-            || !Array.isArray(fields) || fields.length !== 2) {
-            degraded = true;
-            return;
+      const result = await loadKeywordSpikes({ windowHours, minCount, limit });
+      const spikes = (result.spikes as Array<{ sampleHeadlines?: Array<{ link?: unknown }> }>).map((spike) => (
+        Array.isArray(spike?.sampleHeadlines)
+          ? {
+            ...spike,
+            sampleHeadlines: spike.sampleHeadlines.map((sample) => (
+              typeof sample?.link === 'string' ? { ...sample, link: nlpTruncateUtf8(sample.link, KEYWORD_SPIKE_LINK_MAX_BYTES) } : sample
+            )),
           }
-          const title = fields[0];
-          if (typeof title !== 'string' || !title) {
-            degraded = true;
-            return;
-          }
-          titles.set(entry.hash, title);
-          const link = fields[1];
-          if (typeof link === 'string' && link) links.set(entry.hash, link);
-        });
-      });
-
-      const recentHashes = entries
-        .filter(entry => entry.lastSeenMs >= windowStart && titles.has(entry.hash))
-        .map(entry => entry.hash);
-      const sourcesByHash = new Map<string, string[]>();
-      const SMEMBERS_CHUNK = 200;
-      const smembersChunks = chunkInto(recentHashes, SMEMBERS_CHUNK);
-      const smembersResults = await Promise.all(smembersChunks.map(chunk => redisPipeline(
-        chunk.map(hash => ['SMEMBERS', `story:sources:v1:${hash}`]),
-      ) as Promise<Array<{ result?: unknown }> | null>));
-      smembersChunks.forEach((chunk, chunkIdx) => {
-        const res = smembersResults[chunkIdx];
-        if (!Array.isArray(res) || res.length !== chunk.length) degraded = true;
-        chunk.forEach((hash, idx) => {
-          const reply = res?.[idx];
-          const members = reply?.result;
-          if (!reply || Object.prototype.hasOwnProperty.call(reply, 'error')
-            || !Array.isArray(members) || members.some(member => typeof member !== 'string')) {
-            degraded = true;
-            return;
-          }
-          sourcesByHash.set(hash, members);
-        });
-      });
-
-      const stories = entries
-        .filter(entry => titles.has(entry.hash))
-        .map(entry => ({
-          title: titles.get(entry.hash) as string,
-          lastSeenMs: entry.lastSeenMs,
-          sources: sourcesByHash.get(entry.hash) ?? [],
-          link: links.get(entry.hash) ?? '',
-        }));
-
-      const spikes = computeKeywordSpikesFromStories(stories, {
-        nowMs,
-        windowMs,
-        baselineDurationMs,
-        minSpikeCount: minCount,
-        spikeMultiplier: DEFAULT_SPIKE_MULTIPLIER,
-      }).slice(0, KEYWORD_SPIKE_MAX_STORED).map(spike => ({
-        term: spike.term,
-        count: spike.count,
-        baseline: Math.round(spike.baseline * 100) / 100,
-        multiplier: Math.round(spike.multiplier * 100) / 100,
-        uniqueSources: spike.uniqueSources,
-        sourceNames: spike.sourceNames,
-        sampleHeadlines: spike.sampleHeadlines.map((sample) => ({
-          title: sample.title,
-          source: sample.source,
-          link: nlpTruncateUtf8(sample.link, KEYWORD_SPIKE_LINK_MAX_BYTES),
-        })),
-      }));
-
-      const payload = {
-        ...emptyResult,
-        spikes,
-        story_count: stories.length,
-        baseline_hours: baselineDurationMs / 3_600_000,
-        sample_truncated: sampleTruncated,
-      };
-      if (degraded) {
-        return {
-          ...payload,
-          spikes: payload.spikes.slice(0, limit),
-          note: 'partial story-store read; spikes may be incomplete and were not cached',
-        };
-      }
-      await setCachedData(cacheKey, payload, KEYWORD_SPIKE_CACHE_TTL_S);
-      return { ...payload, spikes: payload.spikes.slice(0, limit) };
+          : spike
+      ));
+      return { ...result, spikes };
     },
     // Redis-only computation: no HTTP endpoint is proxied (types.ts case (a)).
     _apiPaths: [],

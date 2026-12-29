@@ -41,8 +41,9 @@ function fallback(): GetChinaMacroSnapshotResponse {
 export async function getChinaMacroSnapshot(
   _ctx: ServerContext,
   _req: GetChinaMacroSnapshotRequest,
+  readBatch: typeof getCachedJsonBatch = getCachedJsonBatch,
 ): Promise<GetChinaMacroSnapshotResponse> {
-  const cached = await getCachedJsonBatch([CHINA_MACRO_KEY, CHINA_RELEASE_CALENDAR_KEY], true);
+  const cached = await readBatch([CHINA_MACRO_KEY, CHINA_RELEASE_CALENDAR_KEY], true);
   const macro = asRecord(cached.get(CHINA_MACRO_KEY));
   const calendar = asRecord(cached.get(CHINA_RELEASE_CALENDAR_KEY));
   const rawIndicators = Array.isArray(macro.observations) ? macro.observations : [];

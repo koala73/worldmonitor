@@ -39,32 +39,142 @@ const MAX_GKG_CSV_BYTES = 40_000_000;
 const MAX_EXPORT_ZIP_BYTES = 5_000_000;
 const MAX_EXPORT_CSV_BYTES = 30_000_000;
 
+// Topic membership (#12042). GKG themes describe the whole article body, so a
+// film review that mentions a war carries ARMEDCONFLICT and a shutdown story
+// that mentions military pay carries MILITARY. In 24 hours of 2026-12-06
+// files, 92% of topic matches came from a body theme alone. An article joins
+// a topic only when it matches `pattern` (below) and its headline names the
+// topic, so the gate can only remove articles, never admit new ones:
+//   - `headline` words name it on their own ("troops", "ransomware").
+//   - `corroborated` words name it only when the article also carries one of
+//     the topic's `themes` ("strike" is an airstrike or a labour strike; the
+//     MILITARY or ARMEDCONFLICT theme says which).
+//   - `idioms` are blanked first: closed phrases whose words belong to the
+//     topic but whose sense does not ("nuclear option").
+// `pattern` is the earlier themes-or-title test. The tone and volume
+// timelines keep it, so the 14-day series has no step at the change; it
+// measures how much coverage touches a topic, not which articles to show.
 export const GDELT_BULK_TOPICS = Object.freeze([
   {
     id: 'military',
     pattern: /\b(?:MILITARY|ARMEDCONFLICT|AIRSTRIKE|NAVAL|TROOP|WARFARE|DEFENSE)\b/i,
+    themes: /^(?:MILITARY|ARMEDCONFLICT|MILITARY_COOPERATION)$/,
+    headline: /\b(?:military|militaries|militar(?:y|ily)|armed forces|army|armies|troops?|soldiers?|servicem[ae]n|airstrikes?|air strikes?|missiles?|warships?|warplanes?|fighter jets?|artillery|ceasefire|cease-fire|militants?|militias?|insurgents?|insurgency|paramilitary|jihadists?|pentagon|nato|navy|navies|naval|air force|idf|marines|commandos?|special forces|destroyers?|frigates?|corvettes?|aircraft carriers?|f-\d{2}s?|uavs?|air ?bases?|defen[cs]e (?:minister|ministry|secretary|department|forces|chief|budget|spending|pact|industry|contractors?|procurement))\b/i,
+    corroborated: /\b(?:wars?|warfare|wartime|strikes?|struck|attacks?|drones?|bomb(?:s|ed|ing|ings|ers?)?|shelling|shelled|invasion|invade[sd]?|offensive|front ?lines?|weapons?|arms|combat|defen[cs]e|clash(?:es|ed)?|fighting|raids?|ambush(?:ed)?|rockets?|hostilities|escalation|fighters?|jets?|pilots?|forces?|downed|downing|shot down|recruits?|border guards?|gunmen|rebels?|hostages?|siege)\b/i,
+    idioms: /\b(?:price wars?|culture wars?|trade wars?|war of words|war on (?:drugs|poverty|terror|woke)|world war (?:i|ii|one|two|1|2)|wwi+|star wars|heart attacks?|panic attacks?|shark attacks?|dog attacks?|anxiety attacks?|charm offensive|title defen[cs]e|bomb scares?|de-escalat(?:e|es|ed|ing|ion)|pearl harbou?r|salvation army|bts army|air force one|secret wars|love (?:&|and) war|war (?:drama|film|movie|epic|thriller|series)s?|(?:military )?action thrillers?)\b/gi,
   },
   {
     id: 'cyber',
     pattern: /\b(?:CYBER(?:_ATTACK|_SECURITY)?|RANSOMWARE|HACKING|DATA BREACH|APT)\b/i,
+    themes: /^(?:CYBER_ATTACK|WB_670_ICT_SECURITY|TAX_FNCACT_HACKERS?)$/,
+    headline: /\b(?:cyber(?:attacks?|security|crimes?|criminals?|fraud|fraudsters?|warfare|espionage|threats?|defen[cs]es?|space|-?attacks?)?|ransomware|malware|spyware|phishing|ddos|botnets?|zero-days?|data breach(?:es)?|data leaks?|hack(?:ed|ers?|ing)|apt ?\d+)\b/i,
+    corroborated: /\b(?:hacks?|breach(?:es|ed)?|leak(?:s|ed)?|scams?|scammers?|fraud|encryption|cryptograph(?:y|ic)|vulnerabilit(?:y|ies)|outages?|it systems?)\b/i,
+    idioms: /\b(?:life ?hacks?|growth hacks?|cyber monday|cyber week|cyber sales?|cyber deals?|cyber(?:security)? (?:stocks?|shares|etfs?))\b/gi,
   },
   {
     id: 'nuclear',
     pattern: /\b(?:NUCLEAR|URANIUM|IAEA|PLUTONIUM|WMD)\b/i,
+    themes: /^(?:WMD|WB_509_NUCLEAR_ENERGY|ENV_NUCLEARPOWER)$/,
+    headline: /\b(?:nuclear|uranium|plutonium|iaea|atomic|warheads?|rosatom|zaporizhzhia|non-?proliferation|npt|tpnw|enrichment)\b/i,
+    corroborated: /\b(?:reactors?|radiation|radioactive|fission|icbms?|ballistic)\b/i,
+    idioms: /\b(?:nuclear option|nuclear family|nuclear families|(?:go|goes|going|gone|went) nuclear|atomic habits)\b/gi,
   },
   {
     id: 'sanctions',
     pattern: /\b(?:SANCTIONS?|EMBARGO|TRADE WAR|TARIFF|ECONOMIC PRESSURE)\b/i,
+    themes: /^(?:SANCTIONS|WB_698_TRADE|ECON_TRADE_DISPUTE|WB_1104_MACROECONOMIC_VULNERABILITY_AND_DEBT)$/,
+    headline: /\b(?:sanctions|sanctioned|sanctioning|embargo(?:es|ed)?|trade wars?|export controls?|export bans?|import bans?|asset freezes?|frozen assets|price caps?|blacklist(?:s|ed|ing)?|entity list|secondary sanctions)\b/i,
+    corroborated: /\b(?:sanction|tariffs?|duties|levies|retaliat(?:e|es|ed|ion|ory)|trade restrictions?|countermeasures)\b/i,
+    idioms: /\b(?:sanction(?:s|ed)? (?:of )?(?:rs\.? ?|inr ?|₹ ?)[\d,.]+|sanction(?:s|ed)? [\d,.]+ (?:crores?|lakhs?)|sanctioned for|sanctions? awards?|loan sanctions?|(?:universal credit|benefits?|dwp|dnc|court|discovery|disciplinary) sanctions?|electricity tariffs?|power tariffs?|water tariffs?|gas tariffs?|energy tariffs?|feed-in tariffs?|tariff hikes? for (?:electricity|power|water|gas))\b/gi,
   },
   {
     id: 'intelligence',
     pattern: /\b(?:INTELLIGENCE|ESPIONAGE|SPY|COVERT|SURVEILLANCE)\b/i,
+    themes: /^(?:TAX_FNCACT_SPY|TAX_FNCACT_SPIES|SOC_USSECURITYAGENCIES|ESPIONAGE)$/,
+    headline: /\b(?:espionage|spies|spying|spied|spy (?:agency|agencies|chief|chiefs|ring|rings|case|scandal|balloons?|ships?|satellites?|network|networks|plane|planes|swap)|counter-?intelligence|intelligence (?:agency|agencies|services?|chiefs?|head|officials?|officers?|community|committee|reports?|sharing|failures?|operatives?|assessments?|ties|ministry|directorate|operations?|briefings?|leaks?)|(?:military|foreign|domestic|state|defen[cs]e|signals|national) intelligence|cia|mi6|mi5|mossad|fsb|gru|svr|kgb|nsa|shin bet|asio|bnd|dgse|spyware|wiretap(?:s|ping)?)\b/i,
+    corroborated: /\b(?:spy|intelligence|surveillance|covert|declassified|informants?|double agents?|secret agents?|csis)\b/i,
+    idioms: /\b(?:artificial intelligence|business intelligence|emotional intelligence|market intelligence|competitive intelligence|threat intelligence|spy cam(?:era)?s?|spy (?:x|×) family|spy kids|spy thriller|spy movie|spy film|spy series)\b/gi,
   },
   {
     id: 'maritime',
     pattern: /\b(?:MARITIME|NAVAL|PIRACY|BLOCKADE|WARSHIP|HORMUZ|SOUTH CHINA SEA)\b/i,
+    themes: /^(?:MARITIME|MARITIME_INCIDENT|MARITIME_PIRACY|PIRACY|BLOCKADE|TAX_FNCACT_NAVY)$/,
+    headline: /\b(?:maritime|naval|navy|navies|warships?|shipping|shipping lanes?|sea lanes?|vessels?|cargo ships?|container ships?|freighters?|(?:oil|gas|lng|crude|chemical) tankers?|shadow fleet|destroyers?|frigates?|corvettes?|aircraft carriers?|icebreakers?|seafarers?|coast ?guards?|piracy|blockade|submarines?|amphibious|shipwrecks?|sea mines?|strait of hormuz|hormuz|red sea|south china sea|east china sea|black sea|baltic sea|gulf of (?:oman|aden)|bab el-mandeb|bab al-mandab|suez|panama canal|taiwan strait|strait of malacca|malacca|houthis?)\b/i,
+    corroborated: /\b(?:ships?|boats?|ports?|pirates?|tankers?|harbou?rs?|straits?|crew|ferr(?:y|ies)|cruise|seized|mines?|torpedo(?:es|ed)?)\b/i,
+    idioms: /\b(?:pittsburgh pirates|pirates of the caribbean|porch pirates?|boat parades?|cruise industry|straits times|tanker trucks?|ship of state|bar harbou?r|ships? (?:today|tomorrow|this week|next week|in)|cruise control|pearl harbou?r)\b/gi,
   },
 ]);
+
+// Outlets the dashboard already carries (#12042): the RSS host allowlist plus
+// each news-catalog feed's publisher, taken from the feed host or, for a
+// Google News search feed, from its `site:` target. A GDELT source matches
+// when it is one of those domains or a subdomain of one. The seeder reads both
+// lists from scripts/shared and passes them in, so this file stays import-free.
+const FEED_HOST_PREFIX_RE = /^(?:www|feeds?\d*|rss|rssfeeds)\./;
+const AGGREGATOR_HOSTS = new Set(['news.google.com', 'feedburner.com']);
+
+function collectUrls(value, into) {
+  if (typeof value === 'string') {
+    if (/^https?:\/\//i.test(value)) into.push(value);
+  } else if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) collectUrls(child, into);
+  }
+  return into;
+}
+
+export function carriedOutletMatcher({ allowedDomains = [], newsCatalog = null } = {}) {
+  const domains = new Set();
+  const add = (domain) => {
+    const normalized = String(domain || '').toLowerCase().replace(FEED_HOST_PREFIX_RE, '');
+    if (normalized.includes('.') && !AGGREGATOR_HOSTS.has(normalized)) domains.add(normalized);
+  };
+  for (const domain of Array.isArray(allowedDomains) ? allowedDomains : []) add(domain);
+  for (const url of collectUrls(newsCatalog?.feeds, [])) {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      continue;
+    }
+    if (parsed.hostname === 'news.google.com') {
+      add((parsed.searchParams.get('q') || '').match(/\bsite:([a-z0-9.-]+)/i)?.[1]);
+    } else {
+      add(parsed.hostname);
+    }
+  }
+  return (source) => {
+    const labels = String(source || '').toLowerCase().replace(/^www\./, '').split('.');
+    for (let index = 0; index < labels.length - 1; index += 1) {
+      if (domains.has(labels.slice(index).join('.'))) return true;
+    }
+    return false;
+  };
+}
+
+// Carried-over articles keep only their published fields, not their themes.
+// The seeder stores this marker in its state key once a run has published
+// through the headline gate. Rows from a marked run passed the full check and
+// keep the headline half of it. Rows from an earlier feed may have joined on a
+// body theme alone, so they need a standalone `headline` word: a `corroborated`
+// word ("surveillance") cannot show the theme it depends on.
+export const GDELT_TOPIC_GATE = 'headline-v1';
+
+function headlineText(title, topic) {
+  return String(title || '').replace(topic.idioms, ' ');
+}
+
+export function headlineNamesTopic(title, topic, { gated = true } = {}) {
+  const text = headlineText(title, topic);
+  return topic.headline.test(text) || (gated && topic.corroborated.test(text));
+}
+
+export function recordJoinsTopic(record, topic) {
+  const text = headlineText(record?.title, topic);
+  if (topic.headline.test(text)) return true;
+  return topic.corroborated.test(text)
+    && Array.isArray(record?.themes)
+    && record.themes.some((theme) => topic.themes.test(theme));
+}
 
 const UNREST_THEMES = new Set(['PROTEST', 'STRIKE', 'VIOLENT_UNREST']);
 const POSITIVE_THEMES = new Set([
@@ -328,7 +438,9 @@ export function parseGdeltGkgCsv(csv) {
   return records;
 }
 
-function recordMatchesTopic(record, topic) {
+// The earlier themes-or-title test, kept for the timelines and the liveness
+// count only (see GDELT_BULK_TOPICS).
+function recordTouchesTopic(record, topic) {
   return topic.pattern.test(`${record.themes.join(' ')} ${record.title}`);
 }
 
@@ -438,19 +550,29 @@ function mergeArticles(
   previousArticles,
   nowMs,
   limit = MAX_ARTICLES_PER_TOPIC,
+  { keepPrevious = () => true, isCarriedOutlet = () => false } = {},
 ) {
   const cutoff = nowMs - ARTICLE_WINDOW_MS;
   const byUrl = new Map();
   for (const article of [
     ...currentRecords.map(toArticle),
-    ...(Array.isArray(previousArticles) ? previousArticles : []),
+    ...(Array.isArray(previousArticles) ? previousArticles.filter(keepPrevious) : []),
   ]) {
     const dateMs = gdeltSeenDateToMs(article?.date);
     if (!article?.url || !Number.isFinite(dateMs) || dateMs < cutoff || byUrl.has(article.url)) continue;
     byUrl.set(article.url, article);
   }
+  // Every article in one 15-minute GKG file shares its seendate, so the
+  // tie-break picks which ten a topic shows. A URL tie-break ranked outlets
+  // alphabetically (and http before https); outlets the dashboard already
+  // carries come first instead (#12042).
+  const carried = new Map([...byUrl.values()].map((article) => [
+    article.url,
+    isCarriedOutlet(article.source) ? 0 : 1,
+  ]));
   const sorted = [...byUrl.values()]
     .sort((a, b) => gdeltSeenDateToMs(b.date) - gdeltSeenDateToMs(a.date)
+      || carried.get(a.url) - carried.get(b.url)
       || a.url.localeCompare(b.url));
   const seenHeadlines = new Set();
   const deduped = [];
@@ -731,6 +853,7 @@ export function materializeGdeltBulk({
   geoRecords,
   previous = {},
   nowMs = Date.now(),
+  isCarriedOutlet = () => false,
 }) {
   const safeBatches = (Array.isArray(batches) ? batches : [])
     .filter((batch) => /^\d{14}$/.test(batch?.timestamp) && Array.isArray(batch?.records))
@@ -755,9 +878,9 @@ export function materializeGdeltBulk({
     for (const record of batch.records) {
       let matchesAnyTopic = false;
       for (const topic of GDELT_BULK_TOPICS) {
-        if (!recordMatchesTopic(record, topic)) continue;
+        if (!recordTouchesTopic(record, topic)) continue;
         matchesAnyTopic = true;
-        matchingRecordsByTopic.get(topic.id).push(record);
+        if (recordJoinsTopic(record, topic)) matchingRecordsByTopic.get(topic.id).push(record);
         const stats = batchStats.get(topic.id);
         stats.count += 1;
         stats.toneTotal += record.tone;
@@ -783,7 +906,12 @@ export function materializeGdeltBulk({
   const topics = GDELT_BULK_TOPICS.map((topic) => {
     const matchingRecords = matchingRecordsByTopic.get(topic.id);
     const previousTopic = previousTopicMap.get(topic.id);
-    const articles = mergeArticles(matchingRecords, previousTopic?.articles, nowMs);
+    const articles = mergeArticles(matchingRecords, previousTopic?.articles, nowMs, MAX_ARTICLES_PER_TOPIC, {
+      keepPrevious: (article) => headlineNamesTopic(article?.title, topic, {
+        gated: previous.topicGate === GDELT_TOPIC_GATE,
+      }),
+      isCarriedOutlet,
+    });
     const current = timelinePointsByTopic.get(topic.id);
     const previousTimeline = previous.timelines?.[topic.id] ?? {};
     const mergedTimeline = {
@@ -844,6 +972,7 @@ export function materializeGdeltBulk({
   });
   return {
     cursor,
+    topicGate: GDELT_TOPIC_GATE,
     freshTopicCount,
     intel: { topics, fetchedAt: new Date(nowMs).toISOString() },
     timelines,

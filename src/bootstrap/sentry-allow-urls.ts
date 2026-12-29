@@ -15,4 +15,8 @@
 export const SENTRY_ALLOW_URLS: RegExp[] = [
   /^https?:\/\/(www\.|app\.|api\.|tech\.|finance\.|commodity\.|happy\.|energy\.)?worldmonitor\.app(?=[:/?#]|$)/,
   /^https?:\/\/[^/]*\.vercel\.app(?=[:/?#]|$)/,
+  // Clerk Frontend API. Both apps load Clerk as UMD scripts from here (/pro since
+  // #11671), so errors inside Clerk's own code carry this host as their innermost
+  // frame. Admitted so beforeSend sees them; known Clerk noise is filtered there.
+  /^https:\/\/clerk\.worldmonitor\.app(?=[:/?#]|$)/,
 ];

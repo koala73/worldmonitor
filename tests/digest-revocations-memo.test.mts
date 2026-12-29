@@ -156,6 +156,9 @@ describe('readRevokedUrlSet per-instance memo', () => {
     const fresh = await readRevokedUrlSet({ fresh: true });
     assert.equal(calls.length, 2);
     assert.deepEqual([...fresh.urls].sort(), ['https://example.com/a', 'https://example.com/b']);
+    const next = await readRevokedUrlSet();
+    assert.equal(calls.length, 2);
+    assert.equal(next.urls, fresh.urls, 'a fresh read replaces the memo');
   });
 
   it('keeps the window at a few seconds', () => {

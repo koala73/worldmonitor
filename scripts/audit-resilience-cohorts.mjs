@@ -142,7 +142,7 @@ function commitSha() {
 }
 
 async function loadCountryNameMap() {
-  const filePath = path.join(REPO_ROOT, 'shared', 'country-names.json');
+  const filePath = path.join(REPO_ROOT, 'scripts', 'shared', 'country-names.json');
   let raw;
   try {
     raw = await fs.readFile(filePath, 'utf8');

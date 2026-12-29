@@ -39,6 +39,7 @@ import {
 import {
   destroySubscriptionWatch,
   getSubscription,
+  hasSubscriptionSnapshotForUser,
   initSubscriptionWatch,
   listBusinessSeats,
   openBillingPortal,
@@ -753,6 +754,29 @@ describe('generation-scoped Convex auth handoff', () => {
     assert.equal(reserved.location.href, '', 'A portal URL must never be assigned');
   });
 
+  it('distinguishes a confirmed no-subscription snapshot from a pending or failed read', async () => {
+    __setClerkInstanceForTests({
+      session: { getToken: async () => 'token-a' },
+      user: { id: 'A' },
+    } as never);
+    const fake = installFakeClient();
+    await initSubscriptionWatch('A');
+    const [, , onResult, onError] = fake.watchAttachments[0] as [
+      unknown, unknown, (result: null) => void, (error: Error) => void,
+    ];
+
+    assert.equal(hasSubscriptionSnapshotForUser('A'), false);
+    onResult(null);
+    assert.equal(hasSubscriptionSnapshotForUser('A'), true);
+    assert.equal(hasSubscriptionSnapshotForUser('B'), false);
+    onError(new Error('billing unavailable'));
+    assert.equal(hasSubscriptionSnapshotForUser('A'), false);
+    onResult(null);
+    assert.equal(hasSubscriptionSnapshotForUser('A'), true);
+    destroySubscriptionWatch();
+    assert.equal(hasSubscriptionSnapshotForUser('A'), false);
+  });
+
   it('drops a late billing-watch snapshot after its account handoff is stale', async () => {
     __setClerkInstanceForTests({
       session: { getToken: async () => 'token-a' },
@@ -979,7 +1003,7 @@ describe('App account-switch controller', () => {
     assert.match(branch, /getAuthState\(\)\.user\?\.id === userId/);
     assert.match(branch, /resetEntitlementState,/);
     assert.match(branch, /rebindConvexAuthForWatchHandoff,/);
-    assert.match(branch, /cloudPrefsSignIn: \(nextUserId\)/);
+    assert.match(branch, /cloudPrefsSignIn: (?:async )?\(nextUserId\)/);
     assert.match(
       app,
       /else if \(userId === null && _prevUserId !== null\) \{[\s\S]*?invalidateConvexAuthForSignOut\(\);/,

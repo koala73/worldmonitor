@@ -10,6 +10,8 @@ import { createNewsServiceRoutes, type ListCountryHeadlinesResponse } from '../s
 import { validateGeneratedRequest } from '../server/request-validator';
 import { selectCountryHeadlines } from '../scripts/freeze-crawlable-live-pulse.mjs';
 import { briefGroundingGap } from '../scripts/crawlable-developments.mjs';
+import { VARIANT_FEEDS, INTEL_SOURCES } from '../server/worldmonitor/news/v1/_feeds';
+import { LINK_SHARING_FEEDS } from '../src/components/CountryDeepDivePanel-news-utils';
 
 // Each test sets its own revocations; drop the previous test's memoized read.
 beforeEach(__resetRevocationMemoForTest);
@@ -83,6 +85,12 @@ afterEach(() => {
 });
 
 describe('country headlines from existing curated RSS caches', () => {
+  it('names every configured link-sharing feed for Top News to leave out', () => {
+    const feeds = [...Object.values(VARIANT_FEEDS).flatMap(categories => Object.values(categories ?? {}).flat()), ...INTEL_SOURCES];
+    const names = new Set(feeds.filter(feed => digest.isLinkAggregatorFeed(feed)).map(feed => feed.name));
+    assert.deepEqual([...LINK_SHARING_FEEDS].sort(), [...names].sort());
+  });
+
   it('recovers country reporting after entry five while keeping the digest selection and counters', async () => {
     const source = feed('Guardian Africa');
     const date = new Date(Date.now() - 3600_000).toUTCString();
@@ -327,6 +335,28 @@ describe('country headlines from existing curated RSS caches', () => {
     assert.equal(briefGroundingGap(selectCountryHeadlines(payload.countries.ML.items, 'ML')), null);
     put('Guardian Pacific', [article('Guardian Pacific', { originPublisher: 'Reuters', originPublisherTrusted: false })]);
     assert.equal((await request()).payload.countries.PW.items[0].source, 'Guardian Pacific');
+  });
+
+  it('lets no link-sharing feed take a slot or an article from a publisher', async () => {
+    const shared = 'https://islandtimes.org/palau-shared';
+    put('Hacker News', [
+      article('Hacker News', { link: shared, publishedAt: Date.now() - 1000 }),
+      article('Hacker News', { link: 'https://blog.example.com/palau', publishedAt: Date.now() - 1000 }),
+    ]);
+    // Only a feed listed after Hacker News proves the shared article is not claimed first.
+    const later = entries.slice(entries.findIndex(entry => entry.feed.name === 'Hacker News') + 1)
+      .find(entry => !entry.feed.url.includes('hnrss.org') && !entry.feed.lang)!.feed.name;
+    put(later, [article(later, { link: shared, publishedAt: Date.now() - 9000 })]);
+    put('Island Times (Palau)', Array.from({ length: 4 }, (_, i) => (
+      article('Island Times (Palau)', { link: `https://islandtimes.org/palau-${i}`, publishedAt: Date.now() - (i + 10) * 1000 })
+    )));
+    const full = (await request()).payload.countries.PW.items;
+    assert.equal(full.length, 5);
+    assert.ok(full.every(row => row.source !== 'Hacker News'));
+    assert.equal(full.find(row => row.link === shared)?.source, later);
+
+    put('Island Times (Palau)', []);
+    assert.deepEqual((await request()).payload.countries.PW.items.map(row => row.source), [later, 'Hacker News'], 'a spare slot still shows it');
   });
 
   it('rejects aggregator redirects before they can fill the country headline slots', async () => {

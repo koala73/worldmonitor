@@ -646,9 +646,12 @@ describe('Railway volume read', () => {
       return step['timeout-minutes'] * 60;
     };
     const installSeconds = stepBoundSeconds('Install pinned Railway CLI');
-    const { attemptTimeoutMs: installTimeoutMs, retryDelaysMs } = RAILWAY_CLI_INSTALL_POLICY;
+    const { attemptTimeoutMs: installTimeoutMs, checkTimeoutMs, retryDelaysMs } = RAILWAY_CLI_INSTALL_POLICY;
+    const installAttempts = retryDelaysMs.length + 1;
+    // Each attempt installs and then runs `railway --version`.
     assert.ok(
-      ((retryDelaysMs.length + 1) * installTimeoutMs + retryDelaysMs.reduce((sum, ms) => sum + ms, 0)) / 1000
+      (installAttempts * (installTimeoutMs + checkTimeoutMs)
+        + retryDelaysMs.reduce((sum, ms) => sum + ms, 0)) / 1000
         <= installSeconds,
       'the step timeout must not cut off the installer\'s own retries',
     );

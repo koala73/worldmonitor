@@ -8,7 +8,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
-  SIGN_UP_CODE_CARD_SELECTOR,
   installSignUpSignInEscape,
 } from '../../shared/clerk-sign-up-escape';
 
@@ -43,10 +42,6 @@ afterEach(() => {
 });
 
 describe('sign-up code card escape to sign-in', () => {
-  it('targets Clerk\'s sign-up email-code card', () => {
-    expect(SIGN_UP_CODE_CARD_SELECTOR).toBe('.cl-signUp-emailCode');
-  });
-
   it('adds one Sign in action to a code card that mounts after install, and clicking it hands over', async () => {
     let calls = 0;
     dispose = installSignUpSignInEscape(document, () => { calls += 1; });

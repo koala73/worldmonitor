@@ -6,7 +6,7 @@ keywords: "Claude connectors real-time news, ask AI about current events, Claude
 audience: "Claude users, analysts, founders, journalists, operators, non-developer power users"
 heroImage: "/blog/images/blog/worldmonitor-mcp-server-ai-agents-real-time-intelligence.jpg"
 pubDate: "2026-06-10"
-modifiedDate: "2026-07-22"
+modifiedDate: "2026-12-01"
 ---
 
 Claude is useful for reasoning through messy questions. It is less useful when the answer depends on what changed this morning.
@@ -15,7 +15,7 @@ Ask a normal chat model "what is happening in the Red Sea right now?" and it has
 
 WorldMonitor's [MCP server](https://www.worldmonitor.app/docs/mcp-overview) gives Claude a live tool connection. You add one connector URL, approve the OAuth flow, and Claude can call the same intelligence surfaces behind the [WorldMonitor dashboard](/blog/posts/what-is-worldmonitor-real-time-global-intelligence/): country risk, conflicts, markets, [maritime chokepoints](https://www.worldmonitor.app/chokepoints/), aviation, cyber, energy, news intelligence, forecasts, and more.
 
-You do not need to write an app. You do not need to understand JSON-RPC. You only need a paid WorldMonitor tier and a Claude client that supports custom connectors.
+You do not need to write an app. You do not need to understand JSON-RPC. A free World Monitor account works for cached-data MCP tools (up to 5 calls a day), and Pro or an API plan unlocks the full tool catalog and higher daily limits in any Claude client that supports custom connectors.
 
 ## The job: give Claude current context
 
@@ -55,9 +55,9 @@ For Claude Desktop, add this entry to `claude_desktop_config.json`:
 }
 ```
 
-Restart Claude Desktop after saving the file. On first use, Claude opens the WorldMonitor OAuth consent flow. Pro users sign in with their WorldMonitor account. API Starter, Business, and Enterprise users can use OAuth or an issued `wm_...` API key for server-side workflows.
+Restart Claude Desktop after saving the file. On first use, Claude opens the World Monitor OAuth consent flow. Free and Pro users sign in with their World Monitor account. API Starter, Business, and Enterprise users can use OAuth or an issued `wm_...` API key for server-side workflows.
 
-Free accounts can still use the public dashboard, but the MCP server requires a paid tier. The [MCP quickstart](https://www.worldmonitor.app/docs/mcp-quickstart) keeps the setup details current if a client changes its connector UI.
+A free World Monitor account can call the cached-data MCP tools (up to 5 calls a day), and `get_sources` works with no account. Paid plans unlock the remaining tools and higher daily limits (50 units/day on Pro, 250 on Pro Business, and shared REST + MCP budgets on API plans). The [MCP quickstart](https://www.worldmonitor.app/docs/mcp-quickstart) keeps the setup details current if a client changes its connector UI.
 
 ## Six prompts that work immediately
 
@@ -191,7 +191,7 @@ It gives Claude access to WorldMonitor's live and cache-backed intelligence tool
 
 **Is MCP free?**
 
-The public dashboard is free, but WorldMonitor MCP access requires Pro or an API tier. The MCP docs list the current auth modes, quotas, and client setup details.
+Partially. `get_sources` works with no account, and a free World Monitor account can call the cached-data MCP tools up to 5 times a day. The remaining tools and higher daily limits require Pro ($39.99/month, 50 units/day), Pro Business ($49.99/month, 250 units/day), or an API plan. The [MCP overview](https://www.worldmonitor.app/docs/mcp-overview) and [pricing page](https://www.worldmonitor.app/pricing.md) list the current auth modes, quotas, and setup details.
 
 ---
 

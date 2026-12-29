@@ -6,6 +6,7 @@ const { cache, limiter } = vi.hoisted(() => ({
 }));
 vi.mock('../_shared/rate-limit', () => ({ checkScopedRateLimit: limiter,
   getClientRateLimitKey: (request: Request) => request.headers.get('x-test-principal') || 'fixture',
+  getClientIp: (request: Request) => request.headers.get('x-test-ip') || 'fixture',
 }));
 vi.mock('../_shared/redis', () => ({
   cachedFetchJsonWithMeta: vi.fn(async (key: string, _ttl: number, fetcher: () => Promise<unknown>) => {
@@ -46,7 +47,7 @@ describe('passive cyber network context', () => {
     expect(first.lookupAt).toMatch(/^\d{4}-/);
     expect(await getNetworkInfo(ctx, { ip: '2.249.90.120' })).toEqual(first);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(limiter).toHaveBeenCalledTimes(3);
+    expect(limiter).toHaveBeenCalledTimes(4);
     for (const [url, options] of vi.mocked(fetch).mock.calls) {
       expect(new URL(String(url)).origin).toBe('https://stat.ripe.net');
       expect(options).toMatchObject({ redirect: 'error', headers: { 'User-Agent': expect.any(String) }, signal: expect.any(AbortSignal) });
@@ -83,11 +84,13 @@ describe('passive cyber network context', () => {
 });
 
 it('keeps the daily and minute provider counters distinct and denies the daily ceiling', async () => {
-  limiter.mockResolvedValueOnce({ allowed: true, degraded: false }).mockResolvedValueOnce({ allowed: true, degraded: false }).mockResolvedValueOnce({ allowed: false, degraded: false });
+  limiter.mockResolvedValueOnce({ allowed: true, degraded: false }).mockResolvedValueOnce({ allowed: true, degraded: false })
+    .mockResolvedValueOnce({ allowed: true, degraded: false }).mockResolvedValueOnce({ allowed: false, degraded: false });
   expect((await getNetworkInfo(ctx, { ip: '1.1.1.1' })).status).toBe('rate_limited');
   expect(limiter.mock.calls[0]).toEqual(['cyber-network-provider:caller', 6, '1 h', 'fixture']);
-  expect(limiter.mock.calls[1]).toEqual(['cyber-network-provider:60 s', 4, '60 s', 'global']);
-  expect(limiter.mock.calls[2]).toEqual(['cyber-network-provider:1 d', 450, '1 d', 'global']);
+  expect(limiter.mock.calls[1]).toEqual(['cyber-network-provider:network', 20, '1 d', 'fixture']);
+  expect(limiter.mock.calls[2]).toEqual(['cyber-network-provider:60 s', 4, '60 s', 'global']);
+  expect(limiter.mock.calls[3]).toEqual(['cyber-network-provider:1 d', 450, '1 d', 'global']);
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -190,4 +193,34 @@ it('limits one caller before global budgets without caching its refusal for anot
   expect((await getNetworkInfo(caller('b'), { ip: '9.9.9.10' })).status).toBe('available');
   expect(writes).toHaveLength(1);
   expect(writes[0]?.slice(3)).toEqual(['EX', '86400']);
+});
+
+it.each([
+  ['IPv4 addresses in one /24', (i: number) => `203.0.113.${i}`],
+  ['IPv6 /64s in one /48', (i: number) => `2001:470:1f0b:${i.toString(16)}::1`],
+])('caps one network per day however many addresses it rotates through (%s)', async (_label, address) => {
+  // Honour every per-caller scope's limit per identifier and leave the global
+  // budgets open, so only the handler's caller scopes decide one network's share.
+  const counts = new Map<string, number>();
+  limiter.mockImplementation(async (scope, limit, _window, identifier) => {
+    if (identifier === 'global') return { allowed: true, degraded: false };
+    const key = `${scope}|${identifier}`;
+    const count = (counts.get(key) || 0) + 1;
+    counts.set(key, count);
+    return { allowed: count <= limit, degraded: false };
+  });
+  let served = 0;
+  for (let caller = 1; caller <= 40; caller++) {
+    const ip = address(caller);
+    const ctxFor = { request: new Request('https://worldmonitor.test', {
+      headers: { 'x-test-principal': ip, 'x-test-ip': ip },
+    }) } as Parameters<typeof getNetworkInfo>[0];
+    for (let lookup = 1; lookup <= 6; lookup++) {
+      const result = await getNetworkInfo(ctxFor, { ip: `8.${caller}.${lookup}.1` });
+      if (result.status === 'available') served++;
+    }
+  }
+  // 240 cache-missing lookups from one network; without a network share every
+  // one of them would be spent from the 450/day deployment budget.
+  expect(served).toBe(20);
 });

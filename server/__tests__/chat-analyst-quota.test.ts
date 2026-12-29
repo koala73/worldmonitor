@@ -32,15 +32,23 @@ vi.mock("../worldmonitor/intelligence/v1/chat-analyst-context", () => ({
   assembleAnalystContext: (...args: unknown[]) => assembleAnalystContext(...args),
 }));
 
+const buildAnalystMessages = vi.fn(({ query }: { query: string }) => [
+  { role: "system", content: "system prompt" },
+  { role: "user", content: query },
+]);
+const buildAnalystMetaEvent = vi.fn((ctx: { activeSources: string[]; degraded: boolean }, _domainFocus?: string) => ({
+  sources: ctx.activeSources,
+  degraded: ctx.degraded,
+}));
 vi.mock("../worldmonitor/intelligence/v1/chat-analyst-prompt", () => ({
-  buildAnalystMessages: ({ query }: { query: string }) => [
-    { role: "system", content: "system prompt" },
-    { role: "user", content: query },
-  ],
+  buildAnalystMessages: (...args: unknown[]) => buildAnalystMessages(...args),
+  buildAnalystPriceGroundText: ({ query }: { query: string }) => query,
+  buildAnalystMetaEvent: (...args: Parameters<typeof buildAnalystMetaEvent>) => buildAnalystMetaEvent(...args),
 }));
 
+const buildActionEvents = vi.fn(() => []);
 vi.mock("../worldmonitor/intelligence/v1/chat-analyst-actions", () => ({
-  buildActionEvents: () => [],
+  buildActionEvents: (...args: unknown[]) => buildActionEvents(...args),
 }));
 
 const callLlmReasoningStream = vi.fn();
@@ -99,6 +107,7 @@ beforeEach(() => {
     directLlmDailyLimit: 500,
   });
   checkRateLimit.mockReset().mockResolvedValue(null);
+  buildAnalystMetaEvent.mockClear();
   assembleAnalystContext.mockReset().mockResolvedValue({
     activeSources: ["Brief"],
     degraded: false,
@@ -150,14 +159,44 @@ describe("api/chat-analyst direct LLM quota lifecycle", () => {
     expect(quotaCounter).toBe(1);
   });
 
-  test("the answer streams with hidden reasoning off inside the 600-token budget", async () => {
+  test("the first event is the meta event built from the assembled context and the validated domain (#11958)", async () => {
+    const context = { activeSources: ["Brief"], degraded: false, articleCitations: [] };
+    assembleAnalystContext.mockResolvedValueOnce(context);
+    const meta = {
+      sources: ["Brief"],
+      degraded: false,
+      citations: [{ n: 1, title: "Taiwan chip exports climb", url: "https://a.example/1" }],
+    };
+    buildAnalystMetaEvent.mockReturnValueOnce(meta);
+    // An action event too, so the meta event must come before it.
+    const action = { type: "set_view", label: "Show Asia", view: "asia" };
+    buildActionEvents.mockReturnValueOnce([action]);
+
+    const response = await handler(analystRequest(JSON.stringify({ query: "What changed?", domainFocus: "market" })));
+
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    const events = body.split("\n\n").filter((chunk) => chunk.startsWith("data: ")).map((chunk) => JSON.parse(chunk.slice("data: ".length)));
+    expect(events[0]).toEqual({ meta });
+    expect(events[1]).toEqual({ action });
+    expect(buildAnalystMetaEvent).toHaveBeenCalledTimes(1);
+    expect(buildAnalystMetaEvent).toHaveBeenCalledWith(context, "market");
+  });
+
+  test("an unknown domainFocus reaches the meta event as 'all'", async () => {
+    const response = await handler(analystRequest(JSON.stringify({ query: "What changed?", domainFocus: "bogus" })));
+    await response.text();
+    expect(buildAnalystMetaEvent).toHaveBeenCalledWith(expect.anything(), "all");
+  });
+
+  test("the answer streams with hidden reasoning off inside the 1000-token default budget", async () => {
     await handler(analystRequest(JSON.stringify({ query: "What changed?" })));
 
-    // DeepSeek V4 Flash spends a 600-token budget on hidden reasoning and
+    // DeepSeek V4 Flash spends the output budget on hidden reasoning and
     // returns empty content (#9195 measured it for deduct-situation; the
     // analyst eval reproduced it on 2026-10-26).
     expect(callLlmReasoningStream).toHaveBeenCalledWith(
-      expect.objectContaining({ enableReasoning: false, maxTokens: 600 }),
+      expect.objectContaining({ enableReasoning: false, maxTokens: 1000 }),
     );
   });
 
@@ -406,5 +445,71 @@ describe("api/chat-analyst desktop-key meter", () => {
     });
     await handler(analystRequest(JSON.stringify({ query: "What changed?" })));
     expect(runRedisPipeline).not.toHaveBeenCalled();
+  });
+
+  test("passes emitted dashboard actions into buildAnalystMessages before streaming", async () => {
+    const emitted = [{ type: "set_view", label: "Show Europe", view: "eu" }];
+    buildActionEvents.mockReturnValueOnce(emitted);
+    buildAnalystMessages.mockClear();
+
+    const response = await handler(analystRequest(JSON.stringify({ query: "Zoom the map to Europe" })));
+    expect(response.status).toBe(200);
+    expect(buildActionEvents).toHaveBeenCalledWith("Zoom the map to Europe");
+    expect(buildAnalystMessages).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: "Zoom the map to Europe",
+        actions: emitted,
+      }),
+    );
+    const body = await response.text();
+    expect(body).toContain(JSON.stringify({ action: emitted[0] }));
+  });
+
+  test("forwards the most recent assistant turn as prevAssistantTurn into assembleAnalystContext", async () => {
+    assembleAnalystContext.mockClear();
+
+    const response = await handler(analystRequest(JSON.stringify({
+      query: "Give me their 200d EMA z-score",
+      history: [
+        { role: "user", content: "First question" },
+        { role: "assistant", content: "Older answer naming Exxon (XOM)." },
+        { role: "user", content: "Cyber beneficiaries?" },
+        { role: "assistant", content: "Newer answer naming CrowdStrike (CRWD) and Palo Alto Networks (PANW)." },
+      ],
+    })));
+    expect(response.status).toBe(200);
+    expect(assembleAnalystContext).toHaveBeenCalledWith(
+      undefined,
+      "all",
+      expect.any(String),
+      "Give me their 200d EMA z-score",
+      expect.objectContaining({
+        prevAssistantTurn: "Newer answer naming CrowdStrike (CRWD) and Palo Alto Networks (PANW).",
+        stockTechnicalsQuotaUserId: "user_pro",
+      }),
+    );
+
+    // Operator enterprise keys carry quotaUserId instead of userId; forward that principal too.
+    assembleAnalystContext.mockClear();
+    resolvePremiumCallerIdentity.mockResolvedValueOnce({
+      isPremium: true,
+      userId: null,
+      kind: "enterprise",
+      quotaExempt: false,
+      quotaUserId: "operator-key:abc123",
+      alarmPrincipal: "abc123",
+      directLlmDailyLimit: 5000,
+    });
+    const opResponse = await handler(analystRequest(JSON.stringify({ query: "Give me NVDA RSI" })));
+    expect(opResponse.status).toBe(200);
+    expect(assembleAnalystContext).toHaveBeenCalledWith(
+      undefined,
+      "all",
+      expect.any(String),
+      "Give me NVDA RSI",
+      expect.objectContaining({
+        stockTechnicalsQuotaUserId: "operator-key:abc123",
+      }),
+    );
   });
 });

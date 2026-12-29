@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm';
 import {
   readBoundedRequestBody,
   readBoundedResponseBody,
+  readBoundedResponsePrefix,
   RequestBodyTooLargeError,
   ResponseBodyTooLargeError,
 } from '../api/mcp/bounded-body.ts';
@@ -356,8 +357,68 @@ describe('readBoundedResponseBody', () => {
 
     await assert.rejects(
       () => readBoundedResponseBody(new Response(stream), 20),
-      ResponseBodyTooLargeError,
+      (err) => err instanceof ResponseBodyTooLargeError && err.message === 'Response body exceeds 20 bytes',
     );
     assert.equal(cancelled, true);
+  });
+
+  it('uses a caller-provided subject in ResponseBodyTooLargeError when supplied', async () => {
+    const response = {
+      body: new ReadableStream({ start(c) { c.close(); } }),
+      headers: new Headers({ 'Content-Length': '64' }),
+    };
+    await assert.rejects(
+      () => readBoundedResponseBody(response, 32, undefined, 'MCP server response'),
+      (err) => err instanceof ResponseBodyTooLargeError && err.message === 'MCP server response exceeds 32 bytes',
+    );
+  });
+});
+
+describe('readBoundedResponsePrefix', () => {
+  it('returns the full body with truncated=false when within or at the cap', async () => {
+    const payload = new TextEncoder().encode('hello world');
+    const result = await readBoundedResponsePrefix(new Response(payload), payload.byteLength);
+    assert.equal(result.truncated, false);
+    assert.deepEqual(result.bytes, payload);
+  });
+
+  it('reads up to maxBytes and cancels the stream even when Content-Length exceeds maxBytes', async () => {
+    let pulls = 0;
+    let cancelled = false;
+    const chunks = ['aaaa1111', 'bbbb2222', 'cccc3333', 'dddd4444'].map((s) => new TextEncoder().encode(s));
+    const body = new ReadableStream({
+      pull(controller) {
+        if (pulls >= chunks.length) return controller.close();
+        controller.enqueue(chunks[pulls++]);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const response = {
+      body,
+      headers: new Headers({ 'Content-Length': '100000' }),
+    };
+
+    const result = await readBoundedResponsePrefix(response, 12);
+    assert.equal(result.truncated, true);
+    assert.equal(new TextDecoder().decode(result.bytes), 'aaaa1111bbbb');
+    assert.equal(cancelled, true);
+    assert.equal(pulls, 2);
+  });
+
+  it('truncates a single oversized chunk to maxBytes', async () => {
+    const result = await readBoundedResponsePrefix(new Response('abcdefghij'), 4);
+    assert.equal(result.truncated, true);
+    assert.equal(new TextDecoder().decode(result.bytes), 'abcd');
+  });
+
+  it('rejects when the abort signal fires', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('timed out'));
+    await assert.rejects(
+      () => readBoundedResponsePrefix(new Response('abcdef'), 100, controller.signal),
+      /timed out/,
+    );
   });
 });

@@ -46,60 +46,57 @@ const allApiFiles = trackedApiSources.map((file) => ({
   path: join(root, file),
 }));
 
-describe('scripts/shared/ stays in sync with shared/', () => {
-  // Historical scope: .json (data) + .cjs (helpers).
-  // Explicit additions (must be mirrored): edge-safe modules the cron consumes
-  // (e.g. brief-llm-core.js + its .d.ts). Other .js files in shared/ are
-  // client-only and intentionally NOT mirrored — grow this list only when a
-  // new file is imported from `scripts/`.
-  const explicitMirroredFiles = new Set([
-    'grid-disruption-clock.js',
-    'brief-llm-core.js',
-    'brief-llm-core.d.ts',
-    'correlation-runtime-mode.js',
-    'physical-divergence-contract.js',
-    'physical-divergence-contract.d.ts',
-    'physical-divergence-staleness.js',
-    'physical-divergence-staleness.d.ts',
-    // #6428: publisher-family resolution for corroboration counting, consumed
-    // by scripts/_clustering.mjs (Railway rootDirectory=scripts) and by the
-    // edge digest. Must stay byte-identical.
-    'publisher-families.js',
-    'publisher-families.d.ts',
-    // U6/U7: pure URL classifier consumed by the brief filter (edge) AND
-    // by the audit script under scripts/. Must stay byte-identical.
-    'url-classifier.js',
-    // Railway seed-wb-indicators.mjs writes the same v2 keys the Edge RPC reads.
-    'world-bank-rpc-cache.js',
-    // #8867: market-alert detectors and their import graph, consumed by
-    // scripts/seed-market-alert-ledger.mjs (Railway nixpacks-root-scripts).
-    'text-analysis-core.js',
-    'entity-registry.js',
-    'entity-extraction-core.js',
-    'market-alert-core.js',
-    'news-clustering-core.js',
-  ]);
-  // The attribution manifest is canonical at shared/ and is consumed by
-  // repository-rooted build tooling. It is not a scripts-runtime input, so a
-  // second committed copy would recreate the shared-file merge hotspot. The
-  // full population-density outlines are Edge-only; the PS subset is also
-  // read by the browser. Neither is a scripts-runtime input. The seasonal
-  // hazard calendar is written by scripts/build-seasonal-hazard-calendar.mjs
-  // and read only by the travel risk assessment.
-  const canonicalOnlyFiles = new Set(['source-attribution-manifest.json', 'population-density-boundaries.json', 'population-density-palestine.json', 'seasonal-hazard-calendar.json']);
-  const sharedFiles = readdirSync(sharedDir).filter(
-    (f) => !canonicalOnlyFiles.has(f)
-      && (f.endsWith('.json') || f.endsWith('.cjs') || explicitMirroredFiles.has(f)),
-  );
-  for (const file of sharedFiles) {
-    it(`scripts/shared/${file} matches shared/${file}`, () => {
-      const srcPath = join(scriptsSharedDir, file);
-      assert.ok(existsSync(srcPath), `scripts/shared/${file} is missing — run: cp shared/${file} scripts/shared/`);
-      const original = readFileSync(join(sharedDir, file), 'utf8');
-      const copy = readFileSync(srcPath, 'utf8');
-      assert.strictEqual(copy, original, `scripts/shared/${file} is out of sync with shared/${file} — run: cp shared/${file} scripts/shared/`);
-    });
-  }
+describe('scripts/shared/ has no mirrored duplicates of shared/', () => {
+  // Railway `nixpacks-root-scripts` services build with `rootDirectory: scripts`,
+  // so anything shared between those workers and the rest of the repo lives once
+  // in `scripts/shared/`. Same-name JS/CJS/MJS entries in `shared/` must be thin
+  // re-exports pointing at `scripts/shared/`, and JSON data files must never be
+  // duplicated in both directories.
+  const listRelFiles = (dir, prefix = '') => {
+    const out = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) out.push(...listRelFiles(join(dir, entry.name), rel));
+      else out.push(rel);
+    }
+    return out;
+  };
+
+  const sharedFiles = listRelFiles(sharedDir);
+  const sharedSet = new Set(sharedFiles);
+  const sameName = listRelFiles(scriptsSharedDir)
+    .filter((rel) => sharedSet.has(rel))
+    .sort();
+
+  it('no JSON data file is duplicated in both shared/ and scripts/shared/', () => {
+    const dupJson = sameName.filter((rel) => rel.endsWith('.json'));
+    assert.deepStrictEqual(
+      dupJson,
+      [],
+      `Duplicate JSON file(s) in shared/ and scripts/shared/ — keep canonical copy in scripts/shared/ only: ${dupJson.join(', ')}`,
+    );
+  });
+
+  it('every same-name code file in shared/ delegates to scripts/shared/ instead of duplicating it', () => {
+    const nonDelegated = [];
+    for (const rel of sameName) {
+      if (rel.endsWith('.json')) continue;
+      const sharedSource = readFileSync(join(sharedDir, rel), 'utf8').trim();
+      const target = `${'../'.repeat(rel.split('/').length)}scripts/shared/${rel}`;
+      const escapedTarget = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const forwardingPattern = new RegExp(
+        `^(?:export\\s+\\*\\s+from\\s+['"]${escapedTarget}['"]|export\\s+\\{[\\w\\s,]+\\}\\s+from\\s+['"]${escapedTarget}['"]|module\\.exports\\s*=\\s*require\\(['"]${escapedTarget}['"]\\));?$`,
+      );
+      if (!forwardingPattern.test(sharedSource)) {
+        nonDelegated.push(rel);
+      }
+    }
+    assert.deepStrictEqual(
+      nonDelegated,
+      [],
+      `Duplicate code file(s) in shared/ and scripts/shared/ — re-export from ../scripts/shared/<file> instead of maintaining two copies: ${nonDelegated.join(', ')}`,
+    );
+  });
 });
 
 describe('Edge Function shared helpers resolve', () => {
@@ -110,15 +107,14 @@ describe('Edge Function shared helpers resolve', () => {
     // Content parity, not just a smoke check. api/_rss-allowed-domains.js is a
     // hand-maintained literal mirror of the shared JSON (Vercel edge esbuild
     // cannot import JSON via import attributes, and api/*.js cannot import from
-    // ../shared), so this assertion is the only thing stopping it drifting from
-    // the source of truth. A domain added to shared/ but missed here 403s in the
-    // edge proxy while every other consumer works — the same silent-drift class
-    // the scripts/shared/ check above already guards against.
-    const shared = JSON.parse(readFileSync(join(sharedDir, 'rss-allowed-domains.json'), 'utf8'));
+    // ../scripts/shared), so this assertion is the only thing stopping it drifting
+    // from the source of truth. A domain added to scripts/shared/ but missed here
+    // 403s in the edge proxy while every other consumer works.
+    const shared = JSON.parse(readFileSync(join(scriptsSharedDir, 'rss-allowed-domains.json'), 'utf8'));
     assert.deepStrictEqual(
       domains,
       shared,
-      'api/_rss-allowed-domains.js is out of sync with shared/rss-allowed-domains.json — ' +
+      'api/_rss-allowed-domains.js is out of sync with scripts/shared/rss-allowed-domains.json — ' +
         'update the literal array in api/_rss-allowed-domains.js to match',
     );
   });

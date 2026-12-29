@@ -266,9 +266,9 @@ function blogRoutes(manifest) {
   for (const file of readdirSync(join(repoRoot, 'blog-site/src/content/blog'))) {
     if (file.endsWith('.md')) routes.add(`/blog/posts/${file.slice(0, -'.md'.length)}/`);
   }
-  // The guides collection (content.config.ts) renders /blog/<category>/<slug>/
-  // through pages/[category]/[slug].astro for vs, alternatives and best.
-  for (const category of ['vs', 'alternatives', 'best']) {
+  // The guides collection (content.config.ts) renders /blog/best/<slug>/
+  // through pages/[category]/[slug].astro (vs and alternatives consolidated under /compare/).
+  for (const category of ['best']) {
     for (const file of readdirSync(join(repoRoot, 'blog-site/src/content/guides', category))) {
       if (file.endsWith('.md')) routes.add(`/blog/${category}/${file.slice(0, -'.md'.length)}/`);
     }
@@ -590,7 +590,7 @@ describe('internal links never redirect or 404 (#8603)', () => {
     const blog = readdirSync(join(repoRoot, 'blog-site/src/content/blog'))
       .filter((file) => file.endsWith('.md'))
       .map((file) => `blog-site/src/content/blog/${file}`);
-    const guides = ['vs', 'alternatives', 'best'].flatMap((category) =>
+    const guides = ['best'].flatMap((category) =>
       readdirSync(join(repoRoot, 'blog-site/src/content/guides', category))
         .filter((file) => file.endsWith('.md'))
         .map((file) => `blog-site/src/content/guides/${category}/${file}`),
@@ -623,7 +623,7 @@ describe('internal links never redirect or 404 (#8603)', () => {
     // the blog moves to .mdx and its filter matches nothing.
     assert.ok(docs.length > 200, `expected the published docs pages, saw ${docs.length}`);
     assert.ok(blog.length > 40, `expected the blog posts, saw ${blog.length}`);
-    assert.ok(guides.length >= 22, `expected the blog guides, saw ${guides.length}`);
+    assert.ok(guides.length >= 11, `expected the blog guides, saw ${guides.length}`);
     assert.ok(artifacts.length > 10, `expected the public agent artifacts, saw ${artifacts.length}`);
     assert.ok(artifacts.includes('public/developers/llms.txt'), 'the developer briefing must be scanned');
     assert.ok(artifacts.includes('public/api/llms.txt'), 'the API section briefing must be scanned');
@@ -713,11 +713,11 @@ describe('internal links never redirect or 404 (#8603)', () => {
     // twelve dashboard CTAs by shape; this pins every welcome href by URL
     // semantics, which is what catches a bare variant host or a redirect
     // source that a tail-only shape check cannot see.
-    // 41 welcome-section hrefs (the live strip's Pentagon Pizza Index link is the 41st), 12 Footer anchors (including status.worldmonitor.app
+    // 43 welcome-section hrefs (including the two value preview pricing links), 12 Footer anchors (including status.worldmonitor.app
     // and the author byline),
     // and the 5 LEGAL_FOOTER_LINKS paths. Exact, so a footer href that drops
     // out of the scan does not hide behind the section count.
-    assert.equal(scanned, 58, `expected every welcome same-site href to be scanned, saw ${scanned}`);
+    assert.equal(scanned, 60, `expected every welcome same-site href to be scanned, saw ${scanned}`);
     assert.deepEqual(violations, [], `${violations.length} welcome links do not answer 200:\n${violations.join('\n')}`);
   });
 

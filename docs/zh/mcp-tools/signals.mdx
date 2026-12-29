@@ -84,16 +84,23 @@ curl -s https://worldmonitor.app/mcp \
 
 查询已执行时 `factChecks.state` 为 `ok`（此时 `items` 为空表示未找到）；未执行时为 `unavailable` 或 `not-configured`。查询失败绝不会导致工具调用失败。评级来自 Google Fact Check Tools API。
 
+设置 `include_physical: true` 可并发运行[跨模态物理验证](/zh/methodology/physical-verification)，且不会缩减头条与事实核查预算。响应卡片将新增 `physical` 块，包含 `physicalState`（`sensor-corroborated`、`media-only-unconfirmed`、`contested-or-recycled`、`observed-quiet`、`sensors-blind`、`unavailable`）、`degraded`、各模态观测数组 `observations`（`orbital`、`thermal`、`maritime`、`aviation`、`outage`、`seismic`）、合并后的媒体来源 `mediaOrigins`、`verdictTrace` 以及传感器可观测性 `caveat`。
+
 **参数（工具专属）：**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `claim` | string | 要核查的说法或标题，最多 300 个字符。必填。 |
-| `variant` | `string: full / tech` | 要搜索的标题摘要变体。默认为 full。 |
+| `variant` | `string: full / tech` | 要搜索的标题摘要变体。默认为 `full`。 |
+| `include_physical` | boolean | 为 `true` 时同时查询 WorldMonitor 物理传感器数据源（`orbital`、`thermal`、`maritime`、`aviation`、`outage`、`seismic`）与媒体溯源，并在卡片中返回 `physical` 块。可选，默认为 `false`。 |
+| `lat` | number | 启用 `include_physical` 时可选的目标纬度（十进制度，范围 `-90` 至 `90`）。显式传入 `lat` 与 `lon` 时位置置信度为 `1.0`。 |
+| `lon` | number | 启用 `include_physical` 时可选的目标经度（十进制度，范围 `-180` 至 `180`）。 |
+| `claimed_at_ms` | integer | 启用 `include_physical` 时可选的事件发生时间戳（Unix 毫秒，允许范围 `2000-01-01T00:00:00Z` 至 `now + 24h`）。 |
+| `media_urls` | string[] | 启用 `include_physical` 时可选的公开 HTTPS 媒体链接列表（最多 `5` 条，单条最长 `2048` 字符），仅做 URL 规范化后在只读索引（`media:sighting:v1:url:<sha256>`）中检索转发来源与跨窗口旧图复用，绝不发起 HTTP 抓取。 |
 
-- **API 端点：** `GET /api/news/v1/list-feed-digest`、`GET /api/news/v1/search-fact-checks`、`GET /api/news/v1/search-claim-headlines`
+- **API 端点：** `GET /api/news/v1/list-feed-digest`、`GET /api/news/v1/search-fact-checks`、`GET /api/news/v1/search-claim-headlines`、`POST /api/news/v1/verify-claim-physical`（当 `include_physical` 为 `true` 时）
 - **访问：** `subscription` — 需要 Pro 订阅。
-- **类型：** 基于最新标题窗口（最近 96 小时）的确定性本地计算，并非历史索引。不使用 LLM。
+- **类型：** 基于最新标题窗口（最近 96 小时）的确定性本地计算，并非历史索引；启用 `include_physical` 时叠加确定性时空解析与物理传感器聚合。不使用 LLM。
 - **配额：** 标准 — 每次调用都会消耗 MCP 每日配额。
 
 <CodeGroup>
@@ -106,6 +113,26 @@ curl -s https://worldmonitor.app/mcp \
     "jsonrpc":"2.0","id":1,
     "method":"tools/call",
     "params":{"name":"verify_claim","arguments":{"claim":"Trump strikes diesel deal with Putin"}}
+  }'
+```
+
+```bash 附加物理传感器核查
+curl -s https://worldmonitor.app/mcp \
+  -H "X-WorldMonitor-Key: $WM_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "jsonrpc":"2.0","id":2,
+    "method":"tools/call",
+    "params":{
+      "name":"verify_claim",
+      "arguments":{
+        "claim":"Fuel depot fire reported near Tuapse",
+        "include_physical":true,
+        "lat":44.1,
+        "lon":39.07,
+        "media_urls":["https://cdn.example.com/depot-plume.jpg"]
+      }
+    }
   }'
 ```
 

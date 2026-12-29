@@ -5,7 +5,8 @@ import { PRODUCT_CATALOG } from "../config/productCatalog";
 import { PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS, selectProBusinessUpgradeCandidate } from "../payments/billing";
 import schema from "../schema";
 
-const { previewChangePlan, changePlan, retrieve } = vi.hoisted(() => ({
+const { previewChangePlan, changePlan, retrieve, listPayments } = vi.hoisted(() => ({
+  listPayments: vi.fn(),
   previewChangePlan: vi.fn(),
   changePlan: vi.fn(),
   retrieve: vi.fn(),
@@ -14,10 +15,17 @@ vi.mock("dodopayments", async (importOriginal) => ({
   ...await importOriginal<typeof import("dodopayments")>(),
   DodoPayments: class {
     subscriptions = { previewChangePlan, changePlan, retrieve };
+    payments = { list: listPayments };
   },
 }));
 
 const modules = import.meta.glob("../**/*.ts");
+
+// After changePlan the confirm waits for the charge; by default it went through.
+beforeEach(() => {
+  listPayments.mockReset();
+  listPayments.mockResolvedValue({ items: [{ status: "succeeded" }] });
+});
 const USER = { subject: "user_pro_upgrade", tokenIdentifier: "clerk|user_pro_upgrade" };
 const NOW = Date.now();
 const DAY_MS = 86_400_000;
@@ -57,6 +65,14 @@ describe("selectProBusinessUpgradeCandidate", () => {
     expect(result).toMatchObject({ ok: true, toPlanKey: "pro_business_annual" });
   });
 
+  test("upgrades the MCP-priced Pro plan to Pro Business monthly in place", () => {
+    const result = selectProBusinessUpgradeCandidate(
+      [row({ planKey: "pro_monthly_mcp", dodoProductId: PRODUCT_CATALOG.pro_monthly_mcp!.dodoProductId })],
+      NOW,
+    );
+    expect(result).toMatchObject({ ok: true, fromPlanKey: "pro_monthly_mcp", toPlanKey: "pro_business_monthly" });
+  });
+
   test("refuses when Pro Business is already covering", () => {
     const result = selectProBusinessUpgradeCandidate(
       [row({}), row({ planKey: "pro_business_monthly", dodoSubscriptionId: "sub_pb" })],
@@ -80,6 +96,22 @@ describe("selectProBusinessUpgradeCandidate", () => {
       row({ planKey: "api_starter" }),
     ]) {
       expect(selectProBusinessUpgradeCandidate([sub], NOW)).toEqual({ ok: false, reason: "NO_UPGRADEABLE_PRO" });
+    }
+  });
+
+  // A broken catalog is our fault, so it must not share a code with the
+  // user-state refusals that Sentry filters out.
+  test("reports a target plan that is not on sale as its own code", () => {
+    const target = PRODUCT_CATALOG.pro_business_monthly!;
+    const saved = target.dodoProductId;
+    target.dodoProductId = "";
+    try {
+      expect(selectProBusinessUpgradeCandidate([row({})], NOW)).toEqual({
+        ok: false,
+        reason: "PLAN_CHANGE_TARGET_UNAVAILABLE",
+      });
+    } finally {
+      target.dodoProductId = saved;
     }
   });
 });
@@ -128,13 +160,15 @@ describe("upgradeToProBusiness action", () => {
       renewalCurrency: "USD",
       renewalDate: "2026-12-07T11:03:06Z",
       billingPeriod: "monthly",
+      discounted: false,
+      percentOff: null,
     });
     expect(previewChangePlan).toHaveBeenCalledWith("sub_pro_1", expect.objectContaining({
       product_id: PRO_BUSINESS_MONTHLY,
       quantity: 1,
       proration_billing_mode: "prorated_immediately",
       on_payment_failure: "prevent_change",
-    }));
+    }), expect.objectContaining({ timeout: expect.any(Number) }));
     expect(changePlan).not.toHaveBeenCalled();
   });
 

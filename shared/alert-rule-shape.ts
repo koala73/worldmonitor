@@ -15,7 +15,7 @@ export type AlertRuleVariant = (typeof ALERT_RULE_VARIANTS)[number];
 export const ALERT_RULES_PER_USER_MAX = ALERT_RULE_VARIANTS.length;
 
 export const ALERT_RULE_CHANNEL_TYPES = [
-  'telegram', 'slack', 'email', 'discord', 'teams', 'webhook', 'web_push',
+  'telegram', 'slack', 'email', 'discord', 'teams', 'notion', 'webhook', 'web_push',
 ] as const;
 /** A rule lists each channel type at most once. */
 export const ALERT_RULE_CHANNELS_MAX = ALERT_RULE_CHANNEL_TYPES.length;
@@ -37,6 +37,14 @@ export const ORBITAL_ALERT_SITES_MAX = 25;
  */
 const ORBITAL_SITE_ID_PATTERN = /^[a-z][a-z0-9-]{0,31}:[^\u0000-\u0020\u007f-\u009f]{1,96}$/;
 
+/**
+ * Opt-in Pro alert for a correlation finding (source convergence, intel triangulation or news
+ * velocity spike; military surge and foreign presence follow in #11691), raised server-side by
+ * scripts/seed-intelligence-findings.mjs. Mirrored in scripts/notification-relay.cjs.
+ */
+export const INTELLIGENCE_FINDING_EVENT_TYPE = 'intelligence_finding';
+/** Opt-in Pro/API alert for unified public safety incident updates and withdrawals (#12540). */
+export const INCIDENT_UPDATE_EVENT_TYPE = 'incident_update';
 /** Opt-in reservoir level alert; mirrored by scripts/lib/reservoir-level-alerts.cjs for the relay. */
 export const RESERVOIR_ALERT_EVENT_TYPE = 'reservoir_level_alert';
 /** The watchlist holds 50 reservoirs (scripts/data/strategic-reservoirs.json). */
@@ -181,4 +189,45 @@ export function getAlertRuleShapeViolation(input: {
 /** Dedupe in first-seen order; shape is already validated. */
 export function dedupeStrings<T extends string>(values: readonly T[]): T[] {
   return Array.from(new Set(values));
+}
+
+/**
+ * How a rule save from the settings panel asks the server to decide `enabled`
+ * (#10976), when the user did not set the toggle in the panel. "connect": a
+ * channel is being connected, and a rule with no stored channel switches
+ * alerts on. "keep": the stored value stays. The save still carries a boolean
+ * `enabled`, which a server without this field stores as sent.
+ */
+export const RULE_ENABLED_INTENTS = ['keep', 'connect'] as const;
+export type RuleEnabledIntent = (typeof RULE_ENABLED_INTENTS)[number];
+
+export function isRuleEnabledIntent(value: unknown): value is RuleEnabledIntent {
+  return (RULE_ENABLED_INTENTS as readonly unknown[]).includes(value);
+}
+
+export interface ResolvedRuleEnabled<E extends boolean | undefined = boolean> {
+  enabled: E | boolean;
+  /** True when this save switches alerts on because it connects the rule's first channel. */
+  firstChannel: boolean;
+}
+
+/** Without an intent, `enabled` is stored as sent. */
+export function resolveRuleEnabled<E extends boolean | undefined>(
+  requested: E,
+  intent: RuleEnabledIntent | undefined,
+  stored: { enabled: boolean; channels: readonly string[] } | null,
+  channels: readonly string[] | undefined,
+): ResolvedRuleEnabled<E> {
+  if (intent === undefined) return { enabled: requested, firstChannel: false };
+  if (intent === 'connect' && (stored?.channels.length ?? 0) === 0 && (channels?.length ?? 0) > 0) {
+    return { enabled: true, firstChannel: true };
+  }
+  return { enabled: stored?.enabled ?? requested ?? false, firstChannel: false };
+}
+
+/** What a rule save reports back: the stored `enabled`, and the first-channel decision when one was made. */
+export interface RuleSaveResult {
+  enabled: boolean;
+  firstChannel?: 'on' | 'held';
+  reason?: { code: string; message: string };
 }

@@ -6,7 +6,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/sanctions/v1/service_server';
 
 import { getCachedJson } from '../../../_shared/redis';
-import { normalizeFlagRegistries, splitSanctionsAttribution } from '../../../../shared/sanctions-attribution';
+import { authoritiesForSourceLists, normalizeFlagRegistries, splitSanctionsAttribution } from '../../../../shared/sanctions-attribution';
 
 const REDIS_CACHE_KEY = 'sanctions:pressure:v1';
 const DEFAULT_MAX_ITEMS = 25;
@@ -54,7 +54,10 @@ export const listSanctionsPressure: SanctionsServiceHandler['listSanctionsPressu
       ...splitSanctionsAttribution(data.countries ?? [], data.unattributed),
       flagRegistries: normalizeFlagRegistries(data.flagRegistries),
       regulationTargets: data.regulationTargets ?? [],
-      entries: (data.entries ?? []).slice(0, maxItems),
+      entries: (data.entries ?? []).slice(0, maxItems).map((entry) => ({
+        ...entry,
+        authorities: entry.authorities?.length ? entry.authorities : authoritiesForSourceLists(entry.sourceLists),
+      })),
       semaCount: data.semaCount ?? 0,
       ...(typeof semaError === 'string' && semaError ? { semaError } : {}),
     };

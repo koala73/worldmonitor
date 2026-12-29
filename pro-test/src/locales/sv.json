@@ -99,7 +99,7 @@
     "riskMonitoringDesc": "Global riskpoäng, scenarieanalys och geopolitisk riskbedömning. Konvergensdetektering över marknads- och politiska signaler.",
     "morningBriefs": "Personligt intelligence-skrivbord",
     "morningBriefsDesc": "Upp till 30 rankade nyhetsartiklar per sammandrag, avduplicerade över källor. Välj daglig, två gånger daglig eller veckovis cadence — eller realtidsaviseringar för kritiska händelser. AI-bedömning och signaler att bevaka levererade till Slack, Microsoft Teams, Discord, Telegram, E-post eller webhook. Inte ett nyhetsbrev — en analytiker.",
-    "oneKey": "Live-tjänster, 1 nyckel",
+    "oneKey": "Live-tjänster, ett konto",
     "oneKeyDesc": "Finnhub, FRED, UCDP, NASA FIRMS, AISStream, OpenSky och fler — alla aktiva, inga separata registreringar.",
     "deliveryLabel": "Välj hur intelligence hittar dig",
     "supplyChainLab": "Stresstestlabb för leveranskedjan",
@@ -167,7 +167,7 @@
     "rowUsers": "Namngivna användare",
     "rowDashboards": "Egna instrumentpaneler",
     "rowAi": "AI-förfrågningar i instrumentpanelen per dag",
-    "rowMcp": "MCP- + SDK-anrop per dag",
+    "rowMcp": "MCP-anrop per dag",
     "rowApi": "REST API-förfrågningar per dag",
     "rowExport": "Dataexport (CSV, JSON, PDF)",
     "rowRedistribution": "Vidaredistribution till dina kunder",
@@ -196,7 +196,7 @@
     "q1": "Är World Monitor fortfarande gratis?",
     "a1": "Ja. Kärnplattformen förblir gratis. Pro lägger till aktieanalys, makroanalys och AI-sammanfattningar. Pro Business lägger till den kommersiella licensen och dataexport. Enterprise lägger till teamdistributioner och TV-appar.",
     "q2": "Varför betala för Pro?",
-    "a2": "Pro är för investerare, analytiker och yrkespersoner som vill ha aktieövervakning, geopolitisk analys, ekonomisk analys och AI-drivna dagliga briefingar — allt under en nyckel.",
+    "a2": "Pro är för investerare, analytiker och yrkespersoner som vill ha aktieövervakning, geopolitisk analys, ekonomisk analys och AI-drivna dagliga briefingar — allt i ett konto.",
     "q3": "Vem är Enterprise för?",
     "a3": "Enterprise är för team som behöver delad användning, API:er, integrationer, deployment-alternativ och direkt support.",
     "q4": "Kan jag börja med Pro och uppgradera senare?",
@@ -206,7 +206,7 @@
     "q6": "Varför behålla kärnplattformen gratis?",
     "a6": "För att offentlig åtkomst är viktig. Betalplaner finansierar djupare flöden för seriösa användare och organisationer.",
     "q7": "Kan jag fortfarande använda mina egna API-nycklar?",
-    "a7": "Ja. Egna nycklar fungerar alltid. Pro betyder bara att du inte behöver registrera dig för separata tjänster.",
+    "a7": "Ja. En självhostad kopia eller skrivbordsappen körs på dina egna nycklar utan någon plan från oss, inklusive din egen AI: OpenRouter, en lokal Ollama eller på en självhostad kopia valfri OpenAI-kompatibel slutpunkt som din OpenAI API. På worldmonitor.app betyder Pro att du inte behöver registrera dig för separata tjänster.",
     "q8": "Vad är MCP?",
     "a8": "MCP låter AI-agenter — Claude, GPT, anpassade LLM:er — använda World Monitor som ett verktyg, fråga registrerade tjänster. Ingår i Pro. Enterprise lägger till privata MCP-servrar och anpassade distributioner.",
     "q9": "Kan jag bygga egna paneler?",
@@ -218,7 +218,9 @@
     "q12": "Vad är uppdateringsfrekvensen?",
     "a12": "Pro uppdaterar marknadsnoteringar var 30:e sekund. Övriga data följer källans egen kadens. Free stannar på standardkällans kadens.",
     "q13": "Vart tar min data vägen?",
-    "a13": "Notifikationskanaler är AES-256-krypterade i vila. Digester lämnar aldrig vår pipeline oredigerade."
+    "a13": "Notifikationskanaler är AES-256-krypterade i vila. Digester lämnar aldrig vår pipeline oredigerade.",
+    "q14": "Jag betalar redan för ChatGPT eller Claude. Vad tillför Pro?",
+    "a14": "De data som din modell inte har. Pro ger dig liveflöden, spårning av fartyg och luftfartyg, marknads- och konfliktdata, korrelerade och poängsatta, plus varningar och sökbar historik. Anslut din egen ChatGPT eller Claude via MCP och den fungerar på denna data. Föredrar du att köra allt på dina egna nycklar? Självhost World Monitor kostnadsfritt."
   },
   "finalCta": {
     "title": "Hur kommer jag igång med Pro eller talar med försäljning?",
@@ -235,7 +237,7 @@
     "title": "World Monitor Pro | AI-underrättelser och MCP",
     "description": "World Monitor Pro lägger till en AI-analytiker, schemalagda intelligenssammanfattningar, anpassade widgetar, marknadsundersökningar och MCP-åtkomst till live-data för geopolitik och finans.",
     "ogTitle": "World Monitor Pro | Geopolitisk AI",
-    "ogDescription": "Fråga den, prenumerera på den, bygg på den. WM Analyst chat, en AI-sammandrag enligt ditt schema (dagligen, två gånger dagligen eller veckovis), anpassad widgetbyggare och MCP för Claude/GPT — över live-tjänster under en nyckel."
+    "ogDescription": "Fråga den, prenumerera på den, bygg på den. WM Analyst chat, en AI-sammandrag enligt ditt schema (dagligen, två gånger dagligen eller veckovis), anpassad widgetbyggare och MCP för Claude/GPT — över live-tjänster i ett enda konto."
   },
   "pricing": {
     "suffixForever": "för alltid",
@@ -258,8 +260,9 @@
           "Huvudsakliga instrumentpaneler",
           "Global nyhetsflöde",
           "Jordbävnings- och vädervarningar",
-          "Grundläggande kartvy",
-          "3 instrumentpanelsflikar"
+          "Alla kartlager utom Resilience",
+          "3 instrumentpanelsflikar",
+          "Open source: självhost kostnadsfritt med dina egna AI-nycklar"
         ],
         "cta": "Kom igång"
       },
@@ -272,7 +275,7 @@
           "Intel-minne — historisk sökning, tidslinjer och liknande händelser",
           "Data om fysisk metallskillnad, mineralkoncentration och statsskuld",
           "Schemalagd AI-sammanfattning och varningsregelmotor",
-          "MCP + SDK-åtkomst för Claude Desktop och andra AI-klienter (50 samtal/dag)",
+          "Live World Monitor-data i ChatGPT, Claude Desktop och andra AI-klienter (MCP, 50 anrop/dag)",
           "Anpassade widgetar och 10 instrumentpaneler (mot 3)",
           "Skrivbordsnyckel för skrivbordsappen (2 nycklar)"
         ],
@@ -287,10 +290,10 @@
           "Fullständig Pro-dashboard ingår (1 namngiven användare)",
           "REST API + officiella SDK:er (npm, PyPI, RubyGems, Go)",
           "Licens / API-nyckel ingår",
-          "Dataströmmar i realtid",
+          "Händelsewebhooks och schemalagda aviseringar",
           "60 förfrågningar/minut",
           "1 000 förfrågningar/dag ingår (REST + MCP kombinerat; ett live MCP-anrop räknas som 2–3)",
-          "Webhook-meddelanden"
+          "5 webhookprenumerationer · 500 leveranser/dag"
         ],
         "highlightFeatures": [
           "Kommersiell användning — endast internt, inte kundriktad"
@@ -301,7 +304,7 @@
         "features": [
           "Allt i Pro + API",
           "Delade teampaneler",
-          "10 000 API-förfrågningar per dag, mer enligt avtal",
+          "10 000 API-förfrågningar per dag & anpassade webhook-/flödesgränser (mer enligt avtal)",
           "Dedikerad support",
           "Anpassade integreringar",
           "SLA-garanti (enligt avtal)",
@@ -320,7 +323,7 @@
         "features": [
           "Allt i API Starter",
           "R1–R3 omfördelningsrättigheter för kundvända produkter",
-          "300 begäranden/minut",
+          "300 förfrågningar/minut · 25 webhookprenumerationer (5 000 leveranser/dag)",
           "10 000 förfrågningar/dag inkluderat (REST + MCP kombinerat; ett live MCP-anrop räknas som 2–3)",
           "5 Pro-licenser — bjud in användare med valfri företagsdomän för e-post",
           "Delade teampaneler",
@@ -338,7 +341,7 @@
           "Använd för klientarbete, interna verktyg & rapportering",
           "Dataexport — CSV, JSON & PDF-rapporter",
           "25 anpassade instrumentpaneler (mot 10)",
-          "MCP + SDK: 250 samtal/dag (mot 50)",
+          "Livedata i dina AI-klienter: 250 MCP-anrop/dag (jämfört med 50)",
           "Skrivbordsnyckel för skrivbordsappen (3 nycklar)",
           "Prioriterad support",
           "Utkast till reseriskbedömning i instrumentpanelen och via MCP"
@@ -357,7 +360,35 @@
     "axisPersonalNote": "individuell användning",
     "axisCommercial": "Kommersiell",
     "axisCommercialNote": "arbete, klienter och produkter",
-    "cancelAnytime": "Avbryt när som helst från ditt konto. Du behåller åtkomsten till slutet av den period du betalade för."
+    "cancelAnytime": "Avbryt när som helst från ditt konto. Du behåller åtkomsten till slutet av den period du betalade för.",
+    "promo": {
+      "stripHeadline": "Black Friday: {{savings}}% rabatt på Pro. {{perMonth}} per månad, faktureras årligen.",
+      "stripDetail": "{{promoPrice}} för ditt första år istället för {{monthlyTotal}} vid månadsbetalning. Förnyas till {{listPrice}} per år. Avbryt när som helst innan dess och du betalar inget mer.",
+      "stripHeadlineYearlyOnly": "Black Friday: {{percent}}% rabatt på Pro Yearly.",
+      "stripDetailYearlyOnly": "{{promoPrice}} för ditt första år. Förnyas till {{listPrice}} per år. Avbryt när som helst innan dess och du betalar inget mer.",
+      "suffixFirstYear": "första året",
+      "payingMonthly": "vid månadsbetalning",
+      "badge": "{{percent}}% rabatt",
+      "annualNote": "{{perMonth}}/mån, faktureras årligen. Sedan {{listPrice}}/år. Erbjudandet slutar {{date}}.",
+      "annualNoteYearlyOnly": "Sedan {{listPrice}}/år. Erbjudandet slutar {{date}}.",
+      "monthlyNote": "Black Friday: {{savings}}% rabatt med årlig prenumeration",
+      "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% rabatt på Pro Yearly",
+      "srReferencePrice": "Jämfört med:",
+      "srOfferPrice": "Erbjudandepris:",
+      "stripEnds": "Förlängd — slutar {{date}}.",
+      "cancelNote": "Avbryt när som helst. Avbryt innan ditt första år är slut så debiteras du inte igen.",
+      "annualNoteShort": "{{perMonth}}/mån, faktureras årligen. Därefter {{listPrice}}/år.",
+      "annualNoteShortYearlyOnly": "Därefter {{listPrice}}/år."
+    },
+    "selfHost": {
+      "title": "Kör det själv, gratis",
+      "body": "World Monitor är open source (AGPL-3.0). Självhost instrumentpanelen kostnadsfritt och anslut din egen AI: din OpenAI API, OpenRouter, en lokal Ollama eller valfri OpenAI-kompatibel slutpunkt. Inget konto och ingen plan krävs. Pro-funktioner från vår molntjänst kräver fortfarande en Pro-skrivbordsnyckel.",
+      "link": "Självhostingguide"
+    },
+    "wechatPass": {
+      "cta": "Betala med WeChat Pay",
+      "note": "¥199 i Fastlandskina för 30 dagars Pro, betalas en gång. Förnyas inte."
+    }
   },
   "welcome": {
     "meta": {
@@ -389,7 +420,7 @@
       "trustUsers": "2M+ användare",
       "trustOpenSource": "Öppen källkod · AGPL-3.0",
       "screenshotAlt": "World Monitor live underrättelseinstrumentpanel — global karta med konflikt-, sjöfarts- och marknadslager",
-      "plateNote": "Fångad från live-kartan — klicka för att öppna den",
+      "plateNote": "Ögonblicksbild av instrumentpanelen — öppna live-kartan",
       "trustBuild": "Bygg på den:",
       "positioningLink": "World Monitor är inte en öppen källkod Palantir",
       "asOf": "Per {{date}}",
@@ -404,7 +435,7 @@
       "subtitle": "Fyra av de hundratals signaler som World Monitor övervakar dygnet runt.",
       "liveBadge": "Live",
       "pulseBadge": "Publicerad puls {{date}}",
-      "refreshNote": "Aktivera JavaScript för att uppdatera — pulsen ovan som publicerades förblir tillgänglig utan det.",
+      "refreshNote": "Aktivera JavaScript för att uppdatera — den publicerade World Monitor-pulsen förblir tillgänglig utan det.",
       "cardHeadlines": "Toppignaler",
       "cardCii": "Instabilitetindex",
       "ciiNote": "12 sammanslagna signaler per land",
@@ -503,7 +534,7 @@
     "depth": {
       "eyebrow": "Under huven",
       "title": "Hur djup är World Monitor-datamodellen?",
-      "sub": "Varje siffra nedan är direkt i instrumentpanelen idag — inte en vägkarta.",
+      "sub": "Varje siffra i World Monitors datamodell är live i instrumentpanelen idag — inte en färdplan.",
       "s1l": "Kartlagertyper",
       "s2l": "Nyhets- och OSINT-flöden",
       "s3l": "Tillskrivna leverantörer",
@@ -538,7 +569,7 @@
     "agents": {
       "eyebrow": "För utvecklare och AI-agenter",
       "title": "Hur bygger jag på World Monitor från min egen stack?",
-      "sub": "Allt på kartan är också ett API. Anslut det till Claude via MCP med {{mcpTools}} live-verktyg, anropa REST-slutpunkterna från var som helst, eller installera en inbyggd klient för Python, Ruby, Go eller JavaScript — din kod forskar med live-data istället för träningsdata-minnen. MCP-åtkomst ingår i Pro, från ${{proMonthlyPrice}}/mån.",
+      "sub": "Allt på kartan är också ett API. Anslut det till Claude via MCP med {{mcpTools}} live-verktyg, anropa REST-slutpunkterna från var som helst, eller installera en inbyggd klient för Python, Ruby, Go eller JavaScript — din kod forskar med live-data istället för träningsdata-minnen. Ett gratiskonto får upp till 5 cachade MCP-anrop per dag. Pro höjer gränsen och låser upp verktyg med livedata, från ${{proMonthlyPrice}}/mån.",
       "b1": "{{mcpTools}} MCP-verktyg — riskpoäng, flaskhalsar, konflikter, marknader, rapporter",
       "b2": "Dokumenterad REST API — en OpenAPI 3.1-specifikation, en nyckel",
       "b3": "Officiella SDK:er på npm, PyPI, RubyGems och Go — nollberoenden, MCP-först",
@@ -569,11 +600,11 @@
       "freeF3": "Flaskhalsar, kablar, kaskadanalys",
       "freeF4": "Breaking-varningstransport och bevakningslistor",
       "proTitle": "Pro-plan",
-      "proDesc": "Agera på det. Beslutslagret som används i momenten ovan:",
+      "proDesc": "Agera på livesignaler med World Monitor Pro:",
       "proF1": "WM Analyst — chatta över live-tjänster, med citat",
       "proF2": "Scenariomotor & Route Explorer — simulera störningar innan de inträffar",
       "proF3": "Personlig AI-sammanfattning — daglig, två gånger daglig eller veckovis, till Slack, Telegram eller e-post",
-      "proF4": "MCP, REST API & officiella SDK:er — live-verktyg under en nyckel",
+      "proF4": "MCP-åtkomst för Claude, ChatGPT och AI-klienter (50 live-anrop/dag) + 2 skrivbordsnycklar",
       "proF5": "Anpassad widgetbyggare för dina egna paneler",
       "cta": "Se planer och prissättning",
       "note": "Från 39,99 USD/mån · 3 månader gratis vid årlig fakturering",
@@ -583,7 +614,7 @@
       "eyebrow": "Ingen fålla",
       "title": "Vilka är vanliga frågor om World Monitor?",
       "q1": "Är World Monitor verkligen gratis?",
-      "a1": "Ja. Livekartan är gratis utan registrering och utan försökstidsgräns: {{mapLayers}} kartlagertyper, alla utom Resilience, plus utvalda flöden, landsrapporter, breaking-varningar och övervakningsytor. Pro betalar för flödena: det lägger till WM Analyst, scenariomotorn, Route Explorer, schemalagda sammanfattningar, MCP-åtkomst för AI-klienter och kartlagret Resilience. Inga annonser, och inget konto betyder att det inte finns några användardata att sälja.",
+      "a1": "Ja. Livekartan är gratis utan registrering och utan försökstidsgräns: {{mapLayers}} kartlagertyper, alla utom Resilience, plus utvalda flöden, landsrapporter, breaking-varningar och övervakningsytor. Pro betalar för flödena: det lägger till WM Analyst, scenariomotorn, Route Explorer, schemalagda sammanfattningar, MCP-åtkomst med högre gränser för AI-klienter (ett gratiskonto får upp till 5 cachade anrop per dag) och kartlagret Resilience. Inga annonser, och inget konto betyder att det inte finns några användardata att sälja.",
       "q2": "Vad är en global intelligence-instrumentbräda?",
       "a2": "En enda live-vy som sammanfogar signaler som de flesta verktyg håller åtskilda: konflikthändelser, fartygs- och flygspårning, sjövägsflaskhalsar, satelliter, undersjökablar, pipelines, marknader och cyberhotningar — på en realtids-världskarta, med AI-poäng och sammanfattningar överst. World Monitor är en gratis sådan.",
       "q3": "Var kommer data från?",
@@ -609,8 +640,8 @@
       "a12": "World Monitor är ett kostnadsfritt alternativ med öppen källkod: det strömmar {{feeds}} nyhets- och OSINT-flöden från {{providers}} namngivna leverantörer till en enda live-världskarta med {{mapLayers}} typer av kartlager, som täcker geopolitik, marknader, sjöfart, luftfart och cyber. Det korrelerar dem så att samtidiga störningar syns innan de når rubrikerna. För att jämföra det med andra verktyg, se worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Hur kommer jag igång med att övervaka världskartan?",
-      "subtitle": "Öppna worldmonitor.app/dashboard i vilken webbläsare som helst för $0, utan konto: {{mapLayers}} kartlagertyper, alla utom Resilience är kostnadsfria att aktivera. Klicka på ett land för dess briefing, eller tryck ⌘K / Ctrl-K för kommandopaletten. Kartan har fortsatt att uppdateras medan du läste den här sidan.",
+      "title": "Världskartan väntar inte på dig.",
+      "subtitle": "Medan du läste denna sida fortsatte den att röra sig — sund, hotspots, marknader, kurerade flöden. En av dem är morgondagens första sida.",
       "button": "Hitta den först",
       "note": "Gratis · Ingen registrering · Laddar på sekunder",
       "secondary": "Eller se Pro-planer →"
@@ -641,15 +672,15 @@
     "eyebrow": "Fraktlogg",
     "title": "Vad är nytt i World Monitor",
     "subtitle": "Nya funktioner från de senaste 30 dagarna — felrättningar och inte inkluderad.",
-    "proTag": "PRO",
-    "m1": "Medieperspektiv — hur medier från varje land bevakar vilket land som helst, för AI-agenter och API:t",
-    "m2": "Strategiska vattennivåer — nivåer från satellitlidar för 50 vattenmagasin och sjöar, på kartan och för AI-agenter",
-    "m3": "Antal bekräftande källor i aviseringar, sammanfattningar och kartans popup-fönster, plus en offentlig /trust-sida",
-    "m4": "Automatisk spårning av attacker — ett lands risk stiger under angrepp och återhämtar sig när attackerna upphör",
-    "m5": "Luftrumsstängningar från FAA:s NOTAM och ett kartlager med rapporterade nödlägen för flygplan",
-    "m6": "Karta över industriell aktivitet från NO2-satellitdata från Sentinel-5P",
-    "m7": "Kapitalflöden för 230 ekonomier och alla landspar, för AI-agenter och API:t",
-    "m8": "Terminalpanel och zoombar CLI-karta — brew install worldmonitor"
+    "proTag": "Pro",
+    "m1": "ChatGPT-app — World Monitor i ChatGPT med helskärmsvyer för nyheter och länder, plus sidopanelvyer i Claude och Antigravity-tillägget",
+    "m2": "Orbital Watch — när bildsatelliter passerar över valfri punkt, med arkivbilder, före/efter-jämförelse och överflygningsspår på kartan",
+    "m3": "AIS-övervakning i realtid för Hormuzsundet och Bab el-Mandeb — tankfartygspassager, kringgående flöden via Fujairah och ett kartlager för omlastning fartyg till fartyg i Omanbukten",
+    "m4": "Flytande AI-analytiker — alltid intill kartan, öppnar paneler, växlar lager och zoomar in på länder med direkt ångrafunktion, plus en kostnadsfri förhandsvisning",
+    "m5": "Varningar om underrättelsefynd — automatiska varningar för signalkonvergens, hastighetstoppar och militära upptrappningar i alla varningskanaler",
+    "m6": "Panelen Medieperspektiv — hur medier i varje land vinklar en nyhet, och hur ett land bevakas utomlands",
+    "m7": "Historiskt underrättelseminne — landfördjupningar och AI-analytikern tar fram liknande tidigare händelser",
+    "m8": "Varningar vid nationell flygtrafikkollaps — realtidsvarningar när flygbolagens avgångar kollapsar i USA, Storbritannien, Frankrike, Tyskland, Spanien eller Italien"
   },
   "sourceMarquee": {
     "label": "Källor vi övervakar"

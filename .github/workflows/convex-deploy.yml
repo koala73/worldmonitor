@@ -78,6 +78,7 @@ jobs:
           # prevent). git diff fails CLOSED: if it can't answer, the job errors
           # and the deploy doesn't silently skip.
           fetch-depth: 0
+          filter: blob:none
       - id: diff
         run: |
           set -euo pipefail
@@ -140,9 +141,10 @@ jobs:
           # a key merges green and production keeps enforcing the old rule.
           # tests/check-postmerge-deploys.test.mjs derives the real set from the
           # source and fails if this list stops covering it.
-          if git diff --name-only "$BEFORE" "$AFTER" -- \
+          CHANGED="$(git diff --no-renames --name-only "$BEFORE" "$AFTER" -- \
               'convex/' \
               'shared/checkout-errors.ts' \
+              'shared/checkout-unavailable-telemetry.ts' \
               'shared/chokepoint-alert-ids.ts' \
               'shared/cloud-preferences-contract.ts' \
               'shared/alert-rule-shape.ts' \
@@ -154,15 +156,28 @@ jobs:
               'shared/embed-access.ts' \
               'shared/tab-focus-access.ts' \
               'shared/tab-scope.ts' \
+              'shared/dashboard-tab-sync.ts' \
               'shared/desktop-key-access.js' \
+              'shared/ema-issuer.js' \
               'shared/legal.ts' \
+              'shared/signup-intent.ts' \
+              'shared/welcome-experiment-contract.ts' \
+              'shared/checkout-auth-experiment.ts' \
               'shared/agent-client-source.js' \
               'shared/ui-languages.js' \
               'shared/acquisition-source.ts' \
               'shared/audience-profile.ts' \
               'shared/email-frame.ts' \
+              'shared/free-email-domains.ts' \
+              'shared/investigation-domain-core.js' \
+              'scripts/shared/investigation-domain-core.js' \
+              'shared/investigation-domain.ts' \
+              'shared/promo-campaign.ts' \
+              'shared/plan-change-refusals.ts' \
+              'shared/beats.ts' \
               'scripts/lib/company-monitoring-classification.mjs' \
-              'src/utils/country-codes.ts' | grep -q .; then
+              'src/utils/country-codes.ts')" || { echo "::error::git diff failed"; exit 1; }
+          if [ -n "$CHANGED" ]; then
             echo "convex=true" >> "$GITHUB_OUTPUT"
           else
             echo "convex=false" >> "$GITHUB_OUTPUT"
@@ -192,7 +207,7 @@ jobs:
           # Belt and braces with the read-only permission above: no ambient
           # credential in .git/config while third-party install code runs.
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -299,7 +314,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: 'npm'

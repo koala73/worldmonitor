@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { ANSWER_PAGE_ROUTES } from '../scripts/answer-facts.mjs';
 import { buildCorpus } from '../scripts/build-crawlable-corpus.mjs';
 import { LIVE_TOPIC_PAGES } from '../scripts/live-pages/index.mjs';
 import { LIVE_PAGE_RELATED } from '../scripts/live-pages/related-links.mjs';
@@ -63,7 +64,8 @@ describe('internal links to the live data pages', () => {
   });
 
   it('links every crisis tracker to prediction markets and the outage tracker', () => {
-    const crises = [...pages.keys()].filter((path) => /^\/crises\/[^/]+\/$/.test(path));
+    const crises = [...pages.keys()]
+      .filter((path) => /^\/crises\/[^/]+\/$/.test(path) && !ANSWER_PAGE_ROUTES.includes(path));
     assert.ok(crises.length >= 10, `crisis trackers: ${crises.length}`);
     for (const path of crises) {
       const links = linksIn(pages.get(path));

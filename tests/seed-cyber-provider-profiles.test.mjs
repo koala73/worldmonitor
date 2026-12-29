@@ -24,7 +24,7 @@ test('URLhaus preserves download classification without inventing a malware fami
 async function producerHarness(context, options = {}) {
   const text = readFileSync(new URL('../scripts/seed-cyber-threats.mjs', import.meta.url), 'utf8');
   const built = await build({
-    stdin: { contents: `${text}\nexport { fetchAllThreats, validate, runSeed, fetchFeodo, fetchUrlhaus, fetchC2Intel, fetchOtx, fetchAbuseIpDb };`,
+    stdin: { contents: `${text}\nexport { fetchAllThreats, validate, runSeed, fetchFeodo, fetchUrlhaus, fetchC2Intel, fetchOtx, fetchAbuseIpDb, hydrateCoordinates };`,
       resolveDir: new URL('../scripts/', import.meta.url).pathname, loader: 'js' },
     bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent',
     define: { 'import.meta.url': JSON.stringify(new URL('../scripts/seed-cyber-threats.mjs', import.meta.url).href) },
@@ -34,7 +34,8 @@ async function producerHarness(context, options = {}) {
   context.after(() => { process.env = env; });
   let clockTicks = 0;
   context.mock.method(Date, 'now', () => NOW + (options.advancingClock ? clockTicks++ : 0));
-  context.mock.method(console, 'log', () => {});
+  const logs = [];
+  context.mock.method(console, 'log', (...args) => { logs.push(args.map(String).join(' ')); });
   context.mock.method(console, 'warn', () => {});
   for (const name of ['URLHAUS_AUTH_KEY', 'OTX_API_KEY', 'ABUSEIPDB_API_KEY']) {
     delete process.env[name];
@@ -58,7 +59,17 @@ async function producerHarness(context, options = {}) {
     }
     if (verb === 'EXPIRE') return values.has(key) ? 1 : 0;
     if (verb === 'DEL') return values.delete(key) ? 1 : 0;
-    if (verb === 'EVAL') return 1;
+    if (verb === 'EVAL') {
+      if (Number(command[2]) === 2) {
+        const targetKey = command[4];
+        const targetVal = command[7];
+        if (options.publishFailure && targetKey === 'cyber:threats:v2') {
+          throw Object.assign(new Error('fixture publication failure'), { nonRetryable: true });
+        }
+        values.set(targetKey, targetVal);
+      }
+      return [1];
+    }
     throw new Error(`Unexpected Redis command: ${verb}`);
   }
   context.mock.method(globalThis, 'fetch', async (input, init = {}) => {
@@ -66,7 +77,11 @@ async function producerHarness(context, options = {}) {
     const parsedUrl = new URL(url);
     calls.push(url);
     if (parsedUrl.origin === 'https://redis.fixture') {
-      if (url.includes('/get/')) return Response.json({ result: redis(['GET', decodeURIComponent(url.split('/get/')[1])]) });
+      if (url.includes('/get/')) {
+        const key = decodeURIComponent(url.split('/get/')[1]);
+        if (options.failGetKey === key) return new Response('upstream unavailable', { status: 503 });
+        return Response.json({ result: redis(['GET', key]) });
+      }
       const body = JSON.parse(init.body);
       writes.push(body);
       return Array.isArray(body[0]) ? Response.json(body.map(command => ({ result: redis(command) })))
@@ -88,10 +103,13 @@ async function producerHarness(context, options = {}) {
       if (options.abuseStatus) return new Response('{"errors":[{"detail":"Daily rate limit of 5 requests exceeded"}]}', { status: options.abuseStatus });
       return Response.json(options.bodies?.abuseipdb ?? { data: options.abuse ?? [] });
     }
-    if (parsedUrl.hostname === 'ipinfo.io' || parsedUrl.hostname === 'freeipapi.com') return Response.json(options.geo ?? {});
+    if (parsedUrl.hostname === 'ipinfo.io' || parsedUrl.hostname === 'freeipapi.com') {
+      const geoBody = typeof options.geo === 'function' ? options.geo(parsedUrl) : (options.geo ?? {});
+      return Response.json(geoBody);
+    }
     throw new Error(`Unexpected fixture URL: ${url}`);
   });
-  return { seed, writes, values, commands, calls };
+  return { seed, writes, values, commands, calls, logs };
 }
 
 
@@ -577,4 +595,181 @@ test('an invalid later OTX page is an invalid payload, not a partial observation
   assert.equal(out.ok, false);
   assert.equal(out.reason, 'invalid-payload');
   assert.deepEqual(out.threats, []);
+});
+
+test('GeoIP cache persists resolved IPs across runs and spends per-run budget only on uncached IPs', async testContext => {
+  const ip1 = '192.0.2.101';
+  const ip2 = '192.0.2.102';
+  const expiredIp = '192.0.2.103';
+  const csvBody = [
+    `${ip1},Possible CobaltStrike C2 IP`,
+    `${ip2},Possible Sliver C2 IP`,
+    `${expiredIp},Possible Metasploit C2 IP`,
+  ].join('\n');
+  const priorGeoCache = {
+    [ip1]: { lat: 51.5, lon: -0.1, country: 'GB', cachedAt: NOW - DAY },
+    [expiredIp]: { lat: 10.0, lon: 10.0, country: 'XX', cachedAt: NOW - 8 * DAY },
+  };
+  const { seed, calls, values } = await producerHarness(testContext, {
+    rows: [],
+    csv: csvBody,
+    cached: [['cache:cyber:geoip:v1', JSON.stringify(priorGeoCache)]],
+    geo: (url) => {
+      if (url.pathname.includes(ip2)) return { loc: '48.85,2.35', country: 'FR' };
+      if (url.pathname.includes(expiredIp)) return { loc: '-33.87,151.21', country: 'AU' };
+      return {};
+    },
+  });
+
+  const snapshot = await seed.fetchAllThreats();
+  const geoCalls = calls.filter((url) => url.includes('ipinfo.io') || url.includes('freeipapi.com'));
+  assert.equal(geoCalls.some((url) => url.includes(ip1)), false, 'cached IP must not be looked up again');
+  assert.equal(geoCalls.some((url) => url.includes(ip2)), true, 'uncached IP must be looked up');
+  assert.equal(geoCalls.some((url) => url.includes(expiredIp)), true, 'expired (>7d) cached IP must be re-resolved');
+
+  const byInd = new Map(snapshot.threats.map((t) => [t.indicator, t]));
+  assert.deepEqual(byInd.get(ip1)?.location, { latitude: 51.5, longitude: -0.1 });
+  assert.equal(byInd.get(ip1)?.country, 'GB');
+  assert.deepEqual(byInd.get(ip2)?.location, { latitude: 48.85, longitude: 2.35 });
+  assert.equal(byInd.get(ip2)?.country, 'FR');
+  assert.deepEqual(byInd.get(expiredIp)?.location, { latitude: -33.87, longitude: 151.21 });
+  assert.equal(byInd.get(expiredIp)?.country, 'AU');
+
+  const persistedRaw = values.get('cache:cyber:geoip:v1');
+  assert.ok(persistedRaw, 'resolved GeoIP entries must be persisted to cache:cyber:geoip:v1');
+  const persisted = JSON.parse(persistedRaw);
+  assert.equal(persisted[ip1].country, 'GB');
+  assert.equal(persisted[ip2].country, 'FR');
+  assert.equal(persisted[expiredIp].country, 'AU');
+  assert.equal(persisted[expiredIp].cachedAt, NOW);
+});
+
+test('GeoIP cache read failure does not overwrite persisted cache with partial results', async testContext => {
+  const ip1 = '192.0.2.104';
+  const ip2 = '192.0.2.105';
+  const prior = JSON.stringify({
+    [ip1]: { lat: 51.5, lon: -0.1, country: 'GB', cachedAt: NOW - DAY },
+  });
+  const { seed, values, commands } = await producerHarness(testContext, {
+    rows: [],
+    csv: `${ip2},Possible Sliver C2 IP`,
+    cached: [['cache:cyber:geoip:v1', prior]],
+    failGetKey: 'cache:cyber:geoip:v1',
+    geo: { loc: '48.85,2.35', country: 'FR' },
+  });
+
+  const snapshot = await seed.fetchAllThreats();
+  assert.deepEqual(snapshot.threats[0]?.location, { latitude: 48.85, longitude: 2.35 });
+  assert.equal(
+    commands.some((cmd) => cmd[0] === 'SET' && cmd[1] === 'cache:cyber:geoip:v1'),
+    false,
+    'must not overwrite cache:cyber:geoip:v1 after a strict read failure',
+  );
+  assert.equal(values.get('cache:cyber:geoip:v1'), prior);
+});
+
+test('GeoIP (0,0) null-island coordinates are neither cached nor counted as located', async testContext => {
+  const ip = '192.0.2.106';
+  const { seed, values } = await producerHarness(testContext, {
+    rows: [],
+    csv: `${ip},Possible CobaltStrike C2 IP`,
+    geo: { loc: '0,0', country: '' },
+  });
+
+  const snapshot = await seed.fetchAllThreats();
+  assert.equal(snapshot.threats[0]?.location, undefined);
+  assert.equal(values.get('cache:cyber:geoip:v1'), undefined);
+  assert.deepEqual(seed.cyberThreatsAfterPublish(snapshot), {
+    freshnessMetaPatch: { locatedCount: 0, unlocatedCount: 1 },
+  });
+});
+
+test('URLhaus domain indicators resolve coordinates via provided host IP without leaking hostIp', async testContext => {
+  const { seed, calls } = await producerHarness(testContext, {
+    keys: ['URLHAUS_AUTH_KEY'],
+    rows: [],
+    csv: '',
+    urls: [
+      {
+        url: 'https://evil-domain.example/payload.bin',
+        host: 'evil-domain.example',
+        ip_address: '192.0.2.201',
+        url_status: 'online',
+        threat: 'malware_download',
+        tags: ['elf'],
+        date_added: new Date(NOW - DAY).toISOString(),
+      },
+      {
+        url: 'https://no-ip-domain.example/payload.bin',
+        host: 'no-ip-domain.example',
+        url_status: 'online',
+        threat: 'malware_download',
+        tags: ['elf'],
+        date_added: new Date(NOW - DAY).toISOString(),
+      },
+    ],
+    geo: (url) => (url.pathname.includes('192.0.2.201') ? { loc: '35.68,139.76', country: 'JP' } : {}),
+  });
+
+  const snapshot = await seed.fetchAllThreats();
+  const byInd = new Map(snapshot.threats.map((t) => [t.indicator, t]));
+  const withIp = byInd.get('evil-domain.example');
+  const withoutIp = byInd.get('no-ip-domain.example');
+
+  assert.equal(withIp?.indicatorType, 'CYBER_THREAT_INDICATOR_TYPE_DOMAIN');
+  assert.deepEqual(withIp?.location, { latitude: 35.68, longitude: 139.76 });
+  assert.equal(withIp?.country, 'JP');
+  assert.equal(Object.hasOwn(withIp, 'hostIp'), false, 'internal hostIp must not leak into proto output');
+  assert.equal(calls.some((url) => url.includes('192.0.2.201')), true);
+
+  assert.equal(withoutIp?.indicatorType, 'CYBER_THREAT_INDICATOR_TYPE_DOMAIN');
+  assert.equal(withoutIp?.location, undefined);
+});
+
+test('cyber threats log and seed-meta report actual located and unlocated counts', async testContext => {
+  const { seed, logs, values } = await producerHarness(testContext, {
+    keys: ['URLHAUS_AUTH_KEY'],
+    rows: [],
+    csv: '192.0.2.210,Possible CobaltStrike C2 IP\n192.0.2.211,Possible Sliver C2 IP',
+    urls: [{
+      url: 'https://unlocated-domain.example/payload.bin',
+      host: 'unlocated-domain.example',
+      url_status: 'online',
+      threat: 'malware_download',
+      date_added: new Date(NOW - DAY).toISOString(),
+    }],
+    geo: (url) => (url.pathname.includes('192.0.2.210') ? { loc: '52.52,13.40', country: 'DE' } : {}),
+  });
+
+  const snapshot = await seed.fetchAllThreats();
+  assert.equal(snapshot.threats.length, 3);
+  const located = snapshot.threats.filter((t) => t.location).length;
+  assert.equal(located, 1);
+
+  const finalLog = logs.find((line) => line.includes('Final threats'));
+  assert.ok(finalLog, 'expected Final threats log line');
+  assert.match(finalLog, /1 with coords/, 'log must count records that actually have coordinates');
+  assert.match(finalLog, /2 without/, 'log must report unlocated records');
+
+  const patchResult = seed.cyberThreatsAfterPublish(snapshot);
+  assert.deepEqual(patchResult, {
+    freshnessMetaPatch: {
+      locatedCount: 1,
+      unlocatedCount: 2,
+    },
+  });
+
+  await seed.runSeed('cyber', 'threats', 'cyber:threats:v2', async () => snapshot, {
+    validateFn: seed.validate,
+    ttlSeconds: 21600,
+    sourceVersion: 'multi-ioc-v2',
+    declareRecords: seed.declareRecords,
+    schemaVersion: 1,
+    maxStaleMin: 240,
+    afterPublish: seed.cyberThreatsAfterPublish,
+  });
+  const seedMeta = JSON.parse(values.get('seed-meta:cyber:threats'));
+  assert.equal(seedMeta.recordCount, 3);
+  assert.equal(seedMeta.locatedCount, 1);
+  assert.equal(seedMeta.unlocatedCount, 2);
 });

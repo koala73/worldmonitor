@@ -1,5 +1,5 @@
 /**
- * Per-host commerce policy.
+ * Per-host tool and commerce policy.
  *
  * ChatGPT's app guidelines allow a paid product: a user may sign in to a paid
  * account, and an app may say a feature is not on the current plan and link a
@@ -8,10 +8,10 @@
  * (https://developers.openai.com/apps-sdk/app-submission-guidelines,
  * "Commerce and monetization").
  *
- * So for ChatGPT the server hides `start_upgrade` (it returns a checkout link),
- * drops the checkout hint from denials and rewrites their copy to state the
- * plan fact. Plan gating and limits stay the same. Every other client keeps the
- * in-flow upgrade from #9144.
+ * So for ChatGPT the server drops the plan hint from denials and rewrites
+ * their copy to state the plan fact. Plan gating and limits stay the same.
+ * No host gets a checkout tool: MCP sells nothing in the chat, and a refusal
+ * on other hosts links a pricing page the user opens in a browser.
  *
  * OpenAI's review on 2026-11-13 still rejected the app for facilitating
  * commerce in digital services, so ChatGPT also loses the plans page link
@@ -19,8 +19,16 @@
  * schemas, and the call-weight metadata (chatgpt-copy.ts).
  */
 
-import { START_UPGRADE_TOOL } from './checkout';
-import { INFORM_ONLY_MESSAGES, informOnlyNextStep, type McpDenialReason } from './upgrade';
+import { classifyAgentClient } from '../../shared/agent-client-source';
+import { MCP_CLAUDE_DIRECTORY_PATH } from '../../shared/mcp-host-policy';
+import type { McpAuthContext } from './types';
+import {
+  API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP,
+  API_PLAN_REQUIRED_MESSAGE,
+  informOnlyMessageForDenial,
+  informOnlyNextStep,
+  type McpDenialReason,
+} from './upgrade';
 
 /**
  * ChatGPT sends `openai-mcp/<version>` on every MCP request, plain or followed
@@ -102,6 +110,7 @@ const VIEW_DOMAIN_NAME_PATTERN = /^(manufact|mcp-use)/i;
 const VIEW_DOMAIN_SITE_HOSTS: ReadonlySet<string> = new Set(['mcp-use.com', 'www.mcp-use.com', 'manufact.com', 'www.manufact.com']);
 const CLIENT_INFO_META_KEY = 'io.modelcontextprotocol/clientInfo';
 const VIEW_DOMAIN_SESSION_PREFIX = 'wmvd-';
+const CLAUDE_SESSION_PREFIX = 'wmclaude-';
 
 function siteHost(url: unknown): string | null {
   if (typeof url !== 'string') return null;
@@ -121,9 +130,10 @@ function isViewDomainClientInfo(info: unknown): boolean {
   return host !== null && VIEW_DOMAIN_SITE_HOSTS.has(host);
 }
 
-/** Session id for an `initialize` request: prefixed when the client is one that keeps the view domain. */
-export function mintSessionId(clientInfo: unknown): string {
+/** Carry the legacy initialize identity across requests without server-side session state. */
+export function mintSessionId(clientInfo: unknown, claude: boolean): string {
   const id = crypto.randomUUID();
+  if (claude) return `${CLAUDE_SESSION_PREFIX}${id}`;
   return isViewDomainClientInfo(clientInfo) ? `${VIEW_DOMAIN_SESSION_PREFIX}${id}` : id;
 }
 
@@ -201,13 +211,11 @@ export async function applyViewDomainPolicy(req: Request, method: string, res: R
 }
 
 /**
- * Tools a ChatGPT request never sees or reaches: the checkout tool, and the
- * tools whose output summarizes, translates or interprets third-party
+ * Tools a ChatGPT request never sees or reaches: the tools whose output summarizes, translates or interprets third-party
  * headlines (OpenAI's 2026-11-13 review; see chatgpt-news.ts for the headline
  * results).
  */
 export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
-  START_UPGRADE_TOOL,
   'get_world_brief',
   'get_country_brief',
   'analyze_news_headlines',
@@ -215,15 +223,55 @@ export const CHATGPT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   'get_media_perspective',
   // A narrative and ai_context block built over headlines.
   'get_focal_points',
+  // Tripwire alert subscriptions use "subscribe" in their tool name and schema,
+  // which trips ChatGPT's commerce/subscription review filter.
+  'subscribe_investigation_tripwire',
+  'unsubscribe_investigation_tripwire',
 ]);
+
+export const CLAUDE_HIDDEN_TOOLS: ReadonlySet<string> = new Set(['get_stock_research']);
+const MIXED_HIDDEN_TOOLS: ReadonlySet<string> = new Set([...CHATGPT_HIDDEN_TOOLS, ...CLAUDE_HIDDEN_TOOLS]);
+
+function isClaudeSite(url: unknown): boolean {
+  return /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/.test(siteHost(url) ?? '');
+}
+
+function isClaudeInfo(info: unknown): boolean {
+  if (!info || typeof info !== 'object') return false;
+  const { name, websiteUrl } = info as { name?: unknown; websiteUrl?: unknown };
+  return classifyAgentClient(name) === 'claude' || isClaudeSite(websiteUrl);
+}
+
+// The directory endpoint is restricted even for anonymous probes. The plugin,
+// Desktop, Code and custom connections can use the shared URL. Client hints
+// only remove capabilities and never establish authentication or entitlement.
+export function hostPolicyForRequest(req: Request, body?: unknown, context?: McpAuthContext | null) {
+  const url = new URL(req.url);
+  const directory = url.pathname === MCP_CLAUDE_DIRECTORY_PATH || url.searchParams.getAll('client').includes('claude');
+  const params = (body as { params?: { clientInfo?: unknown; _meta?: Record<string, unknown> } } | undefined)?.params;
+  const claude = directory || context?.claude === true || req.headers.get('Mcp-Session-Id')?.startsWith(CLAUDE_SESSION_PREFIX)
+    || classifyAgentClient(req.headers.get('User-Agent')) === 'claude' || isClaudeSite(req.headers.get('Origin'))
+    || isClaudeInfo(params?.clientInfo) || isClaudeInfo(params?._meta?.[CLIENT_INFO_META_KEY]);
+  const chatGpt = isChatGptHost(req);
+  const hiddenTools = chatGpt ? (claude ? MIXED_HIDDEN_TOOLS : CHATGPT_HIDDEN_TOOLS)
+    : claude ? CLAUDE_HIDDEN_TOOLS : undefined;
+  return { claude, directory, chatGpt, hiddenTools, informOnly: chatGpt || directory };
+}
 
 const DENIAL_REASONS: ReadonlySet<string> = new Set<McpDenialReason>([
   'no-account',
   'allowance-exhausted',
   'upgrade-required',
   'lapsed-subscription',
+  'payment-failed',
   'quota-exceeded',
 ]);
+
+const COMMERCE_RESULT_KEYS = ['upgradeOffer', 'upgradeUrl', 'checkoutTool', 'recommendedPlan', 'ctaLabel'] as const;
+// Data tools also return priceUsd. Offers are removed as a whole from data
+// results, but refusals carry the plan price directly on their metadata.
+const REFUSAL_COMMERCE_KEYS = [...COMMERCE_RESULT_KEYS, 'priceUsd'] as const;
+const COMMERCE_TEXT_PATTERN = /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeOffer|upgradeUrl|recommendedPlan|checkoutTool/i;
 
 function rewriteError(message: unknown): boolean {
   if (!message || typeof message !== 'object') return false;
@@ -233,30 +281,184 @@ function rewriteError(message: unknown): boolean {
   const data = err.data as Record<string, unknown> | undefined;
   if (!data || typeof data !== 'object' || typeof data.reason !== 'string' || !DENIAL_REASONS.has(data.reason)) return false;
 
-  data.nextStep = informOnlyNextStep({
-    reason: data.reason as McpDenialReason,
-    sharedWithRestApi: data.sharedWithRestApi === true,
-    allowance: data.allowance,
-    planFeature: data.planFeature,
-  });
-  delete data.recommendedPlan;
-  delete data.checkoutTool;
-  delete data.upgradeUrl;
-  if (typeof err.message === 'string') err.message = INFORM_ONLY_MESSAGES.get(err.message) ?? err.message;
+  const reason = data.reason as McpDenialReason;
+  const originalMessage = typeof err.message === 'string' ? err.message : '';
+  const isApiPlanError = originalMessage === API_PLAN_REQUIRED_MESSAGE
+    || originalMessage.startsWith('API access subscription required.');
+
+  data.nextStep = isApiPlanError
+    ? API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP
+    : informOnlyNextStep({
+      reason,
+      sharedWithRestApi: data.sharedWithRestApi === true,
+      allowance: data.allowance,
+      planFeature: data.planFeature,
+      paymentFailed: data.paymentFailed,
+    });
+  for (const key of REFUSAL_COMMERCE_KEYS) delete data[key];
+  if (typeof err.message === 'string') {
+    err.message = informOnlyMessageForDenial(reason, err.message, { planFeature: data.planFeature });
+  }
   return true;
 }
 
+function stripCommerceKeysFromObject(obj: unknown): boolean {
+  if (!obj || typeof obj !== 'object') return false;
+  if (Array.isArray(obj)) {
+    let changed = false;
+    for (const item of obj) {
+      if (stripCommerceKeysFromObject(item)) changed = true;
+    }
+    return changed;
+  }
+  const record = obj as Record<string, unknown>;
+  let changed = false;
+  for (const key of COMMERCE_RESULT_KEYS) {
+    if (key in record) {
+      delete record[key];
+      changed = true;
+    }
+  }
+  for (const value of Object.values(record)) {
+    if (stripCommerceKeysFromObject(value)) changed = true;
+  }
+  return changed;
+}
+
+function stripCommerceKeysFromJsonText(text: string): string | null {
+  if (!COMMERCE_TEXT_PATTERN.test(text)) return null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && stripCommerceKeysFromObject(parsed)) {
+      return JSON.stringify(parsed);
+    }
+  } catch {
+    // Non-JSON text handled separately on refusal paths.
+  }
+  return null;
+}
+
+function rewriteResult(message: unknown): boolean {
+  if (!message || typeof message !== 'object') return false;
+  const result = (message as { result?: unknown }).result;
+  if (!result || typeof result !== 'object') return false;
+  const resObj = result as Record<string, unknown>;
+  let changed = false;
+
+  // 1. Scrub _meta['worldmonitor/refusal'] and paired isError text.
+  const meta = resObj._meta;
+  let scrubbedRefusalText: string | null = null;
+  if (meta && typeof meta === 'object') {
+    const refusal = (meta as Record<string, unknown>)['worldmonitor/refusal'];
+    if (refusal && typeof refusal === 'object') {
+      const refObj = refusal as Record<string, unknown>;
+      const reason = typeof refObj.reason === 'string' && DENIAL_REASONS.has(refObj.reason)
+        ? (refObj.reason as McpDenialReason)
+        : undefined;
+      for (const key of REFUSAL_COMMERCE_KEYS) {
+        if (key in refObj) {
+          delete refObj[key];
+          changed = true;
+        }
+      }
+      if (reason) {
+        const originalMsg = typeof refObj.message === 'string' ? refObj.message : '';
+        const isApiPlanError = originalMsg === API_PLAN_REQUIRED_MESSAGE
+          || originalMsg.startsWith('API access subscription required.');
+        const cleanMsg = informOnlyMessageForDenial(reason, originalMsg, { planFeature: refObj.planFeature });
+        const cleanNext = isApiPlanError
+          ? API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP
+          : informOnlyNextStep({
+            reason,
+            sharedWithRestApi: refObj.sharedWithRestApi === true,
+            allowance: refObj.allowance,
+            planFeature: refObj.planFeature,
+            paymentFailed: refObj.paymentFailed,
+          });
+        if (refObj.message !== cleanMsg) {
+          refObj.message = cleanMsg;
+          changed = true;
+        }
+        if (refObj.nextStep !== cleanNext) {
+          refObj.nextStep = cleanNext;
+          changed = true;
+        }
+        const resetClause = typeof refObj.resetsAt === 'string' && refObj.resetsAt
+          ? ` Resets at ${refObj.resetsAt}.`
+          : '';
+        scrubbedRefusalText = `${cleanMsg} ${cleanNext}${resetClause} Do not retry this tool until access is available.`;
+      }
+    }
+  }
+
+  // 2. Scrub structuredContent (e.g. get_mcp_allowance upgradeOffer, locked upgradeUrl).
+  if (resObj.structuredContent && typeof resObj.structuredContent === 'object') {
+    if (stripCommerceKeysFromObject(resObj.structuredContent)) changed = true;
+  }
+
+  // 3. Scrub content[] (tools/call results, including isError: true refusals).
+  if (Array.isArray(resObj.content)) {
+    for (const item of resObj.content) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as { type?: unknown; text?: unknown };
+      if (typeof entry.text !== 'string') continue;
+      if (resObj.isError === true) {
+        if (scrubbedRefusalText !== null) {
+          if (entry.text !== scrubbedRefusalText) {
+            entry.text = scrubbedRefusalText;
+            changed = true;
+          }
+        } else if (COMMERCE_TEXT_PATTERN.test(entry.text)) {
+          entry.text = 'This tool is not available on the current plan. Do not retry this tool until access is available.';
+          changed = true;
+        }
+      } else {
+        const cleanedJson = stripCommerceKeysFromJsonText(entry.text);
+        if (cleanedJson !== null && cleanedJson !== entry.text) {
+          entry.text = cleanedJson;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  // 4. Scrub contents[] (resources/read such as worldmonitor://account/mcp-allowance).
+  if (Array.isArray(resObj.contents)) {
+    for (const item of resObj.contents) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as { text?: unknown };
+      if (typeof entry.text !== 'string') continue;
+      const cleanedJson = stripCommerceKeysFromJsonText(entry.text);
+      if (cleanedJson !== null && cleanedJson !== entry.text) {
+        entry.text = cleanedJson;
+        changed = true;
+      }
+    }
+  }
+
+  return changed;
+}
+
+function rewriteMessage(message: unknown): boolean {
+  const errChanged = rewriteError(message);
+  const resChanged = rewriteResult(message);
+  return errChanged || resChanged;
+}
+
+const SCRUB_TRIGGER_PATTERN = /"(?:reason|worldmonitor\/refusal|upgradeOffer|upgradeUrl|checkoutTool|recommendedPlan|isError)"|pro_monthly_mcp|mcp-upgrade|start_upgrade/;
+
 /**
- * Rewrite a structured account-access denial for ChatGPT. Runs on the JSON
- * response before any SSE framing or modern-era shaping. Denials are never
- * SSE-framed (only HTTP 200 is), so every denial path passes through here.
- * Anything that is not a structured denial is returned untouched.
+ * Rewrite structured account-access denials and scrub commerce/upgrade fields
+ * from HTTP 200 JSON-RPC results (including `isError: true` refusals,
+ * `get_mcp_allowance`, and `worldmonitor://account/mcp-allowance`) for inform-only hosts.
+ * Runs BEFORE legacy SSE framing and modern-era shaping so every JSON and SSE
+ * response is scrubbed while still `application/json`.
  */
-export async function applyChatGptCommercePolicy(res: Response): Promise<Response> {
-  if (res.status === 200 || res.body === null) return res;
+export async function applyInformOnlyCommercePolicy(res: Response): Promise<Response> {
+  if (res.body === null) return res;
   if (!/application\/json/i.test(res.headers.get('Content-Type') ?? '')) return res;
   const text = await res.clone().text();
-  if (!text.includes('"reason"')) return res;
+  if (!SCRUB_TRIGGER_PATTERN.test(text)) return res;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -264,8 +466,8 @@ export async function applyChatGptCommercePolicy(res: Response): Promise<Respons
     return res;
   }
   const changed = Array.isArray(parsed)
-    ? parsed.map(rewriteError).some(Boolean)
-    : rewriteError(parsed);
+    ? parsed.map(rewriteMessage).some(Boolean)
+    : rewriteMessage(parsed);
   if (!changed) return res;
 
   const body = JSON.stringify(parsed);

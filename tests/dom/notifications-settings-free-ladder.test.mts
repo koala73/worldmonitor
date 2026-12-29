@@ -16,6 +16,8 @@ import { initTestI18n } from './helpers/i18n.mts';
 
 const gate = vi.hoisted(() => ({
   tier: false,
+  trialEndsAt: null as number | null,
+  trialPausedRealtime: false,
   // Mirrors the real service: when true, subscribing replays the current
   // snapshot synchronously before onEntitlementChange returns.
   replayOnSubscribe: false,
@@ -35,6 +37,10 @@ const channelMocks = vi.hoisted(() => ({
 }));
 
 const upgradeMocks = vi.hoisted(() => ({ openUpgradePlans: vi.fn() }));
+const lifecycleMocks = vi.hoisted(() => ({
+  canOfferSettingsDigestTrial: vi.fn<() => Promise<boolean>>().mockResolvedValue(false),
+  startDigestTrialForUser: vi.fn(),
+}));
 
 const { IncompatibleDeliveryError } = vi.hoisted(() => ({ IncompatibleDeliveryError: class IncompatibleDeliveryError extends Error {} }));
 
@@ -71,7 +77,23 @@ vi.mock('@/services/clerk', () => ({
 
 vi.mock('@/services/entitlements', () => ({
   hasTier: () => gate.tier,
-  getEntitlementState: () => (gate.tier ? { features: { tier: 1 } } : null),
+  getEntitlementState: () => {
+    if (gate.tier) return { features: { tier: 1 } };
+    if (gate.trialEndsAt !== null) {
+      return {
+        features: {
+          tier: 0,
+          alertDigestModes: ['realtime', 'daily'],
+          aiDigestAccess: true,
+          allowUnscopedDigest: true,
+        },
+        digestTrialStartedAt: gate.trialEndsAt - 7 * 24 * 60 * 60 * 1000,
+        digestTrialEndsAt: gate.trialEndsAt,
+        digestTrialPausedRealtime: gate.trialPausedRealtime,
+      };
+    }
+    return null;
+  },
   onEntitlementChange: (cb: (state: unknown) => void) => {
     gate.listeners.push(cb);
     if (gate.replayOnSubscribe && gate.tier) cb({ features: { tier: 1 } });
@@ -93,8 +115,9 @@ vi.mock('@/services/upgrade-flow', () => ({
   openUpgradePlans: upgradeMocks.openUpgradePlans,
 }));
 
-vi.mock('@/services/market-watchlist', () => ({
-  getMarketWatchlistEntries: () => [{ symbol: 'AAPL' }],
+vi.mock('@/services/signup-lifecycle', () => ({
+  canOfferSettingsDigestTrial: lifecycleMocks.canOfferSettingsDigestTrial,
+  startDigestTrialForUser: lifecycleMocks.startDigestTrialForUser,
 }));
 
 vi.mock('uqr', () => ({ renderSVG: () => '<svg></svg>' }));
@@ -153,8 +176,8 @@ beforeEach(() => {
   gate.verificationListeners = [];
   clerkState.id = 'user_ladder';
   channelMocks.getChannelsData.mockReset();
-  channelMocks.saveAlertRules.mockReset().mockResolvedValue(undefined);
-  channelMocks.setNotificationConfig.mockReset().mockResolvedValue(undefined);
+  channelMocks.saveAlertRules.mockReset().mockResolvedValue({});
+  channelMocks.setNotificationConfig.mockReset().mockResolvedValue({});
   channelMocks.setDigestSettings.mockReset().mockResolvedValue(undefined);
   upgradeMocks.openUpgradePlans.mockReset();
 });
@@ -479,17 +502,17 @@ describe('free alert ladder UI (#4273)', () => {
     vi.useRealTimers();
   });
 
-  it('locks the Pro-only watched-site and reservoir toggles and keeps their event types out of free saves', async () => {
+  it('locks the Pro-only watched-site, reservoir and intelligence-finding toggles and keeps their event types out of free saves', async () => {
     vi.useFakeTimers();
     const container = await mount(data({
       alertRules: [{
         variant: 'full', enabled: true, sensitivity: 'critical', channels: [], digestMode: 'realtime',
         countries: ['UA'],
-        eventTypes: ['orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert'],
+        eventTypes: ['orbital_imaging_window', 'orbital_site_change', 'reservoir_level_alert', 'intelligence_finding'],
         orbitalSites: ['site-a'], reservoirAlert: { reservoirs: ['res-a'] },
       }],
     } as Partial<ChannelsData>));
-    for (const id of ['#usOrbitalWindowAlerts', '#usOrbitalChangeAlerts', '#usReservoirAlerts']) {
+    for (const id of ['#usOrbitalWindowAlerts', '#usOrbitalChangeAlerts', '#usReservoirAlerts', '#usFindingAlerts']) {
       const box = q<HTMLInputElement>(container, id);
       expect(box.disabled, id).toBe(true);
       expect(box.checked, id).toBe(false);
@@ -505,31 +528,6 @@ describe('free alert ladder UI (#4273)', () => {
     // Preserve-on-omit: the stored lists come back on upgrade.
     expect(saved.orbitalSites).toBeUndefined();
     expect(saved.reservoirAlert).toBeUndefined();
-    vi.useRealTimers();
-  });
-
-  it('writes realtime once after the first save on a legacy digest row, so the rule delivers', async () => {
-    vi.useFakeTimers();
-    const container = await mount(data({
-      alertRules: [{
-        variant: 'full', enabled: true, eventTypes: [], sensitivity: 'critical',
-        channels: [], digestMode: 'daily', countries: ['UA'],
-      }],
-    } as Partial<ChannelsData>));
-    expect(channelMocks.setDigestSettings).not.toHaveBeenCalled();
-    container.querySelector<HTMLButtonElement>(
-      '#usNotifCountryPicker .us-notif-country-chip:not(.us-notif-country-chip-on)',
-    )!.click();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(channelMocks.saveAlertRules).toHaveBeenCalled();
-    expect(channelMocks.setDigestSettings).toHaveBeenCalledTimes(1);
-    expect((channelMocks.setDigestSettings.mock.lastCall?.[0] as { digestMode: string }).digestMode).toBe('realtime');
-    // Only once: a later save does not re-send it.
-    container.querySelector<HTMLButtonElement>(
-      '#usNotifCountryPicker .us-notif-country-chip:not(.us-notif-country-chip-on)',
-    )!.click();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(channelMocks.setDigestSettings).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
 
@@ -603,5 +601,109 @@ describe('free alert ladder UI (#4273)', () => {
     expect(container.querySelector('#usConnectSlack')).not.toBeNull();
     expect(container.querySelector('#usCountryScopeWarn')).toBeNull();
     expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="daily"]').disabled).toBe(false);
+  });
+
+  it('unlocks daily digest during an active 7-day trial, keeps twice_daily/weekly locked, and locks live at expiry (#11548)', async () => {
+    vi.useFakeTimers();
+    const now = Date.parse('2026-12-10T12:00:00Z');
+    vi.setSystemTime(now);
+    gate.tier = false;
+    gate.trialEndsAt = now + 5_000;
+
+    const container = await mount(data({
+      alertRules: [{
+        variant: 'full', enabled: true, eventTypes: [], sensitivity: 'critical',
+        channels: ['email'], digestMode: 'daily', countries: [],
+      }],
+    } as Partial<ChannelsData>));
+
+    expect(container.querySelector('.us-notif-ladder-banner')?.textContent).toContain('7-day Pro digest trial active');
+    expect(container.querySelector('.us-notif-ladder-banner')?.textContent).not.toContain('real-time alerts are paused');
+    expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="daily"]').disabled).toBe(false);
+    expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="twice_daily"]').disabled).toBe(true);
+    expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="weekly"]').disabled).toBe(true);
+    // Unscoped daily digest during trial does NOT display the empty-country pause warning
+    expect(container.querySelector<HTMLElement>('#usCountryScopeWarn')?.hidden).toBe(true);
+    // Switching realtime -> daily keeps non-critical sensitivities locked (Pro)
+    const modeSelect = q<HTMLSelectElement>(container, '#usDigestMode');
+    modeSelect.value = 'realtime';
+    modeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(container.querySelector<HTMLElement>('#usCountryScopeWarn')?.hidden).toBe(false);
+    modeSelect.value = 'daily';
+    modeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(container.querySelector<HTMLElement>('#usCountryScopeWarn')?.hidden).toBe(true);
+    expect(q<HTMLOptionElement>(container, '#usNotifSensitivity option[value="all"]').disabled).toBe(true);
+    expect(q<HTMLOptionElement>(container, '#usNotifSensitivity option[value="high"]').disabled).toBe(true);
+
+    // Advance wall clock past trial expiry on the open tab: timer re-renders locked Pro upgrade state
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() => {
+      expect(q<HTMLOptionElement>(container, '#usDigestMode option[value="daily"]').disabled).toBe(true);
+    });
+    expect(container.querySelector('.us-notif-ladder-banner')?.textContent).toContain('Free plan:');
+    expect(container.querySelector('[data-ladder-upgrade]')).not.toBeNull();
+
+    gate.trialEndsAt = null;
+    vi.useRealTimers();
+  });
+
+  it('tells a trial user whose real-time rule became the digest that real-time alerts are paused until it ends (#11548)', async () => {
+    gate.tier = false;
+    gate.trialEndsAt = Date.now() + 86_400_000;
+    gate.trialPausedRealtime = true;
+    try {
+      const container = await mount(data({
+        alertRules: [{
+          variant: 'full', enabled: true, eventTypes: [], sensitivity: 'critical',
+          channels: ['web_push', 'email'], digestMode: 'daily', countries: ['UA'],
+        }],
+      } as Partial<ChannelsData>));
+      expect(container.querySelector('.us-notif-ladder-banner')?.textContent)
+        .toContain('Your real-time alerts are paused while the trial digest runs and switch back on when it ends.');
+    } finally {
+      gate.trialEndsAt = null;
+      gate.trialPausedRealtime = false;
+    }
+  });
+
+  it('shows the Settings 7-day Pro digest trial CTA when eligible and starts with source="settings"', async () => {
+    gate.tier = false;
+    gate.trialEndsAt = null;
+    lifecycleMocks.canOfferSettingsDigestTrial.mockResolvedValueOnce(true);
+    lifecycleMocks.startDigestTrialForUser.mockResolvedValueOnce({
+      ok: true,
+      startedAt: 1_796_860_800_000,
+      endsAt: 1_797_465_600_000,
+      pausedRealtimeAlerts: false,
+    });
+
+    const container = await mount(data());
+    const banner = container.querySelector<HTMLElement>('#usNotifDigestTrialBanner')!;
+    const btn = container.querySelector<HTMLButtonElement>('#usNotifStartDigestTrialBtn')!;
+    const statusEl = container.querySelector<HTMLElement>('#usNotifDigestTrialStatus')!;
+
+    await vi.waitFor(() => {
+      expect(banner.style.display).toBe('');
+    });
+
+    btn.click();
+    await vi.waitFor(() => {
+      expect(lifecycleMocks.startDigestTrialForUser).toHaveBeenCalledWith('user_ladder', 'settings');
+      expect(btn.textContent).toBe('7-day trial active');
+      expect(statusEl.textContent).toContain('Trial active through');
+    });
+  });
+
+  it('keeps the Settings 7-day Pro digest trial CTA hidden when ineligible or in holdout', async () => {
+    gate.tier = false;
+    gate.trialEndsAt = null;
+    lifecycleMocks.canOfferSettingsDigestTrial.mockResolvedValueOnce(false);
+
+    const container = await mount(data());
+    const banner = container.querySelector<HTMLElement>('#usNotifDigestTrialBanner')!;
+    await vi.waitFor(() => {
+      expect(lifecycleMocks.canOfferSettingsDigestTrial).toHaveBeenCalledWith('user_ladder');
+    });
+    expect(banner.style.display).toBe('none');
   });
 });

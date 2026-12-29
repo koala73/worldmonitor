@@ -1,6 +1,6 @@
 ---
 title: "Free vs. Paid Real-Time Intelligence Dashboards: What to Compare"
-description: "Compare free and paid intelligence dashboards using seven buying criteria and 2026 price anchors ranging from $0 to $24,000 per year."
+description: "Compare free and paid intelligence dashboards using seven buying criteria and 2026 price anchors from World Monitor's catalog."
 metaTitle: "Free vs Paid Intelligence Dashboards: 2026 Buyer's Guide"
 keywords: "free vs paid intelligence dashboard, real-time intelligence dashboard comparison, free OSINT dashboard, intelligence platform pricing, geopolitical dashboard cost, situational awareness tools comparison, free intelligence tools 2026"
 audience: "Buyers evaluating intelligence tooling, analysts justifying budget, procurement teams, researchers deciding whether to upgrade"
@@ -59,12 +59,12 @@ Realistic anchors across the spectrum:
 | Tier | Typical 2026 price | What you get | Examples |
 |---|---|---|---|
 | Free / open source | $0 | Aggregated multi-domain awareness, community support | World Monitor free tier, self-hosted OSINT stacks |
-| Prosumer / analyst | ~$30–80/month | AI analysis, digests, alerting, personal workflows | World Monitor Pro at $39.99/month |
-| API / developer | ~$100–250/month | Programmatic quotas, webhooks, structured data | World Monitor API at $99.99–299.99/month |
+| Prosumer / analyst | World Monitor Pro at $39.99/month | AI analysis, digests, alerting, personal workflows | World Monitor Pro |
+| API / developer | API Starter $99.99/month; API Business $299.99/month | Programmatic quotas, webhooks, structured data | World Monitor API |
 | Enterprise SaaS | Undisclosed (enterprise-negotiated) | Team seats, SLAs, integrations, support | Dataminr-class licenses |
-| Terminal / platform | $24,000/year per seat (reported by Quartz, 2022) | Deep proprietary data, execution workflows | Bloomberg Terminal |
+| Terminal / platform | Bloomberg Terminal at $24,000/year per seat (reported by Quartz, 2022) | Deep proprietary data, execution workflows | Bloomberg Terminal |
 
-Two things follow from this table. First, the gap between $0 and $24,000 is not 24,000× the intelligence — it is depth in one domain (Bloomberg's tick-level market data) or organizational integration (Palantir), which you should buy only if you specifically need it. We've published a [detailed head-to-head comparison](https://www.worldmonitor.app/blog/posts/worldmonitor-vs-traditional-intelligence-tools/) if that's your decision. Second, the prosumer tier is new: the $40/month analyst desk simply did not exist a few years ago, and it is the right answer for most individual professionals.
+Two things follow from this table. First, the gap between a World Monitor dashboard at $0 and a Bloomberg Terminal at $24,000 is not 24,000× the intelligence — it is depth in one domain (Bloomberg's tick-level market data) or organizational integration (Palantir), which you should buy only if you specifically need it. We've published a [detailed head-to-head comparison](https://www.worldmonitor.app/blog/posts/worldmonitor-vs-traditional-intelligence-tools/) if that's your decision. Second, the prosumer tier is new: the Pro analyst desk at $39.99/month simply did not exist a few years ago, and it is the right answer for most individual professionals.
 
 ## When is free enough?
 
@@ -94,7 +94,7 @@ For a concrete, current example (full details on the [pricing page](https://www.
 |---|---|---|
 | Free | $0, no signup | Public situational awareness: map layers, curated feeds, country briefs, chokepoints, watchlists |
 | Pro | $39.99/month or $359.99/year | Analysts: WM Analyst chat with citations, Scenario Engine, Route Explorer, AI digest, MCP access with live tools |
-| API | $99.99/month or $899,99.99/year | Developers: REST access, 1,000 requests/day, 5 webhook rules, OpenAPI docs |
+| API | $99.99/month or $899.99/year | Developers: REST access, 1,000 requests/day, 5 webhook rules, OpenAPI docs |
 | API Business | $299.99/month | Teams: 300 requests/minute, 10,000 requests/day, priority support |
 | Enterprise | Custom | Organizations: SSO/MFA/RBAC, team workspaces, white-label, on-prem or air-gapped deployment |
 
@@ -116,7 +116,7 @@ Delivery. Free tiers require you to look at the dashboard; paid tiers push intel
 
 **How much should an individual analyst expect to pay in 2026?**
 
-Around $30–80/month for the prosumer tier. World Monitor Pro is $39.99/month ($359.99/year). Compare that against enterprise anchors — Bloomberg Terminal at $24,000/year per seat as reported by Quartz in 2022, and negotiated enterprise licensing for vendors such as Dataminr — and price the specific capability gap, not the brand.
+World Monitor Pro is $39.99/month ($359.99/year). Compare that against enterprise anchors — Bloomberg Terminal at $24,000/year per seat as reported by Quartz in 2022, and negotiated enterprise licensing for vendors such as Dataminr — and price the specific capability gap, not the brand.
 
 **Do paid intelligence platforms train AI on my queries?**
 
@@ -124,4 +124,4 @@ Policies vary by vendor and this belongs on your comparison checklist. Look for 
 
 **When does the API tier make more sense than the Pro tier?**
 
-When the consumer is software, not a person. If you are wiring intelligence into your own risk models, ops tooling, or agents, the API tier's quotas (1,000 requests/day starter, 10,000/day business) and webhook rules are what you are actually buying. If a human reads the output, Pro's analyst chat and digests are the better $40.
+When the consumer is software, not a person. If you are wiring intelligence into your own risk models, ops tooling, or agents, the API tier's quotas (1,000 requests/day starter, 10,000/day business) and webhook rules are what you are actually buying. If a human reads the output, Pro's analyst chat and digests are the better fit at $39.99/month.

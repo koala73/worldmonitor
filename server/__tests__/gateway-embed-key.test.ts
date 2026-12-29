@@ -82,7 +82,7 @@ vi.mock("../_shared/user-api-key", async (importOriginal) => {
   return { ...actual, validateUserApiKeyPrincipal: (...a: unknown[]) => validateUserApiKey(...a) };
 });
 
-const validateEmbedKey = vi.fn(async (): Promise<{ userId: string } | null> => ({ userId: "acct_embed" }));
+const validateEmbedKey = vi.fn(async (): Promise<{ userId: string; allowedOrigins?: string[] } | null> => ({ userId: "acct_embed" }));
 vi.mock("../_shared/embed-key", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../_shared/embed-key")>();
   return { ...actual, validateEmbedKey: (...a: unknown[]) => validateEmbedKey(...(a as [])) };
@@ -117,9 +117,10 @@ function makeGateway() {
   ]);
 }
 
-function req(path: string, key = EMBED_KEY) {
+function req(path: string, key = EMBED_KEY, embedOrigin?: string) {
   const headers = new Headers();
   headers.set("X-WorldMonitor-Key", key);
+  if (embedOrigin !== undefined) headers.set("X-WorldMonitor-Embed-Origin", embedOrigin);
   return new Request(`https://www.worldmonitor.app${path}`, { method: "GET", headers });
 }
 
@@ -273,5 +274,23 @@ describe("wme_ embed keys at the gateway", () => {
 
     expect(res.status).toBe(401);
     expect(validateEmbedKey).not.toHaveBeenCalled();
+  });
+
+  test("serves a key with declared origins only to a declared embedding site", async () => {
+    validateEmbedKey.mockResolvedValue({ userId: "acct_embed", allowedOrigins: ["https://acme.example"] });
+    const gateway = makeGateway();
+
+    const allowed = await gateway(req(CHOKEPOINT_PATH, EMBED_KEY, "https://acme.example"), ctx);
+    expect(allowed.status).toBe(200);
+    expect(routeHandler).toHaveBeenCalledTimes(1);
+
+    for (const origin of ["https://evil.example", undefined]) {
+      routeHandler.mockClear();
+      const denied = await gateway(req(CHOKEPOINT_PATH, EMBED_KEY, origin), ctx);
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toEqual({ error: "origin_not_allowed" });
+      expect(denied.headers.get("Cache-Control")).toBe("no-store");
+      expect(routeHandler).not.toHaveBeenCalled();
+    }
   });
 });

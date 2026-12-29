@@ -157,8 +157,9 @@ describe('point passes over REST', () => {
       globalThis.fetch = realFetch;
     }
     const searches = fake.requests.filter((r) => r.url.endsWith('/search'));
-    for (const host of ['earth-search.aws.element84.com', 'planetarycomputer.microsoft.com']) {
-      assert.equal(searches.filter((r) => new URL(r.url).hostname === host).length, 2, `${host}: one search per request`);
+    // Planetary Computer takes one search per backend: Sentinel-2, then Sentinel-1 with Landsat.
+    for (const [host, perRequest] of [['earth-search.aws.element84.com', 1], ['planetarycomputer.microsoft.com', 2]] as const) {
+      assert.equal(searches.filter((r) => new URL(r.url).hostname === host).length, 2 * perRequest, `${host}: each request sends its own searches`);
     }
   });
 

@@ -404,13 +404,6 @@ function normalizeHistory(value: unknown): ChinaCorridorDirectionalSnapshot[] {
     .slice(0, CHINA_CORRIDOR_DIRECTIONAL_HISTORY_LIMIT);
 }
 
-export function mergeChinaCorridorDirectionalHistory(
-  current: ChinaCorridorDirectionalSnapshot,
-  history: readonly ChinaCorridorDirectionalSnapshot[],
-): ChinaCorridorDirectionalSnapshot[] {
-  return normalizeHistory([current, ...history]);
-}
-
 export function selectPriorChinaCorridorDirectionalSnapshot(
   current: ChinaCorridorDirectionalSnapshot,
   history: readonly ChinaCorridorDirectionalSnapshot[],

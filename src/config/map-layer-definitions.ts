@@ -70,7 +70,11 @@ export const LAYER_REGISTRY: Record<keyof MapLayers, LayerDefinition> = {
 
   cables:                   def('cables',                   '&#128268;', 'underseaCables',           'Undersea Cables'),
   pipelines:                def('pipelines',                '&#128738;', 'pipelines',                'Pipelines'),
-  datacenters:              def('datacenters',              '&#128421;', 'aiDataCenters',            'AI Data Centers'),
+  // AI campuses plus ~11,600 OpenStreetMap and 451 Research sites, all circles sized by power. The SVG and
+  // globe renderers paint DOM markers, so to stay within the overlay marker budget (#7112) they draw only the AI
+  // campuses; the WebGL map draws every site. Free tier only: the 451 Research data in it is licensed on that
+  // condition, so never give it a `premium` flag.
+  datacenters:              def('datacenters',              '&#128421;', 'aiDataCenters',            'Data Centers'),
   military:                 def('military',                 '&#9992;',   'militaryActivity',         'Military Activity'),
   aircraftEmergencies:       def('aircraftEmergencies',       '&#9888;',   'aircraftEmergencies',      'Aircraft Emergencies', ['svg', 'deck']),
   ais:                      def('ais',                      '&#128674;', 'shipTraffic',              'Ship Traffic'),
@@ -85,12 +89,13 @@ export const LAYER_REGISTRY: Record<keyof MapLayers, LayerDefinition> = {
   canadaAlerts:             def('canadaAlerts',             '&#9888;',   'canadaAlerts',             'Canada Alerts', ['deck']),
   outages:                  def('outages',                  '&#128225;', 'internetOutages',          'Internet Disruptions'),
   cyberThreats:             def('cyberThreats',             '&#128737;', 'cyberThreats',             'Cyber Threats'),
+  cyberIncidents:           def('cyberIncidents',           '&#128275;', 'cyberIncidents',           'Cyber Incidents', ['deck', 'globe']),
   natural:                  def('natural',                  '&#127755;', 'naturalEvents',            'Natural Events'),
   fires:                    def('fires',                    '&#128293;', 'fires',                    'Fires'),
   waterways:                def('waterways',                '&#9875;',   'strategicWaterways',       'Chokepoints'),
   economic:                 def('economic',                 '&#128176;', 'economicCenters',          'Economic Centers'),
   minerals:                 def('minerals',                 '&#128142;', 'criticalMinerals',         'Critical Minerals'),
-  gpsJamming:               def('gpsJamming',               '&#128225;', 'gpsJamming',               'GPS Jamming', ['svg', 'deck', 'globe'], _desktop ? 'locked' : undefined),
+  gpsJamming:               def('gpsJamming',               '&#128225;', 'gpsJamming',               'Navigation Interference', ['svg', 'deck', 'globe'], _desktop ? 'locked' : undefined),
   // Painted by DeckGLMap AND GlobeMap (both build CII choropleth polygons);
   // the SVG/mobile fallback has no CII paint path, so this is deck + globe,
   // NOT svg. Previously mislabeled `['flat']`, which wrongly kept it out of
@@ -107,6 +112,7 @@ export const LAYER_REGISTRY: Record<keyof MapLayers, LayerDefinition> = {
   accelerators:             def('accelerators',             '&#9889;',   'accelerators',             'Accelerators', ['svg', 'deck']),
   cloudRegions:             def('cloudRegions',             '&#9729;',   'cloudRegions',             'Cloud Regions', ['svg', 'deck']),
   techEvents:               def('techEvents',               '&#128197;', 'techEvents',               'Tech Events'),
+  aiLabs:                   def('aiLabs',                   '&#129302;', 'aiLabs',                   'AI Research Labs', ['svg', 'deck']),
   stockExchanges:           def('stockExchanges',           '&#127963;', 'stockExchanges',           'Stock Exchanges', ['svg', 'deck']),
   financialCenters:         def('financialCenters',         '&#128176;', 'financialCenters',         'Financial Centers', ['svg', 'deck']),
   centralBanks:             def('centralBanks',             '&#127974;', 'centralBanks',             'Central Banks', ['svg', 'deck']),
@@ -131,6 +137,7 @@ export const LAYER_REGISTRY: Record<keyof MapLayers, LayerDefinition> = {
   storageFacilities:        def('storageFacilities',        '&#127959;', 'storageFacilities',        'Storage Facilities', ['deck']),
   fuelShortages:            def('fuelShortages',            '&#9881;',   'fuelShortages',            'Fuel Shortages', ['deck']),
   liveTankers:              def('liveTankers',              '&#128674;', 'liveTankers',              'Live Tanker Positions', ['deck']),
+  hormuzBypass:             def('hormuzBypass',             '&#9973;',   'hormuzBypass',             'Hormuz Bypass STS', ['deck']),
 };
 
 export const V1_LAYER_EXPLANATION_KEYS = [
@@ -146,9 +153,11 @@ export const V1_LAYER_EXPLANATION_KEYS = [
   'waterways',
   'tradeRoutes',
   'cyberThreats',
+  'cyberIncidents',
   'hotspots',
   'no2Activity',
   'reservoirLevels',
+  'fires',
 ] as const satisfies readonly (keyof MapLayers)[];
 
 export const LAYER_EXPLANATIONS: Partial<Record<keyof MapLayers, LayerExplanation>> = {
@@ -165,9 +174,11 @@ export const LAYER_EXPLANATIONS: Partial<Record<keyof MapLayers, LayerExplanatio
   waterways: { key: 'waterways', coverage: 'curated', evidence: ['docs/architecture.mdx', 'docs/data-sources.mdx', 'src/config/geo.ts', 'server/worldmonitor/supply-chain/v1/get-chokepoint-status.ts'] },
   tradeRoutes: { key: 'tradeRoutes', coverage: 'curated', evidence: ['docs/data-sources.mdx', 'docs/architecture.mdx', 'src/config/trade-routes.ts', 'src/services/supply-chain/index.ts'] },
   cyberThreats: { key: 'cyberThreats', coverage: 'curated', evidence: ['docs/data-sources.mdx', 'docs/architecture.mdx', 'scripts/seed-cyber-threats.mjs', 'server/worldmonitor/cyber/v1/list-cyber-threats.ts'] },
+  cyberIncidents: { key: 'cyberIncidents', coverage: 'curated', evidence: ['docs/data-sources.mdx', 'scripts/seed-cyber-incidents.mjs', 'shared/cyber-incidents.ts', 'tests/seed-cyber-incidents.test.mjs', 'api/health.js'] },
   hotspots: { key: 'hotspots', coverage: 'curated', evidence: ['docs/data-sources.mdx', 'docs/architecture.mdx', 'src/config/geo.ts', 'src/services/hotspot-escalation.ts'] },
   no2Activity: { key: 'no2Activity', coverage: 'curated', evidence: ['scripts/seed-no2-activity.mjs', 'scripts/shared/no2-activity.mjs', 'api/health.js', 'server/worldmonitor/economic/v1/get-no2-activity.ts'] },
   reservoirLevels: { key: 'reservoirLevels', coverage: 'curated', evidence: ['docs/data-sources.mdx', 'scripts/_reservoir-levels.mjs', 'scripts/seed-reservoir-levels.mjs', 'tests/reservoir-levels-validation.test.mjs', 'server/worldmonitor/climate/v1/list-reservoir-levels.ts'] },
+  fires: { key: 'fires', coverage: 'curated', evidence: ['docs/data-sources.mdx', 'scripts/seed-fire-detections.mjs', 'server/worldmonitor/wildfire/v1/list-fire-detections.ts'] },
 };
 
 const VARIANT_LAYER_ORDER: Record<MapVariant, Array<keyof MapLayers>> = {
@@ -177,21 +188,21 @@ const VARIANT_LAYER_ORDER: Record<MapVariant, Array<keyof MapLayers>> = {
     'cables', 'pipelines', 'storageFacilities', 'fuelShortages', 'datacenters', 'military',
     'ais', 'tradeRoutes', 'flights', 'aircraftEmergencies', 'protests',
     'ucdpEvents', 'displacement', 'climate', 'weather', 'canadaRoads', 'canadaAlerts',
-    'outages', 'cyberThreats', 'natural', 'fires',
+    'outages', 'cyberThreats', 'cyberIncidents', 'natural', 'fires',
     'waterways', 'economic', 'minerals', 'gpsJamming',
     'satellites', 'ciiChoropleth', 'resilienceScore', 'sanctions', 'no2Activity', 'reservoirLevels', 'dayNight', 'webcams',
     'diseaseOutbreaks',
   ],
   tech: [
-    'startupHubs', 'techHQs', 'accelerators', 'cloudRegions',
-    'datacenters', 'cables', 'outages', 'cyberThreats',
+    'startupHubs', 'techHQs', 'accelerators', 'cloudRegions', 'aiLabs',
+    'datacenters', 'cables', 'outages', 'cyberThreats', 'cyberIncidents',
     'techEvents', 'resilienceScore', 'natural', 'fires', 'dayNight',
   ],
   finance: [
     'stockExchanges', 'financialCenters', 'centralBanks', 'commodityHubs',
     'gulfInvestments', 'tradeRoutes', 'cables', 'pipelines',
     'outages', 'weather', 'canadaRoads', 'economic', 'waterways', 'canadaAlerts',
-    'resilienceScore', 'natural', 'cyberThreats', 'sanctions', 'dayNight',
+    'resilienceScore', 'natural', 'cyberThreats', 'cyberIncidents', 'sanctions', 'dayNight',
   ],
   happy: [
     'positiveEvents', 'kindness', 'happiness', 'resilienceScore',
@@ -206,7 +217,7 @@ const VARIANT_LAYER_ORDER: Record<MapVariant, Array<keyof MapLayers>> = {
   energy: [
     // Core energy infrastructure — mirror of ENERGY_MAP_LAYERS in panels.ts
     'pipelines', 'storageFacilities', 'fuelShortages', 'waterways', 'commodityPorts', 'commodityHubs',
-    'ais', 'liveTankers', 'tradeRoutes', 'minerals',
+    'ais', 'liveTankers', 'hormuzBypass', 'tradeRoutes', 'minerals',
     // Energy-adjacent context
     'sanctions', 'fires', 'climate', 'reservoirLevels', 'weather', 'canadaRoads', 'outages', 'natural', 'canadaAlerts',
     'resilienceScore', 'dayNight',
@@ -461,8 +472,11 @@ export const LAYER_SYNONYMS: Record<string, Array<keyof MapLayers>> = {
   space: ['spaceports', 'satellites'],
   orbit: ['satellites'],
   internet: ['outages', 'cables', 'cyberThreats'],
-  cyber: ['cyberThreats', 'outages'],
-  hack: ['cyberThreats'],
+  cyber: ['cyberThreats', 'cyberIncidents', 'outages'],
+  hack: ['cyberIncidents', 'cyberThreats'],
+  breach: ['cyberIncidents'],
+  ransomware: ['cyberIncidents'],
+  cyberattack: ['cyberIncidents'],
   earthquake: ['natural'],
   volcano: ['natural'],
   tsunami: ['natural'],
@@ -504,8 +518,13 @@ export const LAYER_SYNONYMS: Record<string, Array<keyof MapLayers>> = {
   bank: ['centralBanks', 'financialCenters'],
   stock: ['stockExchanges'],
   trade: ['tradeRoutes', 'waterways'],
+  osm: ['datacenters'],
+  openstreetmap: ['datacenters'],
+  pnnl: ['datacenters'],
+  datacenter: ['datacenters'],
+  datacentre: ['datacenters'],
   cloud: ['cloudRegions', 'datacenters'],
-  ai: ['datacenters'],
+  ai: ['datacenters', 'aiLabs'],
   startup: ['startupHubs', 'accelerators'],
   tech: ['techHQs', 'techEvents', 'startupHubs', 'cloudRegions', 'datacenters'],
   gps: ['gpsJamming'],

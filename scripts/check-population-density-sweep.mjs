@@ -9,7 +9,7 @@ import { PRIORITY_COUNTRIES } from '../shared/analysis-population-exposure.ts';
 import { resolveCountryCode } from '../shared/country-code-resolve.ts';
 import { iso2ToUnCode } from '../shared/country-numeric-codes.ts';
 import { inRing } from '../shared/population-density-geometry.ts';
-import DATA from '../shared/population-density-boundaries.json' with { type: 'json' };
+import { densityTopology } from '../shared/population-density-country-at.ts';
 
 const atlas = JSON.parse(readFileSync(new URL('./data/population-density-countries-10m.json', import.meta.url), 'utf8'));
 const codes = new Map(Object.keys(PRIORITY_COUNTRIES).map((code) => {
@@ -21,13 +21,9 @@ const polygonsOf = (geometry) => geometry.type === 'Polygon' ? [geometry.coordin
 const contains = (polygons, lat, lon) => polygons.some(([outer, ...holes]) =>
   inRing(lon, lat, outer) && !holes.some((hole) => inRing(lon, lat, hole)));
 
-// Recognize the previous generated schema solely for the documented revert
-// experiment: distinguish wrong containment from an actual wrong-country snap.
-const generated = DATA.countries ?? {};
-if (DATA.topology) {
-  for (const { properties, geometry } of feature(DATA.topology, DATA.topology.objects.countries).features) {
-    (generated[properties.code] ??= []).push(...polygonsOf(geometry));
-  }
+const generated = {};
+for (const { properties, geometry } of feature(densityTopology, densityTopology.objects.countries).features) {
+  (generated[properties.code] ??= []).push(...polygonsOf(geometry));
 }
 const countries = feature(atlas, atlas.objects.countries).features.map(({ id, properties, geometry }) => ({
   name: properties.name,

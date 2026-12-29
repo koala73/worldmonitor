@@ -9,8 +9,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 import {
+  buildContactUnsubscribeUrl,
   buildUnsubscribeUrl,
   listUnsubscribeHeaders,
+  signContactUnsubscribeToken,
   signUnsubscribeToken,
   verifyUnsubscribeToken,
 } from "../lib/emailUnsubscribe";
@@ -201,13 +203,47 @@ describe("/relay/channels", () => {
       headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
       body: JSON.stringify({ userId: USER }),
     });
-    const channels = (await res.json()) as Array<{ channelType: string; unsubscribeUrls?: { brief: string; alerts: string } }>;
+    const channels = (await res.json()) as Array<{
+      channelType: string;
+      unsubscribeUrls?: { brief: string; alerts: string; discovery_drop: string };
+    }>;
     const email = channels.find((c) => c.channelType === "email")!;
     expect(await verifyUnsubscribeToken(new URL(email.unsubscribeUrls!.brief).searchParams.get("t")))
       .toEqual({ userId: USER, list: "brief" });
     expect(await verifyUnsubscribeToken(new URL(email.unsubscribeUrls!.alerts).searchParams.get("t")))
       .toEqual({ userId: USER, list: "alerts" });
+    expect(await verifyUnsubscribeToken(new URL(email.unsubscribeUrls!.discovery_drop).searchParams.get("t")))
+      .toEqual({ userId: USER, list: "discovery_drop" });
     expect(channels.find((c) => c.channelType === "telegram")!.unsubscribeUrls).toBeUndefined();
+
+    // forAlerts: true omits opted-out alerts email while regular /relay/channels preserves email for briefs
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", { userId: USER, email: EMAIL, alertsEmailOptOut: true, firstSeenAt: 1, lastSeenAt: 1 });
+    });
+    const briefChannels = (await (await t.fetch("/relay/channels", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: USER }),
+    })).json()) as Array<{ channelType: string }>;
+    expect(briefChannels.some((c) => c.channelType === "email")).toBe(true);
+
+    const alertChannels = (await (await t.fetch("/relay/channels", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: USER, forAlerts: true, deliveryChannels: ["email", "telegram"] }),
+    })).json()) as Array<{ channelType: string }>;
+    expect(alertChannels.map((c) => c.channelType)).toEqual(["telegram"]);
+
+    // Re-enabling email on a realtime alert rule in settings clears alertsEmailOptOut
+    await t.mutation(internal.alertRules.setAlertRulesForUser, {
+      userId: USER,
+      variant: "full",
+      enabled: true,
+      eventTypes: ["conflict"],
+      channels: ["email", "telegram"],
+      countries: ["EG"],
+    });
+    expect(await t.query(internal.investigations.isAlertsEmailOptedOut, { userId: USER })).toBe(false);
   });
 });
 
@@ -313,5 +349,272 @@ describe("winback", () => {
       expect(send.from).toBe("World Monitor <noreply@worldmonitor.app>");
       expect(send.headers).toBeUndefined();
     }
+  });
+});
+
+describe("discovery_drop unsubscribe and relay targets", () => {
+  test("discovery_drop one-click opt-out updates users.discoveryDropOptOut without altering alertRules or emailSuppressions", async () => {
+    vi.stubEnv("CONVEX_NOTIFICATION_RELAY_SECRET", "delivery-secret");
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: USER,
+        email: EMAIL,
+        normalizedEmail: EMAIL,
+        firstSeenAt: 1,
+        lastSeenAt: 1,
+      });
+      await ctx.db.insert("alertRules", {
+        userId: USER,
+        enabled: true,
+        variant: "finance",
+        eventTypes: ["rss_alert"],
+        countries: ["EG"],
+        sensitivity: "high",
+        channels: ["email"],
+        digestMode: "realtime",
+        updatedAt: 1,
+      });
+      await ctx.db.insert("followedCountries", {
+        userId: USER,
+        country: "EG",
+        addedAt: 1,
+      });
+      await ctx.db.insert("entitlements", {
+        userId: USER,
+        planKey: "pro_monthly",
+        features: {
+          tier: 1,
+          apiAccess: true,
+          apiRateLimit: 100,
+          maxDashboards: 10,
+          prioritySupport: false,
+          exportFormats: ["csv"],
+          mcpAccess: true,
+          embedAccess: false,
+        },
+        validUntil: Date.now() + DAY_MS,
+        updatedAt: Date.now(),
+      });
+      await ctx.db.insert("notificationChannels", {
+        userId: USER,
+        channelType: "email",
+        email: EMAIL,
+        emailOwnership: "verified_account",
+        verified: true,
+        linkedAt: 1,
+      });
+    });
+
+    const beforeRes = await t.fetch("/relay/investigations/drop-targets", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(beforeRes.status).toBe(200);
+    const beforeJson = (await beforeRes.json()) as {
+      recipients: Array<{ userId: string; countries: string[]; unsubscribeUrl: string }>;
+    };
+    expect(beforeJson.recipients).toHaveLength(1);
+    expect(beforeJson.recipients[0]?.countries).toEqual(["EG"]);
+
+    const tokenUrl = beforeJson.recipients[0]!.unsubscribeUrl;
+    const getRes = await t.fetch(`/email/unsubscribe${new URL(tokenUrl).search}`, { method: "GET" });
+    expect(getRes.status).toBe(200);
+    const userBeforePost = await t.run((ctx) =>
+      ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", USER)).first(),
+    );
+    expect(userBeforePost?.discoveryDropOptOut).toBeUndefined();
+
+    const postRes = await t.fetch(`/email/unsubscribe${new URL(tokenUrl).search}`, { method: "POST" });
+    expect(postRes.status).toBe(200);
+
+    await t.run(async (ctx) => {
+      const user = await ctx.db.query("users").withIndex("by_userId", (q) => q.eq("userId", USER)).first();
+      expect(user?.discoveryDropOptOut).toBe(true);
+      const rules = await ctx.db.query("alertRules").withIndex("by_user", (q) => q.eq("userId", USER)).collect();
+      expect(rules[0]?.channels).toEqual(["email"]);
+    });
+    expect(await t.query(internal.emailSuppressions.isEmailSuppressed, { email: EMAIL, purpose: "marketing" })).toBe(false);
+
+    const afterRes = await t.fetch("/relay/investigations/drop-targets", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect((await afterRes.json()) as { recipients: unknown[] }).toEqual({ recipients: [] });
+
+    const engaged = await t.mutation(internal.emailEngagement.recordEmailEngagement, {
+      webhookEventId: "evt_drop_click_1",
+      userId: USER,
+      kind: "discovery_drop",
+      eventType: "email.clicked",
+      occurredAt: Date.now(),
+    });
+    expect(engaged.inserted).toBe(true);
+  });
+
+  test("/relay/investigations/tripwire-subscribers returns verified channels for active Pro subscribers", async () => {
+    vi.stubEnv("CONVEX_NOTIFICATION_RELAY_SECRET", "delivery-secret");
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("entitlements", {
+        userId: USER,
+        planKey: "pro_monthly",
+        features: {
+          tier: 1,
+          apiAccess: true,
+          apiRateLimit: 100,
+          maxDashboards: 10,
+          prioritySupport: false,
+          exportFormats: ["csv"],
+          mcpAccess: true,
+          embedAccess: false,
+        },
+        validUntil: Date.now() + DAY_MS,
+        updatedAt: Date.now(),
+      });
+      await ctx.db.insert("notificationChannels", {
+        userId: USER,
+        channelType: "email",
+        email: EMAIL,
+        emailOwnership: "verified_account",
+        verified: true,
+        linkedAt: 1,
+      });
+      await ctx.db.insert("investigationSubscriptions", {
+        investigationId: "inv-tripwire-sub-1",
+        userId: USER,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+
+    const res = await t.fetch("/relay/investigations/tripwire-subscribers", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({ investigationId: "inv-tripwire-sub-1" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      subscribers: Array<{ userId: string; emailOptedOut: boolean; channels: Array<{ channelType: string }> }>;
+    };
+    expect(body.subscribers).toHaveLength(1);
+    expect(body.subscribers[0]?.userId).toBe(USER);
+    expect(body.subscribers[0]?.emailOptedOut).toBe(false);
+    expect(body.subscribers[0]?.channels[0]?.channelType).toBe("email");
+
+    // Clicking one-click alerts unsubscribe removes email delivery for tripwire subscribers too
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", { userId: USER, email: EMAIL, firstSeenAt: 1, lastSeenAt: 1 });
+      await ctx.db.insert("notificationChannels", {
+        userId: USER,
+        channelType: "webhook",
+        webhookEnvelope: "enc-hook",
+        verified: true,
+        linkedAt: 1,
+      });
+    });
+    const alertsUnsubUrl = (await buildUnsubscribeUrl(USER, "alerts"))!;
+    expect((await t.fetch(pathOf(alertsUnsubUrl), { method: "POST", body: "List-Unsubscribe=One-Click" })).status).toBe(200);
+    const afterUnsub = (await (await t.fetch("/relay/investigations/tripwire-subscribers", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({ investigationId: "inv-tripwire-sub-1" }),
+    })).json()) as {
+      subscribers: Array<{ userId: string; emailOptedOut: boolean; channels: Array<{ channelType: string; deliveryAttempt?: { sequence: number } }> }>;
+    };
+    expect(afterUnsub.subscribers).toHaveLength(1);
+    expect(afterUnsub.subscribers[0]?.emailOptedOut).toBe(true);
+    expect(afterUnsub.subscribers[0]?.channels.map((c) => c.channelType)).toEqual(["webhook"]);
+    expect(afterUnsub.subscribers[0]?.channels[0]?.deliveryAttempt?.sequence).toBe(1);
+  });
+});
+
+describe("v2 non-account contact unsubscribe (RFC 8058)", () => {
+  test("v2 token carries doc id and list with zero PII and rejects tampering", async () => {
+    const token = await signContactUnsubscribeToken("registration", "reg_doc_123");
+    expect(token).toMatch(/^v2\.[A-Za-z0-9_-]+\.[0-9a-f]{64}$/);
+    expect(token).not.toContain("@");
+    expect(await verifyUnsubscribeToken(token)).toEqual({
+      targetTable: "registration",
+      docId: "reg_doc_123",
+      list: "marketing",
+    });
+
+    const [version, , sig] = token!.split(".");
+    const forgedPayload = Buffer.from(
+      JSON.stringify({ t: "registration", id: "reg_other", l: "marketing" }),
+    ).toString("base64url");
+    expect(await verifyUnsubscribeToken(`${version}.${forgedPayload}.${sig}`)).toBeNull();
+  });
+
+  test("GET renders confirm page without mutating state, POST suppresses registration email without downgrading bounce", async () => {
+    const t = convexTest(schema, modules);
+    const regId = await t.run(async (ctx) =>
+      ctx.db.insert("registrations", {
+        email: "Waitlist@Acme.io",
+        normalizedEmail: "waitlist@acme.io",
+        registeredAt: 1,
+      }),
+    );
+
+    const url = (await buildContactUnsubscribeUrl("registration", regId))!;
+    expect(url).toContain("/email/unsubscribe?t=v2.");
+    expect(url).not.toContain("waitlist@acme.io");
+
+    const getRes = await t.fetch(pathOf(url), { method: "GET" });
+    expect(getRes.status).toBe(200);
+    expect(await getRes.text()).toContain("Unsubscribe");
+    expect(await t.run((ctx) => ctx.db.query("emailSuppressions").collect())).toEqual([]);
+
+    const postRes = await t.fetch(pathOf(url), {
+      method: "POST",
+      body: "List-Unsubscribe=One-Click",
+    });
+    expect(postRes.status).toBe(200);
+    const suppressions = await t.run((ctx) => ctx.db.query("emailSuppressions").collect());
+    expect(suppressions).toHaveLength(1);
+    expect(suppressions[0]).toMatchObject({
+      normalizedEmail: "waitlist@acme.io",
+      reason: "unsubscribe",
+      source: "one-click-unsubscribe:marketing:registration",
+    });
+    expect(typeof suppressions[0]?.unsubscribedAt).toBe("number");
+
+    const repeat = await t.mutation(internal.emailUnsubscribe.applyContactUnsubscribe, {
+      targetTable: "registration",
+      docId: regId,
+      list: "marketing",
+    });
+    expect(repeat).toEqual({ changed: 0 });
+
+    const bouncedRegId = await t.run(async (ctx) => {
+      await ctx.db.insert("emailSuppressions", {
+        normalizedEmail: "bounced@acme.io",
+        reason: "bounce",
+        suppressedAt: 1,
+        source: "resend-webhook:e1",
+      });
+      return ctx.db.insert("registrations", {
+        email: "bounced@acme.io",
+        normalizedEmail: "bounced@acme.io",
+        registeredAt: 1,
+      });
+    });
+    const bouncedToken = (await signContactUnsubscribeToken("registration", bouncedRegId))!;
+    const aliasPost = await t.fetch(`/email/unsubscribe?token=${encodeURIComponent(bouncedToken)}`, {
+      method: "POST",
+      body: "List-Unsubscribe=One-Click",
+    });
+    expect(aliasPost.status).toBe(200);
+    const bouncedRow = await t.run((ctx) =>
+      ctx.db
+        .query("emailSuppressions")
+        .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", "bounced@acme.io"))
+        .first(),
+    );
+    expect(bouncedRow?.reason).toBe("bounce");
+    expect(typeof bouncedRow?.unsubscribedAt).toBe("number");
   });
 });

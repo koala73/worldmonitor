@@ -112,6 +112,7 @@ after(() => {
   }
 });
 
+const { resolveBearerToContext } = await import('../api/_oauth-token.js');
 const { default: authorizeHandler } = await import('../api/oauth/authorize.js');
 const { tokenHandler, __setOAuthTokenRatelimitForTest, __resetOAuthTokenRateLimitForTest } = await import('../api/oauth/token.ts');
 const { authorizeProHandler } = await import('../api/oauth/authorize-pro.ts');
@@ -151,11 +152,16 @@ async function startFlow(clientId, redirectUri, host = 'api.worldmonitor.app') {
     code_challenge_method: 'S256',
     state: 'st',
   }).toString();
-  const res = await authorizeHandler(new Request(url, { headers: { host } }));
-  const html = await res.text();
-  const cookie = (res.headers.get('Set-Cookie') ?? '').split(';')[0];
+  const start = await authorizeHandler(new Request(url, { headers: { host } }));
+  const cookie = (start.headers.get('Set-Cookie') ?? '').split(';')[0];
   const nonceKey = [...store.keys()].find((k) => k.startsWith('oauth:nonce:'));
-  return { res, html, cookie, nonce: nonceKey?.slice('oauth:nonce:'.length) };
+  const nonce = nonceKey?.slice('oauth:nonce:'.length);
+  // A started flow hands off to the grant page; the consent HTML these tests
+  // inspect is the API-key view the grant page links back to.
+  if (start.status !== 302) return { res: start, start, html: await start.text(), cookie, nonce };
+  assert.equal(start.headers.get('Location'), `https://worldmonitor.app/mcp-grant?nonce=${nonce}${redirectUri.startsWith('https://chatgpt.com/') ? '&surface=chatgpt' : ''}`);
+  const res = await authorizeHandler(new Request(`https://${host}/oauth/authorize?nonce=${nonce}`, { headers: { host, cookie } }));
+  return { res, start, html: await res.text(), cookie, nonce };
 }
 
 function submitConsent(nonce, cookie, host = 'api.worldmonitor.app') {
@@ -233,6 +239,22 @@ afterEach(() => __resetOAuthTokenRateLimitForTest());
 // Every published document completes authorize → token → refresh
 // ---------------------------------------------------------------------------
 
+it('keeps the Claude restriction on Pro grants across exchange and refresh', async () => {
+  const client = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+  const redirect = 'https://claude.ai/api/mcp/auth_callback';
+  store.set('oauth:code:pro', JSON.stringify({
+    kind: 'pro', userId: 'user_pro', mcpTokenId: 'tok_1', scope: 'mcp_pro',
+    client_id: client, redirect_uri: redirect, code_challenge: CODE_CHALLENGE,
+  }));
+  const tokens = await (await exchangeCode('pro', client, redirect)).json();
+  const rotated = await (await refresh(tokens.refresh_token, client)).json();
+  for (const { access_token } of [tokens, rotated]) {
+    assert.deepEqual(await resolveBearerToContext(access_token), {
+      kind: 'pro', userId: 'user_pro', mcpTokenId: 'tok_1', scope: 'mcp_pro', claude: true,
+    });
+  }
+});
+
 describe('CIMD — each vendor document completes the API-key flow', () => {
   for (const [clientId, entry] of Object.entries(LIVE_DOCS)) {
     it(`${entry.body.client_name} (${clientId})`, async () => {
@@ -261,6 +283,12 @@ describe('CIMD — each vendor document completes the API-key flow', () => {
       const rotated = await refreshed.json();
       assert.notEqual(rotated.refresh_token, tokens.refresh_token);
       assert.equal(JSON.parse(store.get(`oauth:refresh:${rotated.refresh_token}`)).client_id, clientId);
+
+      for (const { access_token } of [tokens, rotated]) {
+        const context = await resolveBearerToContext(access_token);
+        assert.equal(context?.kind, 'env_key');
+        assert.equal(context.claude === true, new URL(clientId).hostname === 'claude.ai');
+      }
 
       // CIMD never creates or touches a DCR record.
       assert.equal([...store.keys()].some((k) => k.startsWith('oauth:client:')), false);
@@ -325,25 +353,28 @@ describe('CIMD — each vendor document completes the API-key flow', () => {
 });
 
 describe('CIMD — consent page', () => {
-  it('warns when the authorization goes to localhost', async () => {
+  it('shows the client host and loopback redirect without a localhost warning', async () => {
     const claudeCode = 'https://claude.ai/oauth/claude-code-client-metadata';
     const flow = await startFlow(claudeCode, 'http://localhost:61234/callback');
     assert.equal(flow.res.status, 200);
-    assert.match(flow.html, /class="client-warn"/);
-    assert.match(flow.html, /only to this computer/);
+    assert.match(flow.html, /via localhost/);
+    assert.match(flow.html, /client ID from claude\.ai/);
+    assert.doesNotMatch(flow.html, /class="client-warn"/);
+    assert.doesNotMatch(flow.html, /only to this computer/);
   });
 
-  it('warns for a loopback redirect even when the document also lists hosted callbacks', async () => {
-    // Any local app can send VS Code's client_id with a loopback redirect.
+  it('does not render a localhost warning for loopback or hosted callbacks on mixed documents', async () => {
     const vscode = 'https://vscode.dev/oauth/client-metadata.json';
     const loopback = await startFlow(vscode, 'http://127.0.0.1:33418/');
-    assert.match(loopback.html, /class="client-warn"/);
+    assert.match(loopback.html, /via 127\.0\.0\.1/);
+    assert.match(loopback.html, /client ID from vscode\.dev/);
+    assert.doesNotMatch(loopback.html, /class="client-warn"/);
     store.clear();
     const hosted = await startFlow(vscode, 'https://vscode.dev/redirect');
     assert.doesNotMatch(hosted.html, /class="client-warn"/);
   });
 
-  it('keeps the client host and warning on the bad-key retry page', async () => {
+  it('keeps the client host on the bad-key retry page', async () => {
     const claudeCode = 'https://claude.ai/oauth/claude-code-client-metadata';
     const flow = await startFlow(claudeCode, 'http://localhost:61234/callback');
     const res = await authorizeHandler(new Request('https://api.worldmonitor.app/oauth/authorize', {
@@ -354,7 +385,7 @@ describe('CIMD — consent page', () => {
     const html = await res.text();
     assert.match(html, /Invalid API key/);
     assert.match(html, /client ID from claude\.ai/);
-    assert.match(html, /class="client-warn"/);
+    assert.doesNotMatch(html, /class="client-warn"/);
   });
 
   it('a vendor outage at consent submit hands back a fresh session instead of ending the flow', async () => {
@@ -426,10 +457,17 @@ describe('CIMD — Pro grant path', () => {
     assert.equal(flow.res.status, 200);
 
     const ctxRes = await grantContextHandler(new Request(`https://worldmonitor.app/api/internal/mcp-grant-context?nonce=${flow.nonce}`, { headers: { cookie: flow.cookie } }), {
-      resolveUserId: async () => 'user_pro', redisGet, getEntitlements: async () => PRO_ENT, now: () => NOW,
+      resolveUserId: async () => 'user_pro', rateLimit: async () => null, redisGet, getEntitlements: async () => PRO_ENT, now: () => NOW,
     });
     assert.equal(ctxRes.status, 200, await ctxRes.clone().text());
-    assert.deepEqual(await ctxRes.json(), { client_name: 'ChatGPT', redirect_host: 'chatgpt.com', client_host: 'chatgpt.com', localhost_redirect: false });
+    assert.deepEqual(await ctxRes.json(), {
+      client_name: 'ChatGPT',
+      redirect_host: 'chatgpt.com',
+      client_host: 'chatgpt.com',
+      account_tier: 'paid',
+      mcp_offer_eligible: false,
+      is_chatgpt_surface: true,
+    });
 
     const mintRes = await mintGrantHandler(new Request('https://worldmonitor.app/api/internal/mcp-grant-mint', {
       method: 'POST', headers: { 'Content-Type': 'application/json', cookie: flow.cookie }, body: JSON.stringify({ nonce: flow.nonce }),
@@ -454,6 +492,7 @@ describe('CIMD — Pro grant path', () => {
       redisGet,
       redisSetEx: async (k, v) => { store.set(k, JSON.stringify(v)); return true; },
       verifyGrant: (token, secret) => verifyGrant(token, secret, NOW),
+      rateLimit: async () => null,
       getEntitlements: async () => PRO_ENT,
       issueProMcpTokenForUser: async (userId, clientId, name) => { issuedFor = { userId, clientId, name }; return { tokenId: 'tok_1' }; },
       revokeProMcpToken: async () => ({ ok: true }),
@@ -491,6 +530,7 @@ describe('CIMD — Pro grant path', () => {
       redisGet,
       redisSetEx: async (k, v) => { store.set(k, JSON.stringify(v)); return true; },
       verifyGrant: (token, secret) => verifyGrant(token, secret, NOW),
+      rateLimit: async () => null,
       getEntitlements: async () => PRO_ENT,
       issueProMcpTokenForUser: async () => ({ tokenId: 'tok_1' }),
       revokeProMcpToken: async () => ({ ok: true }),
@@ -536,6 +576,7 @@ describe('CIMD — Pro grant path', () => {
       redisGet: async (k) => { if (k.startsWith('oauth:nonce:')) throw new Error('timeout'); return redisGet(k); },
       redisSetEx: async (k, v) => { store.set(k, JSON.stringify(v)); return true; },
       verifyGrant: (token, secret) => verifyGrant(token, secret, NOW),
+      rateLimit: async () => null,
       getEntitlements: async () => PRO_ENT,
       issueProMcpTokenForUser: async () => ({ tokenId: 'tok_1' }),
       revokeProMcpToken: async () => ({ ok: true }),
@@ -698,6 +739,16 @@ describe('CIMD — rejected documents and client_ids', () => {
     const doc = LIVE_DOCS['https://chatgpt.com/oauth/client.json'].body;
     assert.equal(doc.token_endpoint_auth_method, 'private_key_jwt');
     assert.equal((await resolveOAuthClient('https://chatgpt.com/oauth/client.json', deps())).ok, true);
+  });
+
+  it('accepts Perplexity callbacks listed in its document, including the testing callback', async () => {
+    const perplexity = 'https://www.perplexity.ai/.well-known/mcp-client.json';
+    const testingCb = 'https://testing.perplexity.ai/rest/connections/oauth_callback';
+    const flow = await startFlow(perplexity, testingCb);
+    assert.equal(flow.res.status, 200, flow.html.slice(0, 400));
+    const code = new URL((await submitConsent(flow.nonce, flow.cookie)).headers.get('Location')).searchParams.get('code');
+    assert.equal((await exchangeCode(code, perplexity, testingCb)).status, 200);
+    assert.equal((await startFlow(perplexity, 'https://evil.perplexity.ai/rest/connections/oauth_callback')).res.status, 400);
   });
 
   it('answers a vendor 5xx, 403, or HTML page as retryable and a 404 or 410 as invalid', async () => {

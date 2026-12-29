@@ -324,6 +324,33 @@ function createBindings(overrides: Record<string, unknown> = {}) {
       },
     }),
     openSignIn: async () => ({ ok: false as const, status: 'denied' as const, reason: 'clerk_unavailable' as const }),
+    openInvestigation: async (investigationId: unknown) => ({
+      ok: true,
+      status: 'applied' as const,
+      investigationId: typeof investigationId === 'string' ? investigationId : 'inv-suez-ais-2026',
+      message: 'Opened investigation War Room.',
+    }),
+    pinInvestigationPanel: async (investigationId: unknown, pinned: unknown) => ({
+      ok: true,
+      status: 'applied' as const,
+      investigationId: typeof investigationId === 'string' ? investigationId : 'inv-suez-ais-2026',
+      pinned: Boolean(pinned),
+      message: 'Updated pinned investigation.',
+    }),
+    setInvestigationTripwireSubscription: async (investigationId: unknown, subscribed: unknown) => ({
+      ok: true,
+      status: 'applied' as const,
+      investigationId: typeof investigationId === 'string' ? investigationId : 'inv-suez-ais-2026',
+      subscribed: Boolean(subscribed),
+      message: 'Updated tripwire subscription.',
+    }),
+    voteInvestigation: async (investigationId: unknown, verdict: unknown) => ({
+      ok: true,
+      status: 'applied' as const,
+      investigationId: typeof investigationId === 'string' ? investigationId : 'inv-suez-ais-2026',
+      verdict: verdict === 'slop' ? 'slop' as const : 'signal' as const,
+      message: 'Recorded investigation vote.',
+    }),
     ...overrides,
   };
 }
@@ -362,6 +389,10 @@ const VALID_INPUTS: Record<string, Record<string, unknown>> = {
   set_country_followed: { iso2: 'DE', followed: true },
   get_access_context: {},
   open_sign_in: {},
+  open_investigation: { investigation_id: 'inv-suez-ais-2026' },
+  pin_investigation_panel: { investigation_id: 'inv-suez-ais-2026', pinned: true, confirmed: true },
+  set_investigation_tripwire: { investigation_id: 'inv-suez-ais-2026', subscribed: true, confirmed: true },
+  vote_investigation: { investigation_id: 'inv-suez-ais-2026', verdict: 'signal', confirmed: true },
 };
 
 interface HomepageTool {
@@ -374,15 +405,17 @@ interface HomepageTool {
 }
 
 const HOMEPAGE_VALID_INPUTS: Record<string, Record<string, unknown>> = {
-  open_dashboard: { monitor: 'world' },
-  getWorldMonitorMcpEndpoint: {},
-  listCountryScorecards: { countryCodes: ['DE'] },
-  getCountryScorecard: { countryCode: 'DE' },
+  start_dashboard: { monitor: 'world' },
+  update_theme_preference: { theme: 'dark' },
+  get_worldmonitor_mcp_endpoint: {},
+  list_country_scorecards: { countryCodes: ['DE'] },
+  get_country_scorecard: { countryCode: 'DE' },
 };
 
 const WEBMCP_MAINTAINER_SOURCES = [
   'src/config/webmcp.ts',
   'src/services/webmcp.ts',
+  'src/services/webmcp-executors.ts',
   'src/services/followed-countries.ts',
   'src/services/webmcp-map-layer-catalog.ts',
   'src/services/webmcp-panel-catalog.ts',
@@ -683,7 +716,7 @@ describe('WebMCP canonical inventories', () => {
   it('snapshots all six fresh-default variant inventories', () => {
     assert.deepEqual(Object.keys(WEBMCP_VARIANT_INVENTORIES), SITE_VARIANTS);
     const expectedConditional = {
-      full: ['search_procurement'],
+      full: [],
       tech: ['search_procurement'],
       finance: ['search_procurement'],
       happy: [],
@@ -909,6 +942,10 @@ describe('WebMCP imperative schema and budget contract', () => {
       setPanelFullscreen: async () => { throw privateError; },
       getAccessContext: async () => { throw privateError; },
       openSignIn: async () => { throw privateError; },
+      openInvestigation: async () => { throw privateError; },
+      pinInvestigationPanel: async () => { throw privateError; },
+      setInvestigationTripwireSubscription: async () => { throw privateError; },
+      voteInvestigation: async () => { throw privateError; },
     }), () => {});
     for (const tool of failing) {
       await assert.rejects(tool.execute(VALID_INPUTS[tool.name]!), (error: Error) => (

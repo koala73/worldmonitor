@@ -15,7 +15,7 @@ afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 function camera() {
   let pov = { lat: 0, lng: 0, altitude: 1.8 };
   const map = Object.create(GlobeMap.prototype);
-  const controls = { autoRotate: true, enableDamping: true, update: vi.fn() };
+  const controls = { autoRotate: true, enableDamping: true, minDistance: 101, update: vi.fn() };
   Object.assign(map, {
     globe: { pointOfView: (next?: typeof pov) => { if (next) pov = { ...next }; return { ...pov }; } },
     controls, destroyed: false, renderPaused: false,
@@ -75,6 +75,39 @@ describe('Globe viewport runtime', () => {
     map.setCenter(10, 20, 4, 0);
     expect({ lat: pov().lat, lng: pov().lng }, 'no frame sits between the two centres').toEqual({ lat: 10, lng: 20 });
     await expect(map.whenViewportSettled()).resolves.toBe(true);
+  });
+
+  it('holds a lookup at the zoom the globe texture stays sharp at, and lets go when the cap lifts', () => {
+    const { map, controls, pov } = camera();
+    map.setCenter(35.5, 139.8, 9, 0);
+    map.setZoomCap(7);
+    expect(pov().altitude, 'a camera closer than the cap is pulled back').toBe(0.5);
+    map.setCenter(35.5, 139.8, 7, 0);
+    expect(pov().altitude, 'the lookup frames at zoom 4, not zoom 7').toBe(0.5);
+    expect(controls.minDistance, 'wheel zoom stops at the same distance').toBe(150);
+    map.fitFocusBounds({ south: 35, north: 36, west: 139, east: 140, lonSpan: 1, latSpan: 1, center: { lat: 35.5, lon: 139.5 } }, 0.35);
+    expect(map.viewportTarget.altitude, 'a pass framed closer than the cap settles at the cap').toBe(0.5);
+    map.setZoomCap(null);
+    map.setCenter(35.5, 139.8, 7, 1000);
+    map.setZoomCap(7);
+    expect(map.viewportTarget.altitude, 'a move under way when the cap lands settles at the cap').toBe(0.5);
+    map.setZoomCap(null);
+    map.setCenter(35.5, 139.8, 7, 0);
+    expect(pov().altitude).toBe(0.08);
+    expect(controls.minDistance).toBe(101);
+  });
+
+  it('keeps a move under way when the cap lands from drawing below the cap', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
+    const { map, pov } = camera();
+    map.setCenter(35.5, 139.8, 7, 0);
+    map.setCenter(35.6, 139.9, 7, 1000);
+    vi.advanceTimersByTime(100);
+    map.setZoomCap(7);
+    vi.advanceTimersByTime(16);
+    frames.shift()?.(performance.now());
+    expect(pov().altitude, 'the next animation step stays at the cap').toBe(0.5);
   });
 
   it('interrupts a superseded move without restoring rotation during its replacement', async () => {
@@ -142,6 +175,28 @@ describe('Globe viewport runtime', () => {
     await vi.advanceTimersByTimeAsync(1500);
     await expect(next).resolves.toBe(true);
     expect(map.getCenter()).toEqual({ lat: 30, lon: 40 });
+  });
+
+  it('lands on the target when the settle timer finds the camera within tolerance before the last frame', async () => {
+    const { map, pov } = camera();
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
+    const frameAt = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms - performance.now());
+      for (const callback of frames.splice(0)) callback(performance.now());
+    };
+    const start = performance.now();
+    map.setCenter(35, 139);
+    const movement = map.whenViewportSettled();
+    // The last frame of a slow CI run lands at 99.5% of the 1200 ms tween, about
+    // 7e-5 degrees short of the target, and the next frame misses the settle timer.
+    for (let ms = 16; ms < 1194; ms += 16) await frameAt(start + ms);
+    await frameAt(start + 1194);
+    expect(Math.abs(pov().lng - 139)).toBeGreaterThan(5e-5);
+    await vi.advanceTimersByTimeAsync(1250 - (performance.now() - start));
+    await expect(movement).resolves.toBe(true);
+    expect(map.getCenter()).toEqual({ lat: 35, lon: 139 });
+    expect(pov().altitude).toBe(1.2);
   });
 
   it.each([false, true])('defers a chokepoint pan and popup until ready (destroyed=%s)', async destroyed => {

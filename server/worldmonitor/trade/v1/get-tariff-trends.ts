@@ -24,6 +24,7 @@ import { readCachedJson } from '../../../_shared/redis';
 import { isCallerPremium } from '../../../_shared/premium-check';
 import {
   SIMPLE_INDICATOR,
+  mfnReporterCandidates,
   readTradestatsSeries,
   witsCountry,
   witsProductGroup,
@@ -208,10 +209,10 @@ function logReadFailure(key: string, error: unknown): void {
 }
 
 /**
- * Name a miss. Only reached when the reporter's own key produced nothing, so
- * the extra read never touches the served path.
+ * Name a miss. Only reached when none of the reporter's candidate keys
+ * produced datapoints, so the extra read never touches the served path.
  */
-async function classifyMiss(reporter: string): Promise<GetTariffTrendsResponse> {
+async function classifyMiss(candidates: readonly string[]): Promise<GetTariffTrendsResponse> {
   const read = await readCachedJson(COVERAGE_KEY, true);
   if (read.status === 'error') {
     logReadFailure(COVERAGE_KEY, read.error);
@@ -231,7 +232,7 @@ async function classifyMiss(reporter: string): Promise<GetTariffTrendsResponse> 
     // itself evidence the seeder has stopped — not evidence about this reporter.
     return unavailable(REASON.coverageUnknown, true);
   }
-  return reporters.includes(tariffTrendCoverageId(reporter))
+  return candidates.some((code) => reporters.includes(tariffTrendCoverageId(code)))
     ? unavailable(REASON.seedMissing, true)
     : unavailable(REASON.notCovered, false);
 }
@@ -330,29 +331,34 @@ export async function getTariffTrends(
   if (!normalized) return unavailable(REASON.invalidRequest, false);
   if (isBilateralRequest(normalized)) return getBilateralTrend(normalized);
   const { reporter, years } = normalized;
+  const candidates = mfnReporterCandidates(reporter);
 
-  const seedKey = tariffTrendSeedKey(reporter);
-  const read = await readCachedJson(seedKey, true);
-  if (read.status === 'error') {
-    logReadFailure(seedKey, read.error);
-    return unavailable(REASON.cacheUnavailable, true);
+  for (const candidate of candidates) {
+    const seedKey = tariffTrendSeedKey(candidate);
+    const read = await readCachedJson(seedKey, true);
+    if (read.status === 'error') {
+      logReadFailure(seedKey, read.error);
+      return unavailable(REASON.cacheUnavailable, true);
+    }
+
+    const seeded = read.status === 'hit' ? (read.value as GetTariffTrendsResponse | null) : null;
+    const datapoints = Array.isArray(seeded?.datapoints)
+      ? sliceTariffsToWindow(seeded.datapoints, years)
+      : [];
+    if (datapoints.length > 0) {
+      return served(datapoints, seeded?.fetchedAt, seeded?.effectiveTariffRate);
+    }
   }
 
-  const seeded = read.status === 'hit' ? (read.value as GetTariffTrendsResponse | null) : null;
-  const datapoints = Array.isArray(seeded?.datapoints)
-    ? sliceTariffsToWindow(seeded.datapoints, years)
-    : [];
-  if (datapoints.length > 0) {
-    return served(datapoints, seeded?.fetchedAt, seeded?.effectiveTariffRate);
-  }
-
-  const miss = await classifyMiss(reporter);
+  const miss = await classifyMiss(candidates);
   if (miss.unavailableReason !== REASON.coverageUnknown) return miss;
 
   // Transitional bridge: serve the pre-#6316 v1 key while the v2 fleet has not
   // been published yet. See LEGACY_KEY_PREFIX.
-  const legacy = await readLegacySeed(reporter, years);
-  if (legacy === 'error') return unavailable(REASON.cacheUnavailable, true);
-  if (legacy) return legacy;
+  for (const candidate of candidates) {
+    const legacy = await readLegacySeed(candidate, years);
+    if (legacy === 'error') return unavailable(REASON.cacheUnavailable, true);
+    if (legacy) return legacy;
+  }
   return miss;
 }

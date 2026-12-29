@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -490,6 +491,21 @@ function parseWorktrees(raw) {
   return records;
 }
 
+// Compare checkouts by their resolved location. A checkout reached through a
+// symlink (macOS reports `/var/...` temp dirs as `/private/var/...` from
+// process.cwd()) is the same target, not an alternate one.
+function canonicalPath(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+function sameCheckout(left, right) {
+  return canonicalPath(left) === canonicalPath(right);
+}
+
 export function findWorktreeCollisions(worktrees, {
   currentRoot,
   issue = '',
@@ -498,7 +514,7 @@ export function findWorktreeCollisions(worktrees, {
   const issuePattern = issue ? new RegExp(`(?:^|[^0-9])${issue}(?:[^0-9]|$)`) : null;
   const watched = new Set(watchedBranches.filter(Boolean));
   return worktrees.filter(worktree => {
-    if (resolve(worktree.path) === resolve(currentRoot) || worktree.prunable) return false;
+    if (sameCheckout(worktree.path, currentRoot) || worktree.prunable) return false;
     return watched.has(worktree.branch)
       || Boolean(issuePattern?.test(worktree.branch || ''))
       || Boolean(issuePattern?.test(worktree.path));
@@ -651,7 +667,7 @@ export function inventoryGenerationSkipReason(rootDir, {
   if (!existsSync(resolve(rootDir, 'scripts', 'generate-inventory-facts.mjs'))) {
     return 'generator not present in this checkout';
   }
-  if (resolve(rootDir) !== resolve(currentDir)) {
+  if (!sameCheckout(rootDir, currentDir)) {
     return 'inventory generation disabled for an alternate --root target';
   }
   return null;
@@ -759,7 +775,7 @@ export function runAgentPreflight(options = {}, runner = createPreflightRunner()
   const mode = options.mode ?? null;
   if (mode !== null && !MODES.includes(mode)) throw new Error('--mode must be review, tests, or repair');
   const rootDir = resolve(options.rootDir || process.cwd());
-  const trustedTarget = rootDir === resolve(process.cwd());
+  const trustedTarget = sameCheckout(rootDir, process.cwd());
   const skipBootstrap = Boolean(options.skipBootstrap) || mode === 'review' || (mode !== null && !trustedTarget);
   const node = supportedNode(rootDir);
   const temp = probeWritableDirectory(tmpdir());

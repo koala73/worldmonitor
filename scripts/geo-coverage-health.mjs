@@ -140,7 +140,7 @@ export async function loadGeoCoverageInputs(repoRoot = DEFAULT_REPO_ROOT, paths 
     import(pathToFileURL(join(repoRoot, 'shared/geography.js')).href),
     readJson(sourceGeographyPath),
     readJson(policyPath),
-    readJson(join(repoRoot, 'shared/iso2-to-region.json')),
+    readJson(join(repoRoot, 'scripts/shared/iso2-to-region.json')),
   ]);
   const { feeds, cleanup } = await bundleFeedsModule(repoRoot);
 

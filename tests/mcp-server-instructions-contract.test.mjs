@@ -32,7 +32,7 @@ import {
   SERVER_INSTRUCTIONS_MAX_BYTES,
 } from '../api/mcp/constants.ts';
 import handler from '../api/mcp.ts';
-import { MCP_UPGRADE_URL } from '../api/mcp/upgrade.ts';
+import { MCP_FREE_UPGRADE_BASE_URL, MCP_UPGRADE_URL } from '../api/mcp/upgrade.ts';
 import {
   FREE_ACCOUNT_CALLS_PER_DAY,
   FREE_ACCOUNT_REQUESTS_PER_DAY,
@@ -90,8 +90,10 @@ describe('SERVER_INSTRUCTIONS — internal consistency (#6716)', () => {
     assert.match(accessStanza, /live-fetch tools stay Pro-only|upgrade-required/i);
   });
 
-  it('carries the attributed upgrade URL agents are told to send users to', () => {
-    assert.ok(TEXT.includes(MCP_UPGRADE_URL), 'the upgrade URL must be the shared constant');
+  it('carries the canonical free-account upgrade URL agents are told to send users to', () => {
+    assert.ok(TEXT.includes(MCP_FREE_UPGRADE_BASE_URL), 'the free upgrade URL must be the shared constant');
+    assert.ok(AGENT_GUIDE.includes(MCP_FREE_UPGRADE_BASE_URL), 'the agent guide must carry the free upgrade URL');
+    assert.ok(AGENT_GUIDE.includes(MCP_UPGRADE_URL), 'the agent guide must carry the plans URL');
   });
 
   it('every rendered variant fits the 2 KB Claude Code truncation point, safety first', () => {

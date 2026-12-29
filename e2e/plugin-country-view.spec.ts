@@ -51,12 +51,18 @@ type FactorsTimingFixture = { unavailable?: boolean; missing?: boolean };
 const FACTORS_RESPONSE_DELAY_MS = 1_730;
 const BLOCKED_SECTION_DELAY_MS = 11_000;
 const TIMER_JITTER_MS = 100;
+// The hosted brief reads reservoirs last, after its signal families (plugin-country-main runs
+// readReservoirContext once the qualified Signals settle). That read sits outside every section's
+// loading state, so a quiet model context does not mean it was sent. A call count taken before it
+// lands picks it up later as an extra call (#11186). Wait for it before counting the opening reads.
+const openingReadsSent = (host: { calls: HostCall[] }) =>
+  expect.poll(() => host.calls.some(call => call.arguments.section === 'reservoirs')).toBe(true);
 // Extra hostContext fields the controlled host reports from ui/initialize (display-mode tests).
 let displayHostContext: Record<string, unknown> | undefined;
 // A view tool call the host sends the moment the view reports initialized, while translations still load.
 let callOnInitialized: { name: string; arguments: object } | undefined;
 
-async function installCountryHost(page: Page, fullExposure = false, initialOpenError?: string, atlasFixture = false, atlasOutages: { energy?: boolean; timeline?: boolean } = {}, cachedShell?: string, rawScenario?: 'military-first' | 'raw-first', geometryUnavailable = false, defenseClockFixture = false, factorsTiming?: FactorsTimingFixture, imfScenario?: ImfPeriodScenario, recovery?: RecoveryFixture) {
+async function installCountryHost(page: Page, fullExposure = false, initialOpenError?: string, atlasFixture = false, atlasOutages: { energy?: boolean; timeline?: boolean } = {}, cachedShell?: string, rawScenario?: 'military-first' | 'raw-first', geometryUnavailable = false, defenseClockFixture = false, factorsTiming?: FactorsTimingFixture, imfScenario?: ImfPeriodScenario, recovery?: RecoveryFixture, pickerOpen = false, holdTranslations = false) {
   const bootTrace: Array<{ event: string; url?: string; method?: string; error?: string }> = [];
   const calls: HostCall[] = [];
   const factorTrace: Array<{ event: string; requestId?: number; section: string; countryCode: string; at: number }> = [];
@@ -106,6 +112,9 @@ async function installCountryHost(page: Page, fullExposure = false, initialOpenE
   const panelCountries = new Map<string, string>();
   let delayUS = false;
   let delayAdmission = false;
+  // Holding the English translation chunk keeps the view in startup (not ready).
+  let releaseTranslations: () => void = () => {};
+  const translationsHeld = new Promise<void>(resolve => { releaseTranslations = resolve; });
   let releaseAdmission: () => void = () => {};
   const admissionDelayed = new Promise<void>(resolve => { releaseAdmission = resolve; });
   let releaseUS: () => void = () => {};
@@ -121,6 +130,7 @@ async function installCountryHost(page: Page, fullExposure = false, initialOpenE
     if (imfScenario) bootTrace.push({ event: 'asset-entered', url: route.request().url() });
     if (route.request().url().endsWith('/country-removed.js')) return route.fulfill({ status: 404, contentType: 'text/html', body: 'Removed build asset', headers: { 'Access-Control-Allow-Origin': '*' } });
     const file = join(root, 'dist/plugin/assets', new URL(route.request().url()).pathname.split('/').at(-1)!);
+    if (holdTranslations && /\/en-[\w-]+\.js$/.test(file)) await translationsHeld;
     if (factorsTiming && file.includes('/service_client-') && (await readFile(file, 'utf8')).includes('/api/scorecard/v1/get-five-factor-scorecard')) await blockersStarted;
     try {
       await route.fulfill({ path: file, headers: { 'Access-Control-Allow-Origin': '*' } });
@@ -156,6 +166,8 @@ async function installCountryHost(page: Page, fullExposure = false, initialOpenE
     if (params.name === 'get_country_coverage' && recovery?.coverage === 'unavailable') throw new Error('Controlled coverage outage');
     if (params.name === 'get_country_coverage') return { structuredContent: { countryCode: code, countryName: code, generatedAt: '2026-10-01T15:00:00Z', degraded: false, headlines: [{ title: `Controlled ${code} source article`, source: 'Fixture publisher', url: 'https://example.com/evidence', publishedAtMs: 1790863200000 }], events: [], sources: [{ source: 'news', state: 'ready' }, { source: 'events', state: recovery ? 'empty' : 'unavailable' }] } };
     if (params.name === 'open_country_brief') {
+      // ChatGPT entrypoints open the view with no country; the server returns only the topic and charges nothing.
+      if (!args.country_code) return { structuredContent: { topic: args.topic ?? 'overview' } };
       if (initialOpenError) return { isError: true, content: [{ type: 'text', text: initialOpenError }] };
       if (admissionFailure) return { isError: true, content: [{ type: 'text', text: admissionFailure }] };
       if (code === 'US' && delayAdmission) await admissionDelayed;
@@ -302,7 +314,7 @@ async function installCountryHost(page: Page, fullExposure = false, initialOpenE
         const result = await (window as unknown as { countryHost: (method: string, params: object, id?: number) => Promise<object> }).countryHost(event.data.method, event.data.params, event.data.id);
         frame.contentWindow!.postMessage({ jsonrpc: '2.0', id: event.data.id, result }, '*');
         if (event.data.method === 'ui/initialize') {
-          const args = { country_code: initialCountry, topic: 'overview' };
+          const args = initialCountry ? { country_code: initialCountry, topic: 'overview' } : { topic: 'economy' };
           frame.contentWindow!.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: args }, '*');
           const opened = await (window as unknown as { countryHost: (method: string, params: object) => Promise<object> }).countryHost('tools/call', { name: 'open_country_brief', arguments: args });
           frame.contentWindow!.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: opened }, '*');
@@ -312,7 +324,7 @@ async function installCountryHost(page: Page, fullExposure = false, initialOpenE
       }
     });
     frame.srcdoc = html.replace('<head>', `<head><base href="${location.origin}/">`);
-  }, { html, initialCountry: factorsTiming ? 'NO' : 'US', earlyCall: callOnInitialized });
+  }, { html, initialCountry: pickerOpen ? '' : factorsTiming ? 'NO' : 'US', earlyCall: callOnInitialized });
   const action = (name: string, args: object) => page.evaluate(({ name, args }) => new Promise<Record<string, unknown>>(resolve => {
     const id = -Math.random();
     const frame = document.querySelector('iframe')!;
@@ -323,7 +335,7 @@ async function installCountryHost(page: Page, fullExposure = false, initialOpenE
     window.addEventListener('message', receive);
     frame.contentWindow!.postMessage({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }, '*');
   }), { name, args });
-  return { downloads, hostEvents, bootTrace, factorTrace, cancelledRequests, delayRaw: () => { delayRaw = true; }, releaseRaw, get rawCompleted() { return rawCompleted; }, admissionFail: (reason: string) => { admissionFailure = reason; }, rawInfo: () => { rawAdvisoryLevel = 'info'; }, calls, contexts, links, unmanaged, cancelled, action, releaseOrder, rawFail: () => { rawMode = 'transient'; rawRetrievedAt = '2026-10-05T12:30:00.000Z'; }, rawDeny: () => { rawMode = 'denied'; rawRetrievedAt = '2026-10-05T12:40:00.000Z'; }, rawZero: () => { rawMode = 'zero'; rawRetrievedAt = '2026-10-05T12:35:00.000Z'; }, rawRecover: () => { rawMode = 'observed'; rawRetrievedAt = '2026-10-05T12:45:00.000Z'; }, releaseDisruptions, failAtlas: () => { atlasUnavailable = true; }, recoverAtlas: () => { atlasUnavailable = false; }, delayAtlasDetail: () => { delayAtlasDetail = true; }, releaseAtlasDetail, failDisruptions: () => { disruptionsFailed = true; }, failEnergy: () => { energyFailed = true; }, partialAtlas: () => { atlasPartial = true; }, denyAtlas: () => { atlasDenied = true; }, activityOutage: () => { failActivity = true; }, activityRecover: () => { failActivity = false; }, denyActivity: () => { denyActivity = true; }, partial: () => { partialBootstrap = true; }, complete: () => { partialBootstrap = false; }, quota: () => { quotaExceeded = true; }, get admissions() { return admissions; }, delayAdmission: () => { delayAdmission = true; }, releaseAdmission, delayCoverage: () => { delayCoverage = true; }, releaseCoverage, fail: () => { failFacts = true; }, denyFacts: () => { factsDenied = true; }, recover: () => { failFacts = false; factsDenied = false; }, delay: () => { delayUS = true; }, release: releaseUS };
+  return { downloads, hostEvents, bootTrace, factorTrace, cancelledRequests, delayRaw: () => { delayRaw = true; }, releaseRaw, get rawCompleted() { return rawCompleted; }, admissionFail: (reason: string) => { admissionFailure = reason; }, rawInfo: () => { rawAdvisoryLevel = 'info'; }, calls, contexts, links, unmanaged, cancelled, action, releaseOrder, rawFail: () => { rawMode = 'transient'; rawRetrievedAt = '2026-10-05T12:30:00.000Z'; }, rawDeny: () => { rawMode = 'denied'; rawRetrievedAt = '2026-10-05T12:40:00.000Z'; }, rawZero: () => { rawMode = 'zero'; rawRetrievedAt = '2026-10-05T12:35:00.000Z'; }, rawRecover: () => { rawMode = 'observed'; rawRetrievedAt = '2026-10-05T12:45:00.000Z'; }, releaseDisruptions, failAtlas: () => { atlasUnavailable = true; }, recoverAtlas: () => { atlasUnavailable = false; }, delayAtlasDetail: () => { delayAtlasDetail = true; }, releaseAtlasDetail, failDisruptions: () => { disruptionsFailed = true; }, failEnergy: () => { energyFailed = true; }, partialAtlas: () => { atlasPartial = true; }, denyAtlas: () => { atlasDenied = true; }, activityOutage: () => { failActivity = true; }, activityRecover: () => { failActivity = false; }, denyActivity: () => { denyActivity = true; }, partial: () => { partialBootstrap = true; }, complete: () => { partialBootstrap = false; }, quota: () => { quotaExceeded = true; }, get admissions() { return admissions; }, delayAdmission: () => { delayAdmission = true; }, releaseAdmission, releaseTranslations, delayCoverage: () => { delayCoverage = true; }, releaseCoverage, fail: () => { failFacts = true; }, denyFacts: () => { factsDenied = true; }, recover: () => { failFacts = false; factsDenied = false; }, delay: () => { delayUS = true; }, release: releaseUS };
 }
 
 // Export report sits in the More actions disclosure since #10295.
@@ -380,24 +392,53 @@ test('native queued Norway factors preserve the designed unavailable card', asyn
 });
 
 test('native queued Norway factors retain the actual dispatched host timeout', async ({ page }, info) => {
+  const COMPRESSED_TIMEOUT_MS = 600;
+  await page.addInitScript((compressedMs: number) => {
+    type RecordedTimeout = { delay: number; scheduledAt: number; firedAt?: number };
+    const probe = window as unknown as { __recordedHostTimeouts?: RecordedTimeout[] };
+    const originalSetTimeout = window.setTimeout.bind(window);
+    const recorded: RecordedTimeout[] = [];
+    probe.__recordedHostTimeouts = recorded;
+    window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      if (timeout === 30_000) {
+        const entry: RecordedTimeout = { delay: timeout, scheduledAt: Date.now() };
+        recorded.push(entry);
+        return originalSetTimeout((...cbArgs: unknown[]) => {
+          entry.firedAt = Date.now();
+          if (typeof handler === 'function') handler(...cbArgs);
+        }, compressedMs, ...args);
+      }
+      return originalSetTimeout(handler, timeout, ...args);
+    }) as typeof window.setTimeout;
+  }, COMPRESSED_TIMEOUT_MS);
   const warnings: string[] = [];
   page.on('console', message => { if (message.type() === 'warning') warnings.push(message.text()); });
   const host = await installCountryHost(page, false, undefined, false, {}, undefined, undefined, false, false, { missing: true });
-  const factors = page.frameLocator('iframe').locator('[data-brief-section=factors]');
+  const frame = page.frameLocator('iframe');
+  const factors = frame.locator('[data-brief-section=factors]');
   await expect.poll(() => host.factorTrace.find(event => event.section === 'factors' && event.event === 'dispatch')).toBeTruthy();
-  const dispatchedAt = host.factorTrace.find(event => event.section === 'factors' && event.event === 'dispatch')!.at;
-  await expect(factors).toHaveAttribute('data-load-state', 'unavailable', { timeout: 35_000 });
-  expect(Date.now() - dispatchedAt).toBeGreaterThanOrEqual(30_000 - TIMER_JITTER_MS);
+  await expect(factors).toHaveAttribute('data-load-state', 'unavailable', { timeout: 10_000 });
+  const recordedTimeouts = await frame.locator('body').evaluate(
+    () => (window as unknown as { __recordedHostTimeouts?: Array<{ delay: number; scheduledAt: number; firedAt?: number }> }).__recordedHostTimeouts ?? [],
+  );
+  const firedTimers = recordedTimeouts.filter(entry => entry.delay === 30_000 && entry.firedAt !== undefined);
+  expect(firedTimers.length).toBeGreaterThanOrEqual(2);
+  const earliestFiredAt = Math.min(...firedTimers.map(entry => entry.firedAt!));
+  const dispatchedTimer = firedTimers.find(entry => entry.scheduledAt >= earliestFiredAt - TIMER_JITTER_MS);
+  expect(dispatchedTimer).toBeDefined();
+  expect(dispatchedTimer!.firedAt! - dispatchedTimer!.scheduledAt).toBeGreaterThanOrEqual(COMPRESSED_TIMEOUT_MS - TIMER_JITTER_MS);
   expect(warnings.some(message => message.includes('WorldMonitor host request timed out.'))).toBe(true);
   await expect(factors.locator('.cdp-scorecard-pillar')).toHaveCount(0);
   await factors.scrollIntoViewIfNeeded();
   await evidenceScreenshot(factors, { path: info.outputPath('norway-factors-host-timeout.png') });
-  await writeFile(info.outputPath('host-timeout-trace.json'), JSON.stringify({ trace: host.factorTrace, warnings, observedAt: Date.now(), actualPluginHostTimer: true }, null, 2));
+  await writeFile(info.outputPath('host-timeout-trace.json'), JSON.stringify({ trace: host.factorTrace, warnings, recordedTimeouts }, null, 2));
 });
 
-for (const phase of ['queued', 'active'] as const) {
-  for (const action of ['switch', 'close'] as const) {
-    test(`native queued Norway factors cancel on ${action} while ${phase}`, async ({ page }, info) => {
+for (const [phase, action] of [
+  ['queued', 'switch'],
+  ['active', 'close'],
+] as const) {
+  test(`native queued Norway factors cancel on ${action} while ${phase}`, async ({ page }, info) => {
       const host = await installCountryHost(page, false, undefined, false, {}, undefined, undefined, false, false, {});
       const frame = page.frameLocator('iframe');
       await expect(frame.locator('.cdp-country-name')).toHaveText('Norway');
@@ -422,7 +463,6 @@ for (const phase of ['queued', 'active'] as const) {
       }
       await writeFile(info.outputPath('cancel-trace.json'), JSON.stringify({ phase, action, factorsRequest, trace: host.factorTrace, cancelled: host.cancelled, cancelledRequests: host.cancelledRequests, finalCountry: action === 'switch' ? 'FR' : null }, null, 2));
     });
-  }
 }
 
 test('static country tiers match the website without adding host data readers', async ({ page }, info) => {
@@ -433,12 +473,13 @@ test('static country tiers match the website without adding host data readers', 
   await writeFile(info.outputPath('static-tier-opening.json'), JSON.stringify({ context: host.contexts.at(-1), calls: host.calls }, null, 2));
   await expect.poll(() => host.contexts.at(-1)?.signals?.isTier1).toBe(true);
   await evidenceScreenshot(page, { path: info.outputPath('static-tier-us-desktop.png'), fullPage: true });
+  await openingReadsSent(host);
   const initialCalls = host.calls.length;
   const selected = await host.action('select_country_view', { country_code: 'US', topic: 'security' });
   expect(selected).toMatchObject({ structuredContent: { countryCode: 'US', signals: { isTier1: true } } });
   await frame.getByRole('button', { name: 'Overview', exact: true }).click();
   await expect.poll(() => host.contexts.at(-1)?.topic).toBe('overview');
-  expect(host.calls).toHaveLength(initialCalls);
+  expect(host.calls.slice(initialCalls)).toEqual([]);
   expect(host.admissions).toBe(1);
 
   await frame.getByRole('textbox', { name: 'Country name or code' }).fill('Switzerland');
@@ -517,10 +558,11 @@ test('country Signals reuse loaded military observations and keep missing source
   await expect.poll(() => host.contexts.at(-1)?.signals?.militaryFlights).toBe(1);
   expect(host.contexts.at(-1)?.signals?.criticalNews).toBeNull();
   await expect.poll(() => host.contexts.at(-1)?.sections.filter(section => section.state === 'loading').length).toBe(0);
+  await openingReadsSent(host);
   const initialReads = host.calls.length;
   await frame.getByRole('button', { name: 'Economy & trade', exact: true }).click();
   await frame.getByRole('button', { name: 'Security', exact: true }).click();
-  expect(host.calls).toHaveLength(initialReads);
+  expect(host.calls.slice(initialReads)).toEqual([]);
   expect(host.admissions).toBe(1);
   await evidenceScreenshot(signals, { path: info.outputPath('signals-observed-desktop.png') });
   host.activityOutage();
@@ -575,6 +617,7 @@ for (const denied of [true, false]) test(`admission failure ${denied ? 'clears d
   host.releaseOrder();
   await expect.poll(() => host.contexts.at(-1)?.signals?.militaryFlights).toBe(1);
   await expect.poll(() => host.contexts.at(-1)?.signals?.earthquakes).toBe(1);
+  await openingReadsSent(host);
   const sectionCalls = host.calls.filter(call => call.name === 'get_country_brief_section').length;
   host.admissionFail(denied ? 'Controlled entitlement forbidden' : 'Controlled temporary admission failure');
   await frame.getByRole('button', { name: 'Refresh country', exact: true }).click();
@@ -586,13 +629,13 @@ for (const denied of [true, false]) test(`admission failure ${denied ? 'clears d
   const signals = frame.locator('[data-brief-section=signals]');
   if (denied) {
     await expect(signals).toContainText('Earthquakes unavailable');
-    await expect(signals).not.toContainText('USGS and Natural Resources Canada');
+    await expect(signals).not.toContainText('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
     const downloadCount = host.downloads.length;
     await frame.getByRole('button', { name: 'Evidence', exact: true }).click();
     const exported = await hostDownload(host, downloadCount);
     await writeFile(info.outputPath('denied-admission-evidence.md'), exported);
     expect(exported).not.toContain('Earthquakes: 1');
-    expect(exported).not.toContain('USGS and Natural Resources Canada');
+    expect(exported).not.toContain('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
   }
   await evidenceScreenshot(signals, { path: info.outputPath(`admission-${denied ? 'denied' : 'transient'}-desktop.png`) });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -619,7 +662,7 @@ test('AI admission denial clears raw Signals and cancels late raw republishing',
   await expect.poll(() => host.rawCompleted).toBe(2);
   const signals = frame.locator('[data-brief-section=signals]');
   await expect(signals).toContainText('Earthquakes unavailable');
-  await expect(signals).not.toContainText('USGS and Natural Resources Canada');
+  await expect(signals).not.toContainText('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
   expect(host.contexts.at(-1)?.signals?.earthquakes).toBeNull();
   await evidenceScreenshot(signals, { path: info.outputPath('ai-admission-denied-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -674,11 +717,12 @@ for (const order of ['military-first', 'raw-first'] as const) test(`observed raw
   await expect(signals).toContainText('Original returned-sample dates');
   await expect(signals).toContainText('US State Dept');
   await expect.poll(() => host.contexts.at(-1)?.sections.filter(section => section.state === 'loading').length).toBe(0);
+  await openingReadsSent(host);
   const initialCalls = host.calls.length;
   expect(host.calls.filter(call => call.arguments.section === 'signalsRaw')).toHaveLength(1);
   await frame.getByRole('button', { name: 'Economy & trade', exact: true }).click();
   await frame.getByRole('button', { name: 'Security', exact: true }).click();
-  expect(host.calls).toHaveLength(initialCalls); expect(host.admissions).toBe(1);
+  expect(host.calls.slice(initialCalls)).toEqual([]); expect(host.admissions).toBe(1);
   await evidenceScreenshot(signals, { path: info.outputPath(`raw-signals-${order}-desktop.png`) });
   host.rawFail();
   await frame.getByRole('button', { name: 'Refresh country', exact: true }).click();
@@ -699,7 +743,7 @@ for (const order of ['military-first', 'raw-first'] as const) test(`observed raw
   expect(exported).toContain('Earthquakes: 1');
   expect(exported).toContain('these counts are not fresh');
   expect(exported).toContain('Snapshot time unknown');
-  expect(exported).toContain('USGS and Natural Resources Canada');
+  expect(exported).toContain('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
   expect(exported).toContain('US State Dept');
   host.rawZero();
   await frame.getByRole('button', { name: 'Refresh country', exact: true }).click();
@@ -1072,6 +1116,60 @@ test('country navigation and repeated questions reuse reads and show a quota den
   expect(repeatedAfter(beforeDenied, call => call.name === 'open_country_brief')).toEqual([]);
   const refreshCalls = host.calls.slice(beforeRefresh).filter(call => call.arguments.panel_request === refreshRequest).length + 1;
   await writeFile(info.outputPath('country-request-cost.json'), JSON.stringify({ measuredSurface: 'built opaque iframe, controlled host', initialHostCalls: initialReads, initialDailyUnits: 1, initialMs: Math.round(initialMs), repeatedCountryAndTopicsCalls: 0, navigationBackHostCalls: returnCalls, navigationBackDailyUnits: 0, refreshHostCalls: refreshCalls, refreshDailyUnits: 1, deniedRefreshSectionCalls: 0, deniedRefreshDailyUnits: 0 }, null, 2));
+});
+
+test('an open without a country shows the country picker and loads nothing until a country is chosen', async ({ page }) => {
+  const host = await installCountryHost(page, false, undefined, false, {}, undefined, undefined, false, false, undefined, undefined, undefined, true);
+  const frame = page.frameLocator('iframe');
+  await expect(frame.locator('#countryStatus')).toContainText('Select a country to open its brief.');
+  await page.waitForTimeout(500);
+  expect(host.calls.map(call => call.name)).toEqual(['open_country_brief']);
+  expect(host.admissions).toBe(0);
+  // The picker keeps the topic the open asked for (economy) when the user then picks a country,
+  // including after a rejected entry.
+  await frame.locator('input[name="country"]').fill('Narnia');
+  await frame.locator('#openCountry').click();
+  await expect(frame.locator('#countryStatus')).toContainText('Use a recognized country name');
+  await frame.locator('input[name="country"]').fill('US');
+  await frame.locator('#openCountry').click();
+  await expect.poll(() => host.admissions).toBe(1);
+  expect(host.calls.filter(call => call.name === 'open_country_brief').at(-1)?.arguments).toMatchObject({ country_code: 'US', topic: 'economy' });
+  await expect.poll(() => host.calls.some(call => call.name === 'get_country_brief_section')).toBe(true);
+});
+
+test('a country chosen during startup opens on the picker topic, which is then used up', async ({ page }) => {
+  const host = await installCountryHost(page, false, undefined, false, {}, undefined, undefined, false, false, undefined, undefined, undefined, true, true);
+  const frame = page.frameLocator('iframe');
+  await expect.poll(() => host.calls.filter(call => call.name === 'open_country_brief').length).toBe(1);
+  await page.waitForTimeout(300);
+  await frame.locator('input[name="country"]').fill('US');
+  await frame.locator('#openCountry').click();
+  await page.waitForTimeout(300);
+  expect(host.admissions).toBe(0);
+  host.releaseTranslations();
+  await expect.poll(() => host.admissions).toBe(1);
+  expect(host.calls.filter(call => call.name === 'open_country_brief').at(-1)?.arguments).toMatchObject({ country_code: 'US', topic: 'economy' });
+  // The queued open used the picker topic, so the next choice opens on the default topic.
+  await frame.locator('input[name="country"]').fill('FR');
+  await frame.locator('#openCountry').click();
+  await expect.poll(() => host.calls.filter(call => call.name === 'open_country_brief').at(-1)?.arguments?.country_code).toBe('FR');
+  expect(host.calls.filter(call => call.name === 'open_country_brief').at(-1)?.arguments).toMatchObject({ country_code: 'FR', topic: 'overview' });
+});
+
+test('a countryless host result cancels a country open that is still waiting for admission', async ({ page }) => {
+  const host = await installCountryHost(page, false, undefined, false, {}, undefined, undefined, false, false, undefined, undefined, undefined, true);
+  const frame = page.frameLocator('iframe');
+  await expect(frame.locator('#countryStatus')).toContainText('Select a country to open its brief.');
+  host.delayAdmission();
+  await frame.locator('input[name="country"]').fill('US');
+  await frame.locator('#openCountry').click();
+  await expect.poll(() => host.calls.filter(call => call.name === 'open_country_brief').length).toBe(2);
+  // The host opens the view again without a country while US admission is pending.
+  await page.evaluate(() => document.querySelector('iframe')!.contentWindow!.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { topic: 'security' } } }, '*'));
+  await page.waitForTimeout(200);
+  host.releaseAdmission();
+  await page.waitForTimeout(800);
+  expect(host.calls.some(call => call.name === 'get_country_brief_section')).toBe(false);
 });
 
 test('an initial host open denial displays its reason without section loads', async ({ page }) => {

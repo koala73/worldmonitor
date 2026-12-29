@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { __testing__, looksLikeRssXml } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
+import { NEWS_CATALOG } from '../shared/news-catalog';
 
 const gn = (q: string) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
 const serverFeed = (name: string) => Object.values(VARIANT_FEEDS.full!).flat().find(f => f.name === name)!;
@@ -53,6 +54,41 @@ ${excluded.map((p, i) => url(p, i)).join('')}${articles.map((p, i) => url(p, 10 
   assert.ok(pooled.includes('https://www.cnn.com/2026/11/17/world/story-5'));
   assert.ok(pooled.includes('https://www.cnn.com/2026/11/17/world/videos-of-the-week'), 'a segment match, not a substring match');
   for (const path of excluded) assert.ok(!pooled.includes(`https://www.cnn.com${path}`), path);
+});
+
+it('reads only Yahoo Finance newsroom stories from its news sitemap (#12825)', () => {
+  // On 2026-12-21 the sitemap held 1000 pages: 939 press releases and partner
+  // stories under /articles/, 47 trade-press stories under /news/, and rate
+  // tables under /personal-finance/. Newsroom stories sit under /article/.
+  const now = Date.now();
+  const url = (path: string, minutesAgo: number) => `<url><loc>https://finance.yahoo.com${path}</loc><news:news>
+    <news:publication_date>${new Date(now - minutesAgo * 60_000).toISOString()}</news:publication_date><news:title>${path}</news:title></news:news></url>`;
+  const excluded = [
+    '/markets/stocks/articles/miner-grants-stock-options-113000123.html', '/energy/articles/loan-facility-112000456.html',
+    '/news/retailer-opens-returns-centre-111700789.html', '/personal-finance/banking/article/best-cd-rates-today-110000321.html',
+  ];
+  const newsroom = ['/markets/article/stock-market-today-090000111.html', '/economy/article/fed-holds-rates-080000222.html'];
+  const xml = `<urlset xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">${excluded.map((p, i) => url(p, i)).join('')}${newsroom.map((p, i) => url(p, 30 + i)).join('')}</urlset>`;
+  const rows = Object.entries(VARIANT_FEEDS).flatMap(([variant, categories]) => Object.values(categories!).flat()
+    .filter(f => f.name === 'Yahoo Finance').map(feed => ({ variant, feed })));
+  assert.deepEqual(rows.map(r => r.variant).sort(), ['commodity', 'finance', 'full', 'tech']);
+  for (const { variant, feed } of rows) {
+    assert.equal(feed.url, 'https://finance.yahoo.com/news-sitemap.xml', variant);
+    const result = __testing__.parseRssXml(xml, feed, variant)!;
+    assert.deepEqual(result.items.map(x => x.link), newsroom.map(p => `https://finance.yahoo.com${p}`), variant);
+  }
+});
+
+it('gives the browser a feed it can parse wherever the digest reads a news sitemap (#12825)', () => {
+  // The browser parser reads only RSS and Atom, so a sitemap address there is
+  // an empty source.
+  const sitemapFeeds = NEWS_CATALOG.feeds.filter(f => typeof f.url === 'string' && /sitemap/i.test(f.url));
+  assert.ok(sitemapFeeds.length >= 14, `${sitemapFeeds.length} sitemap feeds`);
+  for (const feed of sitemapFeeds) {
+    if (!feed.placements.some(p => p.browserOrder !== undefined)) continue;
+    const browserUrls = [feed.browser?.url ?? feed.url].flatMap(u => typeof u === 'string' ? [u] : Object.values(u as Record<string, string>));
+    for (const u of browserUrls) assert.doesNotMatch(u, /sitemap/i, feed.name);
+  }
 });
 
 it('ranks every feed newest first before the per-feed cap (#10978)', () => {

@@ -273,6 +273,14 @@
       "name": "seed-internet-outages"
     },
     {
+      "id": "7f20f833-57ca-4ffe-abfa-956f7bf788f9",
+      "name": "seed-investigations"
+    },
+    {
+      "id": "9e2f61e7-7bf9-4f7e-b110-df0635d7913f",
+      "name": "seed-ioda-connectivity"
+    },
+    {
       "id": "5d294bd6-7943-4454-aa9c-eb90bd9d9124",
       "name": "seed-iran-events"
     },
@@ -283,6 +291,10 @@
     {
       "id": "9b6973b8-2701-45da-ab91-ba36dfbf3008",
       "name": "seed-market-breadth"
+    },
+    {
+      "id": "e4e23fc3-528c-4c6a-b8f1-f9751ea9169b",
+      "name": "seed-media-framing"
     },
     {
       "id": "5ae562cb-7645-4115-887e-7ea6ea4e3be8",

@@ -1,0 +1,374 @@
+{
+ "capturedAt": "2026-12-11T07:36:00Z",
+ "note": "Items of the DataBreaches.net, The Record and BleepingComputer feeds on 2026-12-11, in digest shape. These feeds are not in the catalog yet, so the cyber label is set here, not by the classifier.",
+ "digests": {
+  "news:digest:v1:tech:en": {
+   "categories": {
+    "security": {
+     "items": [
+      {
+       "source": "DataBreaches.net",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "German police dismantle Chaos ransomware network in Operation Checkmate, four arrested in Ukraine",
+       "link": "https://databreaches.net/2026/12/10/german-police-dismantle-chaos-ransomware-network-in-operation-checkmate-four-arrested-in-ukraine/",
+       "publishedAt": 1796911540000,
+       "snippet": "Daryna Antoniuk reports: Ukrainian cyber police arrested four suspected members of the notorious Chaos ransomware gang as part of an international law enforcement operation targeting the criminal network. The operation, announced earlier this week by German police and prosecutors, dismantled the online infrastructure of the group, which investigators believe previously operated under the names Bla",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "DataBreaches.net",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "At Least 100,000 Were Compromised in Recent Hack of F.B.I., Lawmaker Says",
+       "link": "https://databreaches.net/2026/12/10/at-least-100000-were-compromised-in-recent-hack-of-f-b-i-lawmaker-says/",
+       "publishedAt": 1796910904000,
+       "snippet": "Dustin Volz reports: A recent hack of the F.B.I. compromised personal data belonging to at least 100,000 people and extends far beyond current and former employees of the law-enforcement agency to include security clearance information about federal judges, congressional staff and White House officials, according to a senior Democratic lawmaker. Such a figure, disclosed in...",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "DataBreaches.net",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Critical NemesIIS Microsoft flaw now widely exploited in attacks",
+       "link": "https://databreaches.net/2026/12/10/critical-nemesiis-microsoft-flaw-now-widely-exploited-in-attacks/",
+       "publishedAt": 1796910897000,
+       "snippet": "Sergiu Gatlan reports: Threat actors have begun exploiting a critical ASP.NET vulnerability (dubbed NemesIIS) in widespread attacks hours after Microsoft released security patches on Tuesday. Tracked as CVE-2026-142748, this security flaw was discovered by Searchlight Cyber’s Adam Kues in the ASP.NET Framework and Microsoft’s Internet Information Services (IIS) web server. NemesIIS stems from a ch",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "DataBreaches.net",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "BC: Vernon clinic seeks answers after cyberattack halts Pacific Blue Cross payments",
+       "link": "https://databreaches.net/2026/12/10/bc-vernon-clinic-seeks-answers-after-cyberattack-halts-pacific-blue-cross-payments/",
+       "publishedAt": 1796910882000,
+       "snippet": "Brendan Shykora reports that a previously reported incident affecting Pacific Blue Cross, British Columbia and Yukon’s largest health benefits provider, is continuing to impact patients and providers: A small Vernon counselling clinic is feeling the financial ripple effect of a Pacific Blue Cross service disruption that has been ongoing since the major health insurance provider suffered...",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "DataBreaches.net",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Cyberattacks hit at least 17 states’ unemployment systems, 7 take portals offline, reports say",
+       "link": "https://databreaches.net/2026/12/09/cyberattacks-hit-at-least-17-states-unemployment-systems-7-take-portals-offline-reports-say/",
+       "publishedAt": 1796867894000,
+       "snippet": "Geoff Mulvihill reports: Cyberattacks hit at least 17 states’ unemployment systems over the last six days, causing at least seven to take their portals offline, a government official told The Associated Press on Wednesday. The official in an affected state, who was not authorized to speak publicly about the situation, said the U.S. Labor Department...",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "DataBreaches.net",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Kansas attorney general settles data breach lawsuit with Baker University for $50,000",
+       "link": "https://databreaches.net/2026/12/09/kansas-attorney-general-settles-data-breach-lawsuit-with-baker-university-for-50000/",
+       "publishedAt": 1796848360000,
+       "snippet": "Tim Carpenter reports: Attorney General Kris Kobach said Wednesday a lawsuit against Baker University for unreasonably delaying notice of a 2024 ransomware attack affecting more than 34,000 people has been settled for a minimum penalty of $50,000. Kobach said the sanction could grow to $75,000 if a court found the Baldwin City college failed to...",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "DataBreaches.net",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "How Do Attackers Get In? What 20,000+ Public Breaches Say About Initial Access",
+       "link": "https://databreaches.net/2026/12/09/how-do-attackers-get-in-what-20000-public-breaches-say-about-initial-access/",
+       "publishedAt": 1796827951000,
+       "snippet": "Dan Green writes: Read three breach reports and you’ll get at least three different answers about which techniques and tradecraft belong at the top of your priority list. Most of those conclusions are based on private datasets that can’t be checked. Push Security took a different approach. We pulled more than 100,000 records from regulators,...",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "DataBreaches.net",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Cyber incident blocks new prescriptions at Waianae Coast Comprehensive Health Center in Hawaii",
+       "link": "https://databreaches.net/2026/12/09/cyber-incident-blocks-new-prescriptions-at-waianae-coast-comprehensive-health-center-in-hawaii/",
+       "publishedAt": 1796827943000,
+       "snippet": "DysruptionHub reports: Waianae Coast Comprehensive Health Center in Hawaii said Tuesday afternoon it could no longer issue new prescriptions because of a cyber incident. Hours earlier, the center reported an outage affecting all its phone and computer systems. Its clinics and emergency department stayed open, but it warned patients to expect longer waits and difficulty...",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "DataBreaches.net",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "One Hold Fixed This Cybersecurity Law. Senate Democrats May Make That Harder.",
+       "link": "https://databreaches.net/2026/12/09/one-hold-fixed-this-cybersecurity-law-senate-democrats-may-make-that-harder/",
+       "publishedAt": 1796827934000,
+       "snippet": "Christopher Soghoian writes: Last week, the President quietly signed one of the toughest cybersecurity laws on the books. The Safe Cloud Storage Act shields cloud computing companies that store child sexual abuse evidence for police from lawsuits and prosecution. They get that protection only if they encrypt the material end-to-end, lock down employee access and...",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "DataBreaches.net",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "UK plans new powers to keep suspected hackers on a tight leash",
+       "link": "https://databreaches.net/2026/12/09/uk-plans-new-powers-to-keep-suspected-hackers-on-a-tight-leash/",
+       "publishedAt": 1796827920000,
+       "snippet": "Connor Jones reports: The UK government plans to introduce cyber risk orders (CROs) that would restrict activities of suspected hackers while they are under investigation, aiming to prevent further criminal offending. The CROs, initially teased in the King’s Speech earlier this year, were confirmed on Wednesday as part of multiple proposed Computer Misuse Act (CMA)...",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "The Record",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Researchers find novel Paragon spyware allowing unique ‘persistent’ snooping",
+       "link": "https://therecord.media/researchers-find-novel-paragon-spyware-persistent-snooping-thailand",
+       "publishedAt": 1796940060000,
+       "snippet": "Researchers said the phone of Thai opposition politician Natthaphong Ruengpanyawut was infected with a dangerous new spyware strain.",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "The Record",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Trump cyber chief nominee vows to address escalating threats, dodges questions about 2020 election",
+       "link": "https://therecord.media/national-cyber-director-trump",
+       "publishedAt": 1796928300000,
+       "snippet": "President Donald Trump’s nominee to be the next White House cyber czar offered vague plans on how to address the rise of AI-enabled hacks and restore the hollowed-out federal cyber workforce.",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "The Record",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Raskin demands answers from FBI director over hacks that compromised sensitive data",
+       "link": "https://therecord.media/raskin-demands-answers-from-fbi-patel-over-data-breaches",
+       "publishedAt": 1796922540000,
+       "snippet": "In a letter addressed to Patel on Wednesday, Rep. Jamie Raskin of Maryland asked him to appear before the committee by the end of the year.",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "The Record",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Nestlé confirms data breach after two hacking groups claim responsibility",
+       "link": "https://therecord.media/nestle-data-breach-two-groups-claim-hack",
+       "publishedAt": 1796912460000,
+       "snippet": "Two cybercrime groups claimed data breaches of food and beverage giant Nestlé. The Swiss company confirmed a data breach but did not offer more specifics.",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "The Record",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Major Australian grocery chain takes down online platforms following cyber incident",
+       "link": "https://therecord.media/major-australian-grocery-chain-takes-down-online-platforms",
+       "publishedAt": 1796911800000,
+       "snippet": "The company’s CEO said at a press conference that there is no timeframe for when systems will be restored.",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Hackers reportedly breach US Cyber Command, target Pentagon",
+       "link": "https://www.bleepingcomputer.com/news/security/hackers-reportedly-breach-us-cyber-command-target-pentagon/",
+       "publishedAt": 1796972686000,
+       "snippet": "Unknown attackers recently breached the US Cyber Command (USCYBERCOM), which coordinates US military cyberspace operations and defends Department of Defense networks. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Exposed ransomware server reveals 238 compromised FortiGate firewalls",
+       "link": "https://www.bleepingcomputer.com/news/security/exposed-ransomware-server-reveals-238-compromised-fortigate-firewalls/",
+       "publishedAt": 1796944551000,
+       "snippet": "An exposed ransomware staging server has revealed a threat actor's compromise of 238 Fortinet FortiGate firewalls across 27 countries as part of a campaign to steal credentials and breach corporate networks in ransomware attacks. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "New Palo Alto Networks PAN-OS flaw actively targeted in attacks",
+       "link": "https://www.bleepingcomputer.com/news/security/new-palo-alto-networks-pan-os-flaw-actively-targeted-in-attacks/",
+       "publishedAt": 1796942260000,
+       "snippet": "Palo Alto Networks is warning that threat actors are trying to exploit a high-severity vulnerability in its PAN-OS software for firewall appliances. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "New TurnTag ICS malware changed settings in attacks on water utilities",
+       "link": "https://www.bleepingcomputer.com/news/security/new-turntag-ics-malware-changed-settings-in-attacks-on-water-utilities/",
+       "publishedAt": 1796938690000,
+       "snippet": "A new industrial control systems (ICS) malware called TurnTag has been used in attacks targeting the U.S. water sector, where it manipulates values in Rockwell Automation CompactLogix and ControlLogix controllers. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Microsoft releases emergency patch for new IIS zero-day exploited in attacks",
+       "link": "https://www.bleepingcomputer.com/news/security/microsoft-releases-emergency-patch-for-new-iis-zero-day-exploited-in-attacks/",
+       "publishedAt": 1796933899000,
+       "snippet": "Microsoft has released emergency out-of-band security updates to patch a new critical Internet Information Services (IIS) vulnerability that attackers exploited in zero-day attacks. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "ShinyHunters FBI breach exposed sensitive data of at least 100,000 people",
+       "link": "https://www.bleepingcomputer.com/news/security/shinyhunters-fbi-breach-exposed-sensitive-data-of-at-least-100-000-people/",
+       "publishedAt": 1796931599000,
+       "snippet": "The FBI informed Congress that the personal information of at least 100,000 people was compromised in a September cyberattack by the ShinyHunters extortion gang, warning that the total number of affected individuals will likely be significantly higher. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Threat hunting with Wazuh: Finding threats that evade detection",
+       "link": "https://www.bleepingcomputer.com/news/security/threat-hunting-with-wazuh-finding-threats-that-evade-detection/",
+       "publishedAt": 1796923686000,
+       "snippet": "Attackers increasingly use stolen credentials, legitimate system tools, and cloud services to evade automated security detection. Wazuh explains how proactive threat hunting can uncover compromised AWS access keys, eBPF-based Linux attacks, and Windows persistence techniques. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Fortinet warns of critical FortiManager flaw exploited in attacks",
+       "link": "https://www.bleepingcomputer.com/news/security/fortinet-warns-of-critical-fortimanager-flaw-exploited-in-attacks/",
+       "publishedAt": 1796922851000,
+       "snippet": "Fortinet is warning customers that hackers are exploiting a critical authentication bypass vulnerability (CVE-2026-147577) in FortiManager and FortiAnalyzer. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Nestlé confirms cyberattack impacting customer, partner data",
+       "link": "https://www.bleepingcomputer.com/news/security/nestl-confirms-cyberattack-impacting-customer-partner-data/",
+       "publishedAt": 1796911481000,
+       "snippet": "Nestlé has confirmed that attackers breached its systems and accessed information belonging to employees, consumers, and business partners. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "ChatGPT web and Codex are experiencing outages, OpenAI is rolling out a fix",
+       "link": "https://www.bleepingcomputer.com/news/artificial-intelligence/chatgpt-web-and-codex-are-experiencing-outages-openai-is-rolling-out-a-fix/",
+       "publishedAt": 1796904911000,
+       "snippet": "ChatGPT is experiencing elevated errors on the web, with users reporting difficulties loading conversations, accessing Projects, GPTs, and other features. OpenAI has also confirmed problems affecting Codex Web. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Microsoft fixes printing issues triggered by security updates",
+       "link": "https://www.bleepingcomputer.com/news/microsoft/microsoft-fixes-printing-issues-caused-by-november-windows-security-updates/",
+       "publishedAt": 1796899946000,
+       "snippet": "Microsoft has fixed a known issue that breaks printing for documents with complex formatting after installing the November 2026 Windows security updates. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Cisco warns of new Secure Email Gateway zero-day exploited in attacks",
+       "link": "https://www.bleepingcomputer.com/news/security/cisco-warns-of-new-secure-email-gateway-zero-day-exploited-in-attacks/",
+       "publishedAt": 1796895862000,
+       "snippet": "Cisco warned customers to patch an actively exploited AsyncOS zero-day flaw that lets attackers gain root-level command execution on Secure Email Gateways. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Microsoft confirms Bluetooth issues after December Windows updates",
+       "link": "https://www.bleepingcomputer.com/news/microsoft/microsoft-confirms-bluetooth-calling-issues-after-december-updates/",
+       "publishedAt": 1796892020000,
+       "snippet": "Microsoft has confirmed that this month's Windows 11 KB5135566 security update is causing Bluetooth issues that prevent users from making calls using hands-free devices. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Texas, Maryland confirm cyber incidents as unemployment sites go dark",
+       "link": "https://www.bleepingcomputer.com/news/security/texas-maryland-confirm-cyber-incidents-as-unemployment-sites-go-dark/",
+       "publishedAt": 1796889671000,
+       "snippet": "The Texas Workforce Commission (TWC) has confirmed a cyber incident behind its days-long unemployment portal outage, following reports of hijacked claimant accounts. The U.S. Labor Department has opened a criminal probe as attacks hit unemployment systems in at least 17 states. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      },
+      {
+       "source": "BleepingComputer",
+       "publisherName": "",
+       "originPublisher": "",
+       "title": "Critical NemesIIS Microsoft flaw now widely exploited in attacks",
+       "link": "https://www.bleepingcomputer.com/news/security/critical-nemesiis-microsoft-flaw-now-widely-exploited-in-attacks/",
+       "publishedAt": 1796888131000,
+       "snippet": "Threat actors have begun exploiting a critical ASP.NET vulnerability (dubbed NemesIIS) in widespread attacks hours after Microsoft released security patches on Tuesday. [...]",
+       "threat": {
+        "category": "cyber"
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

@@ -13,7 +13,6 @@ import modelPolicy from './lib/llm-model-policy.cjs';
 export const DEEPSEEK_V4_FLASH_MODEL_PREFIX = 'deepseek/deepseek-v4-flash';
 export const {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } = modelPolicy;
 
@@ -67,7 +66,7 @@ export function isDeepseekV4FlashModel(model) {
 // bigger ceiling without raising it for every short utility call. The caller is then
 // responsible for also requesting a timeout >= capMs — a provider entry's `timeout`
 // is shared across whatever model a stage overrides onto it (the forecast openrouter
-// entry also serves google/gemini-2.5-flash for critical_signals), so raising THAT to
+// entry also serves google/gemini-3.5-flash for critical_signals), so raising THAT to
 // suit Flash would silently loosen Gemini too. See resolveForecastLlmProviders, which
 // passes a Flash-specific requested timeout and leaves other models on 25s.
 export function getLlmAttemptTimeoutMs(

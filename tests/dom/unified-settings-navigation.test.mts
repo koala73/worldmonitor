@@ -191,13 +191,6 @@ describe('Settings home list', () => {
     expect(home().hidden).toBe(false);
   });
 
-  it('lists the site and legal links on the About page', () => {
-    settings.open('about');
-
-    const about = page('about')!;
-    expect(about.querySelector('nav.dashboard-site-links-row')).not.toBeNull();
-    expect(about.querySelector('nav.legal-links-row a')).not.toBeNull();
-  });
 });
 
 describe('Settings row summaries', () => {

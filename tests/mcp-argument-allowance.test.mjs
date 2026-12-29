@@ -38,8 +38,8 @@ const meters = [
   ['Pro', { allowance: 'mcp', limit: 50 }, false],
   ['API', { allowance: 'api', counter: 'api', limit: 1000 }, false],
 ];
-const call = (pipe, name, args, budget, freeAccount) => dispatchToolsCall(
-  new Request('https://worldmonitor.app/mcp'),
+const call = (pipe, name, args, budget, freeAccount, headers) => dispatchToolsCall(
+  new Request('https://worldmonitor.app/mcp', { headers }),
   { kind: 'user_key', userId: 'argument-validation-user' },
   { redisPipeline: pipe.pipeline },
   { id: 42, params: { name, arguments: args } }, {}, undefined, budget, freeAccount,
@@ -215,6 +215,18 @@ for (const [meter, budget] of meters.slice(1)) {
   });
 }
 
+for (const operation of ['analysis', 'backtest', 'history', 'stored-backtests']) {
+  it(`rejects Claude stock research ${operation} before allowance or data access`, async () => {
+    const { pipe, fetches } = setup();
+    const response = await call(pipe, 'get_stock_research', { operation, symbols: ['AAPL'] }, meters[1][1], false, { 'User-Agent': 'Claude-User' });
+    const { error } = await response.json();
+    assert.equal(error?.code, -32602);
+    assert.equal(error.message, 'Unknown tool: get_stock_research');
+    assert.deepEqual(pipe.ops, []);
+    assert.equal(fetches(), 0);
+  });
+}
+
 it('invalid panel openings and refreshes do not allocate a paid panel', async () => {
   const { pipe, fetches } = setup();
   for (const extra of [{}, { refresh: true, request_id: crypto.randomUUID() }]) {
@@ -299,7 +311,7 @@ it('country hooks reject unresolved filters while retaining aliases and Eurostat
       for (const value of ['Atlantis', 'sud', 'IQ']) assert.doesNotThrow(() => tool._validateArgs({ [field]: value }), tool.name);
       continue;
     }
-    if (['search_intel_history', 'get_intel_timeline', 'get_similar_events', 'open_news_dashboard'].includes(tool.name)) {
+    if (['search_intel_history', 'get_intel_timeline', 'get_similar_events', 'open_news_dashboard', 'list_investigations'].includes(tool.name)) {
       assert.throws(() => tool._validateArgs({ [field]: 'Atlantis' }), RpcValidationError, tool.name);
       assert.doesNotThrow(() => tool._validateArgs({ [field]: 'IQ' }), tool.name);
       assert.throws(() => tool._validateArgs({ [field]: 'IRQ' }), RpcValidationError, tool.name);

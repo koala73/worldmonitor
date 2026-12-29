@@ -34,6 +34,60 @@ export function authorized(req, now = Date.now()) {
 
 export const passwordMatches = (given) => enabled() && same(given ?? '', password());
 
+// Failed logins, counted per client and across all clients. A wrong guess is
+// recorded in the same tick as the password check, so parallel requests cannot
+// all pass the limit before any failure counts. The per-client cap keeps one
+// guesser from locking out the presenter. The global cap bounds guessers that
+// rotate addresses; its short window means it clears itself within a minute.
+// A presenter already logged in keeps their 12-hour session either way.
+export function loginLimiter({
+  perClient = 10, clientWindowMs = 15 * 60_000, global = 30, globalWindowMs = 60_000, maxClients = 10_000,
+} = {}) {
+  const clients = new Map();
+  let all = { count: 0, resetAt: 0 };
+  const live = (entry, now) => (entry && now < entry.resetAt ? entry : null);
+  const seconds = (ms) => Math.max(1, Math.ceil(ms / 1000));
+  return {
+    /** Seconds until this client may try again, or 0. */
+    retryAfter(key, now = Date.now()) {
+      const mine = live(clients.get(key), now);
+      if (mine && mine.count >= perClient) return seconds(mine.resetAt - now);
+      if (live(all, now) && all.count >= global) return seconds(all.resetAt - now);
+      return 0;
+    },
+    fail(key, now = Date.now()) {
+      if (!live(all, now)) all = { count: 0, resetAt: now + globalWindowMs };
+      all.count++;
+      let mine = live(clients.get(key), now);
+      if (!mine) {
+        if (clients.size >= maxClients) {
+          for (const [k, v] of clients) if (!live(v, now)) clients.delete(k);
+        }
+        // Still full: new clients share the global cap only.
+        if (clients.size >= maxClients) return;
+        mine = { count: 0, resetAt: now + clientWindowMs };
+        clients.set(key, mine);
+      }
+      mine.count++;
+    },
+    succeed(key) {
+      clients.delete(key);
+    },
+  };
+}
+
+// Behind Railway's edge every socket peer is the proxy. Railway documents
+// X-Real-IP as the client address and says its edge replaces any copy the
+// caller sends. A forged key would only buy a fresh per-client count, which
+// the global cap still bounds. A direct caller cannot choose its key.
+export function clientKey(req, behindProxy = Boolean(process.env.RAILWAY_PUBLIC_DOMAIN || process.env.DESK_TRUST_PROXY === '1')) {
+  if (behindProxy) {
+    const real = String(req.headers['x-real-ip'] ?? '').trim();
+    if (real) return real;
+  }
+  return req.socket?.remoteAddress ?? 'unknown';
+}
+
 export const LOGIN_PAGE = (failed) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Verification Desk</title>

@@ -48,6 +48,8 @@ env | grep -E '^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)='
 
 ## 打包命令
 
+在 macOS 和 Linux 上，打包前先执行一次 `nvm install "$(cat scripts/bundled-node-version)" && nvm use 24` 安装指定运行时并切换回 Node.js 24。仓库构建本身仍使用 Node.js 24；运行下方任意打包命令时（除非传入 `--skip-node-runtime`），均需设置 `WM_BUNDLED_NODE` 指向该安装，例如 `WM_BUNDLED_NODE="$(nvm which "$(cat scripts/bundled-node-version)")" npm run desktop:package -- --os macos`。在 Windows 上，请使用下方 PowerShell 示例。打包器只复制已安装的运行时，不会下载 Node。
+
 查看脚本用法/帮助：
 
 ```bash
@@ -64,7 +66,11 @@ npm run desktop:package -- --os macos
 
 ### Windows（`.exe` + `.msi`）
 
-```bash
+```powershell
+$bundled = (Get-Content scripts/bundled-node-version).Trim()
+nvm install $bundled
+# 使用 `nvm root` 查看 NVM 安装目录，然后将 WM_BUNDLED_NODE 指向 v<version>\node.exe
+$env:WM_BUNDLED_NODE = "C:\path\to\nvm-root\v$bundled\node.exe"
 npm run desktop:package:windows
 # 或使用通用运行器
 npm run desktop:package -- --os windows

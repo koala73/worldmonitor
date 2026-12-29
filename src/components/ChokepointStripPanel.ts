@@ -2,7 +2,7 @@ import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { joinSafeHtml, safeHtml, unsafeRawHtml, type SafeHtml } from '@/utils/sanitize';
 import { fetchChokepointStatus, refreshChokepointStatusAfterHydration } from '@/services/supply-chain';
-import { chokepointCoverageWarning } from '@/services/supply-chain/chokepoint-coverage';
+import { chokepointCoverageWarning, observedChokepointStatus } from '@/services/supply-chain/chokepoint-coverage';
 import { chokepointStatusColor } from '@/services/supply-chain/chokepoint-status-color';
 import { attributionFooterHtml, ATTRIBUTION_FOOTER_CSS } from '@/utils/attribution-footer';
 import type { GetChokepointStatusResponse, ChokepointInfo } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
@@ -38,20 +38,55 @@ function shortName(id: string): string {
 
 function formatFlow(cp: ChokepointInfo): string {
   const est = cp.flowEstimate;
-  if (!est || typeof est.currentMbd !== 'number' || typeof est.baselineMbd !== 'number') return '—';
+  const lm = cp.liveMonitor;
+  const liveTotal = lm ? (Number.isFinite(lm.oil7d) ? lm.oil7d : 0) + (Number.isFinite(lm.bypass7d) ? lm.bypass7d : 0) : 0;
+  if (!est || typeof est.currentMbd !== 'number' || typeof est.baselineMbd !== 'number') {
+    if (cp.id === 'hormuz_strait' && liveTotal > 0) {
+      return t('components.chokepointStrip.flow.mbd', { value: liveTotal.toFixed(1) });
+    }
+    return '—';
+  }
   const pct = est.baselineMbd > 0 ? Math.round((est.currentMbd / est.baselineMbd) * 100) : null;
   if (pct == null) return t('components.chokepointStrip.flow.mbd', { value: est.currentMbd.toFixed(1) });
-  return t('components.chokepointStrip.flow.pctOfBaseline', { pct });
+  const baseLabel = t('components.chokepointStrip.flow.pctOfBaseline', { pct });
+  if (cp.id === 'hormuz_strait' && lm && Number.isFinite(lm.bypass7d) && lm.bypass7d > 0) {
+    return `${baseLabel} (+${lm.bypass7d.toFixed(1)} mb/d bypass)`;
+  }
+  return baseLabel;
 }
 
 export class ChokepointStripPanel extends Panel {
   private data: GetChokepointStatusResponse | null = null;
+  private focusedChipId: string | null = null;
 
   constructor() {
     super({
       id: 'chokepoint-strip',
       title: t('components.chokepointStrip.title'),
       infoTooltip: t('components.chokepointStrip.infoTooltip'),
+    });
+    // A re-render replaces the chips, which drops a keyboard user's focus to <body>.
+    // Remember the focused chip so render() can put focus back on its replacement.
+    this.content.addEventListener('focusin', (e) => {
+      this.focusedChipId = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]')?.dataset.cp ?? null;
+    });
+    this.content.addEventListener('focusout', (e) => {
+      const next = e.relatedTarget as Node | null;
+      if (next && this.content.contains(next)) return;
+      const left = e.target as Node;
+      // An engine that fires focusout while removing the chip must not forget it: only a chip
+      // still in the document lost focus because the reader moved on.
+      queueMicrotask(() => {
+        if (left.isConnected) this.focusedChipId = null;
+      });
+    });
+    this.content.addEventListener('click', (e) => {
+      const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]');
+      const chokepointId = chip?.dataset.cp;
+      if (!chokepointId) return;
+      window.dispatchEvent(new CustomEvent('wm:open-supply-chain-chokepoint', {
+        detail: { chokepointId },
+      }));
     });
   }
 
@@ -94,20 +129,28 @@ export class ChokepointStripPanel extends Panel {
       .filter((cp): cp is ChokepointInfo => !!cp);
 
     const chips = joinSafeHtml(ordered.map(cp => {
-      const color = chokepointStatusColor(cp.status);
+      const status = observedChokepointStatus(cp);
+      const color = chokepointStatusColor(status);
       const short = shortName(cp.id) || cp.name;
       const flow = formatFlow(cp);
-      const warnings = cp.navigationalWarningsAvailable === true && cp.activeWarnings > 0
+      const statusLabel = status || t('components.chokepointStrip.unknown');
+      const hasWarnings = cp.navigationalWarningsAvailable === true && cp.activeWarnings > 0;
+      const warnings = hasWarnings
         ? safeHtml`<span class="cp-chip-warn">${cp.activeWarnings}</span>`
         : safeHtml``;
+      const warningsAria = hasWarnings ? `, ${cp.activeWarnings} ${t('components.supplyChain.warnings')}` : '';
+      const labelName = cp.name.toLowerCase().includes(short.toLowerCase())
+        ? cp.name
+        : `${short} (${cp.name})`;
+      const ariaLabel = `${labelName}, ${statusLabel}, ${flow}${warningsAria}`;
       return safeHtml`
-        <div class="cp-chip" data-cp="${cp.id}" title="${cp.name} - ${cp.status || t('components.chokepointStrip.unknown')}">
-          <div class="cp-chip-dot" style="background:${color}"></div>
-          <div class="cp-chip-body">
-            <div class="cp-chip-name">${short}${warnings}</div>
-            <div class="cp-chip-flow">${flow}</div>
-          </div>
-        </div>`;
+        <button type="button" class="cp-chip" data-cp="${cp.id}" data-focus-key="cp-chip:${cp.id}" aria-label="${ariaLabel}" title="${cp.name} - ${statusLabel}">
+          <span class="cp-chip-dot" style="background:${color}" aria-hidden="true"></span>
+          <span class="cp-chip-body">
+            <span class="cp-chip-name">${short}${warnings}</span>
+            <span class="cp-chip-flow">${flow}</span>
+          </span>
+        </button>`;
     }));
     const coverageText = chokepointCoverageWarning(this.data);
     const coverageWarning = coverageText
@@ -135,25 +178,50 @@ export class ChokepointStripPanel extends Panel {
       </div>
       ${unsafeRawHtml(ATTRIBUTION_FOOTER_CSS, 'static attribution footer CSS constant')}
       <style>
-        .cp-strip-warning { margin: 0 0 6px; color: var(--warning, #f59e0b); font-size: calc(11px * var(--wm-panel-effective-scale, 1)); }
+        .cp-strip-warning { margin: 0 0 6px; color: var(--semantic-elevated-text, var(--semantic-elevated)); font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); }
         .cp-strip-wrap { padding: 4px 0; }
         .cp-strip { display: flex; flex-wrap: wrap; gap: 8px; }
         .cp-chip {
           display: flex; align-items: center; gap: 6px;
           padding: 6px 10px;
-          background: rgba(255,255,255,0.04);
-          border: 1px solid rgba(255,255,255,0.08);
-          border-radius: 8px;
+          background: var(--overlay-light);
+          border: 1px solid var(--overlay-medium);
+          border-radius: var(--radius-sm);
           min-width: 120px;
-          font-size: calc(11px * var(--wm-panel-effective-scale, 1));
-          cursor: default;
+          font: inherit;
+          font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+          color: inherit;
+          text-align: left;
+          cursor: pointer;
+          transition: background 0.15s, border-color 0.15s;
+        }
+        .cp-chip:hover {
+          background: var(--overlay-medium);
+          border-color: var(--border-strong, var(--text-dim));
+        }
+        .cp-chip:focus-visible {
+          outline: 2px solid var(--accent, var(--semantic-info));
+          outline-offset: 2px;
         }
         .cp-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
         .cp-chip-body { display: flex; flex-direction: column; line-height: 1.2; }
-        .cp-chip-name { font-weight: 600; color: var(--text, #eee); display: flex; align-items: center; gap: 4px; }
-        .cp-chip-warn { background:#e74c3c;color:#fff;border-radius:9px;padding:0 5px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700; }
-        .cp-chip-flow { color: var(--text-dim, #888); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
+        .cp-chip-name { font-weight: var(--fw-strong); color: var(--text); display: flex; align-items: center; gap: 4px; }
+        .cp-chip-warn { background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 80%, white));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);border-radius:var(--radius-sm);padding:0 5px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong); }
+        .cp-chip-flow { color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
       </style>
-    `);
+    `, () => this.restoreChipFocus());
+  }
+
+  private restoreChipFocus(): void {
+    const id = this.focusedChipId;
+    if (!id) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    for (const chip of this.content.querySelectorAll<HTMLButtonElement>('button.cp-chip[data-cp]')) {
+      if (chip.dataset.cp === id) {
+        chip.focus({ preventScroll: true });
+        return;
+      }
+    }
   }
 }

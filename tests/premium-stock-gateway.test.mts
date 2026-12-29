@@ -8,6 +8,7 @@ import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths.ts';
 import { DIRECT_LLM_GATEWAY_QUOTA_PATHS } from '../server/_shared/direct-llm-quota.ts';
 import { issueSessionToken } from '../api/_session.js';
 import { createRedisFetch } from './helpers/fake-upstash-redis.mts';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 // User API keys must be canonical `wm_` + 40 lowercase hex — that is the only
 // shape generateKey() (src/services/api-keys.ts) ever mints, and since #5379
@@ -57,6 +58,8 @@ const ISSUE_4609_GATED_ROUTES = [
   { method: 'GET', path: '/api/supply-chain/v1/get-country-products' },
   { method: 'GET', path: '/api/supply-chain/v1/get-multi-sector-cost-shock' },
   { method: 'GET', path: '/api/supply-chain/v1/get-sector-dependency' },
+  // Pro get-country-cost-shock is built from this scenario, so it is Pro too.
+  { method: 'GET', path: '/api/intelligence/v1/compute-energy-shock' },
   { method: 'GET', path: '/api/trade/v1/list-comtrade-flows' },
   { method: 'GET', path: '/api/trade/v1/get-tariff-trends' },
   { method: 'GET', path: '/api/market/v1/analyze-stock' },
@@ -184,6 +187,23 @@ describe('premium gateway API key enforcement', () => {
       headers: { Origin: 'https://worldmonitor.app', 'X-WorldMonitor-Key': SESSION_TOKEN },
     }));
     assert.equal(insiderTransactionsDenied.status, 401);
+  });
+
+  it('refuses issue #4609 Pro RPCs to an anonymous wms_ session and to a credential-less trusted origin', async () => {
+    const handler = createDomainGateway(ISSUE_4609_GATED_ROUTES.map(({ method, path }) => ({
+      method,
+      path,
+      handler: async () => new Response(JSON.stringify({ leaked: true }), { status: 200 }),
+    })));
+    for (const { method, path } of ISSUE_4609_GATED_ROUTES) {
+      for (const [label, headers] of [
+        ['anonymous wms_ session', { Origin: 'https://worldmonitor.app', 'X-WorldMonitor-Key': SESSION_TOKEN }],
+        ['no credentials', { Origin: 'https://worldmonitor.app' }],
+      ] as const) {
+        const res = await handler(new Request(`https://worldmonitor.app${path}`, { method, headers }));
+        assert.equal(res.status, 401, `${method} ${path} with ${label} should be refused`);
+      }
+    }
   });
 
   it('standardizes issue #4609 Pro RPCs behind the entitlement 403 gate', async () => {
@@ -850,7 +870,7 @@ describe('premium gateway bearer token auth', () => {
         if (!Array.isArray(commands[0])) return response;
         const results = await response.json();
         for (let i = 0; i < commands.length; i++) {
-          if (String(commands[i][0]).toUpperCase() === 'EVALSHA'
+          if (isLimiterCommand(commands[i])
             && JSON.stringify(commands[i]).includes(`rl:ep:${path}:user:user_batch_bearer_review:`)) {
             chargedPrincipal = true;
             results[i] = { result: [-1, Date.now() + 60_000] };

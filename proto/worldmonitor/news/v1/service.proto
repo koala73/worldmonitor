@@ -14,6 +14,7 @@ import "worldmonitor/news/v1/list_label_changes.proto";
 import "worldmonitor/news/v1/error_reports.proto";
 import "worldmonitor/news/v1/search_fact_checks.proto";
 import "worldmonitor/news/v1/search_claim_headlines.proto";
+import "worldmonitor/news/v1/verify_claim_physical.proto";
 import "worldmonitor/news/v1/search_headlines.proto";
 import "worldmonitor/news/v1/list_sent_alerts.proto";
 
@@ -86,6 +87,11 @@ service NewsService {
   // SearchClaimHeadlines returns the fresh headlines from every configured feed that share a claim's words, so the /verify page and verify_claim can build its coverage card.
   rpc SearchClaimHeadlines(SearchClaimHeadlinesRequest) returns (SearchClaimHeadlinesResponse) {
     option (sebuf.http.config) = {path: "/search-claim-headlines", method: HTTP_METHOD_GET};
+  }
+
+  // VerifyClaimPhysical resolves claimed spacetime and queries WorldMonitor physical sensor feeds (orbital, thermal, aviation, maritime, outages, seismic) plus media provenance, emitting a fail-closed three-way Read Outcome verdict and deterministic VerdictTrace.
+  rpc VerifyClaimPhysical(VerifyClaimPhysicalRequest) returns (VerifyClaimPhysicalResponse) {
+    option (sebuf.http.config) = {path: "/verify-claim-physical", method: HTTP_METHOD_POST};
   }
 
   // SearchHeadlines finds headlines an edition served in the last 24 hours, including ones no longer on the dashboard. No paid plan needed.

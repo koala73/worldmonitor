@@ -29,6 +29,8 @@ const localPublicPath = (src: string): string | null => {
 export interface CoverWebpSources {
   webp: string;
   webp640: string;
+  avif?: string;
+  avif640?: string;
 }
 
 export const coverWebpSources = (src: string | undefined): CoverWebpSources | null => {
@@ -40,5 +42,10 @@ export const coverWebpSources = (src: string | undefined): CoverWebpSources | nu
   const localWebp640 = localPublicPath(webp640);
   if (!localWebp || !localWebp640) return null;
   if (!existsSync(localWebp) || !existsSync(localWebp640)) return null;
-  return { webp, webp640 };
+  const avif = swapExt(src, '.avif');
+  const avif640 = swapExt(src, '-640.avif');
+  const localAvif = localPublicPath(avif);
+  const localAvif640 = localPublicPath(avif640);
+  const hasAvif = Boolean(localAvif && localAvif640 && existsSync(localAvif) && existsSync(localAvif640));
+  return hasAvif ? { webp, webp640, avif, avif640 } : { webp, webp640 };
 };

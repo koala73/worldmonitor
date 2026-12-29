@@ -554,8 +554,46 @@ describe('protected leased mutation orchestration', () => {
     assert.equal(FAILING_ACQUIRE_DEFERRALS.has('VERIFICATION_PENDING'), false);
   });
 
-  it('installs only the reviewed Railway CLI version for the acquired production path', () => {
+  // Answers each installer subprocess the way npm and the CLI do on a runner.
+  const fakeInstallSpawn = ({ installs = [], versions = [] } = {}) => {
     const calls = [];
+    let install = 0;
+    let version = 0;
+    const spawn = (command, args, options) => {
+      calls.push({ command, args, options });
+      if (command === 'npm' && args[0] === 'install') {
+        return installs[install++] ?? { status: 0, signal: null, error: null, stdout: '', stderr: '' };
+      }
+      if (command === 'railway') {
+        return versions[version++] ?? { status: 0, signal: null, error: null, stdout: 'railway 5.30.1\n', stderr: '' };
+      }
+      throw new Error(`unexpected command ${command} ${args.join(' ')}`);
+    };
+    // The runner PATH: npm's global bin holds the link a failed install left,
+    // and another directory holds an unrelated `railway` that must survive.
+    const links = {
+      '/opt/hostedtoolcache/node/24.22.3/x64/bin/railway': '../lib/node_modules/@railway/cli/bin/railway.js',
+      '/usr/local/bin/railway': '/opt/other-tool/railway',
+    };
+    const readLink = (file) => {
+      if (file in links) return links[file];
+      throw Object.assign(new Error(`ENOENT: ${file}`), { code: 'ENOENT' });
+    };
+    // Deletions join the same ordered log as subprocesses, so a test can pin
+    // that the stale link goes before the retry's install.
+    const removeFile = (file) => calls.push({ command: 'rm', args: [file] });
+    return { calls, spawn, readLink, removeFile, commands: () => calls.map(({ command, args }) => [command, args]) };
+  };
+  const INSTALL = ['npm', ['install', '--global', '@railway/cli@5.30.1']];
+  const RUNNER_PATH = '/opt/hostedtoolcache/node/24.22.3/x64/bin:/usr/local/bin:/usr/bin';
+  const REMOVE_STALE_LINK = ['rm', ['/opt/hostedtoolcache/node/24.22.3/x64/bin/railway']];
+  const VERSION = ['railway', ['--version']];
+  const downloadFailure = {
+    status: 1, signal: null, error: null, stdout: '',
+    stderr: 'npm error Error: Failed fetching the binary: Gateway Time-out\n',
+  };
+
+  it('installs only the reviewed Railway CLI version for the acquired production path', () => {
     const env = {
       HOME: '/runner/home',
       PATH: '/runner/bin',
@@ -564,72 +602,93 @@ describe('protected leased mutation orchestration', () => {
       GH_TOKEN: 'github-secret',
       UNRELATED_SECRET: 'other-secret',
     };
-    installPinnedRailwayCli({
-      env,
-      spawn: (command, args, options) => {
-        calls.push({ command, args, options });
-        return { status: 0, signal: null, error: null };
-      },
-    });
+    const fake = fakeInstallSpawn();
+    installPinnedRailwayCli({ env, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile });
     assert.equal(PINNED_RAILWAY_CLI, '@railway/cli@5.30.1');
-    assert.deepEqual(calls.map(({ command, args }) => [command, args]), [
-      ['npm', ['install', '--global', '@railway/cli@5.30.1']],
-    ]);
-    assert.equal(calls[0].options.timeout, 60 * 1_000);
-    assert.deepEqual(calls[0].options.env, { HOME: '/runner/home', PATH: '/runner/bin' });
-    assert.deepEqual(createRailwayCliInstallEnv(env), calls[0].options.env);
+    assert.deepEqual(fake.commands(), [INSTALL, VERSION], 'a first install has nothing stale to remove');
+    assert.equal(fake.calls[0].options.timeout, 50 * 1_000);
+    assert.equal(fake.calls[1].options.timeout, 10 * 1_000);
+    for (const { options } of fake.calls) {
+      assert.deepEqual(options.env, { HOME: '/runner/home', PATH: '/runner/bin' });
+    }
+    assert.deepEqual(createRailwayCliInstallEnv(env), fake.calls[0].options.env);
   });
 
   it('retries a failed Railway CLI binary download, then succeeds', () => {
-    const calls = [];
     const sleeps = [];
     const logs = [];
+    const fake = fakeInstallSpawn({ installs: [downloadFailure, downloadFailure] });
     installPinnedRailwayCli({
       env: { PATH: '/runner/bin' },
-      spawn: (command, args) => {
-        calls.push([command, args]);
-        return calls.length < 3
-          ? { status: 1, signal: null, error: null, stdout: '', stderr: 'npm error Error: Failed fetching the binary: Gateway Time-out\n' }
-          : { status: 0, signal: null, error: null };
-      },
+      spawn: fake.spawn,
+      readLink: fake.readLink, removeFile: fake.removeFile,
       sleep: (ms) => sleeps.push(ms),
       log: (message) => logs.push(message),
     });
-    assert.equal(calls.length, 3);
+    assert.equal(fake.commands().filter(([, args]) => args[0] === 'install').length, 3);
     assert.deepEqual(sleeps, [10_000, 30_000]);
     assert.equal(logs.length, 2);
     assert.match(logs[0], /attempt 1\/3 failed: .*Failed fetching the binary: Gateway Time-out/);
   });
 
+  // A failed postinstall leaves npm's global bin link behind. A plain
+  // reinstall then exits 0 without marking bin/railway.js executable, so every
+  // later `railway` call fails with EACCES (Umami Storage Monitor, 2026-11-30).
+  it('deletes the stale bin link before retrying, so the retry links an executable CLI', () => {
+    const fake = fakeInstallSpawn({ installs: [downloadFailure] });
+    installPinnedRailwayCli({ env: { PATH: RUNNER_PATH }, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile, sleep: () => {}, log: () => {} });
+    assert.deepEqual(fake.commands(), [INSTALL, REMOVE_STALE_LINK, INSTALL, VERSION]);
+  });
+
+  it('does not report success when npm exits 0 but the installed CLI cannot run', () => {
+    const logs = [];
+    const eacces = Object.assign(new Error('spawnSync railway EACCES'), { code: 'EACCES' });
+    const fake = fakeInstallSpawn({
+      versions: [{ status: null, signal: null, error: eacces, stdout: '', stderr: '' }],
+    });
+    installPinnedRailwayCli({ env: { PATH: RUNNER_PATH }, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile, sleep: () => {}, log: (m) => logs.push(m) });
+    assert.deepEqual(fake.commands(), [INSTALL, VERSION, REMOVE_STALE_LINK, INSTALL, VERSION]);
+    assert.match(logs[0], /attempt 1\/3 failed: installed Railway CLI did not run: spawnSync railway EACCES/);
+  });
+
+  it('rejects an installed CLI that reports a different version', () => {
+    const fake = fakeInstallSpawn({
+      versions: Array(3).fill({ status: 0, signal: null, error: null, stdout: 'railway 5.77.1\n', stderr: '' }),
+    });
+    assert.throws(
+      () => installPinnedRailwayCli({ env: { PATH: RUNNER_PATH }, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile, sleep: () => {}, log: () => {} }),
+      /installed Railway CLI reported "railway 5\.77\.1", expected 5\.30\.1/,
+    );
+  });
+
   it('fails with the npm error once every Railway CLI install attempt fails', () => {
-    let calls = 0;
+    // Real npm 11 output for this failure, footer last.
+    const failure = {
+      status: 1,
+      signal: null,
+      error: null,
+      stdout: '',
+      stderr: [
+        'npm error code 1',
+        'npm error path /opt/hostedtoolcache/node/24.22.2/x64/lib/node_modules/@railway/cli',
+        'npm error command failed',
+        'npm error command sh -c node ./npm-install/postinstall.js',
+        'npm error https://github.com/railwayapp/cli/releases/download/v5.30.1/railway-v5.30.1-x86_64-unknown-linux-gnu.tar.gz',
+        'npm error Error: Failed fetching the binary: Bad Gateway',
+        'npm error     at install (file:///opt/hostedtoolcache/node/24.22.2/x64/lib/node_modules/@railway/cli/npm-install/postinstall.js:30:9)',
+        'npm error A complete log of this run can be found in: /home/runner/.npm/_logs/2026-11-08T08_47_38_084Z-debug-0.log',
+        '',
+      ].join('\n'),
+    };
+    const fake = fakeInstallSpawn({ installs: [failure, failure, failure] });
     assert.throws(() => installPinnedRailwayCli({
       env: {},
-      spawn: () => {
-        calls += 1;
-        // Real npm 11 output for this failure, footer last.
-        return {
-          status: 1,
-          signal: null,
-          error: null,
-          stdout: '',
-          stderr: [
-            'npm error code 1',
-            'npm error path /opt/hostedtoolcache/node/24.22.2/x64/lib/node_modules/@railway/cli',
-            'npm error command failed',
-            'npm error command sh -c node ./npm-install/postinstall.js',
-            'npm error https://github.com/railwayapp/cli/releases/download/v5.30.1/railway-v5.30.1-x86_64-unknown-linux-gnu.tar.gz',
-            'npm error Error: Failed fetching the binary: Bad Gateway',
-            'npm error     at install (file:///opt/hostedtoolcache/node/24.22.2/x64/lib/node_modules/@railway/cli/npm-install/postinstall.js:30:9)',
-            'npm error A complete log of this run can be found in: /home/runner/.npm/_logs/2026-11-08T08_47_38_084Z-debug-0.log',
-            '',
-          ].join('\n'),
-        };
-      },
+      spawn: fake.spawn,
+      readLink: fake.readLink, removeFile: fake.removeFile,
       sleep: () => {},
       log: () => {},
     }), /installation failed \(1\): npm error Error: Failed fetching the binary: Bad Gateway/);
-    assert.equal(calls, 3);
+    assert.equal(fake.commands().filter(([, args]) => args[0] === 'install').length, 3);
   });
 
   it('retries GitHub state reads without exposing Railway capabilities', () => {

@@ -8,7 +8,7 @@ import {
   neighboursOf,
 } from '../shared/country-adjacency.ts';
 
-const VALID = new Set(Object.keys(JSON.parse(readFileSync(new URL('../shared/iso2-to-iso3.json', import.meta.url), 'utf8'))));
+const VALID = new Set(Object.keys(JSON.parse(readFileSync(new URL('../scripts/shared/iso2-to-iso3.json', import.meta.url), 'utf8'))));
 const pairKey = (a: string, b: string) => [a, b].sort().join('-');
 const landNeighbours = (code: string) => LAND_BORDER_PAIRS
   .filter(([a, b]) => a === code || b === code)

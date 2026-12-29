@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Upgrade MCP Access — WorldMonitor</title>
+    <style>
+      *{box-sizing:border-box;margin:0;padding:0}
+      [hidden]{display:none!important}
+      body{font-family:ui-monospace,'SF Mono','Cascadia Code','JetBrains Mono',monospace;background:#0a0a0a;color:#e8e8e8;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:1.5rem}
+      .wm-logo{display:flex;align-items:center;gap:.5rem;margin-bottom:2rem;text-decoration:none}
+      .wm-logo:focus-visible{outline:2px solid #3fb894;outline-offset:4px}
+      .wm-logo svg{color:#3fb894}
+      .wm-logo-text{font-size:.75rem;color:#a3a3a3;letter-spacing:.1em;text-transform:uppercase}
+      .card{width:100%;max-width:460px;background:#111;border:1px solid #262626;padding:2rem}
+      .heading{font-size:1.05rem;color:#fff;font-weight:600;margin-bottom:.4rem;line-height:1.35}
+      .sub{font-size:.82rem;color:#b5b5b5;line-height:1.55}
+      .badge{display:inline-block;font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:#6ee7b7;border:1px solid #1f5c4a;background:#0e241d;padding:.2rem .5rem;margin-bottom:.85rem}
+      .price-box{margin:1.25rem 0;padding:1rem;background:#161616;border:1px solid #2a2a2a}
+      .price-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem .6rem}
+      .price-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem}
+      .price-amount{font-size:1.65rem;font-weight:700;color:#fff;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+      .price-period{font-size:.82rem;color:#a3a3a3}
+      .price-standard{font-size:.82rem;color:#8a8a8a;text-decoration:line-through;font-variant-numeric:tabular-nums;margin-left:.2rem}
+      .price-savings{font-size:.68rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#6ee7b7;border:1px solid #1f5c4a;background:#0e241d;padding:.18rem .48rem;white-space:nowrap}
+      .price-caption{font-size:.78rem;color:#b5b5b5;margin-top:.45rem;line-height:1.45}
+      hr{border:none;border-top:1px solid #262626;margin:1.25rem 0}
+      .feature-label{font-size:.7rem;text-transform:uppercase;letter-spacing:.1em;color:#a3a3a3;margin-bottom:.65rem}
+      .feature-list{list-style:none}
+      .feature-list li{font-size:.8rem;color:#d4d4d4;padding:.24rem 0;display:flex;align-items:flex-start;gap:.55rem;line-height:1.45}
+      .feature-list li::before{content:'→';color:#3fb894;flex-shrink:0}
+      .account-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;margin-top:1.1rem;font-size:.76rem;color:#a3a3a3;line-height:1.45}
+      .account-email{color:#e8e8e8;word-break:break-all}
+      .link-btn{background:transparent;border:none;color:#6ee7b7;font-family:inherit;font-size:.76rem;cursor:pointer;text-decoration:underline;padding:.2rem 0;width:auto;margin:0}
+      .link-btn:hover{color:#a7f3d0}
+      .link-btn:focus-visible{outline:2px solid #3fb894;outline-offset:3px}
+      .primary-btn{width:100%;margin-top:1.25rem;padding:.82rem 1rem;background:#1d6f57;color:#fff;border:1px solid #2d8a6e;font-family:inherit;font-size:.9rem;cursor:pointer;font-weight:600;letter-spacing:.01em;border-radius:0;text-align:center;text-decoration:none;display:inline-block}
+      .primary-btn:hover{background:#195f4b}
+      .primary-btn:disabled{opacity:.55;cursor:default}
+      .primary-btn:focus-visible{outline:2px solid #6ee7b7;outline-offset:3px}
+      .secondary-btn{width:100%;margin-top:.75rem;padding:.72rem 1rem;background:#1a1a1a;color:#e8e8e8;border:1px solid #3a3a3a;font-family:inherit;font-size:.84rem;cursor:pointer;font-weight:500;text-align:center;text-decoration:none;display:inline-block}
+      .secondary-btn:hover{background:#222;border-color:#525252}
+      .secondary-btn:focus-visible{outline:2px solid #6ee7b7;outline-offset:3px}
+      .checkout-consent{font-size:.72rem;color:#a3a3a3;margin-top:1.1rem;line-height:1.5}
+      .checkout-consent-link{color:#6ee7b7;text-decoration:underline}
+      .checkout-consent-link:hover{color:#a7f3d0}
+      .checkout-consent-link:focus-visible{outline:2px solid #3fb894;outline-offset:2px}
+      #checkoutConsentSlot + .primary-btn{margin-top:.75rem}
+      .alert{margin-top:.85rem;padding:.75rem;background:#241212;border:1px solid #7f1d1d;color:#fecaca;font-size:.78rem;line-height:1.5}
+      .alert a{color:#fca5a5;text-decoration:underline}
+      .notice{margin-top:.85rem;padding:.75rem;background:#1d190e;border:1px solid #78350f;color:#fde68a;font-size:.78rem;line-height:1.5}
+      .success-pill{display:inline-block;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:#6ee7b7;border:1px solid #1f5c4a;background:#0e241d;padding:.2rem .55rem;margin-bottom:.75rem}
+      .spinner{display:inline-block;width:.85em;height:.85em;border:2px solid #333;border-top-color:#3fb894;border-radius:50%;animation:spin .9s linear infinite;vertical-align:-.1em;margin-right:.55em}
+      @keyframes spin{to{transform:rotate(360deg)}}
+      .footer{font-size:.74rem;color:#8a8a8a;text-align:center;margin-top:1.25rem}
+      .footer a{color:#a3a3a3;text-decoration:none}
+      .footer a:hover{color:#e8e8e8;text-decoration:underline}
+      .footer a:focus-visible{outline:2px solid #3fb894;outline-offset:3px}
+      @media (pointer:coarse){.primary-btn,.secondary-btn,.link-btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center}}
+      @media (max-width:480px){body{padding:1rem}.card{padding:1.35rem}.price-amount{font-size:1.4rem}.price-period,.price-standard{font-size:.76rem}.price-standard{margin-left:.1rem}}
+    </style>
+  </head>
+  <body>
+    <a href="https://www.worldmonitor.app" class="wm-logo" target="_blank" rel="noopener">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      <span class="wm-logo-text">WorldMonitor MCP</span>
+    </a>
+
+    <main class="card" id="card">
+      <div id="loadingView" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <span class="sub" id="loadingText">Checking your MCP account…</span>
+      </div>
+
+      <div id="signInView" hidden>
+        <div class="badge">MCP Account</div>
+        <h1 class="heading" id="signInTitle">Sign in to view your MCP upgrade</h1>
+        <p class="sub" id="signInSubtitle">Sign in with the World Monitor account connected to your MCP client to view your eligible Pro plan options and activate instant access.</p>
+        <hr />
+        <p class="feature-label">What Pro unlocks for MCP</p>
+        <ul class="feature-list">
+          <li>All live-fetch &amp; AI-synthesized MCP tools (world brief, country brief, airspace, maritime)</li>
+          <li>Interactive MCP App views (News Dashboard, Country Brief, Market Radar)</li>
+          <li>50 MCP requests/day with instant activation — no OAuth reconnect required</li>
+        </ul>
+        <p class="notice" id="signInMessage" role="status" hidden></p>
+        <button type="button" class="primary-btn" id="signInBtn">Sign in with World Monitor</button>
+      </div>
+
+      <div id="eligibleView" hidden>
+        <div class="badge">MCP Account Rate</div>
+        <h1 class="heading" id="offerTitle">Upgrade to WorldMonitor Pro</h1>
+        <p class="sub" id="offerSubtitle">Unlock all live intelligence tools, interactive panels, and higher daily allowances on your connected MCP account.</p>
+        <div class="price-box">
+          <div class="price-row">
+            <div class="price-main">
+              <span class="price-amount" id="offerPrice"></span>
+              <span class="price-period" id="offerPeriod"></span>
+              <span class="price-standard" id="offerStandardPrice" hidden></span>
+            </div>
+            <span class="price-savings" id="offerSavings" hidden></span>
+          </div>
+          <p class="price-caption" id="offerCaption">Available for accounts connected through a supported MCP client. Cancel anytime.</p>
+        </div>
+        <p class="feature-label">Included with Pro</p>
+        <ul class="feature-list">
+          <li>All live-fetch &amp; AI-synthesized MCP tools (world brief, country brief, airspace, maritime)</li>
+          <li>Interactive MCP App views (News Dashboard, Country Brief, Market Radar)</li>
+          <li>50 MCP requests/day with instant activation — no OAuth reconnect required</li>
+          <li>Full WorldMonitor Pro web dashboard access</li>
+        </ul>
+        <hr />
+        <div class="account-bar">
+          <span>Signed in as <strong class="account-email" id="eligibleEmail"></strong></span>
+          <button type="button" class="link-btn" data-switch-account>Switch account</button>
+        </div>
+        <div id="checkoutConsentSlot"></div>
+        <button type="button" class="primary-btn" id="checkoutBtn">Continue to checkout</button>
+        <div class="alert" id="checkoutError" role="alert" hidden></div>
+      </div>
+
+      <div id="pollingView" hidden>
+        <div role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <span class="heading" style="display:inline">Confirming your Pro activation…</span>
+        </div>
+        <p class="sub" style="margin-top:.75rem" id="pollingSub">We received your checkout return and are waiting for payment confirmation. This usually takes a few seconds.</p>
+        <div class="account-bar">
+          <span>Signed in as <strong class="account-email" id="pollingEmail"></strong></span>
+          <button type="button" class="link-btn" data-switch-account>Switch account</button>
+        </div>
+      </div>
+
+      <div id="timeoutView" hidden>
+        <h1 class="heading">Activation is not confirmed yet</h1>
+        <p class="sub">We haven’t confirmed Pro activation for this account yet. Check status again in a moment — once active, your MCP access updates automatically with no reconnect needed.</p>
+        <div class="account-bar">
+          <span>Signed in as <strong class="account-email" id="timeoutEmail"></strong></span>
+          <button type="button" class="link-btn" data-switch-account>Switch account</button>
+        </div>
+        <button type="button" class="primary-btn" id="recheckStatusBtn">Check activation status</button>
+        <a href="https://www.worldmonitor.app/dashboard" class="secondary-btn">Open WorldMonitor Dashboard</a>
+      </div>
+
+      <div id="activeView" hidden>
+        <div class="success-pill">Active</div>
+        <h1 class="heading" id="activeTitle">WorldMonitor Pro is active</h1>
+        <p class="sub" id="activeBody">Return to your MCP client and retry your request — no reconnect or re-authorization is needed.</p>
+        <p class="notice" id="nonceExpiredNotice" hidden>Your previous authorization link expired. Open your MCP client and start Connect again to finish linking your account.</p>
+        <div class="account-bar">
+          <span>Signed in as <strong class="account-email" id="activeEmail"></strong></span>
+          <button type="button" class="link-btn" data-switch-account>Switch account</button>
+        </div>
+        <a id="finishConnectBtn" class="primary-btn" href="#" hidden>Finish connecting your MCP client →</a>
+        <a href="https://www.worldmonitor.app/dashboard" class="secondary-btn" id="openDashboardBtn">Open WorldMonitor Dashboard</a>
+      </div>
+
+      <div id="ineligibleView" hidden>
+        <h1 class="heading" id="ineligibleTitle">MCP connection required</h1>
+        <p class="sub" id="ineligibleBody"></p>
+        <div class="account-bar">
+          <span>Signed in as <strong class="account-email" id="ineligibleEmail"></strong></span>
+          <button type="button" class="link-btn" data-switch-account>Switch account</button>
+        </div>
+        <a id="ineligiblePrimaryLink" class="primary-btn" href="https://www.worldmonitor.app/docs/mcp-quickstart">Connect an MCP client</a>
+        <a id="ineligibleSecondaryLink" class="secondary-btn" href="https://www.worldmonitor.app/pro">View public plans</a>
+      </div>
+
+      <div id="errorView" hidden>
+        <h1 class="heading" id="errorTitle">Temporarily unavailable</h1>
+        <p class="sub" id="errorBody">Could not verify your account right now. Please try again in a moment.</p>
+        <div class="account-bar" id="errorAccountBar" hidden>
+          <span>Signed in as <strong class="account-email" id="errorEmail"></strong></span>
+          <button type="button" class="link-btn" data-switch-account>Switch account</button>
+        </div>
+        <button type="button" class="primary-btn" id="retryBtn">Try again</button>
+      </div>
+    </main>
+
+    <p class="footer">
+      <a href="https://www.worldmonitor.app" target="_blank" rel="noopener">worldmonitor.app</a>
+      &middot;
+      <a href="https://www.worldmonitor.app/docs/mcp-quickstart" target="_blank" rel="noopener">MCP quickstart</a>
+    </p>
+
+    <script type="module" src="/src/mcp-upgrade-main.ts" nonce="wm-static-bootstrap"></script>
+  </body>
+</html>

@@ -76,11 +76,54 @@ function embedKeyPrefix(plaintext: string): string {
   return plaintext.slice(0, 9);
 }
 
+/** Same cap as `MAX_ALLOWED_ORIGINS` in convex/embedKeys.ts. */
+const MAX_EMBED_ORIGINS = 10;
+
+/**
+ * Parse the Settings "allowed websites" field into bare origins.
+ *
+ * Entries are separated by spaces, new lines, or a comma before the next
+ * `http(s)://`. A pasted page URL is reduced to its origin, because that is
+ * the only part the browser reports for the embedding page. Returns `[]` for a blank field, which means any website.
+ * Throws a user-facing message for an entry that has no http(s) scheme.
+ */
+export function parseEmbedAllowedOrigins(text: string): string[] {
+  const origins = new Set<string>();
+  // A comma separates sites only where the next one starts with a scheme, so a
+  // pasted page URL like `https://site.example/r?ids=1,2` stays whole.
+  const entries = text
+    .split(/\s+/)
+    .flatMap((token) => token.split(/,(?=https?:\/\/)/i))
+    .map((entry) => entry.replace(/^,+|,+$/g, ''));
+  for (const entry of entries) {
+    if (!entry) continue;
+    let url: URL;
+    try {
+      url = new URL(entry);
+    } catch {
+      throw new Error(`"${entry}" is not a website address. Enter it as https://example.com.`);
+    }
+    // `new URL` accepts a comma in the host, so two sites joined by a comma
+    // with no scheme on the second would become one host no browser reports.
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !/^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])$/.test(url.hostname)) {
+      throw new Error(`"${entry}" is not a website address. Enter it as https://example.com.`);
+    }
+    origins.add(url.origin);
+  }
+  if (origins.size > MAX_EMBED_ORIGINS) {
+    throw new Error(`An embed key can list at most ${MAX_EMBED_ORIGINS} websites.`);
+  }
+  return [...origins];
+}
+
 /**
  * Create a new embed key for the current user.
  * Returns the full plaintext key (shown once) and metadata.
+ *
+ * `allowedOrigins` limits the websites that may embed with the key. Empty
+ * means any website.
  */
-export async function createEmbedKey(name: string): Promise<CreateEmbedKeyResult> {
+export async function createEmbedKey(name: string, allowedOrigins: string[] = []): Promise<CreateEmbedKeyResult> {
   const userId = getCurrentClerkUser()?.id;
   if (!userId) throw new Error('Sign in to create an embed key.');
 
@@ -95,7 +138,12 @@ export async function createEmbedKey(name: string): Promise<CreateEmbedKeyResult
     signal: createTimeoutSignal(60_000),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ name: name.trim(), keyPrefix, keyHash }),
+    body: JSON.stringify({
+      name: name.trim(),
+      keyPrefix,
+      keyHash,
+      ...(allowedOrigins.length > 0 ? { allowedOrigins } : {}),
+    }),
   }));
   assertAccountStillCurrent(userId, 'creating the embed key');
   const result = await settleAccountOperation(userId, 'creating the embed key', () => response.json().catch(() => null));

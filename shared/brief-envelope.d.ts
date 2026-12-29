@@ -69,6 +69,8 @@ export interface BriefThread {
   tag: string;
   /** One-sentence teaser, no trailing period required. */
   teaser: string;
+  /** Version 5 only: this thread comes from a story left in English. See BriefStory.lang. */
+  lang?: 'en';
 }
 
 export interface BriefDigest {
@@ -150,6 +152,12 @@ export interface BriefStory {
   clusterId?: string;
   /** Per-user LLM-generated rationale. */
   whyMatters: string;
+  /**
+   * Version 5 only: the story could not be translated, so its category,
+   * headline, description and whyMatters are the English originals. Absent on
+   * a translated story. Renderers must mark the text as English, left to right.
+   */
+  lang?: 'en';
 }
 
 export interface BriefData {

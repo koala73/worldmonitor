@@ -13,7 +13,8 @@ export const config = { runtime: 'edge' };
 import { getHeaderApiKey, USER_API_KEY_GATEWAY_VALIDATION_ERROR, validateApiKey } from '../../../../_api-key.js';
 // @ts-expect-error — JS module, no declaration file
 import { getCorsHeaders } from '../../../../_cors.js';
-import { renderBillingVerificationDenial } from '../../../../../server/_shared/entitlement-check';
+import { getEntitlements, renderBillingVerificationDenial } from '../../../../../server/_shared/entitlement-check';
+import { resolveWebhookPlanLimits } from '../../../../../shared/webhook-limits';
 import { validateUserApiKey } from '../../../../../server/_shared/user-api-key';
 import { checkFailClosedScopedIpRateLimit } from '../../../../../server/_shared/rate-limit';
 import { resolvePremiumCallerIdentity } from '../../../../../server/_shared/premium-check';
@@ -44,6 +45,7 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   const apiKeyResult = await validateApiKey(req, { forceKey: true });
+  let quotaUserId: string | undefined;
   if (apiKeyResult.error === USER_API_KEY_GATEWAY_VALIDATION_ERROR) {
     const validationGuard = await checkFailClosedScopedIpRateLimit(
       req, 'user-api-key:pre-auth-validation', 600, '60 s', cors,
@@ -67,6 +69,7 @@ export default async function handler(req: Request): Promise<Response> {
     }
     apiKeyResult.valid = true;
     apiKeyResult.credential = credential;
+    quotaUserId = userKey.userId;
   }
   if (apiKeyResult.required && !apiKeyResult.valid) {
     return new Response(JSON.stringify({ error: apiKeyResult.error ?? 'API key required' }), {
@@ -107,6 +110,23 @@ export default async function handler(req: Request): Promise<Response> {
     headers: { ...cors, 'Content-Type': 'application/json' },
   });
 
+  // Backfill plan metadata onto legacy records during rotate-secret/reactivate
+  // so the delivery worker can resolve live entitlements for older records.
+  let planBackfill: Partial<Pick<WebhookRecord, 'ownerUserId' | 'planKey' | 'dailyDeliveryLimit'>> = {};
+  if (quotaUserId) {
+    const ent = await getEntitlements(quotaUserId).catch(() => null);
+    if (ent && !ent.verificationUnavailable) {
+      const limits = resolveWebhookPlanLimits(ent);
+      planBackfill = {
+        ownerUserId: quotaUserId,
+        ...(ent.planKey ? { planKey: ent.planKey } : {}),
+        dailyDeliveryLimit: limits.dailyDeliveries,
+      };
+    } else {
+      planBackfill = { ownerUserId: quotaUserId };
+    }
+  }
+
   let ownerHash: string | null = null;
   let newSecret: string | null = null;
   for (let attempt = 0; attempt < PERSIST_ATTEMPTS; attempt += 1) {
@@ -122,10 +142,10 @@ export default async function handler(req: Request): Promise<Response> {
     let next: WebhookRecord;
     if (action === 'rotate-secret') {
       newSecret ??= await generateSecret();
-      next = { ...record, secret: newSecret };
+      next = { ...record, ...planBackfill, secret: newSecret };
     } else {
       const { deactivatedAt: _deactivatedAt, ...revived } = record;
-      next = { ...revived, active: true, failureCount: 0 };
+      next = { ...revived, ...planBackfill, active: true, failureCount: 0 };
     }
 
     const outcome = await persistWebhook(subscriberId, raw, next, record.ownerTag);

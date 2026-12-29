@@ -31,17 +31,19 @@ description: "World Monitor 通知系统 API 完整参考：涵盖通知渠道�
 
 | action | 用途 |
 |--------|---------|
-| `create-pairing-token` | 生成一次性配对令牌(可选 `variant`),供移动端 / Tauri 客户端绑定推送渠道。 |
+| `create-pairing-token` | 生成一次性 Telegram 配对令牌(可选 `variant`)。用户向 WorldMonitor 机器人发送 `/start <token>` 并确认后,机器人将该聊天绑定为 `telegram` 渠道。 |
 | `set-channel` | 注册或更新渠道。对于 `webhook` 渠道,`webhookEnvelope` URL 仅接受 HTTPS,不得解析到私有/回环地址,并在存储前使用 AES-256-GCM 加密。可选字段:`email`、`webhookLabel`(截断至 100 字符)。 |
 | `set-web-push` | 为已登录用户注册浏览器 Web Push 订阅。 |
 | `delete-channel` | 按类型移除渠道(`email`、`webhook`、`telegram`、`web-push` 等)。 |
-| `set-alert-rules` | 一次性替换调用方的告警规则集合。 |
+| `set-alert-rules` | 一次性替换调用方的告警规则集合。可选 `enabledIntent`：`keep` 保留规则当前存储的 `enabled`，忽略请求中的值；`connect`（正在连接一个渠道）还会在规则尚无已存储渠道时开启告警。免费方案若会拒绝这次开启，规则保持关闭。响应包含存储后的 `enabled`；当 `connect` 保存做出该判断时，还包含 `firstChannel`（`on` 或 `held`），`held` 时附带含能力 `code` 和 `message` 的 `reason`。 |
 | `set-quiet-hours` | 设置"勿扰"时间窗口。 |
 | `set-digest-settings` | 配置摘要发送节奏和渠道路由。 |
 
-所有 action 均要求 Clerk bearer + PRO,且此处的 PRO 特指**已计费的权益记录**(`tier >= 1`)。与网关的 tier-1 REST 权限检查不同,仅有 `pro` 角色但没有权益记录的 Clerk 会话**不满足**要求:通知投递在 Convex 内部还会被再次校验(`assertProEntitlement`),因此边缘层直接返回清晰的 `403 pro_required`,而不是让请求在更深层以更无用的错误失败。无效的 action 返回 `400 Unknown action`。请求通过 `RELAY_SHARED_SECRET` 转发至 Convex。
+所有 action 均要求 Clerk bearer 令牌,但并非都要求 Pro:已确认的免费账户通过同样的 action 使用**免费告警阶梯**。免费规则仅限 `critical` 敏感度、`realtime` 摘要模式以及 `email` 与 `web_push` 渠道。国家上限 3 个按整个账户计算:账户所有已启用规则的国家合并后最多 3 个,因此一个变体占满 3 个国家后,其他变体无法再加入第 4 个国家。已启用的规则必须至少列出一个国家,因为全球范围告警是 Pro 功能。注册摘要试用期内,免费账户还可选择 `daily` 摘要和 AI 摘要,此时 `daily` 规则可以不列出国家。付费阶梯需要**已计费的权益记录**(`tier >= 1`)。与网关的 tier-1 REST 权限检查不同,仅有 `pro` 角色但没有权益记录的 Clerk 会话按免费阶梯处理。
 
-仅当权益被确认为非 Pro 时,没有已计费权益记录的调用方才会收到 `403 pro_required`。当权益校验本身处于不确定状态时,本端点的权限检查改为遵循共享的计费校验契约:对 `entitlement_verification_unavailable` / `renewal_verification_pending` / `renewal_verification_failed` 返回带 `Retry-After` 和 `X-Billing-Verification` 的 `503`;对已确认失效的订阅返回 `403 subscription_lapsed`。参见[错误处理](/zh/usage-errors)。
+Convex 会按调用方的阶梯校验每一次写入。超出阶梯的写入返回 `402`,`error` 为对应阶梯的代码(`ALERT_CHANNEL_UPGRADE_REQUIRED`、`ALERT_SENSITIVITY_UPGRADE_REQUIRED`、`ALERT_DIGEST_MODE_UPGRADE_REQUIRED`、`ALERT_COUNTRIES_UPGRADE_REQUIRED` 或 `AI_DIGEST_UPGRADE_REQUIRED`),并附带 `message` 和 `upgradeUrl`。适用时,响应体还包含 `limit`(国家上限)或 `value`(被拒绝的渠道、敏感度或摘要模式);`AI_DIGEST_UPGRADE_REQUIRED` 两者都不包含。未列出国家的已启用免费规则(试用期内的 `daily` 规则除外)改为返回 `400 ALERT_COUNTRY_SCOPE_REQUIRED`,因为选择国家即可解决,无需付费。关注站点卫星告警、水库水位告警和情报发现仅限 Pro,否则返回 `402 PRO_REQUIRED`。Convex 按写入中发送的字段校验,与 `enabled` 无关。停用请求若重新发送付费渠道、敏感度或摘要模式、超过上限的国家,或 Pro 专属事件类型、轨道站点或水库,会像其他写入一样被拒绝;只有国家范围检查和账户级国家计数会跳过已停用的规则。已降级的调用方停用已保存的规则时,应使用只包含 `variant` 和 `enabled: false` 的 `set-notification-config`,因为未发送的已存字段不会被再次校验。边缘层仅在以下情况自行返回 `403 pro_required`(附带 `reason: "channel_not_in_plan"`、`channel`、`message` 和 `upgradeUrl`):免费调用方的 `create-pairing-token`(Telegram)、为免费阶梯之外的渠道调用 `set-channel`,以及 `send-test`。无效的 action 返回 `400 Unknown action`。请求通过 `RELAY_SHARED_SECRET` 转发至 Convex。
+
+仅当权益被确认为非 Pro 时,没有已计费权益记录的调用方才会按免费阶梯处理。当权益校验本身处于不确定状态时,本端点的权限检查改为遵循共享的计费校验契约:对 `entitlement_verification_unavailable` / `renewal_verification_pending` / `renewal_verification_failed` 返回带 `Retry-After` 和 `X-Billing-Verification` 的 `503`。服务方已确认的订阅失效(`subscription_lapsed`)或扣款失败导致的暂停(`payment_failed`)在此不会被拒绝:该账户与其他 tier-0 调用方一样走免费阶梯,因此仍可停用或删除其规则。参见[错误处理](/zh/usage-errors)。
 
 客户端在向用户暴露失败之前,应至少按 `Retry-After` 重试一次该 `503` —— 仪表盘自身的服务层(`src/services/notification-channels.ts`)会执行且仅执行一次有界重试。对 `entitlement_verification_unavailable` 而言,早于 `Retry-After` 的重试是无意义的:该结果在服务端会被短时负缓存,提前重试只会拿到同一个结果。另外两个 `renewal_verification_*` 代码不会被负缓存,但其延迟对应真实的计费提供方复核或冷却期,因此提前重试同样只会得到相同状态。
 
@@ -65,7 +67,7 @@ description: "World Monitor 通知系统 API 完整参考：涵盖通知渠道�
 
 - **成像窗口**:每天关注站点刷新后,若开放光学或雷达卫星(Sentinel-2、Landsat、Sentinel-1 等开放存档)将在未来 24 小时内对某站点成像,该站点会发出告警。商业、气象和军用卫星不会触发告警。每次过境只告警一次。同一站点在一次刷新中的所有新过境合并为一条告警,且每个站点每 12 小时最多发送一条成像窗口告警。
 - **已确认变化**:当站点的雷达变化标记变为已确认(即后续过境再次出现影像统计变化)时发出告警。仅处于 raised 状态的标记不会告警,保持已确认状态的标记也不会重复告警。每个站点每 24 小时最多发送一条变化告警,超过七天的确认不会告警。变化检测处于审核期间时,不发送任何变化告警。
-- **严重级别**:始终为 `critical`。与其他队列事件一样,只投递给实时规则,不进入摘要。
+- **严重级别**:`orbital_imaging_window` 为 `medium`,`orbital_site_change` 为 `high`。两者均非 `critical`,因此都不会突破静默时段:默认的仅 critical 覆盖和 `silence_all` 都会将其静默,`batch_on_wake` 在启用批处理时会将其保留并在静默时段结束时随批次发送(未启用批处理时则回退为仅 critical 处理并将其静默)。在静默时段之外,即使灵敏度为仅 critical,它们也会送达实时规则,因为过滤条件是事件类型和按关注站点的选择加入。与其他队列事件一样,只投递给实时规则,不进入摘要。
 - **范围**:`orbitalSites` 接受关注站点 id,例如 `chokepoint:hormuz_strait` 或 `conflict-zone:sudan`,每条规则最多 25 个。更长的列表或格式错误的 id 返回 `400 ORBITAL_SITES_INVALID`。请求任一事件类型或列出站点需要 Pro 权益,否则返回 `402 PRO_REQUIRED`。`countries` 范围不会过滤这些事件。
 - **载荷**:`title`、`source`(`Orbital Watch`)、`siteId`、`siteName`、`triggeredAt`,以及标识一次告警、在中继重发时保持不变的 `coalesceKey`。成像窗口告警另含 `windows`,最多五次过境,每项含 `noradId`、`name`、`profileId`、`category` 和 `time`。变化告警另含确认变化的存档场景 `itemId` 以及 `platform`。
 
@@ -79,10 +81,22 @@ description: "World Monitor 通知系统 API 完整参考：涵盖通知渠道�
 - **测量日期**:水位来自 NASA ICESat-2 激光雷达,过境约两个月后才到达仪表盘。水库获得新的测量日期时发送一次告警,从不按时钟发送,标题和 `measuredAt` 给出该日期。没有有效测量日期的事件不匹配任何规则。上线后的首次采集只记录当前测量值,因此不会就历史数据告警。
 - **基线**:季节基线是战略水位采集器已计算的那一个(`scripts/_reservoir-levels.mjs` 中的 `seasonalBaseline`);告警只携带其判断,不新增第二套基线。
 - **严重级别**:`medium`。数天前测得的水位从不紧急,因此该告警不会突破静默时段:默认的仅 critical 覆盖和 `silence_all` 都会将其静默,`batch_on_wake` 会将其保留并在静默时段结束时随批次发送。在静默时段之外,即使灵敏度为仅 critical,它也会送达实时规则,因为过滤条件是按水库的选择加入和规则自己的阈值。只投递给实时规则,不进入摘要。
-- **范围**:`countries` 范围不会过滤该事件。无效设置返回 `400 RESERVOIR_ALERT_INVALID`。请求该事件类型或列出水库需要 Pro 权益。已确认的非 Pro 调用方会从公开端点得到 `403 pro_required`;`402 PRO_REQUIRED` 是其背后 Convex 层的响应。
+- **范围**:`countries` 范围不会过滤该事件。无效设置返回 `400 RESERVOIR_ALERT_INVALID`。请求该事件类型或列出水库需要 Pro 权益,否则返回 `402 PRO_REQUIRED`。
 - **载荷**:`title`、`source`(`NASA ICESat-2 lidar`)、`reservoirId`、`reservoirName`、`reservoirCountry`、`measuredAt`(`YYYY-MM-DD`)、`levelM`(高于 EGM2008 大地水准面的米数)、`percentOfRange`、`seasonalAnomalyM`、`seasonalZ`、`beyondSeasonalBaseline`,以及标识一次测量、在中继重发时保持不变的 `coalesceKey`。
 
 `POST /api/notify` 拒绝该事件类型:只有水库采集器会发布它。
+
+## 情报发现告警
+
+只有当 Pro 规则的 `eventTypes` 列出 `intelligence_finding` 时,规则才会收到它。在设置中对应 **Intelligence findings** 开关。`eventTypes` 为空的规则不会收到它,列出它也不会缩小规则的其他告警范围。发现由 World Monitor 的服务器生成,因此即使没有打开仪表盘标签页,也会送达规则列出的每个渠道。
+
+- **触发时机**:World Monitor 每 5 分钟对每个版本的新闻摘要和军机快照运行仪表盘的关联检测器。发现分为五种类型:`convergence`(多类来源报道同一事件)、`triangulation`(独立来源以最近 60 分钟内的报道互相印证一个事件)、`velocity_spike`(某个话题的报道量激增)、`military_surge`(某战区军机活动异常)和 `foreign_presence`(外国军机在某地区集中)。军事类发现来自 `full` 版本。规则只收到其自身版本的发现。
+- **重复**:持续发展的事件、持续激增的话题或仍在进行的激增保持同一个 `findingId`,因此只告警一次。只有当发现的严重级别升到高于此前发送过的所有级别时(例如变为 `critical`),才会再次告警。激增中断后再次出现,视为新的发现。
+- **严重级别**:新闻类发现的严重级别取决于检测器的置信度:0.9 及以上为 `critical`,0.75 及以上为 `high`,其余为 `medium`。军事类发现沿用仪表盘为其显示的严重级别。发现与其他告警一样遵循规则的灵敏度和静默时段,因此只接收 critical 事件的实时规则只会收到 critical 发现。只投递给实时规则,不进入摘要。
+- **范围**:`countries` 范围不会过滤该事件。请求该事件类型需要 Pro 权益,已不再是 Pro 的账户,其已有规则也不再收到发现。
+- **载荷**:`title`、`description`、`source`(`WorldMonitor correlation engine`)、`findingId`、`findingType`、`confidence`(0 到 1,保留两位小数),以及等于 `findingId`、在中继重发时保持不变的 `coalesceKey`。发现与某个事件相关时,包含该事件的主要文章 `link`。外国军机存在类发现在已知时包含运营方国家 `countryCode`。
+
+`POST /api/notify` 拒绝该事件类型:只有情报发现采集器会发布它。
 
 ## 全国航空交通骤降告警
 
@@ -170,7 +184,7 @@ function verify(rawBody, headers, signingSecret) {
 
 面向 PRO 调用方的认证事件发布端点。要求 Clerk bearer 认证和有效的 PRO 权益,随后将接受的事件入队到通知队列。中继内部控制事件(如 `flush_quiet_held` 和 `channel_welcome`)为保留事件,会被拒绝。
 
-错误码:401(缺少/无效 JWT)、403 `pro_required`;与本文档中所有 Pro 门控端点一样,当权益校验本身处于不确定状态时遵循共享的计费校验契约:对 `entitlement_verification_unavailable` / `renewal_verification_pending` / `renewal_verification_failed` 返回带 `Retry-After` 和 `X-Billing-Verification` 的 `503`;对已确认失效的订阅返回 `403 subscription_lapsed`。参见[错误处理](/zh/usage-errors)。
+错误码:401(缺少/无效 JWT)、403 `pro_required`;与本文档中所有 Pro 门控端点一样,当权益校验本身处于不确定状态时遵循共享的计费校验契约:对 `entitlement_verification_unavailable` / `renewal_verification_pending` / `renewal_verification_failed` 返回带 `Retry-After` 和 `X-Billing-Verification` 的 `503`;对已确认失效的订阅返回 `403 subscription_lapsed`,对续费扣款失败而暂停的订阅返回 `403 payment_failed`。参见[错误处理](/zh/usage-errors)。
 
 - **幂等性**: 支持可选的 `Idempotency-Key`。使用相同 key 和相同请求体重试时,会重放原始入队响应,而不是再次发布通知。
 
@@ -204,7 +218,7 @@ function verify(rawBody, headers, signingSecret) {
 { "oauthUrl": "https://slack.com/oauth/v2/authorize?client_id=...&scope=incoming-webhook&..." }
 ```
 
-错误码:401(缺少/无效 JWT)、403 `pro_required`、503(OAuth 未配置或 Upstash 不可用)。此处的 503 **也可能**是可重试的计费校验拒绝 —— `entitlement_verification_unavailable` / `renewal_verification_pending` / `renewal_verification_failed`,并携带 `Retry-After` 和 `X-Billing-Verification`;已确认失效的订阅为 `403 subscription_lapsed`。由于配置错误导致的 503 不可重试,请依据 `code` 字段而非仅凭状态码分支。参见[错误处理](/zh/usage-errors)。
+错误码:401(缺少/无效 JWT)、403 `pro_required`、503(OAuth 未配置或 Upstash 不可用)。此处的 503 **也可能**是可重试的计费校验拒绝 —— `entitlement_verification_unavailable` / `renewal_verification_pending` / `renewal_verification_failed`,并携带 `Retry-After` 和 `X-Billing-Verification`;已确认失效的订阅为 `403 subscription_lapsed`,续费扣款失败而暂停的订阅为 `403 payment_failed`。由于配置错误导致的 503 不可重试,请依据 `code` 字段而非仅凭状态码分支。参见[错误处理](/zh/usage-errors)。
 
 ### `GET /api/slack/oauth/callback`
 

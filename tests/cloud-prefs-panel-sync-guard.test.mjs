@@ -34,12 +34,18 @@ function readSrc(path) {
 describe('cloud prefs panel sync guardrails', () => {
   it('notifies the running tab when cloud prefs are applied', () => {
     const cloudSyncSrc = readSrc('src/utils/cloud-prefs-sync.ts');
+    const cloudEventsSrc = readSrc('src/utils/cloud-prefs-events.ts');
     const appSrc = readSrc('src/App.ts');
 
     assert.match(
-      cloudSyncSrc,
+      cloudEventsSrc,
       /export const CLOUD_PREFS_APPLIED_EVENT = 'wm:cloud-prefs-applied'/,
-      'cloud prefs sync should expose a same-tab applied event',
+      'cloud prefs events should define the same-tab applied event',
+    );
+    assert.match(
+      cloudSyncSrc,
+      /export \{ CLOUD_PREFS_APPLIED_EVENT \}/,
+      'cloud prefs sync should re-export the same-tab applied event',
     );
     assert.match(
       cloudSyncSrc,
@@ -98,7 +104,7 @@ describe('cloud prefs panel sync guardrails', () => {
     );
     assert.match(
       cloudApplyHandler,
-      /if \(!tierReconciliationDeferred && !freeTierLimitsInvoked\) \{\s*this\.enforceFreeTierLimits\(cloudSyncVersion\);\s*\}[\s\S]*?this\.state\.disabledSources = new Set\(loadFromStorage<string\[\]>\(STORAGE_KEYS\.disabledFeeds, \[\]\)\);/,
+      /if \(!tierReconciliationDeferred && !freeTierLimitsInvoked\) \{\s*this\.enforceFreeTierLimits\(cloudSyncVersion\);\s*\}[\s\S]*?this\.state\.disabledSources = new Set\(loadDisabledFeedList\(damagedListFallback\)\);/,
       'a disabled-feeds-only cloud generation must defer during handoff or re-run the cap before reloading state',
     );
     // The legacy sweep must stay one-shot per browser: it cannot tell pre-marker
@@ -227,5 +233,95 @@ describe('cloud prefs panel sync guardrails', () => {
       /this\.enforceFreeTierLimits\(\);\s*this\.panelLayout\.healStoredTabSnapshots\(\);/,
       'the fallback callback must heal stored tab snapshots after clamping global panels',
     );
+  });
+});
+
+// Tab sync (#11141) wiring in App's auth subscription and teardown. The
+// driver's own behaviour runs for real in tests/tab-cloud-sync.test.mts;
+// these checks pin only the call order inside App, which no harness drives.
+describe('dashboard tab sync App wiring', () => {
+  const appSrc = readSrc('src/App.ts');
+
+  /** The source between `start` and the first `end` after it. */
+  function slice(start, end) {
+    const from = appSrc.indexOf(start);
+    assert.notEqual(from, -1, `missing: ${start}`);
+    const to = appSrc.indexOf(end, from + start.length);
+    assert.notEqual(to, -1, `missing after ${start}: ${end}`);
+    return appSrc.slice(from, to);
+  }
+
+  function assertOrder(src, calls, message) {
+    let at = -1;
+    for (const call of calls) {
+      const next = src.indexOf(call, at + 1);
+      assert.ok(next > at, `${message}: ${call} must follow ${calls.slice(0, calls.indexOf(call)).join(', ') || 'the start'}`);
+      at = next;
+    }
+  }
+
+  it('starts tab sync before cloud prefs records the sign-in', () => {
+    // Tab sync reads which account this browser's tabs came from; cloud
+    // prefs overwrites that once it records the new account.
+    // It starts before the handoff begins, and the handoff's cloud-prefs
+    // callback awaits that preparation before calling cloudPrefsSignIn.
+    const handoff = slice('this.pendingPreferenceHandoffGeneration = preferenceHandoffGeneration;', '        });\n');
+    assertOrder(
+      handoff,
+      [
+        'const tabSyncPrepared = this.startDashboardTabSync(userId);',
+        'void startAccountAuthHandoff({',
+        'await tabSyncPrepared.catch(',
+        'cloudPrefsSignIn(nextUserId, SITE_VARIANT',
+      ],
+      'sign-in',
+    );
+    assert.equal(handoff.split('this.startDashboardTabSync(').length, 2, 'tab sync starts once per sign-in');
+    const start = slice('private startDashboardTabSync(userId: string): Promise<void> {', '\n  }\n');
+    assertOrder(
+      start,
+      [
+        'dropSkippedCloudBlobValues();',
+        'startTabSyncForUser({',
+        'setCloudBlobApplyExclusions(TAB_SYNCED_BLOB_KEYS)',
+        'setCloudBlobApplyExclusions([])',
+      ],
+      'startDashboardTabSync',
+    );
+    const lazySrc = readSrc('src/services/tab-cloud-sync-lazy.ts');
+    const lazyStartFrom = lazySrc.indexOf('export async function startTabSyncForUser(');
+    assert.notEqual(lazyStartFrom, -1, 'missing startTabSyncForUser in tab-cloud-sync-lazy.ts');
+    const lazyStart = lazySrc.slice(lazyStartFrom, lazySrc.indexOf('\n}\n', lazyStartFrom));
+    assertOrder(
+      lazyStart,
+      ['prepareTabSyncSignIn(', 'options.onSyncReady();', 'mod.startTabSync('],
+      'startTabSyncForUser',
+    );
+    assertOrder(
+      lazyStart,
+      ['if (!willSync) {', 'mod.stopTabSync();', 'options.onSyncDisabledOrStopped();', 'return;'],
+      'a browser that will not sync lifts the exclusions',
+    );
+  });
+
+  it('files the departing account before cloud prefs signs out and lifts the exclusions', () => {
+    const signOut = slice('} else if (userId === null && _prevUserId !== null) {', '_prevUserId = userId;');
+    assertOrder(signOut, [
+      'signOutTabSync(this.panelLayout.getTabSyncHost(), _prevUserId);',
+      'cloudPrefsSignOut();',
+      'setCloudBlobApplyExclusions([]);',
+    ], 'sign-out');
+  });
+
+  it('treats a page that loads signed out as a departure, once', () => {
+    const settled = slice(
+      'if (userId === null && _prevUserId === null && !session.isPending && !_authSettledOnce) {',
+      '_prevUserId = userId;',
+    );
+    assertOrder(settled, ['signOutTabSync(this.panelLayout.getTabSyncHost());', 'if (!session.isPending) _authSettledOnce = true;'], 'load signed out');
+  });
+
+  it('stops tab sync when the App is destroyed', () => {
+    assert.match(slice('public destroy(): void {', '\n  }\n'), /\bstopTabSync\(\);/);
   });
 });

@@ -23,7 +23,7 @@ import { isMainModule } from './lib/main-module.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_PATH = 'public/data/countries-50m.json';
-export const MASK_PATHS = ['shared/orbital/land-coast-mask.data.js', 'scripts/shared/orbital/land-coast-mask.data.js'];
+export const MASK_PATHS = ['scripts/shared/orbital/land-coast-mask.data.js'];
 export const CELL_DEG = 0.25;
 const DILATE_CELLS = 1;
 

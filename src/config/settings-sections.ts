@@ -235,20 +235,29 @@ export function searchTerms(translate: Translate): (key: string) => readonly str
 }
 
 /**
+ * Case-folds for search. Normalizes to NFC so decomposed diacritics (including
+ * NFD `I\u0307` from macOS clipboards) match precomposed catalogue entries, and
+ * folds every Turkish/English form of `i` (`I`, `İ`, `ı`, `i\u0307`) to plain
+ * `i`: terms mix the UI language with English, and neither language's casing
+ * rules fit both.
+ */
+const foldCase = (text: string): string => text.normalize('NFC').replace(/[Iİı]|i\u0307/g, 'i').toLowerCase().normalize('NFC');
+
+/**
  * Keeps the rows whose label, description or keywords contain every word of
  * `query`, case-insensitively. `terms` gives every rendering of a key (see
  * searchTerms). Groups left empty are dropped. The account card and the
  * sign-in row always stay, so search never hides who is signed in.
  */
 export function searchNav(groups: readonly NavGroup[], query: string, terms: (key: string) => readonly string[]): NavSearch {
-  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const words = foldCase(query).split(/\s+/).filter(Boolean);
   let hits = 0;
   const kept: NavGroup[] = [];
   for (const group of groups) {
     const rows = group.rows.filter((row) => {
       if (row.kind === 'sign-in') return true;
       const keys = [row.labelKey, row.descKey, row.keywordsKey].filter((key) => key !== null);
-      const haystack = keys.flatMap(terms).join('\n').toLocaleLowerCase();
+      const haystack = foldCase(keys.flatMap(terms).join('\n'));
       const matched = words.every((word) => haystack.includes(word));
       if (matched) hits += 1;
       return matched || row.id === 'account';

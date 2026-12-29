@@ -59,6 +59,111 @@ export const AIRSPACE_KINDS = Object.freeze(['closure', 'tfr', 'prohibited', 're
 const TEXT_MAX = 280;
 const MAX_DRAWN_RADIUS_NM = 250;
 const UPCOMING_HORIZON_MS = 24 * 3600_000;
+const EARTH_RADIUS_NM = 3440.065;
+// FAA NMS synthesizes 36-sided (37-vertex closed) polygons for circular
+// notices, including whole-FIR 999 NM notices. Detect those rings so we store
+// { c, r } instead of 37 coordinate pairs and enforce MAX_DRAWN_RADIUS_NM.
+const SYNTHESIZED_CIRCLE_VERTICES = 37;
+const CIRCLE_MAX_RADIAL_DEVIATION = 0.12;
+// 36 uniform steps around 360° = 10°/step; allow mild geodesic distortion at
+// high latitudes while rejecting irregular polygons with angular gaps.
+const CIRCLE_STEP_DEG = 360 / (SYNTHESIZED_CIRCLE_VERTICES - 1);
+const CIRCLE_MAX_STEP_DEVIATION_DEG = 4;
+
+function haversineNm(a, b) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(b[1] - a[1]);
+  const dLon = toRad(b[0] - a[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.sin(dLon / 2) ** 2;
+  return EARTH_RADIUS_NM * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function bearingDeg(from, to) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const lat1 = toRad(from[1]);
+  const lat2 = toRad(to[1]);
+  const dLon = toRad(to[0] - from[0]);
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  return (Math.atan2(y, x) * 180) / Math.PI;
+}
+
+/**
+ * Detect an FAA-synthesized 37-vertex circular ring (equal radius and uniform
+ * ~10° angular progression) and return its center and radius in NM, or null
+ * for any genuine polygon.
+ */
+export function fitSynthesizedCircle(ring) {
+  if (!Array.isArray(ring) || ring.length !== SYNTHESIZED_CIRCLE_VERTICES) return null;
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  if (!validPosition(first) || !validPosition(last)) return null;
+  if (Math.abs(first[0] - last[0]) > 1e-3 || Math.abs(first[1] - last[1]) > 1e-3) return null;
+  const pts = ring.slice(0, -1);
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  for (const pt of pts) {
+    if (!validPosition(pt)) return null;
+    const [lon, lat] = pt;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+  }
+  let centerLon;
+  if (maxLon - minLon > 180) {
+    // Antimeridian-crossing ring: shift negative longitudes into [0, 360].
+    let sMin = Infinity;
+    let sMax = -Infinity;
+    for (const [lon] of pts) {
+      const shifted = lon < 0 ? lon + 360 : lon;
+      if (shifted < sMin) sMin = shifted;
+      if (shifted > sMax) sMax = shifted;
+    }
+    centerLon = (sMin + sMax) / 2;
+    if (centerLon > 180) centerLon -= 360;
+  } else {
+    centerLon = (minLon + maxLon) / 2;
+  }
+  const centerLat = (minLat + maxLat) / 2;
+  const center = [round(centerLon), round(centerLat)];
+  let sumD = 0;
+  const dists = new Array(pts.length);
+  const anglesDeg = new Array(pts.length);
+  for (let i = 0; i < pts.length; i++) {
+    const d = haversineNm(center, pts[i]);
+    dists[i] = d;
+    sumD += d;
+    anglesDeg[i] = bearingDeg(center, pts[i]);
+  }
+  const avgD = sumD / pts.length;
+  if (!Number.isFinite(avgD) || avgD <= 0) return null;
+  let maxDev = 0;
+  for (const d of dists) {
+    const dev = Math.abs(d - avgD) / avgD;
+    if (dev > maxDev) maxDev = dev;
+  }
+  if (maxDev >= CIRCLE_MAX_RADIAL_DEVIATION) return null;
+  // Require uniform ~10° monotonic angular progression so an irregular polygon
+  // whose vertices happen to sit on a circle with large gaps is never collapsed.
+  let sign = 0;
+  let sweepDeg = 0;
+  for (let i = 0; i < anglesDeg.length; i++) {
+    let delta = anglesDeg[(i + 1) % anglesDeg.length] - anglesDeg[i];
+    if (delta > 180) delta -= 360;
+    else if (delta <= -180) delta += 360;
+    if (delta === 0) return null;
+    const dir = delta > 0 ? 1 : -1;
+    if (sign === 0) sign = dir;
+    else if (dir !== sign) return null;
+    if (Math.abs(Math.abs(delta) - CIRCLE_STEP_DEG) > CIRCLE_MAX_STEP_DEVIATION_DEG) return null;
+    sweepDeg += delta;
+  }
+  if (Math.abs(Math.abs(sweepDeg) - 360) > 1) return null;
+  return { center, radiusNm: Math.round(avgD * 10) / 10 };
+}
 
 function upper(value) {
   return typeof value === 'string' ? value.toUpperCase() : '';
@@ -111,7 +216,7 @@ export function compactGeometry(geometry, notam) {
     else if (g?.type === 'MultiPolygon' && Array.isArray(g.coordinates)) polygons.push(...g.coordinates);
     else if (g?.type === 'Point' && !point && validPosition(g.coordinates)) point = [round(g.coordinates[0]), round(g.coordinates[1])];
   }
-  const rings = polygons
+  let rings = polygons
     .map((poly) => (Array.isArray(poly?.[0]) ? poly[0] : null))
     .filter((ring) => Array.isArray(ring) && ring.length >= 4 && ring.every(validPosition))
     .map((ring) => ring.map(([lon, lat]) => [round(lon), round(lat)]));
@@ -120,12 +225,33 @@ export function compactGeometry(geometry, notam) {
   // literally, one notice paints half a continent. Past the cap the map shows
   // a marker instead of a circle.
   const radiusNm = Number.parseFloat(notam?.radius);
-  const drawnRadius = Number.isFinite(radiusNm) && radiusNm > 0 && radiusNm <= MAX_DRAWN_RADIUS_NM ? radiusNm : null;
+  let drawnRadius = Number.isFinite(radiusNm) && radiusNm > 0 && radiusNm <= MAX_DRAWN_RADIUS_NM ? radiusNm : null;
+  // Collapse FAA-synthesized 37-vertex circle rings back to { c, r } using the
+  // fitted center and fitted radius together (or a marker when the ring exceeds
+  // MAX_DRAWN_RADIUS_NM, e.g. 999 NM whole-FIR notices that previously slipped
+  // past the radius cap as giant polygons).
+  let circleCenter = null;
+  let fallbackCenter = null;
+  if (rings.length === 1) {
+    const circle = fitSynthesizedCircle(rings[0]);
+    if (circle) {
+      rings = [];
+      fallbackCenter = circle.center;
+      if (circle.radiusNm > MAX_DRAWN_RADIUS_NM) {
+        drawnRadius = null;
+      } else {
+        drawnRadius = circle.radiusNm;
+        circleCenter = circle.center;
+      }
+    }
+  }
   // The Q-line radius is measured from the Q-line point. The geometry Point is
   // often the aerodrome reference point instead, miles from the area, so a
-  // drawn circle takes the Q-line centre; a marker keeps the finer Point.
-  if (drawnRadius !== null && qPoint && !rings.length) point = qPoint;
-  if (!point) point = qPoint;
+  // drawn circle takes the collapsed circle's centre or the Q-line centre; a
+  // marker keeps the finer Point (falling back to Q-line or collapsed centre).
+  if (circleCenter) point = circleCenter;
+  else if (drawnRadius !== null && qPoint && !rings.length) point = qPoint;
+  if (!point) point = qPoint ?? fallbackCenter;
   if (!point && rings.length) point = rings[0][0];
   if (!point) return null;
   return {
@@ -191,16 +317,46 @@ export function compactFeature(feature, nowMs) {
     id: notam.id,
     ...(cls.airport ? { a: cls.airport } : {}),
     ...(cls.airspace ? { k: cls.airspace, ...(geo ? { g: geo } : {}) } : {}),
-    loc: location,
-    ...(notam.affectedFir ? { fir: upper(notam.affectedFir) } : {}),
+    ...(cls.airport || cls.airspace === 'closure' ? { loc: location } : {}),
     num: typeof notam.number === 'string' ? notam.number : '',
-    q: upper(notam.selectionCode),
     s: parseNmsTime(notam.effectiveStart),
     e: end,
-    ...(notam.schedule ? { sch: String(notam.schedule).slice(0, 80) } : {}),
+    ...(notam.schedule ? { sch: 1 } : {}),
     ...(notam.lowerLimit || notam.minimumFl ? { lo: String(notam.lowerLimit || `FL${notam.minimumFl}`) } : {}),
     ...(notam.upperLimit || notam.maximumFl ? { hi: String(notam.upperLimit || `FL${notam.maximumFl}`) } : {}),
-    txt: normalizeText(notam.text).slice(0, TEXT_MAX),
+    ...(cls.airport ? { txt: normalizeText(notam.text).slice(0, TEXT_MAX) } : {}),
+  };
+}
+
+/**
+ * Compact a stored state record in place of waiting for the next 24h bulk load.
+ * Returns a new record without mutating the input so delta syncs keep pure
+ * snapshots of legacy state.
+ */
+export function compactStoredRecord(rec) {
+  if (!rec || typeof rec !== 'object') return rec;
+  let g = rec.g;
+  if (g?.p?.length === 1) {
+    const circle = fitSynthesizedCircle(g.p[0]);
+    if (circle) {
+      g = circle.radiusNm > MAX_DRAWN_RADIUS_NM
+        ? { c: g.c ?? circle.center }
+        : { c: circle.center, r: circle.radiusNm };
+    }
+  }
+  const keepLoc = Boolean(rec.a || rec.k === 'closure');
+  return {
+    id: rec.id,
+    ...(rec.a ? { a: rec.a } : {}),
+    ...(rec.k ? { k: rec.k, ...(g ? { g } : {}) } : {}),
+    ...(keepLoc && rec.loc ? { loc: rec.loc } : {}),
+    num: rec.num ?? '',
+    s: rec.s ?? null,
+    e: rec.e ?? null,
+    ...(rec.sch ? { sch: 1 } : {}),
+    ...(rec.lo ? { lo: rec.lo } : {}),
+    ...(rec.hi ? { hi: rec.hi } : {}),
+    ...(rec.a && rec.txt ? { txt: rec.txt } : {}),
   };
 }
 
@@ -308,28 +464,28 @@ export function buildClosures(items, nowMs) {
  */
 export function buildAirspace(items, nowMs) {
   const rows = [];
-  for (const rec of Object.values(items)) {
-    if (!rec.k || !rec.g) continue;
+  for (const rawRec of Object.values(items)) {
+    const rec = rawRec?.g?.p?.length === 1 ? compactStoredRecord(rawRec) : rawRec;
+    if (!rec?.k || !rec.g) continue;
     const active = isActive(rec, nowMs);
     const upcoming = !active && rec.s !== null && rec.s > nowMs && rec.s - nowMs <= UPCOMING_HORIZON_MS;
     if (!active && !upcoming) continue;
     rows.push({
       id: rec.id,
       kind: rec.k,
-      location: rec.loc,
-      ...(rec.fir ? { fir: rec.fir } : {}),
       number: rec.num,
-      qcode: rec.q,
       startsAt: rec.s,
       endsAt: rec.e,
       ...(upcoming ? { upcoming: true } : {}),
-      ...(rec.sch ? { schedule: rec.sch } : {}),
+      ...(rec.sch ? { schedule: '1' } : {}),
       ...(rec.lo ? { lower: rec.lo } : {}),
       ...(rec.hi ? { upper: rec.hi } : {}),
       center: rec.g.c,
       ...(rec.g.r ? { radiusNm: rec.g.r } : {}),
       ...(rec.g.p ? { polygons: rec.g.p } : {}),
-      text: rec.txt,
+      // Open-tab compatibility: parseNotamAirspace checks typeof row.text === 'string'.
+      // Tooltips never render raw NOTAM text (src/components/map/notam-airspace-style.ts).
+      text: '',
     });
   }
   rows.sort((a, b) => (a.startsAt ?? 0) - (b.startsAt ?? 0) || a.id.localeCompare(b.id));

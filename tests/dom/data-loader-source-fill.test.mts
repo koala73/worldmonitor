@@ -248,6 +248,24 @@ describe('a fill reaches the committed news set and never overwrites a newer ren
     expect((ctx.allNews as NewsItemLike[]).map(i => i.source).sort()).toEqual(['Niche C', 'Wire A']);
   });
 
+  it('hands rows added after the commit to the map once, for its cards', async () => {
+    vi.stubGlobal('fetch', sourceRowsFetch({ 'Niche C': protoItems('Niche C', 1), 'Niche D': protoItems('Niche D', 1) }));
+    const { loader, ctx } = await makeLoader(['Wire B']);
+    const updateHotspotActivity = vi.fn();
+    ctx.map = { updateHotspotActivity } as never;
+    loader.committedNewsGeneration = loader.newsLoadGeneration;
+
+    for (const [category, niche] of [['europe', 'Niche C'], ['asia', 'Niche D']] as const) {
+      await loader.loadNewsCategory(category, feeds(['Wire A', 'Wire B', niche]),
+        fresh(digestOf(category, [...protoItems('Wire A', 1), ...protoItems('Wire B', 1)])), false, OPTIONS);
+      await shownAfterFill(ctx, category, 2);
+    }
+
+    await vi.waitFor(() => expect(updateHotspotActivity).toHaveBeenCalled(), { timeout: 2000 });
+    expect(updateHotspotActivity).toHaveBeenCalledTimes(1);
+    expect((updateHotspotActivity.mock.calls[0]![0] as NewsItemLike[]).map(i => i.source).sort()).toEqual(['Niche C', 'Niche D']);
+  });
+
   it('fills the intel panel from the full edition', async () => {
     const [kept, off, niche] = INTEL_SOURCES.filter(feed => !feed.lang || feed.lang === 'en');
     const fetchMock = sourceRowsFetch({ [niche!.name]: protoItems(niche!.name, 1) });

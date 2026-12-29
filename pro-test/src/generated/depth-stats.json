@@ -1,17 +1,17 @@
 {
-  "mapLayers": 60,
-  "feeds": 966,
-  "providers": 1360,
+  "mapLayers": 63,
+  "feeds": 989,
+  "providers": 1401,
   "alertOrigins": 5,
   "chokepoints": 13,
   "instabilityCountries": 31,
-  "resilienceRanked": 169,
+  "resilienceRanked": 170,
   "submarineCables": 98,
   "pipelinesLng": 159,
-  "aiDatacenters": 313,
+  "aiDatacenters": 469,
   "hotspots": 29,
   "stockExchanges": 29,
   "mcpTools": 100,
-  "commands": 626,
+  "commands": 630,
   "languages": 28
 }

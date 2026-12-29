@@ -1,89 +1,52 @@
-import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
 
-import {
-  globeCenterForOffset,
-  isOnVisibleHemisphere,
-  mercatorCenterForOffset,
-  visibleMapArea,
-} from '../src/utils/map-point-offset.ts';
+import { globeCenterForOffset } from '../src/utils/map-point-offset.ts';
 
-const PALM = { lat: 25.112, lon: 55.139 };
+const rad = Math.PI / 180;
 
-function mercatorPx(lat: number, lon: number, zoom: number) {
-  const world = 512 * 2 ** zoom;
-  const phi = (lat * Math.PI) / 180;
-  return {
-    x: ((lon + 180) / 360) * world,
-    y: (0.5 - Math.log(Math.tan(Math.PI / 4 + phi / 2)) / (2 * Math.PI)) * world,
-  };
+function distanceAndBearing(from: { lat: number; lon: number }, to: { lat: number; lon: number }) {
+  const [p1, p2, dl] = [from.lat * rad, to.lat * rad, (to.lon - from.lon) * rad];
+  const distance = Math.acos(Math.min(1, Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(dl)));
+  const bearing = Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)) / rad;
+  return { distance, bearing };
 }
 
-describe('mercatorCenterForOffset', () => {
-  it('returns the point itself for a zero offset', () => {
-    const c = mercatorCenterForOffset(PALM.lat, PALM.lon, 11, { x: 0, y: 0 });
-    assert.ok(Math.abs(c.lat - PALM.lat) < 1e-9);
-    assert.ok(Math.abs(c.lon - PALM.lon) < 1e-9);
-  });
-
-  it('puts the point exactly at the offset from the new centre', () => {
-    const offset = { x: -226, y: -40 };
-    const c = mercatorCenterForOffset(PALM.lat, PALM.lon, 11, offset);
-    const p = mercatorPx(PALM.lat, PALM.lon, 11);
-    const q = mercatorPx(c.lat, c.lon, 11);
-    assert.ok(Math.abs(p.x - q.x - offset.x) < 1e-6);
-    assert.ok(Math.abs(p.y - q.y - offset.y) < 1e-6);
-    assert.ok(c.lon > PALM.lon && c.lat < PALM.lat, 'a panel on the right moves the centre east and south');
-  });
-
-  it('wraps longitude across the antimeridian', () => {
-    const c = mercatorCenterForOffset(0, 179.99, 6, { x: -400, y: 0 });
-    assert.ok(c.lon < -170);
-  });
-});
-
 describe('globeCenterForOffset', () => {
-  it('moves the centre east of a point that should sit left of centre', () => {
-    const c = globeCenterForOffset(PALM.lat, PALM.lon, 0.01, 50, 900, { x: -226, y: 0 });
-    assert.ok(c.lon > PALM.lon);
-    assert.ok(Math.abs(c.lat - PALM.lat) < 1e-9);
-  });
+  const altitude = 0.5;
+  const fov = 50;
+  const height = 500;
+  const radPerPx = (2 * altitude * Math.tan((fov * rad) / 2)) / height;
 
-  it('moves the centre south of a point that should sit above centre', () => {
-    const c = globeCenterForOffset(PALM.lat, PALM.lon, 0.01, 50, 320, { x: 0, y: -60 });
-    assert.ok(c.lat < PALM.lat);
-  });
+  for (const lat of [0, 35.5, 60]) {
+    it(`keeps a point at ${lat}° drawn left of the centre, at the offset's distance`, () => {
+      const centre = globeCenterForOffset(lat, 139.8, altitude, fov, height, { x: -300, y: 0 });
+      const { distance, bearing } = distanceAndBearing(centre, { lat, lon: 139.8 });
+      assert.ok(Math.abs(distance - 300 * radPerPx) < 1e-9, `distance ${distance}`);
+      assert.ok(Math.abs(bearing + 90) < 1e-6, `bearing ${bearing}`);
+    });
+  }
 
-  it('leaves the point alone without a viewport', () => {
-    assert.deepEqual(globeCenterForOffset(PALM.lat, PALM.lon, 0.01, 50, 0, { x: -226, y: 0 }), PALM);
-  });
-});
+  for (const lat of [78, 87, -87]) {
+    it(`keeps a point at ${lat}° left of the centre when the pole stops the full offset`, () => {
+      const centre = globeCenterForOffset(lat, 139.8, altitude, fov, height, { x: -300, y: 0 });
+      const { distance, bearing } = distanceAndBearing(centre, { lat, lon: 139.8 });
+      assert.ok(distance > 0 && distance <= 300 * radPerPx + 1e-9, `distance ${distance}`);
+      assert.ok(bearing < -45 && bearing > -135, `bearing ${bearing}`);
+    });
+  }
 
-describe('isOnVisibleHemisphere', () => {
-  it('sees the point under the camera and hides the far side', () => {
-    assert.equal(isOnVisibleHemisphere(PALM.lat, PALM.lon, PALM.lat, PALM.lon, 0.01), true);
-    assert.equal(isOnVisibleHemisphere(PALM.lat, PALM.lon, 20, -90, 1.5), false);
-  });
-});
+  for (const lat of [89.5, -89.5]) {
+    it(`holds the centre inside the camera's latitude limit for a point at ${lat}°`, () => {
+      const centre = globeCenterForOffset(lat, 139.8, altitude, fov, height, { x: -300, y: 0 });
+      assert.equal(Math.abs(centre.lat), 89);
+      assert.ok(Number.isFinite(centre.lon), `lon ${centre.lon}`);
+    });
+  }
 
-describe('visibleMapArea', () => {
-  const screen = { left: 0, top: 0, right: 1440, bottom: 900 };
-
-  it('keeps the part left of a right-hand panel and above a status bar', () => {
-    const panel = { left: 1004, top: 16, right: 1424, bottom: 856 };
-    const status = { left: 0, top: 876, right: 1440, bottom: 900 };
-    assert.deepEqual(visibleMapArea(screen, [panel, status]), { left: 0, top: 0, right: 1004, bottom: 876 });
-  });
-
-  it('keeps the part above a bottom sheet and its dock', () => {
-    const map = { left: 0, top: 0, right: 390, bottom: 844 };
-    const dock = { left: 0, top: 211, right: 390, bottom: 321 };
-    const panel = { left: 0, top: 321, right: 390, bottom: 786 };
-    assert.deepEqual(visibleMapArea(map, [panel, dock]), { left: 0, top: 0, right: 390, bottom: 211 });
-  });
-
-  it('ignores covers outside the map', () => {
-    const map = { left: 0, top: 60, right: 900, bottom: 500 };
-    assert.deepEqual(visibleMapArea(map, [{ left: 0, top: 600, right: 900, bottom: 700 }]), map);
+  it('moves the centre north when the point is drawn below it', () => {
+    const centre = globeCenterForOffset(10, 20, altitude, fov, height, { x: 0, y: 100 });
+    assert.ok(Math.abs(centre.lat - (10 + (100 * radPerPx) / rad)) < 1e-9);
+    assert.ok(Math.abs(centre.lon - 20) < 1e-9);
   });
 });

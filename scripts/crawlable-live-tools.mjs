@@ -168,6 +168,54 @@ export function chokepointCoverageMetrics({
   };
 }
 
+export function parseChokepointLiveMonitor(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const in24h = nonNegativeNumber(raw.in24h);
+  const out24h = nonNegativeNumber(raw.out24h);
+  const oil7d = nonNegativeNumber(raw.oil7d);
+  if (in24h === null || out24h === null || oil7d === null) return null;
+  const bypass7d = nonNegativeNumber(raw.bypass7d) ?? 0;
+  const darkOut = nonNegativeNumber(raw.darkOut) ?? 0;
+  return {
+    in24h: Math.round(in24h),
+    out24h: Math.round(out24h),
+    oil7d,
+    bypass7d,
+    darkOut: Math.round(darkOut),
+  };
+}
+
+export function chokepointLiveMonitorMetrics(chokepointId, rawLiveMonitor) {
+  const monitor = parseChokepointLiveMonitor(rawLiveMonitor);
+  if (!monitor) {
+    return { crossings: null, oilFlow: null, note: null };
+  }
+  const isBab = chokepointId === 'bab_el_mandeb';
+  const total = monitor.in24h + monitor.out24h;
+  const dirShort = isBab
+    ? `${formatNumber(monitor.in24h, 0)} N / ${formatNumber(monitor.out24h, 0)} S`
+    : `${formatNumber(monitor.in24h, 0)} in / ${formatNumber(monitor.out24h, 0)} out`;
+  const darkShort = !isBab && monitor.darkOut > 0
+    ? ` · ${formatNumber(monitor.darkOut, 0)} dark`
+    : '';
+  const crossings = `${formatNumber(total, 0)} (${dirShort}${darkShort})`;
+
+  const hasBypass = !isBab && monitor.bypass7d > 0;
+  const oilFlow = hasBypass
+    ? `${monitor.oil7d.toFixed(2)} mb/d strait + ${monitor.bypass7d.toFixed(2)} mb/d bypass`
+    : `${monitor.oil7d.toFixed(2)} mb/d`;
+
+  const dirLong = isBab
+    ? `${formatNumber(monitor.in24h, 0)} northbound, ${formatNumber(monitor.out24h, 0)} southbound`
+    : `${formatNumber(monitor.in24h, 0)} inbound, ${formatNumber(monitor.out24h, 0)} outbound${monitor.darkOut > 0 ? `, ${formatNumber(monitor.darkOut, 0)} dark-gap outbound` : ''}`;
+  const flowSentence = hasBypass
+    ? `7-day oil average ${monitor.oil7d.toFixed(2)} mb/d through the strait plus ${monitor.bypass7d.toFixed(2)} mb/d via Fujairah pipeline and Gulf of Oman STS bypass (${(monitor.oil7d + monitor.bypass7d).toFixed(2)} mb/d measured total)`
+    : `7-day oil average ${monitor.oil7d.toFixed(2)} mb/d`;
+  const note = `Live 30-minute AIS monitor (hormuz.data-tracking.net, CC BY 4.0): ${formatNumber(total, 0)} vessel crossings in the last 24h (${dirLong}); ${flowSentence}. Context only; does not alter the disruption score.`;
+
+  return { crossings, oilFlow, note };
+}
+
 // Strict score coercion: only finite numbers and non-blank numeric strings
 // qualify. A bare Number() would turn null and '' into 0 — a measured calm
 // reading manufactured from an absence.
@@ -177,12 +225,16 @@ function chokepointScoreNumber(value) {
   return Number.NaN;
 }
 
+export const CHOKEPOINT_SCORE_BANDS = Object.freeze([
+  Object.freeze({ below: 20, label: 'Green' }),
+  Object.freeze({ below: 50, label: 'Yellow' }),
+  Object.freeze({ below: Infinity, label: 'Red' }),
+]);
+
 function chokepointBandLabel(score) {
   const numeric = chokepointScoreNumber(score);
   if (!Number.isFinite(numeric) || numeric < 0 || numeric > 100) return null;
-  if (numeric < 20) return 'Green';
-  if (numeric < 50) return 'Yellow';
-  return 'Red';
+  return CHOKEPOINT_SCORE_BANDS.find((band) => numeric < band.below).label;
 }
 
 // Segments of the live status note that are NEITHER the threat baseline NOR
@@ -245,17 +297,23 @@ function officialCountSentences(official, name, { through }) {
 // cite the trackers that lead with a status; the 2026-11-05 AI visibility
 // audit found 0 of 10 Hormuz answers naming World Monitor while straits.live
 // ranked #1 with the same PortWatch figure and a verdict.
-const TRAFFIC_STATUS_BANDS = [
-  { below: 10, label: 'Severely restricted' },
-  { below: 50, label: 'Restricted' },
-  { below: 80, label: 'Reduced' },
-  { below: Infinity, label: 'Steady' },
-];
+export const TRAFFIC_STATUS_BANDS = Object.freeze([
+  Object.freeze({ below: 10, label: 'Severely restricted' }),
+  Object.freeze({ below: 50, label: 'Restricted' }),
+  Object.freeze({ below: 80, label: 'Reduced' }),
+  Object.freeze({ below: Infinity, label: 'Steady' }),
+]);
 
 // The band is read from the printed share, not the unrounded ratio, so the
 // label and the figure beside it always agree (9.9% prints "10%" and reads
 // Restricted, not Severely restricted).
-//
+export function trafficStatusLabel(baselineShare) {
+  if (typeof baselineShare !== 'string') return null;
+  const pct = Number(baselineShare.replace(/[,%]/g, ''));
+  if (!Number.isFinite(pct)) return null;
+  return TRAFFIC_STATUS_BANDS.find((band) => pct < band.below).label;
+}
+
 // PortWatch publishes each day about a week after it ends (the latest day was
 // 8-9 days old on 2026-11-09/10), so the attribution states that age: a reader
 // asking about "right now" must see that the traffic share is not live. The
@@ -263,10 +321,9 @@ const TRAFFIC_STATUS_BANDS = [
 // caveat, and "published today" would be a claim about PortWatch's release
 // time that the record does not carry).
 function trafficStatusSentence(official, name, lagDays = null) {
-  if (official.baselineShare === null || official.latestDate === null) return null;
-  const pct = Number(official.baselineShare.replace(/[,%]/g, ''));
-  if (!Number.isFinite(pct)) return null;
-  const { label } = TRAFFIC_STATUS_BANDS.find((band) => pct < band.below);
+  if (official.latestDate === null) return null;
+  const label = trafficStatusLabel(official.baselineShare);
+  if (label === null) return null;
   const age = Number.isInteger(lagDays) && lagDays > 0
     ? `, latest day ${lagDays} ${lagDays === 1 ? 'day' : 'days'} old`
     : '';
@@ -420,16 +477,24 @@ export function chokepointEvidenceNarrative({
   return { passage, scoreDriver };
 }
 
-function humanizeToken(value, prefixes = []) {
+const MILITARY_UPPERCASE_TOKENS = new Set([
+  'USAF', 'USN', 'USMC', 'USA', 'RAF', 'RN', 'FAF', 'GAF',
+  'PLAAF', 'PLAN', 'VKS', 'IAF', 'NATO', 'AWACS', 'VIP',
+]);
+
+function humanizeToken(value, prefixes = [], uppercaseTokens = null) {
   let token = String(value || '').trim();
   for (const prefix of prefixes) {
     token = token.replace(new RegExp(`^${prefix}`, 'i'), '');
   }
   return token
     .replace(/[_-]+/g, ' ')
-    .toLowerCase()
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .trim();
+    .trim()
+    .replace(/[A-Za-z]+/g, (word) => {
+      const upper = word.toUpperCase();
+      if (uppercaseTokens?.has(upper)) return upper;
+      return upper[0] + upper.slice(1).toLowerCase();
+    });
 }
 
 function validTimestamp(value, now = Date.now(), maxAgeMs = null) {
@@ -729,6 +794,8 @@ export function chokepointStatusViewModel(payload, chokepointId, now = Date.now(
       : `${weekMovement > 0 ? '+' : ''}${formatNumber(weekMovement)}% vs prior week`,
   });
 
+  const liveMonitor = parseChokepointLiveMonitor(row.liveMonitor);
+
   return {
     disruptionScore: formatNumber(score, 0),
     status,
@@ -753,6 +820,7 @@ export function chokepointStatusViewModel(payload, chokepointId, now = Date.now(
       || officialLatestTotal === null
       || coverageMetrics.navigationalWarnings === null
       || coverageMetrics.aisDisruptions === null,
+    ...(liveMonitor ? { liveMonitor } : {}),
   };
 }
 
@@ -998,8 +1066,8 @@ export function militaryFlightsViewModel(payload, now = Date.now()) {
       return {
         id: String(flight.id || ''),
         callsign: String(flight.callsign || '').trim() || 'Callsign not reported',
-        aircraftType: humanizeToken(flight.aircraftType, ['MILITARY_AIRCRAFT_TYPE_']) || 'Unknown',
-        operator: humanizeToken(flight.operator, ['MILITARY_OPERATOR_']) || 'Operator not reported',
+        aircraftType: humanizeToken(flight.aircraftType, ['MILITARY_AIRCRAFT_TYPE_'], MILITARY_UPPERCASE_TOKENS) || 'Unknown',
+        operator: humanizeToken(flight.operator, ['MILITARY_OPERATOR_'], MILITARY_UPPERCASE_TOKENS) || 'Operator not reported',
         lastSeenAt,
         interesting: flight.isInteresting === true,
       };
@@ -1429,11 +1497,18 @@ function updateCountryQuery(select, dashboardLink) {
   window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
   if (dashboardLink) {
     // No utm tag: middleware 308s index-noise query keys away, so a tagged
-    // link is a redirect hop for anything that follows it (#8603). Umami
-    // records the referrer path for same-site navigation.
-    dashboardLink.href = code
-      ? `/dashboard?country=${encodeURIComponent(code)}&expanded=1`
-      : '/dashboard';
+    // link is a redirect hop for anything that follows it (#8603). Preserve
+    // bounded `wm_content_*` params when the rendered CTA carries them.
+    const existing = new URL(String(dashboardLink.href || '/dashboard'), url.origin);
+    const next = new URL('/dashboard', url.origin);
+    if (code) {
+      next.searchParams.set('country', code);
+      next.searchParams.set('expanded', '1');
+    }
+    for (const [key, value] of existing.searchParams.entries()) {
+      if (key.startsWith('wm_content_')) next.searchParams.set(key, value);
+    }
+    dashboardLink.href = `${next.pathname}${next.search}`;
   }
 }
 
@@ -1441,6 +1516,53 @@ function dashboardLinkFor(tool) {
   return tool.querySelector('[data-dashboard-link]')
     || tool.ownerDocument?.querySelector('[data-dashboard-link]')
     || null;
+}
+
+function liveMovementText(trend) {
+  try {
+    return parseCiiMovement(trend).movementText;
+  } catch {
+    return null;
+  }
+}
+
+// The lede states the same reading as the card, so a full live reading
+// replaces the published sentence (#11893).
+function renderCiiAnswer(tool, view) {
+  const answer = tool.ownerDocument?.querySelector('[data-cii-answer]');
+  const countryName = String(tool.dataset.countryName || '').trim();
+  if (!answer || !countryName) return;
+  const doc = answer.ownerDocument;
+  const reading = doc.createElement('strong');
+  reading.textContent = `${view.score}/100 · ${view.band}`;
+  const asOf = doc.createElement('time');
+  asOf.setAttribute('datetime', new Date(view.computedAt).toISOString());
+  asOf.textContent = formatDateTime(view.computedAt);
+  const movement = liveMovementText(view.trend);
+  answer.replaceChildren(
+    `${countryName}'s Country Instability Index is `,
+    reading,
+    `${movement ? `, ${movement}` : ''}, as of `,
+    asOf,
+    '.',
+  );
+}
+
+// A partial reading has no combined score, so the lede's score (published or
+// an earlier live reading) is kept only as a dated previous reading.
+function renderPreviousCiiAnswer(tool) {
+  const answer = tool.ownerDocument?.querySelector('[data-cii-answer]');
+  const countryName = String(tool.dataset.countryName || '').trim();
+  const reading = answer?.querySelector('strong');
+  const asOf = answer?.querySelector('time');
+  if (!reading || !asOf || !countryName) return;
+  answer.replaceChildren(
+    `${countryName}'s previous Country Instability Index reading was `,
+    reading,
+    ', as of ',
+    asOf,
+    '. No current combined score is available.',
+  );
 }
 
 function renderCountryRiskViewModel(tool, view) {
@@ -1481,8 +1603,14 @@ function renderCountryRiskViewModel(tool, view) {
     }
   }
   markPublishedLivePulse(tool);
-  if (view.partial) setToolState(tool, 'partial', 'Partial live reading');
-  else setToolState(tool, 'ready', 'Live reading');
+  if (view.partial) {
+    renderPreviousCiiAnswer(tool);
+    setToolState(tool, 'partial', 'Partial live reading');
+  } else {
+    renderCiiAnswer(tool, view);
+    tool.dataset.ciiHydrated = 'true';
+    setToolState(tool, 'ready', 'Live reading');
+  }
 }
 
 /** True when the score cell still holds a published numeric value. */
@@ -1497,9 +1625,13 @@ function renderCountryRiskError(tool) {
     // with '—'. Claiming "showing published pulse" over that would assert the
     // dated number is on screen when it is not, inverting the very mechanism
     // this branch exists to protect.
-    setToolState(tool, 'error', hasVisibleScore(tool, '[data-live-score]')
-      ? 'Live refresh unavailable — showing published pulse'
-      : 'Live refresh unavailable — advisory and sanctions only');
+    let label = 'Live refresh unavailable — advisory and sanctions only';
+    if (hasVisibleScore(tool, '[data-live-score]')) {
+      label = tool.dataset.ciiHydrated === 'true'
+        ? 'Live refresh unavailable — showing last live reading'
+        : 'Live refresh unavailable — showing published pulse';
+    }
+    setToolState(tool, 'error', label);
     return;
   }
   setText(tool, '[data-live-score]', '—');
@@ -1617,6 +1749,158 @@ export async function loadCiiRanking(tool) {
   }
 }
 
+// Set on the live section of a page whose head states the reading, so the
+// middleware learns the opt-in from the built page instead of bundling the
+// chokepoint content module.
+export const CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE = 'data-chokepoint-answer-head';
+
+export const OBSERVED_EVIDENCE = Object.freeze({ coverage: true });
+
+// A dimension carries an imputationClass ONLY when observedWeight === 0 -- see the
+// four-class taxonomy in proto/worldmonitor/resilience/v1/resilience.proto and
+// server/worldmonitor/resilience/v1/_shared.ts. So an empty class is the allow-list
+// for "observed", exactly as buildMicrostateEvidenceProfile already requires.
+// Enumerating the withheld classes instead would fail OPEN on any fifth class
+// (it already omitted 'stable-absence', whose imputed scores run 85-88).
+export function hasObservedValue(value, { coverage, evidenceState = '' } = {}) {
+  const numericValue = typeof value === 'string' ? value.replace(/,/g, '').trim() : value;
+  const numericCoverage = Number(coverage);
+  return numericValue !== ''
+    && numericValue != null
+    && Number.isFinite(Number(numericValue))
+    && Number.isFinite(numericCoverage)
+    && numericCoverage > 0
+    && String(evidenceState || '') === '';
+}
+
+export function formatScoreNumber(numeric) {
+  return numeric.toFixed(1).replace(/\.0$/, '');
+}
+
+const ANSWER_DESCRIPTION_MIN = 155;
+const ANSWER_DESCRIPTION_MAX = 160;
+const CHOKEPOINT_SCORE_BAND_LABELS = new Set(CHOKEPOINT_SCORE_BANDS.map((band) => band.label));
+// Interchangeable wordings, most preferred first, that let the description
+// land in the 155-160 character window every chokepoint page meets whatever
+// the width of the reading (band, share, score, day and name all vary).
+const ANSWER_DESCRIPTION_TAILS = ['', ' See warnings.', ' Plus navigation warnings.', ' How many ships cross today?'];
+
+function answerDescription({ traffic, name, share, day, score, band }) {
+  const scores = [
+    ` World Monitor disruption score: ${score}/100 (${band}).`,
+    ` Disruption score: ${score}/100 (${band}).`,
+    ` Disruption score ${score}/100 (${band}).`,
+    ` World Monitor disruption score: ${score} of 100 (${band}).`,
+    ` Its World Monitor disruption score is ${score}/100 (${band}).`,
+    ` World Monitor score: ${score}/100 (${band}).`,
+    ` World Monitor's score: ${score}/100 (${band}).`,
+  ];
+  for (const scoreClause of scores) {
+    for (const days of ['seven days', '7 days']) {
+      for (const source of ['IMF PortWatch', 'IMF PortWatch data']) {
+        for (const tail of ANSWER_DESCRIPTION_TAILS) {
+          const candidate = `${traffic}: ${name} ships per day were ${share} of normal in the ${days} to ${day} (${source}).${scoreClause}${tail}`;
+          if (candidate.length >= ANSWER_DESCRIPTION_MIN && candidate.length <= ANSWER_DESCRIPTION_MAX) return candidate;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The disruption score and its band, or null when the reading has no observed
+ * score or names no known band.
+ */
+export function chokepointScoreReading(pulse) {
+  const band = String(pulse?.status ?? '').trim();
+  const numericScore = Number(String(pulse?.disruptionScore ?? '').replace(/,/g, ''));
+  if (!CHOKEPOINT_SCORE_BAND_LABELS.has(band) || !hasObservedValue(pulse?.disruptionScore, OBSERVED_EVIDENCE)
+    || numericScore < 0 || numericScore > 100) {
+    return null;
+  }
+  return { score: formatScoreNumber(numericScore), band };
+}
+
+/**
+ * The reading an answer states: the traffic band, the share of the
+ * year-earlier level and its PortWatch day (as displayed), then the score.
+ * Null when the reading has no year-earlier share or no score.
+ */
+export function chokepointAnswerReading(pulse) {
+  const official = chokepointOfficialMetrics({
+    officialLatestDate: pulse?.officialLatestDate,
+    officialLatestTotal: pulse?.officialLatestTotal,
+    officialAvg7d: pulse?.officialAvg7d,
+    baselineAvgDaily: pulse?.baselineAvgDaily,
+    baselineFrom: pulse?.baselineFrom,
+    baselineTo: pulse?.baselineTo,
+  });
+  const traffic = official.latestDate === null ? null : trafficStatusLabel(official.baselineShare);
+  const scored = chokepointScoreReading(pulse);
+  if (traffic === null || scored === null) return null;
+  return { traffic, share: official.baselineShare, day: official.latestDate, ...scored };
+}
+
+/**
+ * Title and meta description that state a chokepoint reading. The corpus
+ * build renders them from the weekly pulse and the middleware from the
+ * request-time reading, so the head and the answer under the H1 cannot
+ * disagree. Null when the reading cannot be stated or no description fits;
+ * the page then keeps its static head.
+ */
+export function chokepointAnswerHead({ displayName, pulse }) {
+  const reading = chokepointAnswerReading(pulse);
+  if (reading === null) return null;
+  const { traffic, share, day } = reading;
+  const name = String(displayName || '').trim();
+  const titleTraffic = traffic.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+  const description = answerDescription({ ...reading, name });
+  if (description === null) return null;
+  return {
+    title: `${name} (${day.replace(/, \d{4}$/, '')}): ${titleTraffic}, Ships ${share} of Normal`,
+    description,
+  };
+}
+
+// Browser half of replaceChokepointAnswerHead, with the same all-or-nothing
+// rule. Returns the update to run, or null when a tag is missing or repeated.
+const ANSWER_HEAD_META = [
+  ['meta[name="description"]', 'description'],
+  ['meta[property="og:title"]', 'title'],
+  ['meta[property="og:description"]', 'description'],
+  ['meta[name="twitter:title"]', 'title'],
+  ['meta[name="twitter:description"]', 'description'],
+];
+
+function prepareChokepointAnswerHead(document, { title, description, dateModified }) {
+  const head = document.head;
+  if (!head || head.querySelectorAll('title').length !== 1) return null;
+  const metas = [];
+  for (const [selector, field] of ANSWER_HEAD_META) {
+    const nodes = head.querySelectorAll(selector);
+    if (nodes.length !== 1) return null;
+    metas.push([nodes[0], field === 'title' ? title : description]);
+  }
+  const webPages = [];
+  for (const node of head.querySelectorAll('script[type="application/ld+json"]')) {
+    let data;
+    try {
+      data = JSON.parse(node.textContent);
+    } catch {
+      continue;
+    }
+    if (String(data?.['@id'] ?? '').endsWith('#webpage') && 'dateModified' in data) webPages.push([node, data]);
+  }
+  if (webPages.length !== 1) return null;
+  return () => {
+    document.title = title;
+    for (const [node, value] of metas) node.setAttribute('content', value);
+    const [node, data] = webPages[0];
+    node.textContent = JSON.stringify({ ...data, dateModified, ...('description' in data ? { description } : {}) });
+  };
+}
+
 export async function loadChokepoint(tool) {
   const state = beginToolRequest(tool);
   const id = String(tool.dataset.chokepointId || '');
@@ -1628,6 +1912,20 @@ export async function loadChokepoint(tool) {
     });
     const view = chokepointStatusViewModel(payload, id);
     if (!isCurrentRequest(tool, state)) return;
+    let updateAnswerHead = null;
+    if (tool.hasAttribute(CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE)) {
+      const answerHead = chokepointAnswerHead({ displayName: tool.dataset.chokepointName || '', pulse: view });
+      updateAnswerHead = answerHead === null ? null : prepareChokepointAnswerHead(tool.ownerDocument, {
+        ...answerHead,
+        dateModified: new Date(view.fetchedAt).toISOString().slice(0, 10),
+      });
+      // The head states the published reading. Showing a reading it cannot
+      // state would split the page, so both keep the published one.
+      if (updateAnswerHead === null && hasPublishedLivePulse(tool)) {
+        setToolState(tool, 'error', 'Live refresh unavailable — showing published pulse');
+        return;
+      }
+    }
     setText(tool, '[data-chokepoint-score]', view.disruptionScore);
     setText(tool, '[data-chokepoint-band]', view.status);
     const narrative = chokepointEvidenceNarrative({
@@ -1652,6 +1950,7 @@ export async function loadChokepoint(tool) {
     const openStatus = tool.querySelector('[data-chokepoint-open-status]')
       ?? (tool.previousElementSibling?.matches('[data-chokepoint-open-status]') ? tool.previousElementSibling : null);
     if (openStatus && narrative !== null) openStatus.textContent = narrative.passage;
+    updateAnswerHead?.();
     const scoreDriver = tool.querySelector('[data-chokepoint-score-driver]');
     if (scoreDriver && narrative !== null) {
       scoreDriver.hidden = false;
@@ -1666,6 +1965,10 @@ export async function loadChokepoint(tool) {
     setText(tool, '[data-chokepoint-official-average]', official.average ?? '—');
     setText(tool, '[data-chokepoint-lag-note]', portwatchLagNote(official.latestDate === null ? null : view.officialLatestDate, view.fetchedAt));
     setText(tool, '[data-chokepoint-movement]', view.weekMovement ?? (official.latestTransits === null ? '—' : 'Unavailable'));
+    const liveMonitorMetrics = chokepointLiveMonitorMetrics(id, view.liveMonitor);
+    setOptionalMetric(tool, '[data-chokepoint-live-crossings]', liveMonitorMetrics.crossings);
+    setOptionalMetric(tool, '[data-chokepoint-live-oil]', liveMonitorMetrics.oilFlow);
+    setOptionalDescription(tool, '[data-chokepoint-live-monitor-note]', liveMonitorMetrics.note);
     setOptionalDescription(tool, '[data-chokepoint-description]', view.description);
     setTime(tool, '[data-live-updated]', view.fetchedAt, 'Snapshot');
     markPublishedLivePulse(tool);
@@ -1681,6 +1984,9 @@ export async function loadChokepoint(tool) {
     setOptionalMetric(tool, '[data-chokepoint-congestion]', null);
     setOptionalMetric(tool, '[data-chokepoint-warnings]', null);
     setOptionalMetric(tool, '[data-chokepoint-ais-disruptions]', null);
+    setOptionalMetric(tool, '[data-chokepoint-live-crossings]', null);
+    setOptionalMetric(tool, '[data-chokepoint-live-oil]', null);
+    setOptionalDescription(tool, '[data-chokepoint-live-monitor-note]', null);
     // Total fetch failure: match the sibling cells. An em dash here is the
     // "withheld" signal, which would read as an unexplained blank next to
     // four "Unavailable"s.

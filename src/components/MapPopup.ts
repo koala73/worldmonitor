@@ -1,4 +1,4 @@
-import type { ConflictZone, Hotspot, NewsItem, NewsLocationMarker, MilitaryBase, StrategicWaterway, APTGroup, NuclearFacility, EconomicCenter, GammaIrradiator, Pipeline, UnderseaCable, CableAdvisory, RepairShip, InternetOutage, AIDataCenter, AisDisruptionEvent, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, Port, Spaceport, CriticalMineralProject, CyberThreat } from '@/types';
+import type { ConflictFigure, ConflictZone, Hotspot, HotspotActivity, NewsItem, NewsLocationMarker, MilitaryBase, StrategicWaterway, APTGroup, NuclearFacility, EconomicCenter, GammaIrradiator, Pipeline, UnderseaCable, CableAdvisory, RepairShip, InternetOutage, AIDataCenter, AisDisruptionEvent, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, Port, Spaceport, CriticalMineralProject, CyberThreat } from '@/types';
 import type { TradeRouteSegment } from '@/config/trade-routes';
 import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import type { Earthquake } from '@/services/earthquakes';
@@ -7,20 +7,30 @@ import type { CrossBorderPoint } from '@/services/displacement';
 import { renderDisplacementPopup, type DisplacementMarker } from './displacement-marker';
 import { renderCrossBorderPopup } from './cross-border-marker';
 import type { RadiationObservation } from '@/services/radiation';
-import { UNDERSEA_CABLES } from '@/config/geo-map';
+import { UNDERSEA_CABLES, getCableSegments } from '@/config/geo-map';
 import type { StartupHub, Accelerator, TechHQ, CloudRegion } from '@/config/tech-geo';
+import type { AIResearchLab, AIResearchLabSite } from '@/types';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
+import { conflictFigureSourceLink } from '@/components/conflict-figure';
+import { parseLocalDate } from '@/utils/calendar-date';
 import { assessCorroboration, corroborationLabelHtml, evidenceFromItem } from '@/utils/corroboration-flag';
 import { isMobileDevice, getCSSColor } from '@/utils';
 import { TransitChart } from '@/utils/transit-chart';
-import { eventTimeFor, hasImageryRow, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
+import { eventAnchorFor, evidenceDetailFor, hasImageryRow, imagerySubtitleFor, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
 import { mountFireMosaic, renderFireDetectionPopup, type FireDetectionPopupData } from './map-popup-fire';
+import { renderHormuzBypassPopup, type HormuzBypassPopupData } from './map-popup-hormuz';
+import { renderAllDataCenterPopup } from './map-popup-all-data-center';
+import type { DataCenterPoint } from '@/services/all-data-centers';
 import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail } from '@/services/orbital/evidence-event';
 import { HS2RingChart } from '@/utils/hs2-ring-chart';
 import type { GetChokepointStatusResponse, TransitDayCount } from '@/services/supply-chain';
 import { fetchChokepointHistory } from '@/services/supply-chain';
 import { t, getCurrentLanguageTag, getLocale } from '@/services/i18n';
+import { effectivePubDateMs } from '@/services/feed-date';
+import { chipCountPrefix, datacenterAttributionKey, formatCompactChips, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, isEpochFrontierDatacenter, EPOCH_GPU_CLUSTERS_URL, EPOCH_FRONTIER_DATA_CENTERS_URL, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
 import type { ReservoirLevel } from '@/services/climate';
+import type { CyberIncident } from '../../shared/cyber-incidents';
+import { renderCyberIncidentPopup } from './map-popup-cyber-incident';
 import {
   RESERVOIR_PROCESSING_URL,
   RESERVOIR_ATL06_SOURCE_URL,
@@ -42,7 +52,8 @@ import { getWingbitsLiveFlight } from '@/services/wingbits';
 import { isFeatureAvailable } from '@/services/runtime-config';
 import { getNaturalEventIcon } from '@/services/eonet';
 import { getHotspotEscalation, getEscalationChange24h } from '@/services/hotspot-escalation';
-import { getCableHealthRecord } from '@/services/cable-health';
+import type { CableObservation } from '@/services/cable-evidence';
+import { getCableHealthRecord, getLastCableIncident } from '@/services/cable-health';
 import { nameToCountryCode } from '@/services/country-geometry';
 import { sparkline } from '@/utils/sparkline';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
@@ -54,10 +65,9 @@ import { bindCyberNetworkSection, renderCyberNetworkSection } from './cyber-netw
 import { renderPopupSourceLinks } from './map-popup-source-links';
 import { overlayHistory, type OverlayCloseOrigin, type OverlayOpenHandle } from '@/utils/overlay-history';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { loadReservoirLevelsById, loadReservoirNextPasses } from '@/services/climate/reservoir-context-loader';
 import { STRATEGIC_RESERVOIR_SITES, reservoirAtSite } from '@/services/climate/reservoir-context';
-import { aptSectorLabel, aptTacticLabel, countryLabel, datacenterSectorLabel, isSameLocation, localizeRelativePlace, parseGdeltReportTitle, severityLabel, statusLabel, storageFacilityTypeLabel, weatherEventLabel } from './map-popup-i18n';
+import { aptSectorLabel, aptTacticLabel, countryLabel, datacenterSectorLabel, isSameLocation, localizeRelativePlace, lookupLabel, parseGdeltReportTitle, severityLabel, statusLabel, storageFacilityTypeLabel, weatherEventLabel } from './map-popup-i18n';
 
 
 // ── Static HS2 sector breakdown per chokepoint ────────────────────────────────
@@ -121,10 +131,18 @@ function formatMilitaryFlightSource(source: string | undefined): string {
   return `${escapeHtml(t('popups.source'))}: ${renderedSource}`;
 }
 
+const HOTSPOT_ACTIVITY_LABELS: Record<HotspotActivity, () => string> = {
+  breaking: () => t('popups.hotspotActivity.breaking'),
+  high: () => t('popups.hotspotActivity.high'),
+  elevated: () => t('popups.hotspotActivity.elevated'),
+  recent: () => t('popups.hotspotActivity.recent'),
+  monitoring: () => t('popups.monitoring'),
+};
+
 function fmtUtcTime(utc: string | undefined): string {
   if (!utc) return '\u2014';
   const d = new Date(utc.includes('T') ? utc : utc.replace(' ', 'T') + 'Z');
-  return Number.isNaN(d.getTime()) ? '\u2014' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? '\u2014' : d.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
 }
 
 function fmtDelayMin(min: number | undefined): string {
@@ -135,7 +153,7 @@ function fmtDelayMin(min: number | undefined): string {
 /** A news marker's popup: its title and, when known, the cluster's corroboration (#9213). */
 type NewsPopupData = Pick<NewsLocationMarker, 'title' | 'corroboration'>;
 
-export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'datacenterCluster' | 'ais' | 'protest' | 'protestCluster' | 'flight' | 'aircraft' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'radiation' | 'news' | 'crossBorder' | 'displacement' | 'storageFacility' | 'reservoirLevel' | 'fireDetection';
+export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'weatherGroup' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'cyberIncident' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'allDataCenter' | 'ais' | 'hormuzBypass' | 'protest' | 'protestCluster' | 'flight' | 'aircraft' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'aiLab' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'radiation' | 'news' | 'crossBorder' | 'displacement' | 'storageFacility' | 'reservoirLevel' | 'fireDetection';
 
 interface TechEventPopupData {
   id: string;
@@ -191,6 +209,11 @@ interface IranEventPopupData {
   timestamp: string | number;
   severity: string;
   relatedEvents?: IranEventPopupData[];
+}
+
+/** Weather alerts drawn at one map point (#11863), most severe first. */
+interface WeatherGroupPopupData {
+  alerts: WeatherAlert[];
 }
 
 // Finance popup data types
@@ -250,18 +273,6 @@ interface ProtestClusterData {
   sampled?: boolean;
 }
 
-interface DatacenterClusterData {
-  items: AIDataCenter[];
-  region: string;
-  country: string;
-  count?: number;
-  totalChips?: number;
-  totalPowerMW?: number;
-  existingCount?: number;
-  plannedCount?: number;
-  sampled?: boolean;
-}
-
 interface StorageFacilityPopupData {
   id: string;
   name: string;
@@ -270,14 +281,27 @@ interface StorageFacilityPopupData {
   country: string;
   capacityDisplay: string;
   badge: string;
+  lat?: number;
+  lon?: number;
+  cropHalfSizeKm?: number;
 }
 
 interface PopupData {
   type: PopupType;
-  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | PositionSample | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | DatacenterClusterData | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | RadiationObservation | NewsPopupData | DisplacementMarker | CrossBorderPoint | StorageFacilityPopupData | ReservoirLevel | FireDetectionPopupData;
+  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | WeatherGroupPopupData | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | CyberIncident | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | PositionSample | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | AIResearchLabSite | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | RadiationObservation | NewsPopupData | DisplacementMarker | CrossBorderPoint | StorageFacilityPopupData | ReservoirLevel | FireDetectionPopupData | DataCenterPoint;
   relatedNews?: NewsItem[];
   x: number;
   y: number;
+}
+
+/**
+ * Popup for the alerts drawn at one map point (see groupWeatherAlertsByPoint):
+ * a lone alert opens directly, several open as a list whose members each open.
+ */
+export function weatherPopupContent(alerts: WeatherAlert[]): Pick<PopupData, 'type' | 'data'> {
+  return alerts.length > 1
+    ? { type: 'weatherGroup', data: { alerts } }
+    : { type: 'weather', data: alerts[0]! };
 }
 
 // Agency names stay in English (they are proper names).
@@ -298,6 +322,7 @@ function weatherSourceUrl(raw: string | undefined): URL | null {
   }
 }
 
+
 export class MapPopup {
   private container: HTMLElement;
   private popup: HTMLElement | null = null;
@@ -312,6 +337,7 @@ export class MapPopup {
   private static historyCache = new Map<string, TransitDayCount[]>();
   private static historyInflight = new Set<string>();
   private isMobileSheet = false;
+  private openConflict: ConflictZone | null = null;
   private sheetTouchStartY: number | null = null;
   private sheetCurrentOffset = 0;
   private readonly mobileDismissThreshold = 96;
@@ -335,24 +361,25 @@ export class MapPopup {
     const popup = this.popup;
     if (!target || !popup) return;
     const host = popup.querySelector<HTMLElement>('.popup-body') ?? popup;
+    const subtitle = imagerySubtitleFor(data.type, data.data);
     const mountRow = (): void => {
       const holder = document.createElement('div');
-      setTrustedHtml(holder, trustedHtml(renderImageryRow(), 'static locale strings'));
+      setTrustedHtml(holder, trustedHtml(renderImageryRow(subtitle), 'imagery row markup escapes every value'));
       const row = holder.firstElementChild as HTMLElement | null;
       if (!row) return;
       host.appendChild(row);
-      const eventMs = eventTimeFor(data.type, data.data);
+      const anchor = eventAnchorFor(data.type, data.data);
       let eventCompare: EventCompareHooks | undefined;
       let unsubscribeAuth: (() => void) | null = null;
-      if (eventMs !== null) {
+      if (anchor !== null) {
         const access = hasPremiumAccess(getAuthState()) ? 'open' : 'locked';
         if (access === 'locked') trackGateHit('orbital-event-compare');
         eventCompare = {
-          eventMs,
+          anchor,
           access,
-          onOpen: (picked, anchorMs, pair) => {
+          onOpen: (picked, pickedAnchor, pair) => {
             this.hide();
-            const detail: OrbitalEventCompareDetail = { point: picked.point, eventMs: anchorMs, pair };
+            const detail: OrbitalEventCompareDetail = { point: picked.point, anchor: pickedAnchor, pair };
             window.dispatchEvent(new CustomEvent(ORBITAL_EVENT_COMPARE_EVENT, { detail }));
           },
         };
@@ -377,7 +404,7 @@ export class MapPopup {
         },
         onOpenEvidence: (picked) => {
           this.hide();
-          window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: picked.point }));
+          window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: evidenceDetailFor(picked) }));
         },
       });
       this.disposeImagery = () => {
@@ -404,6 +431,7 @@ export class MapPopup {
   public show(data: PopupData): void {
     this.hide('replacement');
 
+    this.openConflict = data.type === 'conflict' ? data.data as ConflictZone : null;
     this.isMobileSheet = isMobileDevice();
     this.popup = document.createElement('div');
     this.popup.className = this.isMobileSheet ? 'map-popup map-popup-sheet' : 'map-popup';
@@ -414,6 +442,7 @@ export class MapPopup {
       ? `<button class="map-popup-sheet-handle" aria-label="${t('common.close')}"></button>${content}`
       : content, "legacy direct innerHTML migration"));
     this.hydrateReservoirSections(this.popup);
+    if (data.type === 'cable') void this.loadCableEvidence(this.popup, data.data as UnderseaCable);
 
     // Get container's viewport position for absolute positioning
     const containerRect = this.container.getBoundingClientRect();
@@ -536,13 +565,11 @@ export class MapPopup {
     // This avoids re-querying and re-attaching listeners after innerHTML.
     this.popup.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
-      const member = target.closest<HTMLButtonElement>('[data-vessel-index]');
-      if (member && data.type === 'militaryVesselCluster' && !groupView) {
+      const member = target.closest<HTMLButtonElement>('[data-vessel-index], [data-weather-index]');
+      if (member && !groupView && (data.type === 'militaryVesselCluster' || data.type === 'weatherGroup')) {
         e.stopPropagation();
-        const index = Number(member.dataset.vesselIndex);
-        const vessel = Number.isInteger(index) && index >= 0
-          ? (data.data as MilitaryVesselCluster).vessels[index] : undefined;
-        if (!vessel) return;
+        const memberHtml = this.renderGroupMember(data, member);
+        if (!memberHtml) return;
         groupView = {
           nodes: Array.from(openedPopup.childNodes),
           scroll: openedPopup.scrollTop,
@@ -550,7 +577,7 @@ export class MapPopup {
         };
         setTrustedHtml(openedPopup, trustedHtml(
           (this.isMobileSheet ? `<button class="map-popup-sheet-handle" aria-label="${t('common.close')}"></button>` : '')
-            + this.renderMilitaryVesselPopup(vessel, true), 'naval group member details'));
+            + memberHtml, 'map group member details'));
         openedPopup.scrollTop = 0;
         this.clampPopupToViewport();
         openedPopup.querySelector<HTMLButtonElement>('.popup-back')?.focus({ preventScroll: true });
@@ -662,7 +689,7 @@ export class MapPopup {
         ${cp ? `<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;margin-bottom:6px">${escapeHtml(cp.name)}</div>` : ''}
         <div style="display:flex;gap:10px;margin-bottom:6px">
           <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));opacity:.6">${t('popups.mapPopup.disruption')}</span>
-          <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${scoreColor}">${disruptionScore}/100</span>
+          <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${scoreColor}">${Number(disruptionScore).toLocaleString(getLocale())}/${(100).toLocaleString(getLocale())}</span>
         </div>
         <div style="display:flex;gap:10px;margin-bottom:6px">
           <span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));opacity:.6">${t('popups.mapPopup.warRisk')}</span>
@@ -755,6 +782,7 @@ export class MapPopup {
     // Sub-pixel and single-line differences are not worth a visible move.
     if (positionedWith !== null && Math.abs(measured - positionedWith) > MapPopup.HEIGHT_DRIFT_PX) {
       this.applyDesktopPosition(data, containerRect, measured);
+      this.clampPopupToViewport();
       return;
     }
     this.clampPopupToViewport();
@@ -764,20 +792,27 @@ export class MapPopup {
     if (!this.popup) return;
     this.lastPositionedHeight = popupHeight;
 
-    const popupWidth = 380;
     const bottomBuffer = 50; // Buffer from viewport bottom
-    const topBuffer = 60; // Header height
+    const preferredTopBuffer = Math.max(60, Math.round(containerRect.top) + 8); // Keep clear of app & map header
+    const maxTop = window.innerHeight - popupHeight - bottomBuffer;
+    const topBuffer = maxTop >= preferredTopBuffer ? preferredTopBuffer : Math.max(60, maxTop);
 
     // Convert container-relative coords to viewport coords
     const viewportX = containerRect.left + data.x;
     const viewportY = containerRect.top + data.y;
 
-    // Horizontal positioning (viewport-relative)
-    const maxX = window.innerWidth - popupWidth - 20;
+    // Horizontal positioning — stay inside the map container when it can fit the popup
+    const effectivePopupWidth = this.popup?.offsetWidth || 360;
+    const fitsContainer = containerRect.width >= effectivePopupWidth + 20;
+    const rightBound = fitsContainer
+      ? Math.min(window.innerWidth - 20, containerRect.right - 10)
+      : window.innerWidth - 20;
+    const maxX = rightBound - effectivePopupWidth;
     let left = viewportX + 20;
     if (left > maxX) {
       // Position to the left of click if it would overflow right
-      left = Math.max(10, viewportX - popupWidth - 20);
+      const minX = fitsContainer ? Math.max(10, containerRect.left + 10) : 10;
+      left = Math.max(minX, Math.min(maxX, viewportX - effectivePopupWidth - 20));
     }
 
     // Vertical positioning - prefer below click, but flip above if needed
@@ -798,7 +833,6 @@ export class MapPopup {
 
     // CRITICAL: Ensure popup stays within viewport vertically
     top = Math.max(topBuffer, top);
-    const maxTop = window.innerHeight - popupHeight - bottomBuffer;
     if (maxTop > topBuffer) {
       top = Math.min(top, maxTop);
     }
@@ -927,6 +961,8 @@ export class MapPopup {
   };
 
   public hide(origin: OverlayCloseOrigin = 'control'): void {
+    for (const timer of this.cableExpiryTimers) window.clearTimeout(timer);
+    this.cableExpiryTimers = [];
     this.reservoirScan?.abort();
     this.reservoirScan = null;
     this.transitChart?.destroy();
@@ -965,13 +1001,15 @@ export class MapPopup {
     switch (data.type) {
 
       case 'conflict':
-        return this.renderConflictPopup(data.data as ConflictZone);
+        return this.renderConflictPopup(data.data as ConflictZone, data.relatedNews);
       case 'hotspot':
         return this.renderHotspotPopup(data.data as Hotspot, data.relatedNews);
       case 'earthquake':
         return this.renderEarthquakePopup(data.data as Earthquake);
       case 'weather':
         return this.renderWeatherPopup(data.data as WeatherAlert);
+      case 'weatherGroup':
+        return this.renderWeatherGroupPopup(data.data as WeatherGroupPopupData);
       case 'base':
         return this.renderBasePopup(data.data as MilitaryBase);
       case 'waterway':
@@ -980,6 +1018,8 @@ export class MapPopup {
         return this.renderAPTPopup(data.data as APTGroup);
       case 'cyberThreat':
         return this.renderCyberThreatPopup(data.data as CyberThreat);
+      case 'cyberIncident':
+        return renderCyberIncidentPopup(data.data as CyberIncident);
       case 'nuclear':
         return this.renderNuclearPopup(data.data as NuclearFacility);
       case 'economic':
@@ -1000,10 +1040,12 @@ export class MapPopup {
         return this.renderOutagePopup(data.data as InternetOutage);
       case 'datacenter':
         return this.renderDatacenterPopup(data.data as AIDataCenter);
-      case 'datacenterCluster':
-        return this.renderDatacenterClusterPopup(data.data as DatacenterClusterData);
+      case 'allDataCenter':
+        return renderAllDataCenterPopup(data.data as DataCenterPoint);
       case 'ais':
         return this.renderAisPopup(data.data as AisDisruptionEvent);
+      case 'hormuzBypass':
+        return renderHormuzBypassPopup(data.data as HormuzBypassPopupData);
       case 'protest':
         return this.renderProtestPopup(data.data as SocialUnrestEvent);
       case 'protestCluster':
@@ -1036,6 +1078,8 @@ export class MapPopup {
         return this.renderTechHQPopup(data.data as TechHQ);
       case 'accelerator':
         return this.renderAcceleratorPopup(data.data as Accelerator);
+      case 'aiLab':
+        return this.renderAILabSitePopup(data.data as AIResearchLabSite);
       case 'techEvent':
         return this.renderTechEventPopup(data.data as TechEventPopupData);
       case 'techHQCluster':
@@ -1125,15 +1169,20 @@ export class MapPopup {
             <span class="stat-value">${observation.sourceCount}</span>
           </div>
         </div>
-        <p class="popup-description">${escapeHtml(countryLabel(observation.country))} · z-score ${observation.zScore.toFixed(2)} · ${escapeHtml(observation.freshness)}${flags ? ` · ${escapeHtml(flags)}` : ''}</p>
+        <p class="popup-description">${escapeHtml(countryLabel(observation.country))} · z-score ${observation.zScore === null ? '—' : observation.zScore.toFixed(2)} · ${escapeHtml(observation.freshness)}${flags ? ` · ${escapeHtml(flags)}` : ''}</p>
       </div>
     `;
   }
 
 
-  private renderConflictPopup(conflict: ConflictZone): string {
+  private renderConflictPopup(conflict: ConflictZone, relatedNews?: NewsItem[]): string {
     const severityClass = conflict.intensity === 'high' ? 'high' : conflict.intensity === 'medium' ? 'medium' : 'low';
-    const intensityLabel = escapeHtml(conflict.intensity ? severityLabel(conflict.intensity) : t('popups.unknown').toUpperCase());
+    const intensityLabel = escapeHtml(conflict.intensity ? severityLabel(conflict.intensity) : t('popups.unknown').toLocaleUpperCase(getCurrentLanguageTag()));
+    const figureStat = (label: string, figure: ConflictFigure | undefined) => figure ? `<div class="popup-stat">
+            <span class="stat-label">${label}</span>
+            <span class="stat-value">${escapeHtml(figure.value)}</span>
+            ${conflictFigureSourceLink(figure)}
+          </div>` : '';
 
     return `
       <div class="popup-header conflict">
@@ -1147,14 +1196,8 @@ export class MapPopup {
             <span class="stat-label">${t('popups.startDate')}</span>
             <span class="stat-value">${escapeHtml(conflict.startDate || t('popups.unknown'))}</span>
           </div>
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.casualties')}</span>
-            <span class="stat-value">${escapeHtml(conflict.casualties || t('popups.unknown'))}</span>
-          </div>
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.displaced')}</span>
-            <span class="stat-value">${escapeHtml(conflict.displaced || t('popups.unknown'))}</span>
-          </div>
+          ${figureStat(t('popups.casualties'), conflict.casualties)}
+          ${figureStat(t('popups.displaced'), conflict.displaced)}
           <div class="popup-stat">
             <span class="stat-label">${t('popups.location')}</span>
             <span class="stat-value">${escapeHtml(conflict.location || `${conflict.center[1]}°N, ${conflict.center[0]}°E`)}</span>
@@ -1173,18 +1216,7 @@ export class MapPopup {
             </details>
           </div>
         ` : ''}
-        ${conflict.keyDevelopments && conflict.keyDevelopments.length > 0 ? `
-          <div class="popup-section">
-            <details open>
-              <summary>${t('popups.keyDevelopments')}</summary>
-              <div class="popup-section-content">
-                <ul class="popup-list">
-                  ${conflict.keyDevelopments.map(d => `<li>${escapeHtml(d)}</li>`).join('')}
-                </ul>
-              </div>
-            </details>
-          </div>
-        ` : ''}
+        <div data-conflict-headlines>${this.renderConflictHeadlines(relatedNews)}</div>
         <div class="popup-section">
           <details class="conflict-history-details">
             <summary>📜 ${t('popups.mapPopup.historicalProfile')}</summary>
@@ -1195,6 +1227,46 @@ export class MapPopup {
         </div>
       </div>
     `;
+  }
+
+  private renderConflictHeadlines(relatedNews: NewsItem[] = []): string {
+    if (relatedNews.length === 0) return '';
+    return `
+      <div class="popup-section">
+        <details open>
+          <summary>${t('popups.relatedHeadlines')}</summary>
+          <div class="popup-section-content">
+            <div class="popup-news">
+              ${relatedNews.slice(0, 5).map(n => {
+                const publishedAt = effectivePubDateMs(n);
+                const age = publishedAt ? this.getTimeAgo(new Date(publishedAt)) : '';
+                return `
+                <div class="popup-news-item">
+                  <span class="news-source">${escapeHtml(n.source)}${age ? ` · ${escapeHtml(age)}` : ''}</span>
+                  <a href="${sanitizeUrl(n.link)}" target="_blank" rel="noopener noreferrer" class="news-title">${escapeHtml(n.title)}</a>
+                  ${corroborationLabelHtml(assessCorroboration(evidenceFromItem(n)))}
+                </div>
+              `;
+              }).join('')}
+            </div>
+          </div>
+        </details>
+      </div>
+    `;
+  }
+
+  /**
+   * A conflict card opened before the feed loads has no headlines. Fill them in
+   * when news arrives. Headlines already on screen stay put, so a link does not
+   * move as the reader clicks it.
+   */
+  public fillConflictHeadlines(matchNews: (conflict: ConflictZone) => NewsItem[]): void {
+    const section = this.popup?.querySelector<HTMLElement>('[data-conflict-headlines]');
+    if (!section || section.childElementCount > 0 || !this.openConflict) return;
+    const html = this.renderConflictHeadlines(matchNews(this.openConflict));
+    if (!html) return;
+    setTrustedHtml(section, trustedHtml(html, 'conflict headlines; every feed value is escaped in renderConflictHeadlines'));
+    this.clampPopupToViewport();
   }
 
   private getLocalizedHotspotSubtext(subtext: string): string {
@@ -1248,7 +1320,7 @@ export class MapPopup {
           </div>
           <div class="escalation-trend" style="color: ${trendColors[displayTrend] || getCSSColor('--text-dim')}">
             <span class="trend-icon">${trendIcons[displayTrend] || ''}</span>
-            <span class="trend-label">${escapeHtml(displayTrend.toUpperCase())}</span>
+            <span class="trend-label">${escapeHtml((lookupLabel('components.strategicRisk.trends', displayTrend) ?? displayTrend).toLocaleUpperCase(getCurrentLanguageTag()))}</span>
           </div>
           ${dynamicScore?.history && dynamicScore.history.length >= 3 ? (() => {
             const vals = dynamicScore.history.slice(-20).map(h => h.score);
@@ -1373,7 +1445,7 @@ export class MapPopup {
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.status')}</span>
-            <span class="stat-value">${escapeHtml(hotspot.status || t('popups.monitoring'))}</span>
+            <span class="stat-value">${escapeHtml(HOTSPOT_ACTIVITY_LABELS[hotspot.activity ?? 'monitoring']())}</span>
           </div>
         </div>
         ${whyItMattersSection}
@@ -1479,9 +1551,7 @@ export class MapPopup {
             ? `<div class="popup-stat"><span class="stat-label">${t('popups.mapPopup.history.peaceAgreements')}</span><span class="stat-value">${conflict.peaceAgreements.map(escapeHtml).join('<br>')}</span></div>`
             : '',
           recordedFatalities > 0
-            ? `<div class="popup-stat"><span class="stat-label">${t('popups.mapPopup.history.recordedFatalities')}</span><span class="stat-value">~${recordedFatalities.toLocaleString()}</span></div>`
-            : conflict.totalFatalities
-            ? `<div class="popup-stat"><span class="stat-label">${t('popups.mapPopup.history.totalFatalities')}</span><span class="stat-value">${escapeHtml(conflict.totalFatalities)}</span></div>`
+            ? `<div class="popup-stat"><span class="stat-label">${t('popups.mapPopup.history.recordedFatalities')}</span><span class="stat-value">~${recordedFatalities.toLocaleString(getLocale())}</span></div>`
             : '',
         ].filter(Boolean).join('');
 
@@ -1530,7 +1600,7 @@ export class MapPopup {
         if (photoSrc) {
           const photoLink = live.photoLink ? sanitizeUrl(live.photoLink) : '#';
           const credit = live.photoCredit ? `<span class="flight-photo-credit">\u00a9 ${escapeHtml(live.photoCredit)}</span>` : '';
-          photoHtml = `<div class="flight-photo"><a href="${photoLink}" target="_blank" rel="noopener"><img src="${photoSrc}" alt="${escapeHtml(live.callsign)}" style="width:100%;border-radius:4px;display:block"></a>${credit}</div>`;
+          photoHtml = `<div class="flight-photo"><a href="${photoLink}" target="_blank" rel="noopener"><img src="${photoSrc}" alt="${escapeHtml(live.callsign)}" loading="lazy" decoding="async" style="width:100%;border-radius:4px;display:block"></a>${credit}</div>`;
         }
       }
 
@@ -1632,9 +1702,9 @@ export class MapPopup {
     const severityText = earthquake.magnitude >= 6 ? t('popups.earthquake.levels.major') : earthquake.magnitude >= 5 ? t('popups.earthquake.levels.moderate') : t('popups.earthquake.levels.minor');
 
     const timeAgo = this.getTimeAgo(new Date(earthquake.occurredAt));
-    const isNrcan = earthquake.source === 'nrcan';
-    const sourceName = isNrcan ? 'Earthquakes Canada' : 'USGS';
-    const sourceLinkLabel = isNrcan ? t('popups.viewNRCan') : t('popups.viewUSGS');
+    const [sourceName, sourceLinkLabel] = earthquake.source === 'nrcan' ? ['Earthquakes Canada', t('popups.viewNRCan')]
+      : earthquake.source === 'emsc' ? ['EMSC', t('popups.viewEMSC')]
+        : ['USGS', t('popups.viewUSGS')];
 
     return `
       <div class="popup-header earthquake">
@@ -1678,12 +1748,52 @@ export class MapPopup {
     return t('popups.timeAgo.d', { count: days });
   }
 
-  private renderWeatherPopup(alert: WeatherAlert): string {
+  /** Details for the group member a list button names, or null for a stale index. */
+  private renderGroupMember(data: PopupData, member: HTMLButtonElement): string | null {
+    const raw = data.type === 'weatherGroup' ? member.dataset.weatherIndex : member.dataset.vesselIndex;
+    const index = Number(raw);
+    if (raw === undefined || !Number.isInteger(index) || index < 0) return null;
+    if (data.type === 'weatherGroup') {
+      const alert = (data.data as WeatherGroupPopupData).alerts[index];
+      return alert ? this.renderWeatherPopup(alert, true) : null;
+    }
+    const vessel = (data.data as MilitaryVesselCluster).vessels[index];
+    return vessel ? this.renderMilitaryVesselPopup(vessel, true) : null;
+  }
+
+  private renderWeatherGroupPopup(group: WeatherGroupPopupData): string {
+    // Most severe first (groupWeatherAlertsByPoint), so the lead alert sets the header.
+    const severityClass = escapeHtml((group.alerts[0]?.severity ?? 'unknown').toLowerCase());
+    // Badge tones that have colours; the weather severity names have none.
+    const tone = (severity: string | undefined) => (
+      severity === 'Extreme' ? 'critical' : severity === 'Severe' ? 'high' : severity === 'Moderate' ? 'elevated' : 'low'
+    );
+    const items = group.alerts.map((alert, index) => {
+      const itemSeverity = tone(alert.severity);
+      const area = alert.areaDesc ? ` · ${escapeHtml(alert.areaDesc)}` : '';
+      return `<button type="button" class="cluster-weather-item" data-weather-index="${index}"><span class="popup-badge ${itemSeverity}">${escapeHtml(severityLabel(alert.severity))}</span> ${escapeHtml(weatherEventLabel(alert.event))}${area}</button>`;
+    }).join('');
+    return `
+      <div class="popup-header weather ${severityClass}">
+        <span class="popup-title weather-group-title">${escapeHtml(t('components.deckgl.layers.weatherAlerts'))}</span>
+        <span class="popup-badge ${tone(group.alerts[0]?.severity)}">${group.alerts.length}</span>
+        <button class="popup-close" aria-label="${t('common.close')}">×</button>
+      </div>
+      <div class="popup-body">
+        <div class="cluster-weather-list">${items}</div>
+      </div>
+    `;
+  }
+
+  private renderWeatherPopup(alert: WeatherAlert, fromGroup = false): string {
     const severityClass = escapeHtml(alert.severity.toLowerCase());
     const expiresIn = this.getTimeUntil(alert.expires);
     const onset = new Date(alert.onset).getTime();
     const expiry = new Date(alert.expires).getTime();
     const marine = alert.productKind === 'sea-area-bulletin' || alert.productKind === 'coastal-bulletin';
+    // Some feeds (WMO SWIC) send the headline again as the description.
+    const plain = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const showDescription = plain(alert.description) !== '' && plain(alert.description) !== plain(alert.headline);
     let validity = '';
     if (marine && Number.isFinite(onset) && Number.isFinite(expiry) && expiry > onset) {
       const now = Date.now();
@@ -1700,6 +1810,7 @@ export class MapPopup {
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
+        ${fromGroup ? `<button type="button" class="popup-back">← ${t('popups.militaryCluster.backToGroup')}</button>` : ''}
         ${alert.headline ? `<p class="popup-headline">${escapeHtml(alert.headline)}</p>` : ''}
         ${validity}
         <div class="popup-stats">
@@ -1712,7 +1823,7 @@ export class MapPopup {
             <span class="stat-value">${expiresIn}</span>
           </div>
         </div>
-        <p class="popup-description">${escapeHtml(alert.description.slice(0, 300))}${alert.description.length > 300 ? '...' : ''}</p>
+        ${showDescription ? `<p class="popup-description">${escapeHtml(alert.description.slice(0, 300))}${alert.description.length > 300 ? '...' : ''}</p>` : ''}
         ${this.renderWeatherProvenance(alert)}
       </div>
     `;
@@ -1941,7 +2052,7 @@ export class MapPopup {
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.time')}</span>
-            <span class="stat-value">${event.time.toLocaleDateString()}</span>
+            <span class="stat-value">${event.time.toLocaleDateString(getLocale())}</span>
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.source')}</span>
@@ -1995,7 +2106,7 @@ export class MapPopup {
       const mediaSignal = event.sourceType === 'gdelt';
       const icon = event.eventType === 'riot' ? '🔥' : event.eventType === 'strike' ? '✊' : '📢';
       const sevClass = event.severity;
-      const dateStr = event.time.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      const dateStr = event.time.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
       const city = event.city ? escapeHtml(event.city) : '';
       const title = event.title ? `: ${escapeHtml(event.title.slice(0, 40))}${event.title.length > 40 ? '...' : ''}` : '';
       const sourceUrl = event.sourceUrls?.find(url => sanitizeUrl(url));
@@ -2012,8 +2123,8 @@ export class MapPopup {
 
     return `
       <div class="popup-header protest ${headerClass} cluster">
-        <span class="popup-title">📢 ${escapeHtml(data.country)}</span>
-        <span class="popup-badge">${totalCount} ${t('popups.protest.records').toUpperCase()}</span>
+        <span class="popup-title">📢 ${escapeHtml(countryLabel(data.country))}</span>
+        <span class="popup-badge">${totalCount} ${t('popups.protest.records').toLocaleUpperCase(getCurrentLanguageTag())}</span>
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body cluster-popup">
@@ -2095,7 +2206,7 @@ export class MapPopup {
       </div>
       <div class="popup-body">
         <div class="popup-subtitle">${escapeHtml(delay.name)}</div>
-        <div class="popup-location">${escapeHtml(delay.city)}, ${escapeHtml(delay.country)}</div>
+        <div class="popup-location">${escapeHtml(delay.city)}, ${escapeHtml(countryLabel(delay.country))}</div>
         <div class="popup-stats">
           ${avgDelaySection}
           ${reasonSection}
@@ -2110,7 +2221,7 @@ export class MapPopup {
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.updated')}</span>
-            <span class="stat-value">${delay.updatedAt.toLocaleTimeString()}</span>
+            <span class="stat-value">${delay.updatedAt.toLocaleTimeString(getLocale())}</span>
           </div>
         </div>
       </div>
@@ -2121,7 +2232,7 @@ export class MapPopup {
     const callsign = escapeHtml(pos.callsign || pos.icao24);
     const onGroundBadge = pos.onGround ? 'low' : 'elevated';
     const statusLabel = pos.onGround ? t('popups.aircraft.ground') : t('popups.aircraft.airborne');
-    const altDisplay = pos.altitudeFt > 0 ? `FL${Math.round(pos.altitudeFt / 100)} (${pos.altitudeFt.toLocaleString()} ft)` : t('popups.aircraft.ground');
+    const altDisplay = pos.altitudeFt > 0 ? `FL${Math.round(pos.altitudeFt / 100)} (${pos.altitudeFt.toLocaleString(getLocale())} ft)` : t('popups.aircraft.ground');
 
     return `
       <div class="popup-header aircraft">
@@ -2155,7 +2266,7 @@ export class MapPopup {
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.updated')}</span>
-            <span class="stat-value">${pos.observedAt.toLocaleTimeString()}</span>
+            <span class="stat-value">${pos.observedAt.toLocaleTimeString(getLocale())}</span>
           </div>
         </div>
 ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"><div class="wingbits-live-loading" style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));opacity:0.5;padding:4px 0">${t('popups.mapPopup.flight.loadingWingbits')}</div></div>` : ''}
@@ -2240,10 +2351,10 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
             <span class="stat-label">${t('popups.malware')}</span>
             <span class="stat-value">${escapeHtml(threat.malwareFamily)}</span>
           </div>` : ''}
-          ${threat.firstSeen ? `<div class="popup-stat"><span class="stat-label">${t('popups.cyberThreat.firstSeen')}</span><span class="stat-value">${escapeHtml(new Date(threat.firstSeen).toLocaleString())}</span></div>` : ''}
+          ${threat.firstSeen ? `<div class="popup-stat"><span class="stat-label">${t('popups.cyberThreat.firstSeen')}</span><span class="stat-value">${escapeHtml(new Date(threat.firstSeen).toLocaleString(getLocale()))}</span></div>` : ''}
           <div class="popup-stat">
             <span class="stat-label">${t('popups.lastSeen')}</span>
-            <span class="stat-value">${escapeHtml(threat.lastSeen ? new Date(threat.lastSeen).toLocaleString() : t('popups.unknown'))}</span>
+            <span class="stat-value">${escapeHtml(threat.lastSeen ? new Date(threat.lastSeen).toLocaleString(getLocale()) : t('popups.unknown'))}</span>
           </div>
         </div>
         ${tags.length > 0 ? `
@@ -2364,7 +2475,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.country')}</span>
-            <span class="stat-value">${escapeHtml(center.country)}</span>
+            <span class="stat-value">${escapeHtml(countryLabel(center.country))}</span>
           </div>
           ${center.marketHours ? `
           <div class="popup-stat">
@@ -2394,7 +2505,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.country')}</span>
-            <span class="stat-value">${escapeHtml(irradiator.country)}</span>
+            <span class="stat-value">${escapeHtml(countryLabel(irradiator.country))}</span>
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.city')}</span>
@@ -2450,16 +2561,15 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     `;
   }
 
-  // Radar water extent of the lake's core box (#10714), seeded from Sentinel-1; held to the same flag as the crossing.
+  // Radar water extent of the lake's core box (#10714), seeded from Sentinel-1.
   private renderReservoirWaterExtent(r: ReservoirLevel): string {
-    if (!ORBITAL_WATCH_ENABLED || !STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
+    if (!STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
     return renderWaterExtentRow(r.id, t);
   }
 
-  // Next ICESat-2 crossing of the lake. Orbital pass geometry, so absent unless Orbital Watch is on;
-  // filled in by hydrateReservoirSections once the orbital catalog resolves.
+  // Next ICESat-2 crossing of the lake; filled in by hydrateReservoirSections once the orbital catalog resolves.
   private renderReservoirNextPass(r: ReservoirLevel): string {
-    if (!ORBITAL_WATCH_ENABLED || !STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
+    if (!STRATEGIC_RESERVOIR_SITES.some(site => site.id === r.id)) return '';
     return `<div class="wl-next-pass" data-wl-next-pass="${escapeHtml(r.id)}">
       <span class="wl-next-pass-label">${escapeHtml(t('components.reservoirLevels.nextPass.label'))}</span>
       <span class="wl-next-pass-value">${escapeHtml(t('components.reservoirLevels.nextPass.loading'))}</span>
@@ -2529,7 +2639,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
-        <div class="popup-subtitle">${typeLabel} · ${escapeHtml(facility.country)} · ${escapeHtml(facility.capacityDisplay || '—')}</div>
+        <div class="popup-subtitle">${typeLabel} · ${escapeHtml(countryLabel(facility.country))} · ${escapeHtml(facility.capacityDisplay || '—')}</div>
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.status')}</span>
@@ -2605,6 +2715,62 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   }
 
 
+  private cableExpiryTimers: number[] = [];
+
+  private async loadCableEvidence(popup: HTMLElement, cable: UnderseaCable): Promise<void> {
+    const section = popup.querySelector<HTMLElement>('.cable-evidence');
+    if (!section) return;
+    const last = getLastCableIncident(cable.id);
+    const utc = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    const add = (item: Omit<CableObservation, 'source'> & { source: string }) => {
+      if (this.popup !== popup) return;
+      const { source, summary, observedAt, expiresAt, historyUntil, url } = item;
+      const row = document.createElement('div');
+      const heading = document.createElement('span');
+      heading.className = 'section-label';
+      const provider = document.createElement(url ? 'a' : 'strong');
+      if (provider instanceof HTMLAnchorElement && url) {
+        provider.href = url;
+        provider.target = '_blank';
+        provider.rel = 'noopener noreferrer';
+      }
+      provider.textContent = source;
+      const text = document.createElement('p');
+      text.className = 'popup-description';
+      text.append(provider, ' · ', summary);
+      const dates = document.createElement('small');
+      const refresh = () => {
+        const now = Date.now();
+        const expired = now >= expiresAt;
+        const deadline = expired ? historyUntil : expiresAt;
+        if (!deadline || now >= deadline) {
+          row.remove();
+          section.hidden = !section.childElementCount;
+          return;
+        }
+        heading.textContent = source === 'NGA' ? t('popups.cable.history')
+          : source !== 'AARNet' ? t('popups.cable.countryContext')
+          : expired ? t('popups.cable.routeHistory') : t('popups.cable.routeNotice');
+        dates.textContent = utc(observedAt) + ' · ' + t(expired ? 'popups.expired' : 'popups.expires') + ' ' + utc(expiresAt);
+        // A 90-day history window exceeds the browser's signed 32-bit timer limit.
+        this.cableExpiryTimers.push(window.setTimeout(refresh, Math.min(deadline - now, 2_147_483_647)));
+      };
+      row.append(heading, text, dates);
+      section.hidden = false;
+      if (source === 'AARNet') section.prepend(row);
+      else section.append(row);
+      refresh();
+      if (!this.isMobileSheet && popup.isConnected) this.clampPopupToViewport();
+    };
+    if (last) add({ ...last, observedAt: Date.parse(last.ts) });
+    try {
+      const { fetchCableEvidence } = await import('@/services/cable-evidence');
+      if (this.popup === popup) await fetchCableEvidence(cable, add);
+    } catch {
+      // Independent sources cannot change the cable status.
+    }
+  }
+
   private renderCablePopup(cable: UnderseaCable): string {
     const advisory = this.getLatestCableAdvisory(cable.id);
     const repairShip = this.getPriorityRepairShip(cable.id);
@@ -2654,7 +2820,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.waypoints')}</span>
-            <span class="stat-value">${cable.points.length}</span>
+            <span class="stat-value">${getCableSegments(cable).reduce((sum, seg) => sum + seg.length, 0)}</span>
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.status')}</span>
@@ -2695,6 +2861,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
             </ul>
           </div>
         ` : ''}
+        <div class="popup-section cable-evidence" hidden></div>
         <p class="popup-description">${t('popups.cable.description')}</p>
       </div>
     `;
@@ -2807,7 +2974,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
 
     return `
       <div class="popup-header outage ${severityClass}">
-        <span class="popup-title">📡 ${escapeHtml(countryLabel(outage.country).toLocaleUpperCase())}</span>
+        <span class="popup-title">📡 ${escapeHtml(countryLabel(outage.country).toLocaleUpperCase(getCurrentLanguageTag()))}</span>
         <span class="popup-badge ${severityColors[outage.severity] || 'low'}">${severityLabels[outage.severity] || t('popups.outage.levels.disruption')}</span>
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
@@ -2853,11 +3020,6 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
       'decommissioned': t('popups.datacenter.status.decommissioned'),
     };
 
-    const formatNumber = (n: number) => {
-      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-      if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
-      return n.toString();
-    };
 
     return `
       <div class="popup-header datacenter ${dc.status}">
@@ -2870,16 +3032,22 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.gpuChipCount')}</span>
-            <span class="stat-value">${formatNumber(dc.chipCount)}</span>
+            <span class="stat-value">${dc.chipCount != null ? formatCompactChips(dc.chipCount, chipCountPrefix(dc)) : t('popups.unknown')}</span>
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.chipType')}</span>
             <span class="stat-value">${escapeHtml(dc.chipType || t('popups.unknown'))}</span>
           </div>
+          ${dc.chipCount == null && dc.h100Equivalent != null ? `
+          <div class="popup-stat">
+            <span class="stat-label">${t('popups.datacenter.h100Equivalent')}</span>
+            <span class="stat-value">${formatCompactChips(dc.h100Equivalent, '~')}</span>
+          </div>
+          ` : ''}
           ${dc.powerMW != null ? `
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.power')}</span>
-            <span class="stat-value">${dc.powerMW.toFixed(0)} MW</span>
+            <span class="stat-value">${formatDatacenterPower(dc.powerMW)}</span>
           </div>
           ` : ''}
           ${dc.sector ? `
@@ -2891,7 +3059,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         </div>
         ${dc.note ? `<p class="popup-description">${escapeHtml(dc.note)}</p>` : ''}
         ${this.renderDatacenterDetails(dc)}
-        <div class="popup-attribution">${t('popups.datacenter.attribution')}</div>
+        <div class="popup-attribution">${t(datacenterAttributionKey(dc))}</div>
       </div>
     `;
   }
@@ -2909,81 +3077,25 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         ${dc.description ? `<p>${escapeHtml(dc.description)}</p>` : ''}
         <dl>
           ${row(label('owner'), dc.owner)}
-          ${row(t('popups.datacenter.gpuChipCount'), number(dc.chipCount))}
+          ${row(t('popups.datacenter.gpuChipCount'), dc.chipCount != null ? `${chipCountPrefix(dc)}${number(dc.chipCount)}` : unknown)}
+          ${dc.h100Equivalent != null ? row(t('popups.datacenter.h100Equivalent'), `~${number(dc.h100Equivalent)}`) : ''}
           ${row(t('popups.datacenter.chipType'), dc.chipType || unknown)}
-          ${row(label('power'), dc.powerMW != null ? `${number(dc.powerMW)} MW` : unknown)}
+          ${row(label('power'), dc.powerMW != null ? formatDatacenterPower(dc.powerMW, { precise: true }) : unknown)}
           ${row(label('powerBasis'), dc.powerBasis ? label(dc.powerBasis) : unknown)}
           ${row(label('location'), dc.locationPrecision ? label(dc.locationPrecision) : label('locationUnknown'))}
           ${row(label('firstOperationalDate'), dc.firstOperationalDate || unknown)}
           ${row(label('sourceDate'), dc.sourceDate || unknown)}
           ${row(label('metadataReviewedAt'), dc.metadataReviewedAt || unknown)}
+          ${dc.leadSponsor ? row(label('leadSponsor'), dc.leadSponsor) : ''}
+          ${dc.budgetUsd != null ? row(label('budget'), formatUsdAmount(dc.budgetUsd)) : ''}
         </dl>
         <p>${label('powerCaveat')}</p>
         <p>${label('freshness')}</p>
-        <a href="https://epoch.ai/data/gpu-clusters" target="_blank" rel="noopener noreferrer">${label('dataset')} ↗</a>
+        ${isEpochDatacenter(dc) ? `<a href="${EPOCH_GPU_CLUSTERS_URL}" target="_blank" rel="noopener noreferrer">${label('dataset')} ↗</a>` : ''}
+        ${isEpochFrontierDatacenter(dc) ? `<a href="${EPOCH_FRONTIER_DATA_CENTERS_URL}" target="_blank" rel="noopener noreferrer">${label('datasetFrontier')} ↗</a>` : ''}
+        ${dc.sovereignAiIndex ? `<a href="${SOVEREIGN_AI_INDEX_URL}" target="_blank" rel="noopener noreferrer">${label('sovereignIndex')} ↗</a>` : ''}
         ${sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${label('evidence')} ↗</a>` : ''}
       </details>
-    `;
-  }
-
-  private renderDatacenterClusterPopup(data: DatacenterClusterData): string {
-    const totalCount = data.count ?? data.items.length;
-    const totalChips = data.totalChips ?? data.items.reduce((sum, dc) => sum + dc.chipCount, 0);
-    const totalPower = data.totalPowerMW ?? data.items.reduce((sum, dc) => sum + (dc.powerMW || 0), 0);
-    const existingCount = data.existingCount ?? data.items.filter(dc => dc.status === 'existing').length;
-    const plannedCount = data.plannedCount ?? data.items.filter(dc => dc.status === 'planned').length;
-
-    const formatNumber = (n: number) => {
-      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-      if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
-      return n.toString();
-    };
-
-    const dcListHtml = data.items.slice(0, 8).map(dc => `
-      <div class="cluster-item">
-        <span class="cluster-item-icon">${dc.status === 'planned' ? '🔨' : '🖥️'}</span>
-        <div class="cluster-item-info">
-          <span class="cluster-item-name">${escapeHtml(dc.name.slice(0, 40))}${dc.name.length > 40 ? '...' : ''}</span>
-          <span class="cluster-item-detail">${escapeHtml(dc.owner)} • ${formatNumber(dc.chipCount)} ${t('popups.datacenter.chips')}</span>
-        </div>
-      </div>
-    `).join('');
-
-    return `
-      <div class="popup-header datacenter cluster">
-        <span class="popup-title">🖥️ ${t('popups.datacenter.cluster.title', { count: String(totalCount) })}</span>
-        <span class="popup-badge elevated">${escapeHtml(data.region)}</span>
-        <button class="popup-close" aria-label="${t('common.close')}">×</button>
-      </div>
-      <div class="popup-body">
-        <div class="popup-subtitle">${escapeHtml(data.country)}</div>
-        <div class="popup-stats">
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.totalChips')}</span>
-            <span class="stat-value">${formatNumber(totalChips)}</span>
-          </div>
-          ${totalPower > 0 ? `
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.totalPower')}</span>
-            <span class="stat-value">${totalPower.toFixed(0)} MW</span>
-          </div>
-          ` : ''}
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.operational')}</span>
-            <span class="stat-value">${existingCount}</span>
-          </div>
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.planned')}</span>
-            <span class="stat-value">${plannedCount}</span>
-          </div>
-        </div>
-        <div class="cluster-list">
-          ${dcListHtml}
-        </div>
-        ${totalCount > 8 ? `<p class="popup-more">${t('popups.datacenter.cluster.moreDataCenters', { count: String(Math.max(0, totalCount - 8)) })}</p>` : ''}
-        ${data.sampled ? `<p class="popup-more">${t('popups.datacenter.cluster.sampledSites', { count: String(data.items.length) })}</p>` : ''}
-        <div class="popup-attribution">${t('popups.datacenter.attribution')}</div>
-      </div>
     `;
   }
 
@@ -3001,7 +3113,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
-        <div class="popup-subtitle">${escapeHtml(hub.city)}, ${escapeHtml(hub.country)}</div>
+        <div class="popup-subtitle">${escapeHtml(hub.city)}, ${escapeHtml(countryLabel(hub.country))}</div>
         ${hub.unicorns ? `
         <div class="popup-stats">
           <div class="popup-stat">
@@ -3025,7 +3137,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
-        <div class="popup-subtitle">${escapeHtml(region.city)}, ${escapeHtml(region.country)}</div>
+        <div class="popup-subtitle">${escapeHtml(region.city)}, ${escapeHtml(countryLabel(region.country))}</div>
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.cloudRegion.provider')}</span>
@@ -3056,7 +3168,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
-        <div class="popup-subtitle">${escapeHtml(hq.city)}, ${escapeHtml(hq.country)}</div>
+        <div class="popup-subtitle">${escapeHtml(hq.city)}, ${escapeHtml(countryLabel(hq.country))}</div>
         <div class="popup-stats">
           ${hq.marketCap ? `
           <div class="popup-stat">
@@ -3067,7 +3179,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
           ${hq.employees ? `
           <div class="popup-stat">
             <span class="stat-label">${t('popups.techHQ.employees')}</span>
-            <span class="stat-value">${hq.employees.toLocaleString()}</span>
+            <span class="stat-value">${hq.employees.toLocaleString(getLocale())}</span>
           </div>
           ` : ''}
         </div>
@@ -3089,7 +3201,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
-        <div class="popup-subtitle">${escapeHtml(acc.city)}, ${escapeHtml(acc.country)}</div>
+        <div class="popup-subtitle">${escapeHtml(acc.city)}, ${escapeHtml(countryLabel(acc.country))}</div>
         <div class="popup-stats">
           ${acc.founded ? `
           <div class="popup-stat">
@@ -3108,12 +3220,79 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     `;
   }
 
+  private renderAILabSitePopup(site: AIResearchLabSite): string {
+    const place = [site.city, countryLabel(site.country)].filter(Boolean).map(v => escapeHtml(String(v))).join(', ');
+    const close = `<button class="popup-close" aria-label="${t('common.close')}">×</button>`;
+    const [only] = site.labs;
+    if (site.labs.length === 1 && only) {
+      return `
+      <div class="popup-header ai-lab">
+        <span class="popup-title">🤖 ${escapeHtml(only.name)}</span>
+        <span class="popup-badge">${this.aiLabTypeLabel(only)}</span>
+        ${close}
+      </div>
+      <div class="popup-body">
+        <div class="popup-subtitle">${place}</div>
+        ${this.renderAILabDetails(only)}
+      </div>
+    `;
+    }
+    const entries = site.labs.map(lab => `
+        <div class="ai-lab-site-entry">
+          <div class="ai-lab-site-name"><strong>${escapeHtml(lab.name)}</strong> · ${this.aiLabTypeLabel(lab)}</div>
+          ${this.renderAILabDetails(lab)}
+        </div>
+      `).join('');
+    return `
+      <div class="popup-header ai-lab cluster">
+        <span class="popup-title">🤖 ${escapeHtml(site.city ?? countryLabel(site.country))}</span>
+        <span class="popup-badge">${escapeHtml(t('popups.aiLab.labsCount', { count: String(site.labs.length) }))}</span>
+        ${close}
+      </div>
+      <div class="popup-body">
+        <div class="popup-subtitle">${place}</div>
+        ${entries}
+      </div>
+    `;
+  }
+
+  private aiLabTypeLabel(lab: AIResearchLab): string {
+    const typeKey = lab.type === 'research institute' ? 'researchInstitute' : lab.type;
+    return escapeHtml(t(`popups.aiLab.types.${typeKey}`));
+  }
+
+  private renderAILabDetails(lab: AIResearchLab): string {
+    return `
+        <div class="popup-stats">
+          ${lab.parent ? `
+          <div class="popup-stat">
+            <span class="stat-label">${t('popups.aiLab.parent')}</span>
+            <span class="stat-value">${escapeHtml(lab.parent)}</span>
+          </div>
+          ` : ''}
+          ${lab.foundedYear ? `
+          <div class="popup-stat">
+            <span class="stat-label">${t('popups.aiLab.founded')}</span>
+            <span class="stat-value">${lab.foundedYear}</span>
+          </div>
+          ` : ''}
+        </div>
+        ${lab.focusAreas && lab.focusAreas.length > 0 ? `
+        <div class="popup-notable">
+          <span class="notable-label">${t('popups.aiLab.focusAreas')}</span>
+          <span class="notable-list">${lab.focusAreas.map(f => escapeHtml(f)).join(', ')}</span>
+        </div>
+        ` : ''}
+        ${lab.description ? `<p class="popup-description">${escapeHtml(lab.description)}</p>` : ''}
+    `;
+  }
+
   private renderTechEventPopup(event: TechEventPopupData): string {
-    const startDate = new Date(event.startDate);
-    const endDate = new Date(event.endDate);
-    const dateStr = startDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const startDate = parseLocalDate(event.startDate);
+    const endDate = parseLocalDate(event.endDate || event.startDate);
+    const dateStr = startDate.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
     const endDateStr = endDate > startDate && endDate.toDateString() !== startDate.toDateString()
-      ? ` - ${endDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+      ? ` - ${endDate.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })}`
       : '';
 
     const urgencyClass = event.daysUntil <= 7 ? 'urgent' : event.daysUntil <= 30 ? 'soon' : '';
@@ -3130,7 +3309,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
-        <div class="popup-subtitle">📍 ${escapeHtml(event.location)}, ${escapeHtml(event.country)}</div>
+        <div class="popup-subtitle">📍 ${escapeHtml(event.location)}, ${escapeHtml(countryLabel(event.country))}</div>
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.techEvent.date')}</span>
@@ -3174,7 +3353,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body cluster-popup">
-        <div class="popup-subtitle">📍 ${escapeHtml(data.city)}, ${escapeHtml(data.country)}</div>
+        <div class="popup-subtitle">📍 ${escapeHtml(data.city)}, ${escapeHtml(countryLabel(data.country))}</div>
         <div class="cluster-summary">
           ${faangCount ? `<span class="summary-item faang">🏛️ ${t('popups.techHQCluster.bigTechCount', { count: String(faangCount) })}</span>` : ''}
           ${unicornCount ? `<span class="summary-item unicorn">🦄 ${t('popups.techHQCluster.unicornsCount', { count: String(unicornCount) })}</span>` : ''}
@@ -3192,8 +3371,8 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     const sortedItems = [...data.items].sort((a, b) => a.daysUntil - b.daysUntil);
 
     const listItems = sortedItems.map(event => {
-      const startDate = new Date(event.startDate);
-      const dateStr = startDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      const startDate = parseLocalDate(event.startDate);
+      const dateStr = startDate.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
       const urgencyClass = event.daysUntil <= 7 ? 'urgent' : event.daysUntil <= 30 ? 'soon' : '';
       return `<li class="cluster-item ${urgencyClass}">📅 ${dateStr}: ${escapeHtml(event.title)}</li>`;
     }).join('');
@@ -3205,7 +3384,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body cluster-popup">
-        <div class="popup-subtitle">📍 ${escapeHtml(data.location)}, ${escapeHtml(data.country)}</div>
+        <div class="popup-subtitle">📍 ${escapeHtml(data.location)}, ${escapeHtml(countryLabel(data.country))}</div>
         ${upcomingSoon ? `<div class="cluster-summary"><span class="summary-item soon">⚡ ${t('popups.techEventCluster.upcomingWithin2Weeks', { count: String(upcomingSoon) })}</span></div>` : ''}
         <ul class="cluster-list">${listItems}</ul>
         ${data.sampled ? `<p class="popup-more">${t('popups.techEventCluster.sampled', { count: String(data.items.length) })}</p>` : ''}
@@ -3216,10 +3395,11 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   private getMarketStatus(hours: { open: string; close: string; timezone: string }): 'open' | 'closed' | 'unknown' {
     try {
       const now = new Date();
-      const formatter = new Intl.DateTimeFormat(undefined, {
+      // Parsed below, so the digits must be Latin whatever the dashboard language is.
+      const formatter = new Intl.DateTimeFormat('en-US', {
         hour: '2-digit',
         minute: '2-digit',
-        hour12: false,
+        hourCycle: 'h23',
         timeZone: hours.timezone,
       });
       const currentTime = formatter.format(now);
@@ -3278,7 +3458,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     };
     const callsign = escapeHtml(flight.callsign || t('popups.unknown'));
     const aircraftTypeBadge = escapeHtml(flight.aircraftType.toUpperCase());
-    const operatorLabel = escapeHtml(operatorLabels[flight.operator] || flight.operatorCountry || t('popups.unknown'));
+    const operatorLabel = escapeHtml(operatorLabels[flight.operator] || countryLabel(flight.operatorCountry) || t('popups.unknown'));
     const hexCode = escapeHtml(flight.hexCode || '');
     const aircraftType = escapeHtml(typeLabels[flight.aircraftType] || flight.aircraftType);
     const squawk = flight.squawk ? escapeHtml(flight.squawk) : '';
@@ -3430,7 +3610,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     const displayType = vesselTypeLabel(vessel, typeLabels);
     const badgeType = vesselTypeLabel(vessel).toUpperCase();
     const vesselName = escapeHtml(vessel.name || `${t('popups.militaryVessel.vessel')} ${vessel.mmsi}`);
-    const vesselOperator = escapeHtml(operatorLabels[vessel.operator] || vessel.operatorCountry || t('popups.unknown'));
+    const vesselOperator = escapeHtml(operatorLabels[vessel.operator] || countryLabel(vessel.operatorCountry) || t('popups.unknown'));
     const vesselTypeText = escapeHtml(displayType);
     const vesselBadgeType = escapeHtml(badgeType);
     const vesselMmsi = escapeHtml(vessel.mmsi || '—');
@@ -3441,7 +3621,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     const flagEmoji = countryCode ? this.getFlagEmoji(countryCode) : '';
 
     const lastSeenStr = vessel.lastAisUpdate
-      ? `${new Date(vessel.lastAisUpdate).toLocaleString()}${vessel.aisGapMinutes ? ` (${vessel.aisGapMinutes}m ago)` : ''}`
+      ? `${new Date(vessel.lastAisUpdate).toLocaleString(getLocale())}${vessel.aisGapMinutes ? ` (${t('popups.timeAgo.m', { count: vessel.aisGapMinutes })})` : ''}`
       : t('popups.unknown');
 
     const recentTrack = vessel.track && vessel.track.length > 0
@@ -3474,7 +3654,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
           ${vessel.usniArticleUrl && sanitizeUrl(vessel.usniArticleUrl) ? `
             <div class="usni-source-row">
               <a href="${sanitizeUrl(vessel.usniArticleUrl)}" target="_blank" rel="noopener noreferrer" class="usni-link">
-                ${t('popups.militaryVessel.usniSource')} ${vessel.usniArticleDate ? `(${new Date(vessel.usniArticleDate).toLocaleDateString()})` : ''}
+                ${t('popups.militaryVessel.usniSource')} ${vessel.usniArticleDate ? `(${new Date(vessel.usniArticleDate).toLocaleDateString(getLocale())})` : ''}
               </a>
             </div>
           ` : ''}
@@ -3545,7 +3725,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         ${vessel.note ? `<p class="popup-description">${vesselNote}</p>` : ''}
         ${vessel.isDark ? `<p class="popup-description alert">${t('popups.militaryVessel.darkDescription')}</p>` : ''}
         ${vessel.usniSource ? `<p class="popup-description" style="opacity:0.7;font-size:0.85em">${t('popups.militaryVessel.approximatePosition')}</p>` : ''}
-        ${vessel.usniArticleUrl && !usniIntel && sanitizeUrl(vessel.usniArticleUrl) ? `<div class="popup-attribution"><a href="${sanitizeUrl(vessel.usniArticleUrl)}" target="_blank" rel="noopener noreferrer">${t('popups.militaryVessel.usniSource')}${vessel.usniArticleDate ? ` (${new Date(vessel.usniArticleDate).toLocaleDateString()})` : ''}</a></div>` : ''}
+        ${vessel.usniArticleUrl && !usniIntel && sanitizeUrl(vessel.usniArticleUrl) ? `<div class="popup-attribution"><a href="${sanitizeUrl(vessel.usniArticleUrl)}" target="_blank" rel="noopener noreferrer">${t('popups.militaryVessel.usniSource')}${vessel.usniArticleDate ? ` (${new Date(vessel.usniArticleDate).toLocaleDateString(getLocale())})` : ''}</a></div>` : ''}
       </div>
     `;
   }
@@ -3749,7 +3929,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         </div>
         ${event.stormName || event.windKt || event.agencyObservations?.length ? this.renderTcDetails(event) : ''}
         ${event.description && !event.windKt ? `<p class="popup-description">${escapeHtml(event.description)}</p>` : ''}
-        ${event.sourceUrl ? `<a href="${sanitizeUrl(event.sourceUrl)}" target="_blank" class="popup-link">${t('popups.naturalEvent.viewOnSource', { source: escapeHtml(event.sourceName || t('popups.source')) })} →</a>` : ''}
+        ${event.sourceUrl ? `<a href="${sanitizeUrl(event.sourceUrl)}" target="_blank" class="popup-link">${escapeHtml(t('popups.naturalEvent.viewOnSource', { source: event.sourceName || t('popups.source') }))} →</a>` : ''}
         <div class="popup-attribution">${t('popups.naturalEvent.attribution')}</div>
       </div>
     `;
@@ -3857,7 +4037,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
-        <div class="popup-subtitle">${escapeHtml(port.country)}</div>
+        <div class="popup-subtitle">${escapeHtml(countryLabel(port.country))}</div>
         <div class="popup-stats">
           ${rankSection}
           <div class="popup-stat">
@@ -3894,7 +4074,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
-        <div class="popup-subtitle">${escapeHtml(port.operator)} • ${escapeHtml(port.country)}</div>
+        <div class="popup-subtitle">${escapeHtml(port.operator)} • ${escapeHtml(countryLabel(port.country))}</div>
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.spaceport.launchActivity')}</span>
@@ -3933,7 +4113,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <button class="popup-close" aria-label="${t('common.close')}">×</button>
       </div>
       <div class="popup-body">
-        <div class="popup-subtitle">${t('popups.mineral.projectSubtitle', { mineral: escapeHtml(mine.mineral.toUpperCase()) })}</div>
+        <div class="popup-subtitle">${escapeHtml(t('popups.mineral.projectSubtitle', { mineral: mine.mineral.toUpperCase() }))}</div>
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.operator')}</span>
@@ -3941,7 +4121,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.country')}</span>
-            <span class="stat-value">${escapeHtml(mine.country)}</span>
+            <span class="stat-value">${escapeHtml(countryLabel(mine.country))}</span>
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.coordinates')}</span>
@@ -3968,7 +4148,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.location')}</span>
-            <span class="stat-value">${escapeHtml(exchange.city)}, ${escapeHtml(exchange.country)}</span>
+            <span class="stat-value">${escapeHtml(exchange.city)}, ${escapeHtml(countryLabel(exchange.country))}</span>
           </div>
           ${exchange.marketCap ? `<div class="popup-stat"><span class="stat-label">${t('popups.stockExchange.marketCap')}</span><span class="stat-value">$${exchange.marketCap}T</span></div>` : ''}
           ${exchange.tradingHours ? `<div class="popup-stat"><span class="stat-label">${t('popups.tradingHours')}</span><span class="stat-value">${escapeHtml(exchange.tradingHours)}</span></div>` : ''}
@@ -3979,7 +4159,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   }
 
   private renderFinancialCenterPopup(center: FinancialCenterPopupData): string {
-    const typeLabel = center.type.toUpperCase();
+    const typeLabel = escapeHtml((lookupLabel('popups.financialCenter.types', center.type) ?? center.type).toLocaleUpperCase(getCurrentLanguageTag()));
 
     return `
       <div class="popup-header financial-center">
@@ -3991,7 +4171,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.location')}</span>
-            <span class="stat-value">${escapeHtml(center.city)}, ${escapeHtml(center.country)}</span>
+            <span class="stat-value">${escapeHtml(center.city)}, ${escapeHtml(countryLabel(center.country))}</span>
           </div>
           ${center.gfciRank ? `<div class="popup-stat"><span class="stat-label">${t('popups.financialCenter.gfciRank')}</span><span class="stat-value">#${center.gfciRank}</span></div>` : ''}
         </div>
@@ -4022,7 +4202,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.location')}</span>
-            <span class="stat-value">${escapeHtml(bank.city)}, ${escapeHtml(bank.country)}</span>
+            <span class="stat-value">${escapeHtml(bank.city)}, ${escapeHtml(countryLabel(bank.country))}</span>
           </div>
           ${bank.currency ? `<div class="popup-stat"><span class="stat-label">${t('popups.centralBank.currency')}</span><span class="stat-value">${escapeHtml(bank.currency)}</span></div>` : ''}
         </div>
@@ -4032,7 +4212,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
   }
 
   private renderCommodityHubPopup(hub: CommodityHubPopupData): string {
-    const typeLabel = hub.type.toUpperCase();
+    const typeLabel = escapeHtml((lookupLabel('popups.commodityHub.types', hub.type) ?? hub.type).toLocaleUpperCase(getCurrentLanguageTag()));
 
     return `
       <div class="popup-header commodity-hub">
@@ -4044,7 +4224,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.location')}</span>
-            <span class="stat-value">${escapeHtml(hub.city)}, ${escapeHtml(hub.country)}</span>
+            <span class="stat-value">${escapeHtml(hub.city)}, ${escapeHtml(countryLabel(hub.country))}</span>
           </div>
         </div>
         ${hub.commodities && hub.commodities.length > 0 ? `

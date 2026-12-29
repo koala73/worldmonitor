@@ -8,78 +8,38 @@
  */
 
 import type { ExportGateLockReason, TabCapVerdict } from './gates/export-resolver';
+import type { PanelTab, TabsState } from './tab-store';
 import {
+  DASHBOARD_TAB_ID_PATTERN,
+  DASHBOARD_TAB_ID_RE,
   DASHBOARD_TAB_NAME_MAX_LENGTH,
   isDashboardTabId,
-  type PanelTab,
-  type TabsState,
-} from './tab-store';
+  isDashboardTabListSnapshot,
+  mutationDenied,
+  type DashboardTabAction,
+  type DashboardTabActionResult,
+  type DashboardTabActionType,
+  type DashboardTabDenialReason,
+  type DashboardTabDescriptor,
+  type DashboardTabListSnapshot,
+  type DashboardTabMutationResult,
+} from './webmcp-catalog-contracts';
 
 export {
   DASHBOARD_TAB_ID_PATTERN,
   DASHBOARD_TAB_ID_RE,
   DASHBOARD_TAB_NAME_MAX_LENGTH,
   isDashboardTabId,
-} from './tab-store';
-
-export type DashboardTabActionType = 'list' | 'select' | 'create' | 'rename' | 'delete';
-
-export type DashboardTabDenialReason =
-  | 'malformed_arguments'
-  | 'invalid_name'
-  | 'tab_not_found'
-  | 'tab_cap'
-  | 'last_tab'
-  | 'confirmation_required'
-  | 'tabs_unavailable'
-  | 'persist_failed'
-  | 'app_destroyed';
-
-export type DashboardTabAction =
-  | { type: 'list'; cursor?: string }
-  | { type: 'select'; tabId: string }
-  | { type: 'create'; name?: string }
-  | { type: 'rename'; tabId: string; name: string }
-  | { type: 'delete'; tabId: string; confirm: boolean };
-
-export interface DashboardTabDescriptor {
-  id: string;
-  name: string;
-  active: boolean;
-  canDelete: boolean;
-}
-
-export interface DashboardTabListSnapshot {
-  activeTabId: string;
-  tabs: DashboardTabDescriptor[];
-  tabCount: number;
-  tabsTruncated: boolean;
-  /** Inclusive start tab id for the next page when `tabsTruncated` is true. */
-  nextCursor?: string;
-  canCreate: boolean;
-  cap: number | null;
-  createBlockReason?: ExportGateLockReason;
-}
-
-export interface DashboardTabMutationResult {
-  ok: boolean;
-  status: 'applied' | 'denied' | 'invalid';
-  actionType: Exclude<DashboardTabActionType, 'list'> | 'list';
-  reason?: DashboardTabDenialReason;
-  message: string;
-  tabId?: string;
-  name?: string;
-  activeTabId?: string;
-  unchanged?: boolean;
-  alreadyExisted?: boolean;
-  persisted?: boolean;
-  tabCount?: number;
-  canCreate?: boolean;
-  cap?: number | null;
-  lockReason?: ExportGateLockReason;
-}
-
-export type DashboardTabActionResult = DashboardTabListSnapshot | DashboardTabMutationResult;
+  isDashboardTabListSnapshot,
+  mutationDenied,
+  type DashboardTabAction,
+  type DashboardTabActionResult,
+  type DashboardTabActionType,
+  type DashboardTabDenialReason,
+  type DashboardTabDescriptor,
+  type DashboardTabListSnapshot,
+  type DashboardTabMutationResult,
+};
 
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
 
@@ -104,12 +64,6 @@ export const DASHBOARD_TAB_UNAVAILABLE_RESULT: DashboardTabMutationResult = {
   reason: 'tabs_unavailable',
   message: 'Dashboard tabs are not available.',
 };
-
-export function isDashboardTabListSnapshot(
-  value: DashboardTabActionResult,
-): value is DashboardTabListSnapshot {
-  return 'tabs' in value && Array.isArray(value.tabs) && !('actionType' in value);
-}
 
 export function normalizeDashboardTabName(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -272,21 +226,7 @@ export function resolveDeleteDashboardTab(
   };
 }
 
-export function mutationDenied(
-  actionType: DashboardTabMutationResult['actionType'],
-  reason: DashboardTabDenialReason,
-  message: string,
-  extra: Partial<DashboardTabMutationResult> = {},
-): DashboardTabMutationResult {
-  return {
-    ok: false,
-    status: reason === 'malformed_arguments' || reason === 'invalid_name' ? 'invalid' : 'denied',
-    actionType,
-    reason,
-    message,
-    ...extra,
-  };
-}
+// mutationDenied is defined in ./webmcp-catalog-contracts and re-exported above.
 
 export function mutationApplied(
   actionType: Exclude<DashboardTabActionType, 'list'>,

@@ -1,4 +1,4 @@
-import { WEBMCP_UI_READY_TIMEOUT_MS } from '@/app/webmcp-dashboard';
+import { WEBMCP_UI_READY_TIMEOUT_MS } from '@/app/webmcp-ui-ready';
 import { FREE_MAX_PANELS } from '@/config/panels';
 import { getAuthState } from '@/services/auth-state';
 import {

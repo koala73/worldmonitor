@@ -33,8 +33,8 @@ Classifications: `parity` · `intentional difference` · `blocked` · `n/a`.
 | Desktop build env omits Clerk/Convex/VAPID/cyber `VITE_*` vars → sign-in, Pro, push, Cyber Threats dead in shipped builds | #5905 | fix landed (env declared + completeness gate + release preflight); remaining ops step: provision the four new repo secrets, after which release builds hard-fail if they go empty again |
 | Linux secret storage fails without an activatable Secret Service; every keyring error in `SecretsCache::load_from_keychain` is silently swallowed (`if let Ok`), so users get an empty vault with zero diagnostics | #802 / #1905 | open — needs secure fallback + migration + diagnostics |
 | Released 2.5.23 lacks Internet Outages / Cyber Threats layers | #5829 | diagnosed — three compounding causes, see row below |
-| Desktop readiness/error diagnosability; sidecar readiness is assumed on port-file timeout (`main.rs:1443-1452`) rather than verified. (The stale `/api/risk-scores` citation in `src/services/desktop-readiness.ts` was repointed at the intelligence RPC under #5910, pinned by `tests/desktop-readiness-registry-paths.test.mjs`) | #1942 | open — reassess with this evidence |
-| AppImage update metadata (AppImageUpdate/zsync) | #5757 | open |
+| Desktop readiness/error diagnosability; sidecar readiness is assumed on port-file timeout (`main.rs:1443-1452`) rather than verified. (The stale `/api/risk-scores` citation in the former `desktop-readiness` service was repointed at the intelligence RPC under #5910; that unused service has since been removed) | #1942 | open — reassess with this evidence |
+| AppImage update metadata (AppImageUpdate/zsync) | #5757 | **Fixed by #11416**: `scripts/repack-linux-appimage.sh` embeds `gh-releases-zsync` update information and writes the `.zsync`; `build-desktop.yml` uploads it and the publish gate requires both `.zsync` files. First live release: 2.11.9 |
 | Uninstall experience | #5435 / #5487 | open |
 
 ### #5829 diagnosis (Internet Outages + Cyber Threats missing)
@@ -61,7 +61,7 @@ current code does in a current desktop build — not the stale v2.5.23 binary.
 
 | Capability | Desktop behavior vs web | Classification | Evidence |
 | --- | --- | --- | --- |
-| API routing | All `/api/*` calls proxied through the Rust `proxy_local_api_request` command to a bundled Node sidecar on `127.0.0.1:46123` (port-file discovery, default 46123); web uses direct fetch | intentional difference (richer: local-first) | `src/services/runtime.ts:115-126,346-413`; `src-tauri/src/main.rs:25` |
+| API routing | All `/api/*` calls proxied through the Rust `proxy_local_api_request` command to a bundled Node sidecar on `127.0.0.1:46123` (port reported as an HMAC-signed line on the sidecar's stdout pipe, preferred 46123, never assumed); web uses direct fetch | intentional difference (richer: local-first) | `src/services/runtime.ts:115-126,346-413`; `src-tauri/src/main.rs:25` |
 | Cloud fallback | Carries the strongest credential available: a signed-in Pro session forwards its bearer, a desktop key or API key in the keyring is sent as `X-WorldMonitor-Key`, and a signed-out desktop uses an anonymous session (public routes only); web N/A | intentional difference — signed-out desktop sees what a signed-out browser sees | `src/services/runtime.ts:299-304,367-378` |
 | Sidecar route surface | 60 routes: 34 sebuf `{domain}/v1/[rpc].js` (esbuild-bundled at release) + 26 raw `.js`; `.ts`-only routes (87 files) are cloud-only | mixed — see gaps | `src-tauri/sidecar/local-api-server.mjs:531-557`; `scripts/build-sidecar-handlers.mjs` |
 | Seed-backed RPC data | **Fixed by #8154 (#5906)**: the sidecar has no Redis credentials, so every RPC route whose handler only reads seed-owned Redis (144 of 238 generated routes, in 31 of 37 route families) is cloud-preferred whether or not `WS_RELAY_URL` is set — 14 whole-family prefixes plus exact entries. Handlers that call an upstream themselves still run locally. A contract test derives the set from the generated route tables and fails when a seed-only route is uncovered, an exact entry is not a real route, or an entry's handler goes live. Historical state: hardcoded `cloudPreferred` covered only market/economic/infrastructure/news/research (5 of 34 domains) + `/api/bootstrap`, and the other domains served empty 200s that never tripped the `!ok` fallback | intentional difference — seed-backed data is served from the cloud | `local-api-server.mjs:838-987`; `tests/sidecar-cloud-preferred-seed-only.test.mjs`; `server/_shared/redis.ts:81-93` |
@@ -140,31 +140,34 @@ release-candidate checklist:
    `tests/desktop-one-binary-model.test.mjs` fails if any surface drifts back.
 2. **#5909 addressed:** the `sidecar` CI job runs `test:sidecar` on repository Node 24,
    including the Railway relay tests. It repeats the desktop and API suites
-   (`test:sidecar:desktop`) on the exact runtime from
-   `scripts/download-node.sh`. The bundle stays on 22.x because the Node 24
+   (`test:sidecar:desktop`) on the exact runtime named by
+   `scripts/bundled-node-version`. The bundle stays on 22.x because the Node 24
    macOS binaries require macOS 13.5, while 22.x runs on macOS 11.
-   The downloader requires GnuPG and verifies `SHASUMS256.txt.sig` before
-   checking or extracting the archive. It trusts only the active release
-   keyring from a pinned commit of [Node's release-key repository](https://github.com/nodejs/release-keys),
-   with a separate pinned SHA256 digest. It uses a temporary GPG home and
-   never retrieves missing keys. To update the keyring, review the upstream
-   key changes and update both `NODE_RELEASE_KEYS_COMMIT` and
-   `NODE_RELEASE_KEYS_SHA256` in the downloader. Verify the intended Node
-   release against the updated keyring before committing the change.
+   CI installs that runtime through `actions/setup-node`; local packaging uses
+   `WM_BUNDLED_NODE` (or an active matching nvm runtime). `scripts/bundle-node-runtime.mjs`
+   only probes the installed runtime, copies its binary and LICENSE, and refuses
+   a version, platform, or architecture mismatch. The repository intentionally
+   has no executable-downloading shell script.
 3. README/docs drift → #5910. Corrected: Linux ARM64 in the README binaries
    row, updater host/TTL and Linux Secret Service in `docs/desktop-app.mdx`
    (+ zh), the phantom 50 MB cap in `docs/usage-rate-limits.mdx` (+ zh), a
    Linux section in `docs/release-packaging.mdx` (via the existing
    `desktop:package -- --os linux` runner), the two pre-sebuf `local-backend-audit.md` drafts marked superseded,
-   and the stale `/api/risk-scores` citation in `desktop-readiness.ts`.
+   and the stale `/api/risk-scores` citation in the since-removed `desktop-readiness` service.
    `api/api-route-exceptions.json` already describes `api/fwdstart.js` correctly.
    Still open: the "Stable" label against release cadence, and `windows-exe`
    README/download.md badges vs the `windows-msi` in-app banner and updater —
    a product call on which installer is canonical.
 
-4. macOS updater artifacts (`.app.tar.gz`) ship without `.sig` — no signed
-   update chain. Documented as unsigned fallback; revisit with the release
-   train. → tracked in #5902 §3.
+4. Update model: notify-and-download, decided in #11408 (2026-11-26). The app
+   does not include the Tauri updater plugin, so there is no signed in-place
+   update chain, no `.sig` and no `latest.json`. The macOS `.app.tar.gz`
+   assets are tauri-action's archive of the built `.app`, not updater
+   bundles. They are kept as a portable alternative to the `.dmg`, because
+   they draw real downloads (v2.11.8: 1,195 against 2,543 for the dmgs).
+   Linux AppImage update information for AppImageUpdate-style tools is
+   separate work, still open under #5757 (see the blocker table). The update
+   model is documented in `docs/desktop-app.mdx` § Auto-Update.
 
 ## Drift prevention (current state)
 

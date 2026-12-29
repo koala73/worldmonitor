@@ -33,14 +33,14 @@ describe('panel toggles are real buttons', () => {
     assert.match(settings, /<button\b[^>]*type="button"[^>]*class="source-toggle-item/);
   });
 
-  it('unlocked panel toggles expose their current pressed state', () => {
+  it('unlocked panel toggles expose their current switch state', () => {
     assert.deepEqual(
       getPanelToggleA11yState(false, true, 'Markets'),
-      { ariaPressed: 'true', ariaLabel: null },
+      { role: 'switch', ariaChecked: 'true', ariaLabel: null },
     );
     assert.deepEqual(
       getPanelToggleA11yState(false, false, 'Markets'),
-      { ariaPressed: 'false', ariaLabel: null },
+      { role: 'switch', ariaChecked: 'false', ariaLabel: null },
     );
   });
 
@@ -48,14 +48,15 @@ describe('panel toggles are real buttons', () => {
     assert.deepEqual(
       getPanelToggleA11yState(true, false, 'Force posture'),
       {
-        ariaPressed: null,
+        role: null,
+        ariaChecked: null,
         ariaLabel: 'Upgrade to Pro to use Force posture',
       },
     );
     assert.match(
       settings,
-      /a11yState\.ariaPressed === null \? '' : `aria-pressed=/,
-      'locked controls must omit aria-pressed',
+      /a11yState\.ariaChecked === null \? '' : `aria-checked=/,
+      'locked controls must omit aria-checked',
     );
     assert.match(settings, /a11yState\.ariaLabel === null \? '' : `aria-label=/);
   });

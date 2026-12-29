@@ -45,9 +45,8 @@ for (const f of geojson.features) {
 // Sort keys for stable diffs
 const sorted = Object.fromEntries(Object.entries(result).sort(([a], [b]) => a.localeCompare(b, 'en-US')));
 
-const out = path.join(root, 'shared', 'country-bboxes.json');
+const out = path.join(root, 'scripts', 'shared', 'country-bboxes.json');
 fs.writeFileSync(out, JSON.stringify(sorted, null, 2) + '\n');
-fs.writeFileSync(path.join(root, 'scripts', 'shared', 'country-bboxes.json'), JSON.stringify(sorted, null, 2) + '\n');
 console.log(`Wrote ${Object.keys(sorted).length} entries to ${out}`);
 
 // Generate a plain .js ESM module — no TS syntax so Vercel edge bundler accepts it.

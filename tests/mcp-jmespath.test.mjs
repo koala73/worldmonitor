@@ -340,20 +340,18 @@ describe('api/mcp.ts — JMESPath projection (v1.7.0)', () => {
       );
     });
 
-    it('JMESPATH_SCHEMA.description points to initialize.instructions', () => {
-      assert.ok(/initialize\.instructions/i.test(mod.JMESPATH_SCHEMA.description));
+    // The 250 KB Claude Connectors Directory tools/list limit (constants.ts
+    // TOOL_LIST_MAX_BYTES) cut the parameter text to what the expression
+    // does; the syntax and limits live in initialize.instructions.
+    it('JMESPATH_SCHEMA.description says the expression selects the result fields to keep', () => {
+      assert.match(mod.JMESPATH_SCHEMA.description, /^JMESPath projection: the result fields to keep\.$/);
     });
 
-    it('EVERY tool in tools/list advertises jmespath — no exceptions', async () => {
+    it('EVERY tool in tools/list advertises jmespath', async () => {
       const res = await mod.default(makeReq({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }));
       const body = await res.json();
       const tools = body.result.tools;
       assert.ok(tools.length > 0);
-      // No roster any more. Licence-bearing tools declare `_attribution` and
-      // the dispatcher re-attaches their sources to every projection, so a
-      // tool that does NOT advertise jmespath is a regression, not a licence
-      // control — the old roster's own gaps were invisible precisely because
-      // a missing `jmespath` property looked deliberate.
       for (const tool of tools) {
         assert.ok(tool.inputSchema?.properties?.jmespath,
           `tool "${tool.name}" missing inputSchema.properties.jmespath`);

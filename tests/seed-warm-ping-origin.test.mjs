@@ -21,7 +21,7 @@ describe('warm-ping seed scripts', () => {
     const src = readScript('scripts/seed-infra.mjs');
     assert.match(src, /Origin:\s*'https:\/\/worldmonitor\.app'/);
     assert.match(src, /method:\s*'POST'/);
-    assert.match(src, /\/api\/infrastructure\/v1\/list-temporal-anomalies/);
+    assert.match(src, /\/api\/infrastructure\/v1\/list-temporal-anomalies', \{ 'Cache-Control': 'no-cache' \}/);
   });
 
   it('does not warm-ping the Redis-read-only USNI fleet handler', () => {
@@ -64,6 +64,18 @@ describe('warm-ping seed scripts', () => {
           `warm-ping seeders must never exit non-zero (best-effort cache warmer — a missed ping loses no data); found process.exit(${arg})`,
         );
       }
+    });
+  }
+  for (const script of [
+    'scripts/seed-infra.mjs',
+    'scripts/seed-military-maritime-news.mjs',
+    'scripts/seed-service-statuses.mjs',
+  ]) {
+    it(`${script} targets API_BASE_URL and skips production without a relay key`, () => {
+      const src = readScript(script);
+      assert.match(src, /warm-ping-api\.mjs/);
+      assert.match(src, /warmPingSkipReason\(\)/);
+      assert.doesNotMatch(src, /['"]https:\/\/api\.worldmonitor\.app/);
     });
   }
 });

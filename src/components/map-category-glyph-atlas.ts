@@ -1,5 +1,5 @@
 import type { MapLayers } from '@/types';
-import { DECK_POINT_LAYER_CATEGORY, categoryGlyphForLayer } from '@/config/map-layer-glyphs';
+import { DECK_POINT_LAYER_CATEGORY, DECK_POINT_LAYER_GLYPH_CATEGORY, categoryGlyphForLayer } from '@/config/map-layer-glyphs';
 
 export interface CategoryGlyphAtlas {
   /** Canvas holding one badge cell per category. deck.gl uploads it directly; a URL would be fetched. */
@@ -24,7 +24,12 @@ export function getCategoryGlyphAtlas(): CategoryGlyphAtlas | null {
   cached = null;
   if (typeof document === 'undefined') return cached;
 
-  const keys = [...new Set(Object.values(DECK_POINT_LAYER_CATEGORY))] as Array<keyof MapLayers>;
+  const keys = [
+    ...new Set([
+      ...Object.values(DECK_POINT_LAYER_CATEGORY),
+      ...Object.values(DECK_POINT_LAYER_GLYPH_CATEGORY),
+    ]),
+  ] as Array<keyof MapLayers>;
   const rows = Math.ceil(keys.length / COLUMNS);
   const canvas = document.createElement('canvas');
   canvas.width = CELL * COLUMNS;

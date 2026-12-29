@@ -8,12 +8,13 @@
  */
 
 import { convexTest } from "convex-test";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { api, internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 import { getFeaturesForPlan } from "../lib/entitlements";
 import { signBusinessInviteToken } from "../lib/identitySigning";
+import { setResendRetrySleepForTests } from "../lib/resendEmail";
 
 const modules = import.meta.glob("../**/*.ts");
 
@@ -284,6 +285,68 @@ describe("payments businessSeats inviteSeats", () => {
     ).rejects.toThrow(/SEAT_CAP_REACHED|TOO_MANY_EMAILS/);
   });
 
+  test("revoked invites count toward the rolling 24h invite cap; older ones do not", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    const t = convexTest(schema, modules);
+    const seedRevoked = async (subId: string, count: number, createdAt: number) => {
+      await seedBusinessSubscription(t, {
+        dodoSubscriptionId: subId,
+        status: "active",
+        currentPeriodEnd: NOW + 30 * DAY_MS,
+        ownerUserId: `${OWNER_ID}_${subId}`,
+      });
+      await t.run(async (ctx) => {
+        for (let i = 0; i < count; i++) {
+          await ctx.db.insert("businessProGrants", {
+            businessSubscriptionId: subId,
+            ownerUserId: `${OWNER_ID}_${subId}`,
+            inviteeEmail: `revoked-${i}@acme.com`,
+            domain: "acme.com",
+            status: "revoked",
+            createdAt,
+            expiresAt: createdAt + 14 * DAY_MS,
+          });
+        }
+      });
+    };
+    const owner = (subId: string) => ({
+      ...OWNER_IDENTITY,
+      subject: `${OWNER_ID}_${subId}`,
+      tokenIdentifier: `clerk|${OWNER_ID}_${subId}`,
+    });
+
+    // Invite/revoke cycling: 20 revoked rows in the window exhaust the cap
+    // even though none of them holds a seat.
+    await seedRevoked("sub_business_rate_full", 20, NOW - 60 * 60 * 1000);
+    await expect(
+      t.withIdentity(owner("sub_business_rate_full")).mutation(
+        api.payments.businessSeats.inviteSeats,
+        { emails: ["new@acme.com"] },
+      ),
+    ).rejects.toThrow(/INVITE_RATE_LIMITED/);
+
+    // 19 in the window leaves room for exactly one more.
+    await seedRevoked("sub_business_rate_edge", 19, NOW - 60 * 60 * 1000);
+    const edge = await t.withIdentity(owner("sub_business_rate_edge")).mutation(
+      api.payments.businessSeats.inviteSeats,
+      { emails: ["new@acme.com"] },
+    );
+    expect(edge.invited.map((i) => i.status)).toEqual(["created"]);
+
+    // Rows created before the 24h window no longer count.
+    await seedRevoked("sub_business_rate_old", 20, NOW - DAY_MS - 60 * 60 * 1000);
+    const old = await t.withIdentity(owner("sub_business_rate_old")).mutation(
+      api.payments.businessSeats.inviteSeats,
+      { emails: ["new@acme.com"] },
+    );
+    expect(old.invited.map((i) => i.status)).toEqual(["created"]);
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    vi.useRealTimers();
+  });
+
   test("cross-domain corporate invitee is allowed for API Business", async () => {
     // inviteSeats schedules sendBusinessInviteEmail via runAfter(0). Drain it
     // on fake timers: a real-timer leak patches the previous DatabaseFake
@@ -493,6 +556,36 @@ describe("payments businessSeats inviteSeats", () => {
         emails: ["teammate@acme.com"],
       }),
     ).rejects.toThrow(/OWNER_NOT_BUSINESS/);
+  });
+
+  test("a locked failed-renewal hold does not hide the owner's other, active Business subscription", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+    await seedBusinessSubscription(t, {
+      dodoSubscriptionId: "sub_business_locked",
+      status: "on_hold",
+      currentPeriodEnd: NOW + 20 * DAY_MS,
+    });
+    await t.run(async (ctx) => {
+      const locked = await ctx.db.query("subscriptions")
+        .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", "sub_business_locked")).unique();
+      await ctx.db.patch(locked!._id, { accessEndsAt: NOW - DAY_MS });
+    });
+    await seedBusinessSubscription(t, {
+      dodoSubscriptionId: "sub_business_live",
+      status: "active",
+      currentPeriodEnd: NOW + 30 * DAY_MS,
+    });
+
+    const result = await t.withIdentity(OWNER_IDENTITY).mutation(api.payments.businessSeats.inviteSeats, {
+      emails: ["teammate@acme.com"],
+    });
+    expect(result.invited).toHaveLength(1);
+    const grant = await t.run(async (ctx) => ctx.db.query("businessProGrants").first());
+    expect(grant?.businessSubscriptionId).toBe("sub_business_live");
   });
 
   test("lapsed Business owner → OWNER_NOT_BUSINESS", async () => {
@@ -2022,6 +2115,13 @@ describe("payments businessSeats end-to-end lifecycle", () => {
 });
 
 describe("payments businessSeats email actions — Resend failure handling", () => {
+  // A persistent 429 is retried before it throws; skip the real waits.
+  let restoreSleep: () => void = () => {};
+  beforeEach(() => {
+    restoreSleep = setResendRetrySleepForTests(async () => {});
+  });
+  afterEach(() => restoreSleep());
+
   test("sendBusinessInviteEmail throws when Resend returns non-2xx", async () => {
     process.env.RESEND_API_KEY = "test-resend-key";
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -2356,5 +2456,178 @@ describe("payments businessSeats extendBusinessInvite", () => {
     ).rejects.toThrow(/ACCOUNT_DELETION_IN_PROGRESS/);
     const unchanged = await t.run(async (ctx) => ctx.db.get(grantId));
     expect(unchanged?.expiresAt).toBe(NOW + HOUR_MS);
+  });
+
+  test("inviteSeats stays idempotent when an older grant revived by extendBusinessInvite precedes a newer revoked row", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    const fetchMock = mockResend();
+    const t = convexTest(schema, modules);
+    await seedBusinessSubscription(t, {
+      dodoSubscriptionId: SUB_ID,
+      status: "active",
+      currentPeriodEnd: NOW + 30 * DAY_MS,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("customers", {
+        userId: OWNER_ID,
+        dodoCustomerId: "cus_owner_revive",
+        email: "owner@acme.com",
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    });
+
+    // 1. Invite alice -> expires after 15d -> re-invite alice -> remove the newer grant -> revive the older grant.
+    const first = await t.withIdentity(OWNER_IDENTITY).mutation(api.payments.businessSeats.inviteSeats, {
+      emails: ["alice@acme.com"],
+    });
+    const firstGrantId = first.invited[0].grantId;
+
+    vi.setSystemTime(NOW + 15 * DAY_MS);
+    const second = await t.withIdentity(OWNER_IDENTITY).mutation(api.payments.businessSeats.inviteSeats, {
+      emails: ["alice@acme.com"],
+    });
+    const secondGrantId = second.invited[0].grantId;
+
+    await t.withIdentity(OWNER_IDENTITY).mutation(api.payments.businessSeats.removeSeat, {
+      grantId: secondGrantId,
+    });
+    await t.mutation(internal.payments.businessSeats.extendBusinessInvite, {
+      grantId: firstGrantId,
+      hours: 48,
+    });
+
+    // Re-inviting alice must recognize the revived firstGrantId instead of issuing a second live seat.
+    const third = await t.withIdentity(OWNER_IDENTITY).mutation(api.payments.businessSeats.inviteSeats, {
+      emails: ["alice@acme.com"],
+    });
+    expect(third.invited[0]).toMatchObject({
+      email: "alice@acme.com",
+      grantId: firstGrantId,
+      status: "already_pending",
+    });
+
+    const rows = await t.run(async (ctx) =>
+      ctx.db
+        .query("businessProGrants")
+        .withIndex("by_businessSubscriptionId", (q) => q.eq("businessSubscriptionId", SUB_ID))
+        .collect(),
+    );
+    const live = rows.filter((g) => g.status === "accepted" || (g.status === "pending" && g.expiresAt > Date.now()));
+    expect(live).toHaveLength(1);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    fetchMock.mockRestore();
+    vi.useRealTimers();
+  });
+
+  test("dispute.lost revokes accepted Business Pro grants and downgrades invitee entitlements", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    const t = convexTest(schema, modules);
+    const businessSubId = "sub_business_dispute_lost";
+    await seedBusinessSubscription(t, {
+      dodoSubscriptionId: businessSubId,
+      status: "active",
+      currentPeriodEnd: NOW + 30 * DAY_MS,
+    });
+    const invite = await t.withIdentity(OWNER_IDENTITY).mutation(api.payments.businessSeats.inviteSeats, {
+      emails: ["seat@other.com"],
+    });
+    const grantId = invite.invited[0].grantId;
+    const token = await signBusinessInviteToken(grantId);
+    await t
+      .withIdentity({ subject: "user_seat_dispute", tokenIdentifier: "clerk|user_seat_dispute", email: "seat@other.com", emailVerified: true })
+      .mutation(api.payments.businessSeats.acceptBusinessInvite, { grantId, token });
+
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "wh_dispute_lost_biz",
+      eventType: "dispute.lost",
+      timestamp: NOW + 1000,
+      rawPayload: {
+        type: "dispute.lost",
+        data: {
+          payment_id: "pay_dispute_biz_1",
+          subscription_id: businessSubId,
+          amount: 9900,
+          currency: "USD",
+          customer: { customer_id: "cus_owner_dispute", email: "owner@acme.com" },
+        },
+      },
+    });
+
+    const grant = await t.run(async (ctx) => ctx.db.get(grantId));
+    expect(grant?.status).toBe("revoked");
+    const ent = await t.run(async (ctx) =>
+      ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", "user_seat_dispute")).first(),
+    );
+    expect(ent?.planKey).toBe("free");
+    vi.useRealTimers();
+  });
+
+  test("subscription.cancelled and reconcileBusinessProGrants revoke grants once failed-renewal accessEndsAt passes", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    const t = convexTest(schema, modules);
+    const businessSubId = "sub_business_hold_cancel";
+    await seedBusinessSubscription(t, {
+      dodoSubscriptionId: businessSubId,
+      status: "active",
+      currentPeriodEnd: NOW + 30 * DAY_MS,
+    });
+    const invite = await t.withIdentity(OWNER_IDENTITY).mutation(api.payments.businessSeats.inviteSeats, {
+      emails: ["seat2@other.com"],
+    });
+    const grantId = invite.invited[0].grantId;
+    const token = await signBusinessInviteToken(grantId);
+    await t
+      .withIdentity({ subject: "user_seat_hold", tokenIdentifier: "clerk|user_seat_hold", email: "seat2@other.com", emailVerified: true })
+      .mutation(api.payments.businessSeats.acceptBusinessInvite, { grantId, token });
+
+    // Renewal fails on day 0 -> on_hold with 7d accessEndsAt and unpaid 60d period end.
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "wh_biz_hold_1",
+      eventType: "subscription.on_hold",
+      timestamp: NOW + 1000,
+      rawPayload: {
+        type: "subscription.on_hold",
+        data: {
+          subscription_id: businessSubId,
+          product_id: "pdt_0NaysdZLwkMAPEVJQja5G",
+          previous_billing_date: NOW + 30 * DAY_MS,
+          next_billing_date: NOW + 60 * DAY_MS,
+          customer: { customer_id: "cus_owner_hold", email: "owner@acme.com" },
+        },
+      },
+    });
+
+    // Day 10: accessEndsAt (day 7) has passed, while unpaid currentPeriodEnd (day 60) is still in the future.
+    vi.setSystemTime(NOW + 10 * DAY_MS);
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "wh_biz_cancel_after_grace",
+      eventType: "subscription.cancelled",
+      timestamp: NOW + 10 * DAY_MS + 1000,
+      rawPayload: {
+        type: "subscription.cancelled",
+        data: {
+          subscription_id: businessSubId,
+          product_id: "pdt_0NaysdZLwkMAPEVJQja5G",
+          next_billing_date: NOW + 60 * DAY_MS,
+          cancelled_at: NOW + 10 * DAY_MS + 1000,
+          customer: { customer_id: "cus_owner_hold", email: "owner@acme.com" },
+        },
+      },
+    });
+
+    const grant = await t.run(async (ctx) => ctx.db.get(grantId));
+    expect(grant?.status).toBe("revoked");
+    const ent = await t.run(async (ctx) =>
+      ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", "user_seat_hold")).first(),
+    );
+    expect(ent?.planKey).toBe("free");
+    vi.useRealTimers();
   });
 });

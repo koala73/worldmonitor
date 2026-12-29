@@ -21,6 +21,7 @@ import { anyApi } from 'convex/server';
 import { loadEnvFile } from './_seed-utils.mjs';
 import {
   COMPANY_MONITORING_LEASE_FINALIZATION_RESERVE_MS,
+  COMPANY_MONITORING_SETTLEMENT_WAIT_MS,
   createXRecentSearchExecutor,
 } from './lib/company-monitoring-x-provider.mjs';
 import {
@@ -69,7 +70,8 @@ class ControlRequestError extends Error {
 
 if (
   COMPANY_MONITORING_LEASE_FINALIZATION_RESERVE_MS <
-    COMPANY_MONITORING_CONVEX_TIMEOUT_MS + COMPANY_MONITORING_FINALIZE_TRANSPORT_BUFFER_MS
+    COMPANY_MONITORING_SETTLEMENT_WAIT_MS + COMPANY_MONITORING_CONVEX_TIMEOUT_MS
+      + COMPANY_MONITORING_FINALIZE_TRANSPORT_BUFFER_MS
 ) {
   throw new Error('Company Monitoring provider lease reserve cannot safely finalize through Convex');
 }

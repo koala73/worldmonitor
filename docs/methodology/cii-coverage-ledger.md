@@ -26,7 +26,7 @@ cover every scored country.
 
 ## U23 candidate inventory (13 November 2026)
 
-The [global coverage inventory](cii-global-coverage-inventory.md) records a
+The [global coverage inventory](/methodology/cii-global-coverage-inventory) records a
 GET-only read at 11:58 UTC and local evaluation of the proposed producers:
 
 | Family | Live publication | Candidate publication | Measured coverage |

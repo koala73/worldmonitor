@@ -27,7 +27,9 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (...p) => readFileSync(resolve(__dirname, '..', ...p), 'utf-8');
 
-const css = read('src', 'styles', 'main.css');
+// panels.css holds the shared primitives (.panel-filter--live for the Live
+// News and Webcams active pills); main.css @imports it.
+const css = read('src', 'styles', 'main.css') + '\n' + read('src', 'styles', 'panels.css');
 const tabBar = read('src', 'components', 'PanelTabBar.ts');
 const pizzint = read('src', 'components', 'PizzIntIndicator.ts');
 const panelLayout = read('src', 'app', 'panel-layout.ts');
@@ -109,7 +111,7 @@ describe('select-name — #regionSelect is labelled', () => {
   it('cascade-select carries an aria-label', () => {
     const line = cascadePanel
       .split('\n')
-      .find((l) => l.includes('class="cascade-select"'));
+      .find((l) => /class="[^"]*\bcascade-select\b/.test(l));
     assert.ok(line, '.cascade-select must exist');
     assert.match(line, /aria-label=/, '.cascade-select must have an aria-label');
   });
@@ -207,11 +209,11 @@ describe('color-contrast — live/webcam active pills', () => {
 
   it('the known active/critical pills use --red-strong, not the failing --red', () => {
     for (const sel of [
-      '.live-channel-btn.active',
-      '.webcam-region-btn.active',
-      '.webcam-view-btn.active',
+      // Live News channel and Webcams region/view buttons share this modifier.
+      '.panel-filter--live.active',
       '.webcam-feed-btn.active',
-      '.focal-point-urgency.critical',
+      // .focal-point-urgency.critical left this list in design-language batch 6:
+      // it is a tinted badge now (tone text on a --tint fill), not white on red.
       // hover state: the base rule sets white text, this swaps to a red bg
       '.webcam-preview-play:hover',
     ]) {
@@ -221,6 +223,15 @@ describe('color-contrast — live/webcam active pills', () => {
       assert.ok(block, `${sel} rule must exist`);
       assert.match(block[1], /background:\s*var\(--red-strong\)/,
         `${sel} must use --red-strong`);
+    }
+  });
+
+  it('Live News and Webcams buttons carry the red-strong live modifier', () => {
+    const live = read('src', 'components', 'LiveNewsPanel.ts');
+    const cams = read('src', 'components', 'LiveWebcamsPanel.ts');
+    assert.match(live, /live-channel-btn panel-filter panel-filter--live/);
+    for (const cls of ['webcam-region-btn', 'webcam-view-btn']) {
+      assert.match(cams, new RegExp(`${cls} panel-filter panel-filter--live`));
     }
   });
 
@@ -290,5 +301,180 @@ describe('settings traffic-log headers are scoped (#7023)', () => {
       read('src', 'settings-main.ts'),
       /<table class="diag-table"><thead><tr>(?:<th scope="col">[^<]*<\/th>){5}<\/tr><\/thead>/,
     );
+  });
+});
+
+describe('focal-point critical badge contrast (design-language batch 6)', () => {
+  // The critical badge is tone text on a --tint fill, and in Focal Points it sits
+  // inside a .focal-point.critical card, whose own fill (a red tint until batch 8, the
+  // neutral --overlay-subtle since) changes that background. Composite both over
+  // --surface and check the dark-theme text the badge draws there.
+  const rgb = (hex) => hexToRgb(hex);
+  const over = (top, alpha, under) => top.map((c, i) => c * alpha + under[i] * (1 - alpha));
+  const lum = (c) => {
+    const [r, g, b] = c.map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const rule = (sel) => {
+    const all = [...css.matchAll(new RegExp(`(?:^|\\n|\\})\\s*${sel.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`, 'g'))];
+    return all.length ? all[all.length - 1][1] : null;
+  };
+  /** A badge colour as written, resolved for the dark theme (where --*-text is `initial`). */
+  const resolve = (value, critical) => {
+    const v = value.trim().replace(/^var\(--semantic-critical-text,\s*([\s\S]*)\)$/, '$1').trim();
+    if (v === 'var(--semantic-critical)') return critical;
+    const mix = /^color-mix\(in srgb, var\(--semantic-critical\) (\d+)%, white\)$/.exec(v);
+    if (mix) return over(critical, Number(mix[1]) / 100, [255, 255, 255]);
+    throw new Error(`unresolved badge colour: ${value}`);
+  };
+
+  it('clears 4.5:1 inside a critical focal point', () => {
+    const critical = rgb(cssToken('semantic-critical'));
+    const tint = Number(/--tint:\s*(\d+)%/.exec(css)[1]) / 100;
+    // The critical card's own fill, else the base card's; a var() is read from the dark :root.
+    const fill = [rule('.focal-point.critical'), rule('.focal-point')]
+      .map((body) => body && /(?:^|;)\s*background:\s*([^;]+);/.exec(body)?.[1].trim())
+      .find(Boolean);
+    assert.ok(fill, '.focal-point sets a background');
+    const token = /^var\(--([\w-]+)\)$/.exec(fill);
+    const value = token ? new RegExp(`--${token[1]}:\\s*([^;]+);`).exec(css)?.[1] : fill;
+    const card = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(value?.trim() ?? '');
+    assert.ok(card, `focal-point fill resolves to rgba (got ${fill})`);
+    const behind = over(card.slice(1, 4).map(Number), Number(card[4]), rgb(cssToken('surface')));
+    const bg = over(critical, tint, behind);
+    const own = rule('.focal-point.critical .focal-point-urgency.critical') ?? rule('.focal-point-urgency.critical');
+    const text = resolve(/(?:^|;)\s*color:\s*([^;]+);/.exec(own)[1], critical);
+    const r = ratio(text, bg);
+    assert.ok(r >= 4.5, `critical badge text is ${r.toFixed(2)}:1 on its focal-point background`);
+  });
+
+  it('clears 4.5:1 for the supply-chain projected score on an expanded card', () => {
+    // The projected score is a critical badge tone inside .trade-restriction-card.expanded,
+    // whose --overlay-medium fill lightens the background under the badge's --tint.
+    const critical = rgb(cssToken('semantic-critical'));
+    const tint = Number(/--tint:\s*(\d+)%/.exec(css)[1]) / 100;
+    const expanded = /background:\s*var\(--([\w-]+)\)/.exec(rule('.trade-restriction-card.expanded'))?.[1];
+    const card = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(new RegExp(`--${expanded}:\\s*([^;]+);`).exec(css)?.[1] ?? '');
+    assert.ok(card, `.trade-restriction-card.expanded fill resolves to rgba (got ${expanded})`);
+    const bg = over(critical, tint, over(card.slice(1, 4).map(Number), Number(card[4]), rgb(cssToken('surface'))));
+    const style = /class="trade-badge trade-badge--projected" style="([^"]*)"/.exec(read('src', 'components', 'SupplyChainPanel.ts'))?.[1];
+    assert.ok(style, 'SupplyChainPanel renders the projected score badge');
+    const text = resolve(/(?:^|;)\s*color:\s*([^;]+);/.exec(style)[1], critical);
+    const r = ratio(text, bg);
+    assert.ok(r >= 4.5, `projected score text is ${r.toFixed(2)}:1 on an expanded restriction card`);
+  });
+
+  it('clears 4.5:1 for critical badges on --overlay-subtle rows', () => {
+    // Cross-source signals, correlation cards and chokepoint chips fill with --overlay-subtle
+    // (batch 8); a critical badge's --tint sits on top of that.
+    const critical = rgb(cssToken('semantic-critical'));
+    const tint = Number(/--tint:\s*(\d+)%/.exec(css)[1]) / 100;
+    const subtle = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(/--overlay-subtle:\s*([^;]+);/.exec(css)[1]);
+    const bg = over(critical, tint, over(subtle.slice(1, 4).map(Number), Number(subtle[4]), rgb(cssToken('surface'))));
+    const badges = [
+      ['CrossSourceSignalsPanel.ts', /CROSS_SOURCE_SIGNAL_SEVERITY_CRITICAL: '[^']*?color:([^;']+);/],
+      ['ChokepointStripPanel.ts', /\.cp-chip-warn \{[^}]*?color:([^;]+);/],
+      ['CorrelationPanel.ts', /critical: scoreBadgeTone\('semantic-critical', '([^']+)'\)/],
+    ];
+    for (const [file, re] of badges) {
+      const value = re.exec(read('src', 'components', file))?.[1];
+      assert.ok(value, `${file} sets a critical badge colour`);
+      const r = ratio(resolve(value.startsWith('var(') ? value : `var(--semantic-critical-text, ${value})`, critical), bg);
+      assert.ok(r >= 4.5, `${file} critical badge text is ${r.toFixed(2)}:1 on a subtle row`);
+    }
+  });
+});
+
+describe('text on overlay fills (design-language batch 11)', () => {
+  // A rule that fills with an --overlay-* token and sets a text token draws that text
+  // on the overlay composited over --surface. In the dark theme the overlays lighten
+  // the surface, so a dim text token can drop under 4.5:1.
+  const sheets = ['main.css', 'panels.css', 'supply-chain-panel.css'].map((f) => read('src', 'styles', f)).join('\n');
+  // Dark tokens: the :root blocks before the first light-theme block.
+  const darkRoot = css.slice(0, css.indexOf('[data-theme="light"] {'));
+  /** A dark token's value, following `var(--alias)` chains such as --text-primary: var(--text). */
+  const token = (name) => {
+    const v = new RegExp(`--${name}:\\s*([^;]+);`).exec(darkRoot)?.[1].trim();
+    const alias = /^var\(--([\w-]+)\)$/.exec(v ?? '');
+    return alias ? token(alias[1]) : v;
+  };
+  const rgbaOf = (v) => /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(v);
+  const lum = (c) => 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+  const ch = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+
+  it('clears 4.5:1 wherever text tokens sit on an overlay fill', () => {
+    const surface = hexToRgb(token('surface'));
+    const failures = [];
+    for (const m of sheets.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      const fill = /(?:^|;)\s*background(?:-color)?:\s*var\(--(overlay-[\w-]+)\)\s*(?:;|$)/.exec(m[2])?.[1];
+      const text = /(?:^|;)\s*color:\s*var\(--(text-[\w-]+)\)\s*(?:;|$)/.exec(m[2])?.[1];
+      if (!fill || !text || /\[data-theme|:root/.test(m[1])) continue;
+      const o = rgbaOf(token(fill));
+      const bg = o.slice(1, 4).map(Number).map((c, i) => c * Number(o[4]) + surface[i] * (1 - Number(o[4])));
+      const r = ratio(hexToRgb(token(text)), bg);
+      if (!(r >= 4.5)) failures.push(`${m[1].trim()}: --${text} on --${fill} is ${r.toFixed(2)}:1`);
+    }
+    assert.deepEqual(failures, []);
+  });
+});
+
+describe('tone text on its own tint (design-language batch 11)', () => {
+  // A tone badge draws `var(--x-text, <dark colour>)` on a tint of a tone token. Composite the
+  // tint over what sits under it and check the dark theme, where every --*-text is `initial`
+  // and the fallback shows. Most badges sit on the panel (--surface); posture chips sit in the
+  // .posture-compact row, so they are checked on --overlay-light over --surface (the darker case).
+  const sheets = ['main.css', 'panels.css', 'supply-chain-panel.css'].map((f) => read('src', 'styles', f)).join('\n');
+  // Dark tokens: the :root blocks before the first light-theme block.
+  const darkRoot = css.slice(0, css.indexOf('[data-theme="light"] {'));
+  /** A dark token's value, following `var(--alias)` chains such as --text-primary: var(--text). */
+  const token = (name) => {
+    const v = new RegExp(`--${name}:\\s*([^;]+);`).exec(darkRoot)?.[1].trim();
+    const alias = /^var\(--([\w-]+)\)$/.exec(v ?? '');
+    return alias ? token(alias[1]) : v;
+  };
+  const ch = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const lum = (c) => 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+  const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  const over = (top, alpha, under) => top.map((c, i) => c * alpha + under[i] * (1 - alpha));
+  const pct = (name) => Number(/([\d.]+)%/.exec(token(name))[1]) / 100;
+  /** A text colour in the dark theme: `var(--x-text, y)` shows y; `color-mix(in srgb, var(--t) N%, white)` lightens. */
+  const darkText = (v) => {
+    v = v.trim();
+    const textVar = /^var\(--[\w-]+-text,\s*([\s\S]+)\)$/.exec(v);
+    if (textVar) return darkText(textVar[1]);
+    const plain = /^var\(--([\w-]+)\)$/.exec(v);
+    if (plain) return hexToRgb(token(plain[1]));
+    const mix = /^color-mix\(in srgb, var\(--([\w-]+)\) (\d+)%, white\)$/.exec(v);
+    if (mix) return over(hexToRgb(token(mix[1])), Number(mix[2]) / 100, [255, 255, 255]);
+    return null;
+  };
+  const FAMILY = /\.(?:posture-|cp-|ecp-|sc-|trade-|radiation-|sanctions-pill|insight-badge|conviction-|gb-|fao-|signal-chip|health-label|badge-bull|badge-bear)/;
+
+  it('clears 4.5:1 for tinted tone badges on the panel and in rows', () => {
+    const light = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(token('overlay-light'));
+    const surface = hexToRgb(token('surface'));
+    const row = over(light.slice(1, 4).map(Number), Number(light[4]), surface);
+    const ON_ROW = /\.posture-chip/;
+    const failures = [];
+    for (const m of sheets.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      if (!FAMILY.test(m[1])) continue;
+      const fill = /(?:^|;)\s*background:\s*color-mix\(in srgb, var\(--([\w-]+)\) var\(--(tint(?:-weak)?)\), transparent\)/.exec(m[2]);
+      const colour = /(?:^|;)\s*color:\s*([^;]+)/.exec(m[2])?.[1];
+      if (!fill || !colour) continue;
+      const text = darkText(colour);
+      if (!text) continue;
+      const bg = over(hexToRgb(token(fill[1])), pct(fill[2]), ON_ROW.test(m[1]) ? row : surface);
+      const r = ratio(text, bg);
+      if (!(r >= 4.5)) failures.push(`${m[1].trim()}: ${r.toFixed(2)}:1`);
+    }
+    assert.deepEqual(failures, []);
   });
 });

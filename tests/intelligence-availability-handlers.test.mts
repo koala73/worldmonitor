@@ -80,6 +80,8 @@ for (const [name, call, empty, present, malformed, mixed] of [
 }
 
 test('advisories: serves each register level with the read time, drops invalid rows, and reads a pre-register seed as none', async t => {
+  // Read an hour after the seed: AU and UK rows expire 3 h after the snapshot's fetchedAt.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-07T11:00:00.000Z') });
   const redis = mockRedis(t);
   const usMexico = { title: 'Mexico - Level 2: Exercise Increased Caution', link: 'https://travel.state.gov/mexico.html', pubDate: '2026-11-01T00:00:00.000Z', source: 'US State Dept', sourceCountry: 'US', level: 'caution', country: 'MX' };
   const auMexico = { title: 'Mexico', link: 'https://www.smartraveller.gov.au/destinations/americas/mexico', pubDate: '', source: 'Australia DFAT Smartraveller', sourceCountry: 'AU', level: 'reconsider', country: 'MX' };

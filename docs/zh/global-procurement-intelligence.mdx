@@ -83,7 +83,7 @@ MCP 工具与 HTTP 路由一样仅限 Pro，且不属于 bootstrap。无筛选�
 
 ## WebMCP 浏览器工具
 
-full、tech 和 finance 的全新默认布局会包含全球采购面板。由于面板可跨变体寻址，有权益的用户也可以在其他变体上启用它。已连接、可见、数据就绪且空闲的面板可以暴露声明式 WebMCP 工具 `search_procurement`；其可选输入直接来自人工表单：各自最多 160 个字符的 `query` 与 `buyer` 文本、恰好由两个 ASCII 字母组成的 `country`（`^[A-Za-z]{2}$`）、`source`、`sort` 和布尔值 `techRelevant`。
+tech 和 finance 的全新默认布局会包含全球采购面板。由于面板可跨变体寻址，有权益的用户也可以在 full 或其他变体上启用它。已连接、可见、数据就绪且空闲的面板可以暴露声明式 WebMCP 工具 `search_procurement`；其可选输入直接来自人工表单：各自最多 160 个字符的 `query` 与 `buyer` 文本、恰好由两个 ASCII 字母组成的 `country`（`^[A-Za-z]{2}$`）、`source`、`sort` 和布尔值 `techRelevant`。
 
 智能体调用开始后，同一表单及其声明属性会一直保留到浏览器拥有的响应 Promise 完成；并发调用会收到可重试的 `request_in_progress` 结果。隐藏、锁定或销毁面板会使工具不可用；在没有活动智能体调用时，普通加载状态会移除该声明。
 

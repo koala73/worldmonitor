@@ -83,6 +83,7 @@ function pnpmLockVersions(path, name) {
 }
 
 const patchedLocks = [
+  ['dompurify', '3.5.0', npmLockVersions, '../package-lock.json'],
   ['fast-xml-parser', '5.12.0', npmLockVersions, '../package-lock.json'],
   ['fast-xml-parser', '5.12.0', npmLockVersions, '../scripts/package-lock.json'],
   ['fast-xml-parser', '5.12.0', npmLockVersions, '../blog-site/package-lock.json'],
@@ -100,7 +101,7 @@ const patchedLocks = [
   ['simple-git', '4.0.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['@simple-git/argv-parser', '2.0.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['adm-zip', '0.6.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
-  ['tar', '7.5.18', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  ['tar', '8.0.2', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['tmp', '0.2.6', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['sigstore', '4.1.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['@sigstore/core', '3.2.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
@@ -118,6 +119,46 @@ for (const [name, patched, versionsOf, path] of patchedLocks) {
     const versions = versionsOf(path, name);
     assert.ok(versions.length > 0);
     for (const version of versions) assert.ok(semver.gte(version, patched), `${name}@${version}`);
+  });
+}
+
+// Advisories that span more than one major line, where a single floor cannot
+// express the fix (cross-spawn 6.0.7 and 7.1.0 are both patched releases).
+const vulnerableRanges = [
+  // GHSA-ghv9-86vm-4v8m and GHSA-w3gc-668g-rf8f: Windows batch-file command injection.
+  ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../package-lock.json'],
+  ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../pro-test/package-lock.json'],
+  ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
+  // GHSA-qxr8-q827-836c: unbounded brace expansion in `ignore` patterns.
+  ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../package-lock.json'],
+  ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../pro-test/package-lock.json'],
+  ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  // GHSA-cf2h-pxjq-68xw and GHSA-c859-jr93-m5j4: minimatch quadratic compile time and escape() mismatch.
+  ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../package-lock.json'],
+  ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../pro-test/package-lock.json'],
+  ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  // GHSA-p4f5-76q4-ffq7 (CVE-2026-140097): Vite network-exposed dev server RCE.
+  ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../package-lock.json'],
+  ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../pro-test/package-lock.json'],
+  ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../consumer-prices-core/package-lock.json'],
+  ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../blog-site/package-lock.json'],
+  // GHSA-rfgr-cjwv-66j6 (CVE-2026-137201): node-semver range-parsing ReDoS.
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../pro-test/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../consumer-prices-core/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../blog-site/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../workers/api-cors-preflight/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', npmLockVersions, '../workers/railway-reconcile-control/package-lock.json'],
+  ['semver', '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
+];
+
+for (const [name, vulnerable, versionsOf, path] of vulnerableRanges) {
+  it(`${path.slice(3)} selects no ${name} in ${vulnerable}`, () => {
+    const versions = versionsOf(path, name);
+    assert.ok(versions.length > 0);
+    for (const version of versions) assert.ok(!semver.satisfies(version, vulnerable), `${name}@${version}`);
   });
 }
 

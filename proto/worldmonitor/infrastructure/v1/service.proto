@@ -7,6 +7,7 @@ import "worldmonitor/infrastructure/v1/get_bootstrap_data.proto";
 import "worldmonitor/infrastructure/v1/get_cable_health.proto";
 import "worldmonitor/infrastructure/v1/get_ip_geo.proto";
 import "worldmonitor/infrastructure/v1/get_temporal_baseline.proto";
+import "worldmonitor/infrastructure/v1/list_internet_connectivity.proto";
 import "worldmonitor/infrastructure/v1/list_internet_ddos_attacks.proto";
 import "worldmonitor/infrastructure/v1/list_internet_outages.proto";
 import "worldmonitor/infrastructure/v1/list_internet_traffic_anomalies.proto";
@@ -111,6 +112,14 @@ service InfrastructureService {
   rpc ListInternetTrafficAnomalies(ListInternetTrafficAnomaliesRequest) returns (ListInternetTrafficAnomaliesResponse) {
     option (sebuf.http.config) = {
       path: "/list-internet-traffic-anomalies"
+      method: HTTP_METHOD_GET
+    };
+  }
+
+  // ListInternetConnectivity returns IODA country reachability for a watchlist of conflict and high-risk countries, scoring active probing and BGP against each country's 28-day median.
+  rpc ListInternetConnectivity(ListInternetConnectivityRequest) returns (ListInternetConnectivityResponse) {
+    option (sebuf.http.config) = {
+      path: "/list-internet-connectivity"
       method: HTTP_METHOD_GET
     };
   }

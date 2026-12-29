@@ -99,7 +99,7 @@
     "riskMonitoringDesc": "Wereldwijde risicoscoring, scenario-analyse en geopolitieke risicobeoordeling. Detectie van convergentie tussen markt- en politieke signalen.",
     "morningBriefs": "Persoonlijk intelligence desk",
     "morningBriefsDesc": "Tot 30 gerangschikte verhalen per digest, gededupliceerd over bronnen. Kies dagelijks, tweemaal per dag of wekelijks ritme — of real-time waarschuwingen voor kritieke events. AI-beoordeling en signalen om op te letten verzonden naar Slack, Microsoft Teams, Discord, Telegram, Email of webhook. Geen nieuwsbrief — een analist.",
-    "oneKey": "Live Services, 1 Sleutel",
+    "oneKey": "Live Services, één account",
     "oneKeyDesc": "Finnhub, FRED, UCDP, NASA FIRMS, AISStream, OpenSky en meer — alles actief, geen aparte registraties.",
     "deliveryLabel": "Kies hoe intelligence jou vindt",
     "supplyChainLab": "Stresslab voor de toeleveringsketen",
@@ -167,7 +167,7 @@
     "rowUsers": "Benoemde gebruikers",
     "rowDashboards": "Eigen dashboards",
     "rowAi": "Dashboard-AI-verzoeken per dag",
-    "rowMcp": "MCP- + SDK-aanroepen per dag",
+    "rowMcp": "MCP-aanroepen per dag",
     "rowApi": "REST API-verzoeken per dag",
     "rowExport": "Data-export (CSV, JSON, PDF)",
     "rowRedistribution": "Doorlevering aan uw klanten",
@@ -196,7 +196,7 @@
     "q1": "Is World Monitor nog steeds gratis?",
     "a1": "Ja. Het kernplatform blijft gratis. Pro voegt aandelenonderzoek, macro-analyse en AI-briefs toe. Pro Business voegt de commerciële licentie en gegevensexport toe. Enterprise voegt teamdeployments en TV-apps toe.",
     "q2": "Waarom betalen voor Pro?",
-    "a2": "Pro is voor beleggers, analisten en professionals die aandelen-monitoring, geopolitieke analyse, economische analytics en dagelijkse AI-briefings willen — alles onder één sleutel.",
+    "a2": "Pro is voor beleggers, analisten en professionals die aandelen-monitoring, geopolitieke analyse, economische analytics en dagelijkse AI-briefings willen — alles in één account.",
     "q3": "Voor wie is Enterprise?",
     "a3": "Enterprise is voor teams die gedeeld gebruik, API's, integraties, deployment-opties en directe support nodig hebben.",
     "q4": "Kan ik met Pro starten en later upgraden?",
@@ -206,7 +206,7 @@
     "q6": "Waarom blijft het kernplatform gratis?",
     "a6": "Omdat publieke toegang telt. Betaalde plannen financieren diepere workflows voor serieuze gebruikers en organisaties.",
     "q7": "Kan ik nog steeds mijn eigen API-sleutels gebruiken?",
-    "a7": "Ja. Bring-your-own-keys werkt altijd. Pro betekent alleen dat je je niet voor aparte services hoeft in te schrijven.",
+    "a7": "Ja. Een zelf gehoste kopie of de desktopapp werkt op je eigen sleutels zonder plan van ons, inclusief je eigen AI: OpenRouter, een lokale Ollama, of op een zelf gehoste kopie elk OpenAI-compatibel eindpunt zoals je eigen OpenAI API. Op worldmonitor.app betekent Pro dat je je niet hoeft in te schrijven voor aparte services.",
     "q8": "Wat is MCP?",
     "a8": "MCP stelt AI-agenten — Claude, GPT, custom LLM's — in staat World Monitor als tool te gebruiken en geregistreerde services te queryen. Inbegrepen in Pro. Enterprise voegt private MCP-servers en custom deployments toe.",
     "q9": "Kan ik eigen panels bouwen?",
@@ -218,7 +218,9 @@
     "q12": "Wat is de refresh-snelheid?",
     "a12": "Pro vernieuwt marktkoersen elke 30 seconden. Overige datasets volgen de cadans van hun bron. Free blijft op de standaard broncadans.",
     "q13": "Waar gaat mijn data naartoe?",
-    "a13": "Notificatiekanalen zijn AES-256 versleuteld in rust. Digests verlaten onze pipeline nooit ongeredigeerd."
+    "a13": "Notificatiekanalen zijn AES-256 versleuteld in rust. Digests verlaten onze pipeline nooit ongeredigeerd.",
+    "q14": "Ik betaal al voor ChatGPT of Claude. Wat voegt Pro toe?",
+    "a14": "De gegevens die je model niet heeft. Pro geeft je live feeds, schepen- en vliegtuigbewaking, markten- en conflictgegevens, gecorreleerd en gescoord, plus waarschuwingen en doorzoekbare geschiedenis. Verbind je eigen ChatGPT of Claude via MCP en het werkt met die gegevens. Liever alles op je eigen sleutels uitvoeren? Host World Monitor gratis zelf."
   },
   "finalCta": {
     "title": "Hoe begin ik met Pro of spreek ik met sales?",
@@ -234,7 +236,7 @@
   "meta": {
     "title": "World Monitor Pro | AI-intelligentie & MCP",
     "description": "World Monitor Pro voegt een AI-analist, geplande intelligentie-samenvattingen, aangepaste widgets, marktonderzoek en MCP-toegang tot live geopolitieke en financiële gegevens toe.",
-    "ogDescription": "Vraag het, abonneer je erop, bouw erop voort. WM Analyst chat, een AI-digest op jouw schema (dagelijks, tweemaal per dag of wekelijks), custom widget builder, en MCP voor Claude/GPT — via live services onder één sleutel.",
+    "ogDescription": "Vraag het, abonneer je erop, bouw erop voort. WM Analyst chat, een AI-digest op jouw schema (dagelijks, tweemaal per dag of wekelijks), custom widget builder, en MCP voor Claude/GPT — via live services in één account.",
     "ogTitle": "World Monitor Pro | Geopolitieke AI"
   },
   "pricing": {
@@ -258,8 +260,9 @@
           "Centrale dashboardpanelen",
           "Wereldwijd nieuwsfeed",
           "Aardbevings- en weerswaarschuwingen",
-          "Basiskaartweergave",
-          "3 dashboardtabbladen"
+          "Alle kaartlagen behalve Resilience",
+          "3 dashboardtabbladen",
+          "Open source: host het gratis zelf met je eigen AI-sleutels"
         ],
         "cta": "Aan de slag"
       },
@@ -272,7 +275,7 @@
           "Intel-geheugen — historisch zoeken, tijdlijnen en vergelijkbare gebeurtenissen",
           "Fysieke metalen afwijking, mineraalconcentratie en staatsschuldgegevens",
           "Geplande AI-digest + waarschuwingsregelengine",
-          "MCP + SDK-toegang voor Claude Desktop & andere AI-clients (50 oproepen/dag)",
+          "Live World Monitor-gegevens in ChatGPT, Claude Desktop en andere AI-clients (MCP, 50 oproepen/dag)",
           "Aangepaste widgets en 10 dashboards (versus 3)",
           "Desktopsleutel voor de desktopapp (2 sleutels)"
         ],
@@ -287,10 +290,10 @@
           "Volledige Pro-dashboard inbegrepen (1 benoemde gebruiker)",
           "REST API + officiële SDK's (npm, PyPI, RubyGems, Go)",
           "Licentie / API-sleutel inbegrepen",
-          "Gegevensstromen in realtime",
+          "Event webhooks en geplande waarschuwingen",
           "60 aanvragen/minuut",
           "1.000 aanvragen/dag inbegrepen (REST + MCP gecombineerd; een live MCP-aanroep telt als 2-3)",
-          "Webhookberichten"
+          "5 webhook abonnementen · 500 afleveringen/dag"
         ],
         "highlightFeatures": [
           "Commercieel gebruik — alleen intern, niet naar klanten toe"
@@ -301,7 +304,7 @@
         "features": [
           "Alles in Pro + API",
           "Gedeelde teamdashboards",
-          "10.000 API-verzoeken per dag, meer via contract",
+          "10.000 API-aanvragen per dag en aangepaste webhook-/feed-limieten (meer volgens contract)",
           "Speciale ondersteuning",
           "Aangepaste integraties",
           "SLA-garantie (op contractbasis)",
@@ -320,7 +323,7 @@
         "features": [
           "Alles in API Starter",
           "R1–R3 herverdelingsrechten voor klantgerichte producten",
-          "300 verzoeken/minuut",
+          "300 aanvragen/minuut · 25 webhook abonnementen (5.000 afleveringen/dag)",
           "10.000 verzoeken/dag inbegrepen (REST + MCP gecombineerd; een live MCP-aanroep telt als 2-3)",
           "5 Pro-licenties — nodig gebruikers uit met elk zakelijk e-maildomein",
           "Gedeelde teamdashboards",
@@ -338,7 +341,7 @@
           "Gebruik voor clientwerk, interne tools & rapportage",
           "Gegevensexport — CSV, JSON & PDF-rapporten",
           "25 aangepaste dashboards (tegen 10)",
-          "MCP + SDK: 250 calls/dag (vs 50)",
+          "Live gegevens in je AI-clients: 250 MCP-oproepen/dag (vs 50)",
           "Desktopsleutel voor de desktopapp (3 sleutels)",
           "Prioriteitsondersteuning",
           "Concepten voor reisrisicobeoordeling in het dashboard en via MCP"
@@ -357,7 +360,35 @@
     "axisPersonalNote": "individueel gebruik",
     "axisCommercial": "Commercieel",
     "axisCommercialNote": "werk, klanten & producten",
-    "cancelAnytime": "Annuleer op elk moment vanuit je account. Je behoudt toegang tot het einde van de periode waarvoor je hebt betaald."
+    "cancelAnytime": "Annuleer op elk moment vanuit je account. Je behoudt toegang tot het einde van de periode waarvoor je hebt betaald.",
+    "promo": {
+      "stripHeadline": "Black Friday: {{savings}}% korting op Pro. {{perMonth}} per maand, jaarlijks gefactureerd.",
+      "stripDetail": "{{promoPrice}} voor je eerste jaar in plaats van {{monthlyTotal}} bij maandelijkse betaling. Vernieuwt voor {{listPrice}} per jaar. Annuleer voor die tijd en je betaalt niets meer.",
+      "stripHeadlineYearlyOnly": "Black Friday: {{percent}}% korting op Pro Yearly.",
+      "stripDetailYearlyOnly": "{{promoPrice}} voor je eerste jaar. Vernieuwt voor {{listPrice}} per jaar. Annuleer voor die tijd en je betaalt niets meer.",
+      "suffixFirstYear": "eerste jaar",
+      "payingMonthly": "bij maandelijkse betaling",
+      "badge": "{{percent}}% korting",
+      "annualNote": "{{perMonth}}/mnd, jaarlijks gefactureerd. Daarna {{listPrice}}/jr. Aanbieding eindigt {{date}}.",
+      "annualNoteYearlyOnly": "Daarna {{listPrice}}/jr. Aanbieding eindigt {{date}}.",
+      "monthlyNote": "Black Friday: {{savings}}% korting met een jaarabonnement",
+      "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% korting op Pro Yearly",
+      "srReferencePrice": "Vergeleken met:",
+      "srOfferPrice": "Aanbiedingsprijs:",
+      "stripEnds": "Verlengd — eindigt {{date}}.",
+      "cancelNote": "Annuleer op elk moment. Annuleer voor het einde van je eerste jaar en je wordt niet opnieuw gefactureerd.",
+      "annualNoteShort": "{{perMonth}}/maand, jaarlijks gefactureerd. Daarna {{listPrice}}/jaar.",
+      "annualNoteShortYearlyOnly": "Daarna {{listPrice}}/jaar."
+    },
+    "selfHost": {
+      "title": "Voer het zelf uit, gratis",
+      "body": "World Monitor is open source (AGPL-3.0). Host het dashboard gratis zelf en verbind je eigen AI: je OpenAI API, OpenRouter, een lokale Ollama of een ander OpenAI-compatibel eindpunt. Geen account en geen plan nodig. Pro-functies vanaf onze cloud vereisen nog steeds een Pro-desktopsleutel.",
+      "link": "Zelf-hosting handleiding"
+    },
+    "wechatPass": {
+      "cta": "Betalen met WeChat Pay",
+      "note": "¥199 in het Chinese vasteland voor 30 dagen Pro, eenmalig betaald. Verlengt niet automatisch."
+    }
   },
   "welcome": {
     "meta": {
@@ -389,7 +420,7 @@
       "trustUsers": "2M+ gebruikers",
       "trustOpenSource": "Open broncode · AGPL-3.0",
       "screenshotAlt": "World Monitor live inlichtingendashboard — wereldkaart met conflicten, scheepvaart- en marktlagen",
-      "plateNote": "Vastgelegd van de live kaart — klik om deze te openen",
+      "plateNote": "Momentopname van het dashboard — open de live kaart",
       "trustBuild": "Bouw erop:",
       "positioningLink": "World Monitor is geen open-source Palantir",
       "asOf": "Per {{date}}",
@@ -404,7 +435,7 @@
       "subtitle": "Vier van de meer dan honderd signalen die World Monitor rond de klok in de gaten houdt.",
       "liveBadge": "Live",
       "pulseBadge": "Gepubliceerde pulse {{date}}",
-      "refreshNote": "Schakel JavaScript in om te vernieuwen — de gepubliceerde pulse hierboven blijft beschikbaar zonder het.",
+      "refreshNote": "Schakel JavaScript in om te vernieuwen — de gepubliceerde World Monitor pulse blijft zonder JavaScript beschikbaar.",
       "cardHeadlines": "Topsignalen",
       "cardCii": "Instabiliteitsindex",
       "ciiNote": "12 gefuseerde signalen per land",
@@ -503,7 +534,7 @@
     "depth": {
       "eyebrow": "Onder de motorkap",
       "title": "Hoe diep is het World Monitor-gegevensmodel?",
-      "sub": "Elk getal hieronder is vandaag live in het dashboard — niet een routekaart.",
+      "sub": "Elk getal in het datamodel van World Monitor is vandaag live in het dashboard — geen roadmap.",
       "s1l": "Kaartlaagtypen",
       "s2l": "Nieuws- en OSINT-feeds",
       "s3l": "Geattribueerde providers",
@@ -538,7 +569,7 @@
     "agents": {
       "eyebrow": "Voor makers & AI-agents",
       "title": "Hoe bouw ik voort op World Monitor vanuit mijn eigen stack?",
-      "sub": "Alles op de kaart is ook een API. Koppel het via MCP aan Claude met {{mcpTools}} live tools, roep de REST-eindpunten vanaf elke plek aan, of installeer een native client voor Python, Ruby, Go of JavaScript — je code doet onderzoek met live data in plaats van herinneringen uit trainingsdata. MCP-toegang komt met Pro, vanaf ${{proMonthlyPrice}}/mo.",
+      "sub": "Alles op de kaart is ook een API. Koppel het via MCP aan Claude met {{mcpTools}} live tools, roep de REST-eindpunten vanaf elke plek aan, of installeer een native client voor Python, Ruby, Go of JavaScript — je code doet onderzoek met live data in plaats van herinneringen uit trainingsdata. Een gratis account krijgt tot 5 gecachte MCP-aanroepen per dag. Pro verhoogt die limiet en ontgrendelt live-datatools, vanaf ${{proMonthlyPrice}}/mo.",
       "b1": "{{mcpTools}} MCP-tools — risicocijfers, knelpunten, conflicten, markten, briefings",
       "b2": "Gedocumenteerde REST API — één OpenAPI 3.1-spec, één sleutel",
       "b3": "Officiële SDK's op npm, PyPI, RubyGems en Go — nul afhankelijkheden, MCP-first",
@@ -569,11 +600,11 @@
       "freeF3": "Chokepoints, kabels, cascadeanalyse",
       "freeF4": "Pipeline voor brekend nieuws & watchlists",
       "proTitle": "Pro-abonnement",
-      "proDesc": "Pak het aan. De beslissingslaag die in de momenten hierboven wordt gebruikt:",
+      "proDesc": "Handel op live signalen met World Monitor Pro:",
       "proF1": "WM Analyst — chat over live services, met citaten",
       "proF2": "Scenario engine & Route Explorer — speel verstoringen door voordat ze toeslaan",
       "proF3": "Persoonlijke AI-samenvatting — dagelijks, twee keer per dag of wekelijks, naar Slack, Telegram of e-mail",
-      "proF4": "MCP, REST API & officïele SDK's — live tools onder één sleutel",
+      "proF4": "MCP-toegang voor Claude, ChatGPT & AI-clients (50 live-aanroepen/dag) + 2 desktopsleutels",
       "proF5": "Custom widget builder voor je eigen panelen",
       "cta": "Zie plannen & prijzen",
       "note": "Vanaf $39,99/mnd · 3 maanden gratis bij jaarlijkse betaling",
@@ -583,7 +614,7 @@
       "eyebrow": "Geen addertje onder het gras",
       "title": "Wat zijn veelgestelde vragen over World Monitor?",
       "q1": "Is World Monitor echt gratis?",
-      "a1": "Ja. De live kaart kost $0 zonder aanmelding en zonder proefperiode: {{mapLayers}} kaartlaagtypen, allemaal behalve Resilience, plus geselecteerde feeds, landenrapporten, breaking-meldingen en monitoringoppervlakken. Pro betaalt voor de feeds: het voegt WM Analyst toe, de scenariomotor, Route Explorer, geplande digests, MCP-toegang voor AI-clients en de Resilience-kaartlaag. Geen advertenties en geen account betekent dat er geen gebruikersgegevens zijn om te verkopen.",
+      "a1": "Ja. De live kaart kost $0 zonder aanmelding en zonder proefperiode: {{mapLayers}} kaartlaagtypen, allemaal behalve Resilience, plus geselecteerde feeds, landenrapporten, breaking-meldingen en monitoringoppervlakken. Pro betaalt voor de feeds: het voegt WM Analyst toe, de scenariomotor, Route Explorer, geplande digests, MCP-toegang met hogere limieten voor AI-clients (een gratis account krijgt tot 5 gecachte aanroepen per dag) en de Resilience-kaartlaag. Geen advertenties en geen account betekent dat er geen gebruikersgegevens zijn om te verkopen.",
       "q2": "Wat is een global intelligence dashboard?",
       "a2": "Een enkele live weergave die signalen samenvoegt die de meeste tools gescheiden houden: conflictgebeurtenissen, schip- en vliegtuigtracking, scheepvaartknelpunten, satellieten, onderzeese kabels, pijpleidingen, markten en cyberbedreigingen — op één realtime wereldkaart, met AI-scoring en samenvattingen erbovenop. World Monitor is een gratis versie.",
       "q3": "Waar komen de gegevens vandaan?",
@@ -609,8 +640,8 @@
       "a12": "World Monitor is een gratis open-sourceoptie: het streamt {{feeds}} nieuws- en OSINT-feeds van {{providers}} bij naam genoemde bronnen naar één live wereldkaart met {{mapLayers}} soorten kaartlagen, over geopolitiek, markten, scheepvaart, luchtvaart en cyber. Het brengt ze met elkaar in verband, zodat samenvallende verstoringen zichtbaar worden voordat ze de krantenkoppen halen. Vergelijk het met andere tools op worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Hoe begin ik met het wereldwijde kaartvolgen?",
-      "subtitle": "Open worldmonitor.app/dashboard in elke browser voor $0, zonder account: {{mapLayers}} kaartlaagtypen, allemaal gratis om in te schakelen behalve Resilience. Klik op elk land voor zijn briefing, of druk op ⌘K / Ctrl-K voor het command palette. De kaart is blijven updaten terwijl je deze pagina las.",
+      "title": "De wereldkaart wacht niet op je.",
+      "subtitle": "Terwijl je deze pagina las, bleef het bewegen — zeestraten, hotspots, markten, gecureerde feeds. Een ervan is de voorpagina van morgen.",
       "button": "Vind het eerst",
       "note": "Gratis · Geen registratie · Laadt in seconden",
       "secondary": "Of bekijk Pro-plannen →"
@@ -641,15 +672,15 @@
     "eyebrow": "Scheepsvrachtlogboek",
     "title": "Wat is er nieuw in World Monitor",
     "subtitle": "Nieuwe functies van de afgelopen 30 dagen — correcties en onderhoud niet inbegrepen.",
-    "proTag": "PRO",
-    "m1": "Mediaperspectief — hoe media uit elk land over elk land berichten, voor AI-agents en de API",
-    "m2": "Strategische waterstanden — satelliet-lidarmetingen voor 50 stuwmeren en meren, op de kaart en voor AI-agents",
-    "m3": "Aantal bevestigende bronnen bij meldingen, digests en kaartpop-ups, plus een openbare /trust-pagina",
-    "m4": "Automatische aanvalsregistratie — het landrisico stijgt onder aanval en herstelt zodra de aanvallen stoppen",
-    "m5": "Luchtruimsluitingen uit FAA-NOTAM's en een kaartlaag met gemelde noodsituaties van vliegtuigen",
-    "m6": "Kaart van industriële activiteit uit NO2-satellietdata van Sentinel-5P",
-    "m7": "Kapitaalstromen voor 230 economieën en elk landenpaar, voor AI-agents en de API",
-    "m8": "Terminaldashboard en zoombare CLI-kaart — brew install worldmonitor"
+    "proTag": "Pro",
+    "m1": "ChatGPT-app — World Monitor in ChatGPT met schermvullende nieuws- en landenweergaven, plus zijpaneelweergaven in Claude en de Antigravity-extensie",
+    "m2": "Orbital Watch — wanneer aardobservatiesatellieten over een willekeurig punt komen, met archiefbeelden, voor-en-navergelijking en overkomstbanen op de kaart",
+    "m3": "Live AIS-monitor voor de Straat van Hormuz en Bab el-Mandeb — tankerpassages, omleidingsstromen via Fujairah en een kaartlaag voor schip-tot-schipoverslag in de Golf van Oman",
+    "m4": "Zwevende AI-analist — altijd naast de kaart, opent panelen, wisselt lagen en zoomt in op landen met direct ongedaan maken, plus een gratis voorvertoning",
+    "m5": "Waarschuwingen bij inlichtingenbevindingen — automatische meldingen bij signaalconvergentie, tempopieken en militaire toenames via elk meldingskanaal",
+    "m6": "Mediaperspectief-paneel — hoe media in elk land een verhaal framen, en hoe elk land in het buitenland wordt belicht",
+    "m7": "Historisch inlichtingengeheugen — landenanalyses en de AI-analist halen vergelijkbare gebeurtenissen uit het verleden terug",
+    "m8": "Waarschuwingen bij instorting van het nationale luchtverkeer — realtime meldingen wanneer het aantal vertrekkende vluchten instort in de VS, het VK, Frankrijk, Duitsland, Spanje of Italië"
   },
   "sourceMarquee": {
     "label": "Bronnen die we monitoren"

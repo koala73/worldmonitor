@@ -364,6 +364,98 @@ describe('WebMCP registry behavioral contract', () => {
     );
   });
 
+  it('bounds a stalled executor chunk to 30s even after bindings resolve and clears its timer', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const stalledChunk = deferred();
+    const events = [];
+    const scheduled = t.mock.method(globalThis, 'setTimeout');
+    const cleared = t.mock.method(globalThis, 'clearTimeout');
+    const tool = buildWebMcpTools(
+      createBindings({ openSearch: () => true }),
+      (event, payload) => events.push({ event, payload }),
+      () => stalledChunk.promise,
+    ).find(({ name }) => name === 'openSearch');
+
+    // Settle the bindings gate first so bindingsGate.wait() returns synchronously
+    // and only the executor-chunk deadline timer is armed.
+    await settlePromises();
+
+    let settled = false;
+    const call = tool.execute({});
+    call.then(
+      () => { settled = true; },
+      () => { settled = true; },
+    );
+    const rejected = assert.rejects(call, {
+      name: 'WebMcpToolError',
+      message: 'World Monitor could not open search.',
+    });
+
+    t.mock.timers.tick(29_999);
+    await settlePromises();
+    assert.equal(settled, false, 'Executor deadline must not fire before 30s.');
+
+    t.mock.timers.tick(1);
+    await rejected;
+    assert.equal(settled, true);
+    assert.equal(scheduled.mock.calls.length, 1, 'Only the executor deadline timer should have been armed.');
+    assert.deepEqual(
+      cleared.mock.calls.map((c) => c.arguments[0]),
+      scheduled.mock.calls.map((c) => c.result),
+    );
+    assert.equal(events.at(-1)?.payload?.outcome, 'failure');
+    assert.equal(events.at(-1)?.payload?.reason, 'internal');
+  });
+
+  it('sanitizes executor chunk failure, detaches its bindings waiter, and allows retry', async () => {
+    const pendingBindings = deferred();
+    let attempts = 0;
+    const realExecutorsMod = await import('../src/services/webmcp-executors.ts');
+    const tool = buildWebMcpTools(
+      pendingBindings.promise,
+      () => {},
+      async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error('chunk 404');
+        return realExecutorsMod;
+      },
+    ).find(({ name }) => name === 'openSearch');
+
+    await assert.rejects(tool.execute({}), {
+      name: 'WebMcpToolError',
+      message: 'World Monitor could not open search.',
+    });
+    assert.equal(attempts, 1);
+
+    pendingBindings.resolve(createBindings({ openSearch: () => true }));
+    assert.equal(await tool.execute({}), 'Opened search palette.');
+    assert.equal(attempts, 2);
+  });
+
+  it('detaches canceled calls from a stalled executor chunk without disrupting concurrent callers', async () => {
+    const stalledChunk = deferred();
+    const realExecutorsMod = await import('../src/services/webmcp-executors.ts');
+    let loaderCalls = 0;
+    const tool = buildWebMcpTools(
+      createBindings({ openSearch: () => true }),
+      () => {},
+      () => {
+        loaderCalls += 1;
+        return stalledChunk.promise;
+      },
+    ).find(({ name }) => name === 'openSearch');
+
+    const c1 = new AbortController();
+    const canceledCall = tool.execute({}, { signal: c1.signal });
+    const liveCall = tool.execute({}, { signal: new AbortController().signal });
+    c1.abort();
+    await assert.rejects(canceledCall, { name: 'AbortError' });
+
+    assert.equal(loaderCalls, 1, 'Shared executor import must run once across concurrent callers.');
+    stalledChunk.resolve(realExecutorsMod);
+    assert.equal(await liveCall, 'Opened search palette.');
+  });
+
   it('publishes the complete inventory while App bindings are still loading', async () => {
     const pending = deferred();
     const provider = new FakeWebMcpModelContext({ supportsTargetExecutionSignal: true });
@@ -718,14 +810,17 @@ describe('WebMCP registry behavioral contract', () => {
         'delete_dashboard_tab',
         'move_panel',
         'openCountryBrief',
+        'pin_investigation_panel',
         'rename_dashboard_tab',
         'select_dashboard_tab',
         'set_country_followed',
+        'set_investigation_tripwire',
         'set_map_layers',
         'set_map_mode',
         'set_panel_collapsed',
         'set_panel_enabled',
         'switch_monitor',
+        'vote_investigation',
       ],
       'the gated set includes navigation, persistent writes, and metered country generation',
     );
@@ -1285,5 +1380,74 @@ describe('registered WebMCP readiness behavior', () => {
     await assert.rejects(invocation, /World Monitor could not open search/);
     controller.abort();
     assert.deepEqual(await provider.getTools(), []);
+  });
+
+  it('rejects confirmed:false and unknown properties on investigation WebMCP tools', async () => {
+    let pinCalls = 0;
+    let tripwireCalls = 0;
+    let voteCalls = 0;
+    const provider = new FakeWebMcpModelContext({ supportsTargetExecutionSignal: true });
+    const harness = trackedRuntime(provider);
+    registerWebMcpTools(createBindings({
+      pinInvestigationPanel: async () => {
+        pinCalls += 1;
+        return { ok: true, status: 'applied', message: 'Pinned.' };
+      },
+      setInvestigationTripwireSubscription: async () => {
+        tripwireCalls += 1;
+        return { ok: true, status: 'applied', message: 'Subscribed.' };
+      },
+      voteInvestigation: async () => {
+        voteCalls += 1;
+        return { ok: true, status: 'applied', message: 'Voted.' };
+      },
+    }), harness.runtime);
+    await settlePromises();
+
+    // confirmed: false is refused without calling bindings
+    const pinRefused = await executeRegistered(provider, 'pin_investigation_panel', JSON.stringify({
+      investigation_id: 'inv-suez-ais-2026',
+      pinned: true,
+      confirmed: false,
+    }));
+    assert.equal(pinRefused.ok, false);
+    assert.equal(pinRefused.reason, 'user_confirmation_required');
+
+    const tripRefused = await executeRegistered(provider, 'set_investigation_tripwire', JSON.stringify({
+      investigation_id: 'inv-suez-ais-2026',
+      subscribed: true,
+      confirmed: false,
+    }));
+    assert.equal(tripRefused.ok, false);
+    assert.equal(tripRefused.reason, 'user_confirmation_required');
+
+    const voteRefused = await executeRegistered(provider, 'vote_investigation', JSON.stringify({
+      investigation_id: 'inv-suez-ais-2026',
+      verdict: 'signal',
+      confirmed: false,
+    }));
+    assert.equal(voteRefused.ok, false);
+    assert.equal(voteRefused.reason, 'user_confirmation_required');
+
+    // Extra properties rejected on investigation tools
+    const openExtra = await executeRegistered(provider, 'open_investigation', JSON.stringify({
+      investigation_id: 'inv-suez-ais-2026',
+      extra: 1,
+    }));
+    assert.equal(openExtra.ok, false);
+    assert.equal(openExtra.status, 'invalid');
+
+    const pinExtra = await executeRegistered(provider, 'pin_investigation_panel', JSON.stringify({
+      investigation_id: 'inv-suez-ais-2026',
+      pinned: true,
+      confirmed: true,
+      extra: 1,
+    }));
+    assert.equal(pinExtra.ok, false);
+    assert.equal(pinExtra.status, 'invalid');
+
+    assert.equal(pinCalls, 0);
+    assert.equal(tripwireCalls, 0);
+    assert.equal(voteCalls, 0);
   });
 });

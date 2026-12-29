@@ -56,7 +56,7 @@ const WEBCAM_FEEDS: WebcamFeed[] = [
   { id: 'iss-earth', city: 'ISS Earth View', country: 'Space', region: 'space' },
   { id: 'nasa-live', city: 'NASA TV', country: 'Space', region: 'space' },
   { id: 'space-x', city: 'SpaceX', country: 'Space', region: 'space' },
-  { id: 'space-walk', city: 'Space', country: 'Space', region: 'space' },
+  { id: 'space-walk', city: 'Sen 4K Earth View', country: 'Space', region: 'space' },
 ];
 
 const MAX_GRID_CELLS = 4;
@@ -128,11 +128,24 @@ export class LiveWebcamsPanel extends Panel {
   private idleStopped: { readonly feedIds: readonly string[]; readonly idleAfterMs: number } | null = null;
   private readonly boundVisibilityHandler = () => {
     if (document.hidden) {
+      // Webcams are silent, so nothing is lost by stopping them while nobody can see them. The auto-play
+      // wall starts again by itself on return; a wall the viewer started is remembered so it does too,
+      // instead of coming back as preview tiles that need starting again.
+      this.resumeFeedIdsOnTabReturn = this.alwaysOn ? [] : Array.from(this.activeIframeFeedIds);
       this.teardownPlayback();
+      return;
+    }
+    const resumeFeedIds = this.resumeFeedIdsOnTabReturn;
+    this.resumeFeedIdsOnTabReturn = [];
+    if (resumeFeedIds.length > 0 && !this.idleStopped && this.canHostLiveMedia()) {
+      for (const feedId of resumeFeedIds) this.activeIframeFeedIds.add(feedId);
+      if (this.isVisible) this.render();
       return;
     }
     if (!this.startAlwaysOnPlayback() && this.isVisible) this.render();
   };
+  /** Feeds the viewer had playing when the tab was hidden. Restored on return. */
+  private resumeFeedIdsOnTabReturn: string[] = [];
   private alwaysOn = getLiveStreamsAlwaysOn();
   private unsubscribeStreamSettings: (() => void) | null = null;
   private unsubscribeIdle: (() => void) | null = null;
@@ -147,7 +160,7 @@ export class LiveWebcamsPanel extends Panel {
   private readonly forceSingleView = !isDesktopRuntime() && isMobileDevice();
 
   constructor() {
-    super({ id: 'live-webcams', title: t('panels.liveWebcams'), className: 'panel-wide', closable: true, collapsible: true, infoTooltip: t('components.liveWebcams.infoTooltip') });
+    super({ id: 'live-webcams', title: t('panels.liveWebcams'), closable: true, collapsible: true, infoTooltip: t('components.liveWebcams.infoTooltip') });
     this.insertLiveCountBadge(sourcedFeeds().length);
 
     const prefs = loadWebcamPrefs(this.forceSingleView);
@@ -263,7 +276,7 @@ export class LiveWebcamsPanel extends Panel {
 
     regions.forEach(({ key, label }) => {
       const btn = document.createElement('button');
-      btn.className = `webcam-region-btn${key === this.regionFilter ? ' active' : ''}`;
+      btn.className = `webcam-region-btn panel-filter panel-filter--live${key === this.regionFilter ? ' active' : ''}`;
       btn.dataset.region = key;
       btn.textContent = label;
       btn.addEventListener('click', () => this.setRegionFilter(key));
@@ -274,14 +287,14 @@ export class LiveWebcamsPanel extends Panel {
     viewGroup.className = 'webcam-toolbar-group';
 
     const gridBtn = document.createElement('button');
-    gridBtn.className = `webcam-view-btn${this.viewMode === 'grid' ? ' active' : ''}`;
+    gridBtn.className = `webcam-view-btn panel-filter panel-filter--live${this.viewMode === 'grid' ? ' active' : ''}`;
     gridBtn.dataset.mode = 'grid';
     setTrustedHtml(gridBtn, trustedHtml('<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>', "legacy direct innerHTML migration"));
     gridBtn.title = 'Grid view';
     gridBtn.addEventListener('click', () => this.setViewMode('grid'));
 
     const singleBtn = document.createElement('button');
-    singleBtn.className = `webcam-view-btn${this.viewMode === 'single' ? ' active' : ''}`;
+    singleBtn.className = `webcam-view-btn panel-filter panel-filter--live${this.viewMode === 'single' ? ' active' : ''}`;
     singleBtn.dataset.mode = 'single';
     setTrustedHtml(singleBtn, trustedHtml('<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="3" y="3" width="18" height="14" rx="2"/><rect x="3" y="19" width="18" height="2" rx="1"/></svg>', "legacy direct innerHTML migration"));
     singleBtn.title = 'Single view';
@@ -618,7 +631,9 @@ export class LiveWebcamsPanel extends Panel {
 
     const meta = document.createElement('div');
     meta.className = 'webcam-preview-meta';
-    meta.textContent = `${feed.country} · ${feed.region.replace('-', ' ')}`;
+    const metaParts = [feed.country, feed.region.replace('-', ' ')]
+      .filter((part, i, parts) => ![feed.city, ...parts.slice(0, i)].some(seen => seen.toLowerCase() === part.toLowerCase()));
+    meta.textContent = metaParts.join(' · ');
 
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
@@ -796,6 +811,7 @@ export class LiveWebcamsPanel extends Panel {
 
   public stopLiveMediaForClose(): void {
     this.idleStopped = null;
+    this.resumeFeedIdsOnTabReturn = [];
     this.clearActivePlayback();
     this.substitutes.clear();
     if (this.isVisible && this.element.isConnected) {

@@ -7,9 +7,9 @@ import "sebuf/http/annotations.proto";
 
 // GetBootstrapDataRequest selects a fixed tier or registered bootstrap keys.
 // Exactly one selector is required: use tier OR keys, never both.
-// Several keys are accepted when every key belongs to the fast or slow tier;
-// an on-demand key must be requested alone. Empty, unknown and mixed
-// selectors return HTTP 400.
+// Several keys are accepted when every key belongs to the fast, slow, or
+// slow-sized on-demand set; large on-demand keys must be requested alone.
+// Empty, unknown and mixed selectors return HTTP 400.
 message GetBootstrapDataRequest {
   // Fixed public tier: fast or slow. Leave empty when selecting a key.
   string tier = 1 [
@@ -18,7 +18,7 @@ message GetBootstrapDataRequest {
     (buf.validate.field).string.pattern = "^(fast|slow)$"
   ];
   // Registered bootstrap keys, for example insights. Repeat the parameter for
-  // several fast/slow keys. Omit when using tier.
+  // several fast, slow, or slow-sized on-demand keys. Omit when using tier.
   repeated string keys = 2 [
     (sebuf.http.query) = {name: "keys"},
     (buf.validate.field).repeated.max_items = 100,

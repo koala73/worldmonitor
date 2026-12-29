@@ -15,9 +15,13 @@ import type { GetWatchedSiteImageryResponse, WaterExtent } from '@/generated/cli
 import { OrbitalServiceClient } from '@/services/generated-rpc-clients';
 import { createLazyClient, getRpcBaseUrl } from '@/services/rpc-client';
 import type { ArchiveId } from './archive-result';
-import { searchStacArchive } from './archive-stac';
+import { EUMETSAT_GEOSTATIONARY, searchEumetsatGeostationary } from './archive-eumetsat';
+import { GIBS_GEOSTATIONARY, GEOSTATIONARY_LOOKBACK_MS, searchGibsGeostationary, type GeostationaryRow } from './archive-gibs';
+import { searchStacArchive, type ImagingProfileId } from './archive-stac';
 import { cropBox, planetaryComputerCropUrl } from './crop-url';
 import { assembleEvidence } from './match';
+import { visibleGeostationaryNoradIds } from './geostationary-view';
+import { CLEAR_LOOK_CLOUD_PCT } from './scene-history';
 import { loadOrbitalCatalog } from './catalog';
 import { createOrbitalPassClient, type OrbitalPassClient, type PointPassLookup } from './pass-client';
 import { BoundedCache, shareWork, type SharedWork } from './request-cache';
@@ -27,15 +31,43 @@ export type ImageryTarget =
   /**
    * `ownNextPass`: the popup already names the object's next measurement, so the row leaves its next pass out.
    * `optical`: only an optical scene counts as the latest image (a reservoir's radar reading has its own row).
+   * `cropHalfSizeKm`: custom half-width in km for large complexes that outgrow the default 6 km crop.
+   * `preferredProfiles`: ordered STAC sensor profiles for the latest image; first profile with a scene wins.
+   * `compareProfiles`: ordered STAC sensor profiles for before/after event comparison.
+   * `evidenceKey`: optional locale key under `orbitalWatch.popup.*` describing the hazard evidence shown.
    */
-  | { kind: 'point'; point: GeoPoint; ownNextPass?: true; optical?: true };
+  | {
+      kind: 'point';
+      point: GeoPoint;
+      ownNextPass?: true;
+      optical?: true;
+      cropHalfSizeKm?: number;
+      preferredProfiles?: readonly ImagingProfileId[];
+      compareProfiles?: readonly ImagingProfileId[];
+      evidenceKey?: string;
+      fallbackEvidenceKey?: string;
+    }
+  /**
+   * Geostationary weather imagery around an advisory time (e.g. cyclones and severe storms).
+   */
+  | {
+      kind: 'geostationary';
+      point: GeoPoint;
+      advisoryMs?: number;
+      cropHalfSizeKm: number;
+      evidenceKey?: string;
+    };
 
 export interface ObjectImage {
   datetime: string;
   profileId: string;
+  /** Human-readable satellite/sensor label when `profileId` is generic (e.g. geostationary frames). */
+  sourceLabel?: string;
   archive: ArchiveId;
   /** May carry the point: paint through `loadArchiveImage`, never straight into `img.src`. */
   candidates: string[];
+  /** Acquisition timestamps parallel to `candidates`, when fallback frames come from earlier times. */
+  candidateDatetimes?: string[];
 }
 
 export interface ObjectPass { satellite: string; profileId: string; timeMs: number }
@@ -91,10 +123,17 @@ const HOUR_MS = 3_600_000;
 /** How long "no pass within the window" stands before the window has slid enough to look again. */
 const NO_PASS_FRESH_MS = HOUR_MS;
 
-// The client is shared, and a new lookup cancels the running one, so a closed popup must not start one.
-const lookupPasses = async (point: GeoPoint, signal?: AbortSignal) => {
+// The client is shared, and a new lookup cancels the running one, so a closed popup must not start one
+// and concurrent distinct points (such as a pipeline's two terminal endpoints) take turns on the worker.
+let passQueue: Promise<unknown> = Promise.resolve();
+const lookupPasses = (point: GeoPoint, signal?: AbortSignal): Promise<PointPassLookup> => {
   signal?.throwIfAborted();
-  return (passClient ??= createOrbitalPassClient()).lookup({ point, pastDays: 0, futureHours: NEXT_PASS_HOURS }, { signal });
+  const run = passQueue.then(() => {
+    signal?.throwIfAborted();
+    return (passClient ??= createOrbitalPassClient()).lookup({ point, pastDays: 0, futureHours: NEXT_PASS_HOURS }, { signal });
+  });
+  passQueue = run.catch(() => {});
+  return run;
 };
 
 function nextPassOf(passes: PointPassLookup['passes'], nowMs: number): ObjectPass | null {
@@ -151,21 +190,121 @@ const DAY_MS = 86_400_000;
 
 type LatestImage = Pick<ObjectImagery, 'latest' | 'imageSearchFailed'>;
 
+function isUsablePreferredScene(acquisition: { profileId: string; condition?: string; cloudCoverPct?: number | null }): boolean {
+  if (acquisition.profileId === RADAR_PROFILE_ID) return true;
+  if (acquisition.condition === 'clear') return true;
+  if (acquisition.condition === 'cloud' || acquisition.condition === 'cloud-shadow') return false;
+  return acquisition.cloudCoverPct == null || acquisition.cloudCoverPct < CLEAR_LOOK_CLOUD_PCT;
+}
+
 /** The newest scene at the point; a failed archive reads as unavailable, not as no image. */
-async function latestImageAt(point: GeoPoint, signal?: AbortSignal, optical = false): Promise<LatestImage> {
+async function latestImageAt(
+  point: GeoPoint,
+  signal?: AbortSignal,
+  options: { optical?: boolean; preferredProfiles?: readonly ImagingProfileId[]; cropHalfSizeKm?: number } = {},
+): Promise<LatestImage> {
   const nowMs = Date.now();
   const window = { startMs: nowMs - LATEST_IMAGE_DAYS * DAY_MS, endMs: nowMs };
   const stac = await Promise.all((['earth-search', 'planetary-computer'] as const).map((archive) => searchStacArchive(archive, { point, window, signal })));
   signal?.throwIfAborted();
   // The image of an acquisition does not depend on its pass, so no pass lookup is needed here.
-  const evidence = assembleEvidence({ lookup: { point, nowMs, passes: [] }, stac });
-  const newest = evidence.acquisitions.find((a) => a.imageUrl && !(optical && a.profileId === RADAR_PROFILE_ID));
+  const box = options.cropHalfSizeKm !== undefined ? cropBox(point, options.cropHalfSizeKm) : undefined;
+  const evidence = assembleEvidence({ lookup: { point, nowMs, passes: [] }, stac, ...(box ? { box } : {}) });
+  const optical = options.optical === true;
+  const preferred = options.preferredProfiles;
+  let newest;
+  if (preferred?.length) {
+    for (const profileId of preferred) {
+      if (optical && profileId === RADAR_PROFILE_ID) continue;
+      const match = evidence.acquisitions.find((a) => a.imageUrl && a.profileId === profileId && isUsablePreferredScene(a));
+      if (match) {
+        newest = match;
+        break;
+      }
+    }
+    if (!newest) {
+      for (const profileId of preferred) {
+        if (optical && profileId === RADAR_PROFILE_ID) continue;
+        const match = evidence.acquisitions.find((a) => a.imageUrl && a.profileId === profileId);
+        if (match) {
+          newest = match;
+          break;
+        }
+      }
+    }
+  } else {
+    newest = evidence.acquisitions.find((a) => a.imageUrl && !(optical && a.profileId === RADAR_PROFILE_ID));
+  }
   return {
     latest: newest?.imageUrl
       ? { datetime: new Date(newest.startMs).toISOString(), profileId: newest.profileId, archive: archiveOf(newest.imageUrl), candidates: [newest.imageUrl] }
       : null,
     imageSearchFailed: !newest && evidence.failures.length > 0,
   };
+}
+
+const GIBS_GEO_IDS = new Set(GIBS_GEOSTATIONARY.map((layer) => layer.noradId));
+const EUMETSAT_GEO_IDS = new Set(EUMETSAT_GEOSTATIONARY.map((layer) => layer.noradId));
+
+/** Geostationary weather frame around `advisoryMs` (or now) for storm-scale popups. */
+async function latestGeostationaryAt(
+  point: GeoPoint,
+  advisoryMs: number | undefined,
+  cropHalfSizeKm: number,
+  signal?: AbortSignal,
+): Promise<ObjectImagery> {
+  signal?.throwIfAborted();
+  const visible = visibleGeostationaryNoradIds(point);
+  if (visible.length === 0) return { latest: null, imageSearchFailed: false, nextPass: null };
+  const nowMs = Date.now();
+  const targetMs = advisoryMs !== undefined && Number.isFinite(advisoryMs) && advisoryMs > 0
+    ? Math.min(advisoryMs, nowMs)
+    : nowMs;
+  const visibleSet = new Set(visible);
+  const box = cropBox(point, cropHalfSizeKm);
+  const frameQuery = {
+    point,
+    window: { startMs: targetMs - GEOSTATIONARY_LOOKBACK_MS, endMs: targetMs },
+    nowMs: targetMs,
+    box,
+    visibleNoradIds: visibleSet,
+    signal,
+  };
+  const searches = [
+    visible.some((id) => GIBS_GEO_IDS.has(id)) ? searchGibsGeostationary(frameQuery) : null,
+    visible.some((id) => EUMETSAT_GEO_IDS.has(id)) ? searchEumetsatGeostationary(frameQuery) : null,
+  ].filter((promise): promise is NonNullable<typeof promise> => promise !== null);
+
+  const results = await Promise.all(searches);
+  signal?.throwIfAborted();
+  const rowsByNorad = new Map<number, GeostationaryRow>();
+  let anyFailed = false;
+  for (const result of results) {
+    if (result.status === 'failed') {
+      anyFailed = true;
+      continue;
+    }
+    if ((result.failures?.length ?? 0) > 0) anyFailed = true;
+    for (const row of result.items) rowsByNorad.set(row.noradId, row);
+  }
+  for (const noradId of visible) {
+    const row = rowsByNorad.get(noradId);
+    if (!row?.latest?.imageUrl) continue;
+    const frames = [{ imageUrl: row.latest.imageUrl, time: row.latest.time }, ...row.latest.fallbacks];
+    return {
+      latest: {
+        datetime: row.latest.time,
+        profileId: 'geostationary',
+        sourceLabel: row.source,
+        archive: row.archive,
+        candidates: frames.map((frame) => frame.imageUrl),
+        candidateDatetimes: frames.map((frame) => frame.time),
+      },
+      imageSearchFailed: false,
+      nextPass: null,
+    };
+  }
+  return { latest: null, imageSearchFailed: anyFailed, nextPass: null };
 }
 
 const isAbort = (error: unknown, signal?: AbortSignal) => signal?.aborted || (error instanceof Error && error.name === 'AbortError');
@@ -187,13 +326,17 @@ async function withNextPass(image: LatestImage, pass: Promise<ObjectPass | null>
  * Answered entirely in the browser: the point goes to the pass worker and the
  * public archives only. `wantNextPass: false` starts no pass job at all.
  */
-export async function lookupPointImagery(point: GeoPoint, signal?: AbortSignal, options: { wantNextPass?: boolean; onImageReady?: OnImageReady; optical?: boolean } = {}): Promise<ObjectImagery> {
+export async function lookupPointImagery(
+  point: GeoPoint,
+  signal?: AbortSignal,
+  options: { wantNextPass?: boolean; onImageReady?: OnImageReady; optical?: boolean; preferredProfiles?: readonly ImagingProfileId[]; cropHalfSizeKm?: number } = {},
+): Promise<ObjectImagery> {
   signal?.throwIfAborted();
-  const optical = options.optical === true;
-  if (options.wantNextPass === false) return { ...(await latestImageAt(point, signal, optical)), nextPass: null };
+  const latestOptions = { optical: options.optical === true, preferredProfiles: options.preferredProfiles, cropHalfSizeKm: options.cropHalfSizeKm };
+  if (options.wantNextPass === false) return { ...(await latestImageAt(point, signal, latestOptions)), nextPass: null };
   const pass = nextPassAt(point, signal);
   pass.catch(() => {});
-  return withNextPass(await latestImageAt(point, signal, optical), pass, options.onImageReady, signal);
+  return withNextPass(await latestImageAt(point, signal, latestOptions), pass, options.onImageReady, signal);
 }
 
 /** A strategic reservoir's newest radar water-extent reading, read by its watched-site id; null when it has none. */
@@ -223,6 +366,15 @@ export async function loadObjectImagery(target: ImageryTarget, signal?: AbortSig
       if (imagery) return imagery;
     }
   }
+  if (target.kind === 'geostationary') {
+    return latestGeostationaryAt(target.point, target.advisoryMs, target.cropHalfSizeKm, signal);
+  }
   const point = target.kind === 'point' ? target : null;
-  return lookupPointImagery(target.point, signal, { wantNextPass: !point?.ownNextPass, onImageReady, optical: point?.optical === true });
+  return lookupPointImagery(target.point, signal, {
+    wantNextPass: !point?.ownNextPass,
+    onImageReady,
+    optical: point?.optical === true,
+    preferredProfiles: point?.preferredProfiles,
+    cropHalfSizeKm: point?.cropHalfSizeKm,
+  });
 }

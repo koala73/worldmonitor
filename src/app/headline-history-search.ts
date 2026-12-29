@@ -1,6 +1,9 @@
 import type { SearchableSource } from '@/components/search-types';
+import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import type { HistoryHeadline } from '@/services/headline-history';
 import { headlineTitleKey } from '@/shared/headline-title-key';
+import { decodeHtmlEntities } from '@/utils/html-entities';
+import { withoutOwnSourceSuffix } from '@/utils/headline-title';
 
 /**
  * Cmd+K source for headlines the dashboard served earlier and no longer
@@ -22,7 +25,8 @@ export interface HeadlineHistoryResultData {
 
 export interface HeadlineHistorySearchDeps {
   /** Ask the server. Rejects when the search did not run. */
-  fetchHeadlines(query: string, signal: AbortSignal): Promise<HistoryHeadline[]>;
+  fetchHeadlines(query: string, signal: AbortSignal, onLimited: (hours: number) => void): Promise<HistoryHeadline[]>;
+  setCoverage?: (coverage: 'unavailable' | number | null) => void;
   /** Replace the `headline` source. `refresh` asks the modal to re-run the visible query. */
   publish(items: SearchableSource['items'], refresh: boolean): void;
   /**
@@ -31,7 +35,7 @@ export interface HeadlineHistorySearchDeps {
    * one phrase while the server matches its words in any order, so a loaded
    * headline the browser does not match must still be listed from the server.
    */
-  isLoadedMatch(titleKey: string, query: string): boolean;
+  isLoadedMatch(titleKey: string, query: string, link?: string): boolean;
   /**
    * Whether selecting a row with this link can open it (the dashboard's
    * article-opening policy). A row that cannot be opened is not listed.
@@ -62,11 +66,13 @@ const MAX_REMEMBERED_ANSWERS = 20;
 export class HeadlineHistorySearch {
   /** The query the source currently answers, or is being fetched for. */
   private activeQuery = '';
+  private limitedHeadlines: HistoryHeadline[] | null = null;
   private published = false;
   /** The links of the rows last published, to tell whether a re-listing changed them. */
   private listedLinks = '';
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: AbortController | null = null;
+  private reported = new Set<'unavailable' | 'limited'>();
   /** Answers by query, so backspacing to an earlier query needs no second request. */
   private readonly answers = new Map<string, { at: number; headlines: HistoryHeadline[] }>();
 
@@ -79,9 +85,11 @@ export class HeadlineHistorySearch {
    */
   public onQueryChange(rawInput: string): void {
     const query = rawInput.toLowerCase().trim();
-    if (query === this.activeQuery) return;
+    if (query && query === this.activeQuery) return;
+    this.limitedHeadlines = null;
     this.stopPending();
     this.activeQuery = query;
+    this.deps.setCoverage?.(null);
 
     // "flight <callsign>" is the live flight lookup, not a headline search.
     if (query.startsWith('flight ') || headlineTitleKey(query).length < HEADLINE_HISTORY_MIN_QUERY_CHARS) {
@@ -117,14 +125,16 @@ export class HeadlineHistorySearch {
   public onLoadedNewsChange(): void {
     // Only while the source holds the answer for this query, not mid-fetch.
     if (this.timer !== null || this.inFlight !== null) return;
-    const remembered = this.answers.get(this.activeQuery);
-    if (remembered) this.publishHeadlines(this.activeQuery, remembered.headlines, 'if-changed');
+    const current = this.limitedHeadlines ?? this.answers.get(this.activeQuery)?.headlines;
+    if (current) this.publishHeadlines(this.activeQuery, current, 'if-changed');
   }
 
   /** Forget everything fetched: the caller's window changed (plan, edition or language). */
   public reset(): void {
     this.stopPending();
     this.answers.clear();
+    this.limitedHeadlines = null;
+    this.deps.setCoverage?.(null);
     this.activeQuery = '';
     this.clear();
     this.deps.setPending(false);
@@ -146,18 +156,28 @@ export class HeadlineHistorySearch {
     this.deps.publish([], false);
   }
 
+  private reportCoverage(coverage: 'unavailable' | number): void {
+    this.deps.setCoverage?.(coverage);
+    const reason = coverage === 'unavailable' ? coverage : 'limited';
+    if (this.reported.has(reason)) return;
+    this.reported.add(reason);
+    enqueueSentryCall(s => s.captureMessage('Incomplete headline search', { level: 'warning', tags: { reason } }));
+  }
+
   private async fetch(query: string): Promise<void> {
     const controller = new AbortController();
     this.inFlight = controller;
     let headlines: HistoryHeadline[];
+    let limited: number | null = null;
     try {
-      headlines = await this.deps.fetchHeadlines(query, controller.signal);
+      headlines = await this.deps.fetchHeadlines(query, controller.signal, hours => { limited = hours; });
     } catch {
       // Optional enrichment: the loaded-news results stand on their own. The
       // failure is not remembered, so typing the query again retries it.
       if (this.inFlight === controller) {
         this.inFlight = null;
         if (this.activeQuery === query) this.activeQuery = '';
+        this.reportCoverage('unavailable');
         this.deps.setPending(false);
       }
       return;
@@ -165,7 +185,11 @@ export class HeadlineHistorySearch {
     if (controller.signal.aborted || this.activeQuery !== query) return;
     this.inFlight = null;
     this.answers.delete(query);
-    this.answers.set(query, { at: this.deps.now(), headlines });
+    if (limited === null) this.answers.set(query, { at: this.deps.now(), headlines });
+    else {
+      this.limitedHeadlines = headlines;
+      this.reportCoverage(limited);
+    }
     while (this.answers.size > MAX_REMEMBERED_ANSWERS) {
       this.answers.delete(this.answers.keys().next().value as string);
     }
@@ -186,10 +210,11 @@ export class HeadlineHistorySearch {
       // The server keeps http links too, which API callers can use; the
       // dashboard opens https only, and a row that does nothing is not listed.
       if (!this.deps.isOpenable(headline.link)) continue;
-      const titleKey = headlineTitleKey(headline.title);
+      const title = withoutOwnSourceSuffix(decodeHtmlEntities(headline.title), headline.source);
+      const titleKey = headlineTitleKey(title);
       // One row per title: where the loaded item is listed too it wins,
       // because selecting it scrolls to the story in its panel.
-      if (!titleKey || seen.has(titleKey) || this.deps.isLoadedMatch(titleKey, query)) continue;
+      if (!titleKey || seen.has(titleKey) || this.deps.isLoadedMatch(titleKey, query, headline.link)) continue;
       seen.add(titleKey);
       const age = headline.publishedAt > 0 ? this.deps.formatAge(new Date(headline.publishedAt)) : '';
       const data: HeadlineHistoryResultData = {
@@ -199,8 +224,9 @@ export class HeadlineHistorySearch {
       };
       items.push({
         id: headline.link,
-        title: headline.title,
+        title,
         subtitle: age ? `${headline.source} · ${age}` : headline.source,
+        matchSubtitle: headline.source,
         // The server matches words in any order; the modal keeps a row only
         // when its text contains the typed query. Carrying the query here
         // keeps every server match listed for exactly the query it answered.

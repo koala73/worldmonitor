@@ -199,6 +199,7 @@ export interface ListInternetDdosAttacksResponse {
   dateRangeStart: string;
   dateRangeEnd: string;
   topTargetLocations: DdosLocationHit[];
+  topLayer7TargetLocations: DdosLocationHit[];
 }
 
 export interface DdosAttackSummaryEntry {
@@ -235,6 +236,30 @@ export interface TrafficAnomaly {
   locationName: string;
   latitude: number;
   longitude: number;
+}
+
+export interface ListInternetConnectivityRequest {
+  country: string;
+}
+
+export interface ListInternetConnectivityResponse {
+  countries: CountryConnectivity[];
+  fetchedAt: number;
+}
+
+export interface CountryConnectivity {
+  countryCode: string;
+  countryName: string;
+  band: string;
+  activeProbing?: ConnectivitySignal;
+  bgp?: ConnectivitySignal;
+}
+
+export interface ConnectivitySignal {
+  band: string;
+  ratio: number;
+  latestAt: number;
+  reason: string;
 }
 
 export type CableHealthStatus = "CABLE_HEALTH_STATUS_UNSPECIFIED" | "CABLE_HEALTH_STATUS_OK" | "CABLE_HEALTH_STATUS_DEGRADED" | "CABLE_HEALTH_STATUS_FAULT";
@@ -588,6 +613,31 @@ export class InfrastructureServiceClient {
     }
 
     return await resp.json() as ListInternetTrafficAnomaliesResponse;
+  }
+
+  async listInternetConnectivity(req: ListInternetConnectivityRequest, options?: InfrastructureServiceCallOptions): Promise<ListInternetConnectivityResponse> {
+    let path = "/api/infrastructure/v1/list-internet-connectivity";
+    const params = new URLSearchParams();
+    if (req.country != null && req.country !== "") params.set("country", String(req.country));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as ListInternetConnectivityResponse;
   }
 
   private async handleError(resp: Response): Promise<never> {

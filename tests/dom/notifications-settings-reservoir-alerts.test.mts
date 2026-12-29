@@ -142,7 +142,7 @@ beforeEach(() => {
   while (cleanups.length) cleanups.pop()?.();
   document.body.replaceChildren();
   channelMocks.getChannelsData.mockReset();
-  channelMocks.saveAlertRules.mockReset().mockResolvedValue(undefined);
+  channelMocks.saveAlertRules.mockReset().mockResolvedValue({});
 });
 
 afterAll(() => {
@@ -172,17 +172,12 @@ describe('notification settings water level alerts', () => {
     expect(container.querySelector('#usReservoirSeasonal')?.getAttribute('aria-label')).toBe('Drop beyond the seasonal baseline');
   });
 
-  it('says the level is a dated satellite measurement', async () => {
+  it('the Intelligence findings toggle opts the rule in to server-generated findings', async () => {
     const container = await mount(rule());
-    expect(container.textContent).toMatch(/two months after it is measured/);
-    expect(container.textContent).toMatch(/measurement date/);
-  });
-
-  it('says quiet hours still silence or hold the alert', async () => {
-    const container = await mount(rule());
-    expect(container.querySelector('#usReservoirQuietNote')?.textContent).toBe(
-      'These alerts arrive even when real-time alerts are set to critical only. Quiet hours silence them, or hold them until quiet hours end if you choose Batch.',
-    );
+    expect(container.querySelector('#usFindingAlerts')?.getAttribute('aria-label')).toBe('Intelligence findings');
+    toggle(container, 'usFindingAlerts', true);
+    const saved = await lastSave();
+    expect(saved.eventTypes).toEqual(['intelligence_finding']);
   });
 
   it('adds a reservoir picked by name and saves it with the opted-in event type', async () => {

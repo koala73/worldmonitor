@@ -11,6 +11,10 @@
 // portwatch bundle and lets it run on an interval appropriate to the
 // ~10-day upstream dataset lag.
 //
+// Since 2026-12-15 the seeder reads the Hub's CSV exports of both layers first
+// and queries ArcGIS only for what a current export does not cover, so the
+// per-run query caps below describe the fallback path.
+//
 // Railway service settings checklist (after merge):
 //   1. Service: seed-bundle-portwatch-port-activity
 //   2. Builder: DOCKERFILE, dockerfilePath: Dockerfile.seed-bundle-portwatch-port-activity

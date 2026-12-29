@@ -1,6 +1,6 @@
 /**
  * ListEarthquakes RPC -- reads seeded earthquake data from Railway seed cache.
- * Upstream USGS and NRCan fetches happen in seed-earthquakes.mjs on Railway.
+ * Upstream USGS, NRCan and EMSC fetches happen in seed-earthquakes.mjs on Railway.
  */
 
 import type {

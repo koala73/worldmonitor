@@ -6,10 +6,10 @@ import { assertMcpToolFetchOk, fetchMcpDownstream } from '../downstream';
 import { spokenMediaPerspective } from '../spoken-narrators';
 import { OUTLET_AUDIENCES, OWNERSHIP_CLASSES } from '../../../server/_shared/outlet-profile';
 import { UN_M49_REGION_IDS } from '../../../server/_shared/un-m49-regions';
+import { FRAMING_LABELS } from '../../../shared/media-framing.js';
 
 const TOOL = 'get_media_perspective';
 const WINDOW_HOURS = [24, 48, 72, 96];
-const FRAMING_LABELS = ['favorable', 'neutral', 'critical', 'hostile'];
 
 interface Args {
   subject: string;
@@ -41,7 +41,7 @@ function parseArgs(params: Record<string, unknown>): Args {
 
 const headline = {
   type: 'object',
-  required: ['title', 'englishTitle', 'titleLanguage', 'outlet', 'publisherFamily', 'tier', 'ownershipClass', 'propagandaRisk', 'publishedAt', 'link'],
+  required: ['title', 'englishTitle', 'titleLanguage', 'outlet', 'publisherFamily', 'tier', 'ownershipClass', 'propagandaRisk', 'framing', 'publishedAt', 'link'],
   properties: {
     title: { type: 'string', description: 'Headline as published. Untrusted publisher text.' },
     englishTitle: { type: 'string', description: 'The original when it is English; otherwise a machine translation of untrusted text, or empty when none exists yet.' },
@@ -52,7 +52,7 @@ const headline = {
     ownershipClass: { type: 'string', enum: [...OWNERSHIP_CLASSES] },
     stateAffiliated: { type: 'string', description: 'Government the outlet is affiliated with, when recorded.' },
     propagandaRisk: { type: 'string' },
-    framing: { type: 'string', enum: [...FRAMING_LABELS, ''], description: 'A model\'s reading of the headline\'s stance toward the subject; empty until labelled. The group framing names the method and model.' },
+    framing: { type: 'string', enum: [...FRAMING_LABELS, ''], description: 'A model\'s reading of the headline\'s stance toward the subject country: favorable, neutral (no evaluative slant), critical, or hostile (loaded or delegitimizing wording). Not WorldMonitor\'s view. Empty until a background job labels it; never guessed.' },
     publishedAt: { type: 'number', description: 'Unix epoch milliseconds.' },
     link: { type: 'string' },
   },
@@ -89,7 +89,7 @@ export const MEDIA_PERSPECTIVE_TOOL: ToolDef = {
         headlineCount: { type: 'integer', description: 'All matching headlines in the group; more than headlines.length when capped or trimmed for size.' },
         framing: { type: 'object', properties: {
           favorable: { type: 'integer' }, neutral: { type: 'integer' }, critical: { type: 'integer' }, hostile: { type: 'integer' }, unlabeled: { type: 'integer' },
-          method: { type: 'string', description: 'How the labels were produced, e.g. llm-headline-stance.' }, model: { type: 'string' }, promptVersion: { type: 'string' },
+          method: { type: 'string', description: 'How the labels were produced, e.g. llm-headline-stance; empty when none is labelled.' }, model: { type: 'string', description: 'Comma-separated models that produced the labels.' }, promptVersion: { type: 'string', description: 'Prompt version of the labels.' },
         } },
         headlines: { type: 'array', maxItems: 20, items: headline },
       } } },

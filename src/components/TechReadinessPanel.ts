@@ -1,22 +1,9 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { getTechReadinessRankings, TECH_READINESS_MIN_COMPONENTS, type TechReadinessScore } from '@/services/economic';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-
-const COUNTRY_FLAGS: Record<string, string> = {
-  'USA': '🇺🇸', 'CHN': '🇨🇳', 'JPN': '🇯🇵', 'DEU': '🇩🇪', 'KOR': '🇰🇷',
-  'GBR': '🇬🇧', 'IND': '🇮🇳', 'ISR': '🇮🇱', 'SGP': '🇸🇬', 'TWN': '🇹🇼',
-  'FRA': '🇫🇷', 'CAN': '🇨🇦', 'SWE': '🇸🇪', 'NLD': '🇳🇱', 'CHE': '🇨🇭',
-  'FIN': '🇫🇮', 'IRL': '🇮🇪', 'AUS': '🇦🇺', 'BRA': '🇧🇷', 'IDN': '🇮🇩',
-  'ESP': '🇪🇸', 'ITA': '🇮🇹', 'MEX': '🇲🇽', 'RUS': '🇷🇺', 'TUR': '🇹🇷',
-  'SAU': '🇸🇦', 'ARE': '🇦🇪', 'POL': '🇵🇱', 'THA': '🇹🇭', 'MYS': '🇲🇾',
-  'VNM': '🇻🇳', 'PHL': '🇵🇭', 'NZL': '🇳🇿', 'AUT': '🇦🇹', 'BEL': '🇧🇪',
-  'DNK': '🇩🇰', 'NOR': '🇳🇴', 'PRT': '🇵🇹', 'CZE': '🇨🇿', 'ZAF': '🇿🇦',
-  'NGA': '🇳🇬', 'KEN': '🇰🇪', 'EGY': '🇪🇬', 'ARG': '🇦🇷', 'CHL': '🇨🇱',
-  'COL': '🇨🇴', 'PAK': '🇵🇰', 'BGD': '🇧🇩', 'UKR': '🇺🇦', 'ROU': '🇷🇴',
-  'EST': '🇪🇪', 'LVA': '🇱🇻', 'LTU': '🇱🇹', 'HUN': '🇭🇺', 'GRC': '🇬🇷',
-  'QAT': '🇶🇦', 'BHR': '🇧🇭', 'KWT': '🇰🇼', 'OMN': '🇴🇲', 'JOR': '🇯🇴',
-};
+import { toIso2 } from '@/utils/country-codes';
+import { toFlagEmoji } from '@/utils/country-flag';
 
 export class TechReadinessPanel extends Panel {
   private rankings: TechReadinessScore[] = [];
@@ -164,7 +151,7 @@ export class TechReadinessPanel extends Panel {
     this.hideCountBadge();
     this.setSafeContent(unsafeRawHtml(`
       <div class="panel-error-state" style="padding:24px 16px;text-align:center">
-        <div class="panel-error-msg" style="color:var(--danger,#e0654b);font-size:calc(13px * var(--wm-panel-effective-scale, 1))">
+        <div class="panel-error-msg" style="color:var(--semantic-critical-text, var(--semantic-critical));font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">
           ${escapeHtml(t('common.failedTechReadiness'))}
         </div>
       </div>
@@ -178,7 +165,7 @@ export class TechReadinessPanel extends Panel {
     // auto-retry; this is just the visual placeholder while we wait.
     this.hideCountBadge();
     this.setSafeContent(unsafeRawHtml(`
-      <div class="panel-soft-empty" style="padding:24px 16px;color:var(--text-dim);font-size:calc(12px * var(--wm-panel-effective-scale, 1));text-align:center;line-height:1.5">
+      <div class="panel-soft-empty" style="padding:24px 16px;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));text-align:center;line-height:1.5">
         <div style="font-size:calc(20px * var(--wm-panel-effective-scale, 1));margin-bottom:8px">⌛</div>
         <div>${escapeHtml(t('components.techReadiness.dataPreparing'))}</div>
       </div>
@@ -221,7 +208,7 @@ export class TechReadinessPanel extends Panel {
   }
 
   private getFlag(countryCode: string): string {
-    return COUNTRY_FLAGS[countryCode] || '🌐';
+    return toFlagEmoji(toIso2(countryCode) ?? '', '🌐');
   }
 
   private getScoreClass(score: number): string {
@@ -278,7 +265,7 @@ export class TechReadinessPanel extends Panel {
       </div>
       <div class="readiness-footer">
         <span class="readiness-source">${t('components.techReadiness.source')}</span>
-        <span class="readiness-updated">${t('components.techReadiness.updated', { date: new Date(this.lastFetch).toLocaleDateString() })}</span>
+        <span class="readiness-updated">${t('components.techReadiness.updated', { date: new Date(this.lastFetch).toLocaleDateString(getLocale()) })}</span>
       </div>
     `;
 

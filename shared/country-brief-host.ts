@@ -20,6 +20,9 @@ export const countryViewSchema = z.object({
   topic: z.enum(Object.keys(BRIEF_TOPICS) as [keyof typeof BRIEF_TOPICS, ...Array<keyof typeof BRIEF_TOPICS>]).default('overview'),
 }).strict();
 
+/** An open with no country (ChatGPT entrypoints call with {}): the view shows its country picker and nothing is admitted. */
+export const countryPickerViewSchema = z.object({ topic: countryViewSchema.shape.topic }).strict();
+
 const countryDirectControls = {
   country_code: z.string().min(2).max(100),
   refresh: z.boolean().default(false),
@@ -116,4 +119,3 @@ export const countryReadResultSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('ready'), section: countryReaderSchema.shape.section, value: z.record(z.string(), z.unknown()), retrievedAt: z.string().datetime() }),
   z.object({ state: z.enum(['locked', 'unavailable']), section: countryReaderSchema.shape.section, reason: z.string().max(400) }),
 ]);
-export type CountryReadResult = z.infer<typeof countryReadResultSchema>;

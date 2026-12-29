@@ -6,7 +6,7 @@ keywords: "geopolitical risk agent, MCP intelligence server, WorldMonitor MCP, A
 audience: "AI builders, developers, risk analysts, agent engineers"
 heroImage: "/blog/images/blog/build-geopolitical-risk-agent-worldmonitor-mcp.jpg"
 pubDate: "2026-06-10"
-modifiedDate: "2026-07-22"
+modifiedDate: "2026-12-01"
 ---
 
 A geopolitical risk agent is an AI assistant that can answer live risk questions with current data instead of memory. It should know which countries are deteriorating, which chokepoints are stressed, which markets are moving, which flights or ships matter, and whether its data is fresh enough to trust.
@@ -175,7 +175,7 @@ A geopolitical risk agent is an AI assistant that uses live data tools to monito
 No. MCP is best for AI clients that need tool discovery and live context. The REST API and bundled OpenAPI spec are better for dashboards, codegen, scheduled jobs, and data pipelines.
 
 **Can I use WorldMonitor MCP without pasting an API key into Claude?**
-Yes. Paid tiers can connect through OAuth in supported MCP clients. Server-side scripts can also use `X-WorldMonitor-Key`.
+Yes. Free and paid World Monitor accounts can connect through OAuth in supported MCP clients: a free account gets up to 5 cached-data calls a day (and `get_sources` needs no account), while paid plans unlock the full tool catalog and higher daily limits. Server-side scripts on API and Enterprise plans can also use `X-WorldMonitor-Key`.
 
 **How do I avoid hallucinated intelligence?**
 Force the agent to call structured WorldMonitor tools first, preserve freshness fields, separate observations from interpretation, and ask for next checks instead of unsupported certainty.

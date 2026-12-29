@@ -6,6 +6,7 @@
 import { loadEnvFile, fredFetchJson, resolveProxyForConnect, runSeed } from './_seed-utils.mjs';
 import { DAY_MIN, tokensToContentMeta } from './_content-age-helpers.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -40,7 +41,7 @@ export function fredRateObservations(payload) {
   for (const observation of observations) {
     const date = String(observation?.date ?? '').slice(0, 10);
     const value = Number(observation?.value);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || observation?.value === '.' || !Number.isFinite(value)) continue;
+    if (!calendarIsoDate(date) || observation?.value === '.' || !Number.isFinite(value)) continue;
     byDate.set(date, value);
   }
   return [...byDate.entries()]

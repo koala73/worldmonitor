@@ -20,25 +20,29 @@ import {
 } from './map-layer-runtime-availability';
 import type { MapLayers } from '../types';
 
-export const WEBMCP_MAP_LAYER_MONITORS = [
-  'world',
-  'tech',
-  'finance',
-  'commodity',
-  'energy',
-  'happy',
-] as const;
-export type WebMcpMapLayerMonitor = (typeof WEBMCP_MAP_LAYER_MONITORS)[number];
+import {
+  DEFAULT_MAP_LAYER_PAGE_SIZE,
+  MAP_LAYER_LABEL_MAX_CHARS,
+  MAX_MAP_LAYER_PAGE_SIZE,
+  WEBMCP_MAP_LAYER_MONITORS,
+  WEBMCP_MAP_LAYER_RENDERERS,
+  WEBMCP_MAP_LAYER_STATES,
+  type WebMcpMapLayerMonitor,
+  type WebMcpMapLayerRenderer,
+  type WebMcpMapLayerState,
+} from './webmcp-catalog-contracts';
 
-export const WEBMCP_MAP_LAYER_RENDERERS = ['2d', '3d'] as const;
-export type WebMcpMapLayerRenderer = (typeof WEBMCP_MAP_LAYER_RENDERERS)[number];
-
-export const WEBMCP_MAP_LAYER_STATES = ['enabled', 'available'] as const;
-export type WebMcpMapLayerState = (typeof WEBMCP_MAP_LAYER_STATES)[number];
-
-export const DEFAULT_MAP_LAYER_PAGE_SIZE = 6;
-export const MAX_MAP_LAYER_PAGE_SIZE = 8;
-export const MAP_LAYER_LABEL_MAX_CHARS = 48;
+export {
+  DEFAULT_MAP_LAYER_PAGE_SIZE,
+  MAP_LAYER_LABEL_MAX_CHARS,
+  MAX_MAP_LAYER_PAGE_SIZE,
+  WEBMCP_MAP_LAYER_MONITORS,
+  WEBMCP_MAP_LAYER_RENDERERS,
+  WEBMCP_MAP_LAYER_STATES,
+  type WebMcpMapLayerMonitor,
+  type WebMcpMapLayerRenderer,
+  type WebMcpMapLayerState,
+};
 
 const MONITOR_SET = new Set<string>(WEBMCP_MAP_LAYER_MONITORS);
 const RENDERER_SET = new Set<string>(WEBMCP_MAP_LAYER_RENDERERS);

@@ -44,6 +44,8 @@ describe('shipping webhook worker deployment registration', () => {
       'UPSTASH_REDIS_REST_URL',
       'UPSTASH_REDIS_REST_TOKEN',
       'WORLDMONITOR_RELAY_KEY',
+      'CONVEX_URL',
+      'CONVEX_NOTIFICATION_RELAY_SECRET',
     ]);
     for (const dependency of [
       'scripts/shipping-webhook-worker.mjs',

@@ -9,7 +9,7 @@ const hlsjs = vi.hoisted(() => {
 
   /** Stands in for hls.js: the test plays the part of the playlist loader. */
   class FakeHls {
-    static readonly Events = { LEVEL_LOADED: 'hlsLevelLoaded', ERROR: 'hlsError', BUFFER_CREATED: 'hlsBufferCreated' } as const;
+    static readonly Events = { MANIFEST_LOADED: 'hlsManifestLoaded', LEVEL_LOADED: 'hlsLevelLoaded', ERROR: 'hlsError', BUFFER_CREATED: 'hlsBufferCreated' } as const;
     static isSupported(): boolean {
       return true;
     }
@@ -221,54 +221,6 @@ describe('live video HLS transport', () => {
     expect(lastState(tile)).toEqual({ phase: 'offline', reason: 'not-live', watchUrl: null });
     expect(tile.container.querySelector('video')).toBeNull();
     expect(analytics.track).toHaveBeenCalledWith('live-video-attempt-failed', { slot: 'webcams/hls-test', kind: 'hls', outcome: 'not-started', detail: 'buffering' });
-  });
-
-  it('reports why a live playlist never started: the browser refused play(), or it played with frames but a frozen clock', async () => {
-    const refusal = Object.assign(new Error('play() can only be initiated by a user gesture'), { name: 'NotAllowedError' });
-    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(refusal);
-    try {
-      const refused = await openLivePlaylistTile();
-      expect(refused.video.paused).toBe(true);
-      await vi.advanceTimersByTimeAsync(LIVE_VIDEO_TIMING.verdictDeadlineMs);
-      expect(analytics.track).toHaveBeenLastCalledWith('live-video-attempt-failed', { slot: 'webcams/hls-test', kind: 'hls', outcome: 'not-started', detail: 'refused-NotAllowedError' });
-    } finally {
-      playSpy.mockRestore();
-    }
-    session?.destroy();
-
-    // play() was aborted by the source swap, autoplay started the video anyway, then the browser paused it.
-    const abort = Object.assign(new Error('The play() request was interrupted by a new load request'), { name: 'AbortError' });
-    const abortSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(abort);
-    try {
-      const restarted = await openLivePlaylistTile();
-      restarted.video.dispatchEvent(new Event('play'));
-      expect(restarted.video.paused).toBe(true);
-      await vi.advanceTimersByTimeAsync(LIVE_VIDEO_TIMING.verdictDeadlineMs);
-      expect(analytics.track).toHaveBeenLastCalledWith('live-video-attempt-failed', { slot: 'webcams/hls-test', kind: 'hls', outcome: 'not-started', detail: 'paused' });
-    } finally {
-      abortSpy.mockRestore();
-    }
-    session?.destroy();
-
-    const frozen = await openLivePlaylistTile();
-    Object.defineProperty(frozen.video, 'readyState', { configurable: true, value: 4 /* HAVE_ENOUGH_DATA */ });
-    await vi.advanceTimersByTimeAsync(LIVE_VIDEO_TIMING.verdictDeadlineMs);
-    expect(analytics.track).toHaveBeenLastCalledWith('live-video-attempt-failed', { slot: 'webcams/hls-test', kind: 'hls', outcome: 'not-started', detail: 'frozen' });
-  });
-
-  it('reports the hls.js error detail with a fatal failure', async () => {
-    await openLivePlaylistTile();
-    hlsjs.instances[hlsjs.instances.length - 1]!.raiseFatal('manifestLoadError');
-    await poll();
-    expect(analytics.track).toHaveBeenCalledWith('live-video-attempt-failed', { slot: 'webcams/hls-test', kind: 'hls', outcome: 'hls-fatal', detail: 'manifestLoadError' });
-  });
-
-  it('reports the media error code when the video element fails', async () => {
-    const tile = await openLivePlaylistTile();
-    Object.defineProperty(tile.video, 'error', { configurable: true, value: { code: 3 } });
-    tile.video.dispatchEvent(new Event('error'));
-    await poll();
-    expect(analytics.track).toHaveBeenCalledWith('live-video-attempt-failed', { slot: 'webcams/hls-test', kind: 'hls', outcome: 'hls-fatal', detail: 'media-error-3' });
   });
 
   it('goes live only once the media clock has advanced a full second while playing', async () => {

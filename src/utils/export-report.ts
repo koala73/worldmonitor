@@ -5,9 +5,7 @@
  * v1 is a DATA report, not a dashboard screenshot: WebGL canvases serialize
  * blank through `outerHTML` and lazily-mounted panels serialize as
  * placeholders, so a visual clone is deferred. The document is printed through
- * the hidden-iframe pattern cloned from `CountryBriefPage.exportPdf`
- * (src/components/CountryBriefPage.ts:753-791) with two obligations the source
- * pattern does not carry:
+ * a hidden iframe, with two obligations a DOM-clone print does not carry:
  *
  *   1. It renders RAW feed strings (titles, source names) rather than
  *      already-rendered DOM, so every interpolated value goes through

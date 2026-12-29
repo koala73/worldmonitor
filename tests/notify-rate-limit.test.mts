@@ -191,7 +191,7 @@ it('keeps the Idempotency-Key marker after a timed-out push, so a retry cannot p
   assert.equal(first.status, 503);
   assert.equal(first.headers.get('Retry-After'), '180');
   assert.equal((await first.json()).error, 'publish_outcome_unknown');
-  assert.equal(commands.includes('DEL'), false, 'an unknown outcome must not release the processing marker');
+  assert.equal(commands.some((op) => op === 'DEL' || op === 'EVAL'), false, 'an unknown outcome must not release the processing marker');
 
   const retry = await handler(makePost(undefined, headers));
   assert.equal(retry.status, 409, 'the retry must see the in-flight marker, not replay the push');

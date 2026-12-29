@@ -1087,7 +1087,7 @@ describe('Upstash Redis client selection (insecure-http opt-in)', () => {
   // Slice the init block (UPSTASH_REDIS_REST_URL ... end of upstashGet)
   // straight out of the relay source and eval it in a sandbox instead.
   const initStart = relaySrc.indexOf("const UPSTASH_REDIS_REST_URL = process.env.UPSTASH_REDIS_REST_URL || '';");
-  const initEnd = relaySrc.indexOf('function upstashSet(key, value, ttlSeconds) {');
+  const initEnd = relaySrc.indexOf('function upstashSet(');
   assert.ok(initStart > 0 && initEnd > initStart, 'Upstash init block (through upstashGet) not found');
   const initAndGetSrc = relaySrc.slice(initStart, initEnd);
 
@@ -1108,10 +1108,16 @@ describe('Upstash Redis client selection (insecure-http opt-in)', () => {
   function buildUpstashInit(env, httpClient, httpsClient) {
     // eslint-disable-next-line no-new-func
     const fn = new Function(
-      'process', 'http', 'https',
+      'process', 'http', 'https', 'require', 'notificationQueueingEnabled',
       `${initAndGetSrc}\nreturn { UPSTASH_ALLOW_INSECURE_HTTP, UPSTASH_ENABLED, UPSTASH_HTTP_MODULE, upstashGet };`,
     );
-    return fn({ env }, httpClient, httpsClient);
+    // The init block wraps the chosen client in the Redis byte meter. With no
+    // meter installed the wrapper is the identity, which is what this stands in for.
+    const requireStub = (id) => {
+      assert.equal(id, './lib/llm-telemetry.cjs');
+      return { flushPendingLlmEvents: async () => {}, startRedisByteReporting: () => ({ flush() {}, wrapNodeHttp: (client) => client }) };
+    };
+    return fn({ env }, httpClient, httpsClient, requireStub, () => true);
   }
 
   it('https:// URL enables Upstash and routes upstashGet through the https client', () => {

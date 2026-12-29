@@ -56,9 +56,9 @@ describe('chokepoint partial coverage', () => {
         const panel = new SupplyChainPanel();
         panel.updateChokepointStatus(data);
         await vi.advanceTimersByTimeAsync(151);
-        panel.getElement().querySelector<HTMLElement>('[data-cp-id="Strait of Hormuz"] .trade-restriction-header')!.click();
+        panel.getElement().querySelector<HTMLElement>('[data-cp-id="hormuz_strait"] .trade-restriction-header')!.click();
         await vi.advanceTimersByTimeAsync(151);
-        const card = panel.getElement().querySelector('[data-cp-id="Strait of Hormuz"]')!;
+        const card = panel.getElement().querySelector('[data-cp-id="hormuz_strait"]')!;
         expect(card.querySelector('.trade-restriction-header')?.getAttribute('aria-expanded')).toBe('true');
         expect(card.textContent).toContain('critical');
         expect(card.textContent).toContain('628');
@@ -70,39 +70,6 @@ describe('chokepoint partial coverage', () => {
     } finally {
       vi.unstubAllEnvs();
     }
-  });
-
-  it('shows the warning in the full supply-chain panel when rows remain available', async () => {
-    const panel = new SupplyChainPanel();
-    panel.updateChokepointStatus(partialResponse);
-    await vi.advanceTimersByTimeAsync(151);
-
-    const warning = panel.getElement().querySelector('.economic-warning');
-    expect(warning?.textContent).toContain('Supply chain data temporarily unavailable');
-  });
-
-  it('shows the warning in the compact chokepoint strip', async () => {
-    const panel = new ChokepointStripPanel();
-    const harness = panel as unknown as {
-      data: GetChokepointStatusResponse;
-      render(): void;
-    };
-    harness.data = partialResponse;
-    harness.render();
-    await vi.advanceTimersByTimeAsync(151);
-
-    const warning = panel.getElement().querySelector('.cp-strip-warning');
-    expect(warning?.textContent).toContain('Supply chain data temporarily unavailable');
-  });
-
-  it('shows the warning in the partner embed', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(partialResponse));
-    const root = document.createElement('div');
-
-    await mountEmbedChokepointStrip(root, 'wm_test_key');
-
-    const warning = root.querySelector('.wm-embed-cp-warning');
-    expect(warning?.textContent).toContain('Supply chain data temporarily unavailable');
   });
 
   const CANONICAL: Array<[string, string]> = [
@@ -138,7 +105,7 @@ describe('chokepoint partial coverage', () => {
     await vi.advanceTimersByTimeAsync(151);
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(data));
     const root = document.createElement('div');
-    await mountEmbedChokepointStrip(root, 'wm_test_key');
+    await mountEmbedChokepointStrip(root, { key: 'wm_test_key', origin: '' });
     const banners = [
       supplyChain.getElement().querySelector('.economic-warning')?.textContent ?? null,
       strip.getElement().querySelector('.cp-strip-warning')?.textContent ?? null,
@@ -148,6 +115,38 @@ describe('chokepoint partial coverage', () => {
     strip.destroy();
     return banners;
   }
+
+  it('explains the warning outage on both panels and the embed without suggesting recovery', async () => {
+    const data = coverageResponse(new Set());
+    for (const row of data.chokepoints) row.navigationalWarningsAvailable = false;
+    expect(await coverageBanners(data)).toEqual(Array(3).fill(
+      'Navigation warnings unavailable. AIS and transit data for 13/13, 0 fully covered. Lower scores may reflect missing warnings.',
+    ));
+  });
+
+  it('marks scores as lower bounds and keeps confirmed red without showing an all-clear', async () => {
+    const data = coverageResponse(new Set());
+    for (const row of data.chokepoints) row.navigationalWarningsAvailable = false;
+    Object.assign(data.chokepoints[0]!, { disruptionScore: 15 });
+    Object.assign(data.chokepoints[2]!, { status: 'red', disruptionScore: 70 });
+    const panel = new SupplyChainPanel();
+    panel.updateChokepointStatus(data);
+    await vi.advanceTimersByTimeAsync(151);
+    const el = panel.getElement();
+    expect(el.querySelector('[data-cp-id="suez"] .trade-badge')?.textContent).toBe('≥15/100');
+    expect(el.querySelector('[data-cp-id="suez"] .trade-status')?.textContent).toBe('unknown');
+    expect(el.querySelector('[data-cp-id="hormuz_strait"] .trade-status')?.textContent).toBe('red');
+    expect(el.querySelector('.sc-dot-green')).toBeNull();
+    el.querySelector<HTMLButtonElement>('[data-tab="shipping"]')!.click();
+    await vi.advanceTimersByTimeAsync(151);
+    expect(el.querySelector('.sc-disruption-table')?.textContent).toContain('Suez Canal');
+    expect(el.querySelector('.economic-warning')?.textContent).toContain('Navigation warnings unavailable');
+    expect(el.querySelector('.sc-disruption-table .sc-dot-green')).toBeNull();
+    panel.updateChokepointStatus({ ...coverageResponse(new Set()), upstreamUnavailable: false });
+    await vi.advanceTimersByTimeAsync(151);
+    expect(el.querySelector('.economic-warning')).toBeNull();
+    panel.destroy();
+  });
 
   it('names the missing chokepoint instead of the outage banner when the rest are current', async () => {
     const banners = await coverageBanners(coverageResponse(new Set(['korea_strait'])));
@@ -201,9 +200,9 @@ describe('chokepoint partial coverage', () => {
     const panel = new SupplyChainPanel();
     panel.updateChokepointStatus(data);
     await vi.advanceTimersByTimeAsync(151);
-    panel.getElement().querySelector<HTMLElement>('[data-cp-id="Suez Canal"] .trade-restriction-header')!.click();
+    panel.getElement().querySelector<HTMLElement>('[data-cp-id="suez"] .trade-restriction-header')!.click();
     await vi.advanceTimersByTimeAsync(151);
-    const row = panel.getElement().querySelector('[data-cp-id="Suez Canal"] .sc-metric-row');
+    const row = panel.getElement().querySelector('[data-cp-id="suez"] .sc-metric-row');
     const text = row?.textContent ?? '';
     panel.destroy();
     return text;
@@ -241,7 +240,7 @@ describe('chokepoint partial coverage', () => {
     const mount = async (data: GetChokepointStatusResponse) => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(data));
       const root = document.createElement('div');
-      await mountEmbedChokepointStrip(root, 'wm_test_key');
+      await mountEmbedChokepointStrip(root, { key: 'wm_test_key', origin: '' });
       return root.querySelector('.wm-embed-cp-warn')?.textContent ?? null;
     };
 

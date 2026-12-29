@@ -36,7 +36,7 @@ function requireSeedRefreshKey() {
   throw new Error('WORLDMONITOR_SEED_REFRESH_KEY is required for resilience ranking refresh');
 }
 
-// resilience:score:v29: and resilience:ranking:v29 must match server/worldmonitor/resilience/v1/_shared.ts. The handlers write these keys and the seeder reads them.
+// resilience:score:v30: and resilience:ranking:v30 must match server/worldmonitor/resilience/v1/_shared.ts. The handlers write these keys and the seeder reads them.
 // v22 → v23 batches three same-tag `pc` scorer changes: import-HHI stale /
 // missing source years now derate certainty coverage (#4088), observed
 // zero-outage feeds score as observed-quiet in infrastructure (P3-8), and WTO
@@ -46,8 +46,8 @@ function requireSeedRefreshKey() {
 // v23 → v24 for country-resilience audit round 5 R5-2 / PR #4101: governance
 // WGI indicator slot semantics changed under the same `pc` formula tag, so the
 // seeder-written score/ranking namespace must match the server reader bump.
-export const RESILIENCE_SCORE_CACHE_PREFIX = 'resilience:score:v29:';
-export const RESILIENCE_RANKING_CACHE_KEY = 'resilience:ranking:v29';
+export const RESILIENCE_SCORE_CACHE_PREFIX = 'resilience:score:v30:';
+export const RESILIENCE_RANKING_CACHE_KEY = 'resilience:ranking:v30';
 // Must match the server-side RESILIENCE_RANKING_CACHE_TTL_SECONDS. Extended
 // to 12h (2x the cron interval) so a missed/slow cron can't create an
 // EMPTY_ON_DEMAND gap before the next successful rebuild.
@@ -77,6 +77,8 @@ export const LAGGARD_WARMUP_BATCH_SIZE = 5;
 // Bounded by LAGGARD_WARMUP_BUDGET_MS so the phase cannot outlive the section
 // timeout; on exhaustion it stops early and the caller still publishes the
 // ranking aggregate and intervals for whatever did warm (#6562 item 3).
+// Also stops when a whole batch gets 401/403: every remaining country sends the
+// same key, so it would be refused too. A mixed batch keeps going.
 export async function warmLaggardCountries(stillMissing, {
   apiKey,
   budgetMs = LAGGARD_WARMUP_BUDGET_MS,
@@ -98,16 +100,22 @@ export async function warmLaggardCountries(stillMissing, {
       break;
     }
     const batch = stillMissing.slice(i, i + batchSize);
+    let denied = 0;
     const results = await Promise.allSettled(batch.map(async (cc) => {
       const scoreUrl = `${apiBase}/api/resilience/v1/get-resilience-score?countryCode=${cc}`;
       const resp = await fetchImpl(scoreUrl, {
         headers: { 'User-Agent': SEED_UA, 'Accept': 'application/json', 'X-WorldMonitor-Key': apiKey },
         signal: AbortSignal.timeout(30_000),
       });
+      if (resp.status === 401 || resp.status === 403) denied++;
       if (!resp.ok) throw new Error(`${cc}: HTTP ${resp.status}`);
       return cc;
     }));
     warmed += results.filter((r) => r.status === 'fulfilled').length;
+    if (denied === batch.length) {
+      console.warn(`[resilience-scores] Laggard warmup stopped: ${apiBase} refused all ${denied} requests in a batch with HTTP 401/403. Set WORLDMONITOR_API_KEY (or the first WORLDMONITOR_VALID_KEYS entry) to a key it accepts, or set API_BASE_URL to this install's own API`);
+      break;
+    }
   }
   console.log(`[resilience-scores] Laggards warmed: ${warmed}/${stillMissing.length}`);
   return warmed;

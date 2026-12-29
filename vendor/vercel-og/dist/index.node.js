@@ -21985,7 +21985,7 @@ var er = class {
         f && (I += i);
         let x2 = C.glyphs.get(b.g);
         if (x2 && x2.path) {
-          let w2 = I + b.dx * h2, y = B + b.dy * h2, R2 = x2.getPath(w2, y, t, {}), F = a ? tf(R2.commands, a) : [];
+          let w2 = I + b.dx * h2, y = B - b.dy * h2, R2 = x2.getPath(w2, y, t, {}), F = a ? tf(R2.commands, a) : [];
           F.length && u2.push(...F), E.extend(R2);
         }
         I += b.ax * h2, f = true;

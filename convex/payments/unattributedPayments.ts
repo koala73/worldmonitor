@@ -274,6 +274,7 @@ export const notifyUnattributedPayment = internalAction({
         html,
         replyTo: null,
         purpose: "transactional",
+        idempotencyKey: `unattributed-payment/${rowId}`,
       });
     } catch (err) {
       // Throwing lets Convex's action retry policy have another go; the row is

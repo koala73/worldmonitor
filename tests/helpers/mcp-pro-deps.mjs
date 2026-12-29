@@ -97,14 +97,14 @@ export function makePipelineMock({
         const requestsLimit = Number(cmd[9]);
         const opensWindow = freeLastActivity === null || nowMs - freeLastActivity >= idleGapMs;
         if (counter >= callsLimit || opensWindow && freeRequestCount >= requestsLimit) {
-          out.push({ result: [0] });
+          out.push({ result: [0, counter, freeRequestCount] });
           continue;
         }
         counter += 1;
         if (opensWindow) freeRequestCount += 1;
         freeLastActivity = freeLastActivity === null ? nowMs : Math.max(nowMs, freeLastActivity);
         freeLastActivityExpiresAt = nowMs + idleGapMs;
-        out.push({ result: [1] });
+        out.push({ result: [1, counter, freeRequestCount] });
       } else if (cmd[0] === 'EVAL' && Number(cmd[2]) === 3) {
         out.push({
           result: [

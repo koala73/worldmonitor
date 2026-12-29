@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readDataSourcesDocs } from './helpers/data-sources-docs.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 
@@ -245,7 +246,7 @@ test('public data-source docs disclose Telegram source-bias metadata', () => {
   const telegramConfig = JSON.parse(readRepo('data/telegram-channels.json')) as {
     channels?: Record<string, Array<Record<string, unknown>>>;
   };
-  const dataSourcesDoc = readRepo('docs/data-sources.mdx');
+  const dataSourcesDoc = readDataSourcesDocs();
   const fullChannels = telegramConfig.channels?.full || [];
   const channelLabels = fullChannels.map((channel) => String(channel.label || channel.handle || ''));
 
@@ -278,7 +279,7 @@ test('public algorithms docs describe flow_drop the way the detector actually wo
   // copy in src/utils/analysis-constants.ts - which is what makes the algorithms
   // row an outlier rather than a difference of emphasis. The detector lives in
   // shared/market-alert-core.js (#8867).
-  const detector = readRepo('shared/market-alert-core.js');
+  const detector = readRepo('scripts/shared/market-alert-core.js');
   assert.match(detector, /const hasPipeline = titles\.some\(title => includesKeyword\(title, PIPELINE_KEYWORDS\)\)/);
   assert.match(detector, /const hasFlowDrop = titles\.some\(title => includesKeyword\(title, FLOW_DROP_KEYWORDS\)\)/);
   assert.doesNotMatch(detector, /ETF/);

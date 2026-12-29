@@ -29,6 +29,7 @@ const OVERLAY_TAB: Readonly<Record<OverlayId, 'search' | 'more' | null>> = {
   'settings-pending': 'more',
   'map-popup': null,
   'deep-dive': null,
+  analyst: null,
 };
 
 /** The primary tab to highlight while `top` is the open overlay. */

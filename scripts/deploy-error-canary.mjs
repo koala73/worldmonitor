@@ -38,7 +38,7 @@
 
 import { isMainModule } from './lib/main-module.mjs';
 
-const AXIOM_APL_URL = 'https://api.axiom.co/v1/datasets/_apl?format=legacy';
+const AXIOM_APL_URL = 'https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy';
 
 export const DEFAULT_CANARY_OPTIONS = {
   /** Evaluate only the busiest routes in the current window (issue: top-50). */

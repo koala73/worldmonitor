@@ -21,6 +21,7 @@
 // gap — that's the point.
 
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker, { isAllowedOrigin, buildCorsHeaders, hasPublicCorsPolicy } from './src/index.js';
 // One definition of the public `&public=1` response contract, shared with the
@@ -35,8 +36,8 @@ function makeRequest(method, url, headers = {}) {
 
 const CANONICAL_FALLBACK = 'https://worldmonitor.app';
 const KNOWN_GOOD = 'https://www.worldmonitor.app';
-const ACAH_EXPECTED = 'Content-Type, Authorization, X-WorldMonitor-Key, X-Api-Key, X-Widget-Key, X-Pro-Key, Idempotency-Key, Mcp-Session-Id, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Last-Event-ID';
-const ACEH_EXPECTED = 'Allow, Mcp-Session-Id, WWW-Authenticate, Retry-After, Idempotency-Key, Idempotent-Replayed, Location, X-Billing-Verification, RateLimit, RateLimit-Policy, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-RateLimit-Mode, X-Wm-Upstream-Timeout, X-WorldMonitor-Bbox, X-WorldMonitor-Bbox-Missing, X-WorldMonitor-Bbox-Invalid, X-Military-Bbox, Link, Deprecation, Sunset';
+const ACAH_EXPECTED = 'Content-Type, Authorization, X-WorldMonitor-Key, X-WorldMonitor-Voter-Kind, X-Api-Key, X-Widget-Key, X-Pro-Key, Idempotency-Key, Mcp-Session-Id, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Last-Event-ID';
+const ACEH_EXPECTED = 'Allow, Mcp-Session-Id, WWW-Authenticate, Retry-After, Idempotency-Key, Idempotent-Replayed, Location, X-Billing-Verification, RateLimit, RateLimit-Policy, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-RateLimit-Mode, X-Wm-Upstream-Timeout, X-WorldMonitor-Bbox, X-WorldMonitor-Bbox-Missing, X-WorldMonitor-Bbox-Invalid, X-Military-Bbox, X-Digest-Fallback-Lang, X-Digest-Reset-Cache, CF-Ray, Link, Deprecation, Sunset';
 // Must be a superset of every method any api/* route advertises. Notably
 // includes DELETE for api/product-catalog.js — pinning this prevents the
 // regression that PR review caught (Worker omitted DELETE → product-catalog
@@ -232,6 +233,7 @@ test('GET response from origin has CORS headers stamped by the Worker', async ()
       // should override with the canonical Worker-computed value so there's
       // ONE source of truth.
       'Access-Control-Allow-Origin': 'https://stale-origin.example.com',
+      'CF-Ray': '0123456789abcdef-LHR',
     },
   });
   try {
@@ -243,6 +245,7 @@ test('GET response from origin has CORS headers stamped by the Worker', async ()
     assert.equal(resp.headers.get('access-control-allow-origin'), KNOWN_GOOD);
     assert.equal(resp.headers.get('access-control-allow-credentials'), 'true');
     assert.equal(resp.headers.get('access-control-expose-headers'), ACEH_EXPECTED);
+    assert.equal(resp.headers.get('cf-ray'), '0123456789abcdef-LHR');
     assert.equal(resp.headers.get('content-type'), 'application/json');
   } finally {
     globalThis.fetch = original;
@@ -677,6 +680,7 @@ test('the credentialed bootstrap URL (no public=1) keeps the Origin-echoing shap
 const PUBLIC_SINGLE_KEY_URLS = [
   ['weather', 'https://api.worldmonitor.app/api/bootstrap?keys=weatherAlerts&public=1'],
   ['on-demand', 'https://api.worldmonitor.app/api/bootstrap?keys=forecasts&public=1'],
+  ['ucdp-projection', 'https://api.worldmonitor.app/api/bootstrap?keys=ucdpEvents&public=1'],
 ];
 
 for (const [label, url] of PUBLIC_SINGLE_KEY_URLS) {
@@ -727,4 +731,17 @@ test('a marked non-public bootstrap key keeps the credentialed shape', async () 
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('wrangler.toml disables per-request invocation logs while keeping error/console logs enabled', () => {
+  const toml = readFileSync(new URL('./wrangler.toml', import.meta.url), 'utf8');
+  const logsSection = toml.match(/^\[observability\.logs\]\r?\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1] ?? '';
+  assert.ok(logsSection, 'wrangler.toml must declare [observability.logs]');
+  assert.match(logsSection, /^enabled\s*=\s*true$/m, 'console/exception logs must stay enabled');
+  assert.match(
+    logsSection,
+    /^invocation_logs\s*=\s*false$/m,
+    'invocation_logs must stay false to avoid ~5.5 kB per-request log ingestion charges on api.worldmonitor.app/*',
+  );
+  assert.match(logsSection, /^head_sampling_rate\s*=\s*1(?:\.0+)?$/m, 'keep 100% sampling for rare warnings/exceptions');
 });

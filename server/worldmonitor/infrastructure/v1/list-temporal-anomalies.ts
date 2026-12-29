@@ -7,6 +7,7 @@ import type {
 
 import {
   getCachedJson,
+  getKeyPrefix,
   readCachedJson,
   setCachedJson,
   setCachedJsonIfAbsent,
@@ -38,6 +39,30 @@ interface AnomalySnapshot {
   anomalies: TemporalAnomalyProto[];
   trackedTypes: string[];
   computedAt: string;
+}
+
+// One deployment per isolate. A Redis eviction or replacement can be hidden
+// here for up to 60s. Downstream HTTP caches can extend that visibility lag.
+let snapshotL1: { prefix: string; loadedAt: number; expiresAt: number; snapshot: AnomalySnapshot } | null = null;
+
+export function __resetTemporalAnomaliesL1ForTests(): void {
+  snapshotL1 = null;
+}
+
+function snapshotCachePrefix(): string | null {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar') return null;
+  if (process.env.WM_TEST_ENABLE_L1_CACHE !== '1' && (process.env.NODE_TEST_CONTEXT || process.env.VITEST)) return null;
+  return getKeyPrefix();
+}
+
+function hasSnapshotShape(snapshot: AnomalySnapshot): boolean {
+  return typeof snapshot.computedAt === 'string'
+    && Array.isArray(snapshot.trackedTypes) && snapshot.trackedTypes.every(type => typeof type === 'string')
+    && Array.isArray(snapshot.anomalies) && snapshot.anomalies.every(item =>
+      item != null && typeof item.type === 'string' && typeof item.region === 'string'
+      && typeof item.severity === 'string' && typeof item.message === 'string'
+      && Number.isFinite(item.currentCount) && Number.isFinite(item.expectedCount)
+      && Number.isFinite(item.zScore) && Number.isFinite(item.multiplier));
 }
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -254,22 +279,37 @@ const COUNT_EXTRACTORS: Record<keyof CountSourcePayloads, (data: Record<string, 
 };
 
 export async function listTemporalAnomalies(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   _req: ListTemporalAnomaliesRequest,
 ): Promise<ListTemporalAnomaliesResponse> {
   try {
-    // HOT PATH — exactly ONE Redis round trip, no writes.
-    //
-    // This previously re-SET the snapshot and re-stamped seed-meta on every cache
-    // hit, which cost two further serial round trips on ~200k requests/day. Against
-    // a single-region store those round trips dominate the response: measured p50
-    // was ~3x the caller's RTT to us-east (12ms in iad1, 384ms in fra1, 1077ms in
-    // hkg1). The stamp is now written only by a successful rebuild below, so it
-    // reports "the data was rebuilt recently" instead of "somebody asked recently".
+    const prefix = snapshotCachePrefix();
+    if (snapshotL1 && snapshotL1.prefix === prefix) {
+      const now = Date.now();
+      // The infrastructure warmer checks Redis on behalf of direct readers.
+      const revalidate = ctx.request?.headers.get('cache-control')?.split(',').some(v => v.trim().toLowerCase() === 'no-cache');
+      if (!revalidate && now >= snapshotL1.loadedAt && now < snapshotL1.expiresAt) return structuredClone(snapshotL1.snapshot);
+      snapshotL1 = null;
+    }
+
+    // Only a prefixed Redis read can populate L1. Never extend the rebuild
+    // deadline or bypass the next read after a local rebuild or lock loss.
     const cached = await getCachedJson(TEMPORAL_ANOMALIES_KEY) as AnomalySnapshot | null;
     if (cached?.computedAt) {
-      const age = Date.now() - new Date(cached.computedAt).getTime();
-      if (age < TEMPORAL_ANOMALIES_REBUILD_AFTER_MS) return cached;
+      const loadedAt = Date.now();
+      const computedAt = new Date(cached.computedAt).getTime();
+      const rebuildAt = computedAt + TEMPORAL_ANOMALIES_REBUILD_AFTER_MS;
+      if (Number.isFinite(computedAt) && loadedAt < rebuildAt) {
+        if (prefix !== null && computedAt <= loadedAt && hasSnapshotShape(cached)) {
+          snapshotL1 = {
+            prefix,
+            loadedAt,
+            expiresAt: Math.min(loadedAt + 60_000, rebuildAt),
+            snapshot: structuredClone(cached),
+          };
+        }
+        return cached;
+      }
     }
 
     const lockAcquired = await tryAcquireLock();

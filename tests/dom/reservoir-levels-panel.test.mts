@@ -116,10 +116,3 @@ it('tells an empty dataset from a failed request and keeps rows through a later 
   panel.setResult({ ok: false, snapshot: null });
   expect(rowIds()).toEqual(['mead']);
 });
-
-it('credits both NASA ICESat-2 products and SlideRule Earth with links', () => {
-  const panel = new ReservoirLevelsPanel();
-  panel.setResult(ok([reservoir('mead')]));
-  const links = [...document.querySelectorAll<HTMLAnchorElement>('.wl-footer a')].map((link) => link.href);
-  expect(links).toEqual(['https://nsidc.org/data/atl13', 'https://nsidc.org/data/atl06', 'https://slideruleearth.io/']);
-});

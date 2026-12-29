@@ -1,5 +1,5 @@
 import type { StoryData } from './story-data';
-import { getLocale, t } from './i18n';
+import { getCurrentLanguageTag, getLocale, t } from './i18n';
 
 const W = 1080;
 const H = 1920;
@@ -166,15 +166,18 @@ export async function renderStoryToCanvas(data: StoryData): Promise<HTMLCanvasEl
 
     // Component scores
     y += 44;
+    const lang = getCurrentLanguageTag();
     const comps = [
-      { label: t('common.unrest').toUpperCase(), val: data.cii.components.unrest, color: '#f97316' },
-      { label: t('common.conflict').toUpperCase(), val: data.cii.components.conflict, color: '#dc2626' },
-      { label: t('common.security').toUpperCase(), val: data.cii.components.security, color: '#ef4444' },
-      { label: t('common.information').toUpperCase(), val: data.cii.components.information, color: '#8b5cf6' },
+      { label: t('common.unrest').toLocaleUpperCase(lang), val: data.cii.components.unrest, color: '#f97316' },
+      { label: t('common.conflict').toLocaleUpperCase(lang), val: data.cii.components.conflict, color: '#dc2626' },
+      { label: t('common.security').toLocaleUpperCase(lang), val: data.cii.components.security, color: '#ef4444' },
+      { label: t('common.information').toLocaleUpperCase(lang), val: data.cii.components.information, color: '#8b5cf6' },
     ];
-    const compBarW = (barW - 24) / 3;
-    for (const comp of comps) {
-      const cx = PAD + comps.indexOf(comp) * (compBarW + 12);
+    // Two columns: long labels (Greek, Dutch) would run into the score in four.
+    const compBarW = (barW - 24) / 2;
+    for (const [index, comp] of comps.entries()) {
+      if (index === 2) y += 44;
+      const cx = PAD + (index % 2) * (compBarW + 24);
       ctx.fillStyle = '#777';
       ctx.font = '600 20px Inter, system-ui, sans-serif';
       ctx.fillText(comp.label, cx, y);
@@ -254,7 +257,9 @@ export async function renderStoryToCanvas(data: StoryData): Promise<HTMLCanvasEl
     }
   }
 
+  // The lowest text baseline a section may use. Sections check their whole height against it.
   const FOOTER_Y = H - 110;
+  const SECTION_HEADER_H = 86;
 
   // ── TOP HEADLINES ──
   if (data.news.length > 0 && y < FOOTER_Y - 200) {
@@ -308,7 +313,9 @@ export async function renderStoryToCanvas(data: StoryData): Promise<HTMLCanvasEl
   }
 
   // ── MILITARY POSTURE ──
-  if (data.theater && y < FOOTER_Y - 200) {
+  const hasAircraftMix = !!data.theater && !!(data.theater.fighters || data.theater.tankers || data.theater.awacs);
+  const theaterH = SECTION_HEADER_H + 100 + (hasAircraftMix ? 40 : 0) + (data.theater?.strikeCapable ? 40 : 0);
+  if (data.theater && y + theaterH <= FOOTER_Y) {
     y += 40;
     drawSeparator(ctx, y, PAD);
     y += 46;
@@ -339,7 +346,7 @@ export async function renderStoryToCanvas(data: StoryData): Promise<HTMLCanvasEl
     const acW = ctx.measureText(`✈ ${data.theater.totalAircraft} aircraft`).width;
     ctx.fillText(`⚓ ${data.theater.totalVessels} vessels`, PAD + acW + 40, y);
 
-    if (data.theater.fighters || data.theater.tankers || data.theater.awacs) {
+    if (hasAircraftMix) {
       y += 40;
       ctx.fillStyle = '#888';
       ctx.font = '400 24px Inter, system-ui, sans-serif';
@@ -358,14 +365,23 @@ export async function renderStoryToCanvas(data: StoryData): Promise<HTMLCanvasEl
     }
   }
 
+  const threatBars = [
+    { label: 'Critical', count: data.threats.critical, color: '#ef4444' },
+    { label: 'High', count: data.threats.high, color: '#f97316' },
+    { label: 'Medium', count: data.threats.medium, color: '#eab308' },
+  ].filter(t => t.count > 0);
+  const threatsH = threatBars.length > 0 ? SECTION_HEADER_H + 48 + 40 * (threatBars.length - 1) : 0;
+
   // ── PREDICTION MARKETS ──
-  if (data.markets.length > 0 && y < FOOTER_Y - 150) {
+  // Markets give up rows so the threat breakdown still fits below them.
+  const marketRows = Math.min(data.markets.length, 4, Math.floor((FOOTER_Y - y - SECTION_HEADER_H - threatsH) / 50));
+  if (marketRows > 0) {
     y += 40;
     drawSeparator(ctx, y, PAD);
     y += 46;
     drawSectionHeader(ctx, 'PREDICTION MARKETS', PAD, y);
 
-    for (const m of data.markets.slice(0, 4)) {
+    for (const m of data.markets.slice(0, marketRows)) {
       y += 50;
       ctx.fillStyle = '#ddd';
       ctx.font = '400 26px Inter, system-ui, sans-serif';
@@ -382,20 +398,13 @@ export async function renderStoryToCanvas(data: StoryData): Promise<HTMLCanvasEl
   }
 
   // ── THREAT BREAKDOWN ──
-  const hasThreats = data.threats.critical + data.threats.high + data.threats.medium > 0;
-  if (hasThreats && y < FOOTER_Y - 150) {
+  if (threatBars.length > 0 && y + threatsH <= FOOTER_Y) {
     y += 40;
     drawSeparator(ctx, y, PAD);
     y += 46;
     drawSectionHeader(ctx, 'THREAT BREAKDOWN', PAD, y);
 
     y += 48;
-    const threatBars = [
-      { label: 'Critical', count: data.threats.critical, color: '#ef4444' },
-      { label: 'High', count: data.threats.high, color: '#f97316' },
-      { label: 'Medium', count: data.threats.medium, color: '#eab308' },
-    ].filter(t => t.count > 0);
-
     const maxCount = Math.max(...threatBars.map(t => t.count));
     for (const t of threatBars) {
       ctx.fillStyle = t.color;
@@ -417,7 +426,7 @@ export async function renderStoryToCanvas(data: StoryData): Promise<HTMLCanvasEl
       y += 40;
     }
 
-    if (data.threats.categories.length > 0) {
+    if (data.threats.categories.length > 0 && y + 6 <= FOOTER_Y) {
       y += 6;
       ctx.fillStyle = '#888';
       ctx.font = '400 24px Inter, system-ui, sans-serif';

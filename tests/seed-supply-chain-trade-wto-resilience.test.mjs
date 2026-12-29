@@ -6,6 +6,11 @@ import {
   deriveWtoSeverityStatus,
   fetchTariffTrends,
   _setAllReportersForTesting,
+  retainLastGoodTradeKeys,
+  TRADE_FLOW_COVERAGE_KEY,
+  TARIFF_COVERAGE_KEY,
+  TRADE_TTL,
+  TARIFF_TTL,
 } from '../scripts/seed-supply-chain-trade.mjs';
 
 const ORIG_FETCH = globalThis.fetch;
@@ -79,6 +84,20 @@ describe('wtoFetch: resilience contract — returns null on every failure mode',
     globalThis.fetch = async () => new Response('{"Dataset":[{"R', { status: 200 });
     const result = await wtoFetch('/data', { i: 'TP_A_0010', r: '840' });
     assert.equal(result, null);
+  });
+
+  it('decodes Latin-1 /data bodies so accented reporter names survive', async () => {
+    const body = JSON.stringify({ Dataset: [{ ReportingEconomyCode: '792', ReportingEconomy: 'T\u00fcrkiye' }] });
+    globalThis.fetch = async () => new Response(Buffer.from(body, 'latin1'), { status: 200 });
+    const result = await wtoFetch('/data', { i: 'TP_A_0010', r: '792' });
+    assert.equal(result.Dataset[0].ReportingEconomy, 'T\u00fcrkiye');
+  });
+
+  it('keeps UTF-8 bodies as UTF-8', async () => {
+    const body = JSON.stringify({ Dataset: [{ ReportingEconomyCode: '384', ReportingEconomy: "C\u00f4te d'Ivoire" }] });
+    globalThis.fetch = async () => new Response(Buffer.from(body, 'utf8'), { status: 200 });
+    const result = await wtoFetch('/data', { i: 'TP_A_0010', r: '384' });
+    assert.equal(result.Dataset[0].ReportingEconomy, "C\u00f4te d'Ivoire");
   });
 
   it('returns null when WTO_API_KEY is unset', async () => {
@@ -165,5 +184,73 @@ describe('WTO trade-policy severity contract', () => {
     assert.equal(deriveWtoSeverityStatus(12), 'high');
     assert.equal(deriveWtoSeverityStatus(7), 'moderate');
     assert.equal(deriveWtoSeverityStatus(3), 'low');
+  });
+});
+
+describe('retainLastGoodTradeKeys: a WTO outage cannot expire the last good fleet', () => {
+  // 2026-12-17/18: WTO answered HTTP 500 to every request for a day. No key was
+  // rewritten, so all 428 trade-flow and tariff keys came within 1.6h of
+  // expiring while seed-meta still reported full counts. The retention runs
+  // before any WTO call, so a run that ends at the fetch deadline, a fallback
+  // reporter list that omits a code (918, the EU tariff key) and an unset
+  // WTO_API_KEY all still keep every key the last good manifest names.
+  const REDIS = 'https://redis.test';
+  let pipelines;
+  let store;
+  const ORIG_URL = process.env.UPSTASH_REDIS_REST_URL;
+  const ORIG_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  beforeEach(() => {
+    process.env.UPSTASH_REDIS_REST_URL = REDIS;
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    pipelines = [];
+    store = new Map();
+    globalThis.fetch = async (input, init) => {
+      const href = String(input);
+      if (href.startsWith(`${REDIS}/get/`)) {
+        const value = store.get(decodeURIComponent(href.slice(`${REDIS}/get/`.length)));
+        return new Response(JSON.stringify({ result: value === undefined ? null : JSON.stringify(value) }), { status: 200 });
+      }
+      if (href === `${REDIS}/pipeline`) {
+        const body = JSON.parse(String(init.body));
+        pipelines.push(body);
+        return new Response(JSON.stringify(body.map(() => ({ result: 1 }))), { status: 200 });
+      }
+      throw new Error(`unexpected fetch ${href}`);
+    };
+  });
+  afterEach(() => {
+    if (ORIG_URL === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = ORIG_URL;
+    if (ORIG_TOKEN === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = ORIG_TOKEN;
+  });
+
+  it('extends every key the last good manifests name, and the manifests', async () => {
+    store.set(TRADE_FLOW_COVERAGE_KEY, { pairs: ['156:000', '840:000'], startYear: 1996, endYear: 2026 });
+    store.set(TARIFF_COVERAGE_KEY, { reporters: ['840', '918'], startYear: 2015, endYear: 2025 });
+
+    await retainLastGoodTradeKeys();
+
+    assert.deepEqual(pipelines.flat(), [
+      ['EXPIRE', TRADE_FLOW_COVERAGE_KEY, TRADE_TTL],
+      ['EXPIRE', 'trade:flows:v2:156:000', TRADE_TTL],
+      ['EXPIRE', 'trade:flows:v2:840:000', TRADE_TTL],
+      ['EXPIRE', TARIFF_COVERAGE_KEY, TARIFF_TTL],
+      ['EXPIRE', 'trade:tariffs:v2:840', TARIFF_TTL],
+      ['EXPIRE', 'trade:tariffs:v2:918', TARIFF_TTL],
+    ]);
+  });
+
+  it('extends nothing it cannot name, and ignores malformed ids', async () => {
+    store.set(TRADE_FLOW_COVERAGE_KEY, { pairs: ['840:000', '../x', 7] });
+    await retainLastGoodTradeKeys();
+    assert.deepEqual(pipelines.flat(), [
+      ['EXPIRE', TRADE_FLOW_COVERAGE_KEY, TRADE_TTL],
+      ['EXPIRE', 'trade:flows:v2:840:000', TRADE_TTL],
+    ]);
+  });
+
+  it('never throws when Redis is unreachable', async () => {
+    globalThis.fetch = async () => { throw new Error('network down'); };
+    await retainLastGoodTradeKeys();
   });
 });

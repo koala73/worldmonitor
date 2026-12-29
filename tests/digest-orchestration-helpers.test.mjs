@@ -757,9 +757,12 @@ describe('isDigestDeliveryTier', () => {
 
   it('is the gate the cron applies before building a digest', () => {
     const source = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
-    const body = source.match(/async function isUserPro\(userId\) \{([\s\S]*?)\n\}/)?.[1];
-    assert.ok(body, 'isUserPro not found');
-    assert.match(body, /return isDigestDeliveryTier\(await getUserTier\(userId\)\);/);
+    const body = source.match(/async function getDigestDeliveryAccess\(userId, nowMs = Date\.now\(\)\) \{([\s\S]*?)\n\}/)?.[1];
+    assert.ok(body, 'getDigestDeliveryAccess not found');
+    assert.match(body, /return evaluateDigestDeliveryAccess\(record, nowMs\);/);
     assert.doesNotMatch(body, /return true/);
+    // The send loop gates every rule on it, with no fallback path that skips it.
+    assert.match(source, /const deliveryAccess = await getDigestDeliveryAccess\(rule\.userId, Date\.now\(\)\);/);
+    assert.doesNotMatch(source, /typeof getDigestDeliveryAccess/);
   });
 });

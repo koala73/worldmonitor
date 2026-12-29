@@ -1,20 +1,22 @@
 import { t } from '@/services/i18n';
-import type { GetChokepointStatusResponse } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
+import type { ChokepointInfo, GetChokepointStatusResponse } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
 
-/**
- * Banner text for a chokepoint-status response, or '' when coverage is complete.
- *
- * The server sets upstreamUnavailable for any gap, including one chokepoint
- * missing transit data while the rest are current. Navigation warnings and the
- * AIS snapshot are global sources, so a per-row transit gap with both of them up
- * is partial coverage: name the affected chokepoints. Anything else keeps the
- * outage banner.
- */
+export function onlyNavigationWarningsMissing(rows: readonly ChokepointInfo[]): boolean {
+  return rows.length > 0 && rows.every(cp => cp.navigationalWarningsAvailable === false
+    && cp.aisSnapshotAvailable === true && cp.transitSummary?.dataAvailable === true);
+}
+
 export function chokepointCoverageWarning(
   data: Pick<GetChokepointStatusResponse, 'chokepoints' | 'upstreamUnavailable'>,
 ): string {
   if (!data.upstreamUnavailable) return '';
   const rows = data.chokepoints ?? [];
+  if (onlyNavigationWarningsMissing(rows)) {
+    return t('components.supplyChain.navigationWarningsUnavailable', {
+      total: rows.length,
+      defaultValue: 'Navigation warnings unavailable. AIS and transit data for {{total}}/{{total}}, 0 fully covered. Lower scores may reflect missing warnings.',
+    });
+  }
   const sharedSourcesUp = rows.every((cp) => cp.navigationalWarningsAvailable === true && cp.aisSnapshotAvailable === true);
   const missing = rows.filter((cp) => cp.transitSummary?.dataAvailable !== true);
   if (sharedSourcesUp && missing.length > 0 && missing.length < rows.length) {
@@ -26,4 +28,9 @@ export function chokepointCoverageWarning(
     });
   }
   return t('components.supplyChain.upstreamUnavailable');
+}
+
+// Missing warnings can lower the reported band. Red is already the highest band.
+export function observedChokepointStatus(cp: ChokepointInfo): string {
+  return cp.navigationalWarningsAvailable === false && cp.status !== 'red' ? '' : cp.status;
 }

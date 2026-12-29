@@ -2,7 +2,12 @@ import { afterEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 import middleware from '../middleware';
-import { ACQUISITION_COOKIE_NAME } from '../shared/acquisition-source.ts';
+import { ACQUISITION_COOKIE_NAME, FIRST_TOUCH_REISSUE_PATH } from '../shared/acquisition-source.ts';
+import {
+  EDGE_CACHED_FAMILIES,
+  ENTRY_DOCUMENTS,
+  buildCorpusCacheRule,
+} from '../scripts/cloudflare-cache-rule.mjs';
 import {
   CHOKEPOINT_LIVE_START,
   renderChokepointLiveSection,
@@ -54,7 +59,7 @@ describe('first-touch acquisition at the edge', () => {
 
   it('records the external referrer the navigation carried', async () => {
     failOnFetch();
-    const response = await middleware(request('https://www.worldmonitor.app/blog/posts/x/', {
+    const response = await middleware(request('https://www.worldmonitor.app/blog/posts/x/?utm_source=newsletter', {
       referer: 'https://www.perplexity.ai/search/abc',
     }));
     const record = acquisitionCookie(response);
@@ -78,7 +83,7 @@ describe('first-touch acquisition at the edge', () => {
 
   it('sets nothing for a crawler', async () => {
     failOnFetch();
-    const response = await middleware(request('https://www.worldmonitor.app/countries/iran/', {
+    const response = await middleware(request('https://www.worldmonitor.app/countries/iran/?lang=fr', {
       'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
     }));
     assert.equal(acquisitionCookie(response), null);
@@ -102,6 +107,22 @@ describe('first-touch acquisition at the edge', () => {
     for (const req of cases) {
       const response = await middleware(req);
       assert.equal(acquisitionCookie(response), null, `${req.method} ${req.url} ${[...req.headers].join(' ')}`);
+    }
+  });
+
+  it('sets nothing on any page Cloudflare may store, because a Set-Cookie stops it storing the page', async () => {
+    // The rule claims only URLs with no query string, which is the whole test
+    // the middleware applies.
+    assert.match(buildCorpusCacheRule().expression, /http\.request\.uri\.query eq ""/);
+    mock.method(globalThis, 'fetch', async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }));
+    const paths = [
+      ...ENTRY_DOCUMENTS,
+      ...EDGE_CACHED_FAMILIES.flatMap((family: string) => [`/${family}`, `/${family}/`]),
+      '/countries/iran/', '/blog/posts/x/', '/docs/documentation', '/docs/zh', '/chokepoints/strait-of-hormuz/', '/nowhere-land',
+    ];
+    for (const path of paths) {
+      const response = await middleware(request(`https://www.worldmonitor.app${path}`));
+      assert.equal(response?.headers.get('set-cookie') ?? null, null, path);
     }
   });
 
@@ -163,5 +184,39 @@ ${renderChokepointLiveSection({
     assert.equal(html.split(CHOKEPOINT_LIVE_START).length, 2, 'exactly one live section');
     assert.match(html, /data-chokepoint-score>62</, 'live reading replaced the built one');
     assert.doesNotMatch(html, /data-chokepoint-score>85</);
+  });
+});
+
+describe('the request that makes the first-touch cookie server-set', () => {
+  const REISSUE_URL = `https://www.worldmonitor.app${FIRST_TOUCH_REISSUE_PATH}`;
+  const record = { referrer: 'google.com', landing: 'countries', path: '/countries/iran/', firstSeen: '2026-12-20', capturedAt: Date.now() - 200 };
+  const cookie = `${ACQUISITION_COOKIE_NAME}=${encodeURIComponent(JSON.stringify(record))}`;
+  const beacon = (headers: Record<string, string> = {}, method = 'POST') => new Request(REISSUE_URL, {
+    method, headers: { accept: '*/*', 'sec-fetch-dest': 'empty', 'user-agent': BROWSER_UA, ...headers },
+  });
+
+  it('answers with the same record as a server-set cookie that nothing may store', async () => {
+    failOnFetch();
+    const response = await middleware(beacon({ cookie }));
+    assert.ok(response instanceof Response);
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(acquisitionCookie(response), record);
+    assert.match(response.headers.get('set-cookie')!, /max-age=7776000; path=\/; domain=\.worldmonitor\.app; SameSite=Lax; Secure/);
+  });
+
+  it('sets nothing for a request with no record or from a crawler', async () => {
+    failOnFetch();
+    for (const headers of [{}, { cookie, 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' }]) {
+      const response = await middleware(beacon(headers));
+      assert.ok(response instanceof Response);
+      assert.equal(response.status, 204);
+      assert.equal(response.headers.get('set-cookie'), null);
+    }
+  });
+
+  it('leaves other methods to the API not-found handler', async () => {
+    failOnFetch();
+    assert.equal(await middleware(beacon({ cookie }, 'GET')), undefined);
   });
 });

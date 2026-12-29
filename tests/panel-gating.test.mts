@@ -150,7 +150,7 @@ let unsubscribeAccess: () => void;
 
 function fullDefaults(): ReturnType<Gating['enforceFreePanelLimit']> {
   return Object.fromEntries(
-    g.VARIANT_DEFAULTS.full!.map((key) => [key, { ...g.getEffectivePanelConfig(key, 'full') }]),
+    g.VARIANT_DEFAULTS.full!.map((key) => [key, { ...g.getEffectivePanelConfig(key, 'full'), enabled: true }]),
   );
 }
 

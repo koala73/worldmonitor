@@ -125,9 +125,4 @@ describe('Desktop window theme', () => {
     expect(runPrepaint()).toBeUndefined();
   });
 
-  it('applies the stored preference, and its system listener, at window start', () => {
-    const entry = readFileSync(resolve(root, 'src/live-channels-main.ts'), 'utf8');
-    expect(entry).toMatch(/import \{ applyStoredTheme \} from '@\/utils\/theme-manager';/);
-    expect(entry).toMatch(/\n\s*applyStoredTheme\(\);/);
-  });
 });

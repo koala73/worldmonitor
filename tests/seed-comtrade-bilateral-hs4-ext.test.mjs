@@ -13,13 +13,15 @@ import {
   MIN_COUNTRY_COVERAGE,
   __setPaceSleepForTests,
 } from '../scripts/seed-comtrade-bilateral-hs4-ext.mjs';
-import { __setSleepForTests, reporterRoster, MAX_CONSECUTIVE_RATE_LIMITED_FETCHES } from '../scripts/seed-comtrade-bilateral-hs4.mjs';
+import { __setSleepForTests, reporterRoster, MAX_CONSECUTIVE_RATE_LIMITED_FETCHES, nonReporterCoverage, MIRROR_ONLY_REPORTERS } from '../scripts/seed-comtrade-bilateral-hs4.mjs';
 import { EXT_HS4_CODES, HS4_CODES } from '../scripts/shared/comtrade.mjs';
 
 const REDIS_URL = 'https://fake-upstash.test';
 const ORIGINAL_FETCH = globalThis.fetch;
 const ORIGINAL_ENV = { url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN, force: process.env.FORCE_RESEED, retry: process.env.WM_SEED_RETRY_DELAY_MS };
 const ROSTER_SIZE = reporterRoster().length;
+/** Reporters a reporter request can answer; the rest are skipped (#11663). */
+const PROBED_SIZE = reporterRoster().filter(([iso2]) => !nonReporterCoverage(iso2) && !MIRROR_ONLY_REPORTERS.has(iso2)).length;
 
 let redisCommands;
 let existingKeys;
@@ -107,7 +109,7 @@ test('the extended catalogue is one batch of headings the core catalogue does no
 
 test('a full run makes one request per reporter for every extended heading and writes only extended keys', async () => {
   await main();
-  assert.equal(comtradeUrls.length, ROSTER_SIZE);
+  assert.equal(comtradeUrls.length, PROBED_SIZE);
   for (const href of comtradeUrls) {
     const url = new URL(href);
     assert.deepEqual(url.searchParams.get('cmdCode').split(','), EXT_HS4_CODES);
@@ -123,7 +125,7 @@ test('a full run makes one request per reporter for every extended heading and w
   assert.ok(sets().some(c => c[1] === `${PARTNERS_KEY_PREFIX}MY:v1`));
   const m = meta();
   assert.equal(m.status, 'ok');
-  assert.equal(m.recordCount, ROSTER_SIZE);
+  assert.equal(m.recordCount, PROBED_SIZE);
   assert.ok(ROSTER_SIZE >= MIN_COUNTRY_COVERAGE);
   assert.equal(m.countryCoverage.MY.state, 'observed');
   // The activation marker is durable: no EX, so it outlives the seed-meta TTL.
@@ -174,7 +176,7 @@ test('a pair Redis refuses is published as one generation: neither key changes a
   const th = [JSON.parse(stored.get(`${KEY_PREFIX}TH:v1`)), JSON.parse(stored.get(`${PARTNERS_KEY_PREFIX}TH:v1`))];
   assert.equal(th[0].fetchedAt, th[1].fetchedAt);
   const m = meta();
-  assert.equal(m.recordCount, ROSTER_SIZE - 1);
+  assert.equal(m.recordCount, PROBED_SIZE - 1);
   assert.equal(m.countryCoverage.MY.state, 'cache_write_failed');
   assert.equal(m.countryCoverage.TH.state, 'observed');
   assert.equal(m.preserveStreaks.MY, 1);

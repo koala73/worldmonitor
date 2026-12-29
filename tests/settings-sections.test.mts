@@ -396,4 +396,29 @@ describe('settings sidebar search', () => {
     assert.deepEqual(ids(search('legal').groups), ['account', 'about']);
     assert.equal(search('mentions').hits, 1);
   });
+
+  it('finds dotted and dotless i in either case, whatever the system locale', () => {
+    const tr = { settings: { sections: { about: 'İletişim' }, keywords: { about: { 0: 'Işık' } } } };
+    const original = String.prototype.toLocaleLowerCase;
+    for (const system of ['en-US', 'tr-TR']) {
+      String.prototype.toLocaleLowerCase = function (this: string, locales?: Intl.LocalesArgument) {
+        return original.call(this, locales ?? system);
+      };
+      try {
+        const search = (q: string, ui: unknown) => ids(searchNav(buildNav(facts()), q, searchTerms(translate(ui))).groups);
+        for (const query of [
+          'iletişim', 'İLETİŞİM', 'İletişim'.normalize('NFD'), `${'İ'.toLowerCase()}letişim`,
+          'ışık', 'IŞIK', 'PRIVACY', 'privacy',
+        ]) {
+          assert.deepEqual(search(query, tr), ['account', 'about'], `${query} on ${system}`);
+        }
+        const hu = { settings: { keywords: { sources: { 0: 'hírek' } } } };
+        assert.deepEqual(search('hi\u0307\u0301rek', hu), ['account', 'sources'], `hi\\u0307\\u0301rek on ${system}`);
+        assert.deepEqual(search('API', EN), search('api', EN), `API on ${system}`);
+        assert.ok(search('api', EN).length > 1, `api finds a row on ${system}`);
+      } finally {
+        String.prototype.toLocaleLowerCase = original;
+      }
+    }
+  });
 });

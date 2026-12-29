@@ -23,6 +23,12 @@ import {
   type AnalystData,
 } from '../server/worldmonitor/market/v1/analyze-stock.ts';
 
+// The gateway always hands the handler its Request; the handler marks
+// provider acceptance on it for the direct-LLM quota.
+function handlerCtx() {
+  return { request: new Request('https://www.worldmonitor.app/api/market/v1/analyze-stock') } as never;
+}
+
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
@@ -279,11 +285,11 @@ describe('AnalyzeStockResponse marketSession / extended fields (#4922d)', () => 
   it('error/fallback responses carry the required marketSession field', async () => {
     // Yahoo upstream down → fetchYahooHistory null → buildEmptyAnalysisResponse
     globalThis.fetch = (async () => new Response('upstream down', { status: 503 })) as typeof fetch;
-    const failed = await analyzeStock({} as never, { symbol: 'AAPL', name: 'Apple', includeNews: false });
+    const failed = await analyzeStock(handlerCtx(), { symbol: 'AAPL', name: 'Apple', includeNews: false });
     assert.equal(failed.available, false);
     assert.equal(failed.marketSession, '');
 
-    const invalid = await analyzeStock({} as never, { symbol: '', name: '', includeNews: false });
+    const invalid = await analyzeStock(handlerCtx(), { symbol: '', name: '', includeNews: false });
     assert.equal(invalid.available, false);
     assert.equal(invalid.marketSession, '');
   });

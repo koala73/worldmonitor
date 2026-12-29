@@ -42,6 +42,7 @@ export interface NaturalEvent {
   canonicalAliases: string[];
   windAveragingPeriodMinutes?: number;
   agencyObservations: CycloneAgencyObservation[];
+  startedAt?: number;
 }
 
 export interface ForecastPoint {

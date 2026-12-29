@@ -21,6 +21,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { deriveActivationAccountKey } from '../shared/activation-account-key';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { build, type Plugin } from 'esbuild';
@@ -39,6 +40,7 @@ interface HarnessState {
   responseStatus: number;
   /** Bodies POSTed to /api/create-checkout. */
   requestBodies: Array<Record<string, unknown>>;
+  attempt?: { returnId?: string; buyerKey?: string };
   invocations: TauriInvocation[];
   /** WebView navigations — must stay empty on desktop. */
   assignedUrls: string[];
@@ -110,6 +112,7 @@ function installDocument(): void {
     value: {
       body,
       querySelector: () => null,
+      querySelectorAll: () => [],
       getElementById: () => null,
       createElement: () => ({
         className: '',
@@ -233,19 +236,29 @@ const stubSources: Record<string, string> = {
     export const openBillingPortal = async () => {};
     export const prereserveBillingPortalTab = () => null;
     export const requestProBusinessUpgrade = async () => { throw new Error('stub'); };
+    export const requestProAnnualSwitch = async () => { throw new Error('stub'); };
+    export const requestApiStarterSwitch = async () => { throw new Error('stub'); };
   `,
   './clerk': `
     export const getCurrentClerkUser = () => globalThis.__desktopCheckoutHarness.currentUser;
     export const getClerkToken = async () => 'tok_test';
     export const openSignIn = () => { globalThis.__desktopCheckoutHarness.signInCalls++; };
     export const initClerk = () => globalThis.__desktopCheckoutHarness.initClerk();
+    export const isClerkAuthEnabled = () => true;
+    export const isClerkReady = () => true;
+    export const getClerkHydrationError = () => null;
   `,
   './analytics': `
+    export const trackCheckoutHandoff = () => {};
+    export const isAnalyticsHeldForAccountRestore = () => false;
     export const trackCheckoutStart = (_productId, _authed, surface, _attribution, context) => (
       context ?? { eventSurface: surface, origin: { kind: 'dashboard' } }
     );
+    export const trackCheckoutUnavailable = () => {};
+    export const trackCheckoutEntitlementTimeout = () => {};
   `,
   './auth-state': `
+    export const getAuthState = () => ({ user: globalThis.__desktopCheckoutHarness.currentUser, isPending: false });
     export const subscribeAuthState = (listener) => {
       const h = globalThis.__desktopCheckoutHarness;
       h.onAuthState = listener;
@@ -259,7 +272,7 @@ const stubSources: Record<string, string> = {
     export * from './src/config/products.ts';
   `,
   './checkout-attempt': `
-    export const saveCheckoutAttempt = () => {};
+    export const saveCheckoutAttempt = (attempt) => { globalThis.__desktopCheckoutHarness.attempt = attempt; };
     export const loadCheckoutAttempt = () => null;
     export const clearCheckoutAttempt = () => {};
   `,
@@ -269,13 +282,18 @@ const stubSources: Record<string, string> = {
   './entitlements': `
     export const isEntitled = () => false;
     export const onEntitlementChange = () => () => {};
+    export const getEntitlementState = () => null;
+    export const getEntitlementVerificationStatus = () => 'pending';
   `,
   './checkout-banner-state': `
     export const CLASSIC_AUTO_DISMISS_MS = 5000;
     export const EXTENDED_UNLOCK_TIMEOUT_MS = 30000;
     export const ENTITLEMENT_POLL_MS = 1000;
     export const LATE_ACTIVATION_GRACE_MS = 300000;
+    export const CLERK_HYDRATION_RETRY_DELAYS_MS = [2000, 5000];
+    export const SIGN_IN_REQUIRED_SETTLE_MS = 2000;
     export const maskEmail = (email) => email ?? null;
+    export const setCheckoutActivationPending = () => {};
   `,
   './referral-capture': `
     export const loadActiveReferral = () => null;
@@ -630,7 +648,10 @@ describe('startCheckout on web is unchanged (#5911 regression guard)', () => {
     const [body] = globalThis.__desktopCheckoutHarness.requestBodies;
     // The variant host, NOT the canonical origin — this is what proves the
     // desktop swap is conditional rather than unconditional.
-    assert.equal(body?.returnUrl, 'https://tech.worldmonitor.app/dashboard?wm_checkout=return');
+    const attempt = globalThis.__desktopCheckoutHarness.attempt;
+    assert.equal(attempt?.buyerKey, deriveActivationAccountKey('user_1'));
+    assert.ok(attempt.returnId);
+    assert.equal(body?.returnUrl, `https://tech.worldmonitor.app/dashboard?wm_checkout=return&wm_checkout_attempt=${attempt.returnId}`);
   });
 });
 

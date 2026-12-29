@@ -108,6 +108,10 @@ const ON_DEMAND_CACHE_PROFILES = {
     browser: 'max-age=60, stale-while-revalidate=60, stale-if-error=60',
     cdn: 'public, s-maxage=60, stale-while-revalidate=60, stale-if-error=60',
   },
+  cyberIncidents: {
+    browser: 'max-age=300, stale-while-revalidate=300, stale-if-error=900',
+    cdn: 'public, s-maxage=1500, stale-while-revalidate=300, stale-if-error=600',
+  },
   liveVideoResolved: {
     browser: 'max-age=300, stale-while-revalidate=300, stale-if-error=1800',
     cdn: 'public, s-maxage=1800, stale-while-revalidate=300, stale-if-error=3600',
@@ -432,7 +436,7 @@ describe('parseBootstrapKeyTiers', () => {
   });
 
   it('throws when every tier set parses empty', () => {
-    const empty = ['FAST_KEY_NAMES', 'SLOW_KEY_NAMES', 'ON_DEMAND_KEY_NAMES']
+    const empty = ['FAST_KEY_NAMES', 'SLOW_KEY_NAMES', 'ON_DEMAND_KEY_NAMES', 'SLOW_SIZED_ON_DEMAND_KEY_NAMES']
       .map((name) => `const ${name} = new Set([\n]);`).join('\n');
     assert.throws(() => parseBootstrapKeyTiers(empty), /yielded no key tier assignments/);
   });

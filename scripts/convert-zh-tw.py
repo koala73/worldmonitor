@@ -115,6 +115,14 @@ KEY_OVERRIDES = {
         "popups.techEvent.days.inDays": {
             "天后": "天後",
         },
+        # "Cloud at point". OpenCC reads 有云 as the classical "it is said" and
+        # keeps 云; here it is 有 + 雲, "there is cloud".
+        "orbitalWatch.viewer.cloudAtPoint": {
+            "有云": "有雲",
+        },
+        "orbitalWatch.caption.clouded": {
+            "有云": "有雲",
+        },
     },
     "pro-test": {
         # "Is this only for conflict monitoring?" — 只 as "only", not a measure word.

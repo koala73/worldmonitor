@@ -38,6 +38,7 @@
 .oiv-reticle { position: absolute; z-index: 1; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 2px solid var(--green); border-radius: 50%; box-shadow: 0 0 0 1px var(--shadow-color), inset 0 0 0 1px var(--shadow-color); pointer-events: none; }
 .oiv-reticle::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--green); }
 .oiv-counter, .oiv-chip { position: absolute; padding: 3px 7px; background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--oiv-text); }
+.oiv-chip { max-width: calc(50% - 16px); }
 .oiv-counter { top: 12px; right: 12px; }
 .oiv-north { position: absolute; bottom: 12px; right: 12px; padding: 3px 7px; background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--oiv-text); font: 600 11px var(--font-mono); }
 .oiv-scale { position: absolute; bottom: 12px; left: 12px; padding: 3px 7px; background: color-mix(in srgb, var(--bg) 82%, transparent); }
@@ -66,7 +67,7 @@
 .oiv-slider .oiv-after { clip-path: inset(0 0 0 var(--oiv-divider, 50%)); }
 .oiv-slider::after { content: ''; position: absolute; top: 0; bottom: 0; left: var(--oiv-divider, 50%); width: 2px; margin-left: -1px; background: var(--green); pointer-events: none; }
 .oiv-chip-before { top: 12px; left: 12px; }
-.oiv-chip-after { top: 12px; right: 12px; }
+.oiv-chip-after { top: 12px; right: 12px; text-align: right; }
 .oiv-divider { display: block; width: 100%; height: 16px; margin: 12px 0 0; appearance: none; background: transparent; cursor: ew-resize; }
 /* A styled track, because the native one ignores the theme. */
 .oiv-divider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--border-strong); }
@@ -74,8 +75,9 @@
 .oiv-divider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%; background: var(--green); }
 .oiv-divider::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--green); }
 .oiv-dates { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--oiv-line); }
-.oiv-date { display: flex; justify-content: space-between; width: 100%; padding: 9px 10px; background: none; border: 0; border-bottom: 1px solid var(--oiv-line-soft); color: var(--oiv-dim); cursor: pointer; text-align: left; }
-.oiv-date-cloud { color: var(--oiv-dim); }
+.oiv-date { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; width: 100%; padding: 9px 10px; background: none; border: 0; border-bottom: 1px solid var(--oiv-line-soft); color: var(--oiv-dim); cursor: pointer; text-align: left; }
+.oiv-date-cloud { color: var(--oiv-dim); text-align: right; }
+.oiv-date > span:first-child { flex: none; white-space: nowrap; }
 .oiv-date-event { padding: 6px 10px; border-bottom: 1px solid var(--oiv-line-soft); border-left: 2px solid var(--yellow); color: var(--oiv-text); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 .oiv-event { margin: 8px 0 0; color: var(--oiv-text); }
 .oiv-toggle { margin-top: 12px; align-self: flex-start; }

@@ -16,7 +16,7 @@
  * It copies rather than symlinks: Node resolves a symlinked module through its
  * real path, which would find the repository's node_modules and hide the bug.
  *
- * Build the handler bundles first (build-sidecar-sebuf, build-sidecar-handlers).
+ * Build the handler bundles first (build-sidecar-handlers).
  * Run it with the Node the desktop ships, since that is what loads the routes.
  *
  * Run: node scripts/check-sidecar-shipped-routes.mjs [--root <repo-root>]
@@ -36,8 +36,7 @@ const SKIPPED_RESOURCES = new Set(['sidecar/node']);
 // stay cloud-preferred in the sidecar, which the check verifies, so the
 // desktop only tries it locally when the cloud cannot answer either.
 export const CLOUD_ONLY_ROUTES = new Map([
-  // Serves seeded Redis snapshots the desktop does not hold, and imports
-  // @vercel/functions and aws4fetch for its R2 shadow read.
+  // Serves seeded Redis snapshots the desktop does not hold.
   ['bootstrap.js', '/api/bootstrap'],
 ]);
 

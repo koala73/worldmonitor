@@ -48,7 +48,7 @@ export const LiveBriefCard = () => {
   const mixed = !live && (teasers.headlines.live || teasers.chokepoints.live || teasers.quotes.live);
   const pulseLabel = t('welcome.live.pulseBadge', { date: formatSnapshotDate(teasers.capturedAt) });
   const blockTag = (isLive: boolean) => (mixed ? (
-    <span className="ml-2 font-mono text-xs uppercase tracking-wider text-gray-400">
+    <span className="ml-2 font-mono text-xs text-wm-muted">
       {isLive ? t('welcome.live.liveBadge') : pulseLabel}
     </span>
   ) : null);
@@ -61,76 +61,83 @@ export const LiveBriefCard = () => {
   const disrupted = teasers.chokepoints.items.filter(c => c.status !== 'green').slice(0, 3);
 
   return (
-    <div className="bg-[#1a1d21] rounded-lg border border-[#35373b] overflow-hidden shadow-2xl lg:sticky lg:top-24">
-      <div className="bg-[#222529] px-4 py-3 border-b border-[#35373b] flex items-center gap-3">
-        <div className="w-3 h-3 rounded-full bg-red-500" />
-        <div className="w-3 h-3 rounded-full bg-yellow-500" />
-        <div className="w-3 h-3 rounded-full bg-green-500" />
-        <span className="ml-2 font-mono text-xs text-gray-400">#world-monitor-alerts</span>
+    <div className="bg-wm-card rounded-xl border border-wm-border overflow-hidden lg:sticky lg:top-24">
+      <div className="bg-wm-bg px-4 h-10 border-b border-wm-border flex items-center justify-between gap-3">
+        <span className="font-mono text-xs text-wm-muted truncate">#world-monitor-alerts</span>
+        {live ? (
+          <span className="inline-flex items-center gap-1.5 text-xs font-mono text-wm-green shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-wm-green" aria-hidden="true" />
+            {t('welcome.live.liveBadge')}
+          </span>
+        ) : mixed ? null : (
+          <span className="text-xs font-mono text-wm-muted shrink-0">
+            {pulseLabel}
+          </span>
+        )}
       </div>
       <div className="p-6 font-sans text-sm">
-        <div className="flex gap-4">
-          <div className="w-10 h-10 rounded bg-wm-green/20 flex items-center justify-center shrink-0">
-            <Globe className="w-6 h-6 text-wm-green" aria-hidden="true" />
+        <div className="flex items-center gap-3 pb-4 border-b border-wm-border">
+          <div className="w-8 h-8 rounded-lg bg-wm-raised border border-wm-border flex items-center justify-center shrink-0">
+            <Globe className="w-4 h-4 text-wm-green" strokeWidth={1.5} aria-hidden="true" />
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-2 mb-3">
-              <span className="font-bold text-gray-200">World Monitor</span>
-              <span className="text-xs text-gray-400 bg-gray-800 px-1 rounded">APP</span>
-              {stamp && <span className="text-xs text-gray-400">{stamp}</span>}
-              {live ? (
-                <span className="inline-flex items-center gap-1 text-xs font-mono uppercase tracking-wider text-wm-green">
-                  <span className="w-1.5 h-1.5 rounded-full bg-wm-green animate-pulse" aria-hidden="true" />
-                  {t('welcome.live.liveBadge')}
-                </span>
-              ) : mixed ? null : (
-                <span className="text-xs font-mono uppercase tracking-wider text-gray-400">
-                  {pulseLabel}
-                </span>
-              )}
+          <div className="min-w-0 flex items-baseline gap-2 flex-wrap">
+            <span className="font-medium text-wm-text">World Monitor</span>
+            <span className="font-mono text-xs text-wm-muted">App</span>
+            {stamp && <span className="font-mono text-xs text-wm-muted tabular-nums">{stamp}</span>}
+          </div>
+        </div>
+
+        <div className="divide-y divide-wm-border">
+          <div className="py-4">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <span className="font-mono text-xs text-wm-muted">{t('welcome.live.cardHeadlines')}</span>
+              {blockTag(teasers.headlines.live)}
             </div>
+            <ul className="space-y-2.5">
+              {teasers.headlines.items.slice(0, 3).map((h, i) => (
+                <li key={i} className="text-wm-text leading-snug">
+                  {h.url ? (
+                    <a href={h.url} target="_blank" rel="noopener noreferrer nofollow" className="hover:text-wm-green transition-colors">
+                      {h.title}
+                    </a>
+                  ) : h.title}
+                  <span className="block mt-0.5 font-mono text-xs text-wm-muted tabular-nums">
+                    {h.source}{mounted && h.publishedAt ? ` · ${timeAgo(h.publishedAt)}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
 
-            <div className="space-y-4">
-              <div className="pl-3 border-l-2 border-blue-500">
-                <span className="text-blue-400 font-bold text-xs uppercase tracking-wider">{t('welcome.live.cardHeadlines')}</span>{blockTag(teasers.headlines.live)}
-                <ul className="mt-1 space-y-2">
-                  {teasers.headlines.items.slice(0, 3).map((h, i) => (
-                    <li key={i} className="text-gray-300 leading-snug">
-                      {h.url ? (
-                        <a href={h.url} target="_blank" rel="noopener noreferrer nofollow" className="hover:text-white transition-colors">
-                          {h.title}
-                        </a>
-                      ) : h.title}
-                      <span className="block font-mono text-xs text-gray-400">
-                        {h.source}{mounted && h.publishedAt ? ` · ${timeAgo(h.publishedAt)}` : ''}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="pl-3 border-l-2 border-orange-500">
-                <span className="text-orange-400 font-bold text-xs uppercase tracking-wider">{t('welcome.live.cardChokepoints')}</span>{blockTag(teasers.chokepoints.live)}
-                <p className="text-sm text-gray-300 mt-1 leading-snug">
-                  {t('welcome.live.chokeSummary', { disrupted: teasers.chokepoints.disrupted, total: teasers.chokepoints.total })}
-                  {disrupted.length > 0 && `: ${disrupted.map(c => c.name).join(', ')}`}
-                </p>
-              </div>
-
-              <div className="pl-3 border-l-2 border-yellow-500">
-                <span className="text-yellow-400 font-bold text-xs uppercase tracking-wider">{t('welcome.live.cardMarkets')}</span>{blockTag(teasers.quotes.live)}
-                <ul className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
-                  {teasers.quotes.items.slice(0, 4).map(q => (
-                    <li key={q.symbol} className="flex justify-between gap-2 font-mono text-xs">
-                      <span className="text-gray-300 truncate">{q.display}</span>
-                      <span className={q.change > 0 ? 'text-wm-green' : q.change < 0 ? 'text-red-400' : 'text-gray-400'}>
-                        {formatChange(q.change)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+          <div className="py-4">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="inline-flex items-center gap-2 font-mono text-xs text-wm-muted">
+                <span className={`w-1.5 h-1.5 rounded-full ${disrupted.length > 0 ? 'bg-[#febc2e]' : 'bg-wm-green'}`} aria-hidden="true" />
+                {t('welcome.live.cardChokepoints')}
+              </span>
+              {blockTag(teasers.chokepoints.live)}
             </div>
+            <p className="text-sm text-wm-text leading-snug">
+              {t('welcome.live.chokeSummary', { disrupted: teasers.chokepoints.disrupted, total: teasers.chokepoints.total })}
+              {disrupted.length > 0 && `: ${disrupted.map(c => c.name).join(', ')}`}
+            </p>
+          </div>
+
+          <div className="pt-4">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="font-mono text-xs text-wm-muted">{t('welcome.live.cardMarkets')}</span>
+              {blockTag(teasers.quotes.live)}
+            </div>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5">
+              {teasers.quotes.items.slice(0, 4).map(q => (
+                <li key={q.symbol} className="flex justify-between gap-2 font-mono text-xs tabular-nums">
+                  <span className="text-wm-text truncate">{q.display}</span>
+                  <span className={q.change > 0 ? 'text-wm-green' : q.change < 0 ? 'text-[#e5484d]' : 'text-wm-muted'}>
+                    {formatChange(q.change)}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       </div>

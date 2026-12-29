@@ -24,6 +24,22 @@ export const PIZZA_INDEX_PAGE_PATH = '/blog/glossary/pentagon-pizza-index/';
 export const PIZZA_INDEX_STATUS_PATH = '/api/intelligence/v1/get-pizzint-status?public=1';
 export { MAX_PUBLISHED_PIZZA_INDEX_AGE_MS };
 
+/**
+ * Live title/description carrying the current level, stamped on the glossary
+ * page at request time (the built page keeps the static glossary meta).
+ * Null for anything that is not a labelled level, so the caller keeps the
+ * built head. Titles stay within the 60-char live-meta cap: the longest
+ * label ("Elevated Activity") renders 49 chars without the site suffix.
+ */
+export function pizzaIndexLiveMeta(reading) {
+  if (!reading || !Object.hasOwn(PIZZINT_LEVEL_LABELS, reading.level)) return null;
+  if (PIZZINT_LEVEL_LABELS[reading.level] !== reading.label) return null;
+  return {
+    title: `Pentagon Pizza Index: Level ${reading.level} (${reading.label})`,
+    description: `Pentagon Pizza Index at Level ${reading.level} (${reading.label}): live busyness at pizza venues near the Pentagon vs usual, how it is scored, and why it is not a forecast.`.slice(0, 160),
+  };
+}
+
 const FALLBACK_TEXT = 'The current level loads in your browser from World Monitor’s live feed, refreshed every 15 minutes.'
   + ' It also appears next to the pizza icon in the <a href="/dashboard">dashboard header</a>.';
 

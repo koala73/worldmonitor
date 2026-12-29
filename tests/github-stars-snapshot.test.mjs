@@ -133,7 +133,7 @@ describe('github stars snapshot lookup', () => {
       assert.equal(found.stargazers_count, 42);
       assert.throws(
         () => assertGithubStarsSnapshotFresh(found, '2026-09-04'),
-        /github-stars-2026-07-01\.json is 65 days old \(max \d+\); run npm run freeze:github-stars/,
+        /github-stars-2026-07-01\.json is 65 days old \(max \d+\) as of 2026-09-04; run npm run freeze:github-stars/,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -286,6 +286,33 @@ describe('github stars publishing check', () => {
       const today = new Date().toISOString().slice(0, 10);
       writeFileSync(join(snapshotsDir, `github-stars-${today}.json`), snapshot(today, 8));
       assert.match(check(), /GitHub star snapshot is fresh/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  // A release tag is published from an immutable tree, sometimes days after
+  // it was cut (v2.11.9: tagged 2026-11-26, published 2026-12-05). The
+  // publishing workflows pin the reference date to the tagged commit, so the
+  // check asks whether the snapshot was fresh when the release was cut.
+  it('measures age against SNAPSHOT_FRESHNESS_AS_OF when the workflow pins it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'wm-stars-as-of-'));
+    try {
+      const snapshotsDir = join(root, 'docs', 'snapshots');
+      mkdirSync(snapshotsDir, { recursive: true });
+      writeFileSync(join(snapshotsDir, 'github-stars-2026-01-01.json'), snapshot('2026-01-01', 7));
+      const check = (asOf) => execFileSync(
+        process.execPath,
+        [new URL('../scripts/github-stars-snapshot.mjs', import.meta.url).pathname],
+        { cwd: root, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, SNAPSHOT_FRESHNESS_AS_OF: asOf } },
+      );
+      assert.match(check('2026-01-20'), /GitHub star snapshot is fresh/);
+      assert.throws(() => check('2026-03-01'), {
+        status: 1,
+        stderr: /github-stars-2026-01-01\.json is 59 days old .*as of 2026-03-01/,
+      });
+      for (const invalid of ['yesterday', '2026-02-30', '2026-01-20T00:00:00Z']) {
+        assert.throws(() => check(invalid), { status: 1, stderr: /SNAPSHOT_FRESHNESS_AS_OF/ });
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

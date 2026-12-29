@@ -11,6 +11,7 @@ const location = z.object({ latitude, longitude });
 const earthquake = z.object({
   id: z.string(), place: z.string(), magnitude: z.number().finite(), depthKm: z.number().finite(),
   location, occurredAt: timestamp, sourceUrl: z.string(), source: z.string(), category: z.string().default(''),
+  agencyIds: z.record(z.string(), z.string()).default({}),
 }).passthrough();
 const event = z.object({
   id: z.string(), title: z.string(), lat: latitude, lon: longitude, date: timestamp,

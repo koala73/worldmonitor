@@ -6,7 +6,7 @@ import './styles/embed.css';
 import { initI18n } from '@/services/i18n';
 import { getEmbedPanelFreeTier } from '../shared/embed-panels';
 import { parseEmbedParams } from '@/embed/embed-url';
-import { waitForEmbeddingApiKey } from '@/embed/embed-credential';
+import { waitForEmbeddingCredential, type EmbedCredential } from '@/embed/embed-credential';
 import { fetchEmbedEntitlement } from '@/embed/embed-fetch';
 import { mountEmbedMapPanel } from '@/embed/panels/map';
 import { mountEmbedChokepointStrip } from '@/embed/panels/chokepoint-strip';
@@ -56,7 +56,7 @@ async function bootEmbed(): Promise<void> {
     // dropped while initI18n() fetches locale bundles. Started for EVERY panel
     // now, not just the paid-only ones: a tiered panel renders keylessly but
     // upgrades in place when a credential arrives, so it must be listening too.
-    const apiKeyPromise = waitForEmbeddingApiKey();
+    const credentialPromise = waitForEmbeddingCredential();
 
     await initI18n();
 
@@ -66,19 +66,21 @@ async function bootEmbed(): Promise<void> {
       return;
     }
 
-    let apiKey: string | null = null;
+    let credential: EmbedCredential | null = null;
     if (getEmbedPanelFreeTier(params.panel) === null) {
-      apiKey = await apiKeyPromise;
-      if (!apiKey) {
+      credential = await credentialPromise;
+      if (!credential) {
         mountError(root, 'This World Monitor panel requires an embedding API key from the partner account.');
         document.body.dataset.embedReady = 'error';
         return;
       }
-      const entitlement = await fetchEmbedEntitlement(params.panel, apiKey);
+      const entitlement = await fetchEmbedEntitlement(params.panel, credential);
       if (!entitlement.ok) {
-        const denied = entitlement.status === 403
-          ? 'The embedding account is not entitled to this World Monitor panel.'
-          : 'World Monitor could not verify the embedding API key for this panel.';
+        const denied = entitlement.body.error === 'origin_not_allowed'
+          ? 'This World Monitor embed key is not enabled for this website.'
+          : entitlement.status === 403
+            ? 'The embedding account is not entitled to this World Monitor panel.'
+            : 'World Monitor could not verify the embedding API key for this panel.';
         mountError(root, denied);
         document.body.dataset.embedReady = 'error';
         return;
@@ -88,13 +90,13 @@ async function bootEmbed(): Promise<void> {
 
     let destroy: (() => void) | undefined;
     if (params.panel === 'map') {
-      // Mounts free-tier first and upgrades if `apiKeyPromise` resolves, so a
-      // keyless embed never waits out the credential handshake.
-      destroy = await mountEmbedMapPanel(root, params, apiKeyPromise);
-    } else if (params.panel === 'chokepoint-strip') {
-      await mountEmbedChokepointStrip(root, apiKey ?? '');
-    } else if (params.panel === 'fear-greed') {
-      await mountEmbedFearGreed(root, apiKey ?? '');
+      // Mounts free-tier first and upgrades if `credentialPromise` resolves,
+      // so a keyless embed never waits out the credential handshake.
+      destroy = await mountEmbedMapPanel(root, params, credentialPromise);
+    } else if (credential && params.panel === 'chokepoint-strip') {
+      await mountEmbedChokepointStrip(root, credential);
+    } else if (credential && params.panel === 'fear-greed') {
+      await mountEmbedFearGreed(root, credential);
     }
 
     document.title = params.panel === 'map'

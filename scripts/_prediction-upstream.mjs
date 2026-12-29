@@ -5,8 +5,51 @@ const DEFAULT_KALSHI_MAX_PAGES = 5;
 const DEFAULT_KALSHI_MARKETS_PAGE_SIZE = 1000;
 const DEFAULT_KALSHI_SERIES_MARKET_MAX_PAGES = 5;
 
+// Kalshi meters unauthenticated reads by IP with a token bucket. Measured on
+// 2026-12-21 from its 429 headers: 600 tokens, refilling at about 200 per
+// second, and 100 per /markets request whatever its `limit`. That is a burst of
+// 6 and then 2 requests per second; 24 back-to-back series reads run at 4-5.
+const KALSHI_MARKETS_REQUEST_GAP_MS = 500;
+const KALSHI_RATE_LIMIT_RETRIES = 2;
+const KALSHI_RATE_LIMIT_DEFAULT_WAIT_MS = 3_000;
+const KALSHI_RATE_LIMIT_MAX_WAIT_MS = 5_000;
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 function requestHeaders(userAgent) {
   return { Accept: 'application/json', 'User-Agent': userAgent };
+}
+
+// Kalshi sends X-RateLimit-Reset (seconds until the bucket is full), not Retry-After.
+function kalshiRateLimitWaitMs(response) {
+  const header = response.headers.get('x-ratelimit-reset');
+  const seconds = header === null || header.trim() === '' ? Number.NaN : Number(header);
+  if (!Number.isFinite(seconds) || seconds < 0) return KALSHI_RATE_LIMIT_DEFAULT_WAIT_MS;
+  return Math.min(Math.ceil(seconds * 1000), KALSHI_RATE_LIMIT_MAX_WAIT_MS);
+}
+
+// GET a Kalshi JSON body after an optional wait. Only a 429 is retried: it was
+// not served, and the bucket refills in seconds. Every attempt gets a fresh
+// timeout, and none starts unless its wait and full timeout end by deadlineAtMs.
+async function fetchKalshiJson(url, {
+  fetchFn, userAgent, timeoutMs, sleep, waitMs = 0, deadlineAtMs = Number.POSITIVE_INFINITY, now = Date.now,
+}) {
+  let nextWaitMs = waitMs;
+  for (let attempt = 0; ; attempt += 1) {
+    if (now() + nextWaitMs + timeoutMs > deadlineAtMs) throw new Error('Kalshi time limit reached');
+    if (nextWaitMs > 0) await sleep(nextWaitMs);
+    const response = await fetchFn(url, {
+      headers: requestHeaders(userAgent),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (response.ok) return response.json();
+    if (response.status !== 429 || attempt >= KALSHI_RATE_LIMIT_RETRIES) {
+      throw new Error(`Kalshi HTTP ${response.status}`);
+    }
+    await response.body?.cancel().catch(() => {});
+    nextWaitMs = kalshiRateLimitWaitMs(response);
+    console.warn(`  [kalshi] HTTP 429 on /${new URL(url).pathname.split('/').pop()}; retry ${attempt + 1}/${KALSHI_RATE_LIMIT_RETRIES} in ${nextWaitMs}ms`);
+  }
 }
 
 export async function fetchPolymarketEventsByTag(tag, {
@@ -45,6 +88,7 @@ export async function fetchKalshiEvents({
   pageSize = DEFAULT_KALSHI_PAGE_SIZE,
   maxPages = DEFAULT_KALSHI_MAX_PAGES,
   onPageError,
+  sleep = defaultSleep,
 } = {}) {
   const events = [];
   const seenCursors = new Set();
@@ -60,12 +104,9 @@ export async function fetchKalshiEvents({
 
     let data;
     try {
-      const response = await fetchFn(`${baseUrl.replace(/\/$/, '')}/events?${params}`, {
-        headers: requestHeaders(userAgent),
-        signal: AbortSignal.timeout(timeoutMs),
+      data = await fetchKalshiJson(`${baseUrl.replace(/\/$/, '')}/events?${params}`, {
+        fetchFn, userAgent, timeoutMs, sleep,
       });
-      if (!response.ok) throw new Error(`Kalshi HTTP ${response.status}`);
-      data = await response.json();
       if (!Array.isArray(data?.events)) {
         throw new Error('Kalshi invalid payload: expected events array');
       }
@@ -90,14 +131,14 @@ export async function fetchKalshiSeries({
   baseUrl,
   userAgent,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  sleep = defaultSleep,
+  deadlineAtMs,
+  now,
 } = {}) {
   const params = new URLSearchParams({ include_volume: 'true' });
-  const response = await fetchFn(`${baseUrl.replace(/\/$/, '')}/series?${params}`, {
-    headers: requestHeaders(userAgent),
-    signal: AbortSignal.timeout(timeoutMs),
+  const data = await fetchKalshiJson(`${baseUrl.replace(/\/$/, '')}/series?${params}`, {
+    fetchFn, userAgent, timeoutMs, sleep, deadlineAtMs, now,
   });
-  if (!response.ok) throw new Error(`Kalshi HTTP ${response.status}`);
-  const data = await response.json();
   if (!Array.isArray(data?.series)) {
     throw new Error('Kalshi invalid payload: expected series array');
   }
@@ -113,6 +154,9 @@ export async function fetchKalshiMarketsBySeries(seriesTickers, {
   maxPagesPerSeries = DEFAULT_KALSHI_SERIES_MARKET_MAX_PAGES,
   maxRequests = Number.POSITIVE_INFINITY,
   onRequest,
+  sleep = defaultSleep,
+  deadlineAtMs,
+  now,
 } = {}) {
   const markets = [];
   const uniqueTickers = [...new Set((seriesTickers ?? [])
@@ -140,14 +184,12 @@ export async function fetchKalshiMarketsBySeries(seriesTickers, {
       });
       if (cursor) params.set('cursor', cursor);
 
+      const waitMs = requestCount > 0 ? KALSHI_MARKETS_REQUEST_GAP_MS : 0;
       requestCount += 1;
       onRequest?.({ requestCount, seriesTicker, page: page + 1 });
-      const response = await fetchFn(`${baseUrl.replace(/\/$/, '')}/markets?${params}`, {
-        headers: requestHeaders(userAgent),
-        signal: AbortSignal.timeout(timeoutMs),
+      const data = await fetchKalshiJson(`${baseUrl.replace(/\/$/, '')}/markets?${params}`, {
+        fetchFn, userAgent, timeoutMs, sleep, waitMs, deadlineAtMs, now,
       });
-      if (!response.ok) throw new Error(`Kalshi HTTP ${response.status}`);
-      const data = await response.json();
       if (!Array.isArray(data?.markets)) {
         throw new Error('Kalshi invalid payload: expected markets array');
       }
@@ -227,6 +269,7 @@ export async function fetchKalshiOrderbookDepths(tickers, {
         if (!response.ok) {
           const error = new Error(`Kalshi orderbooks HTTP ${response.status}`);
           if (response.status >= 400 && response.status < 500 && response.status !== 429) error.nonRetryable = true;
+          if (response.status === 429) error.retryAfterMs = kalshiRateLimitWaitMs(response);
           throw error;
         }
         const data = await response.json();

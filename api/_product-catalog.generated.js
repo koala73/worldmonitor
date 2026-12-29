@@ -27,7 +27,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": false,
       "dashboardAiCallsPerDay": 0,
       "travelRiskAssessment": false,
-      "description": "Core dashboard panels, Global news feed, Earthquake & weather alerts, Basic map view, 3 dashboard tabs"
+      "description": "Core dashboard panels, Global news feed, Earthquake & weather alerts, Every map layer except Resilience, 3 dashboard tabs, Open source: self-host it free with your own AI keys"
     },
     {
       "planKey": "pro_monthly",
@@ -43,7 +43,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": true,
       "dashboardAiCallsPerDay": 500,
       "travelRiskAssessment": false,
-      "description": "Everything in Free — panels, sources & followed countries uncapped, WM Analyst chat + AI stock analysis & backtesting, Cost-shock modelling & supply-chain stress tests, Intel memory — historical search, timelines & similar events, Physical metals divergence, minerals concentration & sovereign debt data, Scheduled AI digest + alert rules engine, MCP + SDK access for Claude Desktop & other AI clients (50 calls/day), Custom widgets & 10 dashboards (vs 3), Desktop key for the desktop app (2 keys), Personal license, 1 named user"
+      "description": "Everything in Free — panels, sources & followed countries uncapped, WM Analyst chat + AI stock analysis & backtesting, Cost-shock modelling & supply-chain stress tests, Intel memory — historical search, timelines & similar events, Physical metals divergence, minerals concentration & sovereign debt data, Scheduled AI digest + alert rules engine, Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day), Custom widgets & 10 dashboards (vs 3), Desktop key for the desktop app (2 keys), Personal license, 1 named user"
     },
     {
       "planKey": "pro_annual",
@@ -75,7 +75,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": true,
       "dashboardAiCallsPerDay": 2500,
       "travelRiskAssessment": true,
-      "description": "Everything in Pro, Use for client work, internal tools & reporting, Data export — CSV, JSON & PDF reports, 25 custom dashboards (vs 10), MCP + SDK: 250 calls/day (vs 50), Desktop key for the desktop app (3 keys), Priority support, Travel risk assessment drafts in the dashboard and over MCP, Commercial license included, 1 named user — not a shared login"
+      "description": "Everything in Pro, Use for client work, internal tools & reporting, Data export — CSV, JSON & PDF reports, 25 custom dashboards (vs 10), Live data in your AI clients: 250 MCP calls/day (vs 50), Desktop key for the desktop app (3 keys), Priority support, Travel risk assessment drafts in the dashboard and over MCP, Commercial license included, 1 named user — not a shared login"
     },
     {
       "planKey": "pro_business_annual",
@@ -107,7 +107,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": true,
       "dashboardAiCallsPerDay": 1000,
       "travelRiskAssessment": false,
-      "description": "Full Pro dashboard included (1 named user), REST API + official SDKs (npm, PyPI, RubyGems, Go), License / API key included, Real-time data streams, 60 requests/minute, 1,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3), Webhook notifications, Commercial use — internal only, not customer-facing"
+      "description": "Full Pro dashboard included (1 named user), REST API + official SDKs (npm, PyPI, RubyGems, Go), License / API key included, Event webhooks & scheduled alerts, 60 requests/minute, 1,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3), 5 webhook subscriptions · 500 deliveries/day, Commercial use — internal only, not customer-facing"
     },
     {
       "planKey": "api_starter_annual",
@@ -139,7 +139,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": true,
       "dashboardAiCallsPerDay": 10000,
       "travelRiskAssessment": true,
-      "description": "Everything in API Starter, R1–R3 redistribution rights for customer-facing products, 300 requests/minute, 10,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3), 5 Pro licenses — invite users at any corporate email domain, Shared team dashboards, Priority support, Travel risk assessment drafts in the dashboard and over MCP, Commercial use — in your customer-facing products"
+      "description": "Everything in API Starter, R1–R3 redistribution rights for customer-facing products, 300 requests/minute · 25 webhook subscriptions (5,000 deliveries/day), 10,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3), 5 Pro licenses — invite users at any corporate email domain, Shared team dashboards, Priority support, Travel risk assessment drafts in the dashboard and over MCP, Commercial use — in your customer-facing products"
     },
     {
       "planKey": "api_business_annual",
@@ -171,34 +171,34 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": false,
       "dashboardAiCallsPerDay": 10000,
       "travelRiskAssessment": true,
-      "description": "Everything in Pro + API, Shared team dashboards, 10,000 API requests a day, more by contract, Dedicated support, Custom integrations, SLA guarantee (by contract), On-premise option, Data processing agreement (DPA), Purchase-order billing, SAML SSO and SCIM (by contract), Custom security and privacy settings, Fully white-labeled — with or without revenue sharing, Travel risk assessment drafts in the dashboard and over MCP"
+      "description": "Everything in Pro + API, Shared team dashboards, 10,000 API requests a day & custom webhook/feed limits (more by contract), Dedicated support, Custom integrations, SLA guarantee (by contract), On-premise option, Data processing agreement (DPA), Purchase-order billing, SAML SSO and SCIM (by contract), Custom security and privacy settings, Fully white-labeled — with or without revenue sharing, Travel risk assessment drafts in the dashboard and over MCP"
     }
   ],
   "heroProofStats": {
-    "mapLayers": 60,
-    "feeds": 966,
-    "providers": 1360,
+    "mapLayers": 63,
+    "feeds": 989,
+    "providers": 1401,
     "alertOrigins": 5
   },
   "depthProofStats": {
-    "mapLayers": 60,
-    "feeds": 966,
-    "providers": 1360,
+    "mapLayers": 63,
+    "feeds": 989,
+    "providers": 1401,
     "alertOrigins": 5,
     "chokepoints": 13,
     "instabilityCountries": 31,
-    "resilienceRanked": 169,
+    "resilienceRanked": 170,
     "submarineCables": 98,
     "pipelinesLng": 159,
-    "aiDatacenters": 313,
+    "aiDatacenters": 469,
     "hotspots": 29,
     "stockExchanges": 29,
     "mcpTools": 100,
-    "commands": 626,
+    "commands": 630,
     "languages": 28
   },
   "resilienceCoverage": {
-    "ranked": 169,
+    "ranked": 170,
     "universe": 196
   }
 };
@@ -260,8 +260,9 @@ export const TIER_CONFIG = {
       "Core dashboard panels",
       "Global news feed",
       "Earthquake & weather alerts",
-      "Basic map view",
-      "3 dashboard tabs"
+      "Every map layer except Resilience",
+      "3 dashboard tabs",
+      "Open source: self-host it free with your own AI keys"
     ],
     "planLimits": {
       "apiRequestsPerDay": 0,
@@ -271,6 +272,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 0,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 0,
+      "webhookDeliveriesPerDay": 0,
       "mcpDailyBudgetSharedWithRest": false
     },
     "maxDashboards": 3,
@@ -290,7 +293,7 @@ export const TIER_CONFIG = {
       "Intel memory — historical search, timelines & similar events",
       "Physical metals divergence, minerals concentration & sovereign debt data",
       "Scheduled AI digest + alert rules engine",
-      "MCP + SDK access for Claude Desktop & other AI clients (50 calls/day)",
+      "Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day)",
       "Custom widgets & 10 dashboards (vs 3)",
       "Desktop key for the desktop app (2 keys)"
     ],
@@ -306,6 +309,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 60,
       "desktopKeyRequestsPerDay": 7500,
       "desktopKeyBurstPerMinute": 120,
+      "webhookSubscriptionsMax": 0,
+      "webhookDeliveriesPerDay": 25,
       "mcpDailyBudgetSharedWithRest": false
     },
     "maxDashboards": 10,
@@ -321,7 +326,7 @@ export const TIER_CONFIG = {
       "Use for client work, internal tools & reporting",
       "Data export — CSV, JSON & PDF reports",
       "25 custom dashboards (vs 10)",
-      "MCP + SDK: 250 calls/day (vs 50)",
+      "Live data in your AI clients: 250 MCP calls/day (vs 50)",
       "Desktop key for the desktop app (3 keys)",
       "Priority support",
       "Travel risk assessment drafts in the dashboard and over MCP"
@@ -338,6 +343,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 60,
       "desktopKeyRequestsPerDay": 7500,
       "desktopKeyBurstPerMinute": 120,
+      "webhookSubscriptionsMax": 0,
+      "webhookDeliveriesPerDay": 50,
       "mcpDailyBudgetSharedWithRest": false
     },
     "maxDashboards": 25,
@@ -352,10 +359,10 @@ export const TIER_CONFIG = {
       "Full Pro dashboard included (1 named user)",
       "REST API + official SDKs (npm, PyPI, RubyGems, Go)",
       "License / API key included",
-      "Real-time data streams",
+      "Event webhooks & scheduled alerts",
       "60 requests/minute",
       "1,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
-      "Webhook notifications"
+      "5 webhook subscriptions · 500 deliveries/day"
     ],
     "highlightFeatures": [
       "Commercial use — internal only, not customer-facing"
@@ -368,6 +375,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 60,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 5,
+      "webhookDeliveriesPerDay": 500,
       "mcpDailyBudgetSharedWithRest": true
     },
     "maxDashboards": 25,
@@ -381,7 +390,7 @@ export const TIER_CONFIG = {
     "features": [
       "Everything in API Starter",
       "R1–R3 redistribution rights for customer-facing products",
-      "300 requests/minute",
+      "300 requests/minute · 25 webhook subscriptions (5,000 deliveries/day)",
       "10,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
       "5 Pro licenses — invite users at any corporate email domain",
       "Shared team dashboards",
@@ -399,6 +408,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 300,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 25,
+      "webhookDeliveriesPerDay": 5000,
       "mcpDailyBudgetSharedWithRest": true
     },
     "maxDashboards": 100,
@@ -412,7 +423,7 @@ export const TIER_CONFIG = {
     "features": [
       "Everything in Pro + API",
       "Shared team dashboards",
-      "10,000 API requests a day, more by contract",
+      "10,000 API requests a day & custom webhook/feed limits (more by contract)",
       "Dedicated support",
       "Custom integrations",
       "SLA guarantee (by contract)",
@@ -432,6 +443,8 @@ export const TIER_CONFIG = {
       "mcpBurstRequestsPerMinute": 300,
       "desktopKeyRequestsPerDay": 0,
       "desktopKeyBurstPerMinute": 0,
+      "webhookSubscriptionsMax": 25,
+      "webhookDeliveriesPerDay": 5000,
       "mcpDailyBudgetSharedWithRest": true
     },
     "maxDashboards": -1,

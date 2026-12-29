@@ -1,0 +1,12 @@
+{
+  "name": "worldmonitor-resilience-validation-runtime",
+  "private": true,
+  "description": "The one runtime dependency of Dockerfile.seed-bundle-resilience-validation. Installed with npm ci --ignore-scripts from the committed lockfile so the image never resolves a dependency range at build time. The overrides keep the tree identical to the tsx tree in scripts/package-lock.json.",
+  "dependencies": {
+    "tsx": "4.21.0"
+  },
+  "overrides": {
+    "esbuild": "0.28.1",
+    "get-tsconfig": "4.13.7"
+  }
+}
