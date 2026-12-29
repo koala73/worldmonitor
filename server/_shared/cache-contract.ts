@@ -40,6 +40,10 @@ export function getRpcNoStoreReasonFromPayload(
     && Array.isArray(payload.sources)
     && payload.sources.some(source => isRecord(source) && source.status !== 'ok')) return 'degraded';
 
+  // fetchedAt 0: never published or expired, so a CDN must not keep the empty list.
+  if (options.pathname === '/api/infrastructure/v1/list-internet-connectivity'
+    && payload.fetchedAt === 0) return 'data-unavailable';
+
   if (options.pathname === SCENARIO_STATUS_PATH && nonEmptyString(payload.status)) {
     const status = payload.status.trim().toLowerCase();
     if (!SCENARIO_TERMINAL_STATUSES.has(status)) return 'nonterminal';

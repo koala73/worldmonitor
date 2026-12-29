@@ -9,7 +9,7 @@
  *
  * The CDN keeps the result, so visitors rarely wait for this function. The
  * brief never holds the page back: without one in time, the built page goes
- * out unchanged and is kept only briefly, and the app paints the brief itself.
+ * out unchanged, and the app paints the brief itself.
  */
 import { isAcceptedInsightsSnapshot } from '../shared/insights-snapshot.js';
 import { DASHBOARD_SEARCH_HEADER, SHELL_BRIEF_MARKER, shellBriefScript, shellBriefText } from '../shared/shell-brief';
@@ -27,16 +27,18 @@ const BRIEF_TIMEOUT_MS = 600;
 // Must pass the middleware bot gate: no BOT_UA token, at least 10 chars.
 const USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitorDashboardShell/1.0)';
 
-// Browsers always revalidate and Cloudflare keeps ten minutes, as for the
-// static page. Vercel keeps serving its copy while it refreshes, so a visitor
-// waits for this function only on a server that has no copy at all. The page
-// script drops a brief older than an hour.
+// Browsers always revalidate. Cloudflare keeps a page for one minute and then
+// refetches it from Vercel; Vercel keeps it for one minute and serves its copy
+// while it refreshes, so a visitor waits for this function only on a server
+// that has no copy at all. A quiet Vercel region can therefore hand out one
+// copy older than a minute before it refreshes. One minute because the seeder
+// rewrites the brief about every ten minutes, and the app's fast tier (served
+// from Cloudflare KV, normally at most about 3 minutes behind Redis) carries
+// the same key: a page kept for ten minutes (#13100) showed one brief in the
+// skeleton and a different one when the panel hydrated. A page without a
+// brief is kept the same way. The page script drops a brief older than an
+// hour.
 const PAGE_CACHE = {
-  'Cache-Control': 'public, max-age=0, must-revalidate',
-  'CDN-Cache-Control': 'public, s-maxage=600, stale-while-revalidate=60',
-  'Vercel-CDN-Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3000',
-};
-const NO_BRIEF_CACHE = {
   'Cache-Control': 'public, max-age=0, must-revalidate',
   'CDN-Cache-Control': 'public, s-maxage=60, stale-while-revalidate=60',
   'Vercel-CDN-Cache-Control': 'public, s-maxage=60, stale-while-revalidate=3000',
@@ -112,7 +114,7 @@ export default async function handler(
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'X-WM-Shell-Brief': included ? 'included' : 'none',
-      ...(included ? PAGE_CACHE : NO_BRIEF_CACHE),
+      ...PAGE_CACHE,
     },
   });
 }

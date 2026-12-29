@@ -7,6 +7,7 @@
  */
 
 import { getRpcBaseUrl } from '@/services/rpc-client';
+import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import type { ListInternetConnectivityResponse, ListInternetDdosAttacksResponse, ListInternetOutagesResponse, ListInternetTrafficAnomaliesResponse, ListServiceStatusesResponse, InternetOutage as ProtoOutage, ServiceStatus as ProtoServiceStatus } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
 import type { InternetOutage } from '@/types';
 import { createCircuitBreaker, type BreakerDataState } from '@/utils/circuit-breaker';
@@ -19,6 +20,8 @@ import { combineAbortSignals, createTimeoutSignal } from '@/services/timeout-sig
 // ---- Client + Circuit Breakers ----
 
 const client = new InfrastructureServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
+// Every caller gets the same reachability list, so read the shared public URL that the CDN can serve.
+const publicClient = new InfrastructureServiceClient(getRpcBaseUrl(), { fetch: publicRpcFetch });
 const outageBreaker = createCircuitBreaker<ListInternetOutagesResponse>({ name: 'Internet Outages', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
 const statusBreaker = createCircuitBreaker<ListServiceStatusesResponse>({ name: 'Service Statuses', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
 const ddosBreaker = createCircuitBreaker<ListInternetDdosAttacksResponse>({ name: 'DDoS Attacks', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
@@ -227,7 +230,7 @@ export async function fetchTrafficAnomalies(country?: string): Promise<ListInter
  */
 export async function fetchInternetConnectivity(): Promise<ListInternetConnectivityResponse> {
   return connectivityBreaker.execute(async () => {
-    const response = await client.listInternetConnectivity({ country: '' }, { signal: createTimeoutSignal(15_000) });
+    const response = await publicClient.listInternetConnectivity({ country: '' }, { signal: createTimeoutSignal(15_000) });
     if (!isConnectivityResponse(response)) throw new Error('Invalid internet connectivity response');
     return response;
   }, emptyConnectivityFallback, { shouldCache: isConnectivityResponse });

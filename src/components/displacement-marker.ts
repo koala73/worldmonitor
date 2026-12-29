@@ -1,5 +1,6 @@
 import { geoInterpolate } from 'd3-geo';
 import type { DisplacementFlow, DisplacementEventsData, InternalDisplacementData } from '@/services/displacement';
+import { DTM_REGION_POINTS_CREDIT_HTML } from '@/services/displacement/internal';
 import { getCurrentLanguageTag, getLocale, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
 
@@ -22,6 +23,8 @@ export interface DisplacementMarker {
   label: string;
   details: DisplacementDetail[];
   source: string;
+  /** Trusted markup: extra popup credit for where the coordinates come from; kept out of the marker's spoken label. */
+  pointsCreditHtml?: string;
   route?: [[number, number], [number, number]];
 }
 
@@ -58,17 +61,18 @@ function details(...rows: Array<[label: string, value: string | undefined]>): Di
 
 export function internalDisplacementMarkers(data: InternalDisplacementData): DisplacementMarker[] {
   const source = t('components.deckgl.tooltip.sourceIomDtm');
+  const pointsCreditHtml = DTM_REGION_POINTS_CREDIT_HTML;
   const label = t('components.deckgl.tooltip.internallyDisplaced');
   const operation = t('popups.displacement.operation');
   const reportDate = t('popups.displacement.reportDate');
   return [
     ...data.routes.flatMap(r => routeMarker({
       kind: 'dtm-route', badge: 'idps', count: r.idps, color: '#b482ff', title: `${r.originName} → ${r.destinationName}`,
-      label, source, details: details([t('components.displacement.country'), r.countryName], [operation, r.operation], [reportDate, r.reportingDate]),
+      label, source, pointsCreditHtml, details: details([t('components.displacement.country'), r.countryName], [operation, r.operation], [reportDate, r.reportingDate]),
     }, r.originLat, r.originLon, r.destinationLat, r.destinationLon)),
     ...data.regions.filter(r => validPosition(r.lat, r.lon) && validCount(r.idps)).map(r => ({
       kind: 'dtm-region' as const, badge: 'idps' as const, lat: r.lat, lon: r.lon, count: r.idps, color: '#b482ff',
-      title: `${r.name}, ${r.countryName}`, label, source, details: details([operation, r.operation], [reportDate, r.reportingDate]),
+      title: `${r.name}, ${r.countryName}`, label, source, pointsCreditHtml, details: details([operation, r.operation], [reportDate, r.reportingDate]),
     })),
   ];
 }
@@ -130,6 +134,6 @@ export function renderDisplacementPopup(item: DisplacementMarker): string {
         ${popupStat(sentenceCase(item.label), item.count.toLocaleString(getLocale()))}
         ${item.details.map(detail => popupStat(detail.label, detail.value)).join('')}
       </div>
-      <div class="popup-attribution">${escapeHtml(item.source)}</div>
+      <div class="popup-attribution">${escapeHtml(item.source)}${item.pointsCreditHtml ? ` · ${item.pointsCreditHtml}` : ''}</div>
     </div>`;
 }

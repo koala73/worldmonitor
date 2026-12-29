@@ -113,6 +113,7 @@ describe('createPipelineRoutesLoader', () => {
     let reloads = 0;
     installChunkReloadGuard('test-build-hash', {
       eventTarget: target,
+      fetch: async () => new Response('', { status: 404 }),
       storages: [storage],
       reload: () => { reloads++; },
     });

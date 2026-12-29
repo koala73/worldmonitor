@@ -1,7 +1,7 @@
 ---
 title: "Tests pinned to the rolling live-pulse capture fail the weekly refresh that replaces it"
 date: 2026-10-12
-last_updated: 2026-11-01
+last_updated: 2026-12-28
 category: test-failures
 module: crawlable-pulse-refresh
 problem_type: test_failure
@@ -19,6 +19,8 @@ tags: [crawlable-pulse, weekly-refresh, snapshot-pinning, test-fixture-drift, ho
 ---
 
 # Tests pinned to the rolling live-pulse capture fail the weekly refresh that replaces it
+
+> **Current rule (2026-12-28):** inside `node:test`, `resolveLatestLivePulseSnapshotPath()` returns the frozen fixture, so a unit test cannot see the capture. See [Tests no longer read the capture](#tests-no-longer-read-the-capture-2026-12-28). The per-test advice in the older sections is kept as history.
 
 ## Problem
 
@@ -59,7 +61,29 @@ The prevention list above did not stop the sixth instance. PR #9693 failed on `d
 
 `scripts/rehearse-crawlable-pulse-refresh.mjs` moves those values first. It writes a drifted copy of the committed capture (re-dated to today, every `vN` methodology version bumped, CII readings rotated across scored countries, chokepoint readings rotated across chokepoints) and runs the refresh workflow's own `Rebuild published artifacts` and `Verify published artifacts` steps, parsed from `crawlable-pulse-refresh.yml`. `crawlable-pulse-rehearsal.yml` runs it on every PR that touches the capture, the corpus generators, or a verify test, and `tests/rehearse-crawlable-pulse-refresh.test.mjs` fails if the verify list gains a test that the rehearsal's path filter misses. Run against `main` before the fix, it failed on exactly the `v8` pin using only the old v8 capture, so it would have caught the pin on #7491.
 
-When the rehearsal fails, run `node scripts/rehearse-crawlable-pulse-refresh.mjs --keep` locally to inspect the drifted capture and rebuilt pages, then `git restore . && git clean -fd docs/snapshots` to undo.
+When the rehearsal fails, run `node scripts/rehearse-crawlable-pulse-refresh.mjs --keep` locally to inspect the drifted capture and rebuilt pages, then `git restore . && git clean -fd docs/snapshots && npm run build:pro` to undo. The rebuild matters: `public/pro` is ignored by git, so without it the local `/pro` tests read a page built from the drifted capture.
+
+## Tests no longer read the capture (2026-12-28)
+
+The rehearsal did not stop the failures either. It moves the dimensions somebody listed, and each new failure was a dimension nobody had. The logs of eight failed weekly runs from 2026-10-12 to 2026-12-28 survive, and in all eight the capture was correct and a test was wrong:
+
+- Four compared the fixture's shape with the committed capture (10-19, 11-09, 11-23, 12-07).
+- Two pinned a value (10-12, 10-26).
+- Two asserted wording from a render branch the new capture was the first to reach (11-30, 12-28). On 12-28 the forecast cohort became measurable, the accuracy audit lifted, and `Brier of 0.220` became a different sentence.
+
+The common cause is that unit tests took live data as input. Now they do not. Inside `node:test` (`NODE_TEST_CONTEXT`), `resolveLatestLivePulseSnapshotPath()` for this repository returns `tests/fixtures/crawlable-live-pulse-fixture.json`, so every generator a test runs reads the fixture by default. Builds, the refresh and the freshness check still read the newest capture.
+
+- **Content assertions** run on output built from the fixture. If a render branch needs a state the fixture lacks, build that state in the test.
+- **Sync checks** ("the committed `llms-full.txt` matches what the generator writes") must read the capture. They call `resolveCommittedLivePulseSnapshotPath()` and compare whole outputs, never a literal.
+- **The fixture's shape** is held to the producer, not to the capture: `tests/freeze-crawlable-live-pulse.test.mjs` runs the freeze against stubbed responses and compares shapes, so a new field fails on the PR that adds it to the freeze.
+- **The rehearsal** still covers what is left: the build, and tests that read committed derived files.
+
+Proof: the 2026-12-28 capture, which had failed the refresh, passes every consumer suite with no test edited for it. So does a drifted copy of it with an unlisted extra key and tracking parameters added to every publisher URL.
+
+Two paths to live data remain, both on purpose:
+
+- The freeze suite checks invariants of the committed scorecard section, such as no measurement dated after the read that captured it. A failure there means bad data.
+- The built `/pro` tests read a welcome page prerendered from the committed `teasers.json`. The refresh did not build `/pro`, so those tests skipped in verify and failed on the PR: on 12-28 a ban on `utm_*` matched a publisher's own link. The verify step now builds `/pro` first, and the rehearsal puts tracking parameters on every publisher link.
 
 ## The monthly resilience snapshot (2026-11-01)
 

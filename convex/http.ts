@@ -20,7 +20,7 @@ import { channelTypeValidator, USER_PREFS_WRITE_RATE_LIMIT } from "./constants";
 import { ALERT_CAPABILITY_VIOLATION_CODES, ALERT_UPGRADE_URL } from "../shared/alert-capabilities";
 import { isRuleEnabledIntent, type RuleSaveResult } from "../shared/alert-rule-shape";
 import { isPreferenceVariant } from "../shared/cloud-preferences-contract";
-import { normalizeAgentClientSource } from "../shared/agent-client-source";
+import { normalizeAgentClientSource, normalizeMcpClientName } from "../shared/agent-client-source";
 import { parseWelcomeExperiment } from "../shared/welcome-experiment-contract";
 import { parseCheckoutAuthExperiment } from "../shared/checkout-auth-experiment";
 import { normalizeAcquisitionSource } from "../shared/acquisition-source";
@@ -2682,6 +2682,7 @@ http.route({
       attributionSource?: string;
       checkoutChannel?: unknown;
       mcpClientSource?: unknown;
+      mcpClientName?: unknown;
       acquisition?: unknown;
       welcomeExperiment?: unknown;
       authExperiment?: unknown;
@@ -2715,6 +2716,7 @@ http.route({
           attributionSource: body.attributionSource,
           ...(body.checkoutChannel === "mcp" ? { checkoutChannel: "mcp" as const } : {}),
           mcpClientSource: normalizeAgentClientSource(body.mcpClientSource),
+          mcpClientName: normalizeMcpClientName(body.mcpClientName) ?? undefined,
           acquisition: normalizeAcquisitionSource(body.acquisition) ?? undefined,
           welcomeExperiment: parseWelcomeExperiment(body.welcomeExperiment),
           authExperiment: parseCheckoutAuthExperiment(body.authExperiment),

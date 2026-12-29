@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import handler from '../api/dashboard-shell.ts';
 import middleware from '../middleware.ts';
 import { SHELL_BRIEF_MARKER } from '../shared/shell-brief.ts';
+import { DASHBOARD_EDGE_CACHE_CONTROL } from './helpers/edge-cache-control.mjs';
 
 const ROOT = new URL('..', import.meta.url);
 const INDEX_HTML = readFileSync(new URL('index.html', ROOT), 'utf8');
@@ -76,6 +77,29 @@ describe('GET /api/dashboard-shell', () => {
     // Nothing else on the page changes.
     assert.equal(html.replace(script!, SHELL_BRIEF_MARKER), INDEX_HTML);
     assert.deepEqual(calls.sort(), [`${REDIS_URL}/get/news%3Ainsights%3Av1`, 'https://www.worldmonitor.app/dashboard.html']);
+  });
+
+  it('tells both CDNs a page with a brief is fresh for at most a minute (#13100)', async () => {
+    // The seeder rewrites the brief about every ten minutes. A page cached for
+    // ten minutes showed one brief in the skeleton and a different one when
+    // the panel hydrated. This bounds the advertised freshness, not the age of
+    // every served copy: Vercel can still serve one stale copy while it
+    // refreshes.
+    stubUpstreams();
+    const response = await handler(new Request(SHELL_URL));
+    assert.equal(response.headers.get('x-wm-shell-brief'), 'included');
+    for (const header of ['cdn-cache-control', 'vercel-cdn-cache-control']) {
+      const value = response.headers.get(header) ?? '';
+      const maxAge = Number(value.match(/s-maxage=(\d+)/)?.[1]);
+      assert.ok(maxAge > 0 && maxAge <= 60, `${header}: ${value}`);
+      assert.match(value, /stale-while-revalidate=\d+/, `${header} must serve stale while it refreshes`);
+    }
+  });
+
+  it('sends the edge cache header the live sweep expects from production', async () => {
+    stubUpstreams();
+    const response = await handler(new Request(SHELL_URL));
+    assert.equal(response.headers.get('cdn-cache-control'), DASHBOARD_EDGE_CACHE_CONTROL);
   });
 
   it('keeps brief text that looks like markup or a replacement pattern inside the script', async () => {

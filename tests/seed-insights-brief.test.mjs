@@ -1595,3 +1595,108 @@ describe('low-credibility single-source attribution (#11274)', () => {
     assert.equal(out.brief.lines[0].text, 'According to WAFA English, four Palestinians were killed in Gaza City [1]');
   });
 });
+
+// #13101: when the repair drops the lead's opening sentence, the survivor that
+// now opens the brief can begin with a connective that pointed back at it.
+// Production 2026-12-28 published "Meanwhile, the US sought direct talks…".
+describe('lead repair does not open the brief on an orphaned connective (#13101)', () => {
+  const stories = [
+    { primaryTitle: 'Russia rejected a permanent ceasefire in Ukraine', primarySource: 'Reuters', sources: ['Reuters', 'AP News'] },
+    { primaryTitle: 'US sought direct talks with Iran in a letter Tehran ignored', primarySource: 'BBC', sources: ['BBC', 'Reuters'] },
+  ];
+  const compose = (lead) => composeSynthesizedBriefResult(
+    JSON.stringify({ lead, lines: stories.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })) }),
+    stories,
+    { validatorMode: 'enforce' },
+  );
+
+  for (const connective of ['Meanwhile,', 'However,', 'Moreover,', 'Simultaneously,', 'In addition,', 'At the same time,', 'By contrast,', 'Still,', 'In the meantime,', 'Meanwhile ,', 'At  the same time,', 'In\u00a0addition,']) {
+    it(`strips "${connective}" from the new opening sentence after a drop`, () => {
+      // Sentence 1 is uncited, so the repair drops it.
+      const result = compose(`Russia rejected a permanent ceasefire. ${connective} the US sought direct talks with Iran [2].`);
+      assert.equal(result.brief.droppedLeadSentences, 1);
+      assert.equal(result.brief.lead, 'The US sought direct talks with Iran [2].');
+    });
+  }
+
+  it('keeps a mixed-case name as written when it becomes the opener', () => {
+    const named = [stories[0], { primaryTitle: 'eBay expanded sales in Iran despite US sanctions', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Meanwhile, eBay expanded sales in Iran [2].',
+        lines: named.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      named,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.lead, 'eBay expanded sales in Iran [2].');
+  });
+
+  it('keeps a connective that still has an accepted sentence before it', () => {
+    const result = compose('Russia rejected a permanent ceasefire in Ukraine [1]. Analysts expect escalation. Meanwhile, the US sought direct talks with Iran [2].');
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'Russia rejected a permanent ceasefire in Ukraine [1]. Meanwhile, the US sought direct talks with Iran [2].');
+  });
+
+  it('leaves an intact lead byte-identical, even when it opens on a connective', () => {
+    const lead = 'Meanwhile, Russia rejected a permanent ceasefire in Ukraine [1] and the US sought direct talks with Iran [2].';
+    const result = compose(lead);
+    assert.equal(result.brief.droppedLeadSentences, 0);
+    assert.equal(result.brief.lead, lead);
+  });
+
+  it('keeps a comma-less "Meanwhile" that is the subject, not a connective', () => {
+    // Meanwhile is also a company name; without a comma it can be the subject.
+    const named = [stories[0], { primaryTitle: 'Meanwhile expands insurance sales in Canada', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Meanwhile expands insurance sales in Canada [2].',
+        lines: named.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      named,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'Meanwhile expands insurance sales in Canada [2].');
+  });
+
+  it('keeps "Meanwhile," when the cited headline names a company Meanwhile', () => {
+    const named = [stories[0], { primaryTitle: 'Meanwhile expands insurance sales in Canada', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Meanwhile, an insurer, expands insurance sales in Canada [2].',
+        lines: named.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      named,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'Meanwhile, an insurer, expands insurance sales in Canada [2].');
+  });
+
+  it('still strips a connective that a Title Case headline happens to contain', () => {
+    const titled = [stories[0], { primaryTitle: 'US Still Seeks Direct Talks With Iran', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Still, the US sought direct talks with Iran [2].',
+        lines: titled.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      titled,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.lead, 'The US sought direct talks with Iran [2].');
+  });
+
+  it('never leaves a bare citation as the opener', () => {
+    const result = compose('Analysts expect escalation. Meanwhile, [2]. Russia rejected a permanent ceasefire in Ukraine [1].');
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.doesNotMatch(result.brief.lead, /^\[/);
+  });
+
+  it('does not strip "However" when it opens a clause rather than linking back', () => {
+    // No comma: "However the US responds" means "in whatever way", not "but".
+    const result = compose('Russia rejected a permanent ceasefire. However the US responds, Iran ignored its letter [2].');
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'However the US responds, Iran ignored its letter [2].');
+  });
+});

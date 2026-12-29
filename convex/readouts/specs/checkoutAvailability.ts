@@ -1,4 +1,7 @@
 import {
+  AUTH_FORM_DELAYED_EVENT,
+  AUTH_FORM_PERSISTENT_EVENT,
+  AUTH_FORM_RECOVERED_EVENT,
   AUTH_UNAVAILABLE_EVENT,
   AUTH_UNAVAILABLE_REASONS,
   CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT,
@@ -45,6 +48,9 @@ export const CHECKOUT_AVAILABILITY_EVENTS = [
   "checkout-cancel-return",
   CHECKOUT_UNAVAILABLE_EVENT,
   AUTH_UNAVAILABLE_EVENT,
+  AUTH_FORM_DELAYED_EVENT,
+  AUTH_FORM_RECOVERED_EVENT,
+  AUTH_FORM_PERSISTENT_EVENT,
   "checkout-failed",
   CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT,
 ] as const;
@@ -190,6 +196,11 @@ export function evaluateCheckoutAvailability(
   const reasonBreakdown = formatBreakdown(unavailReasons, CHECKOUT_UNAVAILABLE_REASONS);
 
   const authUnavailableTotal = totals[AUTH_UNAVAILABLE_EVENT] ?? 0;
+  // Checks can end early or cross the window boundary. Count each event independently.
+  // Persistent failures already emit auth-unavailable for the alert thresholds.
+  const authFormDelayed = totals[AUTH_FORM_DELAYED_EVENT] ?? 0;
+  const authFormRecovered = totals[AUTH_FORM_RECOVERED_EVENT] ?? 0;
+  const authFormPersistent = totals[AUTH_FORM_PERSISTENT_EVENT] ?? 0;
   const authSurface = props[AUTH_UNAVAILABLE_EVENT]?.surface ?? {};
   const authProPage = authSurface["pro-page"] ?? 0;
   const authProNav = authSurface["pro-nav"] ?? 0;
@@ -430,6 +441,10 @@ export function evaluateCheckoutAvailability(
               : `${authUnavailableTotal} (pro-page=${authProPage} · pro-nav=${authProNav} · dashboard=${authDashboard} · ${authReasonBreakdown})`,
         },
         {
+          label: "Dashboard sign-in and signup forms",
+          value: `Delayed=${authFormDelayed} · recovered=${authFormRecovered} · still unavailable=${authFormPersistent} (independent event counts)`,
+        },
+        {
           label: "checkout-failed (Dodo)",
           value:
             checkoutFailedTotal === 0
@@ -495,6 +510,9 @@ export function evaluateCheckoutAvailability(
       unavailDashboard,
       unavailReasons,
       authUnavailableTotal,
+      authFormDelayed,
+      authFormRecovered,
+      authFormPersistent,
       actionableAuthUnavailable,
       authSiteDataBlocked,
       authReasons,

@@ -2797,7 +2797,7 @@ export const CACHE_TOOLS: ToolDef[] = [
               destinationLocation: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
             } } },
           } } },
-          attribution: { type: 'object', properties: { source: T_STR, sourceUrl: T_STR, notice: T_STR } },
+          attribution: { type: 'object', properties: { source: T_STR, sourceUrl: T_STR, locationSource: T_STR, locationSourceUrl: T_STR, notice: T_STR } },
         },
       },
       crossBorderMovements: {
@@ -2899,6 +2899,8 @@ export const CACHE_TOOLS: ToolDef[] = [
         projected = { ...projected, dtmRegions: { ...dtmRegions, attribution: {
           source: 'International Organization for Migration (IOM), Displacement Tracking Matrix (DTM)',
           sourceUrl: 'https://dtm.iom.int/',
+          locationSource: 'OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps',
+          locationSourceUrl: 'https://fieldmaps.io/',
           notice: 'Latest survey round per operation. Operations in one country can overlap; do not add their totals.',
         } } };
       }
