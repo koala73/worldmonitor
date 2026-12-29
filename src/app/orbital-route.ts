@@ -61,13 +61,13 @@ export function watchOrbitalRoute(map: () => OrbitalTrackSurface | null = () => 
   let disposed = false;
   let epoch = 0;
   const onHashChange = () => {
-    const currentEpoch = ++epoch;
-    const isCurrent = () => !disposed && currentEpoch === epoch;
     // A share link pasted into this tab opens with its pass and leaves the live URL, as on a fresh load.
     if (parseOrbitalShareFragment(window.location.hash)) {
       const link = takeOrbitalShareLink();
       routed = false;
       if (link) {
+        const currentEpoch = ++epoch;
+        const isCurrent = () => !disposed && currentEpoch === epoch;
         void import('@/app/orbital-watch')
           .then(({ openOrbitalShareLink }) => {
             if (isCurrent()) openOrbitalShareLink(link, document.getElementById('mapContainer'), map());
@@ -79,7 +79,11 @@ export function watchOrbitalRoute(map: () => OrbitalTrackSurface | null = () => 
       return;
     }
     const next = parseOrbitalRoute(window.location.hash) !== null;
-    if (next || routed) applyRoute(map, isCurrent);
+    if (next || routed) {
+      const currentEpoch = ++epoch;
+      const isCurrent = () => !disposed && currentEpoch === epoch;
+      applyRoute(map, isCurrent);
+    }
     routed = next;
   };
   window.addEventListener('hashchange', onHashChange);
@@ -112,7 +116,7 @@ export function watchOrbitalEvidence(map: () => OrbitalTrackSurface | null = () 
     const detail = (event as CustomEvent<OrbitalEventCompareDetail>).detail;
     if (!detail?.pair) return;
     void import('@/app/orbital-watch').then(({ openOrbitalEventCompare }) => {
-      if (!disposed) openOrbitalEventCompare(detail);
+      if (!disposed) openOrbitalEventCompare(detail, () => !disposed);
     }).catch((error) => {
       if (!disposed) reportOpenFailure('orbital-watch')(error);
     });

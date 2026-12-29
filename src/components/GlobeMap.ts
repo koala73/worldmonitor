@@ -4805,7 +4805,7 @@ export class GlobeMap {
         country: s.country,
       }));
 
-    void this.rebuildSatBeams(positions).catch((err) => {
+    void this.rebuildSatBeams(positions)?.catch((err) => {
       console.warn('[GlobeMap] rebuildSatBeams failed', err);
     });
     this.flushMarkers();

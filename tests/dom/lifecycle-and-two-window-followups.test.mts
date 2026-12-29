@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 const publishMock = vi.hoisted(() => vi.fn());
 const openOrbitalWatchMock = vi.hoisted(() => vi.fn());
+const openOrbitalShareLinkMock = vi.hoisted(() => vi.fn());
 const openOrbitalEventCompareMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/services/team-dashboards', async (importOriginal) => {
@@ -14,7 +15,7 @@ vi.mock('@/services/team-dashboards', async (importOriginal) => {
 
 vi.mock('@/app/orbital-watch', () => ({
   openOrbitalWatch: (...args: unknown[]) => openOrbitalWatchMock(...args),
-  openOrbitalShareLink: vi.fn(),
+  openOrbitalShareLink: (...args: unknown[]) => openOrbitalShareLinkMock(...args),
   openOrbitalEventCompare: (...args: unknown[]) => openOrbitalEventCompareMock(...args),
 }));
 
@@ -35,6 +36,7 @@ beforeAll(() => initTestI18n());
 beforeEach(() => {
   publishMock.mockReset();
   openOrbitalWatchMock.mockReset();
+  openOrbitalShareLinkMock.mockReset();
   openOrbitalEventCompareMock.mockReset();
   localStorage.clear();
   document.body.replaceChildren();
@@ -135,14 +137,24 @@ describe('shareActiveTabWithTeam in two windows', () => {
 });
 
 describe('orbital route and evidence watcher disposal', () => {
-  it('does not open orbital watch after watchOrbitalRoute is disposed mid-import', async () => {
+  it('does not open orbital share link after watchOrbitalRoute is disposed mid-import', async () => {
     const unsub = watchOrbitalRoute(() => null);
     window.location.hash = '#orbital=48.86,2.29';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     unsub();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(openOrbitalShareLinkMock).not.toHaveBeenCalled();
     expect(openOrbitalWatchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not open orbital watch for a non-share route after watchOrbitalRoute is disposed mid-import', async () => {
+    const unsub = watchOrbitalRoute(() => null);
+    window.location.hash = '#orbital=48.8612,2.2945&view=full';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    unsub();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(openOrbitalWatchMock).not.toHaveBeenCalled();
+    expect(openOrbitalShareLinkMock).not.toHaveBeenCalled();
   });
 
   it('does not open orbital watch or compare after watchOrbitalEvidence is disposed mid-import', async () => {
@@ -150,15 +162,35 @@ describe('orbital route and evidence watcher disposal', () => {
     window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: { lat: 48.86, lon: 2.29 } }));
     window.dispatchEvent(new CustomEvent(ORBITAL_EVENT_COMPARE_EVENT, { detail: { pair: { before: 'a', after: 'b' } } }));
     unsub();
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(openOrbitalWatchMock).not.toHaveBeenCalled();
     expect(openOrbitalEventCompareMock).not.toHaveBeenCalled();
+  });
+
+  it('passes a live disposal predicate into openOrbitalEventCompare so viewer import cancels after teardown', async () => {
+    const unsub = watchOrbitalEvidence(() => null);
+    window.dispatchEvent(new CustomEvent(ORBITAL_EVENT_COMPARE_EVENT, { detail: { pair: { before: 'a', after: 'b' } } }));
+    await vi.waitFor(() => expect(openOrbitalEventCompareMock).toHaveBeenCalledTimes(1));
+    const shouldOpen = openOrbitalEventCompareMock.mock.calls[0]![1] as () => boolean;
+    expect(shouldOpen()).toBe(true);
+    unsub();
+    expect(shouldOpen()).toBe(false);
   });
 });
 
 describe('applyVisibleMapDimension after ctx.isDestroyed', () => {
   it('skips DOM toggle sync, storage persistence, and layer mutation when destroyed during switchToGlobe', async () => {
+    const toggle = document.createElement('div');
+    toggle.id = 'mapDimensionToggle';
+    const flatBtn = document.createElement('button');
+    flatBtn.className = 'map-dim-btn';
+    flatBtn.dataset.mode = 'flat';
+    const globeBtn = document.createElement('button');
+    globeBtn.className = 'map-dim-btn active';
+    globeBtn.dataset.mode = 'globe';
+    toggle.append(flatBtn, globeBtn);
+    document.body.append(toggle);
+
     let rejectSwitch!: (err: Error) => void;
     const setLayers = vi.fn();
     const ctx = {
@@ -179,6 +211,8 @@ describe('applyVisibleMapDimension after ctx.isDestroyed', () => {
 
     expect(result.rendererFailed).toBe(true);
     expect(result.persisted).toBe(false);
+    expect(flatBtn.classList.contains('active')).toBe(false);
+    expect(globeBtn.classList.contains('active')).toBe(true);
     expect(localStorage.getItem(STORAGE_KEYS.mapMode)).toBeNull();
     expect(setLayers).not.toHaveBeenCalled();
   });
