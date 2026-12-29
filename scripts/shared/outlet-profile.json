@@ -8794,6 +8794,13 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "Unraavelling Geopolitics": {
+    "country": "IN",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private",
+    "note": "Single-author analysis site; its About and Contact pages give a Dehradun, India address (#13119)."
+  },
   "Upworthy": {
     "country": "US",
     "audience": "international",
