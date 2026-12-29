@@ -1528,7 +1528,8 @@ export class SearchModal {
   private loadRecentSearches(): void {
     try {
       const stored = localStorage.getItem(RECENT_SEARCHES_KEY);
-      this.recentSearches = stored ? JSON.parse(stored) : [];
+      const parsed: unknown = stored ? JSON.parse(stored) : [];
+      this.recentSearches = Array.isArray(parsed) ? parsed.filter((term): term is string => typeof term === 'string') : [];
     } catch {
       this.recentSearches = [];
     }

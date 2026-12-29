@@ -111,6 +111,13 @@ describe('SearchModal recent searches', () => {
     expect(JSON.parse(localStorage.getItem('worldmonitor_recent_searches')!)).toEqual(['suez', 'taiwan', 'ukraine']);
   });
 
+  it.each(['{}', 'null', '7', '[null, 3, {}]'])('opens and saves when the stored history is %s', (stored) => {
+    localStorage.setItem('worldmonitor_recent_searches', stored);
+    openModal('desktop', []);
+    Reflect.get(modal!, 'saveRecentSearch').call(modal, 'suez');
+    expect(JSON.parse(localStorage.getItem('worldmonitor_recent_searches')!)).toEqual(['suez']);
+  });
+
   it('keeps searches the browser refused to save until one is saved', () => {
     const key = 'worldmonitor_recent_searches';
     localStorage.setItem(key, JSON.stringify(['saved']));

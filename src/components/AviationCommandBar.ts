@@ -400,7 +400,10 @@ export class AviationCommandBar {
     }
 
     private getHistory(): string[] {
-        try { return JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]'); } catch { return []; }
+        try {
+            const parsed: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
+            return Array.isArray(parsed) ? parsed.filter((cmd): cmd is string => typeof cmd === 'string') : [];
+        } catch { return []; }
     }
 
     private addToHistory(cmd: string): void {

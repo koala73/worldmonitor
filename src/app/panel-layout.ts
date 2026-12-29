@@ -2341,9 +2341,10 @@ export class PanelLayoutManager implements AppModule {
     if (this.ctx.liveLayout?.owner() !== tab.id) return;
     const panelSettings = loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
     if (Object.keys(panelSettings).length === 0) return;
-    tab.panelSettings = panelSettings;
-    tab.panelOrder = this.getSavedPanelOrder();
-    tab.bottomSet = [...this.getSavedBottomSet()];
+    const [panelsStale, orderStale, bottomSetStale] = this.ctx.liveLayout.stale(tab.id);
+    if (!panelsStale) tab.panelSettings = panelSettings;
+    if (!orderStale) tab.panelOrder = this.getSavedPanelOrder();
+    if (!bottomSetStale) tab.bottomSet = [...this.getSavedBottomSet()];
   }
 
   private createLiveLayout(): LiveLayout {

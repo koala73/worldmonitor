@@ -31,8 +31,8 @@ type LiveContext = { liveLayout?: LiveLayout; PANEL_ORDER_KEY: string };
  * another tab does not read them as its own.
  */
 export class LiveLayout {
-  /** Live keys older than `tab`'s snapshot, because its last save of them from here was refused. */
-  private refused: { tab: string; keys: string[] } | null = null;
+  /** Live keys whose last save for `tab` from here was refused, and what each still held. */
+  private refused: { tab: string; held: Map<string, string | null> } | null = null;
 
   constructor(
     private readonly activeTabId: () => string | null,
@@ -60,6 +60,18 @@ export class LiveLayout {
   }
 
   /**
+   * Which live keys (panels, order, bottom set) are older than the tab's
+   * snapshot, because this window's save of them was refused. A key another
+   * window has written since is not.
+   */
+  stale(tabId: string): [panels: boolean, order: boolean, bottomSet: boolean] {
+    const held = this.refused?.tab === tabId ? this.refused.held : null;
+    const isStale = (key: string): boolean => !!held?.has(key) && held.get(key) === safeStorageGet(key);
+    const [panels, order, bottomSet] = liveKeys(this.panelOrderKey);
+    return [isStale(panels), isStale(order), isStale(bottomSet)];
+  }
+
+  /**
    * Save part of this window's layout. When the keys held another tab, all of
    * them are written, and if any write is refused they are all put back: a
    * marker over another tab's panels would open them under this tab on reload.
@@ -70,15 +82,17 @@ export class LiveLayout {
     if (mine === null || owner === mine) {
       const refused = writeLiveValues(this.panelOrderKey, values);
       if (mine !== null) {
-        const written = liveKeys(this.panelOrderKey)
-          .filter((_, i) => [values.panels, values.order, values.bottomSet][i] !== undefined);
-        const earlier = this.refused?.tab === mine ? this.refused.keys.filter((key) => !written.includes(key)) : [];
-        const keys = [...earlier, ...refused];
-        this.refused = keys.length > 0 ? { tab: mine, keys } : null;
+        const held = this.refused?.tab === mine ? this.refused.held : new Map<string, string | null>();
+        const attempted = [values.panels, values.order, values.bottomSet];
+        liveKeys(this.panelOrderKey).forEach((key, i) => {
+          if (refused.includes(key)) held.set(key, safeStorageGet(key));
+          else if (attempted[i] !== undefined) held.delete(key);
+        });
+        this.refused = { tab: mine, held };
       }
       return refused.length === 0;
     }
-    if (owner !== null && owner !== this.refused?.tab && !this.keepLayoutOf(owner)) return false;
+    if (owner !== null && !this.stale(owner).some(Boolean) && !this.keepLayoutOf(owner)) return false;
 
     const before = [LIVE_LAYOUT_TAB_KEY, ...liveKeys(this.panelOrderKey)].map((key) => [key, safeStorageGet(key)] as const);
     const saved = safeStorageSetChecked(LIVE_LAYOUT_TAB_KEY, mine)

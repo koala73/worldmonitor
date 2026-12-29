@@ -293,6 +293,45 @@ describe('dashboard tabs in two windows', () => {
     expect(storedTab('Main')!.panelOrder).toEqual(['politics', 'markets', 'insights']);
   });
 
+  describe('switching away and back while a save is refused', () => {
+    const TAB_KEYS: Record<string, string> = { panels: PANELS_KEY, order: 'panel-order' };
+    async function changeTabWhileRefusing(part: string): Promise<{ w: TestWindow; accept: () => void }> {
+      const w = await openWindow();
+      w.toggle('markets', true);
+      w.savePanelOrder();
+      const setItem = localStorage.setItem.bind(localStorage);
+      const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+        if (key === TAB_KEYS[part]) throw new DOMException('full', 'QuotaExceededError');
+        setItem(key, value);
+      });
+      w.toggle('insights', false);
+      w.order = ['politics', 'markets', 'insights'];
+      w.savePanelOrder();
+      w.switchToTab('tab-a2-energy');
+      return { w, accept: () => spy.mockRestore() };
+    }
+
+    it.each(['panels', 'order'])('keeps the change when the %s were refused', async (part) => {
+      const { w, accept } = await changeTabWhileRefusing(part);
+      w.switchToTab('tab-a1-main');
+      accept();
+      expect(shown(w.ctx.panelSettings)).toEqual(['markets', 'politics']);
+      expect(shown(storedTab('Main')!.panelSettings)).toEqual(['markets', 'politics']);
+      expect(storedTab('Main')!.panelOrder).toEqual(['politics', 'markets', 'insights']);
+    });
+
+    it('takes a newer layout another window saved since', async () => {
+      const { w, accept } = await changeTabWhileRefusing('panels');
+      accept();
+      const live = JSON.parse(localStorage.getItem(PANELS_KEY)!);
+      live.politics.enabled = false;
+      live.insights.enabled = true;
+      localStorage.setItem(PANELS_KEY, JSON.stringify(live));
+      w.switchToTab('tab-a1-main');
+      expect(shown(w.ctx.panelSettings)).toEqual(['markets', 'insights']);
+    });
+  });
+
   it('does not leave another tab\'s order under panels the account applied', async () => {
     const a = await openWindow();
     const b = await openWindow();
