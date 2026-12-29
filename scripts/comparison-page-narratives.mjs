@@ -2077,7 +2077,7 @@ export const COMPARISON_NARRATIVES = {
       'Treat raw GDELT, live news clusters, and researcher-coded event datasets as complementary layers rather than drop-in substitutes: each optimizes a different point on the tradeoff between real-time speed, deduplication accuracy, and historical depth.',
     ],
     whyWeWinBody: [
-      `World Monitor solves GDELT\'s signal-to-noise problem for live operational monitoring and AI agents. Instead of fifty duplicate rows for one story, news clusters group multi-outlet coverage across ${PROVIDER_COUNT} active providers, attach editorial tier and propaganda-risk badges alongside the primary report link, and report how many independent publishers carry the story.`,
+      `World Monitor solves GDELT's signal-to-noise problem for live operational monitoring and AI agents. Instead of fifty duplicate rows for one story, news clusters group multi-outlet coverage across ${PROVIDER_COUNT} active providers, attach editorial tier and propaganda-risk badges alongside the primary report link, and report how many independent publishers carry the story.`,
       'You can inspect clusters on the free no-signup dashboard, query get_news_clusters and get_sources over MCP, pull individual headlines with corroboration counts from the REST feed digest (listFeedDigest) plus 180-day event history, or route filtered alerts to Slack, Teams, Discord, Telegram, email, and HMAC-SHA256 signed webhooks.',
     ],
     extraFaqs: [

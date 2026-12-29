@@ -1292,12 +1292,17 @@ async function deactivateChannel(userId, channelType) {
 // ── Send functions ────────────────────────────────────────────────────────────
 
 const TELEGRAM_MAX_LEN = 4096;
+const TELEGRAM_HTML_TAGS = ['b', 'i', 'u', 's', 'code', 'pre'].map((tag) => ({
+  tag,
+  openRe: new RegExp(`<${tag}>`, 'g'),
+  closeRe: new RegExp(`</${tag}>`, 'g'),
+}));
 
 function sanitizeTelegramHtml(html) {
   let out = html.replace(/<[^>]*$/, '');
-  for (const tag of ['b', 'i', 'u', 's', 'code', 'pre']) {
-    const opens = (out.match(new RegExp(`<${tag}>`, 'g')) || []).length;
-    const closes = (out.match(new RegExp(`</${tag}>`, 'g')) || []).length;
+  for (const { tag, openRe, closeRe } of TELEGRAM_HTML_TAGS) {
+    const opens = (out.match(openRe) || []).length;
+    const closes = (out.match(closeRe) || []).length;
     for (let i = closes; i < opens; i++) out += `</${tag}>`;
   }
   // Digest titles are <a href> links (#9214); a cut inside one must close it.
