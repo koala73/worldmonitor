@@ -2215,6 +2215,13 @@ describe('status-qualifier gate on the email brief (Sep 20 "former President Tru
     assert.equal(out.lead, 'Good morning. Iran has declared its terms for peace after an attempted attack on Riyadh that Saudi forces claim to have foiled.');
   });
 
+  it('does not leave a stranded title when dropping a fabricated status qualifier', () => {
+    const lead = `${groundedLead} Ms. Smith said former President Trump would address the UN.`;
+    const out = validateDigestProseShape({ lead, threads: [conflictThread] }, pool);
+    assert.ok(out);
+    assert.equal(out.lead, groundedLead);
+  });
+
   it('validateDigestProseShape drops the captured teaser and keeps the digest', () => {
     const out = validateDigestProseShape(
       { lead: groundedLead, threads: [conflictThread, { tag: 'Diplomacy', teaser: CAPTURED_TEASER }] },
@@ -2313,6 +2320,20 @@ describe('stitching-phrase gate on the email brief (Sep 20 "This development com
 
   it('drops the "This development occurs as" near-miss the prompt list does not name', () => {
     const lead = `${iranLead} This development occurs as former President Trump returns to the UN amid shipping attacks.`;
+    const out = validateDigestProseShape({ lead, threads: [conflictThread] }, pool);
+    assert.ok(out);
+    assert.equal(out.lead, iranLead);
+  });
+
+  it('drops the entire stitch when a name follows an abbreviated title', () => {
+    const lead = `${iranLead} This comes as Mr. Trump returns to the UN.`;
+    const out = validateDigestProseShape({ lead, threads: [conflictThread] }, pool);
+    assert.ok(out);
+    assert.equal(out.lead, iranLead);
+  });
+
+  it('keeps the sentence after a stitch containing an honorific', () => {
+    const lead = `Meanwhile, Dr. Smith addressed the gathering. ${iranLead}`;
     const out = validateDigestProseShape({ lead, threads: [conflictThread] }, pool);
     assert.ok(out);
     assert.equal(out.lead, iranLead);

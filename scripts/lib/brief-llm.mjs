@@ -796,7 +796,9 @@ function storyGroundText(story) {
     .join('\n');
 }
 
-const LEAD_SENTENCE_SPLIT = /(?<=(?<!\b\p{Lu})[.!?])\s+/u;
+// Keep titles with names so removing "This comes as Mr. Smith ..." removes
+// the whole sentence, and removing a claim about Dr. Smith leaves no "Dr.".
+const LEAD_SENTENCE_SPLIT = /(?<=(?<!\b\p{Lu})[.!?])(?<!\b(?:Mr|Mrs|Ms|Dr)\.)\s+/u;
 
 // Stem list, not the prompt's exact variants. "This development comes as"
 // and "This development occurs as" were the 24/24 Sep 20 near-misses;
