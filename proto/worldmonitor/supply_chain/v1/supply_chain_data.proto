@@ -153,7 +153,7 @@ message ChokepointInfo {
   // True on a valid NGA warnings response, empty or not; a missing value
   // fails closed.
   bool navigational_warnings_available = 17;
-  // True when a valid AIS snapshot covers this strait; owns ais_disruptions
+  // True on a valid AIS snapshot with no known gap here; owns ais_disruptions
   // and congestion_level. A missing value fails closed.
   bool ais_snapshot_available = 18;
   ChokepointLiveMonitor live_monitor = 19;

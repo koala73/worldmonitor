@@ -14,6 +14,6 @@ message GetChokepointStatusResponse {
   // True when upstream data is unavailable or partial; an empty chokepoints
   // array is then not confirmed zero data.
   bool upstream_unavailable = 3;
-  // AIS feeds behind the AIS fields, e.g. "pelyr".
+  // AIS feeds in the vessel snapshot, e.g. "pelyr".
   repeated string ais_sources = 4;
 }

@@ -67108,7 +67108,7 @@ components:
                     type: array
                     items:
                         type: string
-                        description: AIS feeds behind the AIS fields, e.g. "pelyr".
+                        description: AIS feeds in the vessel snapshot, e.g. "pelyr".
         worldmonitor_supply_chain_v1_ChokepointInfo:
             type: object
             properties:
@@ -67178,7 +67178,7 @@ components:
                 aisSnapshotAvailable:
                     type: boolean
                     description: |-
-                        True when a valid AIS snapshot covers this strait; owns ais_disruptions
+                        True on a valid AIS snapshot with no known gap here; owns ais_disruptions
                          and congestion_level. A missing value fails closed.
                 liveMonitor:
                     $ref: '#/components/schemas/worldmonitor_supply_chain_v1_ChokepointLiveMonitor'

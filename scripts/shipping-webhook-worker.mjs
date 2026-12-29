@@ -302,7 +302,8 @@ export function scoreSources(chokepoint) {
  * records the score sources it saw. disarmed --(score < threshold)--> armed,
  * unless the sources present at delivery but missing now could add back
  * enough points to reach the threshold: the drop may then be the outage, not
- * the disruption ending. AIS points cannot come back while no active feed covers
+ * the disruption ending. A source that comes back after the delivery counts
+ * as present from then on. AIS points cannot come back while no active feed covers
  * the strait (aisCoverageGap), so they do not count. Missing state is armed.
  * A crossing keeps its `pending` delivery id and triggeredAt until it is
  * delivered or re-armed, so a retry is the same event to the receiver.
@@ -332,7 +333,9 @@ export function nextChokepointState(previous, score, threshold, sources = {}, { 
   const state = { armed: armed || subsided, lastScore: score };
   if (minLive > 0 && Number.isFinite(live)) state.lastLive = live;
   if (previous?.lastDeliveredAt) state.lastDeliveredAt = previous.lastDeliveredAt;
-  if (!state.armed && previous?.sources) state.sources = previous.sources;
+  if (!state.armed && previous?.sources) {
+    state.sources = Object.fromEntries(Object.entries(previous.sources).map(([name, seen]) => [name, seen || sources[name] === true]));
+  }
   if (fire && previous?.pending) state.pending = previous.pending;
   return { fire, state };
 }
