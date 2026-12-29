@@ -16,7 +16,7 @@ import { COMMON_QUESTIONS_HEADING, COMPARISONS_HEADING, CURRENT_FIGURES_HEADING,
 import { ANSWER_FACTS, answerFact, readAnswerFacts } from '../scripts/answer-facts.mjs';
 import { CHOKEPOINT_REGISTRY } from '../src/config/chokepoint-registry.ts';
 import { VOLATILE_INVENTORY_CLAIM_RE } from '../scripts/docs-stats.mjs';
-import { RESILIENCE_COVERAGE_PATTERN, buildCorpus, resilienceCoverageOf, resilienceCoveragePhrase, resolveLatestLivePulseSnapshotPath } from '../scripts/build-crawlable-corpus.mjs';
+import { RESILIENCE_COVERAGE_PATTERN, buildCorpus, resilienceCoverageOf, resilienceCoveragePhrase, resolveCommittedLivePulseSnapshotPath, resolveLatestLivePulseSnapshotPath } from '../scripts/build-crawlable-corpus.mjs';
 import { parseSitemapDocument } from '../scripts/verify-sitemaps.mjs';
 import { accuracyStateAudit, classifyAccuracyState } from '../scripts/build-accuracy-page.mjs';
 import { RANKABLE_UNIVERSE_SIZE } from '../scripts/shared/rankable-universe.mjs';
@@ -64,7 +64,7 @@ describe('GEO residue #7463', () => {
   });
 
   it('llms-full.txt is a 150–400 KB corpus, not a near-duplicate index', () => {
-    const generated = buildLlmsFullText({ rootDir: repoRoot });
+    const generated = buildLlmsFullText({ rootDir: repoRoot, livePulseSnapshotPath: resolveCommittedLivePulseSnapshotPath(repoRoot) });
     const committed = read('public/llms-full.txt');
     assert.equal(
       committed,
@@ -110,7 +110,9 @@ describe('GEO residue #7463', () => {
       Number.isFinite(skill?.brier) && skill.count > 0,
       'the committed pulse snapshot must carry a measurable headline cohort so this section cannot be a hardcoded stub',
     );
-    assert.match(section, new RegExp(`Brier of ${Number(skill.brier).toFixed(3)}`));
+    // The sentence is worded by whether the cohort is measurable and has a
+    // base rate, which changes between captures; the figure is what must hold.
+    assert.match(section, new RegExp(`Brier (?:score )?(?:of|is|was) ${Number(skill.brier).toFixed(3)}\\b`));
     assert.match(section, new RegExp(`${Number(skill.count).toLocaleString('en-US')} scored forecasts`));
     assert.match(
       section,
@@ -264,7 +266,7 @@ describe('GEO residue #7463', () => {
     // The hero and home.md were pinned to 2026-09-08 to match #software
     // dateModified. Once dateModified followed the pulse (#7654) the pin left
     // the visible date trailing lastmod, so all three now read one freeze.
-    const snapshot = readJson(resolveLatestLivePulseSnapshotPath(repoRoot));
+    const snapshot = readJson(resolveCommittedLivePulseSnapshotPath(repoRoot));
     const hero = read('pro-test/src/welcome/Hero.tsx');
     const en = readJson('pro-test/src/locales/en.json');
 
@@ -277,7 +279,7 @@ describe('GEO residue #7463', () => {
     // The strip reads docs/snapshots/crawlable-live-pulse-*.json, so the host
     // page's crawler-facing dates come from the same freeze — refreshed by
     // `npm run teasers:welcome`, never hand-maintained.
-    const snapshot = readJson(resolveLatestLivePulseSnapshotPath(repoRoot));
+    const snapshot = readJson(resolveCommittedLivePulseSnapshotPath(repoRoot));
     const welcome = read('pro-test/welcome.html');
     assert.match(welcome, new RegExp(`<meta name="lastmod" content="${snapshot.capturedAt}"`));
     assert.match(welcome, new RegExp(`"dateModified": "${snapshot.capturedAt}"`));
@@ -830,7 +832,7 @@ describe('llms.txt current figures (#11509)', () => {
   });
 
   it('states current figures without a volatile inventory claim', () => {
-    const body = llmsTxt();
+    const body = buildLlmsTxt({ rootDir: repoRoot });
     const block = body.slice(body.indexOf(`\n${CURRENT_FIGURES_HEADING}\n`), body.indexOf(`\n${COMMON_QUESTIONS_HEADING}\n`));
     assert.ok(block.length > CURRENT_FIGURES_HEADING.length, 'llms.txt carries a Current figures section');
     assert.doesNotMatch(block, VOLATILE_INVENTORY_CLAIM_RE);
@@ -839,16 +841,17 @@ describe('llms.txt current figures (#11509)', () => {
 
   it('matches the generator over the latest pulse snapshot, whatever the build clock reads', (t) => {
     const committed = llmsTxt();
-    assert.equal(committed, buildLlmsTxt({ rootDir: repoRoot }), 'public/llms.txt is stale; run npm run build:llms-full');
+    const livePulseSnapshotPath = resolveCommittedLivePulseSnapshotPath(repoRoot);
+    assert.equal(committed, buildLlmsTxt({ rootDir: repoRoot, livePulseSnapshotPath }), 'public/llms.txt is stale; run npm run build:llms-full');
     // Past every freshness limit a reader applies: a figure aged against the
     // build clock instead of the capture would drop out here and red main.
-    const { capturedAt } = JSON.parse(read(resolveLatestLivePulseSnapshotPath(repoRoot)));
+    const { capturedAt } = JSON.parse(read(livePulseSnapshotPath));
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse(`${capturedAt}T00:00:00Z`) + 120 * 86_400_000 });
-    assert.equal(buildLlmsTxt({ rootDir: repoRoot }), committed, 'llms.txt must be dated by the capture, not the build clock');
+    assert.equal(buildLlmsTxt({ rootDir: repoRoot, livePulseSnapshotPath }), committed, 'llms.txt must be dated by the capture, not the build clock');
   });
 
   it('sits ahead of the common questions and is dated from the snapshot capture', () => {
-    const body = llmsTxt();
+    const body = buildLlmsTxt({ rootDir: repoRoot });
     const figures = body.indexOf(`\n${CURRENT_FIGURES_HEADING}\n`);
     const questions = body.indexOf(`\n${COMMON_QUESTIONS_HEADING}\n`);
     assert.ok(figures !== -1 && figures < questions, 'Current figures must come before the common questions');
