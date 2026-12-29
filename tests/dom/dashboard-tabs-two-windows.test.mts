@@ -87,17 +87,19 @@ async function openWindow(): Promise<TestWindow> {
   return self;
 }
 
-beforeAll(initTestI18n);
-beforeEach(() => {
-  localStorage.setItem(PANELS_KEY, JSON.stringify(panels(['markets', 'insights', 'politics'])));
-  localStorage.setItem('panel-order', JSON.stringify(['markets', 'insights', 'politics']));
-  localStorage.setItem(TABS_KEY, JSON.stringify({
+const initialTabs = (): TabsState => ({
     activeTabId: 'tab-a1-main',
     tabs: [
       { id: 'tab-a1-main', name: 'Main', panelSettings: panels(['markets', 'insights', 'politics']), panelOrder: ['markets', 'insights', 'politics'], bottomSet: [] },
       { id: 'tab-a2-energy', name: 'Energy', panelSettings: panels(['markets']), panelOrder: ['politics', 'insights', 'markets'], bottomSet: [] },
     ],
-  } satisfies TabsState));
+});
+
+beforeAll(initTestI18n);
+beforeEach(() => {
+  localStorage.setItem(PANELS_KEY, JSON.stringify(panels(['markets', 'insights', 'politics'])));
+  localStorage.setItem('panel-order', JSON.stringify(['markets', 'insights', 'politics']));
+  localStorage.setItem(TABS_KEY, JSON.stringify(initialTabs()));
 });
 afterEach(() => {
   windows.length = 0;
@@ -473,5 +475,50 @@ describe('dashboard tabs in two windows', () => {
     localStorage.setItem(SIGNED_IN_KEY, 'user_2#abc');
     inWindow(a, () => a.deleteTab('tab-a2-energy'));
     expect(b.tabsState.tabs.map((tab) => tab.name)).toEqual(['Main', 'Energy']);
+  });
+});
+
+describe('dashboard tabs when the browser refuses to save them', () => {
+  type TabWindow = TestWindow & Record<string, unknown> & {
+    initPanelTabs(): void;
+    panelTabBar: { callbacks: { onAdd(): void; onRename(id: string, name: string): void; onDelete(id: string): void } };
+    openTeamDashboard(id: string): void;
+  };
+  const notices = (): string => [...document.querySelectorAll('.toast-notification')].map((el) => el.textContent).join('|');
+
+  it.each<[string, (w: TabWindow) => void]>([
+    ['adding a tab', (w) => w.panelTabBar.callbacks.onAdd()],
+    ['renaming a tab', (w) => w.panelTabBar.callbacks.onRename('tab-a1-main', 'Home')],
+    ['deleting a tab', (w) => w.panelTabBar.callbacks.onDelete('tab-a2-energy')],
+    ['opening a team dashboard', (w) => w.openTeamDashboard('dash1')],
+  ])('says so after %s, and not otherwise', async (_name, act) => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="panelTabsMount"></div>');
+    const open = async (): Promise<TabWindow> => {
+      const w = await openWindow() as TabWindow;
+      Object.assign(w, {
+        healStoredTabSnapshots: () => {},
+        updateTabCapLock: () => ({ allowed: true }),
+        applyTeamPanelSizes: () => {}, applyTeamMap: () => {},
+      });
+      w.team = { userId: 'user_1', dashboards: { dashboards: [{ id: 'dash1', name: 'Shared', version: 1, layout: { panels: [{ key: 'markets', enabled: true }] } }] }, reload: async () => {} };
+      w.initPanelTabs();
+      return w;
+    };
+    act(await open());
+    expect(notices()).not.toContain("Couldn't save");
+
+    localStorage.setItem(TABS_KEY, JSON.stringify({ ...read<TabsState>(TABS_KEY), activeTabId: 'tab-a1-main', tabs: initialTabs().tabs }));
+    const w = await open();
+    const setItem = localStorage.setItem.bind(localStorage);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === TABS_KEY) throw new DOMException('full', 'QuotaExceededError');
+      setItem(key, value);
+    });
+    act(w);
+    spy.mockRestore();
+    expect(notices()).toContain("Couldn't save");
+    expect(notices()).not.toContain('New tab');
+    document.getElementById('panelTabsMount')!.remove();
+    w.renameTab('tab-a1-main', 'Main'); // a save that works, so later tests start from stored tabs
   });
 });

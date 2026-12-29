@@ -989,7 +989,7 @@ export class EventHandlerManager implements AppModule {
       const config = this.ctx.panelSettings['investigation-war-room'];
       if (config && !config.enabled) {
         userSetPanelEnabled(config, true);
-        saveLivePanels(this.ctx, this.ctx.panelSettings);
+        this.savePanelsForUser();
       }
       const matchesActiveOverlay = Boolean(this.ctx.activeInvestigationOverlayId)
         && Boolean(pinnedId)
@@ -1904,13 +1904,15 @@ export class EventHandlerManager implements AppModule {
     return layers;
   }
 
-  private persistMissionPanelOrder(panelOrder: string[], bottomPanelIds: string[] = []): void {
-    saveLiveLayout(this.ctx, { order: panelOrder, bottomSet: bottomPanelIds });
+  /** False when the browser refused the order. */
+  private persistMissionPanelOrder(panelOrder: string[], bottomPanelIds: string[] = []): boolean {
+    const saved = saveLiveLayout(this.ctx, { order: panelOrder, bottomSet: bottomPanelIds });
     try {
       localStorage.removeItem(this.ctx.PANEL_ORDER_KEY + '-bottom');
     } catch {
       // Storage can be unavailable; the current session still applies the in-memory order.
     }
+    return saved;
   }
 
   private readStoredPanelIds(key: string): string[] | null {
@@ -2053,7 +2055,7 @@ export class EventHandlerManager implements AppModule {
     this.ctx.mapLayers = mapLayers;
     const panelsSaved = saveLivePanels(this.ctx, panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, mapLayers);
-    this.persistMissionPanelOrder(applied.panelOrder);
+    const orderSaved = this.persistMissionPanelOrder(applied.panelOrder);
     saveMissionPreset(applied.preset.id);
     trackMissionSelected(applied.preset.id, source);
     if (source === 'user') {
@@ -2084,7 +2086,7 @@ export class EventHandlerManager implements AppModule {
     const showAppliedUndoToast = () => {
       if (this.ctx.isDestroyed) return;
       this.showMissionUndoToast(`Mission preset applied: ${applied.preset.label}`, priorSnapshot, priorTabId);
-      if (!panelsSaved) this.reportPanelsNotSaved();
+      if (!panelsSaved || !orderSaved) this.reportPanelsNotSaved();
     };
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
@@ -2112,8 +2114,8 @@ export class EventHandlerManager implements AppModule {
         showToast('Switch back to the original tab to undo', 8000, { label: 'Undo', onClick: runUndo });
         return;
       }
-      this.restoreMissionDashboardState(priorSnapshot);
-      showToast('Previous layout restored');
+      if (this.restoreMissionDashboardState(priorSnapshot)) showToast('Previous layout restored');
+      else this.reportPanelsNotSaved();
     };
     showToast(message, 8000, {
       label: 'Undo',
@@ -2190,7 +2192,8 @@ export class EventHandlerManager implements AppModule {
     };
   }
 
-  private restoreMissionDashboardState(snapshot: MissionDashboardSnapshot): void {
+  /** False when the browser refused to save the restored layout. */
+  private restoreMissionDashboardState(snapshot: MissionDashboardSnapshot): boolean {
     if (this.missionDataRefreshTimer) {
       window.clearTimeout(this.missionDataRefreshTimer);
       this.missionDataRefreshTimer = null;
@@ -2198,9 +2201,9 @@ export class EventHandlerManager implements AppModule {
     const previousMapLayers = { ...this.ctx.mapLayers };
     this.ctx.panelSettings = this.limitMissionPanels(structuredClone(snapshot.panelSettings));
     this.ctx.mapLayers = { ...snapshot.mapLayers };
-    saveLivePanels(this.ctx, this.ctx.panelSettings);
+    const panelsSaved = saveLivePanels(this.ctx, this.ctx.panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
-    this.persistMissionPanelOrder(snapshot.panelOrder, snapshot.bottomPanelIds);
+    const orderSaved = this.persistMissionPanelOrder(snapshot.panelOrder, snapshot.bottomPanelIds);
     if (snapshot.presetId) {
       saveMissionPreset(snapshot.presetId as MissionPresetId);
     } else {
@@ -2223,6 +2226,7 @@ export class EventHandlerManager implements AppModule {
     }
     this.syncUrlState();
     this.renderMissionPresetControl();
+    return panelsSaved && orderSaved;
   }
 
   /**
@@ -2269,7 +2273,7 @@ export class EventHandlerManager implements AppModule {
     this.ctx.mapLayers = mapLayers;
     const panelsSaved = saveLivePanels(this.ctx, panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, mapLayers);
-    this.persistMissionPanelOrder(reset.panelOrder);
+    const orderSaved = this.persistMissionPanelOrder(reset.panelOrder);
     clearMissionPreset();
 
     this.applyPanelSettings();
@@ -2285,7 +2289,7 @@ export class EventHandlerManager implements AppModule {
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
     this.showMissionUndoToast('Mission preset reset', priorSnapshot, priorTabId);
-    if (!panelsSaved) this.reportPanelsNotSaved();
+    if (!panelsSaved || !orderSaved) this.reportPanelsNotSaved();
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
   }
@@ -3195,17 +3199,21 @@ export class EventHandlerManager implements AppModule {
       onSourcesChanged: () => { void this.callbacks.loadAllData(); },
       getLocalizedPanelName: (key: string, fallback: string) => this.getLocalizedPanelName(key, fallback),
       resetLayout: () => {
-        clearPanelSpans();
-        clearPanelColSpans();
         const reset = resetMissionPresetState(
           this.ctx.panelSettings,
           this.getMissionDefaultLayers(),
           SITE_VARIANT,
         );
         for (const panel of Object.values(reset.panelSettings)) delete panel.fontScale;
+        // First: the reload below would bring the old panels back without their order and sizes.
+        if (!saveLivePanels(this.ctx, reset.panelSettings)) {
+          this.reportPanelsNotSaved();
+          return;
+        }
+        clearPanelSpans();
+        clearPanelColSpans();
         this.ctx.panelSettings = reset.panelSettings;
         this.ctx.mapLayers = reset.mapLayers;
-        saveLivePanels(this.ctx, reset.panelSettings);
         saveToStorage(STORAGE_KEYS.mapLayers, reset.mapLayers);
         saveToStorage(STORAGE_KEYS.mapLayerGateOwnership, []);
         clearMissionPreset();

@@ -2428,8 +2428,8 @@ export class PanelLayoutManager implements AppModule {
     this.panelTabBar = new PanelTabBar(() => this.tabsState!, {
       onSelect: (id) => this.switchToTab(id),
       onAdd: () => this.addTab(),
-      onRename: (id, name) => this.renameTab(id, name),
-      onDelete: (id) => this.deleteTab(id),
+      onRename: (id, name) => { if (!this.renameTab(id, name).persisted) this.reportNotSaved(); },
+      onDelete: (id) => { if (!this.deleteTab(id).persisted) this.reportNotSaved(); },
       hasNewTabPanels,
       onSaveNewTabPanels: () => this.saveActiveTabAsNewTabPanels(),
       onClearNewTabPanels: () => this.useDefaultNewTabPanels(),
@@ -2762,21 +2762,23 @@ export class PanelLayoutManager implements AppModule {
       return;
     }
     // A stored map view wins over the focus fit; the outline still draws.
+    let persisted = false;
     const open = () => {
-      this.createAndActivateTab(dashboard.name, {
+      ({ persisted } = this.createAndActivateTab(dashboard.name, {
         panelSettings: built.panelSettings,
         panelOrder: built.panelOrder,
         bottomSet: built.bottomSet,
         team: { id: dashboard.id, version: dashboard.version },
         ...(built.scope ? { scope: built.scope } : {}),
         ...(built.panelFilters ? { panelFilters: built.panelFilters } : {}),
-      });
+      }));
       this.applyTeamPanelSizes(built.sizes);
       this.applyTeamMap(built.map);
     };
     if (built.map) this.focusMap().keepMapView(open);
     else open();
-    showToast(t('teamDashboards.opened', { name: dashboard.name }));
+    if (persisted) showToast(t('teamDashboards.opened', { name: dashboard.name }));
+    else this.reportNotSaved();
   }
 
   private updateActiveTabFromTeam(): void {
@@ -2802,11 +2804,12 @@ export class PanelLayoutManager implements AppModule {
     this.applyTabPanelState(built.panelSettings, built.panelOrder, built.bottomSet);
     this.applyTeamPanelSizes(built.sizes);
     this.applyTeamMap(built.map);
-    this.snapshotActiveTab();
+    const { persisted: layoutSaved } = this.snapshotActiveTab();
     tab.team = { id: dashboard.id, version: dashboard.version };
-    saveTabsState(this.tabsState);
+    const { persisted: tabSaved } = saveTabsState(this.tabsState);
     this.panelTabBar?.refresh();
-    showToast(t('teamDashboards.updated'));
+    if (layoutSaved && tabSaved) showToast(t('teamDashboards.updated'));
+    else this.reportNotSaved();
   }
 
   private async shareActiveTabWithTeam(): Promise<void> {
@@ -3724,8 +3727,8 @@ export class PanelLayoutManager implements AppModule {
       return;
     }
 
-    this.createAndActivateTab(t('dashboardTabs.newTabName'));
-    showToast(t('dashboardTabs.newTabCreated'));
+    if (this.createAndActivateTab(t('dashboardTabs.newTabName')).persisted) showToast(t('dashboardTabs.newTabCreated'));
+    else this.reportNotSaved();
   }
 
   private renameTab(tabId: string, name: string): TabsPersistReceipt {
@@ -5944,6 +5947,16 @@ export class PanelLayoutManager implements AppModule {
     return { persisted: saveLiveLayout(this.ctx, { order: allOrder, bottomSet: Array.from(this.bottomSetMemory) }) };
   }
 
+  /** Saves the order after a visitor moved a panel, and says so when the browser refuses. */
+  private savePanelMove(): void {
+    if (!this.savePanelOrder().persisted) this.reportNotSaved();
+  }
+
+  /** Leaves an Undo that is already on screen in place. */
+  private reportNotSaved(): void {
+    showToast(t('dashboardTabs.newTabPanelsNotSaved'), undefined, undefined, true);
+  }
+
   private buildUnifiedOrder(sidebarIds: string[], bottomIds: string[]): string[] {
     const presentIds = [...sidebarIds, ...bottomIds];
     const uniqueIds: string[] = [];
@@ -6633,7 +6646,7 @@ export class PanelLayoutManager implements AppModule {
           } else {
             this.bottomSetMemory.delete(key);
           }
-          this.savePanelOrder();
+          this.savePanelMove();
           trackLayoutCustomized('panel-reorder');
         }
       }
@@ -6693,7 +6706,7 @@ export class PanelLayoutManager implements AppModule {
             bottomSet: this.bottomSetMemory,
           });
           if (moved) {
-            this.savePanelOrder();
+            this.savePanelMove();
             trackLayoutCustomized('panel-reorder');
           }
           moveBtn.focus();
@@ -6711,7 +6724,7 @@ export class PanelLayoutManager implements AppModule {
         if (!(sibling instanceof HTMLElement) || !sibling.classList.contains('panel')) return;
         if (back) parent.insertBefore(el, sibling);
         else parent.insertBefore(el, sibling.nextElementSibling);
-        this.savePanelOrder();
+        this.savePanelMove();
         trackLayoutCustomized('panel-reorder');
         // The button travels with the panel; keep focus on it so repeated
         // presses keep moving the same panel.
