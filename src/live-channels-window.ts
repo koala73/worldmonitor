@@ -1,4 +1,4 @@
-import { createTimeoutSignal } from '@/services/timeout-signal';
+import { combineAbortSignals, createTimeoutSignal } from '@/services/timeout-signal';
 /**
  * Standalone channel management window (LIVE panel: add/remove/reorder channels).
  * Loaded when the app is opened with ?live-channels=1 (e.g. from "Manage channels" button).
@@ -607,9 +607,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement, signal?:
       // Name the video through our oEmbed proxy (YouTube oEmbed has no CORS)
       try {
         const timeoutSignal = createTimeoutSignal(15_000);
-        const fetchSignal = signal && typeof AbortSignal.any === 'function'
-          ? AbortSignal.any([timeoutSignal, signal])
-          : (signal ?? timeoutSignal);
+        const fetchSignal = combineAbortSignals(signal ? [timeoutSignal, signal] : [timeoutSignal]);
         const res = await fetch(toApiUrl(`/api/youtube/live?videoId=${encodeURIComponent(candidate.videoId)}`), { signal: fetchSignal });
         if (res.ok) {
           const data = await res.json();
