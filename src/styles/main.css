@@ -9607,6 +9607,12 @@ a.prediction-link:hover {
   opacity: 0.7;
 }
 
+/* A one-row shell is too short for the radar's full box, so drop the space its scale leaves. */
+.panel-deferred-shell .panel-error-radar {
+  flex-shrink: 0;
+  margin-block: -11px;
+}
+
 .panel-error-radar .panel-radar-dot.error {
   background: var(--semantic-warning, #ff8844);
   box-shadow: 0 0 6px var(--semantic-warning, #ff8844);
