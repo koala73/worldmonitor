@@ -76,16 +76,16 @@ export class SatelliteFiresPanel extends Panel {
                 <th scope="col">${t('components.satelliteFires.region')}</th>
                 <th scope="col">${t('components.satelliteFires.fires')}</th>
                 <th scope="col">${t('components.satelliteFires.high')}</th>
-                <th scope="col" title="Fire radiative power measures heat released by the fire, in megawatts.">Fire heat (MW)</th>
+                <th scope="col" title="${t('components.satelliteFires.fireHeatTooltip')}">${t('components.satelliteFires.fireHeat')}</th>
               </tr>
             </thead>
             <tbody>${rows}</tbody>
             <tfoot>
               <tr class="fire-totals">
                 <td>${t('components.satelliteFires.total')}</td>
-                <td>${totalFires}</td>
-                <td>${totalHigh}</td>
-                <td>${totalFrp >= 1000 ? `${(totalFrp / 1000).toFixed(1)}k` : Math.round(totalFrp).toLocaleString(getLocale())}</td>
+                <td class="fire-count">${totalFires}</td>
+                <td class="fire-hi">${totalHigh}</td>
+                <td class="fire-frp">${totalFrp >= 1000 ? `${(totalFrp / 1000).toFixed(1)}k` : Math.round(totalFrp).toLocaleString(getLocale())}</td>
               </tr>
             </tfoot>
           </table>
