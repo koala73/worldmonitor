@@ -449,6 +449,7 @@ export default [
   "ugandaradionetwork.com",
   "unchainedcrypto.com",
   "union.sonapresse.com",
+  "unravellinggeopolitics.com",
   "ustr.gov",
   "vancouversun.com",
   "vbtc.vu",
