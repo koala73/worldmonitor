@@ -34,7 +34,9 @@ async function serveBuiltPro(page: Page) {
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test(`welcome sales link opens the published enquiry form at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     const pricing = readFileSync(resolve(repoRoot, 'public/pricing.md'), 'utf8');
-    const summary = JSON.parse(pricing.split('```json\n')[1].split('\n```')[0]);
+    const json = pricing.match(/## Machine-Readable Summary[\s\S]*?```json\n([\s\S]*?)\n```/)?.[1];
+    if (!json) throw new Error('Missing machine-readable pricing summary in public/pricing.md');
+    const summary = JSON.parse(json);
     const { enquiry } = summary.plans.find((plan: { name: string }) => plan.name === 'Enterprise');
     await page.setViewportSize(viewport);
     await serveBuiltPro(page);
