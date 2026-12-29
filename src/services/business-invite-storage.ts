@@ -56,6 +56,19 @@ export function canResumeBusinessInviteAfterReload(): boolean {
   return stored !== null && sameInvite(memoryInvite, stored);
 }
 
+function parseInvite(raw: string | null): PendingBusinessInvite | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isInvite(parsed)) return null;
+    return parsed.kind === 'enterprise'
+      ? { grantId: parsed.grantId, token: parsed.token, kind: 'enterprise' }
+      : { grantId: parsed.grantId, token: parsed.token };
+  } catch {
+    return null;
+  }
+}
+
 function readStoredInvite(): PendingBusinessInvite | null {
   const store = storage();
   if (!store) return null;
@@ -66,19 +79,11 @@ function readStoredInvite(): PendingBusinessInvite | null {
     return null;
   }
   if (!raw) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    parsed = null;
-  }
-  if (!isInvite(parsed)) {
+  const invite = parseInvite(raw);
+  if (!invite) {
     try { store.removeItem(BUSINESS_INVITE_STORAGE_KEY); } catch { /* best effort */ }
-    return null;
   }
-  return parsed.kind === 'enterprise'
-    ? { grantId: parsed.grantId, token: parsed.token, kind: 'enterprise' }
-    : { grantId: parsed.grantId, token: parsed.token };
+  return invite;
 }
 
 /**
@@ -92,38 +97,25 @@ export function clearPendingBusinessInvite(invite: PendingBusinessInvite): void 
   removeStoredInvite();
 }
 
-function hasValidStoredInvite(store: Storage): boolean {
-  const raw = store.getItem(BUSINESS_INVITE_STORAGE_KEY);
-  if (!raw) return false;
-  try {
-    return isInvite(JSON.parse(raw));
-  } catch {
-    return false;
-  }
-}
-
 function removeStoredInvite(): boolean {
   const store = storage();
-  if (!store) {
-    cleanupPending = false;
-    return true;
-  }
-  try {
-    store.removeItem(BUSINESS_INVITE_STORAGE_KEY);
-    cleanupPending = false;
-    return true;
-  } catch {
+  if (store) {
     try {
-      if (!hasValidStoredInvite(store)) {
-        cleanupPending = false;
-        return true;
-      }
+      store.removeItem(BUSINESS_INVITE_STORAGE_KEY);
     } catch {
-      // Cannot verify storage is empty/invalid; fail closed until cleanup succeeds.
+      try {
+        if (parseInvite(store.getItem(BUSINESS_INVITE_STORAGE_KEY))) {
+          cleanupPending = true;
+          return false;
+        }
+      } catch {
+        cleanupPending = true;
+        return false;
+      }
     }
-    cleanupPending = true;
-    return false;
   }
+  cleanupPending = false;
+  return true;
 }
 
 export function resetBusinessInviteMemoryForTests(): void {

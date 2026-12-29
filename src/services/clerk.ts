@@ -1306,11 +1306,7 @@ export function getClerkUserCreatedAt(): number | null {
 /** Sign out the current user. Pass `{ stayOnPage: true }` to suppress Clerk's afterSignOutUrl navigation. */
 export async function signOut(options?: { stayOnPage?: boolean; redirectUrl?: string }): Promise<void> {
   clearClerkTokenCache();
-  try {
-    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-      window.dispatchEvent(new Event('wm:explicit-sign-out'));
-    }
-  } catch { /* best-effort sign-out signal */ }
+  try { window.dispatchEvent(new Event('wm:explicit-sign-out')); } catch { /* best-effort */ }
   if (options?.stayOnPage) {
     await clerkInstance?.signOut(() => {});
     return;
