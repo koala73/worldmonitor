@@ -81,8 +81,10 @@ export function sidecarCacheSetIfAbsent(key: string, value: unknown, ttlSeconds:
 }
 
 export function sidecarCacheSet(key: string, value: unknown, ttlSeconds: number): boolean {
+  if (!Number.isFinite(ttlSeconds)) return false;
   const clamped = Math.max(MIN_TTL_S, Math.min(MAX_TTL_S, ttlSeconds));
   const json = JSON.stringify(value);
+  if (typeof json !== 'string') return false;
   // Rough byte estimate: JS strings are UTF-16 (2 bytes per code unit).
   // Overestimates for ASCII-heavy JSON; effective limits are ~half the stated max.
   const size = json.length * 2;

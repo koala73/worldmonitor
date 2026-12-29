@@ -89,7 +89,7 @@ function s3ToHttps(url: string): string {
 }
 
 function mapFeature(f: StacFeature): ImageryScene {
-  const props = f.properties;
+  const props = f.properties ?? {};
   const thumbnail = s3ToHttps(
     f.assets?.thumbnail?.href
     ?? f.assets?.overview?.href
@@ -175,6 +175,7 @@ export async function searchImagery(
         }
 
         const data = (await resp.json()) as StacSearchResponse;
+        if (!Array.isArray(data?.features)) return null;
         const scenes = data.features.map(mapFeature);
         const totalResults = data.numberMatched ?? data.context?.matched ?? scenes.length;
 

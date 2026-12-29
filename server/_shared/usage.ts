@@ -611,12 +611,28 @@ interface BreakerSample {
   failure: DeliveryFailure | null;
 }
 
-const breakerSamples: BreakerSample[] = [];
+const CB_MAX_SAMPLES = 2048;
+let breakerSamples: BreakerSample[] = [];
+let breakerHead = 0;
+let breakerFailureCount = 0;
 let recovery: { retryAt: number; probing: boolean } | null = null;
 
 function pruneOldSamples(now: number): void {
-  while (breakerSamples.length > 0 && now - breakerSamples[0]!.ts > CB_WINDOW_MS) {
-    breakerSamples.shift();
+  while (breakerHead < breakerSamples.length && now - breakerSamples[breakerHead]!.ts > CB_WINDOW_MS) {
+    if (breakerSamples[breakerHead]!.failure) breakerFailureCount--;
+    breakerHead++;
+  }
+  const activeCount = breakerSamples.length - breakerHead;
+  if (activeCount > CB_MAX_SAMPLES) {
+    const excess = activeCount - CB_MAX_SAMPLES;
+    for (let i = 0; i < excess; i++) {
+      if (breakerSamples[breakerHead + i]!.failure) breakerFailureCount--;
+    }
+    breakerHead += excess;
+  }
+  if (breakerHead >= 128 && breakerHead * 2 >= breakerSamples.length) {
+    breakerSamples = breakerSamples.slice(breakerHead);
+    breakerHead = 0;
   }
 }
 
@@ -630,25 +646,28 @@ function recordDelivery(failure: DeliveryFailure | null, probe: boolean): void {
   if (recovery) return;
   pruneOldSamples(now);
   breakerSamples.push({ ts: now, failure });
+  if (failure) breakerFailureCount++;
+  const activeCount = breakerSamples.length - breakerHead;
 
-  if (breakerSamples.length < CB_MIN_SAMPLES) return;
-  let failures = 0;
-  for (const s of breakerSamples) if (s.failure) failures++;
-  const ratio = failures / breakerSamples.length;
+  if (activeCount < CB_MIN_SAMPLES) return;
+  const ratio = breakerFailureCount / activeCount;
   if (ratio > CB_TRIP_FAILURE_RATIO) {
     recovery = { retryAt: now + CB_WINDOW_MS, probing: false };
     // The triggering delivery can itself be successful. Record only bounded
     // failure categories, never upstream response bodies or exception text.
     const reasons: Record<string, number> = {};
-    for (const { failure } of breakerSamples) {
-      if (failure) reasons[failure] = (reasons[failure] ?? 0) + 1;
+    for (let i = breakerHead; i < breakerSamples.length; i++) {
+      const sampleFailure = breakerSamples[i]!.failure;
+      if (sampleFailure) reasons[sampleFailure] = (reasons[sampleFailure] ?? 0) + 1;
     }
     console.error('[usage-telemetry] circuit breaker tripped', {
       ratio: ratio.toFixed(3),
-      samples: breakerSamples.length,
+      samples: activeCount,
       reasons,
     });
-    breakerSamples.length = 0;
+    breakerSamples = [];
+    breakerHead = 0;
+    breakerFailureCount = 0;
   }
 }
 
@@ -759,9 +778,13 @@ export async function sendToAxiom(events: UsageEvent[]): Promise<void> {
       body: JSON.stringify(batch),
       signal: controller.signal,
     });
+    request.catch(() => {});
     const resp = await Promise.race([request, timeout]);
     if (!resp) failure = 'timeout';
-    else if (!resp.ok) failure = `http-${resp.status}`;
+    else {
+      if (!resp.ok) failure = `http-${resp.status}`;
+      void resp.body?.cancel().catch(() => {});
+    }
   } catch (err) {
     failure = err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'fetch-error';
   } finally {
