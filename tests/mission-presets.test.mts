@@ -412,7 +412,7 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
         return wrapped;
       }
       export function saveToStorage(key, value) {
-        try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+        try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
       }
       export function loadFromStorage(key, fallback) {
         try {
