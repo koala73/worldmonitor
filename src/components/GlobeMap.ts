@@ -2241,7 +2241,7 @@ export class GlobeMap {
           pinBtn.style.cssText = 'display:block;margin-top:4px;';
           wrapper.appendChild(pinBtn);
         });
-      });
+      }).catch(() => { previewDiv.textContent = t('components.deckgl.webcam.previewUnavailable'); });
     } else if (d._kind === 'webcam-cluster') {
       const wrapper = el.firstElementChild!;
       const header = document.createElement('span');
@@ -2250,6 +2250,7 @@ export class GlobeMap {
       wrapper.appendChild(header);
       const loadingSpan = document.createElement('span');
       loadingSpan.style.cssText = 'display:block;opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));';
+      loadingSpan.dataset.webcamListStatus = '';
       loadingSpan.textContent = t('components.deckgl.webcam.loadingList');
       wrapper.appendChild(loadingSpan);
     }
@@ -2360,6 +2361,9 @@ export class GlobeMap {
           wrapper.appendChild(listDiv);
           tooltipEl.replaceChildren(wrapper);
         });
+      }).catch(() => {
+        const status = tooltipEl.querySelector('[data-webcam-list-status]');
+        if (status) status.textContent = t('components.deckgl.webcam.listFailed');
       });
     }
   }

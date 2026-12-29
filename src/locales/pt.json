@@ -4338,6 +4338,8 @@
   "common": {
     "loading": "Carregando...",
     "error": "Ocorreu um erro",
+    "openFailed": "Não foi possível abrir. Verifique a ligação e tente novamente.",
+    "openFailedOther": "Não foi possível abrir.",
     "retrying": "Tentando novamente...",
     "failedToLoad": "Falha ao carregar os dados",
     "noDataShort": "Sem dados",
@@ -5035,7 +5037,7 @@
     "newTabOptionsHint": "Os separadores que já tem não mudam.",
     "useThisTabPanels": "Usar os painéis deste separador",
     "useDefaultPanels": "Usar os painéis predefinidos",
-    "newTabPanelsNotSaved": "Não foi possível guardar. Este navegador está a bloquear o armazenamento do site.",
+    "newTabPanelsNotSaved": "Não foi possível salvar. Permita dados do site para este site ou libere espaço de armazenamento do navegador e tente novamente.",
     "team": "Equipa",
     "teamDashboards": "Dashboards da equipa"
   },
@@ -5524,7 +5526,7 @@
     "cancel": "Cancelar",
     "saved": "Este separador está focado em {{countries}}.",
     "cleared": "Foco limpo. Este separador mostra o mundo inteiro.",
-    "notSaved": "Não foi possível guardar. Este navegador está a bloquear o armazenamento do site.",
+    "notSaved": "Não foi possível salvar. Permita dados do site para este site ou libere espaço de armazenamento do navegador e tente novamente.",
     "plusNeighbours_one": "+ {{count}} país vizinho",
     "plusNeighbours_many": "+ {{count}} países vizinhos",
     "plusNeighbours_other": "+ {{count}} vizinhos",

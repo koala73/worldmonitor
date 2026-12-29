@@ -187,3 +187,39 @@ it('reads trading days correctly with a non-English locale', async () => {
   expect(content().querySelector('.wc-row[data-city-id="london"] .wc-status')?.textContent).toBe('OPEN');
   i18nEngine.changeLanguage('en');
 });
+
+describe('world clock in two windows', () => {
+  it('keeps a city added in the other window', () => {
+    localStorage.clear();
+    const mine = new WorldClockPanel();
+    const key = 'worldmonitor-world-clock-cities';
+    const pick = (id: string) => {
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = true;
+      box.dataset.cityId = id;
+      const content = (mine as unknown as { content: HTMLElement }).content;
+      content.append(box);
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    localStorage.setItem(key, JSON.stringify(['london', 'tokyo']));
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }));
+    pick('dubai');
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['london', 'tokyo', 'dubai']);
+    mine.destroy();
+  });
+
+  it('shows no cities when the other window removed the last one', () => {
+    localStorage.clear();
+    const mine = new WorldClockPanel();
+    const key = 'worldmonitor-world-clock-cities';
+    localStorage.setItem(key, '[]');
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: '[]' }));
+    expect((mine as unknown as { selectedCities: string[] }).selectedCities).toEqual([]);
+    mine.destroy();
+    const reloaded = new WorldClockPanel();
+    expect((reloaded as unknown as { selectedCities: string[] }).selectedCities).toEqual([]);
+    reloaded.destroy();
+    localStorage.clear();
+  });
+});

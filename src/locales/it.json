@@ -4759,6 +4759,8 @@
   "common": {
     "loading": "Caricamento...",
     "error": "Errore",
+    "openFailed": "Impossibile aprire. Controlla la connessione e riprova.",
+    "openFailedOther": "Impossibile aprire.",
     "noData": "Nessun dato disponibile",
     "retrying": "Nuovo tentativo...",
     "failedToLoad": "Errore nel caricamento dei dati",
@@ -5035,7 +5037,7 @@
     "newTabOptionsHint": "Le schede che hai già non cambiano.",
     "useThisTabPanels": "Usa i pannelli di questa scheda",
     "useDefaultPanels": "Usa i pannelli predefiniti",
-    "newTabPanelsNotSaved": "Impossibile salvare. Questo browser blocca l'archiviazione del sito.",
+    "newTabPanelsNotSaved": "Impossibile salvare. Consenti i dati del sito per questo sito o libera spazio di archiviazione del browser, quindi riprova.",
     "team": "Team",
     "teamDashboards": "Dashboard del team"
   },
@@ -5524,7 +5526,7 @@
     "cancel": "Annulla",
     "saved": "Questa scheda è focalizzata su {{countries}}.",
     "cleared": "Focus cancellato. Questa scheda mostra il mondo intero.",
-    "notSaved": "Impossibile salvare. Questo browser sta bloccando l'archiviazione del sito.",
+    "notSaved": "Impossibile salvare. Consenti i dati del sito per questo sito o libera spazio di archiviazione del browser, quindi riprova.",
     "plusNeighbours_one": "+ {{count}} paese confinante",
     "plusNeighbours_many": "+ {{count}} paesi confinanti",
     "plusNeighbours_other": "+ {{count}} vicini",

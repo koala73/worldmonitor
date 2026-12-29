@@ -176,6 +176,8 @@ export interface MapRendererSwitchResult {
   renderer: 'globe' | 'deck' | 'svg';
   mode: 'globe' | 'flat';
   fallback: boolean;
+  /** Why the globe did not start, when it fell back. */
+  error?: unknown;
 }
 
 export class ViewportTransitionError extends Error {
@@ -234,6 +236,7 @@ export class MapContainer {
   private resizeObserver: ResizeObserver | null = null;
   private rendererDemandCleanup: (() => void) | null = null;
   private globeInitToken = 0;
+  private globeInitError: unknown;
   private rendererInitToken = 0;
   private viewportActionToken = 0;
   private humanViewportInteractionToken = 0;
@@ -751,6 +754,7 @@ export class MapContainer {
   private handleGlobeInitFailure(token: number, error: unknown): void {
     if (token !== this.globeInitToken || !this.useGlobe) return;
     console.warn('[MapContainer] Globe initialization failed, falling back to SVG map', error);
+    this.globeInitError = error;
     this.globeMap?.destroy();
     this.globeMap = null;
     this.useGlobe = false;
@@ -886,6 +890,7 @@ export class MapContainer {
       this.resizeObserver?.disconnect();
       this.resizeObserver = null;
       this.destroyFlatMap();
+      this.globeInitError = undefined;
       this.useGlobe = true;
       this.useDeckGL = false;
       const layers = sanitizeResilienceScoreForRenderer(snapshot.layers, false);
@@ -1031,6 +1036,7 @@ export class MapContainer {
       renderer,
       mode: this.useGlobe ? 'globe' : 'flat',
       fallback: requested === 'globe' ? !this.useGlobe : this.useGlobe,
+      ...(requested === 'globe' && !this.useGlobe ? { error: this.globeInitError } : {}),
     };
   }
 

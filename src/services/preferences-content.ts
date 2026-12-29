@@ -1,4 +1,5 @@
 import { LANGUAGES, getCurrentLanguageTag, changeLanguage, getLocale, t } from '@/services/i18n';
+import { showToast as showGlobalToast } from '@/utils/toast';
 import { getAiFlowSettings, setAiFlowSetting, getStreamQuality, setStreamQuality, STREAM_QUALITY_OPTIONS } from '@/services/ai-flow-settings';
 import { getMapProvider, setMapProvider, MAP_PROVIDER_OPTIONS, MAP_THEME_OPTIONS, getMapTheme, setMapTheme, type MapProvider } from '@/config/basemap';
 import {
@@ -766,7 +767,11 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
 
     const deleteBtn = target.closest<HTMLElement>('.fw-delete-btn');
     if (deleteBtn?.dataset.fwId) {
-      deleteImportedFramework(deleteBtn.dataset.fwId);
+      try {
+        deleteImportedFramework(deleteBtn.dataset.fwId);
+      } catch (err) {
+        showGlobalToast((err as Error).message);
+      }
       refreshFrameworkLibrary(container);
       return;
     }
@@ -778,7 +783,11 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
       const currentName = current?.childNodes[0]?.textContent?.trim() ?? '';
       const newName = prompt('Rename framework:', currentName);
       if (newName && newName.trim() && newName.trim() !== currentName) {
-        renameImportedFramework(fwId, newName.trim());
+        try {
+          renameImportedFramework(fwId, newName.trim());
+        } catch (err) {
+          showGlobalToast((err as Error).message);
+        }
         refreshFrameworkLibrary(container);
       }
       return;

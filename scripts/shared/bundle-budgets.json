@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 171094
+    "raw": 171180
   },
   "chunks": {
     "agent-ref": {
@@ -43,7 +43,7 @@
       "files": 1
     },
     "main": {
-      "raw": 105709,
+      "raw": 105760,
       "files": 1
     },
     "safe-storage": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 18878,
+      "raw": 18913,
       "files": 1
     },
     "theme-manager": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1327206
+      "raw": 1337529
     },
     "chunks": {
       "App": {
-        "raw": 813225,
+        "raw": 820325,
         "files": 1
       },
       "ai-flow-settings": {
@@ -85,11 +85,11 @@
         "files": 1
       },
       "analysis-framework-store": {
-        "raw": 9956,
+        "raw": 10163,
         "files": 1
       },
       "analytics": {
-        "raw": 63495,
+        "raw": 63524,
         "files": 1
       },
       "audience-profile": {
@@ -97,7 +97,7 @@
         "files": 1
       },
       "auth-state": {
-        "raw": 800,
+        "raw": 828,
         "files": 1
       },
       "base": {
@@ -113,7 +113,7 @@
         "files": 1
       },
       "clerk": {
-        "raw": 31292,
+        "raw": 32120,
         "files": 1
       },
       "cloud-prefs-sync": {
@@ -129,7 +129,7 @@
         "files": 1
       },
       "desktop-cloud-auth": {
-        "raw": 1679,
+        "raw": 1736,
         "files": 1
       },
       "entitlements": {
@@ -149,11 +149,11 @@
         "files": 1
       },
       "hydration-handoff": {
-        "raw": 32975,
+        "raw": 33014,
         "files": 1
       },
       "i18n": {
-        "raw": 63213,
+        "raw": 63433,
         "files": 1
       },
       "i18n-url": {
@@ -189,7 +189,7 @@
         "files": 1
       },
       "panel-gating": {
-        "raw": 6764,
+        "raw": 6794,
         "files": 1
       },
       "panel-storage": {
@@ -221,15 +221,19 @@
         "files": 1
       },
       "settings-persistence": {
-        "raw": 9703,
+        "raw": 9838,
         "files": 1
       },
       "tab-store": {
-        "raw": 15667,
+        "raw": 15930,
         "files": 1
       },
       "tauri-bridge": {
         "raw": 1644,
+        "files": 1
+      },
+      "toast": {
+        "raw": 1323,
         "files": 1
       },
       "user-location": {
@@ -241,7 +245,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 29677,
+        "raw": 29741,
         "files": 1
       },
       "with-timeout": {

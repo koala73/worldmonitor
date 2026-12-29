@@ -4795,6 +4795,8 @@
   "common": {
     "loading": "Betöltés...",
     "error": "Hiba",
+    "openFailed": "Nem sikerült megnyitni. Ellenőrizd a kapcsolatot, és próbáld újra.",
+    "openFailedOther": "Nem sikerült megnyitni.",
     "noData": "Nincs elérhető adat",
     "noDataAvailable": "Nincs elérhető adat",
     "retrying": "Újra próbálkozás...",
@@ -5002,7 +5004,7 @@
     "newTabOptionsHint": "A meglévő fülek nem változnak.",
     "useThisTabPanels": "E fül paneljeit használja",
     "useDefaultPanels": "Az alapértelmezett panelek használata",
-    "newTabPanelsNotSaved": "Nem sikerült menteni. A böngésző letiltotta a webhelytárolást.",
+    "newTabPanelsNotSaved": "Nem sikerült menteni. Engedélyezze az adattárolást erre a webhelyre, vagy szabadítson fel böngészőtárolót, majd próbálja újra.",
     "team": "Csapat",
     "teamDashboards": "Csapat-irányítópultok"
   },
@@ -5491,7 +5493,7 @@
     "cancel": "Mégse",
     "saved": "Ez a lap fókusza: {{countries}}.",
     "cleared": "Fókusz törölve. Ez a lap a világot mutatja.",
-    "notSaved": "Nem sikerült menteni. A böngésző blokkolja az oldal tárolását.",
+    "notSaved": "Nem sikerült menteni. Engedélyezze az adattárolást erre a webhelyre, vagy szabadítson fel böngészőtárolót, majd próbálja újra.",
     "plusNeighbours_one": "+ {{count}} szomszéd",
     "plusNeighbours_other": "+ {{count}} szomszéd",
     "filter": {

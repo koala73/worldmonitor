@@ -4726,6 +4726,8 @@
   "common": {
     "loading": "Laden...",
     "error": "Fehler",
+    "openFailed": "Das konnte nicht geöffnet werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+    "openFailedOther": "Das konnte nicht geöffnet werden.",
     "noData": "Keine Daten verfügbar",
     "retrying": "Wird wiederholt...",
     "failedToLoad": "Vorübergehend nicht verfügbar – wird wiederholt",
@@ -5002,7 +5004,7 @@
     "newTabOptionsHint": "Bereits vorhandene Tabs ändern sich nicht.",
     "useThisTabPanels": "Panels dieses Tabs verwenden",
     "useDefaultPanels": "Standard-Panels verwenden",
-    "newTabPanelsNotSaved": "Speichern fehlgeschlagen. Dieser Browser blockiert Website-Speicherung.",
+    "newTabPanelsNotSaved": "Speichern fehlgeschlagen. Erlauben Sie Websitedaten für diese Website oder geben Sie Browserspeicher frei und versuchen Sie es dann erneut.",
     "team": "Team",
     "teamDashboards": "Team-Dashboards"
   },
@@ -5491,7 +5493,7 @@
     "cancel": "Abbrechen",
     "saved": "Dieser Tab ist auf {{countries}} fokussiert.",
     "cleared": "Fokus gelöscht. Dieser Tab zeigt die ganze Welt.",
-    "notSaved": "Konnte nicht gespeichert werden. Dieser Browser blockiert die Webspeicherung.",
+    "notSaved": "Speichern fehlgeschlagen. Erlauben Sie Websitedaten für diese Website oder geben Sie Browserspeicher frei und versuchen Sie es dann erneut.",
     "plusNeighbours_one": "+ {{count}} Nachbarland",
     "plusNeighbours_other": "+ {{count}} Nachbarländer",
     "filter": {

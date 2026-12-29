@@ -4307,6 +4307,8 @@
   "common": {
     "loading": "Laden...",
     "error": "Er is een fout opgetreden",
+    "openFailed": "Openen is niet gelukt. Controleer je verbinding en probeer het opnieuw.",
+    "openFailedOther": "Openen is niet gelukt.",
     "retrying": "Opnieuw proberen...",
     "failedToLoad": "Laden van gegevens mislukt",
     "noDataShort": "Geen gegevens",
@@ -5002,7 +5004,7 @@
     "newTabOptionsHint": "Tabbladen die je al hebt, veranderen niet.",
     "useThisTabPanels": "Gebruik de panelen van dit tabblad",
     "useDefaultPanels": "Gebruik de standaardpanelen",
-    "newTabPanelsNotSaved": "Kon niet opslaan. Deze browser blokkeert sitegegevens.",
+    "newTabPanelsNotSaved": "Opslaan is mislukt. Sta sitegegevens voor deze site toe of maak opslagruimte in je browser vrij en probeer het opnieuw.",
     "team": "Team",
     "teamDashboards": "Teamdashboards"
   },
@@ -5491,7 +5493,7 @@
     "cancel": "Annuleren",
     "saved": "Dit tabblad is gericht op {{countries}}.",
     "cleared": "Focus gewist. Dit tabblad toont de hele wereld.",
-    "notSaved": "Kon niet opslaan. Deze browser blokkeert siteopslag.",
+    "notSaved": "Opslaan is mislukt. Sta sitegegevens voor deze site toe of maak opslagruimte in je browser vrij en probeer het opnieuw.",
     "plusNeighbours_one": "+ {{count}} buur",
     "plusNeighbours_other": "+ {{count}} buren",
     "filter": {

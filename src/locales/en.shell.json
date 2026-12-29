@@ -225,6 +225,8 @@
     "dismiss": "Dismiss",
     "loading": "Loading...",
     "error": "Error",
+    "openFailed": "Couldn't open this. Check your connection and try again.",
+    "openFailedOther": "Couldn't open this.",
     "noData": "No data available",
     "noDataAvailable": "No data available",
     "retrying": "Retrying...",
@@ -1012,6 +1014,7 @@
     }
   },
   "dashboardTabs": {
+    "newTabPanelsNotSaved": "Couldn't save. Allow site data for this site or free up browser storage, then try again.",
     "ariaLabel": "Dashboard tabs",
     "defaultName": "Main",
     "newTabName": "New Tab",

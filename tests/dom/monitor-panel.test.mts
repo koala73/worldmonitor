@@ -82,6 +82,81 @@ describe('monitor panel DOM ownership', () => {
   });
 });
 
+describe('monitor input', () => {
+  function add(panel: MonitorPanel, text: string): HTMLInputElement {
+    const input = panel.getElement().querySelector<HTMLInputElement>('.monitor-input')!;
+    input.value = text;
+    panel.getElement().querySelector<HTMLButtonElement>('.monitor-add-btn')!.click();
+    return input;
+  }
+  const alert = (panel: MonitorPanel) => panel.getElement().querySelector('[role="alert"]')?.textContent ?? '';
+
+  it('drops the blanks between commas instead of saving a keyword that matches everything', () => {
+    const panel = createPanel([]);
+    add(panel, ', ,');
+    expect(panel.getMonitors()).toEqual([]);
+    add(panel, 'oil, , gas,');
+    expect(panel.getMonitors().map(monitor => monitor.keywords)).toEqual([['oil', 'gas']]);
+  });
+
+  it('matches nothing for a blank keyword saved before blanks were dropped', () => {
+    const panel = createPanel([{ id: 'blank', keywords: ['', 'oil'], color: '#ff0000' }]);
+    panel.renderResults(['Port strike ends', 'Oil rises'].map((title, index) => ({
+      source: 'Test Wire', title, link: `https://example.com/${index}`, pubDate: new Date(), isAlert: false,
+    })));
+    expect(Array.from(panel.getElement().querySelectorAll('.item-title'), item => item.textContent)).toEqual(['Oil rises']);
+    expect(tags(panel)).toEqual(['oil×']);
+  });
+
+  it('adds the same keywords once', () => {
+    const panel = createPanel([]);
+    add(panel, 'oil, Gas, oil');
+    const input = add(panel, 'gas,oil');
+    expect(panel.getMonitors().map(monitor => monitor.keywords)).toEqual([['oil', 'gas']]);
+    expect(input.value).toBe('');
+  });
+
+  it('adds a different monitor beside one saved with a repeated keyword', () => {
+    const panel = createPanel([{ id: 'old', keywords: ['oil', 'oil'], color: '#ff0000' }]);
+    add(panel, 'oil');
+    add(panel, 'oil, gas');
+    expect(panel.getMonitors().map(monitor => monitor.keywords)).toEqual([['oil', 'oil'], ['oil', 'gas']]);
+  });
+
+  it('saves a refused monitor when it is entered again', () => {
+    const panel = createPanel([]);
+    let saved = false;
+    const writes: number[] = [];
+    panel.onChanged((monitors) => { writes.push(monitors.length); return saved; });
+    add(panel, 'oil');
+    saved = true;
+    add(panel, 'oil');
+    expect(alert(panel)).toBe('');
+    add(panel, 'oil');
+    expect(writes).toEqual([1, 1]);
+  });
+
+  it('limits how much can be pasted', () => {
+    const input = createPanel([]).getElement().querySelector<HTMLInputElement>('.monitor-input')!;
+    expect(input.maxLength).toBeGreaterThan(0);
+    expect(input.maxLength).toBeLessThanOrEqual(500);
+  });
+
+  it('says when a change was not saved, until one is', () => {
+    const panel = createPanel([]);
+    let saved = false;
+    panel.onChanged(() => saved);
+    expect(panel.hasUnsavedChanges()).toBe(false);
+    add(panel, 'oil');
+    expect(alert(panel)).toContain("Couldn't save");
+    expect(panel.hasUnsavedChanges()).toBe(true);
+    saved = true;
+    add(panel, 'gas');
+    expect(alert(panel)).toBe('');
+    expect(panel.hasUnsavedChanges()).toBe(false);
+  });
+});
+
 describe('monitor keyword matching', () => {
   function matchedTitles(keywords: string[], titles: string[]): string[] {
     const panel = createPanel([{ id: 'watch', keywords, color: '#ff0000' }]);

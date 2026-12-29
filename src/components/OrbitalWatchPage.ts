@@ -2,6 +2,7 @@ import type { GeoPoint } from '../../shared/orbital/pass-geometry.js';
 import { OPTICAL_MIN_SUN_ELEVATION_DEG, type PassTier } from '../../shared/orbital/tiers.js';
 import type { WatchedSite, WatchedSiteOriginList } from '../../shared/watched-sites';
 import type { GetWatchedSiteImageryResponse } from '@/generated/client/worldmonitor/orbital/v1/service_client';
+import { reportOpenFailure } from '@/services/open-failure';
 import type { PointPassLookup } from '@/services/orbital/pass-client';
 import type { PointPass } from '@/services/orbital/pass-job';
 import type { EvidenceProgress, MatchedAcquisition, OrbitalEvidence } from '@/services/orbital/match';
@@ -1275,7 +1276,7 @@ export class OrbitalWatchPage {
     void import('./OrbitalImageViewer').then(({ openOrbitalImageViewer, subjectForImage }) => {
       const subject = subjectForImage(evidence, image, lookup, shownTileUrl(trigger.closest<HTMLElement>('.ow-tile')), (url) => lookupImages.isEmpty(url));
       if (subject && this.isOpen && seq === this.openSeq) openOrbitalImageViewer({ ...subject, place: this.placeName, timeZone: getOrbitalDisplayZone().timeZone, ...(this.cropHalfSizeKm !== undefined ? { cropHalfSizeKm: this.cropHalfSizeKm } : {}) }, returnFocusTo, undefined, { compareKey });
-    });
+    }).catch(reportOpenFailure('orbital-viewer'));
   }
 
   private readonly onSheetKeydown = (event: KeyboardEvent): void => {

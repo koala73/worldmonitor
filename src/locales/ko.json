@@ -4693,6 +4693,8 @@
   "common": {
     "loading": "불러오는 중...",
     "error": "오류",
+    "openFailed": "열지 못했습니다. 연결을 확인하고 다시 시도해 주세요.",
+    "openFailedOther": "열지 못했습니다.",
     "noData": "데이터 없음",
     "noDataAvailable": "데이터 없음",
     "retrying": "재시도 중...",
@@ -4969,7 +4971,7 @@
     "newTabOptionsHint": "이미 있는 탭은 변경되지 않습니다.",
     "useThisTabPanels": "이 탭의 패널 사용",
     "useDefaultPanels": "기본 패널 사용",
-    "newTabPanelsNotSaved": "저장할 수 없습니다. 이 브라우저가 사이트 저장소를 차단하고 있습니다.",
+    "newTabPanelsNotSaved": "저장할 수 없습니다. 이 사이트의 사이트 데이터를 허용하거나 브라우저 저장소를 확보한 후 다시 시도하세요.",
     "team": "팀",
     "teamDashboards": "팀 대시보드"
   },
@@ -5458,7 +5460,7 @@
     "cancel": "취소",
     "saved": "이 탭은 {{countries}}에 포커스되어 있습니다.",
     "cleared": "포커스가 해제되었습니다. 이 탭은 전 세계를 표시합니다.",
-    "notSaved": "저장할 수 없습니다. 이 브라우저가 사이트 저장소를 차단하고 있습니다.",
+    "notSaved": "저장할 수 없습니다. 이 사이트의 사이트 데이터를 허용하거나 브라우저 저장소를 확보한 후 다시 시도하세요.",
     "plusNeighbours_other": "+ {{count}}개 인접 국가",
     "filter": {
       "showing": "{{countries}}을(를) 표시 중",
