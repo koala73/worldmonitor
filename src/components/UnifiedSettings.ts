@@ -2305,7 +2305,9 @@ export class UnifiedSettings {
     const entries = this.getVisiblePanelEntries();
     const panelFontScaleLabel = t('preferences.panelFontScale', { defaultValue: 'Text size' });
     const followGlobalFontScaleLabel = t('preferences.followGlobalFontScale', { defaultValue: 'Use global' });
-    setTrustedHtml(container, trustedHtml(entries.map(([key, panel]) => {
+    setTrustedHtml(container, trustedHtml(entries.length === 0
+      ? `<p class="us-search-empty" role="status">${escapeHtml(t('modals.search.noResults'))}</p>`
+      : entries.map(([key, panel]) => {
       const resolvedPanel = this.resolvePanel(key, panel);
       const entitled = isPanelEntitled(key, resolvedPanel, pro);
       const locked = !entitled;
