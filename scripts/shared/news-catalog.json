@@ -19170,19 +19170,14 @@
         }
       ]
     },
-    {"name": "Unraavelling Geopolitics",
+    {
+      "name": "Unraavelling Geopolitics",
       "url": "https://unravellinggeopolitics.com/shfeed/feed",
       "type": "intl",
       "notes": [
-        "Strategic intelligence and geopolitical forecasting covering emerging security risks, supply chain disruptions, and policy shifts for governments and businesses."
+        "Geopolitical analysis and forecasting on security risks, supply chains, and policy shifts (#13119). Publishes about monthly, so it sits in think tanks and intel, not the politics wire panel. Unrated publisher: tier 4."
       ],
       "placements": [
-        {
-          "edition": "full",
-          "category": "politics",
-          "browserOrder": 11,
-          "serverOrder": 11
-        },
         {
           "edition": "full",
           "category": "thinktanks",

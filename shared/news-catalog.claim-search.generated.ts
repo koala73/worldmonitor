@@ -3602,6 +3602,10 @@ export const CLAIM_SEARCH_FEEDS: ClaimSearchFeed[] = [
     "url": "https://www.rusi.org/rss/whats-new.xml"
   },
   {
+    "name": "Unraavelling Geopolitics",
+    "url": "https://unravellinggeopolitics.com/shfeed/feed"
+  },
+  {
     "name": "CrisisWatch",
     "url": "https://www.crisisgroup.org/rss"
   },

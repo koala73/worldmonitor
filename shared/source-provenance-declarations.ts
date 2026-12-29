@@ -1306,6 +1306,7 @@ export const CONFIGURED_SOURCE_PROVENANCE_DECLARATIONS: Readonly<
   "UNHCR": { risk: 'unknown', type: 'reviewed' },
   "UNIAN": { risk: 'reviewed', type: 'reviewed' },
   "Unicorn News": { risk: 'unknown', type: 'unknown' },
+  "Unraavelling Geopolitics": { risk: 'unknown', type: 'unknown' },
   "Upworthy": { risk: 'unknown', type: 'unknown' },
   "Uranium Market": { risk: 'unknown', type: 'unknown' },
   "USNI News": { risk: 'unknown', type: 'reviewed' },

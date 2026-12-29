@@ -747,6 +747,7 @@ const HOST_ORIGINS = Object.freeze({
   'timesofindia.indiatimes.com': 'IN',
   'trumpstruth.org': 'US',
   'unchainedcrypto.com': 'US',
+  'unravellinggeopolitics.com': 'IN',
   'vancouversun.com': 'CA',
   'venturebeat.com': 'US',
   'viewfromthewing.com': 'US',

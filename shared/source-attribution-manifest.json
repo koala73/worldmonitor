@@ -15587,6 +15587,20 @@
       ]
     },
     {
+      "host": "unravellinggeopolitics.com",
+      "provider": "unravellinggeopolitics.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit unravellinggeopolitics.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "unstats.un.org",
       "provider": "unstats.un.org",
       "kind": "structured",
@@ -23852,6 +23866,9 @@
         },
         {
           "path": "scripts/seo-indexnow-submit.mjs"
+        },
+        {
+          "path": "scripts/shared/rss-host-headers.cjs"
         },
         {
           "path": "scripts/syndication-candidates.mjs"

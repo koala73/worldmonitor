@@ -5499,6 +5499,10 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         {
           "name": "RUSI",
           "url": "https://www.rusi.org/rss/whats-new.xml"
+        },
+        {
+          "name": "Unraavelling Geopolitics",
+          "url": "https://unravellinggeopolitics.com/shfeed/feed"
         }
       ],
       "crisis": [
@@ -7307,6 +7311,10 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
     {
       "name": "Wilson Center",
       "url": "https://news.google.com/rss/search?q=site:wilsoncenter.org+when:7d&hl=en-US&gl=US&ceid=US:en"
+    },
+    {
+      "name": "Unraavelling Geopolitics",
+      "url": "https://unravellinggeopolitics.com/shfeed/feed"
     }
   ],
   "editions": [

@@ -2533,6 +2533,11 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
           "url": "https://news.google.com/rss/search?q=site:fpri.org+when:7d&hl=en-US&gl=US&ceid=US:en"
         },
         {
+          "name": "Unraavelling Geopolitics",
+          "url": "https://unravellinggeopolitics.com/shfeed/feed",
+          "type": "intl"
+        },
+        {
           "name": "ISW",
           "url": "https://news.google.com/rss/search?q=site%3Aunderstandingwar.org%20when%3A2d&hl=en-US&gl=US&ceid=US:en"
         }
@@ -7423,6 +7428,11 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
     {
       "name": "EU ISS",
       "url": "https://www.iss.europa.eu/rss.xml",
+      "type": "intl"
+    },
+    {
+      "name": "Unraavelling Geopolitics",
+      "url": "https://unravellinggeopolitics.com/shfeed/feed",
       "type": "intl"
     }
   ],
