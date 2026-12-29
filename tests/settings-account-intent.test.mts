@@ -186,3 +186,36 @@ it('does not auto-call openSignIn when Clerk background hydration failed, but st
   assert.equal(h.calls.account, 1);
   assert.equal(h.calls.signIn, 0);
 });
+
+it('blocks hosted reload until a consumed intent can be removed from storage', () => {
+  const storage = memoryStorage();
+  const remove = storage.removeItem.bind(storage);
+  const h = harness({ isPending: false, userId: null }, { storage });
+  assert.equal(h.capture(), true);
+  assert.equal(h.intent.canResumeAfterReload(), true);
+
+  storage.removeItem = () => { throw new Error('blocked'); };
+  h.setAuth({ isPending: false, userId: 'u1' });
+  assert.equal(h.intent.resume(), 'opened');
+  assert.equal(h.intent.isPending(), false);
+  assert.equal(h.intent.canResumeAfterReload(), false);
+  assert.equal(storage.map.size, 1);
+
+  storage.removeItem = remove;
+  assert.equal(h.intent.canResumeAfterReload(), true);
+  assert.equal(storage.map.size, 0);
+});
+
+it('does not wedge hosted reload when write-blocked storage throws on removeItem for an absent key', () => {
+  const storage = memoryStorage();
+  storage.setItem = () => { throw new Error('blocked'); };
+  storage.removeItem = () => { throw new Error('blocked'); };
+  const h = harness({ isPending: false, userId: null }, { storage });
+  assert.equal(h.capture(), true);
+  assert.equal(h.intent.canResumeAfterReload(), false);
+
+  h.setAuth({ isPending: false, userId: 'u1' });
+  assert.equal(h.intent.resume(), 'opened');
+  assert.equal(h.intent.isPending(), false);
+  assert.equal(h.intent.canResumeAfterReload(), true);
+});
