@@ -180,8 +180,9 @@ test('maritime snapshots keep explicit cache policy contracts', () => {
   const end = source.indexOf('// ---- Callback Emission ----', start);
   const fn = source.slice(start, end);
   assert.match(fn, /cacheKey: includeCandidates \? 'candidates' : 'density'/);
-  assert.match(fn, /shouldCache: \(result\) => result\.dataAvailable && result\.snapshot !== undefined/);
+  assert.match(fn, /shouldCache: \(result\) => result\.dataAvailable && result\.snapshot !== undefined && \(!includeCandidates \|\| !result\.positionsWithheld\)/);
   assert.match(fn, /evictOnRefreshFailure: includeCandidates/);
+  assert.match(fn, /persist: !includeCandidates/);
 });
 
 test('a density sequence does not suppress the first candidate snapshot', async () => {
@@ -372,3 +373,38 @@ for (const sequence of [0, null, undefined, Number.NaN, Number.POSITIVE_INFINITY
     assert.equal(h.getAisCandidateDataState().mode, 'unavailable');
   });
 }
+
+// A desktop app with an API-scope key, or a browser with a tester cookie,
+// gets a connected snapshot with positions withheld. Its empty report list is
+// not evidence that no ships are present, and it must not be cached for the
+// next caller that can receive positions.
+test('a withheld candidate snapshot is not cached and cannot suppress later recovery', async () => {
+  const withheld = { ...response(5), positionsWithheld: true } as SnapshotResponse;
+  setup([withheld, response(5, true)]);
+  const h = await loadHarness() as any;
+  const delivered: string[] = [];
+  const callback = (p: { mmsi: string }) => delivered.push(p.mmsi);
+  await h.registerAisCallback(callback);
+  assert.deepEqual(h.getAisCandidateDataState(), { mode: 'unavailable', timestamp: null, offline: false });
+  assert.equal(h.getAisStatus().connected, true, 'aggregate status still refreshes');
+  await settleBackgroundWork();
+  // No manual clearCache(): the withheld reply must not have been cached.
+  await h.pollSnapshot(true);
+  assert.deepEqual(delivered, ['123456789'], 'the same sequence delivered later is not suppressed by the withheld one');
+  assert.equal(h.getAisCandidateDataState().mode, 'live');
+  assert.deepEqual(runtime.__maritimeRequests, [true, true]);
+  assert.equal(runtime.__maritimePersistent?.size, 0, 'position-bearing candidate snapshots are never written to persistent storage');
+  h.unregisterAisCallback(callback);
+  h.disconnectAisStream();
+});
+
+test('density snapshots still persist to IndexedDB while candidate snapshots stay memory-only', async () => {
+  setup([response(1, false), response(2, true)]);
+  const h = await loadHarness();
+  await h.fetchSnapshotPayload(false);
+  await h.fetchSnapshotPayload(true);
+  await settleBackgroundWork();
+  const keys = [...(runtime.__maritimePersistent?.keys() ?? [])];
+  assert.ok(keys.some((k) => k.endsWith(':density')), `expected density key in persistent cache, got ${JSON.stringify(keys)}`);
+  assert.equal(keys.some((k) => k.endsWith(':candidates')), false, `candidate positions must never persist, got ${JSON.stringify(keys)}`);
+});

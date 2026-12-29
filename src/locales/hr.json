@@ -4838,6 +4838,8 @@
   "common": {
     "loading": "Učitavanje...",
     "error": "Greška",
+    "openFailed": "Otvaranje nije uspjelo. Provjerite vezu i pokušajte ponovno.",
+    "openFailedOther": "Otvaranje nije uspjelo.",
     "noData": "Nema dostupnih podataka",
     "noDataAvailable": "Nema dostupnih podataka",
     "retrying": "Pokušaj ponovno...",
@@ -5045,7 +5047,7 @@
     "newTabOptionsHint": "Kartice koje već imate se ne mijenjaju.",
     "useThisTabPanels": "Koristi panele ove kartice",
     "useDefaultPanels": "Koristi zadane panele",
-    "newTabPanelsNotSaved": "Nije moguće spremiti. Ovaj preglednik blokira spremanje podataka na web-mjestu.",
+    "newTabPanelsNotSaved": "Nije moguće spremiti. Omogućite pohranu podataka stranice za ovu stranicu ili oslobodite memoriju preglednika, zatim pokušajte ponovno.",
     "team": "Tim",
     "teamDashboards": "Timske nadzorne ploče"
   },
@@ -5534,7 +5536,7 @@
     "cancel": "Odustani",
     "saved": "Ova kartica je fokusirana na {{countries}}.",
     "cleared": "Fokus očišten. Ova kartica prikazuje cijeli svijet.",
-    "notSaved": "Nije moguće spremiti. Ovaj preglednik blokira pohranu stranice.",
+    "notSaved": "Nije moguće spremiti. Omogućite pohranu podataka stranice za ovu stranicu ili oslobodite memoriju preglednika, zatim pokušajte ponovno.",
     "plusNeighbours_one": "+ {{count}} susjedna država",
     "plusNeighbours_few": "+ {{count}} susjedne zemlje",
     "plusNeighbours_other": "+ {{count}} susjeda",

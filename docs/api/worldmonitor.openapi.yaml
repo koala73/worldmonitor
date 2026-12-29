@@ -23295,8 +23295,7 @@ paths:
                   in: query
                   description: |-
                     When true, populate VesselSnapshot.candidate_reports with per-vessel
-                     position reports. Clients with no position callbacks should leave this
-                     false to keep responses small.
+                     position reports. World Monitor apps only; see positions_withheld.
                   required: false
                   example: true
                   schema:
@@ -23304,11 +23303,8 @@ paths:
                 - name: include_tankers
                   in: query
                   description: |-
-                    When true, populate VesselSnapshot.tanker_reports with per-vessel
-                     position reports for AIS ship-type 80-89 (tanker class). Used by the
-                     Energy Atlas live-tanker map layer. Stored separately from
-                     candidate_reports (which is military-only) so consumers self-select
-                     via this flag rather than the response field changing meaning.
+                    When true, populate VesselSnapshot.tanker_reports with position reports
+                     for AIS ship-type 80-89 (tankers). World Monitor apps only.
                   required: false
                   example: true
                   schema:
@@ -23329,13 +23325,10 @@ paths:
                             example:
                                 "dataAvailable": true
                                 "fetchedAt": 1717200000000
+                                "positionsWithheld": true
                                 "snapshot":
                                     "candidateReports":
-                                        - "course": 1
-                                          "heading": 1
-                                          "lat": 40.7128
-                                          "lon": -74.006
-                                          "mmsi": "123456789"
+                                        []
                                     "densityZones":
                                         - "deltaPct": 1.5
                                           "id": "example-id"
@@ -58729,16 +58722,12 @@ components:
                     type: boolean
                     description: |-
                         When true, populate VesselSnapshot.candidate_reports with per-vessel
-                         position reports. Clients with no position callbacks should leave this
-                         false to keep responses small.
+                         position reports. World Monitor apps only; see positions_withheld.
                 includeTankers:
                     type: boolean
                     description: |-
-                        When true, populate VesselSnapshot.tanker_reports with per-vessel
-                         position reports for AIS ship-type 80-89 (tanker class). Used by the
-                         Energy Atlas live-tanker map layer. Stored separately from
-                         candidate_reports (which is military-only) so consumers self-select
-                         via this flag rather than the response field changing meaning.
+                        When true, populate VesselSnapshot.tanker_reports with position reports
+                         for AIS ship-type 80-89 (tankers). World Monitor apps only.
             description: GetVesselSnapshotRequest specifies filters for the vessel snapshot.
         worldmonitor_maritime_v1_GetVesselSnapshotResponse:
             type: object
@@ -58757,6 +58746,12 @@ components:
                     description: |-
                         True when snapshot is populated. False means an absent snapshot is
                          graceful degradation because the relay snapshot is unavailable.
+                positionsWithheld:
+                    type: boolean
+                    description: |-
+                        True when ship positions were asked for and withheld. Individual ship
+                         positions appear only in the World Monitor apps; the API returns counts,
+                         density and disruptions.
             description: GetVesselSnapshotResponse contains the vessel traffic snapshot.
         worldmonitor_maritime_v1_VesselSnapshot:
             type: object

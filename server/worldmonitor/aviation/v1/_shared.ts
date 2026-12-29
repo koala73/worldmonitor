@@ -21,6 +21,7 @@ export { parseStringArray } from '../../../_shared/parse-string-array';
 
 export type IntlCoverage = { iata: string; status: 'normal' | 'disruption' | 'omitted' | 'failed'; flightCount: number };
 const COVERAGE_STATUSES = new Set<IntlCoverage['status']>(['normal', 'disruption', 'omitted', 'failed']);
+const FAA_AIRPORTS_SET = new Set<string>(FAA_AIRPORTS);
 
 export function isValidAirportDelayAlert(value: unknown): value is AirportDelayAlert {
   if (!value || typeof value !== 'object') return false;
@@ -135,10 +136,11 @@ export function parseFaaXml(xml: string): Map<string, FAADelayInfo> {
     if (dt.Ground_Delay_List?.Ground_Delay) {
       for (const gd of dt.Ground_Delay_List.Ground_Delay) {
         if (gd.ARPT) {
+          const parsedAvg = gd.Avg ? parseInt(gd.Avg, 10) : Number.NaN;
           delays.set(gd.ARPT, {
             airport: gd.ARPT,
             reason: gd.Reason || 'Ground delay',
-            avgDelay: gd.Avg ? parseInt(gd.Avg, 10) : 30,
+            avgDelay: Number.isFinite(parsedAvg) ? parsedAvg : 30,
             type: 'ground_delay',
           });
         }
@@ -161,8 +163,10 @@ export function parseFaaXml(xml: string): Map<string, FAADelayInfo> {
     if (dt.Arrival_Departure_Delay_List?.Delay) {
       for (const d of dt.Arrival_Departure_Delay_List.Delay) {
         if (d.ARPT) {
-          const min = parseInt(d.Arrival_Delay?.Min || d.Departure_Delay?.Min || '15', 10);
-          const max = parseInt(d.Arrival_Delay?.Max || d.Departure_Delay?.Max || '30', 10);
+          const parsedMin = parseInt(d.Arrival_Delay?.Min || d.Departure_Delay?.Min || '15', 10);
+          const parsedMax = parseInt(d.Arrival_Delay?.Max || d.Departure_Delay?.Max || '30', 10);
+          const min = Number.isFinite(parsedMin) ? parsedMin : 15;
+          const max = Number.isFinite(parsedMax) ? parsedMax : 30;
           const existing = delays.get(d.ARPT);
           // Don't downgrade ground_stop to lesser delay
           if (!existing || existing.type !== 'ground_stop') {
@@ -179,7 +183,7 @@ export function parseFaaXml(xml: string): Map<string, FAADelayInfo> {
     // Airport Closures
     if (dt.Airport_Closure_List?.Airport) {
       for (const ac of dt.Airport_Closure_List.Airport) {
-        if (ac.ARPT && FAA_AIRPORTS.includes(ac.ARPT)) {
+        if (ac.ARPT && FAA_AIRPORTS_SET.has(ac.ARPT)) {
           delays.set(ac.ARPT, {
             airport: ac.ARPT,
             reason: 'Airport closure',

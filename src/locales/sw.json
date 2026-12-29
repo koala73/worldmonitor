@@ -2190,7 +2190,7 @@
         "hoursAgo": "Saa {{count}} zilizopita",
         "daysAgo": "Siku {{count}} zilizopita"
       },
-      "breakingAlertsNotSaved": "Haikuweza kuhifadhi. Ruhusu data ya tovuti kwa tovuti hii au futa baadhi ya data ili kupata nafasi kwenye kivinjari, kisha jaribu tena."
+      "breakingAlertsNotSaved": "Haikuweza kuhifadhi. Ruhusu data ya tovuti kwa tovuti hii au ongeza nafasi ya hifadhi kwenye kivinjari, kisha jaribu tena."
     },
     "countryTimeline": {
       "now": "sasa",
@@ -4795,6 +4795,8 @@
   "common": {
     "loading": "Inapakia...",
     "error": "Hitilafu",
+    "openFailed": "Imeshindwa kufungua. Angalia muunganisho wako na ujaribu tena.",
+    "openFailedOther": "Imeshindwa kufungua.",
     "noData": "Hakuna data inayopatikana",
     "noDataAvailable": "Hakuna data inayopatikana",
     "retrying": "Inajaribu tena...",
@@ -5002,7 +5004,7 @@
     "newTabOptionsHint": "Vichupo ulivyonavyo tayari havibadiliki.",
     "useThisTabPanels": "Tumia paneli za kichupo hiki",
     "useDefaultPanels": "Tumia paneli chaguo-msingi",
-    "newTabPanelsNotSaved": "Haikuweza kuhifadhi. Kivinjari hiki kinazuia uhifadhi wa tovuti.",
+    "newTabPanelsNotSaved": "Haikuweza kuhifadhi. Ruhusu data ya tovuti kwa tovuti hii au ongeza nafasi ya hifadhi kwenye kivinjari, kisha jaribu tena.",
     "team": "Timu",
     "teamDashboards": "Dashboards za timu"
   },
@@ -5491,7 +5493,7 @@
     "cancel": "Ghairi",
     "saved": "Kichupo hiki kinalenga {{countries}}.",
     "cleared": "Lengo limefutwa. Kichupo hiki kinaonyesha ulimwengu mzima.",
-    "notSaved": "Haiwezi kuhifadhi. Kivinjari chako kinazuia hifadhi ya tovuti.",
+    "notSaved": "Haikuweza kuhifadhi. Ruhusu data ya tovuti kwa tovuti hii au ongeza nafasi ya hifadhi kwenye kivinjari, kisha jaribu tena.",
     "plusNeighbours_one": "+ {{count}} jirani",
     "plusNeighbours_other": "+ {{count}} jirani",
     "filter": {

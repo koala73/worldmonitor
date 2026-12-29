@@ -121,7 +121,7 @@ Only fetch or render returned media when the user explicitly asked for visual co
 ## When NOT to use
 
 - For authoritative satellite imagery search, use `GET /api/imagery/v1/search-imagery`.
-- For vessel positions or AIS disruption candidates, use `track-vessel-traffic`.
+- For AIS vessel counts, density and disruptions, use `track-vessel-traffic`. Individual ship positions appear only in the World Monitor apps.
 - For airport operational delays, use `check-airport-delays`.
 - Via MCP, use `find_webcams` followed by `get_webcam_media` on `https://worldmonitor.app/mcp`. This skill remains the REST/OpenAPI workflow.
 

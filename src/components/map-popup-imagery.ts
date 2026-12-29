@@ -213,9 +213,21 @@ export function renderChangeFlagRow(_imagery: ObjectImagery): string {
   return '';
 }
 
-export const formatUtc = (ms: number) => new Intl.DateTimeFormat(getCurrentLanguageTag(), {
-  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
-}).format(ms);
+let cachedUtcTag = '';
+let cachedUtcFmt: Intl.DateTimeFormat | null = null;
+let cachedDayTag = '';
+let cachedDayFmt: Intl.DateTimeFormat | null = null;
+
+export const formatUtc = (ms: number): string => {
+  const tag = getCurrentLanguageTag();
+  if (tag !== cachedUtcTag || !cachedUtcFmt) {
+    cachedUtcTag = tag;
+    cachedUtcFmt = new Intl.DateTimeFormat(tag, {
+      day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
+    });
+  }
+  return cachedUtcFmt.format(ms);
+};
 
 /** A scene's STAC `datetime` as shown to users; a value that does not parse is shown as sent. */
 export function formatSceneTime(datetime: string): string {
@@ -239,9 +251,16 @@ function renderNextPass(imagery: ObjectImagery): string {
     : label('noPass');
 }
 
-export const formatDay = (ms: number) => new Intl.DateTimeFormat(getCurrentLanguageTag(), {
-  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
-}).format(ms);
+export const formatDay = (ms: number): string => {
+  const tag = getCurrentLanguageTag();
+  if (tag !== cachedDayTag || !cachedDayFmt) {
+    cachedDayTag = tag;
+    cachedDayFmt = new Intl.DateTimeFormat(tag, {
+      day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+    });
+  }
+  return cachedDayFmt.format(ms);
+};
 
 /** Before/after is Pro (#10713 tier table): Pro opens it, everyone else sees where it is unlocked. */
 export type EventCompareAccess = 'open' | 'locked';

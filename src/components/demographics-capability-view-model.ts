@@ -7,20 +7,32 @@ export interface DemographicsObservationLike {
   unit: string;
 }
 
-function formatValue(value: number, unit: string): string {
-  if (unit === 'people') {
-    return Math.round(value).toLocaleString(getLocale());
-  }
+let cachedYearsLocale = '';
+let cachedYearsFmt: Intl.NumberFormat | null = null;
 
-  const formatted = value.toLocaleString(getLocale(), { maximumFractionDigits: 1 });
-  if (unit === 'percent') return `${formatted}%`;
-  if (unit === 'years') {
-    return new Intl.NumberFormat(getLocale(), {
+function formatYears(value: number, locale: string): string {
+  if (locale !== cachedYearsLocale || !cachedYearsFmt) {
+    cachedYearsLocale = locale;
+    cachedYearsFmt = new Intl.NumberFormat(locale, {
       maximumFractionDigits: 1,
       style: 'unit',
       unit: 'year',
       unitDisplay: 'long',
-    }).format(value);
+    });
+  }
+  return cachedYearsFmt.format(value);
+}
+
+function formatValue(value: number, unit: string): string {
+  const locale = getLocale();
+  if (unit === 'people') {
+    return Math.round(value).toLocaleString(locale);
+  }
+
+  const formatted = value.toLocaleString(locale, { maximumFractionDigits: 1 });
+  if (unit === 'percent') return `${formatted}%`;
+  if (unit === 'years') {
+    return formatYears(value, locale);
   }
   // A language-neutral ratio avoids leaking an English unit into localized panels.
   if (unit === 'people per million') return `${formatted} / 10⁶`;

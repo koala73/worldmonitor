@@ -4792,6 +4792,8 @@
   "common": {
     "loading": "Ładowanie...",
     "error": "Błąd",
+    "openFailed": "Nie udało się tego otworzyć. Sprawdź połączenie i spróbuj ponownie.",
+    "openFailedOther": "Nie udało się tego otworzyć.",
     "noData": "Brak danych",
     "retrying": "Ponawiam próbę...",
     "failedToLoad": "Nie udało się załadować danych",
@@ -5068,7 +5070,7 @@
     "newTabOptionsHint": "Karty, które już masz, się nie zmieniają.",
     "useThisTabPanels": "Użyj paneli z tej karty",
     "useDefaultPanels": "Użyj paneli domyślnych",
-    "newTabPanelsNotSaved": "Nie udało się zapisać. Przeglądarka blokuje przechowywanie danych witryny.",
+    "newTabPanelsNotSaved": "Nie można zapisać. Zezwól na przechowywanie danych witryny dla tej strony lub zwolnij pamięć przeglądarki, a następnie spróbuj ponownie.",
     "team": "Zespół",
     "teamDashboards": "Dashboardy zespołu"
   },
@@ -5557,7 +5559,7 @@
     "cancel": "Anuluj",
     "saved": "Ta karta jest skoncentrowana na {{countries}}.",
     "cleared": "Fokus wyczyszczony. Ta karta pokazuje cały świat.",
-    "notSaved": "Nie udało się zapisać. Przeglądarka blokuje przechowywanie danych witryny.",
+    "notSaved": "Nie można zapisać. Zezwól na przechowywanie danych witryny dla tej strony lub zwolnij pamięć przeglądarki, a następnie spróbuj ponownie.",
     "plusNeighbours_one": "+ {{count}} sąsiedni kraj",
     "plusNeighbours_few": "+ {{count}} sąsiednie kraje",
     "plusNeighbours_many": "+ {{count}} sąsiadów",

@@ -146,7 +146,7 @@ export function openWidgetChatModal(options: WidgetChatOptions): void {
           <div class="widget-chat-examples-list"></div>
         </div>
         <div class="widget-chat-input-row">
-          <textarea class="widget-chat-input" placeholder="${t('widgets.inputPlaceholder')}" rows="3"></textarea>
+          <textarea class="widget-chat-input" maxlength="2000" placeholder="${t('widgets.inputPlaceholder')}" rows="3"></textarea>
           <button class="widget-chat-send">${t('widgets.send')}</button>
         </div>
       </section>

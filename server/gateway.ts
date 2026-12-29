@@ -66,6 +66,7 @@ import {
   type CachedEntitlements,
 } from './_shared/entitlement-check';
 import { EMBED_KEY_RPC_PATHS } from '../shared/embed-panels';
+import { VESSEL_SNAPSHOT_PATH, asksForVesselPositions, markVesselPositionsWithheld, withoutVesselPositionParams } from './_shared/vessel-position-access';
 import { EMBED_PARENT_ORIGIN_HEADER, hasEmbedAccess, isEmbedOriginAllowed } from '../shared/embed-access';
 import { checkProMcpAccess } from './_shared/pro-mcp-gate';
 import { resolveClerkSession, sessionVerificationUnavailableResponse } from './_shared/auth-session';
@@ -1879,6 +1880,10 @@ export function createDomainGateway(
           forceKey: ((isTierGated && !sessionUserId) || needsLegacyProBearerGate)
             && !isDockerSelfHostCountryBrief,
         })) as { valid: boolean; required: boolean; error?: string; kind?: 'enterprise' | 'session' | 'user'; credential?: string });
+    // Read here, before later steps rewrite keyCheck without its kind: only
+    // validateApiKey's own choice says the request authenticated as an
+    // anonymous app session rather than an operator, tester or widget key.
+    const authenticatedByAppSession = keyCheck.valid && keyCheck.kind === 'session';
 
     // User-owned API keys (wm_ prefix): when the static WORLDMONITOR_VALID_KEYS
     // check fails, try async Convex-backed validation for user-issued keys.
@@ -3088,7 +3093,23 @@ export function createDomainGateway(
     // it, since raw credential headers are unvalidated at that point. Absent
     // a resolved principal the marker stays unset and handlers fall back to
     // the caller's IP, matching this gateway's own attribution.
-    const aliasedRequest = withCountryCodeQueryAlias(request);
+    let aliasedRequest = withCountryCodeQueryAlias(request);
+    // Ship positions stay in our own apps (#11665): an allowlist, so any
+    // caller kind not named here (user, operator, tester, widget key, internal
+    // MCP, seed or relay paths, and anything added later) is stripped. A
+    // Docker self-host or desktop sidecar serves its operator's own relay.
+    let vesselPositionsWithheld = false;
+    let vesselPositionsAsked = false;
+    if (pathname === VESSEL_SNAPSHOT_PATH && process.env.LOCAL_API_MODE !== 'docker' && process.env.LOCAL_API_MODE !== 'tauri-sidecar') {
+      vesselPositionsAsked = asksForVesselPositions(aliasedRequest);
+      const mayReadPositions = isDesktopPrincipal
+        || (authenticatedByAppSession && !isUserApiKey && !isEnterpriseAuth && !internalMcpVerified);
+      if (!mayReadPositions) {
+        const stripped = withoutVesselPositionParams(aliasedRequest);
+        aliasedRequest = stripped.request;
+        vesselPositionsWithheld = stripped.asked;
+      }
+    }
     const requestForHandler = rateLimitPrincipalUserId
       ? withTrustedRateLimitPrincipal(
           aliasedRequest,
@@ -3096,6 +3117,7 @@ export function createDomainGateway(
           isUserApiKey ? 'api_key' : 'session',
         )
       : aliasedRequest;
+    if (vesselPositionsWithheld) markVesselPositionsWithheld(requestForHandler);
     if (subRequestAdmission.status === 'admitted' && subRequestAdmission.callerIpKey) {
       bindAdmittedCallerIpKey(requestForHandler, subRequestAdmission.callerIpKey);
     }
@@ -3243,7 +3265,9 @@ export function createDomainGateway(
       // even an env override may downgrade (#6771).
       const declaredTier = (envOverride && envOverride in TIER_HEADERS ? envOverride : null) ?? mapTier;
 
-      if (mergedHeaders.get('X-No-Cache') || noStoreReason || declaredTier === 'no-store' || mapTier === 'no-store') {
+      // A position request's reply depends on the caller kind, which the
+      // browser cache does not key on (#11665), so it is never stored.
+      if (mergedHeaders.get('X-No-Cache') || noStoreReason || vesselPositionsAsked || declaredTier === 'no-store' || mapTier === 'no-store') {
         mergedHeaders.set('Cache-Control', 'no-store');
         mergedHeaders.delete('CDN-Cache-Control');
         mergedHeaders.delete('Vercel-CDN-Cache-Control');

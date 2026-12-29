@@ -332,18 +332,8 @@ describe('panel-layout lazy dynamic-import guard (WORLDMONITOR-R4)', () => {
     );
     assert.match(
       source,
-      /const orderPersisted = saveToStorage\(this\.ctx\.PANEL_ORDER_KEY,\s*allOrder\);/,
-      'savePanelOrder must keep the unified-order write receipt',
-    );
-    assert.match(
-      source,
-      /const bottomPersisted = saveToStorage\(this\.ctx\.PANEL_ORDER_KEY \+ '-bottom-set',\s*Array\.from\(this\.bottomSetMemory\)\);/,
-      'savePanelOrder must keep the bottom-set write receipt',
-    );
-    assert.match(
-      source,
-      /return \{ persisted: orderPersisted && bottomPersisted \};/,
-      'savePanelOrder must fail closed when either layout key write fails',
+      /return \{ persisted: saveLiveLayout\(this\.ctx, \{ order: allOrder, bottomSet: Array\.from\(this\.bottomSetMemory\) \}\) \};/,
+      'savePanelOrder must report the write receipt of the order and bottom-set keys',
     );
     assert.match(
       source,

@@ -1528,7 +1528,10 @@ export class MapComponent {
       // 110m topology (105 KB vs 739 KB, ~86% fewer SVG arc vertices). Desktop
       // seamlessly upgrades to 50m on zoom >= 2 via maybeUpgradeWorldTopology().
       const worldResponse = await fetch(worldTopologyUrl(true), { signal: createTimeoutSignal(15_000) });
-      this.worldData = await worldResponse.json();
+      if (!worldResponse.ok) throw new Error(`World topology HTTP ${worldResponse.status}`);
+      const worldData = await worldResponse.json();
+      if (this.destroyed) return;
+      this.worldData = worldData;
       if (this.worldData) {
         const countries = topojson.feature(
           this.worldData,
@@ -4596,7 +4599,7 @@ export class MapComponent {
           }));
           tooltip.appendChild(pinBtn);
         });
-      });
+      }).catch(() => { previewDiv.textContent = t('components.deckgl.webcam.previewUnavailable'); });
     } else {
       previewDiv.remove();
     }
@@ -4615,7 +4618,7 @@ export class MapComponent {
     const currentZoom = this.state.zoom ?? 3;
     import('@/services/webcams').then(({ fetchWebcams, getClusterCellSize }) => {
       const margin = Math.max(0.5, getClusterCellSize(currentZoom));
-      fetchWebcams(10, {
+      return fetchWebcams(10, {
         w: cam.lng - margin, s: cam.lat - margin,
         e: cam.lng + margin, n: cam.lat + margin,
       }).then(result => {
@@ -4646,10 +4649,10 @@ export class MapComponent {
           list.appendChild(item);
         }
         tooltip.appendChild(list);
-      }).catch(() => {
-        if (!tooltip.isConnected) return;
-        header.textContent = `\u{1F4F7} ${t('components.deckgl.webcam.listFailed')}`;
       });
+    }).catch(() => {
+      if (!tooltip.isConnected) return;
+      header.textContent = `\u{1F4F7} ${t('components.deckgl.webcam.listFailed')}`;
     });
   }
 

@@ -38,10 +38,22 @@ export async function loadHostCountryMilitaryActivity(source: CountryBriefSource
     }
     return [...flights.values()];
   };
+  // Read before the snapshot checks: a degraded reply still says whether this
+  // connection may receive ship positions at all.
+  let aisPositionsWithheld = false;
   const aisRead = async () => {
     const vessels = new Map<string, MilitaryVessel>();
-    const result = await source.vessels.getVesselSnapshot({ neLat: 0, neLon: 0, swLat: 0, swLon: 0, includeCandidates: true, includeTankers: false }, { signal });
+    const result = await source.vessels.getVesselSnapshot({ neLat: 0, neLon: 0, swLat: 0, swLon: 0, includeCandidates: true, includeTankers: false }, { signal }).catch((error: unknown) => {
+      // The host transport reports a degraded snapshot as an error, not a reply.
+      aisPositionsWithheld = error instanceof CountrySectionError && error.positionsWithheld;
+      throw error;
+    });
+    aisPositionsWithheld = result.positionsWithheld === true;
     if (!result.dataAvailable || !result.snapshot || !result.snapshot.status?.connected || !Number.isFinite(result.snapshot.snapshotAt) || result.snapshot.snapshotAt <= 0 || Date.now() - result.snapshot.snapshotAt > 3_600_000 || result.snapshot.snapshotAt > Date.now() + 300_000) throw new Error('AIS snapshot unavailable or stale');
+    // Ship positions stay in our own apps (#11665). An API key, operator key or
+    // MCP connection gets the snapshot without them: its empty list says
+    // nothing about how many ships there are, so no vessel is counted.
+    if (result.positionsWithheld) return { vessels: null, disruptions: result.snapshot.disruptions ?? [], at: result.snapshot.snapshotAt, invalidReports: 0 };
     let invalidReports = 0;
     for (const report of result.snapshot.candidateReports) {
       const vessel = classifyMilitaryVessel(report);
@@ -51,7 +63,7 @@ export async function loadHostCountryMilitaryActivity(source: CountryBriefSource
       if (Date.now() - report.timestamp > 3_600_000) continue;
       vessels.set(vessel.id, vessel);
     }
-    return { vessels: [...vessels.values()], disruptions: result.snapshot.disruptions ?? [], at: result.snapshot.snapshotAt, invalidReports };
+    return { vessels: [...vessels.values()] as MilitaryVessel[] | null, disruptions: result.snapshot.disruptions ?? [], at: result.snapshot.snapshotAt, invalidReports };
   };
   const [flightResult, aisResult, fleetResult] = await Promise.allSettled([
     flightRead(), aisRead(), source.military.getUSNIFleetReport({ forceRefresh: false }, { signal }).then(mapProtoToReport),
@@ -60,15 +72,18 @@ export async function loadHostCountryMilitaryActivity(source: CountryBriefSource
   const denied = (result: PromiseSettledResult<unknown>) => result.status === 'rejected' && result.reason instanceof CountrySectionError && result.reason.state === 'locked';
   const deniedSignalFields: Array<keyof CountryMilitarySignalCounts> = [];
   if (denied(flightResult)) deniedSignalFields.push('militaryFlights', 'militaryFlightsInCountry');
-  if (denied(aisResult) || denied(fleetResult)) deniedSignalFields.push('militaryVessels', 'militaryVesselsInCountry');
-  const flights = flightResult.status === 'fulfilled' ? flightResult.value : null;
   const ais = aisResult.status === 'fulfilled' ? aisResult.value : null;
+  const positionsWithheld = aisPositionsWithheld;
+  if (denied(aisResult) || denied(fleetResult) || positionsWithheld) deniedSignalFields.push('militaryVessels', 'militaryVesselsInCountry');
+  const flights = flightResult.status === 'fulfilled' ? flightResult.value : null;
   const fleet = fleetResult.status === 'fulfilled' ? fleetResult.value : null;
-  const vessels = fleet ? mergeUSNIWithAIS(ais?.vessels ?? [], fleet).vessels : ais?.vessels ?? null;
+  // Without AIS positions a fleet-only total would pass for the AIS + USNI one.
+  const vessels = positionsWithheld ? null : fleet ? mergeUSNIWithAIS(ais?.vessels ?? [], fleet).vessels : ais?.vessels ?? null;
   await preloadInfrastructureTables();
   signal.throwIfAborted();
   const summary = projectCountryMilitaryActivity(code, country, flights, vessels);
-  const militaryState = flights !== null || vessels !== null ? 'observed' : denied(flightResult) || denied(aisResult) || denied(fleetResult) ? 'locked' : 'unavailable';
+  // A withheld snapshot still delivers its AIS disruptions as observations.
+  const militaryState = flights !== null || vessels !== null || (positionsWithheld && ais !== null) ? 'observed' : denied(flightResult) || denied(aisResult) || denied(fleetResult) ? 'locked' : 'unavailable';
   const qualified: CountrySignalOutcome = { ...unavailableCountrySignal(code, 'military', 'Military source observations unavailable.', militaryState === 'locked' ? 'locked' : 'unavailable'), state: militaryState, partial: flights === null || vessels === null, scope: 'Fixed country activity viewport and existing geographic projection', attribution: 'Redistributable flight providers; AIS / USNI', reason: militaryState === 'observed' ? null : militaryState === 'locked' ? 'This connection is not authorized for military observations.' : 'Military source observations unavailable.' };
   qualified.observationWindow = [ais ? `AIS snapshot ${new Date(ais.at).toISOString()}` : '', fleet ? `USNI report ${fleet.articleDate}` : ''].filter(Boolean).join('; ').slice(0, 200) || null;
   if (flights?.length) {
@@ -83,10 +98,11 @@ export async function loadHostCountryMilitaryActivity(source: CountryBriefSource
     qualified.observations.push(observation.data);
     if (qualified.observations.length >= 100) { qualified.partial = true; break; }
   }
-  if ((!ais || ais.invalidReports > 0 || !fleet) && summary.foreignPresence === false) summary.foreignPresence = null;
-  return { ...summary, qualified, deniedSignalFields, signalCounts: projectCountryMilitarySignalCounts(code, flights, vessels), coverage: flights && ais && !ais.invalidReports && fleet ? 'complete' as const : 'partial' as const, coverageNotes: [
+  if ((!ais || positionsWithheld || ais.invalidReports > 0 || !fleet) && summary.foreignPresence === false) summary.foreignPresence = null;
+  return { ...summary, qualified, deniedSignalFields, signalCounts: projectCountryMilitarySignalCounts(code, flights, vessels), coverage: flights && ais && !positionsWithheld && !ais.invalidReports && fleet ? 'complete' as const : 'partial' as const, coverageNotes: [
     flights ? 'Flight counts include observations licensed for redistribution through this connection.' : 'Flight observations unavailable or unconfirmed. This is not a zero activity count.',
-    ais ? `AIS snapshot ${new Date(ais.at).toISOString()}. Country counts use military operations reports and known naval vessels from the relay sample of up to 1,500 candidates.${ais.invalidReports ? ` ${ais.invalidReports} military reports with invalid dates excluded; coverage is partial.` : ''}` : 'Live AIS observations unavailable. Current source coverage excludes AIS.',
+    positionsWithheld ? `${ais ? `AIS snapshot ${new Date(ais.at).toISOString()}. ` : ''}Live ship positions are withheld on this connection; they appear only in the World Monitor apps, so military vessel counts are not available here. ${ais ? 'AIS disruptions are included.' : 'AIS disruptions are unavailable.'}`
+    : ais ? `AIS snapshot ${new Date(ais.at).toISOString()}. Country counts use military operations reports and known naval vessels from the relay sample of up to 1,500 candidates.${ais.invalidReports ? ` ${ais.invalidReports} military reports with invalid dates excluded; coverage is partial.` : ''}` : 'Live AIS observations unavailable. Current source coverage excludes AIS.',
     fleet ? `USNI fleet report ${fleet.articleDate}. Reported regions and homeports are approximate locations, not live positions.` : 'USNI fleet roster unavailable.',
   ] };
 }

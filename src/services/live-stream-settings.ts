@@ -55,11 +55,19 @@ export function parseLiveMediaIdleStop(raw: unknown): LiveMediaIdleStop | undefi
   return LIVE_MEDIA_IDLE_STOP_OPTIONS.find((option) => option === raw || String(option) === raw);
 }
 
+const IDLE_STOP_FMT = new Map<string, Intl.NumberFormat>();
+
 /** Formats an idle-stop duration for the reader, as whole hours when the minutes divide evenly. */
 export function formatIdleStopMinutes(minutes: number, locale: string): string {
   const inHours = minutes >= 60 && minutes % 60 === 0;
-  return new Intl.NumberFormat(locale, { style: 'unit', unit: inHours ? 'hour' : 'minute', unitDisplay: 'long' })
-    .format(inHours ? minutes / 60 : minutes);
+  const unit = inHours ? 'hour' : 'minute';
+  const key = `${locale}|${unit}`;
+  let fmt = IDLE_STOP_FMT.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' });
+    if (IDLE_STOP_FMT.size < 64) IDLE_STOP_FMT.set(key, fmt);
+  }
+  return fmt.format(inHours ? minutes / 60 : minutes);
 }
 
 /** Whether the Live Webcams wall autoplays as soon as it is visible. */

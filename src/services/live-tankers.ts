@@ -89,6 +89,9 @@ async function fetchOne(c: ChokepointRegistryEntry, signal?: AbortSignal): Promi
     },
     { signal },
   );
+  // An API key or tester cookie gets no ship positions. Its empty list says
+  // nothing about how many tankers there are, so the zone fails instead.
+  if (resp.positionsWithheld) throw new Error('Ship positions are withheld from this caller');
   return resp.snapshot?.tankerReports ?? [];
 }
 

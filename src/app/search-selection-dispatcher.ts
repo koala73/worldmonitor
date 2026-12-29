@@ -13,6 +13,7 @@ import {
   type MapVariant,
   type RendererKind,
 } from '@/config/map-layer-definitions';
+import { reportOpenFailure } from '@/services/open-failure';
 import { TIER1_COUNTRIES } from '@/services/country-instability';
 import { throwIfWebMcpAborted } from '@/services/webmcp';
 import { CURATED_COUNTRIES } from '@/config/countries';
@@ -705,7 +706,7 @@ export class SearchSelectionDispatcher {
             const explorer = module.getRouteExplorer();
             explorer.setMap(ctx.map);
             explorer.open();
-          });
+          }).catch(reportOpenFailure('route-explorer'));
         }
         break;
       case 'time':
@@ -713,7 +714,8 @@ export class SearchSelectionDispatcher {
         break;
       case 'orbital':
         void import('@/app/orbital-watch').then(({ openOrbitalWatchSearch }) =>
-          openOrbitalWatchSearch(document.getElementById('mapContainer'), ctx.map));
+          openOrbitalWatchSearch(document.getElementById('mapContainer'), ctx.map))
+          .catch(reportOpenFailure('orbital-watch'));
         break;
       case 'country': {
         const name = TIER1_COUNTRIES[action]

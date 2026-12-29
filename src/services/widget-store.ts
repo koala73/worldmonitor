@@ -131,16 +131,18 @@ export async function saveWidget(spec: CustomWidgetSpec): Promise<void> {
     };
     const existing = loadWidgets().filter(w => w.id !== trimmed.id);
     const updated = [...existing, trimmed].slice(-MAX_WIDGETS);
-    saveToStorage(STORAGE_KEY, updated);
+    if (!saveToStorage(STORAGE_KEY, updated)) throw new Error('Storage refused saving widget');
   }
 }
 
-export function deleteWidget(id: string): void {
+/** Returns false when the browser refused the write, so it comes back on the next load. */
+export function deleteWidget(id: string): boolean {
   const updated = loadFromStorage<CustomWidgetSpec[]>(STORAGE_KEY, []).filter(w => w.id !== id);
-  saveToStorage(STORAGE_KEY, updated);
+  const saved = saveToStorage(STORAGE_KEY, updated);
   try { localStorage.removeItem(proHtmlKey(id)); } catch { /* ignore */ }
   clearPanelSpanEntry(id);
   clearPanelColSpanEntry(id);
+  return saved;
 }
 
 export function getWidget(id: string): CustomWidgetSpec | null {

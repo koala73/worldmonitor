@@ -2,6 +2,7 @@ import type { GeoPoint } from '../../shared/orbital/pass-geometry.js';
 import type { OrbitalTrackSurface } from '@/app/orbital-watch';
 import { takeOrbitalShareLink } from '@/app/orbital-share-link';
 import { buildOrbitalShareFragment, parseOrbitalShareFragment } from '@/utils/urlState';
+import { reportOpenFailure } from '@/services/open-failure';
 import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail, type OrbitalEvidenceDetail } from '@/services/orbital/evidence-event';
 import { normalizeCropHalfSizeKm } from '@/shared/storage-evidence';
 
@@ -45,6 +46,8 @@ function applyRoute(map: () => OrbitalTrackSurface | null): void {
   const route = parsed && roundRouteInPlace(parsed);
   void import('@/app/orbital-watch').then(({ openOrbitalWatch }) => {
     if (route) openOrbitalWatch(route.point, document.getElementById('mapContainer'), map());
+  }).catch((error) => {
+    if (route) reportOpenFailure('orbital-watch')(error);
   });
 }
 
@@ -60,7 +63,7 @@ export function watchOrbitalRoute(map: () => OrbitalTrackSurface | null = () => 
     if (parseOrbitalShareFragment(window.location.hash)) {
       const link = takeOrbitalShareLink();
       routed = false;
-      if (link) void import('@/app/orbital-watch').then(({ openOrbitalShareLink }) => openOrbitalShareLink(link, document.getElementById('mapContainer'), map()));
+      if (link) void import('@/app/orbital-watch').then(({ openOrbitalShareLink }) => openOrbitalShareLink(link, document.getElementById('mapContainer'), map())).catch(reportOpenFailure('orbital-watch'));
       return;
     }
     const next = parseOrbitalRoute(window.location.hash) !== null;
@@ -83,12 +86,12 @@ export function watchOrbitalEvidence(map: () => OrbitalTrackSurface | null = () 
         document.getElementById('mapContainer'),
         map(),
         cropHalfSizeKm !== undefined ? { cropHalfSizeKm } : {},
-      ));
+      )).catch(reportOpenFailure('orbital-watch'));
   };
   const onEventCompare = (event: Event) => {
     const detail = (event as CustomEvent<OrbitalEventCompareDetail>).detail;
     if (!detail?.pair) return;
-    void import('@/app/orbital-watch').then(({ openOrbitalEventCompare }) => openOrbitalEventCompare(detail));
+    void import('@/app/orbital-watch').then(({ openOrbitalEventCompare }) => openOrbitalEventCompare(detail)).catch(reportOpenFailure('orbital-watch'));
   };
   window.addEventListener(ORBITAL_EVIDENCE_EVENT, onEvidence);
   window.addEventListener(ORBITAL_EVENT_COMPARE_EVENT, onEventCompare);

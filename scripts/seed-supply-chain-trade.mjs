@@ -255,7 +255,7 @@ export function parseSseIndexResponse(json, indexId, dataItemType, displayName, 
 
 async function fetchSSEIndex(indexName, indexId, dataItemType, displayName, unit) {
   try {
-    const resp = await fetch(`https://en.sse.net.cn/currentIndex?indexName=${indexName}`, {
+    const resp = await fetch(`https://en.sse.net.cn/currentIndex?indexName=${encodeURIComponent(indexName)}`, {
       headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
       signal: AbortSignal.timeout(10_000),
     });

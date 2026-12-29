@@ -4307,6 +4307,8 @@
   "common": {
     "loading": "Laddar...",
     "error": "Ett fel inträffade",
+    "openFailed": "Det gick inte att öppna. Kontrollera anslutningen och försök igen.",
+    "openFailedOther": "Det gick inte att öppna.",
     "retrying": "Försöker igen...",
     "failedToLoad": "Kunde inte ladda data",
     "noDataShort": "Inga data",
@@ -5002,7 +5004,7 @@
     "newTabOptionsHint": "Flikar du redan har ändras inte.",
     "useThisTabPanels": "Använd denna fliks paneler",
     "useDefaultPanels": "Använd standardpanelerna",
-    "newTabPanelsNotSaved": "Kunde inte spara. Den här webbläsaren blockerar webbplatslagring.",
+    "newTabPanelsNotSaved": "Det gick inte att spara. Tillåt webbplatsdata för denna webbplats eller frigör lagringsutrymme i webbläsaren och försök igen.",
     "team": "Team",
     "teamDashboards": "Team-instrumentpaneler"
   },
@@ -5491,7 +5493,7 @@
     "cancel": "Avbryt",
     "saved": "Den här fliken är fokuserad på {{countries}}.",
     "cleared": "Fokus rensad. Den här fliken visar världen.",
-    "notSaved": "Kunde inte spara. Den här webbläsaren blockerar webbplatslagring.",
+    "notSaved": "Det gick inte att spara. Tillåt webbplatsdata för denna webbplats eller frigör lagringsutrymme i webbläsaren och försök igen.",
     "plusNeighbours_one": "+ {{count}} granne",
     "plusNeighbours_other": "+ {{count}} grannar",
     "filter": {

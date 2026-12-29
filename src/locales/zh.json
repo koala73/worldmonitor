@@ -2023,7 +2023,7 @@
         "hoursAgo": "{{count}}小时前",
         "daysAgo": "{{count}}天前"
       },
-      "breakingAlertsNotSaved": "无法保存。请允许此网站保存数据或清理浏览器存储空间，然后重试。"
+      "breakingAlertsNotSaved": "无法保存。请允许此网站保存数据或释放浏览器存储空间，然后重试。"
     },
     "countryTimeline": {
       "now": "现在",
@@ -4693,6 +4693,8 @@
   "common": {
     "loading": "加载中...",
     "error": "错误",
+    "openFailed": "无法打开。请检查网络连接后重试。",
+    "openFailedOther": "无法打开。",
     "noData": "无可用数据",
     "noDataAvailable": "无可用数据",
     "retrying": "正在重试...",
@@ -4969,7 +4971,7 @@
     "newTabOptionsHint": "已有的标签页不会改变。",
     "useThisTabPanels": "使用此标签页的面板",
     "useDefaultPanels": "使用默认面板",
-    "newTabPanelsNotSaved": "无法保存。浏览器阻止了网站存储。",
+    "newTabPanelsNotSaved": "无法保存。请允许此网站保存数据或释放浏览器存储空间，然后重试。",
     "team": "团队",
     "teamDashboards": "团队仪表盘"
   },
@@ -5458,7 +5460,7 @@
     "cancel": "取消",
     "saved": "此标签页聚焦于 {{countries}}。",
     "cleared": "聚焦已清除。此标签页显示整个世界。",
-    "notSaved": "无法保存。此浏览器阻止了网站存储。",
+    "notSaved": "无法保存。请允许此网站保存数据或释放浏览器存储空间，然后重试。",
     "plusNeighbours_other": "+ {{count}} 个相邻国家",
     "filter": {
       "showing": "显示 {{countries}}",

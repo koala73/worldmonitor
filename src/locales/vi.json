@@ -4693,6 +4693,8 @@
   "common": {
     "loading": "Đang tải...",
     "error": "Lỗi",
+    "openFailed": "Không thể mở. Hãy kiểm tra kết nối và thử lại.",
+    "openFailedOther": "Không thể mở.",
     "noData": "Không có dữ liệu",
     "noDataAvailable": "Không có dữ liệu",
     "retrying": "Đang thử lại...",
@@ -4969,7 +4971,7 @@
     "newTabOptionsHint": "Các tab bạn đã có sẵn sẽ không thay đổi.",
     "useThisTabPanels": "Sử dụng các bảng điều khiển của tab này",
     "useDefaultPanels": "Sử dụng các bảng điều khiển mặc định",
-    "newTabPanelsNotSaved": "Không thể lưu. Trình duyệt này đang chặn lưu trữ trang web.",
+    "newTabPanelsNotSaved": "Không thể lưu. Cho phép dữ liệu trang web cho trang này hoặc giải phóng bộ nhớ trình duyệt, rồi thử lại.",
     "team": "Nhóm",
     "teamDashboards": "Dashboard của nhóm"
   },
@@ -5458,7 +5460,7 @@
     "cancel": "Hủy",
     "saved": "Tab này tập trung vào {{countries}}.",
     "cleared": "Tiêu điểm đã xóa. Tab này hiển thị toàn bộ thế giới.",
-    "notSaved": "Không thể lưu. Trình duyệt này đang chặn lưu trữ trang web.",
+    "notSaved": "Không thể lưu. Cho phép dữ liệu trang web cho trang này hoặc giải phóng bộ nhớ trình duyệt, rồi thử lại.",
     "plusNeighbours_other": "+ {{count}} nước lân cận",
     "filter": {
       "showing": "Hiển thị {{countries}}",

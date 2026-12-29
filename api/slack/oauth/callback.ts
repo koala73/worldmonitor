@@ -172,7 +172,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   // Exchange code for token
   const tokenRes = await fetch('https://slack.com/api/oauth.v2.access', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'worldmonitor-edge/1.0' },
     body: new URLSearchParams({
       client_id: SLACK_CLIENT_ID,
       client_secret: SLACK_CLIENT_SECRET,
@@ -184,8 +184,8 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
 
   if (!tokenRes?.ok) return errorAndClose('token_exchange_failed');
 
-  const tokenData = await tokenRes.json() as {
-    ok: boolean;
+  const tokenData = await tokenRes.json().catch(() => null) as {
+    ok?: boolean;
     error?: string;
     incoming_webhook?: {
       url: string;
@@ -194,8 +194,9 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
       configuration_url: string;
     };
     team?: { id: string; name: string };
-  };
+  } | null;
 
+  if (!tokenData) return errorAndClose('token_exchange_failed');
   if (!tokenData.ok) return errorAndClose(tokenData.error ?? 'slack_error');
   if (!tokenData.incoming_webhook?.url) return errorAndClose('no_webhook');
 
@@ -210,7 +211,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   // Store via Convex relay
   const convexRes = await fetch(`${CONVEX_SITE_URL}/relay/notification-channels`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CONVEX_TENANT_RELAY_SECRET}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CONVEX_TENANT_RELAY_SECRET}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     body: JSON.stringify({
       action: 'set-slack-oauth',
       userId,
@@ -224,9 +225,9 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
 
   if (!convexRes?.ok) return errorAndClose('storage_failed');
 
-  const stored = await convexRes.json() as { ok: boolean; isNew?: boolean };
-  console.log(`[slack-oauth] Convex set-slack-oauth: isNew=${stored.isNew}`);
-  if (stored.isNew) ctx.waitUntil(publishWelcome(userId, 'slack'));
+  const stored = await convexRes.json().catch(() => null) as { ok?: boolean; isNew?: boolean } | null;
+  console.log(`[slack-oauth] Convex set-slack-oauth: isNew=${stored?.isNew}`);
+  if (stored?.isNew) ctx.waitUntil(publishWelcome(userId, 'slack'));
 
   return postAndClose({
     type: 'wm:slack_connected',
