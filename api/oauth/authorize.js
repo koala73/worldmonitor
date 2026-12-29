@@ -79,7 +79,7 @@ async function redisGetDel(key) {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis not configured');
   const resp = await fetch(`${url}/getdel/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
@@ -95,7 +95,7 @@ async function redisGet(key) {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis not configured');
   const resp = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
@@ -119,7 +119,7 @@ async function redisSet(key, value, exSeconds) {
   try {
     const resp = await fetch(`${url}/pipeline`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-edge/1.0' },
       body: JSON.stringify([['SET', key, JSON.stringify(value), 'EX', exSeconds]]),
       signal: AbortSignal.timeout(3_000),
     });

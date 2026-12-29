@@ -82,7 +82,8 @@ interface TpV3Ticket {
 
 function expiresMs(isoStr?: string): number {
     if (!isoStr) return 0;
-    try { return new Date(isoStr).getTime(); } catch { return 0; }
+    const ts = Date.parse(isoStr);
+    return Number.isFinite(ts) ? ts : 0;
 }
 
 function parseCarrier(iata?: string): Carrier {
@@ -188,7 +189,8 @@ async function fetchTp<T>(url: string, token: string): Promise<T | null> {
             console.warn(`[Travelpayouts] ${resp.status} for ${url}`);
             return null;
         }
-        const json = await resp.json() as { data?: T; success?: boolean };
+        const json = await resp.json() as { data?: T; success?: boolean } | null;
+        if (!json || typeof json !== 'object') return null;
         // v2 sets success. v3 returns data without that flag.
         if ('success' in json && !json.success) return null;
         return (json.data ?? json) as T;

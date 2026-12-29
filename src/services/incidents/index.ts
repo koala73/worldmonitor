@@ -100,13 +100,13 @@ export function fetchIncidentCoverage(req: GetIncidentCoverageRequest): Promise<
   return client.getIncidentCoverage(req);
 }
 
-export {
-  type GetIncidentCoverageRequest,
-  type GetIncidentCoverageResponse,
-  type IncidentsServiceCallOptions,
-  type IncidentsServiceClientOptions,
-  type ListIncidentChangesRequest,
-  type ListIncidentChangesResponse,
-  type ListIncidentsRequest,
-  type ListIncidentsResponse,
+export type {
+  GetIncidentCoverageRequest,
+  GetIncidentCoverageResponse,
+  IncidentsServiceCallOptions,
+  IncidentsServiceClientOptions,
+  ListIncidentChangesRequest,
+  ListIncidentChangesResponse,
+  ListIncidentsRequest,
+  ListIncidentsResponse,
 };

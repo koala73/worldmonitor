@@ -99,12 +99,17 @@ export function createRelayHandler(cfg) {
       const search = cfg.forwardSearch !== false ? (requestUrl.search || '') : '';
       const relayUrl = `${relayBaseUrl}${path}${search}`;
 
-      const reqHeaders = cfg.requestHeaders || { Accept: 'application/json' };
+      const baseReqHeaders = cfg.requestHeaders || { Accept: 'application/json' };
+      const hasUserAgent = Object.keys(baseReqHeaders).some((k) => k.toLowerCase() === 'user-agent');
+      const reqHeaders = hasUserAgent
+        ? baseReqHeaders
+        : { 'User-Agent': 'worldmonitor-edge/1.0', ...baseReqHeaders };
       const response = await fetchWithTimeout(relayUrl, {
         headers: getRelayHeaders(reqHeaders),
       }, cfg.timeout || 15000);
 
       if (cfg.onlyOk && !response.ok && cfg.fallback) {
+        await response.body?.cancel().catch(() => {});
         return cfg.fallback(req, corsHeaders);
       }
 

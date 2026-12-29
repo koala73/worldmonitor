@@ -64,8 +64,11 @@ async function warmPing() {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(5_000),
   });
+  if (!verifyResp.ok) {
+    throw new Error(`Verification failed: Redis HTTP ${verifyResp.status}`);
+  }
   const verifyData = await verifyResp.json();
-  if (verifyData.result) {
+  if (verifyData?.result) {
     console.log('  Verified: data present in Redis');
   } else {
     throw new Error('Verification failed: Redis key empty after successful RPC');

@@ -659,8 +659,12 @@ export function migrateGermanRssSourcesV10(
   try { parsed = JSON.parse(raw); } catch { return data; }
   if (!Array.isArray(parsed) || parsed.length === 0 || parsed.some(name => typeof name !== 'string')) return data;
   const updated = [...parsed];
+  const seen = new Set(updated);
   for (const name of sources) {
-    if (!updated.includes(name)) updated.push(name);
+    if (!seen.has(name)) {
+      seen.add(name);
+      updated.push(name);
+    }
   }
   if (updated.length === parsed.length) return data;
   return { ...data, 'worldmonitor-disabled-feeds': JSON.stringify(updated) };
@@ -698,8 +702,12 @@ function appendOptInSources(
   try { parsed = JSON.parse(raw); } catch { return data; }
   if (!Array.isArray(parsed) || parsed.length === 0 || parsed.some(name => typeof name !== 'string')) return data;
   const updated = [...parsed];
+  const seen = new Set(updated);
   for (const name of sources) {
-    if (!updated.includes(name)) updated.push(name);
+    if (!seen.has(name)) {
+      seen.add(name);
+      updated.push(name);
+    }
   }
   if (updated.length === parsed.length) return data;
   return { ...data, 'worldmonitor-disabled-feeds': JSON.stringify(updated) };

@@ -90,7 +90,7 @@ async function storeClient(clientId, serializedMetadata) {
   try {
     const resp = await fetch(`${url}/pipeline`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-edge/1.0' },
       body: JSON.stringify([
         ['SET', `oauth:client:${clientId}`, serializedMetadata, 'EX', CLIENT_TTL_SECONDS],
       ]),

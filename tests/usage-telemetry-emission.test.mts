@@ -196,6 +196,50 @@ it('limits Axiom recovery to one real batch per cooldown and resumes on success'
   assert.equal(calls, 24);
 });
 
+it('preserves five-minute failure ratio across high volume and bucket compaction', async t => {
+  const usage = await import(`../server/_shared/usage.ts?breaker-buckets=${Date.now()}`) as typeof import('../server/_shared/usage.ts');
+  process.env.USAGE_TELEMETRY = '1';
+  process.env.AXIOM_API_TOKEN = 'test-token';
+  let now = 1_800_000_000_000;
+  t.mock.method(Date, 'now', () => now);
+  const windowMs = 5 * 60_000;
+  const event = usage.buildUpstreamEvent({
+    requestId: 'test', customerId: null, route: '/mcp', tier: 0, provider: 'test',
+    operation: 'read', host: 'example.org', status: 200, durationMs: 1,
+    requestBytes: 0, responseBytes: 0, cacheStatus: 'miss',
+  });
+  let status = 200;
+  globalThis.fetch = async () => new Response(null, { status });
+
+  // 2,500 successes + 100 failures (~3.85% < 5%) within the same 5-minute window must stay closed.
+  for (let i = 0; i < 2500; i++) {
+    await usage.sendToAxiom([event]);
+  }
+  status = 503;
+  for (let i = 0; i < 100; i++) {
+    await usage.sendToAxiom([event]);
+  }
+  assert.equal(usage.getTelemetryHealth(), 'ok');
+
+  // Spread deliveries across 70 distinct seconds, then advance past the 5-minute window
+  // so old buckets expire and trigger array compaction without skewing future ratios.
+  status = 200;
+  for (let s = 0; s < 70; s++) {
+    now += 1000;
+    await usage.sendToAxiom([event]);
+  }
+  now += windowMs + 2000;
+
+  // Fresh window: 18 successes + 2 failures = 10% (> 5% with 20 samples) must trip.
+  status = 200;
+  for (let i = 0; i < 18; i++) await usage.sendToAxiom([event]);
+  status = 503;
+  await usage.sendToAxiom([event]);
+  assert.equal(usage.getTelemetryHealth(), 'ok');
+  await usage.sendToAxiom([event]);
+  assert.equal(usage.getTelemetryHealth(), 'degraded');
+});
+
 describe('gateway telemetry payload — widget credential', () => {
   it('omits the validated relay credential from the Axiom payload', async () => {
     const secret = 'synthetic-widget-relay-secret';
