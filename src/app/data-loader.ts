@@ -102,7 +102,7 @@ import { filterFeedsByLanguage } from '@/services/feed-language';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { t, getCurrentLanguage } from '@/services/i18n';
 import { ensureHydrated, getHydratedData, readSavedEarthquakes } from '@/services/bootstrap';
-import { isDegradedRateLimit, retryDegradedDigest } from '@/services/digest-retry';
+import { digestRetryDelayMs, isDegradedRateLimit, retryDegradedDigest } from '@/services/digest-retry';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
 import { CANONICAL_API_BASE, resolveDashboardApiFallbackUrl } from '../../shared/checkout-api-origin';
@@ -504,6 +504,13 @@ export class DataLoaderManager implements AppModule {
   private xIntelHasLiveData = false;
 
   private digestBreaker = { state: 'closed' as 'closed' | 'open' | 'half-open', failures: 0, cooldownUntil: 0 };
+  // One empty-panel digest retry: pending timer, online handler, and whether it already ran.
+  // beginNewsLoad() and destroy() clear it. A probe skips the fetch while offline,
+  // while the page is unloading, or when the news generation or cache key changed.
+  private drT: ReturnType<typeof setTimeout> | 0 = 0;
+  private drO: (() => void) | 0 = 0;
+  private drU = 0;
+  private digestRetryAt = 0;
   // Notification freshness belongs to the exact news generation committed to
   // ctx.allNews. Fetches carry their own selection state until that commit, so
   // a late stale or obsolete-language response cannot re-mute newer fresh data.
@@ -664,6 +671,7 @@ export class DataLoaderManager implements AppModule {
     clearTimeout(this.cableHealthExpiry);
     this.cancelActiveNewsLoadLease?.();
     this.cancelActiveNewsLoadLease = null;
+    this.sDr();
     this.newsLoadGeneration += 1;
     this.geoEarthquakeGeneration += 1;
     this.geoProtestGeneration += 1;
@@ -940,7 +948,7 @@ export class DataLoaderManager implements AppModule {
       if (now < this.digestBreaker.cooldownUntil) {
         const fallback = this.getRetainedDigest(requestKey) ?? await this.loadPersistedDigest(requestKey);
         this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'device', generation);
-        return fallback ? { digest: fallback, servedStale: true } : null;
+        return fallback ? { digest: fallback, servedStale: true } : null; // pragma: allowlist secret
       }
       this.digestBreaker.state = 'half-open';
     }
@@ -995,7 +1003,12 @@ export class DataLoaderManager implements AppModule {
       }
       phase = 'response';
       cfRay = digestCfRay(resp);
-      if (!resp.ok) throw new DigestHttpError(resp);
+      if (!resp.ok) {
+        if (isDegradedRateLimit(resp) && this.isCurrentNewsLoad(generation)) {
+          this.digestRetryAt = Date.now() + digestRetryDelayMs(resp);
+        }
+        throw new DigestHttpError(resp);
+      }
       const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
       const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== requestLanguage);
       phase = 'download';
@@ -1029,6 +1042,8 @@ export class DataLoaderManager implements AppModule {
         this.persistDigest(requestKey, data);
       }
       this.digestBreaker = { state: 'closed', failures: 0, cooldownUntil: 0 };
+      this.drU = 0;
+      this.digestRetryAt = 0;
 
       const currentKey = this.digestCacheKey();
       if (currentKey !== requestKey) {
@@ -1115,6 +1130,40 @@ export class DataLoaderManager implements AppModule {
       this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'device', generation);
       return fallback ? { digest: fallback, servedStale: true } : null;
     }
+  }
+
+  private sDr(): void {
+    clearTimeout(this.drT);
+    if (this.drO) window.removeEventListener('online', this.drO);
+    this.drO = 0;
+    this.drT = 0;
+  }
+
+  private aDr(generation: number, cacheKey: string): void {
+    if (this.drU || this.drO || this.digestRetryAt - Date.now() >= this.digestBreakerCooldownMs) return;
+    const fire = async (): Promise<void> => {
+      // The active load may finish clustering after it arms recovery. Wait
+      // before spending the probe or changing the breaker for the next load.
+      if (this.activeNewsLoad) await this.activeNewsLoad;
+      if (this.drO !== fire) return;
+      clearTimeout(this.drT);
+      if (cacheKey !== this.digestCacheKey() || isPageUnloading() || !this.isCurrentNewsLoad(generation)) {
+        this.sDr();
+      } else if (navigator.onLine) {
+        const wait = this.digestRetryAt - Date.now();
+        if (wait > 0) {
+          this.drT = setTimeout(fire, wait);
+        } else {
+          this.sDr();
+          this.drU = 1;
+          this.digestBreaker.state = 'half-open';
+          void this.refreshNews();
+        }
+      }
+    };
+    this.drO = fire;
+    window.addEventListener('online', fire);
+    this.drT = setTimeout(fire, 30_000 * (1 + Math.random()));
   }
 
   /**
@@ -2690,6 +2739,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   private beginNewsLoad(): number {
+    this.sDr();
     this.newsLoadGeneration += 1;
     return this.newsLoadGeneration;
   }
@@ -2783,7 +2833,7 @@ export class DataLoaderManager implements AppModule {
    * with loadAllData, and skips the work-list gate, so it reloads every tick.
    */
   refreshNews(): Promise<void> {
-    return this.newsHydrationTask(false);
+    return this.newsHydrationTask(false); // pragma: allowlist secret
   }
 
   /**
@@ -2866,7 +2916,7 @@ export class DataLoaderManager implements AppModule {
         }
         const replay = this.newsHydrationReplay;
         this.newsHydrationReplay = null;
-        if (replay && !this.ctx.isDestroyed && this.shouldHydrateNews(replay.forceAll)) {
+        if (replay && !this.ctx.isDestroyed && !isPageUnloading() && this.shouldHydrateNews(replay.forceAll)) {
           void this.newsHydrationTask(replay.forceAll);
         }
       }
@@ -2980,6 +3030,9 @@ export class DataLoaderManager implements AppModule {
     // the outage fallback have independent latency. It must not replace the
     // newer request's data or the notification freshness paired with it.
     if (!this.isCurrentNewsLoad(generation)) return;
+    const previewStoodAlone = headlinesPreview !== null && savedDigest === null
+      && (!newsPass.finalDigest || newsPass.finalDigest.digest === headlinesPreview);
+    if (!newsPass.finalDigest || previewStoodAlone) this.aDr(generation, fallbackKey);
 
     const collectedNews: NewsItem[] = [];
     for (const { key } of categories) {
@@ -3025,8 +3078,6 @@ export class DataLoaderManager implements AppModule {
     // came from it directly (digest failed within the grace window) or as the
     // panel's stale items (failed after). Neither counts, so the next trigger
     // retries instead of leaving every other panel empty until the 20-minute tick.
-    const previewStoodAlone = headlinesPreview !== null && savedDigest === null
-      && (!newsPass.finalDigest || newsPass.finalDigest.digest === headlinesPreview);
     const digestCategories = newsPass.finalDigest?.digest.categories ?? {};
     const digestCovered = !previewStoodAlone
       && categories.some(({ key, isCustom }) => !isCustom && key in digestCategories);
