@@ -1700,3 +1700,93 @@ describe('lead repair does not open the brief on an orphaned connective (#13101)
     assert.equal(result.brief.lead, 'However the US responds, Iran ignored its letter [2].');
   });
 });
+
+// #13104: a hyphenated title word used to hide each side of the compound from
+// the proper-noun gate, so a lead naming "Russia" against "Ukraine-Russia"
+// dropped as lead-proper-noun and the published brief opened on the next
+// surviving sentence.
+describe('hyphenated title compounds ground lead names (#13104)', () => {
+  const ukraineRussiaTitle = 'Ukraine-Russia war latest: Moscow rejects permanent ceasefire saying Kyiv will use pause to regroup forces';
+  const topStories = [
+    {
+      primaryTitle: ukraineRussiaTitle,
+      primarySource: 'Reuters',
+      sources: ['Reuters', 'AP News'],
+    },
+    {
+      primaryTitle: 'Oil prices held steady after a quiet session',
+      primarySource: 'BBC',
+      sources: ['BBC', 'Reuters'],
+    },
+    {
+      primaryTitle: 'European ministers met to discuss energy stocks',
+      primarySource: 'AP',
+      sources: ['AP', 'AFP'],
+    },
+    {
+      primaryTitle: 'The US sought direct talks with Iran to break a diplomatic stalemate',
+      primarySource: 'AFP',
+      sources: ['AFP', 'Reuters'],
+    },
+  ];
+  const compose = (lead, stories = topStories) => composeSynthesizedBriefResult(
+    JSON.stringify({ lead, lines: stories.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })) }),
+    stories,
+    { validatorMode: 'enforce' },
+  );
+
+  it('keeps the production lead whose cited title only names Russia inside Ukraine-Russia', () => {
+    const lead = 'Russia rejected a permanent ceasefire, claiming Kyiv would use a pause to regroup [1]. The US sought direct talks with Iran to break a diplomatic stalemate [4].';
+    const out = compose(lead);
+    assert.equal(out.rejection, null);
+    assert.equal(out.brief.droppedLeadSentences, 0);
+    assert.equal(out.brief.lead, lead);
+  });
+
+  it('keeps a lead grounded by capitalized hyphenated acronym and demonym compounds', () => {
+    const stories = [
+      { primaryTitle: 'US-Iran talks resume after a diplomatic pause', primarySource: 'Reuters', sources: ['Reuters', 'AP News'] },
+      { primaryTitle: 'Israeli-Lebanese border clashes continued overnight', primarySource: 'AFP', sources: ['AFP', 'Reuters'] },
+    ];
+    const out = compose(
+      'The US sought direct talks with Iran after the pause [1]. Israel struck overnight as Lebanon closed the crossing [2].',
+      stories,
+    );
+    assert.equal(out.rejection, null);
+    assert.equal(out.brief.droppedLeadSentences, 0);
+    assert.match(out.brief.lead, /The US sought direct talks with Iran/);
+    assert.match(out.brief.lead, /Israel struck overnight as Lebanon closed the crossing/);
+  });
+
+  it('grounds U+2010 and U+2011 title compounds the same as ASCII hyphens', () => {
+    const stories = [
+      { primaryTitle: 'US\u2011Iran talks resume after a diplomatic pause', primarySource: 'Reuters', sources: ['Reuters', 'AP News'] },
+      { primaryTitle: 'Ukraine\u2010Russia war latest: Moscow rejects permanent ceasefire', primarySource: 'AFP', sources: ['AFP', 'Reuters'] },
+    ];
+    const out = compose(
+      'The US sought direct talks with Iran after the pause [1]. Russia rejected a permanent ceasefire [2].',
+      stories,
+    );
+    assert.equal(out.rejection, null);
+    assert.equal(out.brief.droppedLeadSentences, 0);
+    assert.match(out.brief.lead, /The US sought direct talks with Iran/);
+    assert.match(out.brief.lead, /Russia rejected a permanent ceasefire/);
+  });
+
+  it('still drops a lead whose only source spelling is a lowercase hyphenated acronym or demonym', () => {
+    const stories = [
+      { primaryTitle: 'anti-us protests spread after the vote', primarySource: 'Reuters', sources: ['Reuters', 'AP News'] },
+      { primaryTitle: 'pro-who rally gathered in Geneva overnight', primarySource: 'BBC', sources: ['BBC', 'Reuters'] },
+      { primaryTitle: 'non-polish volunteers arrived at the depot', primarySource: 'AP', sources: ['AP', 'AFP'] },
+    ];
+    const us = compose('US forces moved overnight after the vote [1].', stories);
+    assert.equal(us.brief, null);
+    assert.equal(us.rejection, BRIEF_REJECTIONS.LEAD_PROPER_NOUN);
+    const who = compose('WHO warned of cholera spreading after the rally [2].', stories);
+    assert.equal(who.brief, null);
+    assert.equal(who.rejection, BRIEF_REJECTIONS.LEAD_PROPER_NOUN);
+    const poland = compose('Poland readied troops overnight at the depot [3].', stories);
+    assert.equal(poland.brief, null);
+    assert.equal(poland.rejection, BRIEF_REJECTIONS.LEAD_PROPER_NOUN);
+  });
+});

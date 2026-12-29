@@ -757,30 +757,172 @@ const SENTENCE_INITIAL_ALLOWANCE_BLOCKED = new Set([
   'post', 'guard', 'state', 'sun', 'times', 'page', 'ford',
 ]);
 
+// Same tokenizer as extractProperNounSequencesWithMeta: letters, digits,
+// apostrophes, and ASCII hyphens stay inside a token so "Mar-a-Lago" and
+// "Ukraine-Russia" remain one compound. #13104: a lead that names one side of
+// that compound still has to see the hyphen-separated parts. U+2010/U+2011
+// are mapped to ASCII '-' first, matching the sequence extractor, so a
+// typographic compound is not split into unrelated words before that lookup.
+const GROUND_TOKEN_SPLIT_RE = /[^\p{L}\p{N}'’-]+/u;
+
+function stripGroundToken(raw) {
+  return raw.replace(/[.,;:'’]+$/g, '').replace(/['’]s$/i, '');
+}
+
+function addGroundToken(out, raw) {
+  if (!raw) return;
+  const stripped = stripGroundToken(raw);
+  const source = stripped || raw;
+  const token = source.toLowerCase();
+  if (!token) return;
+  // Do NOT let the acronym/demonym tables promote a token the source wrote in
+  // LOWERCASE. Eight ordinary English words collide with an organization or
+  // nation identity — who->WHO, us->US, sec->SEC, pentagon->DOD, and the
+  // demonyms polish->Poland, thai->Thailand, dutch->Netherlands,
+  // chinese->China. Without this, a source reading "Officials who briefed
+  // reporters…" grounds a lead reading "WHO warned…", publishing an invented
+  // attribution under the default enforce mode. Verified against origin/main:
+  // all eight flipped from reject to accept.
+  //
+  // Same reasoning as the month exclusion above, one axis wider: for these
+  // tokens the capital IS the identity, so the "case carries no signal"
+  // premise does not hold. A source that CAPITALIZES the word still gets the
+  // promotion, so "Israeli jets" -> "Israel struck" keeps working.
+  //
+  // #13104: hyphen-separated parts go through this same gate individually, so
+  // "anti-us" / "pro-who" / "non-polish" cannot promote a lowercase part.
+  const sourceCapitalized = /^\p{Lu}/u.test(source);
+  if (!sourceCapitalized && (ACRONYM_NORMALIZE.has(token) || DEMONYM_NORMALIZE.has(token))) return;
+  out.add(normalizeToken(token));
+}
+
+// Whole-entity hyphenated names. Splitting these would let a headline that
+// only names "Guinea-Bissau" ground a standalone "Guinea" claim, including
+// when the name sits inside a longer compound such as "Guinea-Bissau-based".
+const ATOMIC_HYPHENATED_NAMES = new Set([
+  'guinea-bissau',
+  'timor-leste',
+]);
+// Probe only the registered name lengths. Scanning every remaining span
+// rebuilds unrelated joins and turns a long hyphen run into cubic work.
+const ATOMIC_HYPHEN_PART_COUNTS = [...new Set(
+  [...ATOMIC_HYPHENATED_NAMES].map((name) => name.split('-').length),
+)].sort((a, b) => b - a);
+const HYPHEN_QUOTE_EDGE_RE = /^['’"“”‘]+|['’"“”‘]+$/g;
+
+function stripHyphenQuotes(value) {
+  return value.replace(HYPHEN_QUOTE_EDGE_RE, '');
+}
+
+function hyphenSeparatedParts(raw) {
+  const stripped = stripGroundToken(raw);
+  const compound = stripHyphenQuotes(stripped || raw) || stripped || raw;
+  if (!compound.includes('-')) return [];
+  const parts = compound.split('-').filter(Boolean).map((part) => stripHyphenQuotes(part) || part);
+  const out = [];
+  let index = 0;
+  while (index < parts.length) {
+    let matched = 0;
+    for (const length of ATOMIC_HYPHEN_PART_COUNTS) {
+      if (length > parts.length - index) continue;
+      const span = parts.slice(index, index + length).join('-');
+      if (ATOMIC_HYPHENATED_NAMES.has(span.toLowerCase())) {
+        matched = length;
+        break;
+      }
+    }
+    if (matched) {
+      out.push(parts.slice(index, index + matched).join('-'));
+      index += matched;
+    } else {
+      out.push(parts[index]);
+      index += 1;
+    }
+  }
+  // The whole compound is already indexed by the caller. Returning it again
+  // would not add a new ground token, and an exact atomic name must not
+  // expose its internal parts.
+  if (out.length === 1 && out[0].toLowerCase() === compound.toLowerCase()) return [];
+  return out;
+}
+
+function forEachGroundRawToken(text, visit) {
+  if (typeof text !== 'string' || text.length === 0) return;
+  for (const raw of normalizeDottedAcronyms(text).replace(/[\u2010\u2011]/g, '-').split(GROUND_TOKEN_SPLIT_RE)) {
+    if (raw) visit(raw);
+  }
+}
+
 function groundTokenSet(text) {
   const out = new Set();
+  forEachGroundRawToken(text, (raw) => {
+    addGroundToken(out, raw);
+    // Keep the whole compound above, and also index each part so a lead that
+    // says "Russia" can ground against a title that only wrote "Ukraine-Russia".
+    for (const part of hyphenSeparatedParts(raw)) addGroundToken(out, part);
+  });
+  return out;
+}
+
+// The sentence-initial allowance is the only consumer of groundTokenSet, and it
+// refuses ALL-CAPS tokens such as "US". Mid-sentence names and those acronyms
+// still use the strict sequence path, which sees "US-Iran" as one token. Index
+// only the CAPITALIZED hyphen parts so "The US sought talks" can ground on
+// "US-Iran" without letting lowercase "anti-us" license "US". Blocked
+// ambiguous words stay out of the fallback that consumes this set.
+function hyphenPartSource(part) {
+  const stripped = stripGroundToken(part);
+  return stripHyphenQuotes(stripped || part) || stripped || part;
+}
+
+function hyphenPartHasCapital(part) {
+  return /[\p{Lu}\p{Lt}]/u.test(hyphenPartSource(part));
+}
+
+// Sentence position can force only the first letter. A later capital ("eBay",
+// "3M", "US") is a deliberate name signal, and a known acronym or demonym
+// stays name evidence even when the compound opens the sentence.
+function hyphenPartHasDeliberateNameCapital(part) {
+  const source = hyphenPartSource(part);
+  if (/[\p{Lu}\p{Lt}]/u.test(source.slice(1))) return true; // pragma: allowlist secret
+  const lower = source.toLowerCase();
+  return ACRONYM_NORMALIZE.has(lower) || DEMONYM_NORMALIZE.has(lower);
+}
+
+function capitalizedHyphenComponentSet(text) {
+  const out = new Set();
   if (typeof text !== 'string' || text.length === 0) return out;
-  for (const raw of normalizeDottedAcronyms(text).split(/[^\p{L}\p{N}'’-]+/u)) {
-    if (!raw) continue;
-    const stripped = raw.replace(/[.,;:'’]+$/g, '').replace(/['’]s$/i, '');
-    const token = (stripped || raw).toLowerCase();
-    if (!token) continue;
-    // Do NOT let the acronym/demonym tables promote a token the source wrote in
-    // LOWERCASE. Eight ordinary English words collide with an organization or
-    // nation identity — who->WHO, us->US, sec->SEC, pentagon->DOD, and the
-    // demonyms polish->Poland, thai->Thailand, dutch->Netherlands,
-    // chinese->China. Without this, a source reading "Officials who briefed
-    // reporters…" grounds a lead reading "WHO warned…", publishing an invented
-    // attribution under the default enforce mode. Verified against origin/main:
-    // all eight flipped from reject to accept.
-    //
-    // Same reasoning as the month exclusion above, one axis wider: for these
-    // tokens the capital IS the identity, so the "case carries no signal"
-    // premise does not hold. A source that CAPITALIZES the word still gets the
-    // promotion, so "Israeli jets" -> "Israel struck" keeps working.
-    const sourceCapitalized = /^\p{Lu}/u.test(stripped || raw);
-    if (!sourceCapitalized && (ACRONYM_NORMALIZE.has(token) || DEMONYM_NORMALIZE.has(token))) continue;
-    out.add(normalizeToken(token));
+  const preprocessed = normalizeDottedAcronyms(text).replace(/[\u2010\u2011]/g, '-');
+  for (const rawSentence of preprocessed.split(/[.!?]+\s+|\n+/)) {
+    const sentence = rawSentence.trim();
+    if (!sentence) continue;
+    const tokens = sentence.split(GROUND_TOKEN_SPLIT_RE).filter(Boolean);
+    for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex += 1) {
+      const parts = hyphenSeparatedParts(tokens[tokenIndex]);
+      if (parts.length === 0) continue;
+      const sentenceInitial = tokenIndex === 0;
+      for (let partIndex = 0; partIndex < parts.length; partIndex += 1) {
+        const part = parts[partIndex];
+        if (!hyphenPartHasCapital(part)) continue;
+        const otherPartCapitalized = parts.some((other, otherIndex) => (
+          otherIndex !== partIndex && hyphenPartHasCapital(other)
+        ));
+        // Headline-initial "Trade-off" is capitalized by orthography, not
+        // because "Trade" is a name. Apply that only to the first component:
+        // "Russia" in "anti-Russia" is capitalized on purpose. Keep the first
+        // part when another component is capitalized ("Ukraine-Russia"), when
+        // the capital is deliberate, or when the compound is not sentence-initial.
+        if (
+          sentenceInitial
+          && partIndex === 0
+          && !otherPartCapitalized
+          && !hyphenPartHasDeliberateNameCapital(part)
+        ) {
+          continue;
+        }
+        addGroundToken(out, part);
+      }
+    }
   }
   return out;
 }
@@ -851,7 +993,7 @@ export function validateNoHallucinatedProperNouns(summary, headline, { failClose
   if (typeof headline !== 'string' || headline.length === 0) return unavailable();
   if (failClosed && (!summary.trim() || !headline.trim())) return unavailable();
 
-  let summaryEntries, headlineSequences, headlineTokens;
+  let summaryEntries, headlineSequences, headlineTokens, hyphenComponents;
   try {
     summaryEntries = extractProperNounSequencesWithMeta(summary)
       .map((entry) => ({
@@ -862,6 +1004,7 @@ export function validateNoHallucinatedProperNouns(summary, headline, { failClose
       }));
     headlineSequences = extractProperNounSequences(headline).map(normalizeSequence);
     headlineTokens = groundTokenSet(headline);
+    hyphenComponents = capitalizedHyphenComponentSet(headline);
   } catch (err) {
     // #6109: this catch fails the gate OPEN — every claim is accepted. That is
     // the deliberate "ship the LLM output rather than fall back on confusion"
@@ -916,6 +1059,19 @@ export function validateNoHallucinatedProperNouns(summary, headline, { failClose
       && headlineTokens.has(summarySeq[0])
     ) {
       found = true;
+    }
+    // #13104: "US" is ALL-CAPS, so it never takes the sentence-initial
+    // allowance, and "The US …" is not sentence-initial either. A capitalized
+    // hyphen part ("US-Iran", "Israeli-Lebanese") is still a deliberate name
+    // in the source, so a single-token summary may ground on that part.
+    // Ambiguous words stay blocked: "Post-election" must not license "The Post".
+    if (
+      !found
+      && summarySeq.length === 1
+      && !SENTENCE_INITIAL_ALLOWANCE_BLOCKED.has(summarySeq[0])
+      && hyphenComponents.has(summarySeq[0])
+    ) {
+      found = true; // pragma: allowlist secret
     }
     if (!found) {
       return { ok: false, hallucinated: summarySeq };
@@ -1317,7 +1473,9 @@ const GROUNDING_ANCHOR_STOPWORDS = new Set([
 export function extractAnchorTokens(s) {
   if (typeof s !== 'string' || s.length === 0) return [];
   const out = [];
-  for (const w of s.split(GROUNDING_TOKEN_DELIMS)) {
+  // ASCII '-' is already a delimiter here. Map U+2010/U+2011 first so a
+  // typographic compound yields the same anchors as "US-Iran".
+  for (const w of s.replace(/[\u2010\u2011]/g, '-').split(GROUNDING_TOKEN_DELIMS)) {
     if (w.length < 4 || !/^[A-Z]/.test(w)) continue;
     const lower = w.toLowerCase();
     if (!GROUNDING_ANCHOR_STOPWORDS.has(lower)) out.push(lower);
@@ -1338,7 +1496,7 @@ export function extractAnchorTokens(s) {
 export function groundingTokenSet(text) {
   const set = new Set();
   if (typeof text !== 'string' || text.length === 0) return set;
-  for (const w of text.toLowerCase().split(GROUNDING_TOKEN_DELIMS)) {
+  for (const w of text.toLowerCase().replace(/[\u2010\u2011]/g, '-').split(GROUNDING_TOKEN_DELIMS)) {
     if (w.length >= 4) set.add(w);
   }
   return set;
