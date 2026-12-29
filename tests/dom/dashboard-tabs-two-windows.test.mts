@@ -31,7 +31,14 @@ const storedTab = (name: string) => read<TabsState>(TABS_KEY).tabs.find((tab) =>
 
 interface TestWindow {
   tabsState: TabsState;
-  ctx: { panelSettings: Panels };
+  ctx: {
+    panelSettings: Panels;
+    PANEL_ORDER_KEY: string;
+    liveLayout: {
+      save(values: { panels?: Panels }): boolean;
+      claimApplied(orderApplied: boolean, bottomSetApplied?: boolean): void;
+    };
+  };
   order: string[];
   switchToTab(id: string): void;
   renameTab(id: string, name: string): void;
@@ -518,7 +525,38 @@ describe('dashboard tabs when the browser refuses to save them', () => {
     spy.mockRestore();
     expect(notices()).toContain("Couldn't save");
     expect(notices()).not.toContain('New tab');
+    expect(notices()).not.toContain('deleted');
     document.getElementById('panelTabsMount')!.remove();
     w.renameTab('tab-a1-main', 'Main'); // a save that works, so later tests start from stored tabs
+  });
+
+  it('aborts foreign-tab takeover without removing unreadable keys when getItem throws', async () => {
+    const a = await openWindow();
+    const b = await openWindow();
+    inWindow(a, () => a.switchToTab('tab-a2-energy'));
+    const removeSpy = vi.spyOn(localStorage, 'removeItem');
+    const getItem = localStorage.getItem.bind(localStorage);
+    let failNext = false;
+    const getSpy = vi.spyOn(localStorage, 'getItem').mockImplementation((key) => {
+      if (failNext && key === PANELS_KEY) throw new DOMException('read blocked', 'SecurityError');
+      return getItem(key);
+    });
+    failNext = true;
+    let ok = true;
+    inWindow(b, () => { ok = b.ctx.liveLayout.save({ panels: b.ctx.panelSettings }); });
+    getSpy.mockRestore();
+    expect(ok).toBe(false);
+    expect(removeSpy).not.toHaveBeenCalledWith(PANELS_KEY);
+    removeSpy.mockRestore();
+  });
+
+  it('preserves cloud-synced panel-order-bottom-set in claimApplied when panel-order is unchanged', async () => {
+    const a = await openWindow();
+    const b = await openWindow();
+    inWindow(a, () => a.switchToTab('tab-a2-energy'));
+    const bottomKey = `${b.ctx.PANEL_ORDER_KEY}-bottom-set`;
+    localStorage.setItem(bottomKey, JSON.stringify(['synced-bottom']));
+    inWindow(b, () => b.ctx.liveLayout.claimApplied(false, true));
+    expect(JSON.parse(localStorage.getItem(bottomKey)!)).toEqual(['synced-bottom']);
   });
 });

@@ -81,6 +81,7 @@ const sameKeywords = (saved: readonly string[], entered: readonly string[]): boo
 
 export class MonitorPanel extends Panel {
   private monitors: Monitor[] = [];
+  private unsaved = false;
   private onMonitorsChange?: (monitors: Monitor[]) => boolean | void;
   private readonly input = h('input', {
     type: 'text',
@@ -146,6 +147,7 @@ export class MonitorPanel extends Panel {
 
   private saveMonitors(): void {
     const saved = this.onMonitorsChange?.(this.monitors) !== false;
+    this.unsaved = !saved;
     this.saveError.textContent = saved ? '' : t('dashboardTabs.newTabPanelsNotSaved');
   }
 
@@ -241,8 +243,14 @@ export class MonitorPanel extends Panel {
     return [...this.monitors];
   }
 
+  public hasUnsavedChanges(): boolean {
+    return this.unsaved;
+  }
+
   public setMonitors(monitors: Monitor[]): void {
     this.monitors = monitors;
+    this.unsaved = false;
+    this.saveError.textContent = '';
     this.renderMonitorsList();
   }
 }

@@ -668,7 +668,13 @@ export class App {
   /** Another window saved a list this one keeps in memory and would otherwise write back over it. */
   private readonly handleSharedPreferenceStorage = (ev: Pick<StorageEvent, 'key' | 'newValue'>): void => {
     if (!ev.newValue) return;
-    if (ev.key === STORAGE_KEYS.monitors || ev.key === STORAGE_KEYS.disabledFeeds) {
+    if (ev.key === STORAGE_KEYS.monitors) {
+      const monitorPanel = this.state.panels['monitors'] as MonitorPanel | undefined;
+      if (monitorPanel?.hasUnsavedChanges()) return;
+      this.applyCloudSyncedPrefsToRuntime([ev.key]);
+      return;
+    }
+    if (ev.key === STORAGE_KEYS.disabledFeeds) {
       this.applyCloudSyncedPrefsToRuntime([ev.key]);
     }
   };
@@ -719,7 +725,10 @@ export class App {
         this.state.panelSettings,
       );
       // The account's layout replaced whatever tab the live keys held, and this window now shows it.
-      this.state.liveLayout?.claimApplied(keySet.has(this.state.PANEL_ORDER_KEY));
+      this.state.liveLayout?.claimApplied(
+        keySet.has(this.state.PANEL_ORDER_KEY),
+        keySet.has(`${this.state.PANEL_ORDER_KEY}-bottom-set`),
+      );
       // Reconcile the freshly applied snapshot against the current
       // entitlement: a cloud blob written while the tier was unknown can carry
       // a stale free-tier clamp, and `proGated` markers travel with it, so the

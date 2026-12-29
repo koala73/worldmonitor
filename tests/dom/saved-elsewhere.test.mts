@@ -145,4 +145,33 @@ describe('two windows', () => {
     expect(saved.order).toEqual(['custom-hls-1', 'bloomberg']);
     expect(saved.custom[0]!.name).toBe('Town TV');
   });
+
+  it('a live channel edit the browser refused to save survives a storage event from another window', async () => {
+    const mine = { id: 'custom-hls-1', name: 'Local TV', hlsUrl: 'https://tv.example/live.m3u8' };
+    const write = (name: string): string => {
+      const value = JSON.stringify({ order: ['custom-hls-1'], custom: [{ ...mine, name }], displayNameOverrides: {} });
+      storage.setItem(STORAGE_KEYS.liveChannels, value);
+      return value;
+    };
+    write('Local TV');
+    const container = document.createElement('div');
+    document.body.append(container);
+    await initLiveChannelsWindow(container);
+
+    // Edit fails to persist in this window
+    storage.refuseWrites = true;
+    document.querySelector<HTMLElement>('[data-channel-id="custom-hls-1"] .live-news-manage-row-name')!.click();
+    const row = document.querySelector<HTMLElement>('.live-news-manage-row-editing')!;
+    row.querySelector<HTMLInputElement>('.live-news-manage-edit-name')!.value = 'Unsaved TV';
+    row.querySelector<HTMLButtonElement>('.live-news-manage-save')!.click();
+    expect(toast()).toBe(NOT_SAVED);
+
+    // Another window writes its copy and fires a storage event
+    storage.refuseWrites = false;
+    const otherValue = write('Other Window TV');
+    window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEYS.liveChannels, newValue: otherValue }));
+
+    // The unsaved local edit stays visible in this window rather than being silently overwritten
+    expect(document.querySelector('[data-channel-id="custom-hls-1"] .live-news-manage-row-name')?.textContent).toBe('Unsaved TV');
+  });
 });

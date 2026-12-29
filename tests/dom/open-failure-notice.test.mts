@@ -234,13 +234,20 @@ describe('a click whose code cannot be downloaded', () => {
       analystHudReadyPromise: null,
       analystHudInitGeneration: 0,
       analystHudOpenEpoch: 0,
-    }) as { setupAnalystFloatingHud(): void; boundOpenAnalystHandler: EventListener };
+    }) as {
+      setupAnalystFloatingHud(): void;
+      boundOpenAnalystHandler: EventListener;
+      analystHudReadyPromise: Promise<unknown> | null;
+    };
     layout.setupAnalystFloatingHud();
-    await Promise.resolve();
-    expect(toast()).toBeNull();
-    window.dispatchEvent(new CustomEvent('wm:open-analyst', { detail: { surface: 'command-palette' }, cancelable: true }));
-    await expectNotice();
-    window.removeEventListener('wm:open-analyst', layout.boundOpenAnalystHandler);
+    try {
+      await layout.analystHudReadyPromise;
+      expect(toast()).toBeNull();
+      window.dispatchEvent(new CustomEvent('wm:open-analyst', { detail: { surface: 'command-palette' }, cancelable: true }));
+      await expectNotice();
+    } finally {
+      window.removeEventListener('wm:open-analyst', layout.boundOpenAnalystHandler);
+    }
   });
 
   it.each([

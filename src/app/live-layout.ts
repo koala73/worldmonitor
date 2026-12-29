@@ -1,7 +1,13 @@
 import { STORAGE_KEYS } from '@/config/variants/base';
 import type { PanelConfig } from '@/types';
 import { loadFromStorage, saveToStorage } from '@/utils';
-import { safeStorageGet, safeStorageRemove, safeStorageSet, safeStorageSetChecked } from '@/utils/safe-storage';
+import {
+  safeStorageGet,
+  safeStorageGetChecked,
+  safeStorageRemove,
+  safeStorageRemoveChecked,
+  safeStorageSetChecked,
+} from '@/utils/safe-storage';
 import { LIVE_LAYOUT_TAB_KEY } from '@/utils/sync-keys';
 
 /** The parts of a layout the live keys hold. */
@@ -103,7 +109,10 @@ export class LiveLayout {
     }
     if (owner !== null && !this.keepLayoutOf(owner)) return false;
 
-    const before = [LIVE_LAYOUT_TAB_KEY, ...liveKeys(this.panelOrderKey)].map((key) => [key, safeStorageGet(key)] as const);
+    const before = [LIVE_LAYOUT_TAB_KEY, ...liveKeys(this.panelOrderKey)].map(
+      (key) => [key, safeStorageGetChecked(key)] as const,
+    );
+    if (before.some(([, read]) => !read.ok)) return false;
     const saved = safeStorageSetChecked(LIVE_LAYOUT_TAB_KEY, mine)
       && writeLiveValues(this.panelOrderKey, owner === null ? values : { ...this.capture(), ...values }).length === 0;
     if (saved) {
@@ -111,22 +120,34 @@ export class LiveLayout {
       return true;
     }
     // Last written first, so each step is a state that already fitted.
-    for (const [key, value] of before.reverse()) {
-      if (value === null) safeStorageRemove(key);
-      else safeStorageSet(key, value);
+    let markerRestored = true;
+    for (const [key, { value }] of before.reverse()) {
+      const ok = value === null ? safeStorageRemoveChecked(key) : safeStorageSetChecked(key, value);
+      if (!ok && key === LIVE_LAYOUT_TAB_KEY) markerRestored = false;
+    }
+    if (!markerRestored) {
+      const held = new Map<string, string | null>();
+      for (const key of liveKeys(this.panelOrderKey)) held.set(key, safeStorageGet(key));
+      this.refused = { tab: mine, held };
     }
     return false;
   }
 
   /** The account's preferences wrote the panels key and this window now shows them. */
-  claimApplied(orderApplied: boolean): void {
+  claimApplied(orderApplied: boolean, bottomSetApplied = orderApplied): void {
     const mine = this.activeTabId();
     if (mine === null || this.owner() === mine) return;
     const foreign = this.isForeign();
-    if (!safeStorageSetChecked(LIVE_LAYOUT_TAB_KEY, mine) || !foreign || orderApplied) return;
+    if (!safeStorageSetChecked(LIVE_LAYOUT_TAB_KEY, mine)) return;
+    this.refused = null;
+    if (!foreign || (orderApplied && bottomSetApplied)) return;
     const { order, bottomSet } = this.capture();
+    const missing: LiveValues = {
+      ...(orderApplied ? {} : { order }),
+      ...(bottomSetApplied ? {} : { bottomSet }),
+    };
     // The default order is better than the other tab's under these panels.
-    for (const key of writeLiveValues(this.panelOrderKey, { order, bottomSet })) safeStorageRemove(key);
+    for (const key of writeLiveValues(this.panelOrderKey, missing)) safeStorageRemove(key);
   }
 }
 

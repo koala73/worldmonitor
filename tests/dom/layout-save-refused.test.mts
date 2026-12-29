@@ -2,6 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EventHandlerManager } from '@/app/event-handlers';
+import { saveLiveLayout } from '@/app/live-layout';
 import { PanelLayoutManager } from '@/app/panel-layout';
 import { STORAGE_KEYS } from '@/config';
 import type { PanelConfig } from '@/types';
@@ -129,13 +130,21 @@ describe('updating a tab from its team dashboard', () => {
       appliedPanelFilters: new Set<string>(),
       bottomSetMemory: new Set<string>(),
       livePanelOrder: () => ['a'],
-      adoptStoredTabs: () => {}, applyTabPanelState: () => {}, applyTeamPanelSizes: () => {}, applyTeamMap: () => {},
+      adoptStoredTabs: () => {},
+      applyTabPanelState: (panels: Panels, order: string[], bottomSet?: string[]) =>
+        saveLiveLayout({ PANEL_ORDER_KEY: ORDER_KEY }, { panels, order, bottomSet }),
+      applyTeamPanelSizes: () => {},
+      applyTeamMap: () => {},
     });
     layout.updateActiveTabFromTeam();
   };
 
-  it('says it was not saved when the tab record is refused', () => {
-    refuse((key) => key.startsWith('worldmonitor-tabs-v1'));
+  it.each([
+    ['the tab record', (key: string) => key.startsWith('worldmonitor-tabs-v1')],
+    ['the panels key', (key: string) => key === STORAGE_KEYS.panels],
+    ['the panel order', (key: string) => key === ORDER_KEY],
+  ])('says it was not saved when %s is refused', (_label, pred) => {
+    refuse(pred);
     update();
     expect(notices()).toContain(NOT_SAVED);
   });

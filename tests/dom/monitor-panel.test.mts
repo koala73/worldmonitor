@@ -146,11 +146,14 @@ describe('monitor input', () => {
     const panel = createPanel([]);
     let saved = false;
     panel.onChanged(() => saved);
+    expect(panel.hasUnsavedChanges()).toBe(false);
     add(panel, 'oil');
     expect(alert(panel)).toContain("Couldn't save");
+    expect(panel.hasUnsavedChanges()).toBe(true);
     saved = true;
     add(panel, 'gas');
     expect(alert(panel)).toBe('');
+    expect(panel.hasUnsavedChanges()).toBe(false);
   });
 });
 

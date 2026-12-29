@@ -78,9 +78,12 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
   channels = loadChannelsFromStorage();
   let suppressRowClick = false;
   let searchQuery = '';
+  let hasUnsavedChanges = false;
 
   function saveChannels(): void {
-    if (!saveChannelsToStorage(channels)) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
+    const saved = saveChannelsToStorage(channels);
+    hasUnsavedChanges = !saved;
+    if (!saved) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
   }
 
   /** Reads current row order from DOM and persists to storage. */
@@ -499,6 +502,7 @@ export async function initLiveChannelsWindow(containerEl?: HTMLElement): Promise
       return;
     }
     if (e.key !== STORAGE_KEYS.liveChannels || !e.newValue) return;
+    if (hasUnsavedChanges) return;
     channels = loadChannelsFromStorage();
     if (listEl.querySelector('.live-news-manage-row-editing, .live-news-manage-row-dragging')) return;
     renderList(listEl);
