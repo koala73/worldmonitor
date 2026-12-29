@@ -143,6 +143,7 @@ function runWorker() {
     if (msg?.type === 'terminate') {
       settled = true;
       clearFlushTimer();
+      flush(true);
       try { socket.terminate(); } catch {}
       process.exit(0);
     }

@@ -17293,9 +17293,6 @@ function connectUpstream(feed) {
   console.log(`[Relay] Connecting to ${feed.label}...`);
   feed.metrics.connectionAttempts++;
 
-  const wasConnectedBeforeConnect = isAisConnected();
-  const wasReadyBeforeConnect = getAisPositionFreshness().currentPositionReady;
-
   let socket;
   let worker = null;
   let workerReadyState = WebSocket.CONNECTING;
@@ -17342,11 +17339,15 @@ function connectUpstream(feed) {
   let socketRetryAfterMs = null;
   let positionWatchdogTimer = null;
 
-  const invalidateSnapshotIfAvailabilityChanged = (wasConnected, wasReady, prevSources = null) => {
+  const invalidateSnapshotIfAvailabilityChanged = () => {
+    if (!lastSnapshot) return;
+    const freshness = getAisPositionFreshness();
+    const cachedSources = Array.isArray(lastSnapshot.sources) ? lastSnapshot.sources.join(',') : '';
     if (
-      isAisConnected() !== wasConnected
-      || getAisPositionFreshness().currentPositionReady !== wasReady
-      || (prevSources !== null && getAisSources().join(',') !== prevSources)
+      lastSnapshot.status.connected !== isAisConnected()
+      || lastSnapshot.status.currentPositionReady !== freshness.currentPositionReady
+      || lastSnapshot.status.positionStale !== freshness.positionStale
+      || cachedSources !== getAisSources().join(',')
     ) {
       lastSnapshotAt = 0;
     }
@@ -17358,7 +17359,7 @@ function connectUpstream(feed) {
   feed.socketOpenedMono = 0;
   clearUpstreamQueue(feed);
   feed.paused = false;
-  invalidateSnapshotIfAvailabilityChanged(wasConnectedBeforeConnect, wasReadyBeforeConnect);
+  invalidateSnapshotIfAvailabilityChanged();
 
   // The single place a socket outcome becomes: health telemetry, the failure the
   // reconnect policy sees, and the delay the next attempt uses. Exactly one outcome
@@ -17409,8 +17410,6 @@ function connectUpstream(feed) {
   // unexpected-response handler: both are terminal for the socket, and a second
   // path that forgot one of these fields would wedge the reconnect.
   const releaseUpstreamSocket = () => {
-    const wasConnected = isAisConnected();
-    const wasReady = getAisPositionFreshness().currentPositionReady;
     clearPositionWatchdog();
     if (workerTerminateTimer) {
       clearTimeout(workerTerminateTimer);
@@ -17423,7 +17422,7 @@ function connectUpstream(feed) {
     feed.socketOpenedMono = 0;
     clearUpstreamQueue(feed);
     feed.paused = false;
-    invalidateSnapshotIfAvailabilityChanged(wasConnected, wasReady);
+    invalidateSnapshotIfAvailabilityChanged();
   };
 
   const armPositionWatchdog = () => {
@@ -17465,15 +17464,12 @@ function connectUpstream(feed) {
     // refused credential.
     feed.policy.onAcceptedFrame();
     if (acceptedType === 'position') {
-      const wasConnected = isAisConnected();
-      const wasReady = getAisPositionFreshness().currentPositionReady;
-      const prevSources = getAisSources().join(',');
       const nowMs = Date.now();
       feed.lastPositionAt = nowMs;
       feed.lastPositionMono = monoNow();
       feed.lastObservedMono = feed.lastPositionMono;
       armPositionWatchdog();
-      invalidateSnapshotIfAvailabilityChanged(wasConnected, wasReady, prevSources);
+      invalidateSnapshotIfAvailabilityChanged();
     }
   };
 
@@ -17527,14 +17523,12 @@ function connectUpstream(feed) {
       if (feed.socket !== socket) return;
       switch (msg?.type) {
         case 'open': {
-          const wasConnected = isAisConnected();
-          const wasReady = getAisPositionFreshness().currentPositionReady;
           workerReadyState = WebSocket.OPEN;
           console.log(`[Relay] Connected to ${feed.label}`);
           socketOpenedAt = Date.now();
           feed.socketOpenedMono = monoNow();
           armPositionWatchdog();
-          invalidateSnapshotIfAvailabilityChanged(wasConnected, wasReady);
+          invalidateSnapshotIfAvailabilityChanged();
           break;
         }
         case 'batch': {
@@ -17552,7 +17546,16 @@ function connectUpstream(feed) {
             if (processAisStatic(rec, feed)) acceptedStatic = true;
           }
           for (const rec of msg.positions ?? []) {
-            if (processAisPosition(rec, feed)) acceptedPosition = true;
+            if (processAisPosition(rec, feed)) {
+              // Advance lastObservedMono on the first accepted position so a
+              // recovery batch applies the sharedBlindMs outage shift at most
+              // once instead of repeating a full-map scan and erasing real
+              // pre-outage ship silence for every position in the batch.
+              if (!acceptedPosition) {
+                feed.lastObservedMono = monoNow();
+                acceptedPosition = true;
+              }
+            }
           }
           if (acceptedPosition) recordAcceptedFrame('position');
           else if (acceptedStatic) recordAcceptedFrame('static');
@@ -17665,6 +17668,7 @@ function connectUpstream(feed) {
     socketOpenedAt = Date.now();
     feed.socketOpenedMono = monoNow();
     armPositionWatchdog();
+    invalidateSnapshotIfAvailabilityChanged();
     if (feed.subscription) sendSubscription(feed.subscription);
   });
 

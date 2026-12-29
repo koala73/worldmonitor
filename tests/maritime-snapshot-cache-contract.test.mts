@@ -547,17 +547,17 @@ test('overlapping forced poll finishing early does not let a non-forced poll byp
   await settleBackgroundWork();
   const p2 = harness.pollSnapshot(true);
   await settleBackgroundWork();
-  second.resolve(response(2));
+  second.resolve(response(2, true));
   await p2;
 
+  assert.equal(runtime.__maritimeFreshnessUpdates?.length, 1, 'newer live nonempty poll records one freshness update');
   // p1 is still in flight; a non-forced poll must be skipped instead of starting a 3rd RPC.
   await harness.pollSnapshot(false);
   assert.equal(runtime.__maritimeRequests?.length, 2);
 
   // Resolving older p1 must not call dataFreshness.recordUpdate out of order.
-  const updatesBefore = runtime.__maritimeFreshnessUpdates?.length ?? 0;
   first.resolve(responseWithSignals());
   await p1;
-  assert.equal(runtime.__maritimeFreshnessUpdates?.length, updatesBefore);
+  assert.equal(runtime.__maritimeFreshnessUpdates?.length, 1);
   harness.disconnectAisStream();
 });

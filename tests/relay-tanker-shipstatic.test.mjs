@@ -372,4 +372,27 @@ describe('dark-ship returns across a feed outage', () => {
     h.processAisPosition(buildAisRecord({ mmsi: 211123446, lat: 25.1, lon: 55.1 }), secondary);
     assert.equal(h.darkShipReturns.size, 1, 'live peer feed watched the silence, so dark-ship return must fire');
   });
+
+  it('applies outage blindness compensation once per recovery batch so dark-ship silence is not erased', () => {
+    const pelyr = { id: 'pelyr', enabled: true, lastObservedMono: 0 };
+    const h = harness({ feeds: [pelyr] });
+    const ships = [211123450, 211123451, 211123452];
+    for (const mmsi of ships) {
+      h.processAisPosition(buildAisRecord({ mmsi, lat: 25, lon: 55 }), pelyr);
+    }
+    // 80 minutes of watched silence, followed by a 10-minute feed outage.
+    h.clock.now += 80 * 60 * 1000;
+    pelyr.lastObservedMono = h.clock.now;
+    h.clock.now += 10 * 60 * 1000;
+
+    // Simulate a worker recovery batch: advance lastObservedMono on first accepted position.
+    let accepted = false;
+    for (const mmsi of ships) {
+      if (h.processAisPosition(buildAisRecord({ mmsi, lat: 25.1, lon: 55.1 }), pelyr) && !accepted) {
+        pelyr.lastObservedMono = h.clock.now;
+        accepted = true;
+      }
+    }
+    assert.equal(h.darkShipReturns.size, 3, 'all three vessels must register dark-ship returns after a single outage shift');
+  });
 });
