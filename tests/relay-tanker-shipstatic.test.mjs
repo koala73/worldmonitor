@@ -205,6 +205,23 @@ describe('vesselMeta retention', () => {
     assert.equal(h.vesselMeta.has('aisstream:300123000'), false, 'the oldest entry goes first');
     assert.equal(h.vesselMeta.has(`aisstream:${300123000 + h.MAX_VESSEL_META + 4}`), true);
   });
+  it('caps total vesselMeta at MAX_VESSEL_META split fairly across two enabled feeds', () => {
+    const primary = { id: 'aisstream', enabled: true, lastObservedMono: 0 };
+    const secondary = { id: 'pelyr', enabled: true, lastObservedMono: 0 };
+    const h = harness({ feeds: [primary, secondary] });
+    const half = Math.floor(h.MAX_VESSEL_META / 2);
+    for (let i = 0; i < half + 3; i += 1) {
+      h.clock.now += 1;
+      h.processAisStatic(buildAisRecord({ mmsi: 300100000 + i, shipType: 80, name: 'P' }), primary);
+      h.processAisStatic(buildAisRecord({ mmsi: 400100000 + i, shipType: 80, name: 'S' }), secondary);
+    }
+    h.cleanupAggregates();
+    assert.equal(h.vesselMeta.size, h.MAX_VESSEL_META);
+    assert.equal(h.vesselMeta.has('aisstream:300100000'), false);
+    assert.equal(h.vesselMeta.has('pelyr:400100000'), false);
+    assert.equal(h.vesselMeta.has(`aisstream:${300100000 + half + 2}`), true);
+    assert.equal(h.vesselMeta.has(`pelyr:${400100000 + half + 2}`), true);
+  });
 });
 
 describe('two feeds side by side', () => {
@@ -238,15 +255,33 @@ describe('two feeds side by side', () => {
     assert.equal(h.tankerReports.get(String(MMSI)).name, 'VOLUNTEER NAME');
   });
 
-  it('drops a tanker or military report once the other feed has a newer position', () => {
+  it('keeps an active tanker or military report when the peer feed has no static type yet, and replaces or drops it once typed or stale', () => {
     const h = harness({ feeds: [PRIMARY, SECONDARY] });
     for (const [shipType, reports] of [[85, h.tankerReports], [35, h.candidateReports]]) {
       type(h, PRIMARY, shipType, 'KNOWN SHIP');
-      fix(h, PRIMARY, 55.1);
+      fix(h, PRIMARY, 55.1, h.clock.now);
       assert.equal(reports.get(String(MMSI)).lon, 55.1);
+
+      // Untyped newer fix from SECONDARY must NOT erase PRIMARY's fresh report
       h.clock.now += 1_000;
-      fix(h, SECONDARY, 55.9);
-      assert.equal(reports.has(String(MMSI)), false, 'the old position must not be served');
+      fix(h, SECONDARY, 55.9, h.clock.now);
+      assert.equal(reports.get(String(MMSI))?.source, 'aisstream', 'untyped peer must not erase an active report');
+      assert.equal(reports.get(String(MMSI))?.lon, 55.1, 'never mixes peer position with primary static data');
+
+      // Once PRIMARY's report ages past AIS_POSITION_FRESHNESS_MS, SECONDARY's fix drops it
+      h.clock.now += 2 * 60 * 1000 + 1_000;
+      fix(h, SECONDARY, 56.0, h.clock.now);
+      assert.equal(reports.has(String(MMSI)), false, 'stale cross-feed report is dropped once peer moves on');
+
+      // Authoritative reclassification from SECONDARY (cargo 70) drops PRIMARY's fresh report immediately
+      h.clock.now += 1_000;
+      fix(h, PRIMARY, 55.2, h.clock.now);
+      assert.equal(reports.get(String(MMSI))?.source, 'aisstream');
+      type(h, SECONDARY, 70, 'RECLASSIFIED CARGO');
+      h.clock.now += 1_000;
+      fix(h, SECONDARY, 55.3, h.clock.now);
+      assert.equal(reports.has(String(MMSI)), false, 'authoritative reclassification drops the old report');
+      h.vesselMeta.delete(`openwaters:${MMSI}`);
       h.clock.now += 1_000;
     }
   });

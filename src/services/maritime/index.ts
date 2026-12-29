@@ -123,9 +123,10 @@ const lastCallbackTimestampByMmsi = new Map<string, number>();
 // ---- Polling State ----
 
 let pollLoop: SmartPollLoopHandle | null = null;
-let inFlight = false;
+let activePollCount = 0;
 let isPolling = false;
 let lastPollAt = 0;
+let latestSnapshotAt = 0;
 let lastCandidateSequence = 0;
 let firstCandidatePoll: Promise<void> | null = null;
 let lastStartedPollId = 0;
@@ -159,6 +160,7 @@ let latestCandidateOutcomePollId = 0;
 
 interface ParsedSnapshot {
   dataState: BreakerDataState;
+  contentAt: number;
   sequence: number;
   status: SnapshotStatus;
   disruptions: AisDisruptionEvent[];
@@ -177,6 +179,10 @@ function snapshotContentTimestamp(result: GetVesselSnapshotResponse): number {
 function isSnapshotContentFresh(result: GetVesselSnapshotResponse): boolean {
   const contentAt = snapshotContentTimestamp(result);
   return contentAt === 0 || Date.now() - contentAt < SNAPSHOT_MAX_SERVE_AGE_MS;
+}
+
+function isLatestSnapshotWithinServeAge(): boolean {
+  return latestSnapshotAt === 0 || Date.now() - latestSnapshotAt < SNAPSHOT_MAX_SERVE_AGE_MS;
 }
 
 async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSignal, pollId = lastAppliedPollId): Promise<ParsedSnapshot | null> {
@@ -215,6 +221,7 @@ async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSi
       : response === completed
         ? { mode: 'live', timestamp: completedAt, offline: false }
         : { mode: 'cached', timestamp: null, offline: snapshotBreaker.getDataState().offline },
+    contentAt: snapshotContentTimestamp(response) || completedAt || 0,
     sequence: snapshot.sequence,
     status: {
       connected: snapshot.status?.connected ?? false,
@@ -298,10 +305,10 @@ function emitCandidateReports(reports: SnapshotCandidateReport[]): void {
 
 async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> {
   if (!isAisConfigured()) return;
-  if (inFlight && !force) return;
+  if (activePollCount > 0 && !force) return;
   if (signal?.aborted) return;
 
-  inFlight = true;
+  activePollCount++;
   // A forced candidate poll can overlap a density poll. Only the most recently
   // started poll that has finished may replace the shared state.
   const pollId = ++lastStartedPollId;
@@ -315,8 +322,17 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
       latestDisruptions = snapshot.disruptions;
       latestDensity = snapshot.density;
       latestStatus = snapshot.status;
-      lastPollAt = Date.now();
+      latestSnapshotAt = snapshot.contentAt;
+      if (snapshot.dataState.mode !== 'unavailable') {
+        lastPollAt = Date.now();
+      }
       recordAisSources(snapshot.status.sources);
+      if (snapshot.dataState.mode === 'live') {
+        const itemCount = latestDisruptions.length + latestDensity.length;
+        if (itemCount > 0 || latestStatus.vessels > 0) {
+          dataFreshness.recordUpdate('ais', itemCount > 0 ? itemCount : latestStatus.vessels);
+        }
+      }
     }
 
     if (includeCandidates && pollId > latestCandidateOutcomePollId) {
@@ -341,11 +357,6 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
       lastCandidateSequence = snapshot.sequence;
       emitCandidateReports(snapshot.candidateReports);
     }
-
-    const itemCount = latestDisruptions.length + latestDensity.length;
-    if (itemCount > 0 || latestStatus.vessels > 0) {
-      dataFreshness.recordUpdate('ais', itemCount > 0 ? itemCount : latestStatus.vessels);
-    }
   } catch {
     // A cancelled poll says nothing about the feed, so it changes no state.
     if (signal?.aborted) return;
@@ -356,13 +367,14 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
     if (pollId > lastAppliedPollId) {
       lastAppliedPollId = pollId;
       latestStatus.connected = false;
+      latestSnapshotAt = 0;
       // The breaker already served its cached copy for as long as that is allowed,
       // so a failed poll means nothing usable is left.
       latestDisruptions = [];
       latestDensity = [];
     }
   } finally {
-    inFlight = false;
+    activePollCount = Math.max(0, activePollCount - 1);
   }
 }
 
@@ -420,7 +432,7 @@ export function disconnectAisStream(): void {
   pollLoop?.stop();
   pollLoop = null;
   isPolling = false;
-  inFlight = false;
+  activePollCount = 0;
   latestStatus.connected = false;
   latestCandidateOutcomePollId = lastStartedPollId;
   candidateDataState = { mode: 'unavailable', timestamp: null, offline: false };
@@ -435,7 +447,7 @@ export function getAisCandidateDataState(): BreakerDataState {
 }
 
 export function getAisStatus(): { connected: boolean; vessels: number; messages: number } {
-  const isFresh = Date.now() - lastPollAt <= SNAPSHOT_STALE_MS;
+  const isFresh = Date.now() - lastPollAt <= SNAPSHOT_STALE_MS && isLatestSnapshotWithinServeAge();
   return {
     connected: latestStatus.connected && isFresh,
     vessels: latestStatus.vessels,
@@ -449,13 +461,15 @@ export async function fetchAisSignals(): Promise<{ disruptions: AisDisruptionEve
   }
 
   startPolling();
-  const shouldRefresh = Date.now() - lastPollAt > SNAPSHOT_STALE_MS;
+  const shouldRefresh = !isLatestSnapshotWithinServeAge() || Date.now() - lastPollAt > SNAPSHOT_STALE_MS;
   if (shouldRefresh) {
     await pollSnapshot(true);
   }
-  // The last arrays outlive a lost feed. Past the staleness budget they are
-  // history, and the caller would stamp them as a fresh update.
-  if (Date.now() - lastPollAt > SNAPSHOT_STALE_MS) return { disruptions: [], density: [] };
+  // The last arrays outlive a lost feed. Past the staleness or upstream serve
+  // budget they are history, and the caller would stamp them as a fresh update.
+  if (Date.now() - lastPollAt > SNAPSHOT_STALE_MS || !isLatestSnapshotWithinServeAge()) {
+    return { disruptions: [], density: [] };
+  }
 
   return {
     disruptions: latestDisruptions,

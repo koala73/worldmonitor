@@ -58,6 +58,8 @@ interface CacheSlot {
   fetchedAt: number;
   /** Upstream snapshot timestamp, so server + client stale windows do not compound. */
   dataAt: number;
+  /** Monotonic fetch sequence so a slow older request cannot overwrite a newer slot. */
+  seq: number;
 }
 
 const cache = new Map<string, CacheSlot>();
@@ -173,7 +175,11 @@ export async function fetchLiveTankers(
             if (s && !observedSources.includes(s)) observedSources.push(s);
           }
         }
-        cache.set(c.id, { data: tankers, fetchedAt: now, dataAt });
+        const completedAt = Date.now();
+        const currentSlot = cache.get(c.id);
+        if (!currentSlot || fetchSeq > currentSlot.seq) {
+          cache.set(c.id, { data: tankers, fetchedAt: completedAt, dataAt, seq: fetchSeq });
+        }
         return { chokepoint: c, tankers, stale: false };
       } catch (err) {
         // Per-zone failure: serve last-known data if any. The layer

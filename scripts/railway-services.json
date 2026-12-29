@@ -34,6 +34,7 @@
       "scripts/_widget-response-parser.cjs",
       "scripts/_yahoo-sector-valuations.cjs",
       "scripts/ais-relay.cjs",
+      "scripts/lib/pelyr-worker.mjs",
       "scripts/docs-stats.mjs",
       "scripts/generate-inventory-facts.mjs",
       "scripts/lib/classify-digest-request.cjs",

@@ -35,6 +35,7 @@ type RuntimeGlobals = typeof globalThis & {
   __maritimeQueue?: Array<SnapshotResponse | Promise<SnapshotResponse>>;
   __maritimeRequests?: boolean[];
   __maritimePersistent?: Map<string, { data: unknown; updatedAt: number }>;
+  __maritimeFreshnessUpdates?: number[];
 };
 
 const runtime = globalThis as RuntimeGlobals;
@@ -103,7 +104,7 @@ function maritimeStubs() {
           ` };
         }
         if (args.path === 'stub:freshness') {
-          return { loader: 'js', contents: `export const dataFreshness = { recordUpdate() {} };` };
+          return { loader: 'js', contents: `export const dataFreshness = { recordUpdate(_source, count) { globalThis.__maritimeFreshnessUpdates?.push(count); } };` };
         }
         if (args.path === 'stub:runtime-config') {
           return { loader: 'js', contents: `export function isFeatureAvailable() { return true; }` };
@@ -157,12 +158,14 @@ afterEach(() => {
   delete runtime.__maritimeQueue;
   delete runtime.__maritimeRequests;
   delete runtime.__maritimePersistent;
+  delete runtime.__maritimeFreshnessUpdates;
 });
 
 function setup(queue: Array<SnapshotResponse | Promise<SnapshotResponse>>): void {
   runtime.__maritimeQueue = [...queue];
   runtime.__maritimeRequests = [];
   runtime.__maritimePersistent = new Map();
+  runtime.__maritimeFreshnessUpdates = [];
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
 }
 
@@ -508,4 +511,53 @@ test('density snapshots still persist to IndexedDB while candidate snapshots sta
   const keys = [...(runtime.__maritimePersistent?.keys() ?? [])];
   assert.ok(keys.some((k) => k.endsWith(':density')), `expected density key in persistent cache, got ${JSON.stringify(keys)}`);
   assert.equal(keys.some((k) => k.endsWith(':candidates')), false, `candidate positions must never persist, got ${JSON.stringify(keys)}`);
+});
+
+test('cached fallback polls do not stamp dataFreshness or extend signals past SNAPSHOT_MAX_SERVE_AGE_MS', async () => {
+  const baseNow = originalNow();
+  let now = baseNow;
+  Date.now = () => now;
+  const unavailable = { dataAvailable: false, fetchedAt: 0 };
+  setup([responseWithSignals(), unavailable, unavailable, unavailable]);
+  const harness = await loadHarness();
+
+  await harness.pollSnapshot(true);
+  assert.equal(runtime.__maritimeFreshnessUpdates?.length, 1, 'live snapshot records freshness once');
+
+  // At 10m the breaker serves cached density; must not record a live freshness update.
+  now = baseNow + 10 * 60_000;
+  await harness.pollSnapshot(true);
+  await settleBackgroundWork();
+  assert.equal(runtime.__maritimeFreshnessUpdates?.length, 1, 'cached fallback must not stamp dataFreshness');
+
+  // At 15.5m (only 5.5m after lastPollAt, still inside 6m SNAPSHOT_STALE_MS), upstream serve limit has expired.
+  now = baseNow + 15.5 * 60_000;
+  assert.equal(harness.getAisStatus().connected, false, 'expired cached snapshot must not read connected');
+  assert.deepEqual(await harness.fetchAisSignals(), { disruptions: [], density: [] });
+  harness.disconnectAisStream();
+});
+
+test('overlapping forced poll finishing early does not let a non-forced poll bypass an earlier in-flight poll', async () => {
+  const first = deferredSnapshot();
+  const second = deferredSnapshot();
+  setup([first.promise, second.promise, response(3)]);
+  const harness = await loadHarness();
+
+  const p1 = harness.pollSnapshot(false);
+  await settleBackgroundWork();
+  const p2 = harness.pollSnapshot(true);
+  await settleBackgroundWork();
+  second.resolve(response(2));
+  await p2;
+
+  // p1 is still in flight; a non-forced poll must be skipped instead of starting a 3rd RPC.
+  await harness.pollSnapshot(false);
+  assert.equal(runtime.__maritimeRequests?.length, 2);
+
+  // Resolving older p1 must not call dataFreshness.recordUpdate out of order.
+  const updatesBefore = runtime.__maritimeFreshnessUpdates?.length ?? 0;
+  first.resolve(responseWithSignals());
+  await p1;
+  assert.equal(runtime.__maritimeFreshnessUpdates?.length, updatesBefore);
+  harness.disconnectAisStream();
 });

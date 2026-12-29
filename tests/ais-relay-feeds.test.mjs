@@ -175,6 +175,50 @@ describe('ais-relay on the Pelyr feed', { concurrency: 3 }, () => {
     assert.match(relay.output(), /AIS disabled: AISSTREAM_API_KEY is not set/);
     assert.equal(relay.connections.length, 0);
   });
+
+  test('logs close code and sanitized reason when Pelyr disconnects with 4008 and reconnects cleanly', async (t) => {
+    let attempt = 0;
+    const relay = await startPelyrRelay(t, (socket) => {
+      attempt += 1;
+      if (attempt === 1) {
+        socket.send(frame({ mmsi: 230123456, msg_type: 1, lat: 1, lon: 1, sog: 1, cog: 1, heading: 1 }));
+        setTimeout(() => socket.close(4008, 'slow consumer\r\nforged'), 50);
+      } else {
+        socket.send(frame({ mmsi: 230999888, msg_type: 1, lat: 2, lon: 2, sog: 1, cog: 1, heading: 1 }));
+      }
+    }, { AIS_RECONNECT_BASE_MS: '50', AIS_RECONNECT_MAX_MS: '100' });
+    await relay.snapshot();
+    await until(() => relay.output().includes('Disconnected from Pelyr'), 'disconnect log line');
+    assert.match(relay.output(), /Disconnected from Pelyr \(code=4008, reason=slow consumer forged\)/);
+    await until(async () => (await relay.snapshot()).status?.vessels === 2, 'second worker connection delivers data');
+  });
+
+  test('coalesces bursts in the Pelyr worker and serves the newest position per ship', async (t) => {
+    const relay = await startPelyrRelay(t, (socket) => {
+      socket.send(frame({ mmsi: 230123456, msg_type: 5, lat: null, lon: null, shipname: 'BURST TANKER', shiptype: 82 }));
+      const baseTs = Date.now() - 500;
+      for (let i = 0; i < 40; i++) {
+        socket.send(frame({
+          mmsi: 230123456,
+          msg_type: 1,
+          lat: 26.0 + i * 0.01,
+          lon: 56.0 + i * 0.01,
+          sog: 12,
+          cog: 90,
+          heading: 90,
+          rx_ts: new Date(baseTs + i * 10).toISOString(),
+        }));
+      }
+    });
+    await relay.snapshot();
+    const body = await until(async () => {
+      const snap = await relay.snapshot('?tankers=true');
+      return snap.tankerReports?.some((r) => r.mmsi === '230123456' && Math.abs(r.lat - 26.39) < 0.001) ? snap : null;
+    }, 'latest coalesced burst position');
+    assert.equal(body.tankerReports.length, 1);
+    assert.equal(body.tankerReports[0].name, 'BURST TANKER');
+    assert.equal(body.status.messages >= 41, true, 'frame counter tracks all burst frames');
+  });
 });
 
 const aisstreamPosition = (mmsi, lat, lon, meta = {}) => JSON.stringify({
@@ -337,6 +381,31 @@ describe('ais-relay feed selection', { concurrency: 3 }, () => {
     ]);
     assert.equal(health.currentPositionReady, true, 'the primary still serves');
     assert.equal(aisstream.connections.length, 1, 'losing one feed never touches the other');
+  });
+
+  test('a secondary feed disconnect does not bust the healthy primary snapshot cache', async (t) => {
+    let secondarySocket;
+    const aisstream = await fakeProvider(t, (socket) => {
+      socket.send(aisstreamPosition(230000011, 1.2, 103.8));
+    });
+    const openwaters = await fakeProvider(t, (socket) => {
+      secondarySocket = socket;
+      socket.send(aisstreamPosition(230000012, 26.5, 56.5));
+    });
+    const relay = await startRelay(t, {
+      AISSTREAM_API_KEY: 'as_test', AISSTREAM_URL: aisstream.url,
+      AIS_SECONDARY_FEED_PROVIDER: 'openwaters', OPENWATERS_API_KEY: 'ow_test', OPENWATERS_STREAM_URL: openwaters.url,
+      AIS_SNAPSHOT_INTERVAL_MS: '60000',
+      AIS_RECONNECT_BASE_MS: '60000', AIS_RECONNECT_MAX_MS: '60000',
+    });
+    const before = await until(async () => {
+      const snap = await relay.snapshot();
+      return snap.status?.vessels === 2 && snap.status?.currentPositionReady ? snap : null;
+    }, 'both feeds ready');
+    secondarySocket.close(1012, 'secondary drop');
+    await until(async () => (await relay.upstreamHealth()).feeds[1].connected === false, 'secondary disconnect');
+    const after = await relay.snapshot();
+    assert.equal(after.sequence, before.sequence, 'healthy primary snapshot cache must survive secondary disconnect');
   });
 
   test('a secondary feed keeps AIS available while the primary is down', async (t) => {

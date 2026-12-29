@@ -70,7 +70,7 @@ export function createPelyrTranslator({ maxNames = MAX_NAMES } = {}) {
       draught: data.draught,
       destination: data.destination,
       eta: data.eta,
-      ts: Date.parse(data.rx_ts),
+      ts: typeof data.rx_ts === 'number' && Number.isFinite(data.rx_ts) ? data.rx_ts : Date.parse(data.rx_ts),
     });
     if (!record) return null;
     if (isStatic) {
