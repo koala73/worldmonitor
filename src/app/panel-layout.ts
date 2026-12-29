@@ -3584,7 +3584,11 @@ export class PanelLayoutManager implements AppModule {
     // panels added to the app since the snapshot seed from variant defaults
     // (same formula as the App.ts settings merge).
     for (const [key, config] of Object.entries(this.ctx.panelSettings)) {
-      if (next[key]) continue;
+      if (next[key]) {
+        // Widget and MCP titles belong to the shared spec, while visibility and priority belong to the tab.
+        if (isDynamicPanel(key) && key !== 'runtime-config') next[key].name = config.name;
+        continue;
+      }
       if (isDynamicPanel(key)) {
         next[key] = { ...config };
       } else {

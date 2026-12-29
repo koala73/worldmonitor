@@ -131,7 +131,7 @@ export async function saveWidget(spec: CustomWidgetSpec): Promise<void> {
     };
     const existing = loadWidgets().filter(w => w.id !== trimmed.id);
     const updated = [...existing, trimmed].slice(-MAX_WIDGETS);
-    saveToStorage(STORAGE_KEY, updated);
+    if (!saveToStorage(STORAGE_KEY, updated)) throw new Error('Failed to save basic widget');
   }
 }
 

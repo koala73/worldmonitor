@@ -151,6 +151,25 @@ describe('PanelLayoutManager tab sync host', () => {
     expect(self.updateTabCapLock).toHaveBeenCalled();
   });
 
+  it.each(['cw-watch', 'mcp-watch'])('keeps the current title but restores the target tab preferences for %s', (id) => {
+    const current = { name: 'Flight Delay Watch', enabled: true, priority: 3 };
+    const saved = { name: 'Old title', enabled: false, priority: 1 };
+    const self = {
+      ctx: { panelSettings: { [id]: current }, PANEL_ORDER_KEY: 'panel-order', unifiedSettings: null },
+      isProTierResolvedOrFallback: () => false,
+      applyPanelSettings: vi.fn(),
+      applySavedPanelOrder: vi.fn(),
+      mountLiveNewsIfReady: vi.fn(),
+      scheduleLoadAllData: vi.fn(),
+    };
+    const apply = method<(s: Record<string, unknown>, o: string[], b: string[]) => boolean>('applyTabPanelState');
+    apply.call(self, { [id]: saved }, [id], []);
+
+    const expected = { ...saved, name: current.name };
+    expect(self.ctx.panelSettings[id]).toEqual(expected);
+    expect(JSON.parse(localStorage.getItem('worldmonitor-panels')!)[id]).toEqual(expected);
+  });
+
   it('reports whether the panel layout writes were stored', () => {
     const self = {
       ctx: { panelSettings: {}, PANEL_ORDER_KEY: 'panel-order', unifiedSettings: null },
