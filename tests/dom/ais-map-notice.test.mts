@@ -19,10 +19,16 @@ describe('fillAisMapNotice', () => {
     expect(details.open).toBe(true);
   });
 
-  it('rebuilds when the sources change', () => {
+  it('rebuilds when the sources change and keeps open credits expanded', () => {
     const el = document.createElement('div');
     fillAisMapNotice(el, ['pelyr']);
-    expect(el.querySelector('.ais-map-notice-credits')).not.toBeNull();
+    const firstDetails = el.querySelector('details')!;
+    firstDetails.open = true;
+
+    fillAisMapNotice(el, ['openwaters']);
+    const updatedDetails = el.querySelector('details')!;
+    expect(updatedDetails.open).toBe(true);
+    expect(el.textContent).toContain('Open Waters AIS');
 
     fillAisMapNotice(el, ['aisstream']);
     expect(el.querySelector('.ais-map-notice-credits')).toBeNull();

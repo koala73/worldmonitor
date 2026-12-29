@@ -31,6 +31,8 @@ describe('AIS coverage gaps', () => {
   it('covers chokepoints outside the table', () => {
     assert.equal(lacksAisCoverage('malacca_strait', ['pelyr']), false);
     assert.equal(lacksAisCoverage('not_a_chokepoint', ['pelyr']), false);
+    assert.equal(lacksAisCoverage('toString', ['pelyr']), false);
+    assert.equal(lacksAisCoverage('constructor', ['pelyr']), false);
   });
 
   it('names Hormuz, Suez and Bab el-Mandeb for a Pelyr-only feed', () => {
@@ -88,6 +90,7 @@ describe('AIS source credits', () => {
 
   it('adds nothing for aisstream or an unknown feed, and credits each feed once', () => {
     assert.deepEqual(aisCreditsForSources(['aisstream']), []);
+    assert.deepEqual(aisCreditsForSources(['toString', 'constructor', '__proto__']), []);
     assert.deepEqual(aisCreditsForSources([]), []);
     assert.deepEqual(aisCreditsForSources(undefined), []);
     assert.equal(aisCreditsForSources(['pelyr', 'aisstream', 'pelyr']).length, 1);

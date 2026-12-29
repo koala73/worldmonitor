@@ -106,8 +106,8 @@ interface SnapshotStatus {
   connected: boolean;
   vessels: number;
   messages: number;
-  /** AIS feed ids behind the snapshot; empty from a relay that predates them. */
-  sources: string[];
+  /** AIS feed ids behind the snapshot; undefined from a legacy/partial payload. */
+  sources?: string[];
 }
 
 interface SnapshotCandidateReport extends AisPositionData {
@@ -215,7 +215,7 @@ async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSi
       connected: snapshot.status?.connected ?? false,
       vessels: snapshot.status?.vessels ?? 0,
       messages: snapshot.status?.messages ?? 0,
-      sources: snapshot.status?.sources ?? [],
+      sources: snapshot.status?.sources,
     },
     disruptions: snapshot.disruptions
       .map(toDisruptionEvent)

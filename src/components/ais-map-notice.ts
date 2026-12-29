@@ -36,6 +36,9 @@ export function fillAisMapNotice(el: HTMLElement, sources: readonly string[]): v
   // Layer changes call this too; rebuilding would close open credits and drop focus.
   const key = `${getCurrentLanguage()}|${sources.join(',')}`;
   if (el.dataset.aisNoticeKey === key) return;
+  const previousOpen = Array.from(el.querySelectorAll('details.ais-map-notice-credits')).some((d) => (d as HTMLDetailsElement).open);
+  const hadFocusInDetails = el.querySelector('details.ais-map-notice-credits:focus-within') !== null
+    || (typeof document !== 'undefined' && document.activeElement !== null && el.contains(document.activeElement));
   el.dataset.aisNoticeKey = key;
   el.replaceChildren();
 
@@ -53,12 +56,15 @@ export function fillAisMapNotice(el: HTMLElement, sources: readonly string[]): v
     el.append(gap);
   }
 
+  let firstSummary: HTMLElement | null = null;
   for (const credit of aisCreditsForSources(sources)) {
     const details = document.createElement('details');
     details.className = 'ais-map-notice-credits';
+    if (previousOpen) details.open = true;
     const summary = document.createElement('summary');
     // Plain text, so a tap anywhere on the line opens the list; the links sit in the list.
     summary.textContent = `${t('components.map.aisCredits')} ${credit.short.map((part) => part.text).join('')}`;
+    if (!firstSummary) firstSummary = summary;
     details.append(summary);
     const list = document.createElement('ul');
     for (const line of credit.full) {
@@ -68,6 +74,9 @@ export function fillAisMapNotice(el: HTMLElement, sources: readonly string[]): v
     }
     details.append(list);
     el.append(details);
+  }
+  if (hadFocusInDetails && firstSummary) {
+    firstSummary.focus();
   }
 }
 

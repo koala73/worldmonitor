@@ -12,9 +12,14 @@ export function getAisSources(): readonly string[] {
   return current;
 }
 
-/** Record the sources of a snapshot that was served. Unchanged lists notify no one. */
+/**
+ * Record the sources of an authoritative snapshot that was served.
+ * `undefined` (legacy cache entry or partial stub) leaves the current list
+ * untouched; an explicit `[]` clears it. Feed order is preserved.
+ */
 export function recordAisSources(sources: readonly string[] | undefined): void {
-  const next = [...new Set((sources ?? []).filter(Boolean))].sort();
+  if (sources === undefined) return;
+  const next = [...new Set(sources.filter(Boolean))];
   if (next.length === current.length && next.every((s, i) => s === current[i])) return;
   current = next;
   for (const listener of listeners) {

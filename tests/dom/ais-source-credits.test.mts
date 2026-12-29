@@ -78,6 +78,12 @@ describe('which feeds are behind the ship data', () => {
     expect(fetched).toHaveBeenCalled();
     expect(getAisSources()).toEqual(['pelyr']);
   });
+
+  it('ignores undefined sources and preserves feed order', () => {
+    recordAisSources(['pelyr', 'openwaters']);
+    recordAisSources(undefined);
+    expect(getAisSources()).toEqual(['pelyr', 'openwaters']);
+  });
 });
 
 describe('map notice', () => {
@@ -151,12 +157,15 @@ describe('chokepoint panels on a feed that does not cover the strait', () => {
     panel.destroy();
   });
 
-  it('credits the feed in the chokepoint strip', async () => {
+  it('credits the feed in the chokepoint strip with structured licence text', async () => {
+    statusResponse = { ...statusResponse, aisSources: ['openwaters'] } as unknown as GetChokepointStatusResponse;
     const strip = new ChokepointStripPanel();
     document.body.append(strip.getElement());
     await strip.fetchData();
     await vi.advanceTimersByTimeAsync(151);
-    expect(strip.getElement().querySelector('a[href*="pelyr.com"]')).not.toBeNull();
+    const footer = strip.getElement().querySelector('.panel-attribution-footer')!;
+    expect(footer.querySelector('a[href*="openwaters.io"]')).not.toBeNull();
+    expect(footer.textContent).toContain('volunteer data (ODbL 1.0)');
     strip.destroy();
   });
 });

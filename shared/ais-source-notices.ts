@@ -137,8 +137,9 @@ export function aisCreditsForSources(sources: readonly string[] | undefined): Ai
   const seen = new Set<string>();
   const credits: AisCredit[] = [];
   for (const source of sources ?? []) {
+    if (!Object.prototype.hasOwnProperty.call(AIS_CREDITS, source) || seen.has(source)) continue;
     const credit = AIS_CREDITS[source];
-    if (!credit || seen.has(source)) continue;
+    if (!credit) continue;
     seen.add(source);
     credits.push(credit);
   }
@@ -162,6 +163,7 @@ export const AIS_COVERAGE_GAPS: Readonly<Record<string, readonly string[]>> = {
  * An empty source list proves nothing, so it reports coverage.
  */
 export function lacksAisCoverage(chokepointId: string, sources: readonly string[] | undefined): boolean {
+  if (!Object.prototype.hasOwnProperty.call(AIS_COVERAGE_GAPS, chokepointId)) return false;
   const gaps = AIS_COVERAGE_GAPS[chokepointId];
   const active = (sources ?? []).filter(Boolean);
   if (!gaps || active.length === 0) return false;
