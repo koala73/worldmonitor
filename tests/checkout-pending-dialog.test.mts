@@ -289,7 +289,7 @@ const stubSources: Record<string, string> = {
     // Re-exported real, never faked: startCheckout gates its outgoing
     // referral on this, so a stub that always returns true would make any
     // referral assertion in this harness vacuous (#6493).
-    export { isAffiliateCode } from './src/services/referral-capture.ts';
+    export { isAffiliateCode, clearReferralOnAttribution } from './src/services/referral-capture.ts';
   `,
   './checkout-duplicate-dialog': `
     export const showDuplicateSubscriptionDialog = () => {};

@@ -4,6 +4,7 @@ export interface ToastAction {
 }
 
 const preservedActions = new WeakSet<Element>();
+const dismissingToasts = new WeakSet<Element>();
 const toastClass = 'toast-notification';
 const raised = `${toastClass}--raised`;
 const center = `${toastClass}--center`;
@@ -15,13 +16,13 @@ const actionClass = `${toastClass}--action`;
  * asynchronous warning can preserve actions in both directions so a later
  * dashboard notification cannot revoke a pending recovery action.
  */
-export function showToast(msg: string, durationMs = 4000, action?: ToastAction, preserveAction = false): HTMLDivElement {
+export function showToast(msg: string, durationMs = 4000, action?: ToastAction | ToastAction[], preserveAction = false): HTMLDivElement {
   const el = document.createElement('div');
   el.className = toastClass;
   let topOccupied = false;
   let bottomOccupied = false;
   document.querySelectorAll(`.${toastClass}`).forEach(toast => {
-    if (preservedActions.has(toast) || (preserveAction && toast.classList.contains(actionClass))) {
+    if (!dismissingToasts.has(toast) && (preservedActions.has(toast) || (preserveAction && toast.classList.contains(actionClass)))) {
       if (toast.classList.contains(raised)) topOccupied = true;
       else if (!toast.classList.contains(center)) bottomOccupied = true;
     } else toast.remove();
@@ -31,6 +32,8 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction, 
   el.setAttribute('role', 'status');
 
   const dismiss = () => {
+    dismissingToasts.add(el);
+    preservedActions.delete(el);
     el.classList.remove('visible');
     setTimeout(() => el.remove(), 300);
   };
@@ -47,30 +50,32 @@ export function showToast(msg: string, durationMs = 4000, action?: ToastAction, 
     text.textContent = msg;
     el.appendChild(text);
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `${toastClass}-action`;
-    btn.textContent = action.label;
     let handled = false;
-    btn.addEventListener('focus', () => {
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    });
-    btn.addEventListener('blur', () => {
-      if (!handled && el.isConnected) {
-        scheduleDismiss();
-      }
-    });
-    btn.addEventListener('click', () => {
-      if (handled) return;
-      handled = true;
-      if (timer !== null) clearTimeout(timer);
-      dismiss();
-      action.onClick();
-    });
-    el.appendChild(btn);
+    for (const item of Array.isArray(action) ? action : [action]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `${toastClass}-action`;
+      btn.textContent = item.label;
+      btn.addEventListener('focus', () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      });
+      btn.addEventListener('blur', () => {
+        if (!handled && el.isConnected) {
+          scheduleDismiss();
+        }
+      });
+      btn.addEventListener('click', () => {
+        if (handled) return;
+        handled = true;
+        if (timer !== null) clearTimeout(timer);
+        dismiss();
+        item.onClick();
+      });
+      el.appendChild(btn);
+    }
   } else {
     el.textContent = msg;
   }

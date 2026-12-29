@@ -58,6 +58,7 @@ import {
 } from '../../shared/clerk-umd-loader';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
+import { canResumeBusinessInviteAfterReload } from './business-invite-storage';
 import { showToast, type ToastAction } from '@/utils/toast';
 
 type ClerkInstance = Clerk;
@@ -733,6 +734,17 @@ const authFormDiagnostics = new WeakMap<object, AuthFormDiagnostics>();
 
 const LATE_AUTH_FORM_WAIT_MS = 30_000;
 
+let dashboardCanReload: (() => boolean) | undefined;
+
+export function registerDashboardReloadGuard(guard: () => boolean): () => void {
+  dashboardCanReload = guard;
+  return () => {
+    if (dashboardCanReload !== guard) return;
+    dashboardCanReload = undefined;
+    currentSurfaceAttempt?.abort();
+  };
+}
+
 let currentSurfaceAttempt: AbortController | undefined;
 let pendingRetry: AbortSignal | undefined;
 
@@ -855,18 +867,44 @@ function openClerkSurface(
       authFormDiagnostics.set(error, form);
       reportClerkSurfaceFailure(action, 'auth-form-not-visible', error, {
         ...defaultSurfaceFailureEffects,
-        notify: message => showNotice(message, { label: 'Try again', onClick: retry }),
+        notify: showRecovery,
       });
     };
-    const showNotice = (message: string, button?: ToastAction) => {
-      const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, button, /* preserveAction */ true);
+    // The account portal renders outside the stalled modal. Never forward
+    // dashboard query parameters or fragments, or interrupt native/MCP flows.
+    const hostedAvailable = !isDesktopRuntime() && location.pathname === '/dashboard';
+    const canLeave = () => dashboardCanReload?.() && canResumeBusinessInviteAfterReload();
+    const showRecovery = (message: string): void => {
+      const buttons: ToastAction[] = [{ label: 'Try again', onClick: retry }];
+      if (hostedAvailable && canLeave()) {
+        buttons.push({
+          label: signingIn ? 'Open sign-in page' : 'Open signup page',
+          onClick: async () => {
+            if (stale() || document.hidden || readyOrDismissed() || !clerkInstance) return;
+            if (!canLeave()) return showRecovery(message);
+            const options = { redirectUrl: new URL('/dashboard', location.origin).href };
+            try {
+              if (signingIn) await clerkInstance.redirectToSignIn(options);
+              else await clerkInstance.redirectToSignUp(options);
+            } catch {
+              whenVisible(() => {
+                if (!readyOrDismissed()) showRecovery(message);
+              });
+            }
+          },
+        });
+      }
+      showNotice(message, buttons);
+    };
+    const showNotice = (message: string, buttons?: ToastAction[]) => {
+      const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, buttons, /* preserveAction */ true);
       // Clerk makes controls outside its dialog inert. Keep our notice in
       // its focus scope without taking focus from the user's current action.
       notice.style.zIndex = String(CLERK_MODAL_Z_INDEX + 1);
       signal.addEventListener('abort', () => notice.remove(), { once: true });
       const placeNotice = () => {
         if (retrying || !notice.parentElement) return;
-        if (button && readyOrDismissed()) return notice.remove();
+        if (buttons && readyOrDismissed()) return notice.remove();
         const dialog = document.querySelector<HTMLElement>('.cl-modalBackdrop [aria-modal="true"]');
         const host = dialog && !authControlRejection(dialog) ? dialog : document.body;
         if (notice.parentElement !== host) {
@@ -874,14 +912,20 @@ function openClerkSurface(
           host.append(notice);
           focused?.focus({ preventScroll: true });
         }
-        if (button) setTimeout(placeNotice, 500);
+        if (buttons) setTimeout(placeNotice, 500);
       };
       placeNotice();
       return notice;
     };
     whenVisible(() => {
       if (readyOrDismissed()) return;
-      if (failure) return onFail('ui-components-not-ready')(failure.error);
+      if (failure) {
+        if (!hostedAvailable) return onFail('ui-components-not-ready')(failure.error);
+        endRetry();
+        return reportClerkSurfaceFailure(action, 'ui-components-not-ready', failure.error, {
+          ...defaultSurfaceFailureEffects, notify: showRecovery,
+        });
+      }
       emitStatus('delayed');
       const loading = showNotice(`${signingIn ? 'Sign in' : 'Create account'} is still loading…`);
       void waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
@@ -1262,6 +1306,7 @@ export function getClerkUserCreatedAt(): number | null {
 /** Sign out the current user. Pass `{ stayOnPage: true }` to suppress Clerk's afterSignOutUrl navigation. */
 export async function signOut(options?: { stayOnPage?: boolean; redirectUrl?: string }): Promise<void> {
   clearClerkTokenCache();
+  try { window.dispatchEvent(new Event('wm:explicit-sign-out')); } catch { /* best-effort */ }
   if (options?.stayOnPage) {
     await clerkInstance?.signOut(() => {});
     return;

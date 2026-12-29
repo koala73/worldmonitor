@@ -15,6 +15,8 @@ type FakeClerk = {
   addListener: ReturnType<typeof vi.fn>;
   openSignIn: ReturnType<typeof vi.fn>;
   openSignUp: ReturnType<typeof vi.fn>;
+  redirectToSignIn: ReturnType<typeof vi.fn>;
+  redirectToSignUp: ReturnType<typeof vi.fn>;
   closeSignIn: ReturnType<typeof vi.fn>;
   closeSignUp: ReturnType<typeof vi.fn>;
 };
@@ -37,6 +39,8 @@ function installFakeClerk(user: FakeClerk['user']): FakeClerk {
     addListener: vi.fn(() => () => {}),
     openSignIn: vi.fn(mountForm),
     openSignUp: vi.fn(mountForm),
+    redirectToSignIn: vi.fn(async () => {}),
+    redirectToSignUp: vi.fn(async () => {}),
     closeSignIn: vi.fn(() => document.querySelector('.cl-modal')?.remove()),
     closeSignUp: vi.fn(() => document.querySelector('.cl-modal')?.remove()),
   };
@@ -160,6 +164,148 @@ describe('Sign In clicked before Clerk loads', () => {
       expect(fake.openSignUp.mock.calls[0]![0]).not.toHaveProperty('unsafeMetadata');
     } finally {
       localStorage.removeItem('wm-analytics-opt-out');
+    }
+  });
+
+  it.each(['sign-in', 'sign-up', 'recovered', 'other page', 'rejected', 'throw', 'destroyed', 'email intent', 'stored', 'blocked', 'replaced'])(
+    'offers hosted recovery only for a stalled web dashboard (%s)', async state => {
+      const original = location.href;
+      history.replaceState(null, '', state === 'other page' ? '/mcp-grant' : '/dashboard?source=private#secret');
+      const fake = installFakeClerk(null);
+      fake.openSignIn.mockImplementation(() => {
+        if (state === 'throw') throw new Error('UI unavailable');
+      });
+      fake.openSignUp.mockImplementation(() => {});
+      const clerk = await import('@/services/clerk');
+      await clerk.initClerk();
+      const invites = await import('@/services/business-invite-capture');
+      vi.useFakeTimers();
+      try {
+        const unregister = clerk.registerDashboardReloadGuard(() => state !== 'email intent');
+        const signup = state === 'sign-up' || state === 'replaced';
+        if (['stored', 'blocked', 'replaced'].includes(state)) {
+          const kind = signup ? 'enterprise' : 'business';
+          history.replaceState(null, '', `/dashboard?accept-${kind}-invite=test&token=secret`);
+          const invite = invites.captureBusinessInviteFromUrl();
+          expect(invite).toBeTruthy();
+          expect(location.search).toBe('');
+          if (state === 'blocked') sessionStorage.removeItem(invites.BUSINESS_INVITE_STORAGE_KEY);
+        }
+        if (signup) await clerk.openSignUp();
+        else await clerk.openSignIn();
+        await vi.advanceTimersByTimeAsync(state === 'throw' ? 100 : 40_100);
+        const buttons = document.querySelectorAll<HTMLButtonElement>('.toast-notification-action');
+        expect(fake.redirectToSignIn).not.toHaveBeenCalled();
+        expect(fake.redirectToSignUp).not.toHaveBeenCalled();
+        if (state === 'other page' || state === 'blocked' || state === 'email intent') {
+          expect(buttons[0]?.textContent).toBe('Try again');
+          expect(buttons).toHaveLength(1);
+          return;
+        }
+        const hosted = Array.from(buttons).find(b => b.textContent === (signup ? 'Open signup page' : 'Open sign-in page'));
+        expect(hosted).toBeDefined();
+        if (state === 'destroyed') {
+          unregister();
+          expect(hosted!.isConnected).toBe(false);
+          hosted!.click();
+          expect(fake.redirectToSignIn).not.toHaveBeenCalled();
+          return;
+        }
+        if (state === 'recovered') mountForm();
+        if (state === 'rejected') fake.redirectToSignIn.mockRejectedValueOnce(new Error('offline'));
+        if (state === 'replaced') {
+          sessionStorage.setItem(invites.BUSINESS_INVITE_STORAGE_KEY, JSON.stringify({ grantId: 'test', token: 'secret' }));
+        }
+        hosted!.click();
+        hosted!.click();
+        await vi.advanceTimersByTimeAsync(1);
+        if (state === 'replaced') {
+          const toasts = document.querySelectorAll('.toast-notification');
+          expect(toasts).toHaveLength(1);
+          expect(toasts[0]!.classList.contains('toast-notification--raised')).toBe(false);
+          expect(toasts[0]!.classList.contains('toast-notification--center')).toBe(false);
+          await vi.advanceTimersByTimeAsync(500);
+          expect(fake.redirectToSignUp).not.toHaveBeenCalled();
+          expect(document.body.textContent).toContain('Try again');
+          expect(document.body.textContent).not.toContain('Open signup page');
+          expect(invites.loadPendingBusinessInvite()?.kind).toBe('enterprise');
+          return;
+        }
+        if (state === 'recovered') expect(fake.redirectToSignIn).not.toHaveBeenCalled();
+        else expect(signup ? fake.redirectToSignUp : fake.redirectToSignIn).toHaveBeenCalledExactlyOnceWith({
+          redirectUrl: location.origin + '/dashboard',
+        });
+        if (state === 'rejected') {
+          const toasts = document.querySelectorAll('.toast-notification');
+          expect(toasts).toHaveLength(1);
+          expect(toasts[0]!.classList.contains('toast-notification--raised')).toBe(false);
+          expect(toasts[0]!.classList.contains('toast-notification--center')).toBe(false);
+          await vi.advanceTimersByTimeAsync(500);
+          expect(document.body.textContent).toContain('Try again');
+        }
+      } finally {
+        sessionStorage.removeItem(invites.BUSINESS_INVITE_STORAGE_KEY);
+        history.replaceState(null, '', original);
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('defers restoring hosted recovery toast when redirect rejects while hidden', async () => {
+    const original = location.href;
+    history.replaceState(null, '', '/dashboard');
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementation(() => {});
+    let rejectRedirect: ((err: Error) => void) | undefined;
+    fake.redirectToSignIn.mockImplementation(() => new Promise<void>((_, reject) => {
+      rejectRedirect = reject;
+    }));
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      const unregister = clerk.registerDashboardReloadGuard(() => true);
+      await clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(40_100);
+      const hosted = Array.from(document.querySelectorAll<HTMLButtonElement>('.toast-notification-action'))
+        .find(b => b.textContent === 'Open sign-in page');
+      expect(hosted).toBeDefined();
+      hosted!.click();
+      hidden.mockReturnValue(true);
+      rejectRedirect!(new Error('offline'));
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(document.querySelector('.toast-notification')).toBeNull();
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      const toasts = document.querySelectorAll('.toast-notification');
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]!.classList.contains('toast-notification--raised')).toBe(false);
+      expect(toasts[0]!.textContent).toContain('Try again');
+      expect(toasts[0]!.textContent).toContain('Open sign-in page');
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(document.querySelector('.toast-notification')).not.toBeNull();
+      unregister();
+    } finally {
+      hidden.mockRestore();
+      history.replaceState(null, '', original);
+      vi.useRealTimers();
+    }
+  });
+
+  it('dispatches wm:explicit-sign-out when signOut() is invoked', async () => {
+    const fake = installFakeClerk({ id: 'user_1' });
+    Object.assign(fake, { signOut: vi.fn(async () => {}) });
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    const events: string[] = [];
+    const onSignOut = (ev: Event) => events.push(ev.type);
+    window.addEventListener('wm:explicit-sign-out', onSignOut);
+    try {
+      await clerk.signOut({ stayOnPage: true });
+      expect(events).toEqual(['wm:explicit-sign-out']);
+    } finally {
+      window.removeEventListener('wm:explicit-sign-out', onSignOut);
     }
   });
 
@@ -535,6 +681,8 @@ describe('Sign In clicked before Clerk loads', () => {
     const fake = installFakeClerk(null);
     const previousKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
     vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_' + btoa('clerk.worldmonitor.app$'));
+    const previous = location.href;
+    history.replaceState(null, '', '/dashboard');
     const waiting = vi.fn<(actions: { onInApp(): void }) => () => void>(() => () => {});
     let cancel!: () => void;
     const start = new Promise<void>((_, reject) => { cancel = () => reject('cancelled'); });
@@ -560,10 +708,12 @@ describe('Sign In clicked before Clerk loads', () => {
       waiting.mock.calls[0]![0].onInApp();
       expect(fake.openSignIn).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(40_000);
+      expect(document.body.textContent).not.toContain('Open sign-in page');
       document.querySelector<HTMLButtonElement>('.toast-notification-action')!.click();
       await vi.advanceTimersByTimeAsync(100);
       expect(fake.openSignIn).toHaveBeenCalledTimes(2);
       expect(waiting).toHaveBeenCalledOnce();
+      expect(fake.redirectToSignIn).not.toHaveBeenCalled();
       expect(invoke.mock.calls.filter(([name]) => name === 'start_desktop_browser_sign_in')).toHaveLength(1);
     } finally {
       vi.useRealTimers();
@@ -572,6 +722,7 @@ describe('Sign In clicked before Clerk loads', () => {
       vi.doUnmock('@/services/clerk-desktop-relay');
       vi.doUnmock('@/services/tauri-bridge');
       vi.doUnmock('@/utils/desktop-sign-in-waiting');
+      history.replaceState(null, '', previous);
       vi.doUnmock('@/utils/toast');
     }
   });
