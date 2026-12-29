@@ -50,6 +50,8 @@ interface HarnessState {
   responseBody: string;
   productLoad: Promise<void>;
   onProductLoad: () => void;
+  authPending?: boolean;
+  hydrationFailed?: boolean;
   onAuthState: (state: { user: { id: string } | null }) => void;
   signInCalls: number;
   /** How the app's Clerk load settles before the opener reads the session. */
@@ -158,6 +160,7 @@ function resetHarness(
     ...overrides,
   };
 
+  const windowListeners = new Map<string, Set<(event: unknown) => void>>();
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: new MemoryStorage() });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: new MemoryStorage() });
   Object.defineProperty(globalThis, 'window', {
@@ -165,9 +168,17 @@ function resetHarness(
     value: {
       addEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => {
         if (type === 'pageshow') globalThis.__desktopCheckoutHarness.pageShowListeners.add(fn);
+        let set = windowListeners.get(type);
+        if (!set) { set = new Set(); windowListeners.set(type, set); }
+        set.add(fn as (event: unknown) => void);
       },
       removeEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => {
         if (type === 'pageshow') globalThis.__desktopCheckoutHarness.pageShowListeners.delete(fn);
+        windowListeners.get(type)?.delete(fn as (event: unknown) => void);
+      },
+      dispatchEvent: (event: { type: string }) => {
+        for (const fn of windowListeners.get(event.type) ?? []) fn(event);
+        return true;
       },
       setInterval: () => 1,
       clearInterval: () => {},
@@ -245,7 +256,7 @@ const stubSources: Record<string, string> = {
     export const openSignIn = () => { globalThis.__desktopCheckoutHarness.signInCalls++; };
     export const initClerk = () => globalThis.__desktopCheckoutHarness.initClerk();
     export const isClerkAuthEnabled = () => true;
-    export const isClerkReady = () => true;
+    export const isClerkReady = () => !globalThis.__desktopCheckoutHarness.hydrationFailed;
     export const getClerkHydrationError = () => null;
   `,
   './analytics': `
@@ -262,7 +273,7 @@ const stubSources: Record<string, string> = {
     export const subscribeAuthState = (listener) => {
       const h = globalThis.__desktopCheckoutHarness;
       h.onAuthState = listener;
-      listener({ user: h.currentUser });
+      listener({ user: h.currentUser, isPending: h.authPending });
       return () => {};
     };
   `,
@@ -274,7 +285,7 @@ const stubSources: Record<string, string> = {
   './checkout-attempt': `
     export const saveCheckoutAttempt = (attempt) => { globalThis.__desktopCheckoutHarness.attempt = attempt; };
     export const loadCheckoutAttempt = () => null;
-    export const clearCheckoutAttempt = () => {};
+    export { clearCheckoutAttempt } from './src/services/checkout-attempt.ts';
   `,
   './checkout-error-toast': `
     export const showCheckoutErrorToast = (m) => globalThis.__desktopCheckoutHarness.errorToasts.push(m);
@@ -294,13 +305,6 @@ const stubSources: Record<string, string> = {
     export const SIGN_IN_REQUIRED_SETTLE_MS = 2000;
     export const maskEmail = (email) => email ?? null;
     export const setCheckoutActivationPending = () => {};
-  `,
-  './referral-capture': `
-    export const loadActiveReferral = () => null;
-    // Re-exported real, never faked: startCheckout gates its outgoing
-    // referral on this, so a stub that always returns true would make any
-    // referral assertion in this harness vacuous (#6493).
-    export { isAffiliateCode } from './src/services/referral-capture.ts';
   `,
   './checkout-duplicate-dialog': `
     export const showDuplicateSubscriptionDialog = () => {};
@@ -329,8 +333,9 @@ const harnessPlugin: Plugin = {
 };
 
 async function loadCheckoutModule(): Promise<{
-  startCheckout: (productId: string) => Promise<boolean>;
+  startCheckout: (productId: string, options?: { referralCode: string }) => Promise<boolean>;
   resumePendingCheckout: () => Promise<boolean>;
+  canResumeCheckoutAfterReload: () => boolean;
   initCheckoutWatchers: () => void;
   capturePendingCheckoutIntentFromUrl: () => unknown;
   DESKTOP_CHECKOUT_HANDOFF_MESSAGE: string;
@@ -339,7 +344,8 @@ async function loadCheckoutModule(): Promise<{
     absWorkingDir: process.cwd(),
     stdin: {
       contents:
-        `export { startCheckout, resumePendingCheckout, initCheckoutWatchers, capturePendingCheckoutIntentFromUrl, DESKTOP_CHECKOUT_HANDOFF_MESSAGE } from './src/services/checkout.ts';`,
+        `export { canResumeCheckoutAfterReload } from './src/services/checkout-boot-state.ts';
+         export { startCheckout, resumePendingCheckout, initCheckoutWatchers, capturePendingCheckoutIntentFromUrl, DESKTOP_CHECKOUT_HANDOFF_MESSAGE } from './src/services/checkout.ts';`,
       resolveDir: process.cwd(),
       loader: 'ts',
     },
@@ -386,6 +392,338 @@ async function deferredResume() {
 }
 
 describe('pending checkout resume', () => {
+  for (const outcome of ['signed in', 'signed out', 'new selection']) {
+    it(`waits for session restoration before clearing checkout (${outcome})`, async () => {
+      resetHarness(false, { currentUser: null });
+      const h = globalThis.__desktopCheckoutHarness;
+      h.authPending = true;
+      const checkout = await loadCheckoutModule();
+      const saved = JSON.stringify({ ...pendingIntent(), savedByUserId: null, discountCode: 'original' });
+      sessionStorage.setItem(PENDING_CHECKOUT_KEY, saved);
+      checkout.initCheckoutWatchers();
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), saved);
+      h.hydrationFailed = true;
+      h.onAuthState({ user: null });
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), saved);
+      h.hydrationFailed = false;
+      if (outcome === 'new selection') {
+        window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutDiscount=new`;
+        checkout.capturePendingCheckoutIntentFromUrl();
+      }
+      h.currentUser = outcome === 'signed in' ? { id: 'user_1', email: 'buyer@example.com' } : null;
+      h.onAuthState({ user: h.currentUser });
+      if (outcome === 'signed in') {
+        assert.equal(await checkout.resumePendingCheckout(), true);
+        assert.equal(h.requestBodies[0]?.productId, PRODUCT_ID);
+      } else if (outcome === 'new selection') {
+        assert.equal(JSON.parse(sessionStorage.getItem(PENDING_CHECKOUT_KEY)!).discountCode, 'new');
+      } else {
+        assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+      }
+    });
+  }
+
+  it('binds an anonymous handoff before a catalog failure can leave it for another buyer', async () => {
+    resetHarness(false, { currentUser: null });
+    const h = globalThis.__desktopCheckoutHarness;
+    const checkout = await loadCheckoutModule();
+    window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutReferral=partner123`;
+    checkout.capturePendingCheckoutIntentFromUrl();
+    h.currentUser = { id: 'user_1', email: 'buyer@example.com' };
+    const load = Promise.withResolvers<void>();
+    h.productLoad = load.promise;
+    h.onProductLoad = () => load.reject(new Error('offline'));
+    assert.equal(await checkout.resumePendingCheckout(), false);
+    h.productLoad = Promise.resolve();
+    h.currentUser = { id: 'user_2', email: 'second@example.com' };
+    const returning = await loadCheckoutModule();
+    returning.initCheckoutWatchers();
+    assert.equal(await returning.resumePendingCheckout(), false);
+    assert.equal(h.requestBodies.length, 0);
+  });
+
+  it('does not replay a stale selection on manual reload after a failed replacement', async () => {
+    resetHarness(false);
+    const checkout = await loadCheckoutModule();
+    sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify(pendingIntent()));
+    const write = sessionStorage.setItem.bind(sessionStorage);
+    const remove = sessionStorage.removeItem.bind(sessionStorage);
+    sessionStorage.setItem = sessionStorage.removeItem = () => { throw new Error('blocked'); };
+    window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutDiscount=new`;
+    checkout.capturePendingCheckoutIntentFromUrl();
+    sessionStorage.setItem = write;
+    sessionStorage.removeItem = remove;
+    Object.defineProperty(window, 'performance', { value: { getEntriesByType: () => [{ type: 'reload' }] } });
+    const refreshed = await loadCheckoutModule();
+    assert.equal(await refreshed.resumePendingCheckout(), false);
+    assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutDiscount=fresh`;
+    refreshed.capturePendingCheckoutIntentFromUrl();
+    assert.equal(await refreshed.resumePendingCheckout(), true);
+    assert.equal(globalThis.__desktopCheckoutHarness.requestBodies[0]?.discountCode, 'fresh');
+  });
+
+  it('purges a reload-stale selection during canResumeCheckoutAfterReload before hosted recovery can resurrect it', async () => {
+    for (const blockedRemoval of [false, true]) {
+      resetHarness(false, { currentUser: null });
+      sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ ...pendingIntent(), savedByUserId: null }));
+      const remove = sessionStorage.removeItem.bind(sessionStorage);
+      if (blockedRemoval) {
+        sessionStorage.removeItem = () => { throw new DOMException('Blocked', 'SecurityError'); };
+      }
+      Object.defineProperty(window, 'performance', {
+        configurable: true,
+        value: { getEntriesByType: () => [{ type: 'reload' }] },
+      });
+      const refreshed = await loadCheckoutModule();
+      assert.equal(refreshed.canResumeCheckoutAfterReload(), !blockedRemoval);
+      if (blockedRemoval) {
+        sessionStorage.removeItem = remove;
+        assert.equal(refreshed.canResumeCheckoutAfterReload(), true);
+      }
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+      // Returning from hosted sign-in arrives as a normal navigation; the purged intent must not resurrect.
+      Object.defineProperty(window, 'performance', {
+        configurable: true,
+        value: { getEntriesByType: () => [{ type: 'navigate' }] },
+      });
+      globalThis.__desktopCheckoutHarness.currentUser = { id: 'user_2', email: 'second@example.com' };
+      const returned = await loadCheckoutModule();
+      assert.equal(await returned.resumePendingCheckout(), false);
+      assert.equal(globalThis.__desktopCheckoutHarness.requestBodies.length, 0);
+    }
+  });
+
+  it('fails closed in canResumeCheckoutAfterReload when sessionStorage reads throw', async () => {
+    resetHarness(false, { currentUser: null });
+    sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ ...pendingIntent(), savedByUserId: null }));
+    const get = sessionStorage.getItem.bind(sessionStorage);
+    sessionStorage.getItem = () => { throw new DOMException('Blocked', 'SecurityError'); };
+    const checkout = await loadCheckoutModule();
+    assert.equal(checkout.canResumeCheckoutAfterReload(), false);
+    sessionStorage.getItem = get;
+    assert.equal(checkout.canResumeCheckoutAfterReload(), true);
+  });
+
+  it('does not wedge canResumeCheckoutAfterReload when sessionStorage is null or removeItem throws on an absent key', async () => {
+    resetHarness(false, { currentUser: null });
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: null });
+    const noStorage = await loadCheckoutModule();
+    assert.equal(noStorage.canResumeCheckoutAfterReload(), true);
+    noStorage.initCheckoutWatchers();
+    assert.equal(noStorage.canResumeCheckoutAfterReload(), true);
+
+    resetHarness(false, { currentUser: null });
+    sessionStorage.removeItem = () => { throw new DOMException('Blocked', 'SecurityError'); };
+    const writeBlocked = await loadCheckoutModule();
+    writeBlocked.initCheckoutWatchers();
+    assert.equal(writeBlocked.canResumeCheckoutAfterReload(), true);
+  });
+
+  it('retires an older referral while preserving a fresh handoff at sign-out', async () => {
+    resetHarness(false, { currentUser: null });
+    const h = globalThis.__desktopCheckoutHarness;
+    h.authPending = true;
+    localStorage.setItem('wm-referral-capture', JSON.stringify({ code: 'partner123', capturedAt: Date.now() }));
+    const checkout = await loadCheckoutModule();
+    checkout.initCheckoutWatchers();
+    window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}`;
+    checkout.capturePendingCheckoutIntentFromUrl();
+    h.onAuthState({ user: null });
+    h.currentUser = { id: 'user_2', email: 'second@example.com' };
+    h.onAuthState({ user: h.currentUser });
+    assert.equal(await checkout.resumePendingCheckout(), true);
+    assert.equal(h.requestBodies[0]?.referralCode, undefined);
+  });
+
+  for (const blockedRemoval of [false, true]) {
+    it(`resumes only the latest selection after a failed write (removal blocked: ${blockedRemoval})`, async () => {
+      resetHarness(false, { currentUser: null });
+      const h = globalThis.__desktopCheckoutHarness;
+      h.authPending = true;
+      const checkout = await loadCheckoutModule();
+      sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ ...pendingIntent(), savedByUserId: null, discountCode: 'old' }));
+      checkout.initCheckoutWatchers();
+      const write = sessionStorage.setItem.bind(sessionStorage);
+      sessionStorage.setItem = (key, value) => {
+        if (key === PENDING_CHECKOUT_KEY) throw new DOMException('Full', 'QuotaExceededError');
+        write(key, value);
+      };
+      const remove = sessionStorage.removeItem.bind(sessionStorage);
+      if (blockedRemoval) sessionStorage.removeItem = () => { throw new DOMException('Blocked', 'SecurityError'); };
+      window.location.href = `https://tech.worldmonitor.app/dashboard?checkoutProduct=${PRODUCT_ID}&checkoutDiscount=new`;
+      checkout.capturePendingCheckoutIntentFromUrl();
+      if (!blockedRemoval) assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+      assert.equal(checkout.canResumeCheckoutAfterReload(), false);
+      h.onAuthState({ user: null });
+      h.currentUser = { id: 'user_1', email: 'buyer@example.com' };
+      h.onAuthState({ user: h.currentUser });
+      assert.equal(await checkout.resumePendingCheckout(), true);
+      assert.equal(h.requestBodies[0]?.discountCode, 'new');
+      assert.equal(checkout.canResumeCheckoutAfterReload(), !blockedRemoval);
+      sessionStorage.removeItem = remove;
+      assert.equal(checkout.canResumeCheckoutAfterReload(), true);
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+      assert.equal(await checkout.resumePendingCheckout(), false);
+    });
+  }
+
+  for (const status of [500, 429, 409, 401]) {
+    it(`does not restart an attempted checkout on refresh after HTTP ${status}`, async () => {
+      resetHarness(false, { responseStatus: status, responseBody: status === 409 ? '{"error":"PAYMENT_IN_PROGRESS"}' : '{}' });
+      const h = globalThis.__desktopCheckoutHarness;
+      const checkout = await loadCheckoutModule();
+      const intent = { ...pendingIntent(), savedAt: Date.now() - 60_000 };
+      sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify(intent));
+      assert.equal(await checkout.resumePendingCheckout(), false);
+      assert.equal(h.requestBodies.length, 1);
+      if (status === 401) {
+        // One retry after reauthentication, without renewing the selection.
+        assert.equal(JSON.parse(sessionStorage.getItem(PENDING_CHECKOUT_KEY)!).savedAt, intent.savedAt);
+        const afterAuth = await loadCheckoutModule();
+        assert.equal(await afterAuth.resumePendingCheckout(), false);
+        assert.equal(h.requestBodies.length, 2);
+      }
+      const refreshed = await loadCheckoutModule();
+      refreshed.initCheckoutWatchers();
+      assert.equal(await refreshed.resumePendingCheckout(), false);
+      assert.equal(h.requestBodies.length, status === 401 ? 2 : 1);
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    });
+  }
+
+  for (const sameBuyer of [true, false]) {
+    it(`binds a 401 checkout retry to the original buyer after reload (same buyer: ${sameBuyer})`, async () => {
+      resetHarness(false);
+      const h = globalThis.__desktopCheckoutHarness;
+      const first = await loadCheckoutModule();
+      h.responseStatus = 401;
+      localStorage.setItem('wm-referral-capture', JSON.stringify({ code: 'partner123', capturedAt: Date.now() }));
+      assert.equal(await first.startCheckout(PRODUCT_ID, { referralCode: 'partner123' }), false);
+      assert.equal(h.signInCalls, 1);
+      const buyer = h.currentUser;
+      h.responseStatus = 200;
+      h.currentUser = null;
+      h.authPending = true;
+      const returning = await loadCheckoutModule();
+      returning.initCheckoutWatchers();
+      h.currentUser = sameBuyer ? buyer : { id: 'user_2', email: 'second@example.com' };
+      h.authPending = false;
+      h.onAuthState({ user: h.currentUser });
+      assert.equal(await returning.resumePendingCheckout(), sameBuyer);
+      assert.equal(h.requestBodies.length, sameBuyer ? 2 : 1);
+      if (sameBuyer) {
+        assert.equal(h.requestBodies[1]?.referralCode, 'partner123');
+      } else {
+        await returning.startCheckout(PRODUCT_ID);
+        assert.equal(h.requestBodies.length, 2);
+        assert.equal(h.requestBodies[1]?.referralCode, undefined);
+      }
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    });
+  }
+
+  for (const sameBuyer of [true, false]) {
+    it(`preserves a buyer-bound 401 reauthRetry across passive session expiry while retiring referral (same buyer: ${sameBuyer})`, async () => {
+      resetHarness(false);
+      const h = globalThis.__desktopCheckoutHarness;
+      const checkout = await loadCheckoutModule();
+      checkout.initCheckoutWatchers();
+      h.responseStatus = 401;
+      localStorage.setItem('wm-referral-capture', JSON.stringify({ code: 'partner123', capturedAt: Date.now() }));
+      assert.equal(await checkout.startCheckout(PRODUCT_ID), false);
+      assert.equal(h.signInCalls, 1);
+      const buyer = h.currentUser;
+      // Passive Clerk session expiry emits user: null while modal recovery is in progress.
+      h.currentUser = null;
+      h.onAuthState({ user: null });
+      // Browser-wide referral is retired immediately on session end, while the buyer-bound reauth intent survives.
+      assert.equal(localStorage.getItem('wm-referral-capture'), null);
+      assert.notEqual(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+      // Re-authentication completes in-tab.
+      h.responseStatus = 200;
+      h.currentUser = sameBuyer ? buyer : { id: 'user_2', email: 'second@example.com' };
+      h.onAuthState({ user: h.currentUser });
+      assert.equal(await checkout.resumePendingCheckout(), sameBuyer);
+      assert.equal(h.requestBodies.length, sameBuyer ? 2 : 1);
+      if (sameBuyer) {
+        assert.equal(h.requestBodies[1]?.referralCode, 'partner123');
+      } else {
+        await checkout.startCheckout(PRODUCT_ID);
+        assert.equal(h.requestBodies.length, 2);
+        assert.equal(h.requestBodies[1]?.referralCode, undefined);
+      }
+      assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    });
+  }
+
+  it('clears a 401 reauthRetry intent on explicit sign-out, direct user switch, or unowned savedByUserId', async () => {
+    // 1. Explicit sign-out clears even a same-buyer reauthRetry intent.
+    resetHarness(false);
+    let h = globalThis.__desktopCheckoutHarness;
+    let checkout = await loadCheckoutModule();
+    checkout.initCheckoutWatchers();
+    h.responseStatus = 401;
+    assert.equal(await checkout.startCheckout(PRODUCT_ID), false);
+    assert.notEqual(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    window.dispatchEvent({ type: 'wm:explicit-sign-out' } as Event);
+    assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+
+    // 2. Direct user_1 -> user_2 switch clears a reauthRetry intent immediately.
+    resetHarness(false);
+    h = globalThis.__desktopCheckoutHarness;
+    checkout = await loadCheckoutModule();
+    checkout.initCheckoutWatchers();
+    h.responseStatus = 401;
+    assert.equal(await checkout.startCheckout(PRODUCT_ID), false);
+    assert.notEqual(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+    h.currentUser = { id: 'user_2', email: 'second@example.com' };
+    h.onAuthState({ user: h.currentUser });
+    assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+
+    // 3. user_1 -> null clears a reauthRetry intent owned by another/null user.
+    resetHarness(false);
+    h = globalThis.__desktopCheckoutHarness;
+    checkout = await loadCheckoutModule();
+    checkout.initCheckoutWatchers();
+    sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ ...pendingIntent(), reauthRetry: true, savedByUserId: 'user_2' }));
+    h.currentUser = null;
+    h.onAuthState({ user: null });
+    assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY), null);
+  });
+
+  it('still saves 401 reauthRetry when passive user -> null fires before the 401 returns, but aborts on explicit sign-out', async () => {
+    for (const explicitSignOut of [false, true]) {
+      resetHarness(false);
+      const h = globalThis.__desktopCheckoutHarness;
+      const checkout = await loadCheckoutModule();
+      checkout.initCheckoutWatchers();
+      h.responseStatus = 401;
+      const originalFetch = globalThis.fetch;
+      let releaseFetch!: () => void;
+      const fetchGate = new Promise<void>((resolve) => { releaseFetch = resolve; });
+      globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+        await fetchGate;
+        return originalFetch(...args);
+      }) as typeof fetch;
+      try {
+        const pending = checkout.startCheckout(PRODUCT_ID);
+        await new Promise((resolve) => setImmediate(resolve));
+        if (explicitSignOut) {
+          window.dispatchEvent({ type: 'wm:explicit-sign-out' } as Event);
+        }
+        h.currentUser = null;
+        h.onAuthState({ user: null });
+        releaseFetch();
+        assert.equal(await pending, false);
+        assert.equal(h.signInCalls, explicitSignOut ? 0 : 1);
+        assert.equal(sessionStorage.getItem(PENDING_CHECKOUT_KEY) !== null, !explicitSignOut);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }
+  });
+
   it('resumes a current catalog product and clears the intent on success', async () => {
     const { h, load, result } = await deferredResume();
     load.resolve();

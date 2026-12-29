@@ -21,6 +21,8 @@ function guardHarness(version) {
   const state = { reloads: 0 };
   installChunkReloadGuard(version, {
     eventTarget: errors,
+    // The server answers that the chunk is gone, as after a deploy.
+    fetch: async () => new Response('', { status: 404 }),
     storages: [{ getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }],
     reload: () => { state.reloads += 1; },
   });

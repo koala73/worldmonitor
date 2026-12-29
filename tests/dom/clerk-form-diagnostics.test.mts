@@ -96,7 +96,7 @@ describe('auth-form-not-visible Sentry event', () => {
   it('carries the form state as tags and context, and keeps the issue fingerprint', async () => {
     const captureException = vi.fn();
     vi.doMock('@/bootstrap/sentry-defer', () => ({
-      enqueueSentryCall: (fn: (sentry: { captureException: typeof captureException }) => void) => fn({ captureException }),
+      enqueueSentryCall: (fn: (sentry: unknown) => void) => fn({ captureException, captureMessage: vi.fn() }),
     }));
     win.Clerk = {
       user: null,
@@ -112,7 +112,7 @@ describe('auth-form-not-visible Sentry event', () => {
     vi.useFakeTimers();
     try {
       const opened = clerk.openSignIn();
-      await vi.advanceTimersByTimeAsync(10_500);
+      await vi.advanceTimersByTimeAsync(40_500);
       await opened;
     } finally {
       vi.useRealTimers();
@@ -150,25 +150,36 @@ describe('late form recheck', () => {
     const clerk = await import('@/services/clerk');
     await clerk.initClerk();
     vi.useFakeTimers();
+    const statuses: unknown[] = [];
+    const listener = (event: Event) => statuses.push((event as CustomEvent).detail);
+    window.addEventListener('wm:auth-form-status', listener, { signal: listeners.signal });
     void clerk.openSignIn();
     await vi.advanceTimersByTimeAsync(5_000);
     duringWait?.(clerk);
     await vi.advanceTimersByTimeAsync(5_100);
-    expect(captureException).toHaveBeenCalledOnce();
+    expect(captureException).not.toHaveBeenCalled();
     expect(captureMessage).not.toHaveBeenCalled();
-    return { fake, clerk, captureException, captureMessage };
+    return { fake, clerk, captureException, captureMessage, statuses };
   }
 
+  let listeners = new AbortController();
   afterEach(() => {
+    listeners.abort();
+    listeners = new AbortController();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
   it('reports a form that arrives after the timeout, with the total wait', async () => {
-    const { fake, captureException, captureMessage } = await timeOutSignIn();
+    const { fake, captureException, captureMessage, statuses } = await timeOutSignIn();
     await vi.advanceTimersByTimeAsync(5_000);
     modal(control('input', true));
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(document.querySelector('.toast-notification')).toBeNull();
+    expect(statuses).toEqual([
+      { action: 'open-sign-in', status: 'delayed' },
+      { action: 'open-sign-in', status: 'recovered' },
+    ]);
     expect(captureMessage).toHaveBeenCalledOnce();
     const [, hint] = captureMessage.mock.calls[0]!;
     expect(hint).toMatchObject({
@@ -178,16 +189,19 @@ describe('late form recheck', () => {
     });
     expect(hint.contexts.clerk_form.waitedMs).toBeGreaterThanOrEqual(15_000);
     expect(hint.contexts.clerk_form.waitedMs).toBeLessThan(16_000);
-    // The recheck only watches: one open, one failure report.
     expect(fake.openSignIn).toHaveBeenCalledOnce();
-    expect(captureException).toHaveBeenCalledOnce();
+    expect(captureException).not.toHaveBeenCalled();
   });
 
   it('reports a form that never arrives', async () => {
-    const { captureMessage } = await timeOutSignIn();
+    const { captureMessage, statuses } = await timeOutSignIn();
     await vi.advanceTimersByTimeAsync(29_000);
     expect(captureMessage).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2_000);
+    expect(statuses).toEqual([
+      { action: 'open-sign-in', status: 'delayed' },
+      { action: 'open-sign-in', status: 'persistent' },
+    ]);
     expect(captureMessage).toHaveBeenCalledOnce();
     expect(captureMessage.mock.calls[0]![1].tags).toMatchObject({ form_late: 'never', form_state: 'no-modal' });
   });
@@ -221,7 +235,7 @@ describe('late form recheck', () => {
   it.each([
     'session', 'hidden at the end', 'arrived while hidden', 'hidden then visible', 'retry', 'resumed sign-up code', 'opened by WebMCP',
   ])('stays silent when the outcome says nothing about the form (%s)', async (why) => {
-    const { fake, clerk, captureMessage } = await timeOutSignIn();
+    const { fake, clerk, captureMessage, statuses } = await timeOutSignIn();
     const mount = () => { modal(control('input', true)); };
     if (why === 'session') fake.user = { id: 'fixture' };
     if (why === 'hidden at the end') setHidden(true);
@@ -242,6 +256,8 @@ describe('late form recheck', () => {
     }
     await vi.advanceTimersByTimeAsync(31_000);
     if (why === 'retry' || why === 'opened by WebMCP') expect(fake.openSignIn).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('.toast-notification')).toBeNull();
+    if (why !== 'hidden then visible') expect(statuses).toEqual([{ action: 'open-sign-in', status: 'delayed' }]);
     expect(captureMessage).not.toHaveBeenCalled();
   });
 });

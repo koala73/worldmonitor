@@ -577,7 +577,8 @@
       "exportSettings": "Export Settings",
       "importSettings": "Import Settings",
       "importSuccess": "Imported {{count}} settings",
-      "importFailed": "Failed to import settings"
+      "importFailed": "Failed to import settings",
+      "reloadNow": "Reload now"
     },
     "aiTokens": {
       "infoTooltip": "<strong>AI Tokens</strong> Prices and 24h/7d performance for AI and machine learning sector tokens — compute networks, decentralized AI infrastructure, and data protocols."

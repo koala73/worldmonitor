@@ -25,6 +25,7 @@ export const AGENT_CLIENT_SOURCES = Object.freeze([
   'cursor',
   'gemini',
   'grok-bot',
+  'perplexity',
   'other',
 ]);
 
@@ -45,6 +46,7 @@ const CLIENT_MATCHERS = Object.freeze([
   ['cursor', /cursor/],
   ['gemini', /gemini/],
   ['grok-bot', /grok/],
+  ['perplexity', /perplexity/],
 ]);
 
 /**
@@ -60,6 +62,28 @@ const MCP_GRANT_NAME_PREFIX = 'Connected via ';
 export function mcpGrantName(clientName) {
   const name = typeof clientName === 'string' && clientName.trim() ? clientName : UNKNOWN_CLIENT_NAME;
   return `${MCP_GRANT_NAME_PREFIX}${name}`;
+}
+
+/**
+ * Sanitized MCP client display name, filtering out the synthetic placeholder
+ * stored when a client registers without a `client_name`.
+ */
+export function normalizeMcpClientName(raw) {
+  const cleaned = sanitizeClientName(raw);
+  if (!cleaned || cleaned.toLowerCase() === UNKNOWN_CLIENT_NAME.toLowerCase()) return null;
+  return cleaned;
+}
+
+/**
+ * Display name of an OAuth MCP grant, extracted from the row name built by
+ * mcpGrantName(). Returns null when the grant has no real client name.
+ */
+export function mcpGrantClientName(grantName) {
+  if (typeof grantName !== 'string') return null;
+  const clientName = grantName.startsWith(MCP_GRANT_NAME_PREFIX)
+    ? grantName.slice(MCP_GRANT_NAME_PREFIX.length)
+    : grantName;
+  return normalizeMcpClientName(clientName);
 }
 
 /**
@@ -82,7 +106,7 @@ export const CHATGPT_OAUTH_CLIENT_ID = 'https://chatgpt.com/oauth/client.json';
  * purpose: an unrecognized client_name is no evidence the client is not
  * ChatGPT, so eligibility checks treat it like an unknown name.
  */
-export const NON_CHATGPT_CLIENT_SOURCES = Object.freeze(['claude', 'codex', 'cursor', 'gemini', 'grok-bot']);
+export const NON_CHATGPT_CLIENT_SOURCES = Object.freeze(['claude', 'codex', 'cursor', 'gemini', 'grok-bot', 'perplexity']);
 
 /** True when a redirect host belongs to ChatGPT's OAuth callback domains. */
 export function isChatGptRedirectHost(host) {

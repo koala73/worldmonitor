@@ -1687,6 +1687,16 @@ const AFFILIATE_PARAM_IN_URL = /[?&](?:ref|wm_referral)=/;
 const DASHBOARD_CTA = /href[=:]\s*[{`'"]*(?:\$\{DASHBOARD_PATH\}|DASHBOARD_PATH|https:\/\/[a-z]+\.worldmonitor\.app\/dashboard)((?:[^`'"\s,}]|\s*\+\s*['"][^'"]*['"])*)/g;
 const INDEX_NOISE_IN_HREF = /href\s*[:=]\s*["'`][^"'`]*[?&](?:utm_[a-z0-9_]+|ref|wm_referral)=/i;
 
+// The strip prerenders news links exactly as each publisher's feed supplies
+// them, and some carry utm_* or ref. Neither our middleware nor the affiliate
+// capture reads another site's URL, so only same-site URLs are held to those
+// bans. Only a URL that opens a quoted value is dropped, so one nested in a
+// same-site query stays in the scan, as does one with an interpolated host.
+function withoutExternalUrls(source) {
+  return source.replace(/(?<=["'`])https?:\/\/([a-z0-9.-]+)[/?#][^\s"'`<>\\]*/gi, (url, host) =>
+    /(^|\.)worldmonitor\.app\.?$/i.test(host) ? url : '');
+}
+
 function readWelcomeSources() {
   const welcomeDir = resolve(__dirname, '../pro-test/src/welcome');
   const files = readdirSync(welcomeDir).filter((file) => file.endsWith('.tsx'));
@@ -2207,31 +2217,54 @@ describe('welcome landing page routing', () => {
     // reading as covered. Bump this deliberately when a CTA is added.
     assert.equal(scannedCtas, 12, `expected all 12 welcome dashboard CTAs to be scanned, saw ${scannedCtas}`);
 
-    const generatedWelcomeHtml = readFileSync(resolve(__dirname, '../public/pro/welcome.html'), 'utf-8');
+    const welcomeHtml = readFileSync(resolve(__dirname, '../public/pro/welcome.html'), 'utf-8');
+    const generatedWelcomeJs = withoutExternalUrls(readGeneratedWelcomeAsset(welcomeHtml));
+    // React serializes `&` as `&amp;` in attribute values, so a second-position
+    // param reads `&amp;ref=` in the prerendered HTML and would slip past a
+    // bare `[?&]` character class.
+    const generatedWelcomeHtml = withoutExternalUrls(welcomeHtml.replace(/&amp;/g, '&'));
     assert.doesNotMatch(
-      readGeneratedWelcomeAsset(generatedWelcomeHtml),
+      generatedWelcomeJs,
       AFFILIATE_PARAM_IN_URL,
       'generated welcome JS still ships affiliate referral CTAs — rebuild pro-test (npm run build:pro)'
     );
     assert.doesNotMatch(
-      // React serializes `&` as `&amp;` in attribute values, so a second-position
-      // param reads `&amp;ref=` in the prerendered HTML and would slip past a
-      // bare `[?&]` character class.
-      generatedWelcomeHtml.replace(/&amp;/g, '&'),
+      generatedWelcomeHtml,
       AFFILIATE_PARAM_IN_URL,
       'prerendered welcome HTML still ships affiliate referral CTAs — rebuild pro-test (npm run build:pro)'
     );
-    const generatedWelcomeJs = readGeneratedWelcomeAsset(generatedWelcomeHtml);
     assert.doesNotMatch(
       generatedWelcomeJs,
       INDEX_NOISE_IN_HREF,
       'generated welcome JS still ships an index-noise query on an href — middleware 308s utm_*, ref, and wm_referral'
     );
     assert.doesNotMatch(
-      generatedWelcomeHtml.replace(/&amp;/g, '&'),
+      generatedWelcomeHtml,
       INDEX_NOISE_IN_HREF,
       'prerendered welcome HTML still ships an index-noise query on an href'
     );
+  });
+
+  it('holds same-site links, and not publisher links, to the tracking-param bans', () => {
+    for (const publisher of [
+      'href="https://rt-english.com/news/1/?utm_source=rss&utm_medium=rss"',
+      'href="https://publisher.example/story?ref=rss"',
+      'href="https://worldmonitor.app.publisher.example/story?ref=rss"',
+    ]) {
+      assert.doesNotMatch(withoutExternalUrls(publisher), INDEX_NOISE_IN_HREF, publisher);
+      assert.doesNotMatch(withoutExternalUrls(publisher), AFFILIATE_PARAM_IN_URL, publisher);
+    }
+    for (const sameSite of [
+      'href="/dashboard?ref=welcome-nav"',
+      'href="https://worldmonitor.app/dashboard?ref=welcome-nav"',
+      'href="https://tech.worldmonitor.app/dashboard?a=1&ref=welcome-nav"',
+      'href="https://tech.worldmonitor.app./dashboard?ref=welcome-nav"',
+      'href:`https://${host}/dashboard?ref=welcome-nav`',
+      'href="/dashboard?returnTo=https://publisher.example/story&ref=welcome-nav"',
+    ]) {
+      assert.match(withoutExternalUrls(sameSite), INDEX_NOISE_IN_HREF, sameSite);
+      assert.match(withoutExternalUrls(sameSite), AFFILIATE_PARAM_IN_URL, sameSite);
+    }
   });
 
   it('treats a concatenated dashboard query as part of the CTA', () => {
@@ -4156,14 +4189,15 @@ describe('agent readiness: api-catalog + openapi build', () => {
     assert.equal(effectiveCacheControl('/plugin.json'), 'public, max-age=3600');
   });
 
+  const declaredVariants = variantDashboardSource
+    .match(/WEB_DASHBOARD_VARIANTS\s*=\s*\[([^\]]+)\]/)?.[1]
+    .match(/'[^']+'/g)
+    ?.map((value) => value.slice(1, -1)) ?? [];
+
   it('every web-variant build regenerates inventory facts and OpenAPI', () => {
     // build:desktop and build:pro are intentionally excluded — Tauri
     // sidecar builds and the standalone pro-test workspace don't ship
     // the OpenAPI spec.
-    const declaredVariants = variantDashboardSource
-      .match(/WEB_DASHBOARD_VARIANTS\s*=\s*\[([^\]]+)\]/)?.[1]
-      .match(/'[^']+'/g)
-      ?.map((value) => value.slice(1, -1));
     assert.ok(declaredVariants?.length, 'WEB_DASHBOARD_VARIANTS extraction must not be empty');
 
     for (const variant of ['full', ...declaredVariants]) {
@@ -4179,6 +4213,27 @@ describe('agent readiness: api-catalog + openapi build', () => {
         pkg.scripts[prebuildName]?.split(' && ').includes('npm run product:facts'),
         `scripts["${prebuildName}"] must regenerate ignored inventory facts before ${buildName}`,
       );
+    }
+  });
+
+  it('checks browser and worker types before bundling the dashboard', () => {
+    const { scripts } = pkg;
+    assert.equal(scripts['typecheck:frontend'], 'npm run typecheck && npm run typecheck:workers');
+    assert.match(scripts['typecheck:workers'], /\btsc\b.+\btsconfig\.workers\.json\b/);
+
+    const dashboardBuilds = ['build', 'build:desktop', 'build:full', ...declaredVariants.map((variant) => `build:${variant}`)];
+    const otherBuilds = [
+      'build:agent-skills', 'build:ai-search', 'build:ai-search:check', 'build:blog', 'build:blog:raw',
+      'build:crawlable-corpus', 'build:llms-full', 'build:llms-full:check', 'build:openapi',
+      'build:plugin', 'build:pro', 'build:sitemap', 'build:sitemap:check',
+    ];
+    assert.deepEqual(Object.keys(scripts).filter((name) => /^build(?::|$)/.test(name)).sort(),
+      [...dashboardBuilds, ...otherBuilds].sort(), 'Classify every build command');
+    for (const name of dashboardBuilds) {
+      assert.match(scripts[name], / && npm run typecheck:frontend && (?:cross-env VITE_VARIANT=\w+ )?vite build\b/, name);
+    }
+    for (const [file, recipe] of [['Dockerfile', dockerfileSource], ['docker/Dockerfile', frontendDockerfileSource]]) {
+      assert.match(recipe, /^RUN npm run typecheck:frontend && npx vite build$/m, file);
     }
   });
 

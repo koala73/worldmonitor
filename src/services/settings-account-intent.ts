@@ -49,6 +49,7 @@ export interface AccountSettingsIntent {
   capture(location?: Pick<Location, 'href'>, replaceUrl?: (url: string) => void): boolean;
   /** True while an intent from this load or a fresh stored one is waiting. */
   isPending(): boolean;
+  canResumeAfterReload(): boolean;
   /** Act on a waiting intent for the current session. Safe to call on every auth emission. */
   resume(): AccountSettingsResume;
 }
@@ -66,18 +67,44 @@ export function createAccountSettingsIntent(deps: AccountSettingsIntentDeps): Ac
   const now = deps.now ?? Date.now;
   // Capture time on this load: the intent holds without storage, and expires with the same TTL.
   let capturedAt: number | null = null;
+  let cleanupPending = false;
   let promptedSignIn = false;
 
-  const clear = (): void => {
-    capturedAt = null;
+  const hasFreshStored = (): boolean => {
+    if (!storage) return false;
+    const raw = storage.getItem(PENDING_ACCOUNT_SETTINGS_KEY);
+    if (raw === null) return false;
+    const savedAt = Number(raw);
+    return Number.isFinite(savedAt) && now() - savedAt <= PENDING_ACCOUNT_SETTINGS_TTL_MS;
+  };
+
+  const removeStored = (): boolean => {
+    if (!storage) return true;
     try {
-      storage?.removeItem(PENDING_ACCOUNT_SETTINGS_KEY);
+      storage.removeItem(PENDING_ACCOUNT_SETTINGS_KEY);
+      cleanupPending = false;
+      return true;
     } catch {
-      // Ignore storage failures.
+      try {
+        if (!hasFreshStored()) {
+          cleanupPending = false;
+          return true;
+        }
+      } catch {
+        // Cannot verify storage is empty/expired; fail closed until cleanup succeeds.
+      }
+      cleanupPending = true;
+      return false;
     }
   };
 
+  const clear = (): void => {
+    capturedAt = null;
+    removeStored();
+  };
+
   const storedFresh = (): boolean => {
+    if (cleanupPending) return false;
     let raw: string | null = null;
     try {
       raw = storage?.getItem(PENDING_ACCOUNT_SETTINGS_KEY) ?? null;
@@ -118,6 +145,7 @@ export function createAccountSettingsIntent(deps: AccountSettingsIntentDeps): Ac
       } catch {
         // A refresh would capture again; harmless.
       }
+      cleanupPending = false;
       capturedAt = now();
       try {
         storage?.setItem(PENDING_ACCOUNT_SETTINGS_KEY, String(capturedAt));
@@ -128,6 +156,16 @@ export function createAccountSettingsIntent(deps: AccountSettingsIntentDeps): Ac
     },
 
     isPending,
+
+    canResumeAfterReload() {
+      if (cleanupPending) return removeStored();
+      if (!capturedFresh()) return !cleanupPending;
+      try {
+        return storage?.getItem(PENDING_ACCOUNT_SETTINGS_KEY) === String(capturedAt);
+      } catch {
+        return false;
+      }
+    },
 
     resume() {
       if (!isPending()) return 'none';

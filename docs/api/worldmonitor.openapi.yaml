@@ -6817,7 +6817,7 @@ paths:
             tags:
                 - DisplacementService
             summary: GetInternalDisplacement
-            description: GetInternalDisplacement returns IOM DTM internally displaced persons by admin-1 region from each operation's latest survey round, filterable by ISO3 country.
+            description: 'GetInternalDisplacement returns IOM DTM IDPs by admin-1 region from each operation''s latest survey round. Points: OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps.'
             operationId: GetInternalDisplacement
             parameters:
                 - name: country_code

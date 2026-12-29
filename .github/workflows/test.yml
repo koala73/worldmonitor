@@ -874,6 +874,7 @@ jobs:
           cache-dependency-path: consumer-prices-core/package-lock.json
       - uses: ./.github/actions/install-redis
       - run: npm ci --prefix consumer-prices-core
+      - run: npm run build --prefix consumer-prices-core
       - run: npm test --prefix consumer-prices-core
         env:
           CONSUMER_PRICES_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/consumer_prices_test

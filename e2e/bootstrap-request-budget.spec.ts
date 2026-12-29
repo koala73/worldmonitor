@@ -190,3 +190,35 @@ test.describe('deferred panel lookahead (#13039)', () => {
     });
   }
 });
+
+test.describe('panel code that fails to download (#13058)', () => {
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+    test(`offline, a panel that never loaded keeps the dashboard and loads later at ${viewport.width}px`, async ({ context, page }) => {
+      await page.setViewportSize(viewport);
+      await installBootstrapAccounting(page);
+      await seedAnonymousDashboard(page, 'full');
+      await waitForStartup(page);
+      await settleAfterInitialFanout(page);
+
+      let navigations = 0;
+      page.on('request', (request) => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations += 1;
+      });
+      await context.setOffline(true);
+      const shell = page.locator('#panelsGrid > .panel-deferred-shell:not(.hidden)').last();
+      const key = await shell.getAttribute('data-panel');
+      await shell.scrollIntoViewIfNeeded();
+
+      const panel = page.locator(`#panelsGrid > [data-panel="${key}"]`);
+      const failed = panel.locator('.panel-error-state');
+      await expect.poll(async () => {
+        if (navigations > 0) return 'page reloaded';
+        return await failed.isVisible() ? 'panel waits' : 'panel loading';
+      }).toBe('panel waits');
+
+      await context.setOffline(false);
+      await expect(panel).not.toHaveClass(/panel-deferred-shell/);
+      expect(navigations, 'the page did not reload').toBe(0);
+    });
+  }
+});
