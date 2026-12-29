@@ -116,7 +116,10 @@ async function fetchPhoto(icao24: string): Promise<PlanespottersPhoto | null> {
     headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
     signal: AbortSignal.timeout(6_000),
   });
-  if (!resp.ok) return null;
+  if (!resp.ok) {
+    if (resp.status === 404) return null;
+    throw new Error(`Planespotters ${resp.status}`);
+  }
   const data = (await resp.json()) as { photos?: PlanespottersPhoto[] };
   return data.photos?.[0] ?? null;
 }
@@ -154,6 +157,8 @@ export async function getWingbitsLiveFlight(
       `military:wingbits-live:v1:${icao24}`,
       LIVE_FLIGHT_CACHE_TTL,
       async () => ({ flight: await fetchWingbitsLiveFlight(icao24) }),
+      undefined,
+      { cacheFetcherErrors: false },
     );
 
     const flight = liveResult?.flight ?? null;
@@ -181,6 +186,8 @@ export async function getWingbitsLiveFlight(
         `military:wingbits-photo:v1:${icao24}`,
         PHOTO_CACHE_TTL,
         async () => ({ photo: await fetchPhoto(icao24) }),
+        undefined,
+        { cacheFetcherErrors: false },
       ),
     ]);
 

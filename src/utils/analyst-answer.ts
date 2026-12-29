@@ -20,6 +20,9 @@ import {
   type AnalystCitation,
 } from '../../shared/analyst-citations';
 
+// Local global regex copy so matchAll() / test() never mutate the imported CITATION_MARKER_RE.
+const CITATION_MARKER_GLOBAL_RE = new RegExp(CITATION_MARKER_RE.source, 'g');
+
 // Narrow allowlist: text formatting + tables only. No img/a/iframe so
 // prompt-injected or hallucinated URLs cannot trigger third-party requests.
 export const ANALYST_PURIFY_CONFIG = {
@@ -167,13 +170,13 @@ export function linkCitationMarkers(root: Element, citations: readonly AnalystCi
     read.set(block, { text: prefix + value, cell });
     if (!linkable) continue;
 
-    const re = new RegExp(CITATION_MARKER_RE.source, 'g');
-    if (!re.test(value)) continue;
-    re.lastIndex = 0;
+    CITATION_MARKER_GLOBAL_RE.lastIndex = 0;
+    if (!CITATION_MARKER_GLOBAL_RE.test(value)) continue;
+    CITATION_MARKER_GLOBAL_RE.lastIndex = 0;
 
     const frag = document.createDocumentFragment();
     let last = 0;
-    for (const match of value.matchAll(re)) {
+    for (const match of value.matchAll(CITATION_MARKER_GLOBAL_RE)) {
       const start = match.index ?? 0;
       const listed = byNumber.get(Number(match[1]));
       const citation = listed && (!checked || citationSupported(prefix + value.slice(0, start), listed.title, block.tagName === 'TR'))

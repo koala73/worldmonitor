@@ -85,23 +85,26 @@ function statusToProto(s: string): FlightInstanceStatus {
 
 function parseTs(s?: string): number {
     if (!s) return 0;
-    try { return new Date(s).getTime(); } catch { return 0; }
+    const ts = Date.parse(s);
+    return Number.isFinite(ts) ? ts : 0;
 }
 
-const zoneClocks = new Map<string, Intl.DateTimeFormat | null>();
+const MAX_ZONE_CLOCKS = 512;
+const zoneClocks = new Map<string, Intl.DateTimeFormat>();
 
 function zoneClock(zone: string): Intl.DateTimeFormat | null {
-    if (!zoneClocks.has(zone)) {
-        try {
-            zoneClocks.set(zone, new Intl.DateTimeFormat('en-US', {
-                timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
-                hour: 'numeric', minute: 'numeric', second: 'numeric',
-            }));
-        } catch {
-            zoneClocks.set(zone, null);
-        }
+    const cached = zoneClocks.get(zone);
+    if (cached) return cached;
+    try {
+        const fmt = new Intl.DateTimeFormat('en-US', {
+            timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
+            hour: 'numeric', minute: 'numeric', second: 'numeric',
+        });
+        if (zoneClocks.size < MAX_ZONE_CLOCKS) zoneClocks.set(zone, fmt);
+        return fmt;
+    } catch {
+        return null;
     }
-    return zoneClocks.get(zone) ?? null;
 }
 
 function airportZone(zone?: string): string {

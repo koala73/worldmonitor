@@ -603,18 +603,31 @@ function dropUndrawableEmoji(text: string): string {
   return text.replace(EMOJI_RE, (seq) => (baseCovers(seq) && seq.length === 1 ? seq : '')).replace(/ {2,}/g, ' ').trim();
 }
 
+const WORD_SEGMENTER_CACHE = new Map<string, Intl.Segmenter>();
+
 // Satori breaks lines only at spaces and CJK characters; Thai has neither
 // between words, so mark word boundaries with U+200B.
 function markWordBreaks(text: string, lang: string): string {
   if (typeof Intl === 'undefined' || typeof Intl.Segmenter !== 'function') return text;
-  return Array.from(new Intl.Segmenter(lang, { granularity: 'word' }).segment(text), (s) => s.segment).join('\u200B');
+  let segmenter = WORD_SEGMENTER_CACHE.get(lang);
+  if (!segmenter) {
+    segmenter = new Intl.Segmenter(lang, { granularity: 'word' });
+    if (WORD_SEGMENTER_CACHE.size < 32) WORD_SEGMENTER_CACHE.set(lang, segmenter);
+  }
+  return Array.from(segmenter.segment(text), (s) => s.segment).join('\u200B');
 }
 
 function mapText(node: any, fn: (text: string) => string, skipEnglish = false): void {
   if (skipEnglish && node?.props?.lang === 'en') return;
   const children = node?.props?.children;
   if (typeof children === 'string') node.props.children = fn(children);
-  else if (Array.isArray(children)) node.props.children = children.map((c: any) => (typeof c === 'string' ? fn(c) : (mapText(c, fn, skipEnglish), c)));
+  else if (Array.isArray(children)) {
+    node.props.children = children.map((c: any) => {
+      if (typeof c === 'string') return fn(c);
+      mapText(c, fn, skipEnglish);
+      return c;
+    });
+  }
   else if (children && typeof children === 'object') mapText(children, fn, skipEnglish);
 }
 

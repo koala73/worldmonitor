@@ -139,13 +139,15 @@ export async function getCountryStockIndex(
     const chartResult = data?.chart?.result?.[0];
     if (!chartResult) return null;
 
-    const allCloses = chartResult.indicators?.quote?.[0]?.close?.filter((v): v is number => v != null);
+    const allCloses = chartResult.indicators?.quote?.[0]?.close?.filter(
+      (v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0,
+    );
     if (!allCloses || allCloses.length < 2) return null;
 
     const closes = allCloses.slice(-6);
     const latest = closes[closes.length - 1]!;
     const oldest = closes[0]!;
-    const weekChange = ((latest - oldest) / oldest) * 100;
+    const weekChange = oldest > 0 ? ((latest - oldest) / oldest) * 100 : 0;
     const meta = chartResult.meta || {};
 
     return {

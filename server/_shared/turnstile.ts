@@ -42,9 +42,13 @@ export async function verifyTurnstile({
     const res = await fetch(TURNSTILE_VERIFY_URL, {
       signal: AbortSignal.timeout(10_000),
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'worldmonitor-server/1.0' },
       body: new URLSearchParams({ secret, response: token, remoteip: ip }),
     });
+    if (!res.ok) {
+      res.body?.cancel().catch(() => {});
+      return false;
+    }
     const data = (await res.json()) as { success?: boolean };
     return data.success === true;
   } catch {

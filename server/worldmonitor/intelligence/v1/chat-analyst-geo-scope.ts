@@ -431,6 +431,17 @@ export interface PlaceMatch {
   score: number;
 }
 
+const REGION_PHRASE_RE_CACHE = new Map<string, RegExp>();
+
+function regionPhraseRegex(phrase: string): RegExp {
+  let re = REGION_PHRASE_RE_CACHE.get(phrase);
+  if (!re) {
+    re = new RegExp(`(^|[^a-z0-9])${phrase}(?=$|[^a-z0-9])`);
+    if (REGION_PHRASE_RE_CACHE.size < 256) REGION_PHRASE_RE_CACHE.set(phrase, re);
+  }
+  return re;
+}
+
 /** Which of the scope's places a headline covers, by text or by digest category. */
 export function matchPlaces(scope: GeoScope, title: string, category: string | undefined): PlaceMatch {
   const normalized = normalizeMentionText(title);
@@ -450,7 +461,7 @@ export function matchPlaces(scope: GeoScope, title: string, category: string | u
     }
   }
   for (const region of scope.regions) {
-    const namesRegion = region.phrases.some((phrase) => new RegExp(`(^|[^a-z0-9])${phrase}(?=$|[^a-z0-9])`).test(normalized));
+    const namesRegion = region.phrases.some((phrase) => regionPhraseRegex(phrase).test(normalized));
     if (namesRegion || region.members.some(covers)) {
       regions.add(region.label);
       score += 1;

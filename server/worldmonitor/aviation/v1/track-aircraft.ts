@@ -81,23 +81,34 @@ interface WingbitsRelayResponse {
     source?: string;
 }
 
+function finiteNum(value: unknown, fallback = 0): number {
+    const num = Number(value);
+    return Number.isFinite(num) ? num : fallback;
+}
+
 function parseOpenSkyStates(states: unknown[][]): PositionSample[] {
     const now = Date.now();
-    return states
-        .filter(s => Array.isArray(s) && s[5] != null && s[6] != null)
-        .map((s): PositionSample => ({
+    const out: PositionSample[] = [];
+    for (const s of states) {
+        if (!Array.isArray(s) || s[5] == null || s[6] == null) continue;
+        const lat = Number(s[6]);
+        const lon = Number(s[5]);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        out.push({
             icao24: String(s[0] ?? ''),
             callsign: String(s[1] ?? '').trim(),
-            lat: Number(s[6]),
-            lon: Number(s[5]),
-            altitudeM: Number(s[7] ?? 0),
-            groundSpeedKts: Number(s[9] ?? 0) * 1.944,
-            trackDeg: Number(s[10] ?? 0),
-            verticalRate: Number(s[11] ?? 0),
+            lat,
+            lon,
+            altitudeM: finiteNum(s[7] ?? 0, 0),
+            groundSpeedKts: finiteNum(s[9] ?? 0, 0) * 1.944,
+            trackDeg: finiteNum(s[10] ?? 0, 0),
+            verticalRate: finiteNum(s[11] ?? 0, 0),
             onGround: Boolean(s[8]),
             source: 'POSITION_SOURCE_OPENSKY',
-            observedAt: Number(s[4] ?? (now / 1000)) * 1000,
-        }));
+            observedAt: finiteNum(s[4] ?? (now / 1000), now / 1000) * 1000,
+        });
+    }
+    return out;
 }
 
 
