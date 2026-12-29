@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 168831
+    "raw": 171094
   },
   "chunks": {
     "agent-ref": {
@@ -43,7 +43,7 @@
       "files": 1
     },
     "main": {
-      "raw": 105689,
+      "raw": 105709,
       "files": 1
     },
     "safe-storage": {
@@ -55,7 +55,7 @@
       "files": 1
     },
     "sentry-defer": {
-      "raw": 9223,
+      "raw": 11466,
       "files": 1
     },
     "sentry-plan-tags": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1324789
+      "raw": 1327206
     },
     "chunks": {
       "App": {
-        "raw": 811347,
+        "raw": 813225,
         "files": 1
       },
       "ai-flow-settings": {
@@ -89,7 +89,7 @@
         "files": 1
       },
       "analytics": {
-        "raw": 63244,
+        "raw": 63495,
         "files": 1
       },
       "audience-profile": {
@@ -153,7 +153,7 @@
         "files": 1
       },
       "i18n": {
-        "raw": 63188,
+        "raw": 63213,
         "files": 1
       },
       "i18n-url": {
@@ -161,7 +161,7 @@
         "files": 1
       },
       "index": {
-        "raw": 8835,
+        "raw": 8760,
         "files": 2
       },
       "layout-batch": {
@@ -189,7 +189,7 @@
         "files": 1
       },
       "panel-gating": {
-        "raw": 6769,
+        "raw": 6764,
         "files": 1
       },
       "panel-storage": {
@@ -241,7 +241,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 29334,
+        "raw": 29677,
         "files": 1
       },
       "with-timeout": {
