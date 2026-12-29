@@ -11,6 +11,7 @@ const css = readFileSync(resolve(root, 'src/styles/main.css'), 'utf8');
 const mapSrc = readFileSync(resolve(root, 'src/components/Map.ts'), 'utf8');
 const deckSrc = readFileSync(resolve(root, 'src/components/DeckGLMap.ts'), 'utf8');
 const navSrc = readFileSync(resolve(root, 'src/app/mobile-primary-nav.ts'), 'utf8');
+const eventHandlersSrc = readFileSync(resolve(root, 'src/app/event-handlers.ts'), 'utf8');
 const sanctionsPanelSrc = readFileSync(resolve(root, 'src/components/SanctionsPressurePanel.ts'), 'utf8');
 const settingsSrc = readFileSync(resolve(root, 'src/components/UnifiedSettings.ts'), 'utf8');
 
@@ -31,6 +32,7 @@ describe('dogfood #13098 regressions', () => {
 
     expect(mapSrc).toMatch(/if \(e\.key === 'Escape'\) closePopup\(\);/);
     expect(deckSrc).toMatch(/if \(e\.key === 'Escape'\) closePopup\(\);/);
+    expect(eventHandlersSrc).toMatch(/\.country-deep-dive\.active,\s*\.layer-help-popup/);
   });
 
   it('keeps mobile hotspot sheet handle and tinted sticky headers opaque', () => {
