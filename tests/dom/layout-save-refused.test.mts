@@ -51,6 +51,7 @@ beforeEach(() => {
 afterEach(() => {
   accept();
   ctx.isDestroyed = true;
+  manager.destroy();
   vi.restoreAllMocks();
   document.body.replaceChildren();
   localStorage.clear();
@@ -100,6 +101,23 @@ describe('Reset layout in Settings', () => {
     expect(ctx.panelSettings).toBe(before);
     expect(localStorage.getItem(ORDER_KEY)).toBe('["a"]');
     expect(localStorage.getItem('map-height')).toBe('400');
+  });
+
+  it('preserves another window order keys when liveLayout is foreign', () => {
+    localStorage.setItem(ORDER_KEY, '["foreign-a"]');
+    localStorage.setItem(`${ORDER_KEY}-bottom`, '["foreign-b"]');
+    localStorage.setItem(`${ORDER_KEY}-bottom-set`, '["foreign-c"]');
+    Object.assign(ctx, {
+      liveLayout: {
+        isForeign: () => true,
+        save: () => true,
+      },
+    });
+    const reload = reset();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(ORDER_KEY)).toBe('["foreign-a"]');
+    expect(localStorage.getItem(`${ORDER_KEY}-bottom`)).toBe('["foreign-b"]');
+    expect(localStorage.getItem(`${ORDER_KEY}-bottom-set`)).toBe('["foreign-c"]');
   });
 
   it('resets and reloads when they are saved', () => {

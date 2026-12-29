@@ -640,15 +640,18 @@ export class LiveNewsPanel extends Panel {
 
     requestAnimationFrame(() => overlay.classList.add('active'));
 
+    const modalAbort = new AbortController();
     import('@/live-channels-window').then(async ({ initLiveChannelsWindow }) => {
-      await initLiveChannelsWindow(container);
+      if (modalAbort.signal.aborted || !overlay.isConnected) return;
+      await initLiveChannelsWindow(container, modalAbort.signal);
     }).catch((error: unknown) => {
-      if (!overlay.isConnected) return;
+      if (modalAbort.signal.aborted || !overlay.isConnected) return;
       dismiss();
       reportOpenFailure('live-channels')(error);
     });
 
     const dismiss = () => {
+      modalAbort.abort();
       focusTrap.deactivate();
       overlay.remove();
       document.removeEventListener('keydown', onKey);

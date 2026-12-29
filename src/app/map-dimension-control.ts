@@ -155,6 +155,18 @@ export async function applyVisibleMapDimension(
     console.warn('[map-dimension] Map renderer switch failed', error);
     rendererFailed = true;
   }
+  if (ctx.isDestroyed) {
+    return {
+      requested,
+      effective: currentDashboardMapMode(ctx),
+      renderer: currentMapRenderer(ctx),
+      alreadyActive: false,
+      adjustedLayers: [],
+      fellBack: false,
+      rendererFailed,
+      persisted: false,
+    };
+  }
   const effective = currentDashboardMapMode(ctx);
   const renderer = currentMapRenderer(ctx);
   const fellBack = !rendererFailed && (Boolean(switchResult?.fallback) || (wantGlobe && effective !== '3d'));

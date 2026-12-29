@@ -4674,6 +4674,7 @@ export class GlobeMap {
   private async rebuildSatBeams(positions: SatellitePosition[]): Promise<void> {
     if (!this.globe || this.destroyed) return;
     const THREE = await import('three');
+    if (!this.globe || this.destroyed) return;
     const scene = this.globe.scene();
 
     if (this.satBeamGroup) {
@@ -4804,7 +4805,9 @@ export class GlobeMap {
         country: s.country,
       }));
 
-    this.rebuildSatBeams(positions);
+    void this.rebuildSatBeams(positions)?.catch((err) => {
+      console.warn('[GlobeMap] rebuildSatBeams failed', err);
+    });
     this.flushMarkers();
     this.flushPaths();
     this.refreshSatelliteCard();

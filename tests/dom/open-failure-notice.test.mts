@@ -191,17 +191,23 @@ describe('a click whose code cannot be downloaded', () => {
     ['Before / after', ORBITAL_EVENT_COMPARE_EVENT, { pair: {} }],
   ])('%s in a map popup', async (_name, type, detail) => {
     const stop = watchOrbitalEvidence();
-    window.dispatchEvent(new CustomEvent(type, { detail }));
-    stop();
-    await expectNotice();
+    try {
+      window.dispatchEvent(new CustomEvent(type, { detail }));
+      await expectNotice();
+    } finally {
+      stop();
+    }
   });
 
   it('a shared satellite-pass link pasted into the open dashboard', async () => {
     const stop = watchOrbitalRoute();
-    history.replaceState(null, '', '#orbital=25.20,55.27');
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
-    stop();
-    await expectNotice();
+    try {
+      history.replaceState(null, '', '#orbital=25.20,55.27');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await expectNotice();
+    } finally {
+      stop();
+    }
   });
 
   it('a shared satellite-pass link opened on load', async () => {
