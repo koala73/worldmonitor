@@ -4,6 +4,10 @@ All notable changes to World Monitor are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Critical and High tags no longer vanish on light story pages of the brief magazine** (#13051): the tag's fill used `currentColor`, which the same rule had set to the page's paper colour, so its text, fill and border all matched the page and the tag showed as blank space. It is now filled with the page's ink colour. Dark story pages are unchanged.
+
 ## [2.11.12] - 2026-12-27
 
 ### Added
