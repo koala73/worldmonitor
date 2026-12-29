@@ -5,6 +5,7 @@ import {
   makePrediction,
   resolveScenarioLlmResult,
   enrichScenariosWithLLM,
+  extractCriticalSignalBundle,
   __redisSetForTests,
   __setRedisStoreForTests,
   __callForecastLlmForTests,
@@ -355,5 +356,80 @@ describe('forecast LLM length-limit handling and combined max_tokens', () => {
     assert.equal(telemetryEvents[0].stage, 'combined');
     assert.equal(telemetryEvents[0].ok, false);
     assert.equal(telemetryEvents[0].reason, 'length');
+  });
+});
+
+describe('critical_signals output budget (#13111)', () => {
+  const ENV = {
+    OPENROUTER_API_KEY: 'test-key',
+    UPSTASH_REDIS_REST_URL: 'http://redis',
+    UPSTASH_REDIS_REST_TOKEN: 'tok',
+    USAGE_TELEMETRY: undefined,
+    FORECAST_LLM_CRITICAL_PROVIDER_ORDER: undefined,
+    FORECAST_LLM_CRITICAL_MODEL_OPENROUTER: undefined,
+  };
+  const savedEnv = Object.fromEntries(Object.keys(ENV).map((key) => [key, process.env[key]]));
+  const applyEnv = (values) => {
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+
+  beforeEach(() => {
+    applyEnv(ENV);
+    __setRedisStoreForTests({});
+  });
+  afterEach(() => applyEnv(savedEnv));
+
+  it('leaves room for a frame on every candidate after the model has reasoned', async () => {
+    // Token costs measured on google/gemini-3.5-flash with stored production
+    // inputs: about 1,150 reasoning tokens at its default effort, none at
+    // "minimal", and up to 200 output tokens per frame. It rejects a request
+    // that turns reasoning off.
+    const FRAME_TOKENS = 200;
+    __setForecastLlmTransportForTests({
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        const indexes = [...body.messages[1].content.matchAll(/^\[(\d+)\] threat=/gm)].map((match) => Number(match[1]));
+        const reasoningOff = body.reasoning?.enabled === false || body.reasoning?.effort === 'none';
+        if (reasoningOff) return { ok: false, status: 400, headers: new Headers() };
+        const reasoningTokens = body.reasoning?.effort === 'minimal' ? 0 : 1150;
+        const wanted = reasoningTokens + indexes.length * FRAME_TOKENS;
+        const truncated = wanted > body.max_tokens;
+        const frames = indexes.map((index) => ({
+          index, primaryKind: 'route_blockage', impactHints: ['shipping'], strength: 0.8, confidence: 0.8,
+        }));
+        return {
+          ok: true,
+          json: async () => ({
+            model: body.model,
+            choices: [{
+              message: { content: truncated ? '[{"index": 0,' : JSON.stringify(frames) },
+              finish_reason: truncated ? 'length' : 'stop',
+            }],
+            usage: { completion_tokens: Math.min(wanted, body.max_tokens) },
+          }),
+        };
+      },
+    });
+
+    const bundle = await extractCriticalSignalBundle({
+      newsInsights: {
+        topStories: Array.from({ length: 10 }, (_, i) => ({
+          primaryTitle: `Iran threatens closure of the Strait of Hormuz after tanker strike ${i}`,
+          primaryLink: `https://example.com/hormuz-${i}`,
+          threatLevel: 'critical',
+          sourceCount: 5,
+          isAlert: true,
+        })),
+      },
+    });
+
+    assert.equal(bundle.candidateCount, 8, 'the stage sends its maximum number of candidates');
+    assert.equal(bundle.failureReason, '');
+    assert.equal(bundle.source, 'live');
+    assert.equal(bundle.extractedFrameCount, 8);
+    assert.equal(bundle.fallbackNewsSignalCount, 0);
   });
 });

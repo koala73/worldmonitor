@@ -28,6 +28,7 @@ import { signupIntentProps } from '../../shared/clerk-signup-intent';
 import { EULA_PATH, PRIVACY_PATH, absoluteLegalUrl } from '../../shared/legal';
 import {
   SIGN_IN_CODE_SUBTITLE,
+  SIGN_IN_REOPEN_MAX_WAIT_MS,
   SIGN_UP_CODE_SUBTITLE,
   installSignInSignUpEscape,
   installSignUpSignInEscape,
@@ -38,6 +39,8 @@ import {
 import type { SignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
 import {
   AUTH_BLOCKED_HINT,
+  AUTH_FORM_STATUS_DOM_EVENT,
+  type AuthFormStatusDomDetail,
   AUTH_UNAVAILABLE_DOM_EVENT,
   classifyAuthUnavailableThrown,
   isAuthUnavailableAction,
@@ -55,7 +58,7 @@ import {
 } from '../../shared/clerk-umd-loader';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
-import { showToast } from '@/utils/toast';
+import { showToast, type ToastAction } from '@/utils/toast';
 
 type ClerkInstance = Clerk;
 type ClerkSession = NonNullable<ClerkInstance['session']>;
@@ -565,14 +568,7 @@ function captureClerkSurfaceFailure(action: string, err: unknown, reason: string
   });
 }
 
-/**
- * After the readiness check has already told the user sign-in could not open,
- * record whether the form turned up later (slow) or not at all (#13048). Sent
- * as its own event because the user may leave before the answer is known.
- */
-function captureLateAuthForm(action: string, waitedMs: number): void {
-  // One snapshot decides both tags: the wait can end between two polls.
-  const form = describeAuthFormState();
+function captureLateAuthForm(action: string, waitedMs: number, form: AuthFormDiagnostics): void {
   enqueueSentryCall((Sentry) => {
     Sentry.captureMessage('Clerk form recheck after the sign-in timeout', {
       level: 'info',
@@ -665,12 +661,9 @@ export function runClerkSurfaceOpen(
 // The two code-card escape actions reopen the opposite form. Each new
 // launcher resets the context, including an ordinary header sign-in.
 let modalIntent: SignupIntent = 'other';
-// Lets the late-form recheck see that something else opened Clerk meanwhile.
-let surfaceOpens = 0;
 
 function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
   modalIntent = source;
-  surfaceOpens += 1;
   // Never pass withSignUp here. Under strict enumeration protection the served
   // Clerk UI turns an unknown email into a "no account found" notice instead of a
   // sign-up, and hides the footer Sign up link that new visitors need.
@@ -679,7 +672,9 @@ function openLoadedClerkSignIn(source: SignupIntent = 'other'): void {
 
 const CLERK_MODAL_SELECTOR = '.cl-modalBackdrop, .cl-modal, [data-clerk-component="SignIn"]';
 
-const CLERK_AUTH_CONTROL_SELECTOR = `:is(${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton))`;
+const CLERK_SIGN_UP_SELECTOR = '[data-clerk-component="SignUp"]';
+const CLERK_AUTH_SURFACE_SELECTOR = `${CLERK_MODAL_SELECTOR}, ${CLERK_SIGN_UP_SELECTOR}`;
+const CLERK_AUTH_CONTROL_SELECTOR = `:is(${CLERK_AUTH_SURFACE_SELECTOR}) :is(input:not([type="hidden"]), button:not(.cl-modalCloseButton, .toast-notification-action))`;
 
 type AuthControlRejection = 'disabled' | 'hiddenAncestor' | 'noBox' | 'cssHidden' | 'noPointer';
 
@@ -715,7 +710,7 @@ export interface AuthFormDiagnostics {
 /** Exported for testing. */
 export function describeAuthFormState(doc: Document = document): AuthFormDiagnostics {
   const rejected: Record<AuthControlRejection, number> = { disabled: 0, hiddenAncestor: 0, noBox: 0, cssHidden: 0, noPointer: 0 };
-  const modalCount = doc.querySelectorAll(`${CLERK_MODAL_SELECTOR}, [data-clerk-component="SignUp"]`).length;
+  const modalCount = doc.querySelectorAll(CLERK_AUTH_SURFACE_SELECTOR).length;
   const controls = doc.querySelectorAll<HTMLElement>(CLERK_AUTH_CONTROL_SELECTOR);
   let usable = 0;
   for (const control of controls) {
@@ -739,25 +734,34 @@ const authFormDiagnostics = new WeakMap<object, AuthFormDiagnostics>();
 const LATE_AUTH_FORM_WAIT_MS = 30_000;
 
 let currentSurfaceAttempt: AbortController | undefined;
+let pendingRetry: AbortSignal | undefined;
 
-function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: SignupIntent): Promise<void> {
+function openClerkSurface(
+  action: 'open-sign-in' | 'open-sign-up',
+  source: SignupIntent,
+  route: 'auto' | 'in-app-retry' = 'auto',
+): Promise<void> {
   const attempt = new AbortController();
   const { signal } = attempt;
   const activateAttempt = (): void => {
     if (currentSurfaceAttempt === attempt) return;
     currentSurfaceAttempt?.abort();
     currentSurfaceAttempt = attempt;
+    pendingRetry = route === 'in-app-retry' ? signal : undefined;
+  };
+  const endRetry = () => {
+    if (pendingRetry === signal) pendingRetry = undefined;
   };
   // With no key and nothing loaded, Clerk will never load.
   if (!clerkInstance && !PUBLISHABLE_KEY) {
     if (typeof document !== 'undefined') showToast('Sign-in is not available in this build.', 6000);
     return Promise.resolve();
   }
-  const open = action === 'open-sign-in'
+  const signingIn = action === 'open-sign-in';
+  const open = signingIn
     ? () => openLoadedClerkSignIn(source)
     : () => {
       modalIntent = source;
-      surfaceOpens += 1;
       clerkInstance?.openSignUp({ appearance: getAppearance(), ...signupIntentProps(source) });
     };
   // Distinct reasons so Sentry can tell the "components not attached" race
@@ -765,6 +769,7 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   // (initClerk rejected: dynamic-import 4xx/5xx, transient network) — querying
   // by `reason` must not mix the two or it dilutes the race alert signal.
   const onFail = (reason: string) => (err: unknown): void => {
+    endRetry();
     if (signal.aborted) return;
     reportClerkSurfaceFailure(action, reason, err);
   };
@@ -773,50 +778,129 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
     const startedAt = performance.now();
     let wasHidden = document.hidden;
     document.addEventListener('visibilitychange', () => { wasHidden = true; }, { signal, once: true });
-    let failure: { reason: string; error: unknown } | undefined;
-    let ownOpen = surfaceOpens;
-    const openOwn = (): void => { open(); ownOpen = surfaceOpens; };
-    const visible = await waitForClerkSurfaceOpen(openOwn, 10_000, scheduleClerkSurfaceRetry, {
+    let failure: { error: unknown } | undefined;
+    // Absence is a failure only if the modal never appeared. Clerk's
+    // sign-in/sign-up switches count as open during the transition.
+    let mounted = false;
+    const dismissed = (): boolean => {
+      if (isClerkModalOpen() || document.querySelector(CLERK_SIGN_UP_SELECTOR)) {
+        mounted = true;
+        endRetry();
+      } else if (mounted) attempt.abort();
+      return signal.aborted;
+    };
+    const readyOrDismissed = () => {
+      if (!hasUsableAuthForm()) return dismissed();
+      endRetry();
+      return true;
+    };
+    const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
       signal,
-      isOpen: hasUsableAuthForm,
-      onOpenError: error => { failure = { reason: 'ui-components-not-ready', error }; },
+      isOpen: readyOrDismissed,
+      onOpenError: error => { failure = { error }; },
     }).catch(() => false);
     if (signal.aborted || visible) return;
-    const recheckLateForm = async (): Promise<void> => {
-      // Only watch; never open Clerk again.
-      await waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
-        signal,
-        isOpen: hasUsableAuthForm,
-      }).catch(() => false);
-      // Another open or a session is not this form arriving, and a background
-      // tab pauses timers, so its wait would be wrong.
-      if (signal.aborted || surfaceOpens !== ownOpen || wasHidden || clerkInstance?.user) return;
-      captureLateAuthForm(action, Math.round(performance.now() - startedAt));
+    const stale = () => signal.aborted || !!clerkInstance?.user;
+    const whenVisible = (run: () => void): void => {
+      const check = () => {
+        if (document.hidden) return;
+        document.removeEventListener('visibilitychange', check);
+        if (stale()) endRetry();
+        else run();
+      };
+      if (document.hidden) document.addEventListener('visibilitychange', check, { signal });
+      else check();
     };
-    const reportIfStillMissing = (): void => {
-      if (document.hidden) return;
-      document.removeEventListener('visibilitychange', reportIfStillMissing);
-      if (signal.aborted || hasUsableAuthForm()) return;
-      if (failure) onFail(failure.reason)(failure.error);
-      else {
-        const error = new Error('Clerk did not display an interactive sign-in form');
-        authFormDiagnostics.set(error, describeAuthFormState());
-        onFail('auth-form-not-visible')(error);
-        void recheckLateForm();
+    const emitStatus = (status: AuthFormStatusDomDetail['status']): void => {
+      try {
+        window.dispatchEvent(new CustomEvent<AuthFormStatusDomDetail>(AUTH_FORM_STATUS_DOM_EVENT, {
+          detail: { action, status },
+        }));
+      } catch { /* best-effort telemetry */ }
+    };
+    let retrying = false;
+    const retry = (): void => {
+      if (stale() || document.hidden || readyOrDismissed()) return;
+      retrying = true;
+      pendingRetry = signal;
+      // Clerk may still own the modal even if no controls mounted. Wait for
+      // its exit animation before reopening, as for the code-card switches.
+      try {
+        if (signingIn) clerkInstance?.closeSignIn();
+        else clerkInstance?.closeSignUp();
+      } catch { /* The failed modal may never have mounted. */ }
+      const deadline = performance.now() + SIGN_IN_REOPEN_MAX_WAIT_MS;
+      const reopen = () => {
+        if (stale()) return endRetry();
+        if (document.hidden) return whenVisible(reopen);
+        // A control that appears during the exit animation may disappear
+        // with the closing modal. Check readiness after that wait.
+        if (isClerkModalOpen() && performance.now() < deadline) return scheduleNextFrame(reopen);
+        if (hasUsableAuthForm()) return endRetry();
+        void openClerkSurface(action, source, 'in-app-retry');
+      };
+      scheduleNextFrame(reopen);
+    };
+    const finish = (): void => {
+      endRetry();
+      if (dismissed()) return;
+      const form = describeAuthFormState();
+      if (!wasHidden) captureLateAuthForm(action, Math.round(performance.now() - startedAt), form);
+      if (form.formState === 'usable') {
+        emitStatus('recovered');
+        return;
       }
+      emitStatus('persistent');
+      const error = new Error('Clerk did not display an interactive sign-in form');
+      authFormDiagnostics.set(error, form);
+      reportClerkSurfaceFailure(action, 'auth-form-not-visible', error, {
+        ...defaultSurfaceFailureEffects,
+        notify: message => showNotice(message, { label: 'Try again', onClick: retry }),
+      });
     };
-    if (document.hidden) document.addEventListener('visibilitychange', reportIfStillMissing, { signal });
-    else reportIfStillMissing();
+    const showNotice = (message: string, button?: ToastAction) => {
+      const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, button, /* preserveAction */ true);
+      // Clerk makes controls outside its dialog inert. Keep our notice in
+      // its focus scope without taking focus from the user's current action.
+      notice.style.zIndex = String(CLERK_MODAL_Z_INDEX + 1);
+      signal.addEventListener('abort', () => notice.remove(), { once: true });
+      const placeNotice = () => {
+        if (retrying || !notice.parentElement) return;
+        if (button && readyOrDismissed()) return notice.remove();
+        const dialog = document.querySelector<HTMLElement>('.cl-modalBackdrop [aria-modal="true"]');
+        const host = dialog && !authControlRejection(dialog) ? dialog : document.body;
+        if (notice.parentElement !== host) {
+          const focused = notice.querySelector<HTMLElement>(':focus');
+          host.append(notice);
+          focused?.focus({ preventScroll: true });
+        }
+        if (button) setTimeout(placeNotice, 500);
+      };
+      placeNotice();
+      return notice;
+    };
+    whenVisible(() => {
+      if (readyOrDismissed()) return;
+      if (failure) return onFail('ui-components-not-ready')(failure.error);
+      emitStatus('delayed');
+      const loading = showNotice(`${signingIn ? 'Sign in' : 'Create account'} is still loading…`);
+      void waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
+        signal,
+        isOpen: readyOrDismissed,
+      }).catch(() => false).then(() => {
+        loading.remove();
+        if (!signal.aborted) whenVisible(finish);
+      });
+    });
   };
+  const openClerk = () => { void openAndCheckForm().catch(onFail('auth-form-not-visible')); };
   // The resume hook needs the loaded client, so it runs after the force-load too.
   const openSurface = (): void => {
     // Header Sign In is the only account action (#10464), so a mid-signup
     // click on it still resumes. The hook treats Sign In conservatively
     // (live, undismissed code only, never a resend) so it cannot trap a
     // returning user away from Clerk's sign-in form.
-    const intent = action === 'open-sign-in' ? 'sign-in' : 'sign-up';
-    // Release the header after dispatch. A retry supersedes the readiness check.
-    const openClerk = () => { void openAndCheckForm().catch(onFail('auth-form-not-visible')); };
+    const intent = signingIn ? 'sign-in' : 'sign-up';
     if (signUpResumeHook?.(openClerk, intent)) return;
     openClerk();
   };
@@ -825,6 +909,12 @@ function openClerkSurface(action: 'open-sign-in' | 'open-sign-up', source: Signu
   // in-app card as the fallback.
   const openForRuntime = async (): Promise<void> => {
     if (signal.aborted) return;
+    // A retry continues the chosen form. Only a new launch chooses between
+    // the browser, the pending verification code and the Clerk modal.
+    if (route === 'in-app-retry') {
+      activateAttempt();
+      return openClerk();
+    }
     if (PUBLISHABLE_KEY && usesDesktopBrowserSignIn(desktopRelayActive, clerkFapiHost(PUBLISHABLE_KEY))) {
       // A duplicate click rejected by the desktop guard must leave the
       // admitted run's in-app fallback and error reporting intact.
@@ -915,8 +1005,12 @@ export function isClerkReady(): boolean {
   return clerkInstance !== null;
 }
 
-/** True when Clerk's sign-in (or other auth) modal is already on screen. */
+/** Dismissal watchers must ignore the gap between closing and retrying. */
 export function isClerkSignInOpen(): boolean {
+  return (!!pendingRetry && !pendingRetry.aborted) || isClerkModalOpen();
+}
+
+function isClerkModalOpen(): boolean {
   if (!clerkInstance || typeof document === 'undefined') return false;
   // Between closing sign-up and opening sign-in no Clerk form is on screen,
   // but sign-in is on its way: dismissal watchers (MCP grant) must not read
@@ -1022,6 +1116,8 @@ export async function openSignInAndWait(signal?: AbortSignal): Promise<boolean> 
   }
   signal?.throwIfAborted();
   if (!clerkInstance || typeof clerkInstance.openSignIn !== 'function') return false;
+  // WebMCP takes over the surface, including any pending dashboard notices.
+  currentSurfaceAttempt?.abort();
   return waitForClerkSurfaceOpen(
     openLoadedClerkSignIn,
     CLERK_SIGN_IN_OPEN_WAIT_MS,
@@ -1067,6 +1163,7 @@ function installSignUpEscapeToSignIn(clerk: ClerkInstance): void {
   installSignUpSignInEscape(document, () => {
     if (escapeSwitch.inFlight()) return;
     const emailAddress = clerk.client?.signUp?.emailAddress ?? null;
+    currentSurfaceAttempt?.abort();
     signUpEscapeHook?.();
     escapeSwitch.run(() => {
       runClerkSurfaceOpen(
@@ -1104,6 +1201,7 @@ function installSignInEscapeToSignUp(clerk: ClerkInstance): void {
     if (escapeSwitch.inFlight()) return;
     signInEscapeFunnel?.clicked();
     const emailAddress = clerk.client?.signIn?.identifier ?? null;
+    currentSurfaceAttempt?.abort();
     escapeSwitch.run(() => {
       runClerkSurfaceOpen(
         () => clerk.openSignUp({

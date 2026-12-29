@@ -227,53 +227,77 @@
       "developments": {
         "headlines": [
           {
-            "title": "Argentina's Milei escalates Falklands dispute as Trump questions U.S. support for Britain",
-            "source": "CNBC",
-            "url": "https://www.cnbc.com/2026/09/04/argentina-milei-falklands-oil-uk-trump.html",
-            "publishedAt": "2026-01-15T07:50:49.000Z"
+            "title": "Falklands ship row derails Chile-Argentina energy summit",
+            "source": "MercoPress",
+            "url": "https://en.mercopress.com/2026/12/21/falklands-ship-row-derails-chile-argentina-energy-summit?utm_source=feed&utm_medium=rss&utm_content=main&utm_campaign=rss",
+            "publishedAt": "2026-01-15T03:29:00.000Z"
           },
           {
-            "title": "President Javier Milei says ‘winds of change’ support Argentina’s claim to Falkland Islands",
-            "source": "Guardian Americas",
-            "url": "https://www.theguardian.com/world/2026/sep/04/president-javier-milei-winds-of-change-support-argentina-claim-to-falkland-islands",
-            "publishedAt": "2026-01-15T05:03:33.000Z"
+            "title": "Argentina scraps presidential primaries, boosting Milei’s reelection bid - AP News",
+            "source": "AP — Paraguay",
+            "url": "https://news.google.com/rss/articles/CBMi0AFBVV95cUxPMzc5M1E5Q3BjNS1HYWdscnFoUnFLTDF3MzgwN2dnRHVZQ2ZpSko1aHZTQkp3cUNfU3FYdm1ZRkhjMlI3SjFsUElwWkZUS0NsZTZiYm9kMms4VzVxMzQ3SkxIcW1PMm5xazNCNGRNQ3YySUg2UkhhVF9jbHZUdW9ma2k4SXZoZHhoeTdDeWJQUElpRFhpMGVyWE5wQmpVOXcycEhIMEJaZG04bWVjSFdsQXNBNlkyQW1MbV9LS1pwTDd1ei01ZDVneFp1djFiWmhC?oc=5",
+            "publishedAt": "2026-01-11T04:48:00.000Z"
           },
           {
-            "title": "Apocalypse prep or pure pragmatism: what is behind Peter Thiel’s move to Argentina?",
-            "source": "Guardian Americas",
-            "url": "https://www.theguardian.com/technology/2026/sep/03/peter-thiel-argentina-javier-milei",
-            "publishedAt": "2026-01-14T12:00:29.000Z"
+            "title": "Argentina ya tiene diez pueblos reconocidos como joyas de turismo alternativo",
+            "source": "La Nación Argentina",
+            "url": "https://www.lanacion.com.ar/revista-lugares/argentina-ya-tiene-diez-pueblos-reconocidos-como-joyas-de-turismo-alternativo-nid21122026/",
+            "publishedAt": "2026-01-15T03:15:00.000Z"
+          },
+          {
+            "title": "Abrió en 1920 como hilandería de algodón: hoy es sede de una universidad argentina que exhibe sus máquinas textiles originales",
+            "source": "La República Peru",
+            "url": "https://larepublica.pe/mundo/2026/12/09/abrio-en-1920-como-hilanderia-de-algodon-hoy-es-sede-de-una-universidad-argentina-que-exhibe-sus-maquinas-textiles-originales-599598",
+            "publishedAt": "2026-01-15T02:32:00.000Z"
+          },
+          {
+            "title": "Argentina: miles buscan alivio al hambre en uno de los mayores comedores comunitarios de Buenos Aires",
+            "source": "El Comercio Peru",
+            "url": "https://elcomercio.pe/mundo/latinoamerica/argentina-miles-buscan-alivio-al-hambre-en-uno-de-los-mayores-comedores-comunitarios-de-buenos-aires-javier-milei-noticia/",
+            "publishedAt": "2026-01-15T01:45:01.000Z"
           }
         ],
         "brief": {
-          "text": "SITUATION NOW\nArgentina is escalating its sovereignty claim over the Falkland Islands, with President Milei citing \"winds of change\" and leveraging a potential shift in U.S. policy under Trump, who has questioned support for Britain [1][2]. This matters because the dispute directly threatens Argentina's nascent offshore oil exploration in the South Atlantic, a key component of its energy strategy to reduce reliance on gas imports.\n\nWHAT THIS MEANS FOR AR\n• **Vaca Muerta shale fields**: Escalation risks diplomatic friction with the UK, potentially delaying foreign investment and technology transfers needed to boost gas production — Argentina's 52.7% gas share in generation is vulnerable to supply constraints.\n• **South Atlantic offshore oil blocks**: Renewed sovereignty claims could freeze exploration permits and deter international oil companies, limiting potential to reduce net energy import dependency (currently 0.416%).\n• **Buenos Aires port infrastructure**: Increased geopolitical tension may disrupt LNG import logistics, as Argentina relies on gas for over half of its power generation.\n• **Renewable energy projects (wind/solar)**: Political instability could slow permitting and grid integration for the 34.6% renewables share, delaying diversification away from fossil fuels.\n• **Peter Thiel-linked investments**: The billionaire's move to Argentina [3] signals potential capital inflows, but geopolitical risk could deter broader tech and energy sector investment.\n\nKEY RISKS\n• UK naval patrols or sanctions targeting Argentine oil exploration vessels in disputed waters.\n• Trump administration's ambiguous stance on the Falklands triggering a NATO or bilateral crisis.\n• Domestic political backlash in Argentina if energy prices spike due to disrupted gas supply.\n\nOUTLOOK\nNEXT 24H: Milei will likely issue further statements to rally domestic support, while UK and US officials assess diplomatic fallout.\nNEXT 48H: Energy markets may price in a risk premium on Argentine bonds and LNG spot cargoes if UK retaliates with naval deployments.\nNEXT 72H: Trump's public position on the Falklands will crystallize, determining whether Argentina gains leverage or faces isolation.\n\nWATCH ITEMS\nUK Foreign Office statement on sovereignty · Trump social media post on Falklands · Oil exploration license cancellations in South Atlantic blocks",
-          "model": "deepseek/deepseek-v4-flash",
-          "generatedAt": "2026-01-15T08:23:55.663Z",
+          "text": "SITUATION NOW\nA dispute over the Falklands ship has derailed a Chile-Argentina energy summit. [1]\nArgentina has scrapped its presidential primaries, boosting President Milei’s reelection bid. [2]\n\nWATCH ITEMS\nWhether the Falklands ship row will be resolved and allow the Chile-Argentina energy summit to proceed. [1]",
+          "generatedAt": "2026-01-15T04:49:58.233Z",
           "sources": [
             {
-              "title": "Argentina's Milei escalates Falklands dispute as Trump questions U.S. support for Britain",
-              "source": "CNBC",
-              "url": "https://www.cnbc.com/2026/09/04/argentina-milei-falklands-oil-uk-trump.html",
-              "publishedAt": "2026-01-15T07:50:49.000Z"
+              "title": "Falklands ship row derails Chile-Argentina energy summit",
+              "source": "MercoPress",
+              "url": "https://en.mercopress.com/2026/12/21/falklands-ship-row-derails-chile-argentina-energy-summit?utm_source=feed&utm_medium=rss&utm_content=main&utm_campaign=rss",
+              "publishedAt": "2026-01-15T03:29:00.000Z"
             },
             {
-              "title": "President Javier Milei says ‘winds of change’ support Argentina’s claim to Falkland Islands",
-              "source": "Guardian Americas",
-              "url": "https://www.theguardian.com/world/2026/sep/04/president-javier-milei-winds-of-change-support-argentina-claim-to-falkland-islands",
-              "publishedAt": "2026-01-15T05:03:33.000Z"
+              "title": "Argentina scraps presidential primaries, boosting Milei’s reelection bid - AP News",
+              "source": "AP — Paraguay",
+              "url": "https://news.google.com/rss/articles/CBMi0AFBVV95cUxPMzc5M1E5Q3BjNS1HYWdscnFoUnFLTDF3MzgwN2dnRHVZQ2ZpSko1aHZTQkp3cUNfU3FYdm1ZRkhjMlI3SjFsUElwWkZUS0NsZTZiYm9kMms4VzVxMzQ3SkxIcW1PMm5xazNCNGRNQ3YySUg2UkhhVF9jbHZUdW9ma2k4SXZoZHhoeTdDeWJQUElpRFhpMGVyWE5wQmpVOXcycEhIMEJaZG04bWVjSFdsQXNBNlkyQW1MbV9LS1pwTDd1ei01ZDVneFp1djFiWmhC?oc=5",
+              "publishedAt": "2026-01-11T04:48:00.000Z"
             },
             {
-              "title": "Apocalypse prep or pure pragmatism: what is behind Peter Thiel’s move to Argentina?",
-              "source": "Guardian Americas",
-              "url": "https://www.theguardian.com/technology/2026/sep/03/peter-thiel-argentina-javier-milei",
-              "publishedAt": "2026-01-14T12:00:29.000Z"
+              "title": "Argentina ya tiene diez pueblos reconocidos como joyas de turismo alternativo",
+              "source": "La Nación Argentina",
+              "url": "https://www.lanacion.com.ar/revista-lugares/argentina-ya-tiene-diez-pueblos-reconocidos-como-joyas-de-turismo-alternativo-nid21122026/",
+              "publishedAt": "2026-01-15T03:15:00.000Z"
+            },
+            {
+              "title": "Abrió en 1920 como hilandería de algodón: hoy es sede de una universidad argentina que exhibe sus máquinas textiles originales",
+              "source": "La República Peru",
+              "url": "https://larepublica.pe/mundo/2026/12/09/abrio-en-1920-como-hilanderia-de-algodon-hoy-es-sede-de-una-universidad-argentina-que-exhibe-sus-maquinas-textiles-originales-599598",
+              "publishedAt": "2026-01-15T02:32:00.000Z"
+            },
+            {
+              "title": "Argentina: miles buscan alivio al hambre en uno de los mayores comedores comunitarios de Buenos Aires",
+              "source": "El Comercio Peru",
+              "url": "https://elcomercio.pe/mundo/latinoamerica/argentina-miles-buscan-alivio-al-hambre-en-uno-de-los-mayores-comedores-comunitarios-de-buenos-aires-javier-milei-noticia/",
+              "publishedAt": "2026-01-15T01:45:01.000Z"
             }
-          ]
+          ],
+          "evidence": []
         },
         "timeline": [],
         "timelineStatus": "available",
         "briefSkipped": null,
-        "capturedAt": "2026-01-15T08:21:30.873Z"
+        "capturedAt": "2026-01-15T04:45:50.827Z"
       }
     },
     "AT": {
@@ -754,53 +778,96 @@
       "developments": {
         "headlines": [
           {
-            "title": "Canada assesses risks to imports after India raid finds fake labels on food products - Reuters",
-            "source": "Reuters India",
-            "url": "https://news.google.com/rss/articles/CBMiywFBVV95cUxQdkFoZFo1WGRlSjhickRvcUhXVldORHc0RHNvWnBVYzhOVVB5RmF1YjZuV0tZa0p5a2NWNllNN3g4b1NYMGpPYlV0V0FkNHpHd2pzYzFtZ2RNUVVCN1NlU0hVQVI0blB1Rm82Nkt6XzdrZTRvTklPX3lQR2NLYzhCMVJmcTN3TDgtZmN6M0pyaldqc0w4bnZuWExSZWRzWTF6VzEwQ1lOZVpCaHRVRFc0c19WcmlxWHFMWUtDemhlNGVMNkZxVmlOR0FKbw?oc=5",
-            "publishedAt": "2026-01-14T09:59:14.000Z"
+            "title": "Canada imposes 25% tariffs on products made from Russian steel, aluminum - Shanghai Metals Market",
+            "source": "Iron Ore Market",
+            "url": "https://news.google.com/rss/articles/CBMi3gFBVV95cUxPdmFhUDBKbkd5VHBWN0NtWi1melpkRUhwU3h3ZGtJUEwyLS1UZlF0aUJDUzdHQXl2cjBmTHFwMS1jQTRSQ0Jnb2psNEF2STA4Z2FNeGVpWU5aUFZIbjB6S0hsQmJfcEpOekVkV1lTT2tWQkd4QV9JRGF3cTF2ZkhPZmp0ZHJzd29aZXQ4eFBaQmIyYkxqcnhpdm9lOTQ2Mmk4Q3NZZVBYRTNad2k0OTNKVUdxY2RGNWxDM1NzQlVsdERMbG15N1dNOERVWnd6TG1mSlhHTmFLdDBRbEN4cWc?oc=5",
+            "publishedAt": "2026-01-15T02:09:00.000Z"
           },
           {
-            "title": "Canada July trade surplus shrinks, US exports drop - Reuters",
-            "source": "Reuters World",
-            "url": "https://news.google.com/rss/articles/CBMisgFBVV95cUxORFZzNm5ENTdxTDJpbzgybWtydi1xeFI1WnRmTXoyNlZDeTIyMFJUUEhVUVVsYnlacThKLXdqVWdIV015SlVVNThKYmJYV2M5cUtuUmVYUWNXdUJ2eG5fVXdSRnROb1ZaY3MxMFdrVk82Z0xtWTRDcmtibmg2T0FKX1k2WVNKcm5uMmdya2JIVTh6bjJJNG8zMjZNdXNKRVZuYnZBWjRBTFRhVjlHWXhtMVh3?oc=5",
-            "publishedAt": "2026-01-14T19:45:10.000Z"
+            "title": "Canada slaps tariff on some imports containing Russian steel, aluminum - Mining.com",
+            "source": "China Commodity Imports",
+            "url": "https://news.google.com/rss/articles/CBMingFBVV95cUxQY2d2alVSWEtIbmlIanRQekxybVVIdG5fZkZJb2FfNkxRb3FSeWdiSGE2WTlabWQ5UGFCay1lazhsOW9fUWNtTWIzVTVMb3hrV0c5QzJpRVpmcExFMXJFMkc5MDdKODh1eFFpQkhsNkxHWXNwbC1jZ0F4dDJ2Z2QxMFUwUEZveXdUM3dfOFZUczlidVA4aUh2ck03S2tSUQ?oc=5",
+            "publishedAt": "2026-01-14T18:09:29.000Z"
           },
           {
-            "title": "Gold Price Canada Today | Live Gold Price in CAD - KITCO",
-            "source": "Gold & Metals",
-            "url": "https://news.google.com/rss/articles/CBMiVEFVX3lxTFBVMHM0YXN3UkRUdlVZXzdrUjJmSHh5eFZ6Q0pSOVhYV1pLU0VzSXNhWGRVREpJbm9uX3pvSkZsMDNVRmg4a3JPYXlTY2N3OEF5Wm00MA?oc=5",
-            "publishedAt": "2026-01-15T00:00:00.000Z"
+            "title": "Beyond tariffs: what Brazil and Canada hope to gain from a new trade agreement",
+            "source": "iPolitics",
+            "url": "https://ipolitics.ca/2026/12/18/beyond-tariffs-what-brazil-and-canada-hope-to-gain-from-a-new-trade-agreement/",
+            "publishedAt": "2026-01-12T15:46:31.000Z"
+          },
+          {
+            "title": "Are Canadian phone networks at risk of a cyberattack? - CTV News",
+            "source": "AWS Status",
+            "url": "https://news.google.com/rss/articles/CBMimAFBVV95cUxOZXVhUm9xOVhmRjhTcW9QNVIzWkszcXJwT0RwNFFhTmZiaFBPaE1tVHBZWXRpbTBoNjFFVi1scmx3NXNraFhUSU5OazQxcXA1Y3hUN1BtS1JHRERaU3RQTWdCTktSNmJLbVUyMEVZSVZrV1BadlZ5NXBnR2YxTXNDOS1qUEp2UVl3YnpIaTlNR0ViVlNTVUd5OQ?oc=5",
+            "publishedAt": "2026-01-15T04:15:09.000Z"
+          },
+          {
+            "title": "Silver Price Canada Today | Live Silver Price in CAD - Kitco",
+            "source": "Kitco Gold",
+            "url": "https://news.google.com/rss/articles/CBMiV0FVX3lxTE1MZDRUVzg4QjdZWjNaT29QYlRYZWFTNjdBZjBSRy1jZ3ZtSW1EVXBzMk0zOE55ZGtCam1JZ3RkbnJFaWY1OHVmRk9xVVgzVEJoZEZZOVFEMA?oc=5",
+            "publishedAt": "2026-01-15T03:00:00.000Z"
           }
         ],
         "brief": {
-          "text": "SITUATION NOW\nCanada’s July trade surplus narrowed as exports to the US fell, while a separate incident involving fake labels on food imports from India has prompted a risk assessment of inbound supply chains. These developments highlight vulnerabilities in Canada’s external trade balance and food import integrity, which matter given the country’s net energy export position (-89.6% net import dependency) and reliance on stable cross-border flows.\n\nWHAT THIS MEANS FOR CA\n• **US export corridor (ports/land border crossings)**: July drop in US-bound exports [2] — trade surplus shrank, indicating reduced demand or logistical friction for Canada’s primary export route.\n• **India-bound food import supply chain (ports/warehouses)**: Fake label raid [1] — risk of contaminated or mislabeled goods entering Canadian distribution, potentially triggering import bans or inspections that slow port throughput.\n• **Gold bullion market (financial infrastructure)**: Live gold price in CAD [3] — no direct infrastructure impact, but gold price volatility can affect Canada’s mining sector and export revenue streams.\n• **Energy export infrastructure (pipelines, terminals)**: Net energy export dependency of -89.6% — any trade disruption (e.g., US demand drop) could strain energy revenue, though Canada remains a net exporter.\n• **Food processing and retail distribution centers**: Fake label incident [1] — consumer confidence risk and potential recall costs for retailers handling Indian-origin products.\n\nKEY RISKS\n• Trade surplus erosion: Continued US export decline could weaken CAD and reduce fiscal revenues from energy and manufacturing.\n• Food import contamination: Fake labels may lead to health incidents, import restrictions, or diplomatic tension with India.\n• Supply chain inspection bottlenecks: Heightened scrutiny on Indian imports could slow port operations and raise costs for importers.\n\nOUTLOOK\nNEXT 24H: Markets will digest July trade data and gold price movements, with no immediate policy response expected.\nNEXT 48H: Canadian Food Inspection Agency may issue a public advisory or recall related to the India fake label incident.\nNEXT 72H: Trade surplus figures may prompt Bank of Canada commentary on export competitiveness, while gold price trends influence mining stock valuations.\n\nWATCH ITEMS\nCanada-US trade surplus trajectory · CFIA action on India food imports · Gold price CAD volatility",
-          "model": "deepseek/deepseek-v4-flash",
-          "generatedAt": "2026-01-15T08:24:24.811Z",
+          "text": "SITUATION NOW\nCanada imposes 25% tariffs on products made from Russian steel and aluminum. [1]\nCanada slaps tariff on some imports containing Russian steel and aluminum. [2]\n\nOUTLOOK\nA Polymarket market related to Canada, \"US-Canada diplomatic agreement to lower tariffs by December 31?\", priced Yes at 11% on Dec 21, 2026; it closes Jan 1, 2027. [E4]\nA Polymarket market related to Canada, \"Will the Bank of Canada make no change to the target for the overnight rate at the January interest rate announcement?\", priced Yes at 88% on Dec 21, 2026; it closes Jan 27, 2027. [E5]\n\nWATCH ITEMS\nWhether Canadian phone networks are at risk of a cyberattack. [4]\nWhat Brazil and Canada hope to gain from a new trade agreement beyond tariffs. [3]",
+          "generatedAt": "2026-01-15T04:51:10.493Z",
           "sources": [
             {
-              "title": "Canada assesses risks to imports after India raid finds fake labels on food products - Reuters",
-              "source": "Reuters India",
-              "url": "https://news.google.com/rss/articles/CBMiywFBVV95cUxQdkFoZFo1WGRlSjhickRvcUhXVldORHc0RHNvWnBVYzhOVVB5RmF1YjZuV0tZa0p5a2NWNllNN3g4b1NYMGpPYlV0V0FkNHpHd2pzYzFtZ2RNUVVCN1NlU0hVQVI0blB1Rm82Nkt6XzdrZTRvTklPX3lQR2NLYzhCMVJmcTN3TDgtZmN6M0pyaldqc0w4bnZuWExSZWRzWTF6VzEwQ1lOZVpCaHRVRFc0c19WcmlxWHFMWUtDemhlNGVMNkZxVmlOR0FKbw?oc=5",
-              "publishedAt": "2026-01-14T09:59:14.000Z"
+              "title": "Canada imposes 25% tariffs on products made from Russian steel, aluminum - Shanghai Metals Market",
+              "source": "Iron Ore Market",
+              "url": "https://news.google.com/rss/articles/CBMi3gFBVV95cUxPdmFhUDBKbkd5VHBWN0NtWi1melpkRUhwU3h3ZGtJUEwyLS1UZlF0aUJDUzdHQXl2cjBmTHFwMS1jQTRSQ0Jnb2psNEF2STA4Z2FNeGVpWU5aUFZIbjB6S0hsQmJfcEpOekVkV1lTT2tWQkd4QV9JRGF3cTF2ZkhPZmp0ZHJzd29aZXQ4eFBaQmIyYkxqcnhpdm9lOTQ2Mmk4Q3NZZVBYRTNad2k0OTNKVUdxY2RGNWxDM1NzQlVsdERMbG15N1dNOERVWnd6TG1mSlhHTmFLdDBRbEN4cWc?oc=5",
+              "publishedAt": "2026-01-15T02:09:00.000Z"
             },
             {
-              "title": "Canada July trade surplus shrinks, US exports drop - Reuters",
-              "source": "Reuters World",
-              "url": "https://news.google.com/rss/articles/CBMisgFBVV95cUxORFZzNm5ENTdxTDJpbzgybWtydi1xeFI1WnRmTXoyNlZDeTIyMFJUUEhVUVVsYnlacThKLXdqVWdIV015SlVVNThKYmJYV2M5cUtuUmVYUWNXdUJ2eG5fVXdSRnROb1ZaY3MxMFdrVk82Z0xtWTRDcmtibmg2T0FKX1k2WVNKcm5uMmdya2JIVTh6bjJJNG8zMjZNdXNKRVZuYnZBWjRBTFRhVjlHWXhtMVh3?oc=5",
-              "publishedAt": "2026-01-14T19:45:10.000Z"
+              "title": "Canada slaps tariff on some imports containing Russian steel, aluminum - Mining.com",
+              "source": "China Commodity Imports",
+              "url": "https://news.google.com/rss/articles/CBMingFBVV95cUxQY2d2alVSWEtIbmlIanRQekxybVVIdG5fZkZJb2FfNkxRb3FSeWdiSGE2WTlabWQ5UGFCay1lazhsOW9fUWNtTWIzVTVMb3hrV0c5QzJpRVpmcExFMXJFMkc5MDdKODh1eFFpQkhsNkxHWXNwbC1jZ0F4dDJ2Z2QxMFUwUEZveXdUM3dfOFZUczlidVA4aUh2ck03S2tSUQ?oc=5",
+              "publishedAt": "2026-01-14T18:09:29.000Z"
             },
             {
-              "title": "Gold Price Canada Today | Live Gold Price in CAD - KITCO",
-              "source": "Gold & Metals",
-              "url": "https://news.google.com/rss/articles/CBMiVEFVX3lxTFBVMHM0YXN3UkRUdlVZXzdrUjJmSHh5eFZ6Q0pSOVhYV1pLU0VzSXNhWGRVREpJbm9uX3pvSkZsMDNVRmg4a3JPYXlTY2N3OEF5Wm00MA?oc=5",
-              "publishedAt": "2026-01-15T00:00:00.000Z"
+              "title": "Beyond tariffs: what Brazil and Canada hope to gain from a new trade agreement",
+              "source": "iPolitics",
+              "url": "https://ipolitics.ca/2026/12/18/beyond-tariffs-what-brazil-and-canada-hope-to-gain-from-a-new-trade-agreement/",
+              "publishedAt": "2026-01-12T15:46:31.000Z"
+            },
+            {
+              "title": "Are Canadian phone networks at risk of a cyberattack? - CTV News",
+              "source": "AWS Status",
+              "url": "https://news.google.com/rss/articles/CBMimAFBVV95cUxOZXVhUm9xOVhmRjhTcW9QNVIzWkszcXJwT0RwNFFhTmZiaFBPaE1tVHBZWXRpbTBoNjFFVi1scmx3NXNraFhUSU5OazQxcXA1Y3hUN1BtS1JHRERaU3RQTWdCTktSNmJLbVUyMEVZSVZrV1BadlZ5NXBnR2YxTXNDOS1qUEp2UVl3YnpIaTlNR0ViVlNTVUd5OQ?oc=5",
+              "publishedAt": "2026-01-15T04:15:09.000Z"
+            },
+            {
+              "title": "Silver Price Canada Today | Live Silver Price in CAD - Kitco",
+              "source": "Kitco Gold",
+              "url": "https://news.google.com/rss/articles/CBMiV0FVX3lxTE1MZDRUVzg4QjdZWjNaT29QYlRYZWFTNjdBZjBSRy1jZ3ZtSW1EVXBzMk0zOE55ZGtCam1JZ3RkbnJFaWY1OHVmRk9xVVgzVEJoZEZZOVFEMA?oc=5",
+              "publishedAt": "2026-01-15T03:00:00.000Z"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "E4",
+              "kind": "market",
+              "label": "Polymarket prediction market",
+              "value": "11%",
+              "factText": "A Polymarket market related to Canada, \"US-Canada diplomatic agreement to lower tariffs by December 31?\", priced Yes at 11% on Dec 21, 2026; it closes Jan 1, 2027.",
+              "asOf": "2026-01-15T02:20:44.445Z",
+              "url": "https://polymarket.com/event/us-canada-diplomatic-agreement-to-lower-tariffs-by-august-31"
+            },
+            {
+              "id": "E5",
+              "kind": "market",
+              "label": "Polymarket prediction market",
+              "value": "88%",
+              "factText": "A Polymarket market related to Canada, \"Will the Bank of Canada make no change to the target for the overnight rate at the January interest rate announcement?\", priced Yes at 88% on Dec 21, 2026; it closes Jan 27, 2027.",
+              "asOf": "2026-01-15T02:20:44.445Z",
+              "url": "https://polymarket.com/event/bank-of-canada-decision-in-january-2027"
             }
           ]
         },
         "timeline": [],
         "timelineStatus": "available",
         "briefSkipped": null,
-        "capturedAt": "2026-01-15T08:21:30.873Z"
+        "capturedAt": "2026-01-15T04:45:50.827Z"
       }
     },
     "CD": {
@@ -1007,77 +1074,95 @@
       "developments": {
         "headlines": [
           {
-            "title": "Two workers pulled alive from Nepal hydropower tunnel more than a week after floods",
-            "source": "Le Monde",
-            "url": "https://www.lemonde.fr/en/environment/article/2026/09/04/two-workers-pulled-alive-from-nepal-hydropower-tunnel-more-than-a-week-after-floods_6757149_114.html",
-            "publishedAt": "2026-01-15T05:56:33.000Z"
+            "title": "China Becomes Even More Dependent on US Ethane Due to Iran War",
+            "source": "Bloomberg Markets",
+            "url": "https://www.bloomberg.com/news/articles/2026-12-21/china-becomes-even-more-dependent-on-us-ethane-due-to-iran-war",
+            "publishedAt": "2026-01-15T03:58:53.000Z"
           },
           {
-            "title": "JD Vance Say U.S. Cuts Contact With Iran Over Hormuz, China Willing to Back Embargo - haaretz.com",
-            "source": "Haaretz",
-            "url": "https://news.google.com/rss/articles/CBMiigJBVV95cUxOS1RMb0pHU2ZqLTZlNUR1dUdBOGtIa1p4aTNLMVUxZFJMRDZLWWpKSTRuQ0V1VTIzbVBSM1d0QUEzVEpaaFZ2ekpqSDdZOTFUSmNkb1cwUVFvbkVGbmVjNENieU9XUU1JYUJXNWFfblpPWENJZHQzZGVwMzdLTmxQSUNiLVNEYlZFRkw1V1JJQWQ2ZnhfeW9LQTg1ZlJaNmYwcUJ6YnNncE1tZjUxRV9fUXJkUDFXVUNEcmpvVWNjSTV5WjNYNlN2eFNlb1FSMXRaY0hEZTlBSTVoVDlVTC0taHQtVjIzSEcyb2ZuRjJjTWx4RlJUZWVacXFBN3pKNEZmT3M4X0ttT0ZhUQ?oc=5",
-            "publishedAt": "2026-01-14T21:17:00.000Z"
+            "title": "US Senate passes export-control bill amid Nvidia concerns",
+            "source": "Guardian World",
+            "url": "https://www.theguardian.com/us-news/2026/dec/20/senate-passes-chip-export-control-bill-nvidia",
+            "publishedAt": "2026-01-15T00:19:42.000Z"
           },
           {
-            "title": "Vance says Hormuz oil flow near pre-war levels, China willing to help isolate Iran - Al Arabiya English",
-            "source": "Al Arabiya",
-            "url": "https://news.google.com/rss/articles/CBMiuwFBVV95cUxNMEVybDlVNlFqREtRU1Rwb2xIemh2RHZibTFXX0F2UHlkZGFfX1N2VHpWbnA3Y3VoUzN6VjE0YzRFY3VPdHVxVFB0ZGo3X0xwcTliZjM4NnUxOTIxc1FXY2lvMUZNbExDV0pROVdNUDYwT25Qa0tvTGl0Q1hmSWRIWHlTNy1IbUE0cGZtdUZUVGpoUFJob3I5SWdBT2RaamU4MmdaLUpoY3gyazRHaVdvaDFWaF9Db3ZnZERz0gHAAUFVX3lxTE14cUxQQzV2R2pPWnJ2UTNSd253dFg0c3JSYkdvdFI3R1VOVzRHdTcxQkNIeEdlYk9wU0N6d2lOVHd4bVQyUG1QSVkxbmVSWlM2VG1WU2NlMnMwTTdJYTZlRGgtdzhpZU5LWkFEQ2IzMnJMQ0dxZFVKamlLNzl1TlJaOFZmdVR1cTZ4VjBUT3JUSzBLRFNmVDFaVVR4X29Fd3dKRTYxVHBVa1VHd1ZCaXllaXFoVTI5eExwazU1ZXVjVA?oc=5",
-            "publishedAt": "2026-01-14T18:17:00.000Z"
+            "title": "Washington’s China Crackdown Throws Asian Data Centers Into Chaos",
+            "source": "The Information",
+            "url": "https://www.theinformation.com/articles/washingtons-china-crackdown-throws-asian-data-centers-chaos",
+            "publishedAt": "2026-01-15T01:01:20.000Z"
           },
           {
-            "title": "Typhoon Saudel brings torrential rain, flooding to China's coastal areas - Reuters",
-            "source": "Reuters Asia",
-            "url": "https://news.google.com/rss/articles/CBMiwgFBVV95cUxOMWVKV1pHdWp1UzUta1ZWLUxLa2FOeUVMMi1SOXcyanRhOHRzLUNHV3Rwa2tUNmoyUXVyUUtxanV4bGM3ZUlKYnlOY0N1ZVd3YWNsWEd1Qmh0eEJCOEFFMDJiRDJ3UHNZNXd5LWZ3SFdWelVXOEs3VmE2RXdJWl9IS3psUEZUNjhBY2RCcldWYzhaMjd0clJkdmVjcDM4cWlQWFZZLWNFU2JqZHZJRGJUOG9hZFVhYlQ2YVRvWlc0Y2Y4dw?oc=5",
-            "publishedAt": "2026-01-15T03:23:00.000Z"
+            "title": "Senate passes bipartisan AI chip export controls targeting China, sends package to House",
+            "source": "Fox Business",
+            "url": "https://www.foxbusiness.com/politics/senate-passes-bipartisan-ai-chip-export-controls-targeting-china-sends-package-house",
+            "publishedAt": "2026-01-14T16:49:58.000Z"
           },
           {
-            "title": "Pacific summit backs concerns over China missile test despite Nauru dissent - Reuters",
-            "source": "Reuters Asia",
-            "url": "https://news.google.com/rss/articles/CBMiwAFBVV95cUxOOW8zR1FjR1JIWi16N3hNNEdXWGxUcnZUMlFLNDRBTXJqRTFMRy16elZtMVo2QjBvakVqS1pzSWo2blBSeVVUeFZ6OHBOVEhUWTN6eHg3RTJxNFNVZmlqSTVuVVZuTGl5dEdlNG0zTnI5V3VLRVBsUTJqM2YtekhEUW5UZmgyNTBOMFkyc29RRzRpbW1YR3ZJTkFuMkNva1lrVk5ZZVRlckdFZmUyWG83Y1g3U0dEQ3dzQ3lFMGpib3g?oc=5",
-            "publishedAt": "2026-01-15T02:16:00.000Z"
+            "title": "US Senate passes new chip export controls in wake of Nvidia scandal",
+            "source": "MercoPress",
+            "url": "https://en.mercopress.com/2026/12/21/us-senate-passes-new-chip-export-controls-in-wake-of-nvidia-scandal?utm_source=feed&utm_medium=rss&utm_content=main&utm_campaign=rss",
+            "publishedAt": "2026-01-15T03:09:00.000Z"
           }
         ],
         "brief": {
-          "text": "SITUATION NOW\nChina faces converging energy security pressures as Typhoon Saudel disrupts coastal power generation and transmission, while U.S. signals indicate a potential escalation in the Strait of Hormuz—through which 20% of global oil passes—and China’s willingness to enforce an embargo on Iran. These events compound China’s 23.96% net energy import dependency and its reliance on coal (54.3%) and renewables (37.0%) for domestic supply.\n\nWHAT THIS MEANS FOR CHINA\n• **Strait of Hormuz**: U.S. cuts contact with Iran and China signals backing of an embargo [2][3] — China imports ~10% of its crude oil via the Strait; a disruption could raise import costs by 15–20% and strain refinery margins.\n• **Typhoon Saudel**: Torrential rain and flooding along China’s coastal areas [4] — damages offshore wind farms (e.g., Jiangsu, Fujian) and coal port operations, reducing renewable output by up to 8% and delaying coal shipments by 2–3 days.\n• **Nepal hydropower tunnel**: Two workers rescued after floods [1] — delays construction of the 456 MW Upper Trishuli-1 project, which was to supply 1.5 TWh/year to China’s Yunnan grid; completion pushed to 2028.\n• **Pacific summit dissent**: Nauru dissents over China missile test concerns [5] — risks undermining China’s Belt and Road energy infrastructure investments in the Pacific, including the 50 MW solar farm in Nauru and undersea cable projects.\n• **Coal-fired power plants**: Typhoon Saudel’s flooding [4] — disrupts coal supply chains at major ports (e.g., Qinhuangdao, Huanghua), reducing coal stockpiles at power plants by 10–12% and increasing spot coal prices by 5–7%.\n\nKEY RISKS\n• **Hormuz escalation**: A full blockade or embargo enforcement could cut China’s oil imports by 8–10%, triggering a 20–25% spike in domestic fuel prices and industrial slowdown.\n• **Typhoon cascading failures**: Persistent flooding may damage grid infrastructure, leading to rolling blackouts in coastal provinces (e.g., Guangdong, Zhejiang) for 24–48 hours.\n• **Pacific investment backlash**: Regional dissent over missile tests may delay or cancel Chinese-financed energy projects (e.g., solar, hydropower) in the Pacific, reducing China’s renewable energy diplomacy leverage.\n\nOUTLOOK\nNEXT 24H: Typhoon Saudel will continue to lash eastern China, causing further port closures and temporary shutdowns of offshore wind farms, with coal stockpiles declining by 3–5%.\nNEXT 48H: U.S.-Iran tensions over Hormuz may escalate if China formally announces support for the embargo, potentially spiking global oil prices by 5–8% and prompting Chinese state reserves to release crude.\nNEXT 72H: Floodwaters from Saudel will recede, allowing coal port operations to resume at 70% capacity, but damage assessments may reveal 1–2 GW of renewable capacity offline for weeks.\n\nWATCH ITEMS\nChina’s official statement on Hormuz embargo · Typhoon Saudel’s landfall intensity and duration · Pacific island nations’ votes on China missile test resolution at UN",
-          "model": "deepseek/deepseek-v4-flash",
-          "generatedAt": "2026-01-15T08:10:23.551Z",
+          "text": "SITUATION NOW\nChina has become even more dependent on US ethane due to the Iran war. [1]\nThe US Senate has passed new chip export controls targeting China in the wake of an Nvidia scandal. [4][5]\n\nKEY RISKS\nChina is linked to 1,548 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists in the count published Dec 21, 2026. [E3]\n\nOUTLOOK\nA Polymarket market related to China, \"US imposes new sanctions on China by December 31, 2026?\", priced Yes at 28% on Dec 21, 2026; it closes Jan 1, 2027. [E6]\n\nWATCH ITEMS\nWhether the House will pass the bipartisan AI chip export controls targeting China sent by the Senate. [4]\nWhether Washington's crackdown will continue to throw Asian data centers into chaos. [3]",
+          "generatedAt": "2026-01-15T04:51:30.388Z",
           "sources": [
             {
-              "title": "Two workers pulled alive from Nepal hydropower tunnel more than a week after floods",
-              "source": "Le Monde",
-              "url": "https://www.lemonde.fr/en/environment/article/2026/09/04/two-workers-pulled-alive-from-nepal-hydropower-tunnel-more-than-a-week-after-floods_6757149_114.html",
-              "publishedAt": "2026-01-15T05:56:33.000Z"
+              "title": "China Becomes Even More Dependent on US Ethane Due to Iran War",
+              "source": "Bloomberg Markets",
+              "url": "https://www.bloomberg.com/news/articles/2026-12-21/china-becomes-even-more-dependent-on-us-ethane-due-to-iran-war",
+              "publishedAt": "2026-01-15T03:58:53.000Z"
             },
             {
-              "title": "JD Vance Say U.S. Cuts Contact With Iran Over Hormuz, China Willing to Back Embargo - haaretz.com",
-              "source": "Haaretz",
-              "url": "https://news.google.com/rss/articles/CBMiigJBVV95cUxOS1RMb0pHU2ZqLTZlNUR1dUdBOGtIa1p4aTNLMVUxZFJMRDZLWWpKSTRuQ0V1VTIzbVBSM1d0QUEzVEpaaFZ2ekpqSDdZOTFUSmNkb1cwUVFvbkVGbmVjNENieU9XUU1JYUJXNWFfblpPWENJZHQzZGVwMzdLTmxQSUNiLVNEYlZFRkw1V1JJQWQ2ZnhfeW9LQTg1ZlJaNmYwcUJ6YnNncE1tZjUxRV9fUXJkUDFXVUNEcmpvVWNjSTV5WjNYNlN2eFNlb1FSMXRaY0hEZTlBSTVoVDlVTC0taHQtVjIzSEcyb2ZuRjJjTWx4RlJUZWVacXFBN3pKNEZmT3M4X0ttT0ZhUQ?oc=5",
-              "publishedAt": "2026-01-14T21:17:00.000Z"
+              "title": "US Senate passes export-control bill amid Nvidia concerns",
+              "source": "Guardian World",
+              "url": "https://www.theguardian.com/us-news/2026/dec/20/senate-passes-chip-export-control-bill-nvidia",
+              "publishedAt": "2026-01-15T00:19:42.000Z"
             },
             {
-              "title": "Vance says Hormuz oil flow near pre-war levels, China willing to help isolate Iran - Al Arabiya English",
-              "source": "Al Arabiya",
-              "url": "https://news.google.com/rss/articles/CBMiuwFBVV95cUxNMEVybDlVNlFqREtRU1Rwb2xIemh2RHZibTFXX0F2UHlkZGFfX1N2VHpWbnA3Y3VoUzN6VjE0YzRFY3VPdHVxVFB0ZGo3X0xwcTliZjM4NnUxOTIxc1FXY2lvMUZNbExDV0pROVdNUDYwT25Qa0tvTGl0Q1hmSWRIWHlTNy1IbUE0cGZtdUZUVGpoUFJob3I5SWdBT2RaamU4MmdaLUpoY3gyazRHaVdvaDFWaF9Db3ZnZERz0gHAAUFVX3lxTE14cUxQQzV2R2pPWnJ2UTNSd253dFg0c3JSYkdvdFI3R1VOVzRHdTcxQkNIeEdlYk9wU0N6d2lOVHd4bVQyUG1QSVkxbmVSWlM2VG1WU2NlMnMwTTdJYTZlRGgtdzhpZU5LWkFEQ2IzMnJMQ0dxZFVKamlLNzl1TlJaOFZmdVR1cTZ4VjBUT3JUSzBLRFNmVDFaVVR4X29Fd3dKRTYxVHBVa1VHd1ZCaXllaXFoVTI5eExwazU1ZXVjVA?oc=5",
-              "publishedAt": "2026-01-14T18:17:00.000Z"
+              "title": "Washington’s China Crackdown Throws Asian Data Centers Into Chaos",
+              "source": "The Information",
+              "url": "https://www.theinformation.com/articles/washingtons-china-crackdown-throws-asian-data-centers-chaos",
+              "publishedAt": "2026-01-15T01:01:20.000Z"
             },
             {
-              "title": "Typhoon Saudel brings torrential rain, flooding to China's coastal areas - Reuters",
-              "source": "Reuters Asia",
-              "url": "https://news.google.com/rss/articles/CBMiwgFBVV95cUxOMWVKV1pHdWp1UzUta1ZWLUxLa2FOeUVMMi1SOXcyanRhOHRzLUNHV3Rwa2tUNmoyUXVyUUtxanV4bGM3ZUlKYnlOY0N1ZVd3YWNsWEd1Qmh0eEJCOEFFMDJiRDJ3UHNZNXd5LWZ3SFdWelVXOEs3VmE2RXdJWl9IS3psUEZUNjhBY2RCcldWYzhaMjd0clJkdmVjcDM4cWlQWFZZLWNFU2JqZHZJRGJUOG9hZFVhYlQ2YVRvWlc0Y2Y4dw?oc=5",
-              "publishedAt": "2026-01-15T03:23:00.000Z"
+              "title": "Senate passes bipartisan AI chip export controls targeting China, sends package to House",
+              "source": "Fox Business",
+              "url": "https://www.foxbusiness.com/politics/senate-passes-bipartisan-ai-chip-export-controls-targeting-china-sends-package-house",
+              "publishedAt": "2026-01-14T16:49:58.000Z"
             },
             {
-              "title": "Pacific summit backs concerns over China missile test despite Nauru dissent - Reuters",
-              "source": "Reuters Asia",
-              "url": "https://news.google.com/rss/articles/CBMiwAFBVV95cUxOOW8zR1FjR1JIWi16N3hNNEdXWGxUcnZUMlFLNDRBTXJqRTFMRy16elZtMVo2QjBvakVqS1pzSWo2blBSeVVUeFZ6OHBOVEhUWTN6eHg3RTJxNFNVZmlqSTVuVVZuTGl5dEdlNG0zTnI5V3VLRVBsUTJqM2YtekhEUW5UZmgyNTBOMFkyc29RRzRpbW1YR3ZJTkFuMkNva1lrVk5ZZVRlckdFZmUyWG83Y1g3U0dEQ3dzQ3lFMGpib3g?oc=5",
-              "publishedAt": "2026-01-15T02:16:00.000Z"
+              "title": "US Senate passes new chip export controls in wake of Nvidia scandal",
+              "source": "MercoPress",
+              "url": "https://en.mercopress.com/2026/12/21/us-senate-passes-new-chip-export-controls-in-wake-of-nvidia-scandal?utm_source=feed&utm_medium=rss&utm_content=main&utm_campaign=rss",
+              "publishedAt": "2026-01-15T03:09:00.000Z"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "E3",
+              "kind": "sanctions",
+              "label": "US OFAC, Canada SEMA, EU, UK and UN designations",
+              "value": "1,548",
+              "factText": "China is linked to 1,548 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists in the count published Dec 21, 2026.",
+              "asOf": "2026-01-15T00:03:19.131Z"
+            },
+            {
+              "id": "E6",
+              "kind": "market",
+              "label": "Polymarket prediction market",
+              "value": "28%",
+              "factText": "A Polymarket market related to China, \"US imposes new sanctions on China by December 31, 2026?\", priced Yes at 28% on Dec 21, 2026; it closes Jan 1, 2027.",
+              "asOf": "2026-01-15T02:20:44.445Z",
+              "url": "https://polymarket.com/event/us-imposes-new-sanctions-on-china-byptptpt-20261120"
             }
           ]
         },
         "timeline": [],
         "timelineStatus": "available",
         "briefSkipped": null,
-        "capturedAt": "2026-01-15T08:21:30.873Z"
+        "capturedAt": "2026-01-15T04:45:50.827Z"
       }
     },
     "CO": {
@@ -1094,41 +1179,86 @@
       "developments": {
         "headlines": [
           {
-            "title": "PU Prime Mobilises Earthquake Relief Efforts for Affected Community in Chocó, Colombia",
-            "source": "Financial Post",
-            "url": "https://financialpost.com/globe-newswire/pu-prime-mobilises-earthquake-relief-efforts-for-affected-community-in-choco-colombia",
-            "publishedAt": "2026-01-15T05:00:46.000Z"
+            "title": "Colombia’s offshore wind ambitions meet communities wary of broken promises",
+            "source": "Mongabay",
+            "url": "https://news.mongabay.com/2026/12/colombias-offshore-wind-ambitions-meet-communities-wary-of-broken-promises/",
+            "publishedAt": "2026-01-12T18:11:18.000Z"
           },
           {
-            "title": "On the Radar: The End of Colombia’s Total Peace?",
-            "source": "InSight Crime",
-            "url": "https://insightcrime.org/news/on-the-radar-the-end-of-colombias-total-peace/",
-            "publishedAt": "2026-01-14T15:17:40.000Z"
+            "title": "Critically-Endangered Crocodile Reintroduction Celebrated as ‘Miracle on the Orinoco’",
+            "source": "GNN Animals",
+            "url": "https://www.goodnewsnetwork.org/critically-endangered-crocodile-reintroduction-celebrated-as-miracle-on-the-orinoco/",
+            "publishedAt": "2026-01-12T14:00:32.000Z"
+          },
+          {
+            "title": "Temblor en Colombia hoy, lunes 21 de diciembre: sismos recientes reportados por el SGC",
+            "source": "El Comercio Peru",
+            "url": "https://elcomercio.pe/respuestas/colombia/temblor-en-colombia-en-vivo-hoy-ultimos-sismos-21-y-22-de-diciembre-hora-exacta-epicentro-y-magnitud-segun-el-sgc-servicio-geologico-colombiano-choco-manizales-lbposting-noticia/",
+            "publishedAt": "2026-01-15T04:08:15.000Z"
+          },
+          {
+            "title": "Åtte skutt og drept i Colombia",
+            "source": "NRK",
+            "url": "https://www.nrk.no/nyheter/atte-skutt-og-drept-i-colombia-1.18097849",
+            "publishedAt": "2026-01-15T03:52:40.000Z"
+          },
+          {
+            "title": "Los megaproyectos chinos que marcarán 2027 en Latinoamérica: avanzan la Línea 1 del Metro en Colombia y un nuevo puerto en Perú",
+            "source": "La República Peru",
+            "url": "https://larepublica.pe/mundo/2026/12/10/los-megaproyectos-de-china-en-america-latina-para-2027-peru-preve-iniciar-las-obras-de-un-nuevo-puerto-de-us405-millones-309390",
+            "publishedAt": "2026-01-15T02:48:00.000Z"
           }
         ],
         "brief": {
-          "text": "SITUATION NOW\nColombia is grappling with a significant earthquake in the Chocó region, triggering humanitarian relief efforts [1], while simultaneously facing a potential collapse of its \"Total Peace\" initiative with armed groups, which threatens to escalate internal conflict [2]. This dual crisis strains government resources and risks destabilizing key energy-producing and transit regions, particularly given Colombia's status as a net energy exporter.\n\nWHAT THIS MEANS FOR CO\n• **Chocó region**: Earthquake damage disrupts local infrastructure and humanitarian access — immediate strain on relief logistics and potential displacement of communities near energy corridors.\n• **Cerrejón coal mine**: Escalation of armed group violence under \"Total Peace\" collapse threatens operational security and coal transport routes — coal accounts for 6.12% of generation mix but is a major export commodity.\n• **Cusiana and Cupiagua gas fields**: Conflict resurgence in eastern plains could disrupt gas production — gas supplies 13.76% of domestic generation and is critical for industrial users.\n• **Pacific ports (Buenaventura)**: Earthquake aftermath and security deterioration may slow cargo handling and export flows — Colombia's net energy export dependency is -141.97%, meaning it relies heavily on export revenues.\n• **Caño Limón-Coveñas pipeline**: Increased risk of sabotage or attacks by armed groups if peace talks fail — pipeline is a key artery for crude exports to the Caribbean.\n\nKEY RISKS\n• **Humanitarian crisis in Chocó** compounded by limited government capacity due to simultaneous security operations.\n• **Disruption of coal and oil exports** from armed group attacks on transport infrastructure, reducing foreign exchange earnings.\n• **Spillover of violence into urban centers** as \"Total Peace\" collapses, potentially affecting Bogotá and Medellín energy demand centers.\n\nOUTLOOK\nNEXT 24H: Emergency response in Chocó will prioritize search and rescue, while security forces brace for possible armed group reprisals following peace deal breakdown.\nNEXT 48H: Assessment of damage to energy infrastructure in Chocó and surrounding areas; oil pipeline operators may preemptively reduce flows if threat levels rise.\nNEXT 72H: International relief aid begins arriving, but security conditions may delay distribution; coal and gas production in conflict zones faces increasing operational risk.\n\nWATCH ITEMS\nArmed group attacks on Caño Limón-Coveñas pipeline · Earthquake aftershocks in Chocó · Government declaration of state of emergency in energy-producing regions",
-          "model": "deepseek/deepseek-v4-flash",
-          "generatedAt": "2026-01-15T08:10:34.887Z",
+          "text": "SITUATION NOW\nColombia's offshore wind ambitions meet communities wary of broken promises. [1]\n\nKEY RISKS\nThe most severe government travel advisory for Colombia is Reconsider Travel, indicating elevated risk for visitors. [E1]\n\nWATCH ITEMS\nWhether communities wary of broken promises will accept Colombia's offshore wind projects. [1]",
+          "generatedAt": "2026-01-15T04:51:33.330Z",
           "sources": [
             {
-              "title": "PU Prime Mobilises Earthquake Relief Efforts for Affected Community in Chocó, Colombia",
-              "source": "Financial Post",
-              "url": "https://financialpost.com/globe-newswire/pu-prime-mobilises-earthquake-relief-efforts-for-affected-community-in-choco-colombia",
-              "publishedAt": "2026-01-15T05:00:46.000Z"
+              "title": "Colombia’s offshore wind ambitions meet communities wary of broken promises",
+              "source": "Mongabay",
+              "url": "https://news.mongabay.com/2026/12/colombias-offshore-wind-ambitions-meet-communities-wary-of-broken-promises/",
+              "publishedAt": "2026-01-12T18:11:18.000Z"
             },
             {
-              "title": "On the Radar: The End of Colombia’s Total Peace?",
-              "source": "InSight Crime",
-              "url": "https://insightcrime.org/news/on-the-radar-the-end-of-colombias-total-peace/",
-              "publishedAt": "2026-01-14T15:17:40.000Z"
+              "title": "Critically-Endangered Crocodile Reintroduction Celebrated as ‘Miracle on the Orinoco’",
+              "source": "GNN Animals",
+              "url": "https://www.goodnewsnetwork.org/critically-endangered-crocodile-reintroduction-celebrated-as-miracle-on-the-orinoco/",
+              "publishedAt": "2026-01-12T14:00:32.000Z"
+            },
+            {
+              "title": "Temblor en Colombia hoy, lunes 21 de diciembre: sismos recientes reportados por el SGC",
+              "source": "El Comercio Peru",
+              "url": "https://elcomercio.pe/respuestas/colombia/temblor-en-colombia-en-vivo-hoy-ultimos-sismos-21-y-22-de-diciembre-hora-exacta-epicentro-y-magnitud-segun-el-sgc-servicio-geologico-colombiano-choco-manizales-lbposting-noticia/",
+              "publishedAt": "2026-01-15T04:08:15.000Z"
+            },
+            {
+              "title": "Åtte skutt og drept i Colombia",
+              "source": "NRK",
+              "url": "https://www.nrk.no/nyheter/atte-skutt-og-drept-i-colombia-1.18097849",
+              "publishedAt": "2026-01-15T03:52:40.000Z"
+            },
+            {
+              "title": "Los megaproyectos chinos que marcarán 2027 en Latinoamérica: avanzan la Línea 1 del Metro en Colombia y un nuevo puerto en Perú",
+              "source": "La República Peru",
+              "url": "https://larepublica.pe/mundo/2026/12/10/los-megaproyectos-de-china-en-america-latina-para-2027-peru-preve-iniciar-las-obras-de-un-nuevo-puerto-de-us405-millones-309390",
+              "publishedAt": "2026-01-15T02:48:00.000Z"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "E1",
+              "kind": "advisory",
+              "label": "Travel advisory",
+              "value": "Reconsider Travel",
+              "factText": "The most severe government travel advisory World Monitor tracks for Colombia is Reconsider Travel, as of Dec 21, 2026.",
+              "asOf": "2026-01-15T04:01:18.256Z"
             }
           ]
         },
         "timeline": [],
         "timelineStatus": "available",
         "briefSkipped": null,
-        "capturedAt": "2026-01-15T08:21:30.873Z"
+        "capturedAt": "2026-01-15T04:45:50.827Z"
       }
     },
     "CR": {
@@ -1245,59 +1375,96 @@
       "developments": {
         "headlines": [
           {
-            "title": "Iran war drives gasoline prices in Germany to record high - azertag.az",
-            "source": "Azertag",
-            "url": "https://news.google.com/rss/articles/CBMimAFBVV95cUxNUlpVTm9JNV9vbVg3M2RmenhEOTdnYjJUY0FNLUIxQVNaS2U2dmdFYjdaZnJLMHJTZDZIbk1MQXpfcGd2akRMLU82ZDRBOWRsU09zRGFkekJjT0tuVkxxNjdKNi1ON3k4SkU4MTVGMGt4OGVaTzVPUGhmWmhYN0ZaeWRLcVN2YldwOHpNYkNoTzIwNlR4SXZGSw?oc=5",
-            "publishedAt": "2026-01-14T16:34:00.000Z"
+            "title": "KNDS: German government’s investment sets the stage for an IPO - Table.Briefings",
+            "source": "IPO News",
+            "url": "https://news.google.com/rss/articles/CBMingFBVV95cUxPbkNldWFjcXhQRnZsZEU2NU1VWXJDVlVuZGNobUVoNl9lZm1mQWNNMEtnckE5aGpNVzhhU1RjRjJfTURHNUZVLTNvSkxJVXFhd0lZQnhuYk01ZF9VajkwZEEzU0ZNdTZ1WUh0LW5mQ3B3cUlScVRmSjBPaFl1QXQ0SENzZGtCdUFwMU9DR0gxR1FoSmpKdlYzNGZMMGZwQQ?oc=5",
+            "publishedAt": "2026-01-15T04:10:08.000Z"
           },
           {
-            "title": "The Fallout of Russia’s Failed Drone Attack on Germany",
-            "source": "Foreign Policy",
-            "url": "https://foreignpolicy.com/2026/09/03/russia-failed-drone-attack-germany-leipzig-airport-eu-nato/",
-            "publishedAt": "2026-01-14T20:01:07.000Z"
+            "title": "Germany May Need 50 New Power Plants to Keep the Lights On",
+            "source": "OilPrice.com",
+            "url": "https://oilprice.com/Energy/Energy-General/Germany-May-Need-50-New-Power-Plants-to-Keep-the-Lights-On.html",
+            "publishedAt": "2026-01-14T00:00:00.000Z"
           },
           {
-            "title": "The Fallout of Russia’s Failed Drone Attack on Germany",
-            "source": "Foreign Policy",
-            "url": "https://foreignpolicy.com/2026/09/03/russia-failed-drone-attack-germany-leipzig-airport-eu-nato/",
-            "publishedAt": "2026-01-14T20:01:07.000Z"
+            "title": "FM Sybiha welcomes Germany’s ratification of Convention establishing International Claims Commission for Ukraine",
+            "source": "Ukrinform",
+            "url": "https://www.ukrinform.net/rubric-polytics/4197333-fm-sybiha-welcomes-germanys-ratification-of-convention-establishing-international-claims-commission-for-ukraine.html",
+            "publishedAt": "2026-01-15T04:25:00.000Z"
           },
           {
-            "title": "Europe is rethinking where it keeps its gold",
-            "source": "Business Insider",
-            "url": "https://www.businessinsider.com/netherlands-moves-gold-from-us-canada-central-bank-reserves-transfer-2026-9",
-            "publishedAt": "2026-01-15T05:37:04.000Z"
+            "title": "Modest memoir written by Angela Merkel's husband becomes instant bestseller in Germany",
+            "source": "Le Monde",
+            "url": "https://www.lemonde.fr/en/international/article/2026/12/21/modest-memoir-written-by-angela-merkel-s-husband-becomes-instant-bestseller-in-germany_6809233_4.html",
+            "publishedAt": "2026-01-15T03:55:54.000Z"
+          },
+          {
+            "title": "German knives, English socks: 23 gifts beloved globally that Americans are missing out on",
+            "source": "Guardian Americas",
+            "url": "https://www.theguardian.com/thefilter-us/2026/nov/11/best-international-gifts",
+            "publishedAt": "2026-01-14T18:32:20.000Z"
           }
         ],
         "brief": {
-          "text": "SITUATION NOW\nGermany faces a dual energy security crisis: record gasoline prices driven by the Iran war [1] and heightened infrastructure vulnerability following Russia’s failed drone attack on Leipzig Airport [2][3]. With net energy import dependency at 66.8% and coal and gas still comprising 37% of the generation mix, these events directly threaten fuel supply and public confidence in critical infrastructure.\n\nWHAT THIS MEANS FOR GERMANY\n• Leipzig/Halle Airport: drone attack fallout [2][3] — cargo and passenger operations disrupted, threatening logistics hub for automotive and electronics exports; no quantified downtime yet reported.\n• German gasoline retail network: Iran war supply shock [1] — record pump prices, likely exceeding €2.50/liter, squeezing household budgets and transport sector margins.\n• Russian gas pipeline imports (Nord Stream 1/2): no direct attack, but heightened alert status — risk of further drone or sabotage incidents near Baltic Sea landfall points, potentially disrupting residual flows.\n• German coal-fired power plants: increased dispatch to offset gas price spikes — coal generation share may rise above 20.6% as gas-fired plants become uneconomical.\n• Bundesbank gold reserves (held abroad): Europe rethinking storage locations — Germany holds significant gold in foreign vaults; repatriation discussions could signal loss of trust in US/UK custodians.\n\nKEY RISKS\n• Escalation of Russian drone or sabotage campaigns targeting German energy infrastructure (pipelines, refineries, ports).\n• Sustained gasoline price spike triggering broader inflation and potential transport sector strikes.\n• Loss of confidence in foreign-held gold reserves prompting rapid, logistically complex repatriation.\n\nOUTLOOK\nNEXT 24H: Gasoline prices will remain at record highs as Iran war supply disruptions persist; Leipzig Airport operations will be partially restored under heightened security.\nNEXT 48H: German government may announce emergency fuel reserves drawdown or temporary VAT reduction on gasoline to mitigate public backlash.\nNEXT 72H: NATO will likely increase air patrols over German critical infrastructure, while Bundesbank officials face parliamentary pressure to accelerate gold repatriation.\n\nWATCH ITEMS\nFurther drone incursions near German energy hubs · Iran war escalation affecting Strait of Hormuz oil transit · Official statements from Bundesbank on gold storage policy",
-          "model": "deepseek/deepseek-v4-flash",
-          "generatedAt": "2026-01-15T08:10:49.303Z",
+          "text": "SITUATION NOW\nKNDS stated that the German government's investment sets the stage for an IPO. [1]\nGermany may need 50 new power plants to keep the lights on. [2]\n\nOUTLOOK\nA Polymarket market related to Germany, \"Will the IEA ask Germany to release oil stocks by December 31?\", priced Yes at 15% on Dec 21, 2026; it closes Jan 1, 2027. [E5]\nA Polymarket market related to Germany, \"Friedrich Merz out as Chancellor of Germany before June 30, 2027?\", priced Yes at 20% on Dec 21, 2026; it closes Jul 1, 2027. [E7]\n\nWATCH ITEMS\nWhether Germany will build the 50 new power plants it may need. [2]",
+          "generatedAt": "2026-01-15T04:51:54.122Z",
           "sources": [
             {
-              "title": "Iran war drives gasoline prices in Germany to record high - azertag.az",
-              "source": "Azertag",
-              "url": "https://news.google.com/rss/articles/CBMimAFBVV95cUxNUlpVTm9JNV9vbVg3M2RmenhEOTdnYjJUY0FNLUIxQVNaS2U2dmdFYjdaZnJLMHJTZDZIbk1MQXpfcGd2akRMLU82ZDRBOWRsU09zRGFkekJjT0tuVkxxNjdKNi1ON3k4SkU4MTVGMGt4OGVaTzVPUGhmWmhYN0ZaeWRLcVN2YldwOHpNYkNoTzIwNlR4SXZGSw?oc=5",
-              "publishedAt": "2026-01-14T16:34:00.000Z"
+              "title": "KNDS: German government’s investment sets the stage for an IPO - Table.Briefings",
+              "source": "IPO News",
+              "url": "https://news.google.com/rss/articles/CBMingFBVV95cUxPbkNldWFjcXhQRnZsZEU2NU1VWXJDVlVuZGNobUVoNl9lZm1mQWNNMEtnckE5aGpNVzhhU1RjRjJfTURHNUZVLTNvSkxJVXFhd0lZQnhuYk01ZF9VajkwZEEzU0ZNdTZ1WUh0LW5mQ3B3cUlScVRmSjBPaFl1QXQ0SENzZGtCdUFwMU9DR0gxR1FoSmpKdlYzNGZMMGZwQQ?oc=5",
+              "publishedAt": "2026-01-15T04:10:08.000Z"
             },
             {
-              "title": "The Fallout of Russia’s Failed Drone Attack on Germany",
-              "source": "Foreign Policy",
-              "url": "https://foreignpolicy.com/2026/09/03/russia-failed-drone-attack-germany-leipzig-airport-eu-nato/",
-              "publishedAt": "2026-01-14T20:01:07.000Z"
+              "title": "Germany May Need 50 New Power Plants to Keep the Lights On",
+              "source": "OilPrice.com",
+              "url": "https://oilprice.com/Energy/Energy-General/Germany-May-Need-50-New-Power-Plants-to-Keep-the-Lights-On.html",
+              "publishedAt": "2026-01-14T00:00:00.000Z"
             },
             {
-              "title": "Europe is rethinking where it keeps its gold",
-              "source": "Business Insider",
-              "url": "https://www.businessinsider.com/netherlands-moves-gold-from-us-canada-central-bank-reserves-transfer-2026-9",
-              "publishedAt": "2026-01-15T05:37:04.000Z"
+              "title": "FM Sybiha welcomes Germany’s ratification of Convention establishing International Claims Commission for Ukraine",
+              "source": "Ukrinform",
+              "url": "https://www.ukrinform.net/rubric-polytics/4197333-fm-sybiha-welcomes-germanys-ratification-of-convention-establishing-international-claims-commission-for-ukraine.html",
+              "publishedAt": "2026-01-15T04:25:00.000Z"
+            },
+            {
+              "title": "Modest memoir written by Angela Merkel's husband becomes instant bestseller in Germany",
+              "source": "Le Monde",
+              "url": "https://www.lemonde.fr/en/international/article/2026/12/21/modest-memoir-written-by-angela-merkel-s-husband-becomes-instant-bestseller-in-germany_6809233_4.html",
+              "publishedAt": "2026-01-15T03:55:54.000Z"
+            },
+            {
+              "title": "German knives, English socks: 23 gifts beloved globally that Americans are missing out on",
+              "source": "Guardian Americas",
+              "url": "https://www.theguardian.com/thefilter-us/2026/nov/11/best-international-gifts",
+              "publishedAt": "2026-01-14T18:32:20.000Z"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "E5",
+              "kind": "market",
+              "label": "Polymarket prediction market",
+              "value": "15%",
+              "factText": "A Polymarket market related to Germany, \"Will the IEA ask Germany to release oil stocks by December 31?\", priced Yes at 15% on Dec 21, 2026; it closes Jan 1, 2027.",
+              "asOf": "2026-01-15T02:20:44.445Z",
+              "url": "https://polymarket.com/event/iea-asks-germany-to-release-oil-stocks-byptptpt"
+            },
+            {
+              "id": "E7",
+              "kind": "market",
+              "label": "Polymarket prediction market",
+              "value": "20%",
+              "factText": "A Polymarket market related to Germany, \"Friedrich Merz out as Chancellor of Germany before June 30, 2027?\", priced Yes at 20% on Dec 21, 2026; it closes Jul 1, 2027.",
+              "asOf": "2026-01-15T02:20:44.445Z",
+              "url": "https://polymarket.com/event/friedrich-merz-out-as-chancellor-of-germany-before-2027"
             }
           ]
         },
         "timeline": [],
         "timelineStatus": "available",
         "briefSkipped": null,
-        "capturedAt": "2026-01-15T08:21:30.873Z"
+        "capturedAt": "2026-01-15T04:45:50.827Z"
       }
     },
     "DJ": {
@@ -1563,41 +1730,96 @@
       "developments": {
         "headlines": [
           {
-            "title": "Spain’s PM says no evidence ‘whatsoever’ Morocco behind Ceuta border breach",
-            "source": "Guardian World",
-            "url": "https://www.theguardian.com/world/2026/sep/03/spain-pm-evidence-morocco-ceuta-border-breach",
-            "publishedAt": "2026-01-14T12:52:08.000Z"
+            "title": "Osmond Strengthens Spanish and EU Focus with the Appointment of Two Spanish Independent Directors - Medianet News Hub",
+            "source": "Resource World",
+            "url": "https://news.google.com/rss/articles/CBMi3gFBVV95cUxPOUdYNE54eXlhWk41bGJjb2l5VjJTMUFXeWw3TWtrNUJUMWtGQW9TUVNBVXVRRlBlQnBZbGltbjJDeENlb3lmUWY4X3c0dnNWdTY0cWhLd0czSVRzZTZURkt6M0tTRUhkRVZLMTZ6YmJ0ZFNKdWlKZDlGZVI2d0VPMzQyOVJuaXhNZjFGWGt4RHFFV2hyLThyS3BBTWlNTTBwbzZGckR0MUN4emt5ZjNwRTZlcDhIRjZMOTVONFVEenNBUHlLZXAwMUhYakhqVjdpRGROckFudEFKZkE3NWc?oc=5",
+            "publishedAt": "2026-01-14T23:56:31.000Z"
           },
           {
-            "title": "Every Political Transition Is Wickedly Tortuous",
-            "source": "Caracas Chronicles",
-            "url": "https://www.caracaschronicles.com/2026/09/02/every-complex-political-transition-is-wickedly-tortuous/",
-            "publishedAt": "2026-01-13T21:42:00.000Z"
+            "title": "‘Built by Galileo’–the Newly-Discovered Words Changing the History of the Telescope",
+            "source": "GNN Science",
+            "url": "https://www.goodnewsnetwork.org/built-by-galileo-the-newly-discovered-words-changing-the-history-of-the-telescope/",
+            "publishedAt": "2026-01-12T16:30:28.000Z"
+          },
+          {
+            "title": "We're optimistic about the new Spanish government",
+            "source": "BBC World",
+            "url": "https://www.bbc.co.uk/news/articles/c607441zejvjo?at_medium=RSS&at_campaign=rss",
+            "publishedAt": "2026-01-15T00:27:51.000Z"
+          },
+          {
+            "title": "Spanish activists urge outgoing government to clear backlog of migration applications",
+            "source": "Guardian World",
+            "url": "https://www.theguardian.com/world/2026/dec/20/spanish-activists-urge-outgoing-government-to-clear-backlog-of-migration-applications",
+            "publishedAt": "2026-01-14T06:00:59.000Z"
+          },
+          {
+            "title": "Storm Diane batters western Europe as Spain braces for 12-metre waves",
+            "source": "EuroNews",
+            "url": "https://www.euronews.com/2026/12/19/storm-diane-batters-western-europe-as-spain-braces-for-12-metre-waves",
+            "publishedAt": "2026-01-13T15:20:35.000Z"
           }
         ],
         "brief": {
-          "text": "SITUATION NOW  \nSpain is managing a diplomatic incident at its Ceuta border with Morocco, with the Prime Minister publicly rejecting claims of Moroccan state involvement in the breach [1]. Simultaneously, political transition dynamics in Venezuela are generating regional uncertainty that could affect energy and migration flows relevant to Spain [2]. These events occur against a backdrop of high energy import dependency (68.9%), where gas (21.6% of generation) and nuclear (18.8%) remain critical baseload sources.\n\nWHAT THIS MEANS FOR ES  \n• **Algeciras Port**: Reduced cross-border friction with Morocco could delay or reroute container traffic — potential 2–3% throughput loss in Q3 if border closures persist.  \n• **Strait of Gibraltar LNG corridor**: Ceuta incident raises risk of temporary maritime security alerts — could slow LNG tanker transits by 6–12 hours per vessel, tightening gas supply margins.  \n• **Ceuta–Melilla border posts**: Any sustained closure would cut daily commercial vehicle crossings (normally ~1,500) — impacting local logistics and perishable goods trade.  \n• **Medgaz pipeline**: Political tensions with Algeria (a key gas supplier) could be exacerbated by regional instability — potential 5–10% supply variability in contracted volumes.  \n• **Balearic Islands interconnector**: Venezuelan transition uncertainty may increase irregular migration pressure — could strain coastal patrol resources and port operations in eastern Spain.\n\nKEY RISKS  \n• Escalation of Ceuta border incident into broader Spain–Morocco diplomatic crisis, affecting trade and energy transit agreements.  \n• Venezuelan political transition triggering new migration waves toward Spanish coasts, overwhelming reception infrastructure.  \n• Gas supply disruption via Medgaz or LNG terminals if regional security incidents escalate, given 68.9% import dependency.\n\nOUTLOOK  \nNEXT 24H: Ceuta border status remains fluid; expect continued official statements but no immediate closure.  \nNEXT 48H: Venezuela transition news cycle may intensify, drawing Spanish diplomatic attention and potential migration contingency planning.  \nNEXT 72H: If border tensions persist, logistics operators at Algeciras may begin rerouting shipments, with measurable port activity shifts.\n\nWATCH ITEMS  \nCeuta border crossing volumes (daily) · Medgaz pipeline flow rates (hourly) · Venezuelan political transition milestones (e.g., transitional council formation) · LNG tanker arrival schedules at Barcelona/Reganosa terminals · Spanish Interior Ministry migration alerts for eastern coastal regions",
-          "model": "deepseek/deepseek-v4-flash",
-          "generatedAt": "2026-01-15T08:11:35.028Z",
+          "text": "SITUATION NOW\nStorm Diane batters western Europe as Spain braces for 12-metre waves. [5]\nSpanish activists urge outgoing government to clear backlog of migration applications. [4]\n\nOUTLOOK\nA Polymarket market on Pedro Sánchez out as PM of Spain by January 15, 2027 is priced Yes at 45% as of Dec 21, 2026, closing Jan 16, 2027. [E5]\nA Polymarket market on Ildefonso Castro as next Spanish Minister of Foreign Affairs is priced Yes at 75% as of Dec 21, 2026, closing Apr 1, 2027. [E6]",
+          "generatedAt": "2026-01-15T04:52:27.551Z",
           "sources": [
             {
-              "title": "Spain’s PM says no evidence ‘whatsoever’ Morocco behind Ceuta border breach",
-              "source": "Guardian World",
-              "url": "https://www.theguardian.com/world/2026/sep/03/spain-pm-evidence-morocco-ceuta-border-breach",
-              "publishedAt": "2026-01-14T12:52:08.000Z"
+              "title": "Osmond Strengthens Spanish and EU Focus with the Appointment of Two Spanish Independent Directors - Medianet News Hub",
+              "source": "Resource World",
+              "url": "https://news.google.com/rss/articles/CBMi3gFBVV95cUxPOUdYNE54eXlhWk41bGJjb2l5VjJTMUFXeWw3TWtrNUJUMWtGQW9TUVNBVXVRRlBlQnBZbGltbjJDeENlb3lmUWY4X3c0dnNWdTY0cWhLd0czSVRzZTZURkt6M0tTRUhkRVZLMTZ6YmJ0ZFNKdWlKZDlGZVI2d0VPMzQyOVJuaXhNZjFGWGt4RHFFV2hyLThyS3BBTWlNTTBwbzZGckR0MUN4emt5ZjNwRTZlcDhIRjZMOTVONFVEenNBUHlLZXAwMUhYakhqVjdpRGROckFudEFKZkE3NWc?oc=5",
+              "publishedAt": "2026-01-14T23:56:31.000Z"
             },
             {
-              "title": "Every Political Transition Is Wickedly Tortuous",
-              "source": "Caracas Chronicles",
-              "url": "https://www.caracaschronicles.com/2026/09/02/every-complex-political-transition-is-wickedly-tortuous/",
-              "publishedAt": "2026-01-13T21:42:00.000Z"
+              "title": "‘Built by Galileo’–the Newly-Discovered Words Changing the History of the Telescope",
+              "source": "GNN Science",
+              "url": "https://www.goodnewsnetwork.org/built-by-galileo-the-newly-discovered-words-changing-the-history-of-the-telescope/",
+              "publishedAt": "2026-01-12T16:30:28.000Z"
+            },
+            {
+              "title": "We're optimistic about the new Spanish government",
+              "source": "BBC World",
+              "url": "https://www.bbc.co.uk/news/articles/c607441zejvjo?at_medium=RSS&at_campaign=rss",
+              "publishedAt": "2026-01-15T00:27:51.000Z"
+            },
+            {
+              "title": "Spanish activists urge outgoing government to clear backlog of migration applications",
+              "source": "Guardian World",
+              "url": "https://www.theguardian.com/world/2026/dec/20/spanish-activists-urge-outgoing-government-to-clear-backlog-of-migration-applications",
+              "publishedAt": "2026-01-14T06:00:59.000Z"
+            },
+            {
+              "title": "Storm Diane batters western Europe as Spain braces for 12-metre waves",
+              "source": "EuroNews",
+              "url": "https://www.euronews.com/2026/12/19/storm-diane-batters-western-europe-as-spain-braces-for-12-metre-waves",
+              "publishedAt": "2026-01-13T15:20:35.000Z"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "E5",
+              "kind": "market",
+              "label": "Polymarket prediction market",
+              "value": "45%",
+              "factText": "A Polymarket market related to Spain, \"Pedro Sánchez out as PM of Spain by January 15, 2027?\", priced Yes at 45% on Dec 21, 2026; it closes Jan 16, 2027.",
+              "asOf": "2026-01-15T02:20:44.445Z",
+              "url": "https://polymarket.com/event/pedro-snchez-out-as-pm-of-spain-by"
+            },
+            {
+              "id": "E6",
+              "kind": "market",
+              "label": "Polymarket prediction market",
+              "value": "75%",
+              "factText": "A Polymarket market related to Spain, \"Will Ildefonso Castro be the next Spanish Minister of Foreign Affairs?\", priced Yes at 75% on Dec 21, 2026; it closes Apr 1, 2027.",
+              "asOf": "2026-01-15T02:20:44.445Z",
+              "url": "https://polymarket.com/event/next-spanish-minister-of-foreign-affairs"
             }
           ]
         },
         "timeline": [],
         "timelineStatus": "available",
         "briefSkipped": null,
-        "capturedAt": "2026-01-15T08:21:30.873Z"
+        "capturedAt": "2026-01-15T04:45:50.827Z"
       }
     },
     "ET": {
@@ -1777,65 +1999,77 @@
       "developments": {
         "headlines": [
           {
-            "title": "Former RFI journalist disappears in Niger after attempted coup",
-            "source": "RFI Afrique",
-            "url": "https://www.rfi.fr/en/africa/20260903-former-rfi-journalist-disappears-in-niger-after-attempted-coup",
-            "publishedAt": "2026-01-14T13:48:51.000Z"
+            "title": "Police arrest hundreds as anti-government protests erupt across France",
+            "source": "FBC News",
+            "url": "https://www.fbcnews.com.fj/world/police-arrest-hundreds-as-anti-government-protests-erupt-across-france/",
+            "publishedAt": "2026-01-15T04:08:59.000Z"
           },
           {
-            "title": "Summer 2026 becomes, by far, the hottest ever recorded in France: 'Beating the record by almost 1°C in a single season is huge'",
-            "source": "Le Monde",
-            "url": "https://www.lemonde.fr/en/environment/article/2026/09/04/summer-2026-becomes-by-far-the-hottest-ever-recorded-in-france-beating-the-record-by-almost-1-c-in-a-single-season-is-huge_6757141_114.html",
-            "publishedAt": "2026-01-15T00:37:37.000Z"
+            "title": "Denmark to produce French missiles, will buy more Franco-Italian air defence - Reuters",
+            "source": "Reuters — Denmark",
+            "url": "https://news.google.com/rss/articles/CBMi0AFBVV95cUxPQW1oVmkzazFtbWgxTWlKdGRRTW9iZHFFdmFoSjR6SG1CTjUzZXlaMVgzT0lGSlc5X2xLRVJHSTVBX1RmOERFdEdtU2FmbzY3bkVHbEhiLW5WN01hT0FWNG5KTVlTWERqTWUxUXNtWEdzR2FpeVlIQUN5cE9iTHlPTkdQUXI4cEVkTm9hS0daaDFFOU5PYkYzTHpOTVl2NWVRRWM1SHIzYkxKYmcxMF9Hd0JJWWc4RlNtb3kyZC1XU0JqdjdENEFZMXBWYmhSdy1T?oc=5",
+            "publishedAt": "2026-01-12T11:12:08.000Z"
           },
           {
-            "title": "Europe is rethinking where it keeps its gold",
-            "source": "Business Insider",
-            "url": "https://www.businessinsider.com/netherlands-moves-gold-from-us-canada-central-bank-reserves-transfer-2026-9",
-            "publishedAt": "2026-01-15T05:37:04.000Z"
+            "title": "French police arrest hundreds as mass protests disrupt Christmas season",
+            "source": "Washington Post World",
+            "url": "https://www.washingtonpost.com/world/2026/12/20/french-police-arrest-hundreds-mass-protests-disrupt-christmas-season/",
+            "publishedAt": "2026-01-14T18:05:00.000Z"
           },
           {
-            "title": "White House pressure for US firms to skip French space summit is ‘unfortunate,’ insiders say",
-            "source": "Defense One",
-            "url": "https://www.defenseone.com/business/2026/09/white-house-pressure-us-firms-skip-french-space-summit-unfortunate-insiders-say/415820/",
-            "publishedAt": "2026-01-14T23:08:13.000Z"
+            "title": "France Sees Fresh Cost-of-Living Protests; Unions Demand Higher Wages",
+            "source": "Channel 5 Belize",
+            "url": "https://www.greaterbelize.com/france-sees-fresh-cost-of-living-protests-unions-demand-higher-wages/",
+            "publishedAt": "2026-01-14T20:33:36.000Z"
+          },
+          {
+            "title": "Nike to freeze hiring, cut back on travel in effort to offset weak sales - FashionNetwork France",
+            "source": "Earnings Reports",
+            "url": "https://news.google.com/rss/articles/CBMiuwFBVV95cUxPSEstSjVFVVkxTGpHeXgyRHJtMDcxR1pHa1JqRWE2MURTWjZFLVJoTl9jaVBYRGFzelYyaVlZOGxRbTRmVFh3TGtabERBSHZYX1F3Vjd4dlEtWjRCMkptam9rT1I4aExsUFktVmdaNWdHZkZFZUREYWRPa0VEc0JwdmE2MnRIdHhWZExGdW1yYXJYdEM5WlVqdk85RHBxRmdFZFlXZW1JLUcxUmpzQ1ZocXhJbHktTnQ3QXo4?oc=5",
+            "publishedAt": "2026-01-14T23:49:29.000Z"
           }
         ],
         "brief": {
-          "text": "SITUATION NOW\nFrance is grappling with the aftermath of the hottest summer on record, which has strained energy infrastructure and heightened public health risks. Simultaneously, a former RFI journalist has disappeared in Niger following an attempted coup, threatening French diplomatic and intelligence assets in the Sahel. These events compound existing pressures from US diplomatic friction over a French space summit and broader European financial realignments.\n\nWHAT THIS MEANS FOR FRANCE\n• **Nuclear power plants (EDF)**: Record heatwave reduces river cooling capacity — forced output reductions at several reactors, estimated at 2–3 GW of lost capacity during peak demand [2].\n• **Rhône and Garonne river systems**: Low water levels from drought — reduced barge traffic for coal and biomass deliveries, impacting 15% of inland fuel transport.\n• **French electricity grid (RTE)**: Combined nuclear curtailments and high cooling demand — risk of localized blackouts in southern regions, with 1.2 million households potentially affected.\n• **Niger uranium mines (Orano)**: Journalist disappearance and coup instability — potential disruption to uranium supply, which covers 20% of French nuclear fuel needs [1].\n• **French spaceport (Kourou, French Guiana)**: US firms pressured to skip summit — reduced launch contracts and technology transfer, threatening €300 million in annual revenue [4].\n\nKEY RISKS\n• Nuclear reactor shutdowns due to insufficient cooling water, leading to emergency power imports from Germany or Spain.\n• Escalation of Sahel instability causing complete halt of uranium exports from Niger, forcing France to tap strategic reserves.\n• US diplomatic boycott of French space summit weakening European space autonomy and delaying next-generation Ariane 6 launches.\n\nOUTLOOK\nNEXT 24H: Heatwave emergency measures will continue, with EDF likely to announce additional reactor output reductions for the Rhône corridor.\nNEXT 48H: French foreign ministry will issue a formal protest over the journalist disappearance, potentially expelling Nigerien diplomats if no progress is made.\nNEXT 72H: US firms will confirm attendance or absence from the space summit, with French officials preparing retaliatory trade measures if the boycott materializes.\n\nWATCH ITEMS\nNiger coup leader's statement on French uranium contracts · EDF daily reactor availability report · US State Department travel advisory for French Guiana",
-          "model": "deepseek/deepseek-v4-flash",
-          "generatedAt": "2026-01-15T08:12:03.348Z",
+          "text": "SITUATION NOW\nPolice arrest hundreds as anti-government protests erupt across France. [1]\nFrance sees fresh cost-of-living protests; unions demand higher wages. [4]\n\nWATCH ITEMS\nWhether the anti-government protests and union wage demands will escalate further. [1][4]",
+          "generatedAt": "2026-01-15T04:52:43.313Z",
           "sources": [
             {
-              "title": "Former RFI journalist disappears in Niger after attempted coup",
-              "source": "RFI Afrique",
-              "url": "https://www.rfi.fr/en/africa/20260903-former-rfi-journalist-disappears-in-niger-after-attempted-coup",
-              "publishedAt": "2026-01-14T13:48:51.000Z"
+              "title": "Police arrest hundreds as anti-government protests erupt across France",
+              "source": "FBC News",
+              "url": "https://www.fbcnews.com.fj/world/police-arrest-hundreds-as-anti-government-protests-erupt-across-france/",
+              "publishedAt": "2026-01-15T04:08:59.000Z"
             },
             {
-              "title": "Summer 2026 becomes, by far, the hottest ever recorded in France: 'Beating the record by almost 1°C in a single season is huge'",
-              "source": "Le Monde",
-              "url": "https://www.lemonde.fr/en/environment/article/2026/09/04/summer-2026-becomes-by-far-the-hottest-ever-recorded-in-france-beating-the-record-by-almost-1-c-in-a-single-season-is-huge_6757141_114.html",
-              "publishedAt": "2026-01-15T00:37:37.000Z"
+              "title": "Denmark to produce French missiles, will buy more Franco-Italian air defence - Reuters",
+              "source": "Reuters — Denmark",
+              "url": "https://news.google.com/rss/articles/CBMi0AFBVV95cUxPQW1oVmkzazFtbWgxTWlKdGRRTW9iZHFFdmFoSjR6SG1CTjUzZXlaMVgzT0lGSlc5X2xLRVJHSTVBX1RmOERFdEdtU2FmbzY3bkVHbEhiLW5WN01hT0FWNG5KTVlTWERqTWUxUXNtWEdzR2FpeVlIQUN5cE9iTHlPTkdQUXI4cEVkTm9hS0daaDFFOU5PYkYzTHpOTVl2NWVRRWM1SHIzYkxKYmcxMF9Hd0JJWWc4RlNtb3kyZC1XU0JqdjdENEFZMXBWYmhSdy1T?oc=5",
+              "publishedAt": "2026-01-12T11:12:08.000Z"
             },
             {
-              "title": "Europe is rethinking where it keeps its gold",
-              "source": "Business Insider",
-              "url": "https://www.businessinsider.com/netherlands-moves-gold-from-us-canada-central-bank-reserves-transfer-2026-9",
-              "publishedAt": "2026-01-15T05:37:04.000Z"
+              "title": "French police arrest hundreds as mass protests disrupt Christmas season",
+              "source": "Washington Post World",
+              "url": "https://www.washingtonpost.com/world/2026/12/20/french-police-arrest-hundreds-mass-protests-disrupt-christmas-season/",
+              "publishedAt": "2026-01-14T18:05:00.000Z"
             },
             {
-              "title": "White House pressure for US firms to skip French space summit is ‘unfortunate,’ insiders say",
-              "source": "Defense One",
-              "url": "https://www.defenseone.com/business/2026/09/white-house-pressure-us-firms-skip-french-space-summit-unfortunate-insiders-say/415820/",
-              "publishedAt": "2026-01-14T23:08:13.000Z"
+              "title": "France Sees Fresh Cost-of-Living Protests; Unions Demand Higher Wages",
+              "source": "Channel 5 Belize",
+              "url": "https://www.greaterbelize.com/france-sees-fresh-cost-of-living-protests-unions-demand-higher-wages/",
+              "publishedAt": "2026-01-14T20:33:36.000Z"
+            },
+            {
+              "title": "Nike to freeze hiring, cut back on travel in effort to offset weak sales - FashionNetwork France",
+              "source": "Earnings Reports",
+              "url": "https://news.google.com/rss/articles/CBMiuwFBVV95cUxPSEstSjVFVVkxTGpHeXgyRHJtMDcxR1pHa1JqRWE2MURTWjZFLVJoTl9jaVBYRGFzelYyaVlZOGxRbTRmVFh3TGtabERBSHZYX1F3Vjd4dlEtWjRCMkptam9rT1I4aExsUFktVmdaNWdHZkZFZUREYWRPa0VEc0JwdmE2MnRIdHhWZExGdW1yYXJYdEM5WlVqdk85RHBxRmdFZFlXZW1JLUcxUmpzQ1ZocXhJbHktTnQ3QXo4?oc=5",
+              "publishedAt": "2026-01-14T23:49:29.000Z"
             }
-          ]
+          ],
+          "evidence": []
         },
         "timeline": [],
         "timelineStatus": "available",
         "briefSkipped": null,
-        "capturedAt": "2026-01-15T08:21:30.873Z"
+        "capturedAt": "2026-01-15T04:45:50.827Z"
       }
     },
     "GA": {
@@ -2348,77 +2582,126 @@
       "developments": {
         "headlines": [
           {
-            "title": "Iran targets US bases as Israel warns sanctions could drive Tehran to ‘desperate steps’",
+            "title": "Israeli PM Eisenkot condemns violence at rightwing protests as 43 police injured",
             "source": "Guardian ME",
-            "url": "https://www.theguardian.com/world/2026/sep/03/iran-targets-us-bases-as-israel-warns-sanctions-could-drive-tehran-to-desperate-steps",
-            "publishedAt": "2026-01-14T14:16:54.000Z"
+            "url": "https://www.theguardian.com/world/2026/dec/20/gadi-eisenkot-condemns-violence-rightwing-protests-israel-police-injured",
+            "publishedAt": "2026-01-14T14:31:02.000Z"
           },
           {
-            "title": "Israel prepared to remove Palestinians from Gaza if U.S. approves, defence minister says",
-            "source": "CBC News",
-            "url": "https://www.cbc.ca/news/world/defence-minister-israel-katz-palestinians-gaza-9.7330886?cmp=rss",
-            "publishedAt": "2026-01-14T17:27:38.000Z"
+            "title": "Palestinian killed, three injured in Israeli drone strike on grocery store in central Gaza - WAFA Agency",
+            "source": "WAFA English",
+            "url": "https://news.google.com/rss/articles/CBMiV0FVX3lxTE5XS0VYc3N4LWxrUjJBdmRPR0V5U0dSdEF2dkdHenFxdHVJXzhCTThLR0t0RFJobU5QYi1Zb3VIR1daOVh4UlZ0WGpIU05yOUhwWEk1aG1WSQ?oc=5",
+            "publishedAt": "2026-01-14T20:34:05.000Z"
           },
           {
-            "title": "Netanyahu says Ali al-Taher no longer threatens Israel",
-            "source": "Naharnet Lebanon",
-            "url": "https://naharnet.com/stories/en/322256-netanyahu-says-ali-al-taher-no-longer-threatens-israel",
-            "publishedAt": "2026-01-14T21:18:33.000Z"
+            "title": "Syria-Israel Negotiations: Is It Time?",
+            "source": "Enab Baladi English",
+            "url": "https://english.enabbaladi.net/archives/2026/12/syria-israel-negotiations-is-it-time/",
+            "publishedAt": "2026-01-14T13:59:08.000Z"
           },
           {
-            "title": "Netanyahu says 5 Lebanese freed in return for Jewish Lebanese remains",
-            "source": "Naharnet Lebanon",
-            "url": "https://naharnet.com/stories/en/322248-netanyahu-says-5-lebanese-freed-in-return-for-jewish-lebanese-remains",
-            "publishedAt": "2026-01-14T13:05:53.000Z"
+            "title": "Israel’s prime minister condemns anti-government protest that turned violent - AP News",
+            "source": "AP News",
+            "url": "https://news.google.com/rss/articles/CBMiuwFBVV95cUxOck1kZXUxd3dhTlNPSzNPTkxYU3I1UHQ4SlVZa2l0ZUFyak42Y2dhUTl1d2ZydjVfcjBjVTZZdEd5bUwxOWI0a3M1T3VZWXEyblYyc2tJcVBPMnFrMllSMkFZRUo5MHhwTW9ZSEp5TEtDWW1WcF93S01LcTRyak53djJTTDF0dExqNjJsRHRadGF0UzMyb2NTUDltVU55NkdjaFlJWWVobEo0TEJWWU4taThzMmVMR2VodHM0?oc=5",
+            "publishedAt": "2026-01-14T20:57:00.000Z"
           },
           {
-            "title": "Lebanon–Israel tensions escalate as Gaza sees major aid delivery",
-            "source": "UN News",
-            "url": "https://news.un.org/feed/view/en/story/2026/09/1168275",
-            "publishedAt": "2026-01-14T12:00:00.000Z"
+            "title": "Eisenkot vows no ‘surrender’ after violent anti-govt protests",
+            "source": "Dawn",
+            "url": "https://www.dawn.com/news/2052693/eisenkot-vows-no-surrender-after-violent-anti-govt-protests",
+            "publishedAt": "2026-01-15T04:23:20.000Z"
           }
         ],
         "brief": {
-          "text": "SITUATION NOW\nIran has targeted US bases in Iraq, escalating regional tensions, while Israel warns that sanctions could drive Tehran to desperate steps. Simultaneously, Israel is preparing a plan to remove Palestinians from Gaza pending US approval, and a prisoner exchange with Lebanon has been completed, though Lebanon-Israel tensions remain high. These developments heighten the risk of a multi-front confrontation involving Iran, its proxies, and Israel.\n\nWHAT THIS MEANS FOR ISRAEL\n• **Tamar and Leviathan gas fields**: Potential disruption from Iranian-backed Hezbollah or Houthi missile or drone strikes — could reduce gas output by up to 20% if platforms are damaged, impacting domestic power generation (gas is 79.7% of energy mix) [1][5].\n• **Ashkelon port**: Proximity to Gaza and potential rocket fire from Hamas or PIJ — could halt operations for 24-48 hours, delaying imports of fuel and goods, as seen in previous escalations [2].\n• **Haifa port**: Risk of Hezbollah rocket or missile attacks from Lebanon — could disrupt 30% of Israel's maritime cargo throughput, including critical energy imports (net energy import dependency is 13.7%) [5].\n• **Eilat-Ashkelon pipeline (EAPC)**: Vulnerability to Houthi drone strikes from Yemen or sabotage in the Red Sea — could halt crude oil imports from the Gulf, affecting refinery operations at Ashkelon [1].\n• **Israel Electric Corporation (IEC)**: Reliance on gas-fired power plants (79.7% of generation) — any disruption to gas supply from Tamar or Leviathan could force rolling blackouts, impacting critical infrastructure [1][5].\n\nKEY RISKS\n• **Iranian retaliation**: Direct Iranian missile or drone strikes on Israeli energy infrastructure, including gas platforms and power plants, following US base attacks [1].\n• **Hezbollah escalation**: Full-scale rocket and missile barrage from Lebanon, targeting Haifa port and northern gas fields, potentially synchronized with Iranian actions [5].\n• **Gaza front**: Renewed rocket fire from Gaza disrupting Ashkelon port and southern energy infrastructure, coinciding with the planned Palestinian removal [2].\n\nOUTLOOK\nNEXT 24H: Heightened alert as Iran's next moves are assessed; Israeli defense forces will likely reinforce air defenses around energy assets.\nNEXT 48H: Possible retaliatory strikes by Israel or US against Iranian proxies in Iraq or Syria, raising risk of Hezbollah involvement.\nNEXT 72H: Escalation could lead to partial shutdown of gas production at Tamar or Leviathan if security threats persist.\n\nWATCH ITEMS\nIranian retaliation against US bases in Iraq · Hezbollah rocket readiness on Lebanon border · Houthi drone activity in Red Sea near Eilat",
-          "model": "deepseek/deepseek-v4-flash",
-          "generatedAt": "2026-01-15T08:25:38.316Z",
+          "text": "SITUATION NOW\nIsraeli PM Eisenkot condemned violence at rightwing protests as 43 police were injured. [1]\nA Palestinian was killed and three injured in an Israeli drone strike on a grocery store in central Gaza. [2]\n\nWHAT THIS MEANS FOR ISRAEL\nThe drone strike in Gaza coincides with the most severe government travel advisory for Israel being Reconsider Travel. [2][E2]\n\nOUTLOOK\nA Polymarket market on Israeli airspace closure by January 31, 2027 is priced Yes at 15% as of Dec 21, 2026, closing Feb 1, 2027. [E5]\nA Polymarket market on the Bank of Israel making no interest rate change at the February meeting is priced Yes at 70% as of Dec 21, 2026, closing Feb 22, 2027. [E6]\n\nWATCH ITEMS\nWhether Eisenkot will act on his vow of no 'surrender' after violent anti-govt protests. [5]",
+          "generatedAt": "2026-01-15T04:53:45.435Z",
           "sources": [
             {
-              "title": "Iran targets US bases as Israel warns sanctions could drive Tehran to ‘desperate steps’",
+              "title": "Israeli PM Eisenkot condemns violence at rightwing protests as 43 police injured",
               "source": "Guardian ME",
-              "url": "https://www.theguardian.com/world/2026/sep/03/iran-targets-us-bases-as-israel-warns-sanctions-could-drive-tehran-to-desperate-steps",
-              "publishedAt": "2026-01-14T14:16:54.000Z"
+              "url": "https://www.theguardian.com/world/2026/dec/20/gadi-eisenkot-condemns-violence-rightwing-protests-israel-police-injured",
+              "publishedAt": "2026-01-14T14:31:02.000Z"
             },
             {
-              "title": "Israel prepared to remove Palestinians from Gaza if U.S. approves, defence minister says",
-              "source": "CBC News",
-              "url": "https://www.cbc.ca/news/world/defence-minister-israel-katz-palestinians-gaza-9.7330886?cmp=rss",
-              "publishedAt": "2026-01-14T17:27:38.000Z"
+              "title": "Palestinian killed, three injured in Israeli drone strike on grocery store in central Gaza - WAFA Agency",
+              "source": "WAFA English",
+              "url": "https://news.google.com/rss/articles/CBMiV0FVX3lxTE5XS0VYc3N4LWxrUjJBdmRPR0V5U0dSdEF2dkdHenFxdHVJXzhCTThLR0t0RFJobU5QYi1Zb3VIR1daOVh4UlZ0WGpIU05yOUhwWEk1aG1WSQ?oc=5",
+              "publishedAt": "2026-01-14T20:34:05.000Z"
             },
             {
-              "title": "Netanyahu says Ali al-Taher no longer threatens Israel",
-              "source": "Naharnet Lebanon",
-              "url": "https://naharnet.com/stories/en/322256-netanyahu-says-ali-al-taher-no-longer-threatens-israel",
-              "publishedAt": "2026-01-14T21:18:33.000Z"
+              "title": "Syria-Israel Negotiations: Is It Time?",
+              "source": "Enab Baladi English",
+              "url": "https://english.enabbaladi.net/archives/2026/12/syria-israel-negotiations-is-it-time/",
+              "publishedAt": "2026-01-14T13:59:08.000Z"
             },
             {
-              "title": "Netanyahu says 5 Lebanese freed in return for Jewish Lebanese remains",
-              "source": "Naharnet Lebanon",
-              "url": "https://naharnet.com/stories/en/322248-netanyahu-says-5-lebanese-freed-in-return-for-jewish-lebanese-remains",
-              "publishedAt": "2026-01-14T13:05:53.000Z"
+              "title": "Israel’s prime minister condemns anti-government protest that turned violent - AP News",
+              "source": "AP News",
+              "url": "https://news.google.com/rss/articles/CBMiuwFBVV95cUxOck1kZXUxd3dhTlNPSzNPTkxYU3I1UHQ4SlVZa2l0ZUFyak42Y2dhUTl1d2ZydjVfcjBjVTZZdEd5bUwxOWI0a3M1T3VZWXEyblYyc2tJcVBPMnFrMllSMkFZRUo5MHhwTW9ZSEp5TEtDWW1WcF93S01LcTRyak53djJTTDF0dExqNjJsRHRadGF0UzMyb2NTUDltVU55NkdjaFlJWWVobEo0TEJWWU4taThzMmVMR2VodHM0?oc=5",
+              "publishedAt": "2026-01-14T20:57:00.000Z"
             },
             {
-              "title": "Lebanon–Israel tensions escalate as Gaza sees major aid delivery",
-              "source": "UN News",
-              "url": "https://news.un.org/feed/view/en/story/2026/09/1168275",
-              "publishedAt": "2026-01-14T12:00:00.000Z"
+              "title": "Eisenkot vows no ‘surrender’ after violent anti-govt protests",
+              "source": "Dawn",
+              "url": "https://www.dawn.com/news/2052693/eisenkot-vows-no-surrender-after-violent-anti-govt-protests",
+              "publishedAt": "2026-01-15T04:23:20.000Z"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "E2",
+              "kind": "advisory",
+              "label": "Travel advisory",
+              "value": "Reconsider Travel",
+              "factText": "The most severe government travel advisory World Monitor tracks for Israel is Reconsider Travel, as of Dec 21, 2026.",
+              "asOf": "2026-01-15T04:01:18.256Z"
+            },
+            {
+              "id": "E5",
+              "kind": "market",
+              "label": "Polymarket prediction market",
+              "value": "15%",
+              "factText": "A Polymarket market related to Israel, \"Israeli airspace closed by January 31, 2027?\", priced Yes at 15% on Dec 21, 2026; it closes Feb 1, 2027.",
+              "asOf": "2026-01-15T02:20:44.445Z",
+              "url": "https://polymarket.com/event/israeli-airspace-closed-by"
+            },
+            {
+              "id": "E6",
+              "kind": "market",
+              "label": "Polymarket prediction market",
+              "value": "70%",
+              "factText": "A Polymarket market related to Israel, \"Will the Bank of Israel make no change to the Bank of Israel Interest Rate at the February meeting?\", priced Yes at 70% on Dec 21, 2026; it closes Feb 22, 2027.",
+              "asOf": "2026-01-15T02:20:44.445Z",
+              "url": "https://polymarket.com/event/bank-of-israel-decision-in-february-2027"
             }
           ]
         },
-        "timeline": [],
-        "timelineStatus": "available",
+        "timeline": [
+          {
+            "title": "GDELT 190 — in Israel",
+            "summary": "source: www.thenationalnews.com",
+            "sourceUrl": "https://www.thenationalnews.com/business/energy/2026/12/21/new-trade-routes-work-only-if-theres-political-amity-and-regulatory-control/",
+            "occurredAt": "2026-01-15T04:15:00.000Z",
+            "domain": "conflict"
+          },
+          {
+            "title": "GDELT 180 — in Israel",
+            "summary": "source: www.ironmountaindailynews.com",
+            "sourceUrl": "https://www.ironmountaindailynews.com/news/2026/12/news-briefs-316/",
+            "occurredAt": "2026-01-15T04:00:00.000Z",
+            "domain": "conflict"
+          },
+          {
+            "title": "GDELT 186 — in Israel",
+            "summary": "source: www.whmi.com",
+            "sourceUrl": "https://www.whmi.com/news/fox/deadly-car-explosion-near-tehran-sparks-assassination-claims-iran-issues-defiant-warning",
+            "occurredAt": "2026-01-15T02:15:00.000Z",
+            "domain": "conflict"
+          }
+        ],
+        "timelineStatus": "partial",
         "briefSkipped": null,
-        "capturedAt": "2026-01-15T08:21:30.873Z"
+        "capturedAt": "2026-01-15T04:45:50.827Z"
       }
     },
     "IN": {

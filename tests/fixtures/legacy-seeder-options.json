@@ -1,0 +1,7 @@
+{
+  "seed-forecast-resolutions.mjs": {"forecast:resolutions:v1":["ttlSeconds"]},
+  "seed-fuel-shortages.mjs": {"energy:fuel-shortages:v1":["validateFn"]},
+  "seed-market-alert-ledger.mjs": {"correlation:market-alerts:ledger:v1":["ttlSeconds"]},
+  "seed-regulatory-actions.mjs": {"regulatory:actions:v1":["declareRecords","schemaVersion","maxStaleMin"]},
+  "seed-research.mjs": {"research:arxiv:coverage:v1":["validateFn"]}
+}

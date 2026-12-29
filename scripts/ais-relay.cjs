@@ -8876,13 +8876,13 @@ function parseGscpiCsv(text) {
     const cols = lines[i].split(',');
     const dateStr = cols[0]?.trim();
     if (!dateStr) continue;
-    // Find last non-empty, non-#N/A value (latest vintage estimate)
+    // Find the latest vintage with a complete, finite decimal value.
     let value = null;
     for (let j = cols.length - 1; j >= 1; j--) {
       const v = cols[j]?.trim();
-      if (v && v !== '#N/A' && v !== '') {
-        const num = parseFloat(v);
-        if (!Number.isNaN(num)) { value = num; break; }
+      if (v && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v)) {
+        const num = Number(v);
+        if (Number.isFinite(num)) { value = num; break; }
       }
     }
     if (value === null) continue;
@@ -8938,7 +8938,11 @@ async function seedGscpi() {
       return;
     }
     const latest = observations[observations.length - 1];
-    const monthsBehind = gscpiMonthsBehind(latest.date, Date.now());
+    const now = Date.now();
+    const monthsBehind = gscpiMonthsBehind(latest.date, now);
+    if (monthsBehind < 0) {
+      throw new Error(`latest observation ${latest.date} is in the future`);
+    }
     if (!(monthsBehind <= GSCPI_MAX_MONTHS_BEHIND)) {
       throw new Error(`latest observation ${latest.date} is ${monthsBehind} months old`);
     }
@@ -8951,8 +8955,13 @@ async function seedGscpi() {
         observations,
       },
     };
-    await envelopeWrite(GSCPI_REDIS_KEY, payload, GSCPI_SEED_TTL, { recordCount: observations.length, sourceVersion: 'nyfed-gscpi' });
-    await upstashSet('seed-meta:economic:gscpi', { fetchedAt: Date.now(), recordCount: observations.length }, 604800);
+    const accepted = await envelopeWrite(GSCPI_REDIS_KEY, payload, GSCPI_SEED_TTL, {
+      fetchedAt: now,
+      recordCount: observations.length,
+      sourceVersion: 'nyfed-gscpi',
+    });
+    if (!accepted) throw new Error('Redis rejected the GSCPI series write');
+    await upstashSet('seed-meta:economic:gscpi', { fetchedAt: now, recordCount: observations.length }, 604800);
     console.log(`[GSCPI] Seeded ${observations.length} months; latest ${latest.date} = ${latest.value.toFixed(2)}`);
   } catch (e) {
     console.warn('[GSCPI] Seed error:', e?.message, '— extending TTL, retrying in 20min');
