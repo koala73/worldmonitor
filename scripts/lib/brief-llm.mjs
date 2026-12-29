@@ -846,7 +846,20 @@ function repairLeadStitchingPhrases(lead) {
 function repairLeadStatusQualifiers(lead, ground) {
   const whole = validateNoHallucinatedStatusQualifiers(lead, ground);
   if (whole.ok) return { lead, dropped: [] };
-  const kept = lead.split(LEAD_SENTENCE_SPLIT).filter((s) => validateNoHallucinatedStatusQualifiers(s, ground).ok);
+  // A rejected qualifier immediately after "Dr." starts a new sentence
+  // ("Cedar Dr. Former President ..."). Keep "Dr. Smith said ..." together.
+  // Match only the qualifier because the validator normalizes dotted acronyms.
+  const qualifiers = new Set(whole.hallucinated.map((phrase) => phrase.split(/[-\s]/, 1)[0]));
+  const sentences = lead.split(LEAD_SENTENCE_SPLIT).flatMap((sentence) => {
+    for (const match of sentence.matchAll(/\bDr\.\s+(?=([A-Za-z]+)\b)/g)) {
+      if (qualifiers.has(match[1])) {
+        const boundary = match.index + match[0].length;
+        return [sentence.slice(0, boundary).trimEnd(), sentence.slice(boundary)];
+      }
+    }
+    return [sentence];
+  });
+  const kept = sentences.filter((s) => validateNoHallucinatedStatusQualifiers(s, ground).ok);
   const repaired = kept.join(' ');
   if (!validateNoHallucinatedStatusQualifiers(repaired, ground).ok) return { lead: '', dropped: whole.hallucinated };
   return { lead: repaired, dropped: whole.hallucinated };

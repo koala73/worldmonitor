@@ -2216,10 +2216,12 @@ describe('status-qualifier gate on the email brief (Sep 20 "former President Tru
   });
 
   it('does not leave a stranded title when dropping a fabricated status qualifier', () => {
-    const lead = `${groundedLead} Ms. Smith said former President Trump would address the UN.`;
-    const out = validateDigestProseShape({ lead, threads: [conflictThread] }, pool);
-    assert.ok(out);
-    assert.equal(out.lead, groundedLead);
+    for (const title of ['Ms.', 'Dr.']) {
+      const lead = `${groundedLead} ${title} Smith said former President Trump would address the UN.`;
+      const out = validateDigestProseShape({ lead, threads: [conflictThread] }, pool);
+      assert.ok(out);
+      assert.equal(out.lead, groundedLead);
+    }
   });
 
   it('validateDigestProseShape drops the captured teaser and keeps the digest', () => {
@@ -2339,13 +2341,19 @@ describe('stitching-phrase gate on the email brief (Sep 20 "This development com
     assert.equal(out.lead, iranLead);
   });
 
-  it('keeps a sentence ending in a street abbreviation before a stitch', () => {
+  it('keeps a street address before a stitch or an unsupported status qualifier', () => {
     const address = 'Police closed the road after emergency crews responded to a report of flooding on Cedar Dr.';
-    const lead = `${address} Meanwhile, another storm made landfall.`;
     const threads = [{ tag: 'Weather', teaser: 'Police closed the road after flooding on Cedar Drive.' }];
-    const out = validateDigestProseShape({ lead, threads }, [{ headline: address }]);
-    assert.ok(out);
-    assert.equal(out.lead, address);
+    for (const next of [
+      'Meanwhile, another storm made landfall.',
+      'Former President Trump would address the UN.',
+      'Acting U.S. President Smith would address the UN.',
+    ]) {
+      const lead = `${address} ${next}`;
+      const out = validateDigestProseShape({ lead, threads }, [{ headline: address }]);
+      assert.ok(out, next);
+      assert.equal(out.lead, address, next);
+    }
   });
 
   it('drops each remaining stem as its own sentence', () => {
