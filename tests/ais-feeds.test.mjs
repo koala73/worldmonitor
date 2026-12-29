@@ -55,6 +55,14 @@ describe('aisstream.io wire format', () => {
     });
     assert.deepEqual([record.imo, record.draught, record.destination, record.eta], [null, null, null, null]);
     assert.equal(staticData({ Type: 80, Eta: { Month: 3, Day: 7, Hour: 24, Minute: 60 } }).record.eta, '03-07');
+    for (const badTime of [
+      { Month: 5, Day: 12, Hour: null, Minute: null },
+      { Month: 5, Day: 12, Hour: '', Minute: '' },
+      { Month: 5, Day: 12, Hour: -1, Minute: -5 },
+    ]) {
+      assert.equal(staticData({ Type: 80, Eta: badTime }).record.eta, '05-12');
+    }
+    assert.equal(staticData({ Type: 80, Eta: { Month: 13, Day: 1, Hour: 10, Minute: 0 } }).record.eta, null);
   });
 
   test('errors are reported and other frames ignored', () => {
@@ -104,9 +112,25 @@ describe('feed selection', () => {
 
   test('Pelyr drop counters are cumulative, so only an increase is logged', () => {
     const { decode } = only({ ...KEYS, AIS_FEED_PROVIDER: 'pelyr' });
+    assert.equal(decode({ type: 'heartbeat', dropped: Number.POSITIVE_INFINITY }), null);
+    assert.equal(decode({ type: 'heartbeat', dropped: -1 }), null);
     assert.match(decode({ type: 'heartbeat', dropped: 5 }).message, /dropped 5 frames/);
     assert.equal(decode({ type: 'heartbeat', dropped: 5 }), null);
     assert.match(decode({ type: 'heartbeat', dropped: 7 }).message, /dropped 2 frames/);
+  });
+
+  test('Pelyr log and error frames strip control bytes and survive non-string values', () => {
+    const { decode } = only({ ...KEYS, AIS_FEED_PROVIDER: 'pelyr' });
+    const hostile = { toString: null };
+    const sub = decode({ type: 'subscribed', notes: ['ok\r\n[Relay] forged', '\x1b[31mred\x1b[0m', hostile] });
+    assert.equal(sub.kind, 'log');
+    assert.doesNotMatch(sub.message, /[\r\n\x1b]/);
+    const notice = decode({ type: 'notice', code: hostile, message: 'line1\nline2' });
+    assert.equal(notice.kind, 'log');
+    assert.doesNotMatch(notice.message, /[\r\n]/);
+    const err = decode({ type: 'error', code: hostile, message: hostile });
+    assert.equal(err.kind, 'error');
+    assert.equal(err.message, 'error: ');
   });
 
   test('test URLs are ignored outside test mode', () => {

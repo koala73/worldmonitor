@@ -27,18 +27,34 @@ import {
 
 const DEFAULT_PROVIDER = 'aisstream';
 
+const MAX_LOG_FIELD_LEN = 200;
+
+/** Safely stringify an upstream field for server logs: strip ANSI/control bytes and cap length. */
+function sanitizeLogField(value, maxLen = MAX_LOG_FIELD_LEN) {
+  let raw = '';
+  if (typeof value === 'string') raw = value;
+  else if (typeof value === 'number' || typeof value === 'boolean') raw = String(value);
+  if (!raw) return '';
+  // eslint-disable-next-line no-control-regex
+  const cleaned = raw.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim();
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}...` : cleaned;
+}
+
 /** Go's time.String(): `2026-12-24 10:00:00.123456789 +0000 UTC`. Always UTC here. */
 function parseGoTime(value) {
-  const match = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(\.\d{1,3})?/.exec(String(value ?? ''));
+  const match = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(\.\d{1,3})?/.exec(typeof value === 'string' ? value : '');
   return match ? Date.parse(`${match[1]}T${match[2]}${match[3] ?? ''}Z`) : null;
 }
 
 /** AIS encodes "not available" as month 0, day 0, hour 24 and minute 60. */
 function formatAisEta(eta) {
   const pad = (n) => String(n).padStart(2, '0');
-  if (!(eta?.Month > 0) || !(eta?.Day > 0)) return null;
+  if (!Number.isInteger(eta?.Month) || eta.Month < 1 || eta.Month > 12) return null;
+  if (!Number.isInteger(eta?.Day) || eta.Day < 1 || eta.Day > 31) return null;
   const date = `${pad(eta.Month)}-${pad(eta.Day)}`;
-  return eta.Hour < 24 && eta.Minute < 60 ? `${date}T${pad(eta.Hour)}:${pad(eta.Minute)}` : date;
+  const validTime = Number.isInteger(eta.Hour) && eta.Hour >= 0 && eta.Hour < 24
+    && Number.isInteger(eta.Minute) && eta.Minute >= 0 && eta.Minute < 60;
+  return validTime ? `${date}T${pad(eta.Hour)}:${pad(eta.Minute)}` : date;
 }
 
 /** Decode the aisstream.io wire format, which Open Waters /v0 also speaks. */
@@ -117,17 +133,25 @@ function connectPelyr({ apiKey, url, testBbox }) {
         case 'welcome':
           droppedFrames = 0;
           return { kind: 'subscribe', message: buildPelyrSubscription(testBbox) };
-        case 'subscribed':
-          return { kind: 'log', level: 'log', message: `subscription active${Array.isArray(frame.notes) && frame.notes.length ? `: ${frame.notes.map(String).join('; ')}` : ''}` };
+        case 'subscribed': {
+          const notes = Array.isArray(frame.notes)
+            ? frame.notes.map((n) => sanitizeLogField(n)).filter(Boolean).slice(0, 10)
+            : [];
+          return { kind: 'log', level: 'log', message: `subscription active${notes.length ? `: ${notes.join('; ')}` : ''}` };
+        }
         case 'heartbeat': {
+          if (typeof frame.dropped !== 'number' || !Number.isFinite(frame.dropped) || frame.dropped < 0) return null;
           // Cumulative per connection, so only the increase is news.
           const increase = frame.dropped - droppedFrames;
           if (!(increase > 0)) return null;
           droppedFrames = frame.dropped;
           return { kind: 'log', level: 'warn', message: `dropped ${increase} frames: this relay is reading too slowly` };
         }
-        case 'notice':
-          return { kind: 'log', level: 'warn', message: `notice ${frame.code}: ${frame.message}` };
+        case 'notice': {
+          const code = sanitizeLogField(frame.code, 64) || 'unknown';
+          const message = sanitizeLogField(frame.message);
+          return { kind: 'log', level: 'warn', message: `notice ${code}: ${message}` };
+        }
         case 'error':
           return { kind: 'error', ...pelyrErrorDetail(frame) };
         default:

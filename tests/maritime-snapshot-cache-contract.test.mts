@@ -436,3 +436,40 @@ test('a cancelled poll leaves the connection status and candidate state alone', 
   h.unregisterAisCallback(callback);
   h.disconnectAisStream();
 });
+
+test('an older in-flight poll resolving after a newer failed poll cannot revive cleared status', async () => {
+  const older = deferredSnapshot();
+  const newer = deferredSnapshot();
+  setup([older.promise, newer.promise]);
+  const h = await loadHarness() as any;
+  const first = h.pollSnapshot(true);
+  await settleBackgroundWork();
+  const second = h.pollSnapshot(true);
+  await settleBackgroundWork();
+  newer.reject(new Error('outage'));
+  await second;
+  assert.equal(h.getAisStatus().connected, false);
+  older.resolve(responseWithSignals());
+  await first;
+  assert.equal(h.getAisStatus().connected, false, 'stale pre-outage poll must not overwrite newer failure');
+  assert.deepEqual(await h.fetchAisSignals(), { disruptions: [], density: [] });
+  h.disconnectAisStream();
+});
+
+test('a server-aged snapshot expires against its upstream snapshotAt instead of compounding client TTL', async () => {
+  const baseNow = originalNow();
+  let now = baseNow;
+  Date.now = () => now;
+  const aged = responseWithSignals();
+  aged.fetchedAt = baseNow - 9 * 60_000;
+  setup([aged, { dataAvailable: false, fetchedAt: 0 }, { dataAvailable: false, fetchedAt: 0 }]);
+  const h = await loadHarness();
+  await h.pollSnapshot(true);
+  assert.equal((await h.fetchAisSignals()).density.length, 1);
+  // 7 minutes later -> 16 minutes past upstream fetchedAt (exceeds 15m serve limit)
+  now = baseNow + 7 * 60_000;
+  await h.pollSnapshot(true);
+  await settleBackgroundWork();
+  assert.deepEqual(await h.fetchAisSignals(), { disruptions: [], density: [] });
+  h.disconnectAisStream();
+});

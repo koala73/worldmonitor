@@ -7882,7 +7882,7 @@ async function seedTheaterPosture() {
     console.warn(`[TheaterPosture] Rejected empty publication: no military flights or vessels; preserving last-known-good data [${elapsed}s]`);
     return;
   }
-  const payload = { theaters, provider: flightSource, aisAvailable, aisSources: getAisSources() };
+  const payload = { theaters, provider: flightSource, aisAvailable, aisSources: aisAvailable ? getAisSources() : [] };
   const publicationId = `ais-relay:${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const lockResult = await upstashSetNx(THEATER_POSTURE_LOCK_KEY, publicationId, THEATER_POSTURE_LOCK_TTL_SECONDS);
   if (lockResult !== 'new') {
@@ -11851,6 +11851,26 @@ function feedBlindMs(feed) {
   return ms > AIS_POSITION_FRESHNESS_MS ? ms : 0;
 }
 
+/**
+ * How long `feed` was blind while no other enabled feed was watching.
+ * Returns 0 if `feed` itself was not blind, or if any enabled peer feed stayed live.
+ */
+function sharedBlindMs(feed) {
+  const ownBlind = feedBlindMs(feed);
+  if (!ownBlind) return 0;
+  let minBlind = ownBlind;
+  for (const peer of aisFeeds) {
+    if (peer.enabled === false || peer.id === feed?.id) continue;
+    // A peer that has observed traffic and is not blind was watching continuously.
+    if (peer.lastObservedMono > 0) {
+      const peerBlind = feedBlindMs(peer);
+      if (peerBlind === 0) return 0;
+      if (peerBlind < minBlind) minBlind = peerBlind;
+    }
+  }
+  return minBlind;
+}
+
 function processAisPosition(record, feed) {
   const { lat, lon, heading, speed, course } = record;
   if (lat === null || lon === null) return false;
@@ -11860,22 +11880,33 @@ function processAisPosition(record, feed) {
   const now = Date.now();
   const source = feed.id;
 
-  // A blind feed cannot tell a silent ship from its own outage. Leave the outage
-  // out of the silence of the ships it was following, so they do not all count as
-  // dark-ship returns. Ships last seen by the other feed keep their clocks.
-  const blindMs = feedBlindMs(feed);
+  // Two feeds can report one ship. Check cross-feed precedence BEFORE shifting
+  // dark-ship clocks: a slightly delayed live fix still proves its feed is alive
+  // (returning true without overwriting), while a stale historical replay older
+  // than AIS_POSITION_FRESHNESS_MS returns false so it cannot fake liveness.
+  const hasTs = Number.isFinite(record.ts);
+  const fixAt = hasTs ? Math.min(record.ts, now) : now;
+  const dualFeed = aisFeeds.every((item) => item.enabled) && aisFeeds.length > 1;
+  const current = vessels.get(mmsi);
+  if (current && dualFeed) {
+    if (hasTs && current.hasTs && fixAt < current.fixAt) {
+      return now - fixAt <= AIS_POSITION_FRESHNESS_MS;
+    }
+    if (!hasTs && current.hasTs && current.source !== source && now - current.timestamp < AIS_POSITION_FRESHNESS_MS) {
+      return true;
+    }
+  }
+
+  // Only when no other enabled feed was watching can the relay not tell a silent
+  // ship from its own outage. Leave that shared outage out of the silence clock so
+  // ships do not all count as dark-ship returns, while a single-feed outage with
+  // a live peer feed never masks real AIS silence.
+  const blindMs = sharedBlindMs(feed);
   if (blindMs) {
     for (const fix of vesselLastFixSeen.values()) {
       if (fix.source === source) fix.at = Math.min(fix.at + blindMs, now);
     }
   }
-
-  // Two feeds can report one ship. The newest fix wins, and an older one still
-  // proves its feed is alive. A single feed keeps its own delivery order, also
-  // when a second one is named but has no key.
-  const fixAt = Math.min(record.ts ?? now, now);
-  const current = vessels.get(mmsi);
-  if (current && aisFeeds.every((item) => item.enabled) && aisFeeds.length > 1 && fixAt < current.fixAt) return true;
 
   // Position frames rarely carry a ship type or name, so both resolve through the
   // static-data cache once, and every consumer below shares the result.
@@ -11883,7 +11914,7 @@ function processAisPosition(record, feed) {
   const shipType = record.shipType ?? cachedMeta?.shipType;
   const name = record.name || cachedMeta?.shipName || '';
 
-  vessels.set(mmsi, { mmsi, name, lat, lon, timestamp: now, shipType, heading, speed, course, source, fixAt });
+  vessels.set(mmsi, { mmsi, name, lat, lon, timestamp: now, shipType, heading, speed, course, source, fixAt, hasTs });
 
   const history = vesselHistory.get(mmsi) || [];
   // Dark-ship return detection (#7574): a fix arriving more than
@@ -11894,9 +11925,9 @@ function processAisPosition(record, feed) {
   // silence ends the old fix is long gone from that structure and a
   // history-diffing form of this check can never fire.
   const lastFix = vesselLastFixSeen.get(mmsi);
-  // The feed that last saw the ship can still be down when the other one reports it.
+  // Subtract blindness only when no other enabled feed was watching during the outage.
   const ownerBlindMs = lastFix && lastFix.source !== source
-    ? feedBlindMs(aisFeeds.find((f) => f.id === lastFix.source))
+    ? sharedBlindMs(aisFeeds.find((f) => f.id === lastFix.source))
     : 0;
   if (lastFix && now - lastFix.at - ownerBlindMs > GAP_THRESHOLD) {
     darkShipReturns.set(mmsi, now);
@@ -12031,10 +12062,21 @@ function cleanupAggregates() {
       vesselMeta.delete(mmsi);
     }
   }
-  // Hard size cap as defense-in-depth against a hostile/buggy upstream
-  // flooding unique MMSIs faster than the TTL eviction can drain them.
-  // Matches the pattern used by every peer Map in this function.
-  evictMapByTimestamp(vesselMeta, MAX_VESSEL_META * aisFeeds.length, (entry) => entry.lastSeen || 0);
+  // Per-feed hard size cap as defense-in-depth against a high-churn or hostile
+  // upstream evicting static metadata owned by a quieter peer feed.
+  for (const feed of aisFeeds) {
+    if (!feed.id) continue;
+    const prefix = `${feed.id}:`;
+    const owned = [];
+    for (const [key, entry] of vesselMeta) {
+      if (key.startsWith(prefix)) owned.push([key, entry.lastSeen || 0]);
+    }
+    if (owned.length > MAX_VESSEL_META) {
+      owned.sort((a, b) => a[1] - b[1]);
+      const toEvict = owned.length - MAX_VESSEL_META;
+      for (let i = 0; i < toEvict; i++) vesselMeta.delete(owned[i][0]);
+    }
+  }
 
   // Clean chokepoint buckets: remove stale vessels
   for (const [cpName, bucket] of chokepointBuckets) {

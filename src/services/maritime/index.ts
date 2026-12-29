@@ -166,7 +166,19 @@ interface ParsedSnapshot {
   candidateReports: SnapshotCandidateReport[];
 }
 
-async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSignal): Promise<ParsedSnapshot | null> {
+function snapshotContentTimestamp(result: GetVesselSnapshotResponse): number {
+  const snapAt = result.snapshot?.snapshotAt;
+  if (typeof snapAt === 'number' && Number.isFinite(snapAt) && snapAt > 0) return snapAt;
+  if (typeof result.fetchedAt === 'number' && Number.isFinite(result.fetchedAt) && result.fetchedAt > 0) return result.fetchedAt;
+  return 0;
+}
+
+function isSnapshotContentFresh(result: GetVesselSnapshotResponse): boolean {
+  const contentAt = snapshotContentTimestamp(result);
+  return contentAt === 0 || Date.now() - contentAt < SNAPSHOT_MAX_SERVE_AGE_MS;
+}
+
+async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSignal, pollId = lastAppliedPollId): Promise<ParsedSnapshot | null> {
   let completed: GetVesselSnapshotResponse | undefined;
   let completedAt: number | null = null;
   const response = await snapshotBreaker.execute(
@@ -182,7 +194,7 @@ async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSi
     emptySnapshotFallback,
     {
       cacheKey: includeCandidates ? 'candidates' : 'density',
-      shouldCache: (result) => result.dataAvailable && result.snapshot !== undefined,
+      shouldCache: (result) => result.dataAvailable && result.snapshot !== undefined && isSnapshotContentFresh(result) && pollId >= lastAppliedPollId,
       evictOnRefreshFailure: includeCandidates,
       // Otherwise a lost AIS feed leaves the last density zones on the map for good.
       maxServeAgeMs: SNAPSHOT_MAX_SERVE_AGE_MS,
@@ -190,7 +202,7 @@ async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSi
   );
 
   const snapshot = response.snapshot;
-  if (!snapshot) return null;
+  if (!snapshot || !isSnapshotContentFresh(response)) return null;
 
   return {
     dataState: !response.dataAvailable || !snapshot.status?.connected
@@ -289,7 +301,7 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
   const pollId = ++lastStartedPollId;
   const includeCandidates = shouldIncludeCandidates();
   try {
-    const snapshot = await fetchSnapshotPayload(includeCandidates, signal);
+    const snapshot = await fetchSnapshotPayload(includeCandidates, signal, pollId);
     if (!snapshot) throw new Error('Invalid snapshot payload');
 
     if (pollId > lastAppliedPollId) {
@@ -332,6 +344,7 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
       candidateDataState = { mode: 'unavailable', timestamp: null, offline: snapshotBreaker.getDataState().offline };
     }
     if (pollId > lastAppliedPollId) {
+      lastAppliedPollId = pollId;
       latestStatus.connected = false;
       // The breaker already served its cached copy for as long as that is allowed,
       // so a failed poll means nothing usable is left.

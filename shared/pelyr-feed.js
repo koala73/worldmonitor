@@ -88,11 +88,21 @@ const REFUSED_CODES = new Set([
 ]);
 const REFUSED_CLOSE_CODES = new Set([4001, 4002, 4011]);
 
+function sanitizeErrorText(value, maxLen = 200) {
+  let raw = '';
+  if (typeof value === 'string') raw = value;
+  else if (typeof value === 'number' || typeof value === 'boolean') raw = String(value);
+  if (!raw) return '';
+  // eslint-disable-next-line no-control-regex
+  const cleaned = raw.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim();
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}...` : cleaned;
+}
+
 /** Map an `error` frame to the detail the relay's failure recorder takes. */
 export function pelyrErrorDetail(frame) {
-  const code = String(frame?.code || 'error');
+  const code = sanitizeErrorText(frame?.code, 64) || 'error';
   return {
-    message: `${code}: ${String(frame?.message || '')}`,
+    message: `${code}: ${sanitizeErrorText(frame?.message)}`,
     statusCode: REFUSED_CODES.has(code) ? 403 : 0,
   };
 }
