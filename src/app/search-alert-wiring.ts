@@ -10,7 +10,7 @@ import { subscribeRuntimeConfig } from '@/services/runtime-config';
 import { fetchSentAlerts, type SentAlert } from '@/services/sent-alerts';
 import { subscribeWidgetAccess } from '@/services/widget-store';
 
-let cachedAlertTimeLocale = '';
+let cachedAlertTimeKey = '';
 let cachedAlertTimeFmt: Intl.DateTimeFormat | null = null;
 
 /** "Reuters · Sent 17 Nov, 09:42" in the viewer's language and time zone. */
@@ -18,13 +18,16 @@ function describeSentAlert(alert: SentAlert): string {
   let time: string;
   try {
     const locale = getLocale();
-    if (locale !== cachedAlertTimeLocale || !cachedAlertTimeFmt) {
-      cachedAlertTimeLocale = locale;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const key = `${locale}|${timeZone}`;
+    if (key !== cachedAlertTimeKey || !cachedAlertTimeFmt) {
+      cachedAlertTimeKey = key;
       cachedAlertTimeFmt = new Intl.DateTimeFormat(locale, {
         day: 'numeric',
         month: 'short',
         hour: '2-digit',
         minute: '2-digit',
+        timeZone,
       });
     }
     time = cachedAlertTimeFmt.format(alert.sentAt);
