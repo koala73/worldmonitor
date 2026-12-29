@@ -31,7 +31,7 @@ message GetVesselSnapshotResponse {
   // confirmed absent.
   int64 fetched_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
 
-  // True when snapshot is populated; false means current AIS data is unavailable.
+  // True when snapshot is populated; false means degraded (AIS unavailable).
   bool data_available = 3;
 
   // True when requested ship positions were withheld (apps only); counts,

@@ -67,6 +67,7 @@ describe('aisstream.io wire format', () => {
 
   test('errors are reported and other frames ignored', () => {
     assert.deepEqual(decodeAisstreamFrame({ error: 'Api Key Is Not Valid' }), { kind: 'error', message: 'Api Key Is Not Valid' });
+    assert.deepEqual(decodeAisstreamFrame({ error: 'bad\r\n\x1b[31mforged\x1b[0m' }), { kind: 'error', message: 'bad forged' });
     for (const frame of [null, {}, { MessageType: 'PositionReport' }, { MessageType: 'BaseStationReport', MetaData }]) {
       assert.equal(decodeAisstreamFrame(frame), null);
     }
