@@ -516,17 +516,35 @@ const WORD_NUMBERS = {
       { re: `(?<!\\p{L})[وفبلك]?(?:ال)?${word}(?:يات|ات)(?!\\p{L})(?!\\s+(?:من\\s+)?القرن\\s+(?!الماضي|العشرين))(?!\\s+من\\s+(?:ال)?عمر)`, number: { ...plainNumber(1920 + i * 10), decade: true }, spelled: new RegExp(`\\b${EN_TENS[i].slice(0, -1)}ies\\b`, 'gi') })),
     ...AR_ORDINALS.map((word, i) => (
       { re: `(?<=المادة\\s)${word}(?!\\p{L})(?!\\s+(?:و(?:ال)?)?(?:${AR_NUMBER_STEMS}))`, number: plainNumber(i + 1), needs: new RegExp(`\\bArticle ${i + 1}\\b`, 'i') })),
-    // The league's Arabic name is "the French league", without its number.
-    { re: '(?<!\\p{L})(?:[وفبك]?ال|لل)دوري الفرنسي(?!\\p{L})', number: plainNumber(1), needs: /\bLigue 1\b/g },
   ],
   de: [
-    { re: '(?<!\\p{L})Nachkriegs', number: plainNumber(1945), needs: /\bpost-1945\b/i },
     { re: '(?<!\\p{L})(?:eine Person|einen? Mensch(?:en)?|eine[nr]? Toten?r?)(?!\\p{L})', number: plainNumber(1), spelled: EN_ONE },
     ...DE_SMALL.map((word, i) => (
       { re: `(?<!\\p{L})(?<!(?:bis|oder|und)\\s)${word}jährig`, number: plainNumber(i + 2), spelled: i === 0 ? EN_TWO : enWord(EN_UNITS[i + 2]) })),
   ],
 };
 for (const entry of Object.values(WORD_NUMBERS).flat()) entry.re = new RegExp(entry.re, 'giu');
+
+// Names whose translation has no number: the league's Arabic name is "the French
+// league". `as` is the name in the source, also when the translation keeps it.
+const NUMBERLESS_NAMES = {
+  ar: [{ as: /(?:Ligue|ليغ|ليج) 1(?!\d)/g, re: /(?<!\p{L})(?:[وفبك]?ال|لل)دوري الفرنسي(?!\p{L})/gu, value: 1 }],
+  de: [{ as: /\bpost-1945\b/gi, re: /(?<!\p{L})Nachkriegs/giu, value: 1945 }],
+};
+
+/**
+ * The source digits without those that such a name in the translation stands
+ * for: one for each name, and only as many as the translation lacks.
+ */
+function withoutNumberlessNames(want, got, source, text, lang) {
+  return (NUMBERLESS_NAMES[lang] ?? []).reduce((left, { as, re, value }) => {
+    const count = (numbers) => numbers.filter((n) => n.values.includes(value)).length;
+    const named = [...source.matchAll(as)].map((m) => m.index + m[0].length);
+    const unnamed = Math.min(text.match(re)?.length ?? 0, named.length - (text.match(as)?.length ?? 0), count(left) - count(got));
+    const ends = named.slice(0, Math.max(0, unnamed));
+    return left.filter((n) => !ends.includes(n.end));
+  }, want);
+}
 
 // A digit beside the word is the same number twice: "2 جنديين", "جنديين (2)".
 const DIGIT_BEFORE_RE = /\p{Nd}[)\s]*$/u;
@@ -545,9 +563,7 @@ function wordNumbersIn(text, lang, source) {
     const entry = byValue.get(number.values[0]) ?? { number, spans: [], usable: 0, left: -(spelled ? source.match(spelled)?.length ?? 0 : 0) };
     entry.spans.push(...matches.map((m) => ({ start: m.index, end: m.index + m[0].length })));
     entry.left += matches.length;
-    // A global `needs` names what the word stands for: one word for each time the source has it.
-    if (needs?.global) entry.usable += Math.min(matches.length, source.match(needs)?.length ?? 0);
-    else if (!needs || needs.test(source)) entry.usable += matches.length;
+    if (!needs || needs.test(source)) entry.usable += matches.length;
     byValue.set(number.values[0], entry);
   }
   return [...byValue.values()].flatMap(({ number, spans, usable, left }) => (
@@ -610,7 +626,7 @@ function spelledNumbersIn(source) {
     if (EN_NOT_WHOLE_RE.test(source.slice(words[end].end))) return null;
     const sign = /\b(?:minus|negative)[- ]$/i.test(source.slice(0, words[i].start)) ? -1 : 1;
     const total = sign * (thousands + value);
-    return { end, number: factor ? scaledNumber(total, factor) : plainNumber(total) };
+    return { end, number: { ...(factor ? scaledNumber(total, factor) : plainNumber(total)), rank: last === 'ordinal' } };
   };
   for (let i = 0; i < words.length; i += 1) {
     if (!EN_NUMBER_WORDS.has(words[i].word)) continue;
@@ -626,7 +642,7 @@ function spelledNumbersIn(source) {
     while (at) {
       const start = words[numWord].start;
       const end = words[at.end].end;
-      group.push({ ...at.number, start, end, ...roleOf(source, start, end, 'en', spans) });
+      group.push({ ...at.number, rank: isRank({ ...at.number, end }, source), start, end, ...roleOf(source, start, end, 'en', spans) });
       i = at.end;
       if (i >= run) break;
       const next = words[i + 1].word === 'and' ? i + 2 : i + 1;
@@ -788,9 +804,14 @@ const unknownScale = (n) => n.scaled && !n.known;
 
 const overlaps = (a, b) => a.some((x) => b.some((y) => sameValue(x, y)));
 
+// A source number an ordinal may translate: a rank or an anniversary ("47th",
+// "forty-seventh", "47 years since"), not a count, an age or a duration.
+const RANK_AFTER_RE = /^(?:st|nd|rd|th| years? (?:since|after))\b/i;
+const isRank = (n, source) => Boolean(n.rank) || RANK_AFTER_RE.test(source.slice(n.end));
+
 /** Whether a source number and an output number are the same number. */
 function sameNumber(w, o) {
-  if ((o.decade && !w.decade) || (w.hours && !o.hours)) return false;
+  if ((o.decade && !w.decade) || (w.hours && !o.hours) || (o.ordinal && !w.rank)) return false;
   if (w.hour24 && w.clock === o.clock && overlaps(w.hour24, o.values)) return true;
   return (!unknownScale(w) && !unknownScale(o) && overlaps(w.values, o.values))
     || (w.scaled && o.scaled && !(w.known && o.known) && overlaps(w.mantissas, o.mantissas));
@@ -827,11 +848,9 @@ function sameBound(w, o) {
  * A spelled output number stands for a source digit only when both name a
  * role and the roles agree. The prompt asks for the source's digits as digits,
  * so "drei Boote" for "3 killed ... two boats" is a swap, not the 3 written out.
- * An ordinal ("السابعة والأربعين") stands for a digit that ranks or counts years
- * ("47th", "47 years since"), never for a count such as "47 killed".
  */
 function sameNamed(w, o) {
-  return sameNumber(w, o) && (o.ordinal ? w.rank === true : rolesAgree(w, o));
+  return sameNumber(w, o) && (o.ordinal || rolesAgree(w, o));
 }
 
 // English words that stand for a number without spelling it: "an attack" may
@@ -900,9 +919,10 @@ function allPaired(from, to, same) {
 function numbersKept(sourceText, outText, lang) {
   // The numbers of a link are not the text's; URLs are compared on their own.
   const [source, text] = [sourceText, outText].map((t) => t.replace(URL_RE, (url) => ' '.repeat(url.length)));
-  const want = withDigitRole(source, numbersIn(source, true), 'en')
-    .map((n) => ({ ...n, rank: /^(?:st|nd|rd|th|[- ]years?)\b/i.test(source.slice(n.end)) }));
   const got = withDigitRole(text, numbersIn(text, false, lang), lang);
+  const sourceDigits = withDigitRole(source, numbersIn(source, true), 'en')
+    .map((n) => ({ ...n, rank: isRank(n, source) }));
+  const want = withoutNumberlessNames(sourceDigits, got, source, text, lang);
   const months = [...source.matchAll(MONTH_RE)].map((m) => plainNumber(MONTH_NUMBER[m[1].slice(0, 3).toLowerCase()]));
   const outSpelled = extractSpelledNumbers(text, lang).map((n) => asCheckNumber(n, text, lang));
   const words = wordNumbersIn(text, lang, source);
