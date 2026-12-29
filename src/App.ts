@@ -665,6 +665,14 @@ export class App {
     }
   };
 
+  /** Another window saved a list this one keeps in memory and would otherwise write back over it. */
+  private readonly handleSharedPreferenceStorage = (ev: Pick<StorageEvent, 'key' | 'newValue'>): void => {
+    if (!ev.newValue) return;
+    if (ev.key === STORAGE_KEYS.monitors || ev.key === STORAGE_KEYS.disabledFeeds) {
+      this.applyCloudSyncedPrefsToRuntime([ev.key]);
+    }
+  };
+
   private applyCloudSyncedPrefsToRuntime(keys: readonly string[], cloudSyncVersion?: number): void {
     if (keys.length === 0) return;
 
@@ -2888,6 +2896,7 @@ export class App {
     installSignUpResume(createSignUpResumeOverlay());
     installCloudPrefsSync(SITE_VARIANT);
     window.addEventListener(CLOUD_PREFS_APPLIED_EVENT, this.handleCloudPrefsApplied);
+    window.addEventListener('storage', this.handleSharedPreferenceStorage);
     window.addEventListener(
       CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT,
       this.handleCloudPrefsSignInTerminal,
@@ -4018,6 +4027,7 @@ export class App {
     window.removeEventListener(I18N_RESOURCES_LOADED_EVENT, this.handleI18nResourcesLoaded);
     window.removeEventListener(WM_FOLLOWED_COUNTRIES_CAP_DROP, this.handleFollowedCountriesCapDrop);
     window.removeEventListener(CLOUD_PREFS_APPLIED_EVENT, this.handleCloudPrefsApplied);
+    window.removeEventListener('storage', this.handleSharedPreferenceStorage);
     window.removeEventListener(
       CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT,
       this.handleCloudPrefsSignInTerminal,

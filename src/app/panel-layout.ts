@@ -4731,8 +4731,9 @@ export class PanelLayoutManager implements AppModule {
       const monitorPanel = new MonitorPanel(this.ctx.monitors);
       monitorPanel.onChanged((monitors) => {
         this.ctx.monitors = monitors;
-        saveToStorage(STORAGE_KEYS.monitors, monitors);
+        const saved = saveToStorage(STORAGE_KEYS.monitors, monitors);
         this.callbacks.updateMonitorResults();
+        return saved;
       });
       return monitorPanel;
     });

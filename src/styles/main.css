@@ -9459,8 +9459,15 @@ a.prediction-link:hover {
   background: var(--overlay-heavy);
 }
 
+.monitor-save-error {
+  color: var(--semantic-critical);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+}
+
 .monitor-tag {
   display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 6px;
   padding: 4px 8px;

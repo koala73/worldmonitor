@@ -86,6 +86,32 @@ async function search(query: string): Promise<string> {
   return status?.textContent ?? '';
 }
 
+describe('SearchModal long input', () => {
+  it.each(['desktop', 'mobile'] as const)('limits a pasted query on %s', (viewport) => {
+    openModal(viewport, ['Suez Canal']);
+    const { maxLength } = document.querySelector<HTMLInputElement>('.search-input')!;
+    expect(maxLength).toBeGreaterThan(0);
+    expect(maxLength).toBeLessThanOrEqual(200);
+  });
+
+  it('limits a query set by a link or an agent, which maxlength does not cover', () => {
+    openModal('desktop', ['Suez Canal']);
+    modal!.applyQuery('word '.repeat(100_000));
+    expect(document.querySelector<HTMLInputElement>('.search-input')!.value.length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('SearchModal recent searches', () => {
+  it('keeps a search saved by another window', () => {
+    openModal('desktop', []);
+    const save = (term: string) => Reflect.get(modal!, 'saveRecentSearch').call(modal, term);
+    save('ukraine');
+    localStorage.setItem('worldmonitor_recent_searches', JSON.stringify(['taiwan', 'ukraine']));
+    save('suez');
+    expect(JSON.parse(localStorage.getItem('worldmonitor_recent_searches')!)).toEqual(['suez', 'taiwan', 'ukraine']);
+  });
+});
+
 describe('SearchModal result-status announcements', () => {
   it('applies a SearchAction query to an open modal without a keystroke', () => {
     Object.defineProperty(window, 'innerWidth', {

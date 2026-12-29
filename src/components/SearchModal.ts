@@ -94,6 +94,8 @@ const RESULT_TYPE_LABEL_KEYS: Partial<Record<SearchResultType, string>> = {
   headline: 'news',
 };
 
+/** Every keystroke searches all of the text on the main thread; a pasted article froze the page. */
+const SEARCH_QUERY_MAX_LENGTH = 200;
 const RECENT_SEARCHES_KEY = 'worldmonitor_recent_searches';
 const MAX_RECENT = 8;
 
@@ -603,7 +605,7 @@ export class SearchModal {
           </div>
           <div class="search-sheet-header">
             <span class="search-sheet-icon" aria-hidden="true"></span>
-            <input type="text" class="search-input" placeholder="${this.placeholder}" aria-label="${this.placeholder}" autofocus />
+            <input type="text" class="search-input" maxlength="${SEARCH_QUERY_MAX_LENGTH}" placeholder="${this.placeholder}" aria-label="${this.placeholder}" autofocus />
             <button class="search-sheet-cancel" aria-label="Close">\u00D7</button>
           </div>
           ${this.renderScopeMarkup()}
@@ -649,7 +651,7 @@ export class SearchModal {
           </div>
           <div class="search-header">
             <span class="search-icon" aria-hidden="true"></span>
-            <input type="text" class="search-input" placeholder="${this.placeholder}" aria-label="${this.placeholder}" autofocus />
+            <input type="text" class="search-input" maxlength="${SEARCH_QUERY_MAX_LENGTH}" placeholder="${this.placeholder}" aria-label="${this.placeholder}" autofocus />
             <kbd class="search-kbd">ESC</kbd>
           </div>
           ${this.renderScopeMarkup()}
@@ -976,7 +978,7 @@ export class SearchModal {
   private applyProgrammaticQuery(term: string): void {
     if (!this.input) return;
     this.debouncedSearch.cancel();
-    this.input.value = term;
+    this.input.value = term.slice(0, SEARCH_QUERY_MAX_LENGTH);
     this.handleSearch();
   }
 
@@ -1533,6 +1535,8 @@ export class SearchModal {
   private saveRecentSearch(term: string): void {
     if (!term || term.length < 2) return;
 
+    // Another window may have saved one since this modal opened.
+    this.loadRecentSearches();
     this.recentSearches = [
       term,
       ...this.recentSearches.filter(t => t !== term)
