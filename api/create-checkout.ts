@@ -244,7 +244,7 @@ export default async function handler(
       signal: AbortSignal.timeout(15_000),
     });
 
-    const data = await resp.json();
+    const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       if (resp.status === 400 && data?.error === 'INVALID_CHECKOUT_PRODUCT') {
         return completeStandaloneIdempotency(

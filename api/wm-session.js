@@ -154,19 +154,26 @@ const BODY_READ_TIMEOUT_MS = Number(process.env.WM_SESSION_BODY_TIMEOUT_MS) || 5
 async function readBody(req) {
   const contentType = req.headers.get('content-type') || '';
   if (!contentType.toLowerCase().includes('application/json')) return {};
+  let timer;
   try {
     // Adversarial DoS guard: a request body stream that never ends must not
     // hold the edge function open forever. Race json() against a tight budget.
+    const jsonPromise = req.json();
+    jsonPromise.catch(() => {});
     const parsed = await Promise.race([
-      req.json(),
-      new Promise((_, reject) => setTimeout(
-        () => reject(new Error('request body read timeout')),
-        BODY_READ_TIMEOUT_MS,
-      )),
+      jsonPromise,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('request body read timeout')),
+          BODY_READ_TIMEOUT_MS,
+        );
+      }),
     ]);
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

@@ -111,15 +111,14 @@ export async function readJsonFromUpstash(key, timeoutMs = 3_000, raw = false) {
   if (!creds) return null;
 
   const resp = await fetch(`${creds.url}/get/${encodeURIComponent(raw ? key : applyRedisKeyPrefix(key))}`, {
-    headers: { Authorization: `Bearer ${creds.token}` },
+    headers: { Authorization: `Bearer ${creds.token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!resp.ok) return null;
 
-  const data = await resp.json();
-  if (data.result == null) return null;
-
   try {
+    const data = await resp.json();
+    if (!data || typeof data !== 'object' || data.result == null) return null;
     return unwrapEnvelope(JSON.parse(data.result)).data;
   } catch {
     return null;
@@ -156,7 +155,7 @@ export async function readRawJsonFromUpstash(key, timeoutMs = 3_000, raw = false
   }
 
   const resp = await fetch(`${url}/get/${encodeURIComponent(raw ? key : applyRedisKeyPrefix(key))}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!resp.ok) {
