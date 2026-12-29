@@ -171,18 +171,14 @@ paths:
                     format: double
                 - name: include_candidates
                   in: query
-                  description: |-
-                    When true, populate VesselSnapshot.candidate_reports with per-vessel
-                     position reports. World Monitor apps only; see positions_withheld.
+                  description: Include candidate vessel positions (apps only; see positions_withheld).
                   required: false
                   example: true
                   schema:
                     type: boolean
                 - name: include_tankers
                   in: query
-                  description: |-
-                    When true, populate VesselSnapshot.tanker_reports with position reports
-                     for AIS ship-type 80-89 (tankers). World Monitor apps only.
+                  description: Include tanker positions for AIS ship types 80-89 (apps only).
                   required: false
                   example: true
                   schema:
@@ -684,14 +680,10 @@ components:
                     description: South-west corner longitude of bounding box.
                 includeCandidates:
                     type: boolean
-                    description: |-
-                        When true, populate VesselSnapshot.candidate_reports with per-vessel
-                         position reports. World Monitor apps only; see positions_withheld.
+                    description: Include candidate vessel positions (apps only; see positions_withheld).
                 includeTankers:
                     type: boolean
-                    description: |-
-                        When true, populate VesselSnapshot.tanker_reports with position reports
-                         for AIS ship-type 80-89 (tankers). World Monitor apps only.
+                    description: Include tanker positions for AIS ship types 80-89 (apps only).
             description: GetVesselSnapshotRequest specifies filters for the vessel snapshot.
         GetVesselSnapshotResponse:
             type: object
@@ -707,15 +699,12 @@ components:
                          confirmed absent.. Warning: Values > 2^53 may lose precision in JavaScript
                 dataAvailable:
                     type: boolean
-                    description: |-
-                        True when snapshot is populated. False means an absent snapshot is
-                         graceful degradation because the relay snapshot is unavailable.
+                    description: True when snapshot is populated; false means degraded (AIS unavailable).
                 positionsWithheld:
                     type: boolean
                     description: |-
-                        True when ship positions were asked for and withheld. Individual ship
-                         positions appear only in the World Monitor apps; the API returns counts,
-                         density and disruptions.
+                        True when requested ship positions were withheld (apps only); counts,
+                         density and disruptions remain.
             description: GetVesselSnapshotResponse contains the vessel traffic snapshot.
         VesselSnapshot:
             type: object
@@ -849,6 +838,11 @@ components:
                     type: integer
                     format: int32
                     description: Total AIS messages processed in the current session.
+                sources:
+                    type: array
+                    items:
+                        type: string
+                        description: AIS providers with positions in the last 2 h, e.g. "aisstream".
             description: AisSnapshotStatus reports relay health at the time of the snapshot.
         SnapshotCandidateReport:
             type: object

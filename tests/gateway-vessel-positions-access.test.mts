@@ -55,7 +55,7 @@ const REPORT = { mmsi: '211000001', name: 'TEST SHIP', lat: 54.1, lon: 7.9, ship
 function relayBody() {
   return {
     sequence: 7,
-    status: { connected: true, vessels: 1234, messages: 99 },
+    status: { connected: true, vessels: 1234, messages: 99, currentPositionReady: true },
     density: [{ id: 'z1', name: 'North Sea', lat: 55, lon: 3, intensity: 0.7, deltaPct: 4, shipsPerDay: 310, note: '' }],
     disruptions: [{ id: 'd1', name: 'Gap', type: 'gap_spike', lat: 26.5, lon: 56.3, severity: 'high', changePct: 40, windowHours: 6, darkShips: 3, vesselCount: 20, region: 'Gulf', description: 'AIS gap spike' }],
     candidateReports: [{ ...REPORT, timestamp: Date.now() }],

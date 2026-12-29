@@ -15,11 +15,9 @@ message GetVesselSnapshotRequest {
   double sw_lat = 3 [(sebuf.http.query) = { name: "sw_lat" }];
   // South-west corner longitude of bounding box.
   double sw_lon = 4 [(sebuf.http.query) = { name: "sw_lon" }];
-  // When true, populate VesselSnapshot.candidate_reports with per-vessel
-  // position reports. World Monitor apps only; see positions_withheld.
+  // Include candidate vessel positions (apps only; see positions_withheld).
   bool include_candidates = 5 [(sebuf.http.query) = { name: "include_candidates" }];
-  // When true, populate VesselSnapshot.tanker_reports with position reports
-  // for AIS ship-type 80-89 (tankers). World Monitor apps only.
+  // Include tanker positions for AIS ship types 80-89 (apps only).
   bool include_tankers = 6 [(sebuf.http.query) = { name: "include_tankers" }];
 }
 
@@ -33,12 +31,10 @@ message GetVesselSnapshotResponse {
   // confirmed absent.
   int64 fetched_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
 
-  // True when snapshot is populated. False means an absent snapshot is
-  // graceful degradation because the relay snapshot is unavailable.
+  // True when snapshot is populated; false means degraded (AIS unavailable).
   bool data_available = 3;
 
-  // True when ship positions were asked for and withheld. Individual ship
-  // positions appear only in the World Monitor apps; the API returns counts,
-  // density and disruptions.
+  // True when requested ship positions were withheld (apps only); counts,
+  // density and disruptions remain.
   bool positions_withheld = 4;
 }
