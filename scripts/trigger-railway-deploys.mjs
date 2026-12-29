@@ -43,7 +43,8 @@
 //   node scripts/trigger-railway-deploys.mjs --only seed-earthquakes,seed-aviation
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { delimiter as PATH_DELIMITER, join as joinPath } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
@@ -91,6 +92,7 @@ const RESULT_STATUS_VERSION = 1;
 
 export const MUTATION_MIN_TTL_MS = 5 * 60 * 1_000;
 export const PINNED_RAILWAY_CLI = '@railway/cli@5.30.1';
+const PINNED_RAILWAY_CLI_VERSION = PINNED_RAILWAY_CLI.slice(PINNED_RAILWAY_CLI.lastIndexOf('@') + 1);
 const NPM_INSTALL_ENV_KEYS = Object.freeze([
   'CI',
   'HOME',
@@ -485,10 +487,13 @@ export function createGitHubCliEnv(env = process.env) {
 // The npm package's postinstall downloads the binary from GitHub releases,
 // which answered 502/504 for hours on 2026-11-08 and failed nine monitor runs
 // in a row. A retry rides out a short outage; a long one still fails. A
-// healthy install takes ~3 s, so a minute per attempt bounds a hung download
-// without starving the steps that run after the install.
+// healthy install takes ~3 s, so 50 s per attempt bounds a hung download
+// without starving the steps that run after the install. The `railway
+// --version` check after each install is local and takes about a second, so
+// it gets a short bound of its own.
 export const RAILWAY_CLI_INSTALL_POLICY = Object.freeze({
-  attemptTimeoutMs: 60_000,
+  attemptTimeoutMs: 50_000,
+  checkTimeoutMs: 10_000,
   retryDelaysMs: Object.freeze([10_000, 30_000]),
 });
 
@@ -513,28 +518,70 @@ export function installPinnedRailwayCli({
   env = process.env,
   retryDelaysMs = RAILWAY_CLI_INSTALL_POLICY.retryDelaysMs,
   sleep = sleepSync,
+  readLink = readlinkSync,
+  removeFile = (file) => rmSync(file, { force: true }),
   log = (message) => console.warn(message),
 } = {}) {
   const attempts = retryDelaysMs.length + 1;
+  const options = {
+    encoding: 'utf8',
+    maxBuffer: 8 * 1024 * 1024,
+    timeout: RAILWAY_CLI_INSTALL_POLICY.attemptTimeoutMs,
+    env: createRailwayCliInstallEnv(env),
+  };
+  const checkOptions = { ...options, timeout: RAILWAY_CLI_INSTALL_POLICY.checkTimeoutMs };
   let failure;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    if (attempt > 1) sleep(retryDelaysMs[attempt - 2]);
-    const result = spawn('npm', ['install', '--global', PINNED_RAILWAY_CLI], {
-      encoding: 'utf8',
-      maxBuffer: 8 * 1024 * 1024,
-      timeout: RAILWAY_CLI_INSTALL_POLICY.attemptTimeoutMs,
-      env: createRailwayCliInstallEnv(env),
-    });
-    if (!result.signal && !result.error && result.status === 0) return;
-    if (result.signal) failure = new Error('pinned Railway CLI installation timed out');
-    else if (result.error) failure = result.error;
-    else {
-      const detail = lastOutputLine(result);
-      failure = new Error(`pinned Railway CLI installation failed (${result.status})${detail ? `: ${detail}` : ''}`);
+    if (attempt > 1) {
+      sleep(retryDelaysMs[attempt - 2]);
+      // A failed postinstall rolls back the package but leaves its global bin
+      // link. The retry then exits 0 without marking bin/railway.js
+      // executable, so every later `railway` call fails with EACCES
+      // (2026-11-30). `npm uninstall` and `--force` both keep the link, so
+      // delete it. Find it on PATH, where `railway` resolves, rather than via
+      // `npm prefix`, whose output npm redacts when the path holds a UUID.
+      removeRailwayCliLinks(options.env.PATH, { readLink, removeFile });
     }
+    failure = installFailure(spawn('npm', ['install', '--global', PINNED_RAILWAY_CLI], options))
+      // npm's exit status alone does not prove the CLI runs; check it here so
+      // a broken install is retried instead of failing every later step.
+      ?? installedCliFailure(spawn('railway', ['--version'], checkOptions));
+    if (!failure) return;
     log(`Railway CLI install attempt ${attempt}/${attempts} failed: ${failure.message}`);
   }
   throw failure;
+}
+
+function removeRailwayCliLinks(searchPath = '', { readLink, removeFile }) {
+  for (const dir of searchPath.split(PATH_DELIMITER).filter(Boolean)) {
+    const link = joinPath(dir, 'railway');
+    let target;
+    try {
+      target = readLink(link);
+    } catch {
+      continue; // Absent, or a real file rather than an npm link.
+    }
+    if (/[\\/]@railway[\\/]cli[\\/]bin[\\/]railway\.js$/.test(target)) removeFile(link);
+  }
+}
+
+function installFailure(result) {
+  if (result.signal) return new Error('pinned Railway CLI installation timed out');
+  if (result.error) return result.error;
+  if (result.status === 0) return null;
+  const detail = lastOutputLine(result);
+  return new Error(`pinned Railway CLI installation failed (${result.status})${detail ? `: ${detail}` : ''}`);
+}
+
+function installedCliFailure(result) {
+  if (result.signal || result.error || result.status !== 0) {
+    const detail = result.signal ? 'timed out'
+      : result.error?.message || lastOutputLine(result) || `exit ${result.status}`;
+    return new Error(`installed Railway CLI did not run: ${detail}`);
+  }
+  const reported = String(result.stdout ?? '').trim();
+  if (reported.split(/\s+/).includes(PINNED_RAILWAY_CLI_VERSION)) return null;
+  return new Error(`installed Railway CLI reported "${reported}", expected ${PINNED_RAILWAY_CLI_VERSION}`);
 }
 
 export function runGitHubApi(path, env, { spawn = spawnSync, attempts = 3 } = {}) {

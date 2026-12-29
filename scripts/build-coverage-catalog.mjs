@@ -21,7 +21,7 @@ export const COVERAGE_INPUT_PATHS = Object.freeze([
   'src/config/map-layer-definitions.ts',
   'src/locales/en.json',
   SERVER_FEEDS_PATH,
-  'shared/news-catalog.json',
+  'scripts/shared/news-catalog.json',
   'api/mcp/registry',
 ]);
 
@@ -36,7 +36,7 @@ const VARIANTS = Object.freeze([
 const VARIANT_IDS = VARIANTS.map((variant) => variant.id);
 const VARIANT_NAME = new Map(VARIANTS.map((variant) => [variant.id, variant.name]));
 
-const TOOL_ACCESS_LABEL = Object.freeze({
+export const TOOL_ACCESS_LABEL = Object.freeze({
   free: 'No account',
   'free-account': 'Free account',
   subscription: 'Pro or API plan',
@@ -264,11 +264,11 @@ export async function loadCoverageCatalog({ importModule, readJson }) {
       allowedKeysForVariant: layers.getAllowedLayerKeys,
       locale,
     }),
-    tools: buildToolEntries({ tools: mcp.TOOL_REGISTRY, toolAccess: mcp.toolAccess }),
+    tools: buildToolEntries({ tools: mcp.TOOL_LIST_RESPONSE, toolAccess: tool => tool._meta['worldmonitor/access'] }),
   };
   assertCatalogComplete(catalog, {
     panelCount: Object.keys(panels.ALL_PANELS).length,
-    toolCount: mcp.TOOL_REGISTRY.length,
+    toolCount: mcp.TOOL_LIST_RESPONSE.length,
   });
   return catalog;
 }
@@ -291,6 +291,13 @@ export function assertCatalogComplete(catalog, { panelCount, toolCount }) {
     throw new Error(`coverage catalog lists ${catalog.tools.length} MCP tools but the registry has ${toolCount}`);
   }
   if (catalog.layers.length === 0) throw new Error('coverage catalog lists no map layers');
+}
+
+/** The access label for an MCP tool a public page names, so a page cannot promise a paid tool to a free reader. */
+export function mcpToolAccessLabel(catalog, name) {
+  const tool = catalog.tools.find((entry) => entry.name === name);
+  if (!tool) throw new Error(`MCP tool ${name} is not in the tool registry`);
+  return TOOL_ACCESS_LABEL[tool.access];
 }
 
 export function coverageCounts(catalog) {

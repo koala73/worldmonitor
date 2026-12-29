@@ -28,6 +28,7 @@ export interface Earthquake {
   concernLevel?: string;
   source: string;
   category: string;
+  agencyIds: Record<string, string>;
 }
 
 export interface GeoCoordinates {

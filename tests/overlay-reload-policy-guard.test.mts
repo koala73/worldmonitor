@@ -237,7 +237,6 @@ describe('overlay reload-contract gate', () => {
     // reload cannot rebuild.
     assert.deepEqual(scan.safeDeclarations, [
       'src/app/event-handlers.ts :: dialog',
-      'src/app/event-handlers.ts :: popover',
       // Every answer saves on tap; the optional free text saves on blur.
       'src/components/AboutYouCard.ts :: root',
       'src/components/IntelligenceGapBadge.ts :: overlay',
@@ -251,6 +250,7 @@ describe('overlay reload-contract gate', () => {
       'src/components/SignalModal.ts :: this.element',
       'src/components/StoryModal.ts :: modalEl',
       'src/components/market-chart-modal.ts :: modalEl',
+      'src/components/mission-picker-popover.ts :: popover',
       'src/services/pwa-install.ts :: sheet',
     ]);
     assert.deepEqual(safeDeclarationsIn("declareOverlay(el, { reload: 'blocking' })"), []);

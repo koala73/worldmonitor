@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { evidenceNumbersGrounded, isEvidenceLimitClaim } from '../shared/brief-claim-rules.js';
+import { evidenceNumbersGrounded, isEvidenceLimitClaim, prepareEvidenceGrounder } from '../shared/brief-claim-rules.js';
 
 const CII = {
   id: 'E1', kind: 'cii', value: '62.3 of 100 (Elevated)',
@@ -21,7 +21,7 @@ const MARKET = {
 };
 const SANCTIONS = {
   id: 'E5', kind: 'sanctions', value: '1,234',
-  factText: 'Egypt is linked to 1,234 US OFAC and Canada SEMA sanctions designations, as of Sep 23, 2026.',
+  factText: 'Egypt is linked to 1,234 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists in the count published Sep 23, 2026.',
 };
 
 describe('evidenceNumbersGrounded', () => {
@@ -31,7 +31,7 @@ describe('evidenceNumbersGrounded', () => {
       ['Egypt has a Country Instability Index score of 62.3 of 100 as of Sep 23, 2026.', [CII]],
       ["Egypt's fiscal space scores 28 of 100 in the Country Resilience Index.", [FISCAL, ADVISORY]],
       ['Polymarket prices an Egypt IMF deal by December 31 at 41%, closing Dec 31, 2026.', [MARKET]],
-      ['Egypt is linked to 1,234 US OFAC and Canada SEMA sanctions designations.', [SANCTIONS]],
+      ['Egypt is linked to 1,234 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists in the count published Sep 23, 2026.', [SANCTIONS]],
       ['The travel advisory for Egypt is Exercise Increased Caution.', [ADVISORY]],
     ]) {
       assert.equal(evidenceNumbersGrounded(claim, cited), true, claim);
@@ -55,6 +55,12 @@ describe('evidenceNumbersGrounded', () => {
     assert.equal(evidenceNumbersGrounded('Egypt scores 28 of 100 on the Country Instability Index and 62.3 of 100 on fiscal space.', [CII, FISCAL]), false);
     assert.equal(evidenceNumbersGrounded('Egypt has a Country Instability Index score of 62.3 of 100.', [CII, FISCAL]), false);
     assert.equal(evidenceNumbersGrounded('Egypt faces elevated instability and weak fiscal space.', [CII, FISCAL]), true, 'no numbers, nothing to swap');
+  });
+
+  it('reuses prepareEvidenceGrounder across multiple claims consistently', () => {
+    const grounder = prepareEvidenceGrounder([CII]);
+    assert.equal(grounder('Egypt has a Country Instability Index score of 62.3 of 100 as of Sep 23, 2026.'), true);
+    assert.equal(grounder('Egypt has a Country Instability Index score of 23 of 100.'), false);
   });
 });
 

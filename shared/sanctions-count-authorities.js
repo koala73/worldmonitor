@@ -1,0 +1,1 @@
+export * from '../scripts/shared/sanctions-count-authorities.js';

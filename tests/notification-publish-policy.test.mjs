@@ -27,6 +27,14 @@ describe('market move severity', () => {
     assert.equal(policy.marketMoveSeverity({ assetClass: 'commodity', symbol: '^VIX', changePct: 32 }), 'high');
   });
 
+  // 2026-11-28: "^VXN: -13% decline" reached 14 realtime subscribers as critical.
+  it('never makes the Nasdaq-100 volatility index or the 10-year yield critical', () => {
+    assert.equal(policy.marketMoveSeverity({ assetClass: 'equity', symbol: '^VXN', changePct: -13 }), 'high');
+    assert.equal(policy.marketMoveSeverity({ assetClass: 'equity', symbol: '^TNX', changePct: 11 }), 'high');
+    assert.equal(policy.isGlobalMarketMove({ assetClass: 'equity', symbol: '^VXN' }), false);
+    assert.equal(policy.isGlobalMarketMove({ assetClass: 'equity', symbol: '^TNX' }), false);
+  });
+
   it('keeps a 10% commodity move and a 20% crypto move critical', () => {
     assert.equal(policy.marketMoveSeverity({ assetClass: 'commodity', symbol: 'CL=F', changePct: -11 }), 'critical');
     assert.equal(policy.marketMoveSeverity({ assetClass: 'crypto', symbol: 'BTC', changePct: -21 }), 'critical');
@@ -73,7 +81,7 @@ describe('market move severity', () => {
     const indexes = stocks.symbols.filter((s) => /\b(?:composite|index|ftse|nikkei|hang seng|dax|cac|s&p|nasdaq|dow|kospi|sensex|nifty|tasi|ibex|aex|smi|stoxx)\b/i.test(s.name));
     assert.ok(indexes.some((s) => s.symbol === '000001.SS'));
     for (const { symbol, name } of indexes) {
-      if (symbol === '^VIX') continue;
+      if (policy.isVolatilitySymbol(symbol)) continue;
       assert.equal(policy.isEquityIndexSymbol(symbol), true, `${symbol} (${name})`);
     }
     assert.equal(policy.marketMoveSeverity({ assetClass: 'equity', symbol: 'FTSEMIB.MI', changePct: -11 }), 'critical');
@@ -123,6 +131,34 @@ describe('weather alert title', () => {
       policy.weatherAlertNotifyTitle(swicWind, NOW),
       'Extreme wind warning: Alakol district, Kazakhstan (until 17 Nov 15:00 UTC)',
     );
+  });
+
+  it('sentence-cases a title-case WMO event name but keeps acronyms', () => {
+    const snow = { source: 'swic', event: 'Snow and Ice red', headline: 'Snow and Ice red', severity: 'Extreme',
+      areaDesc: 'Backa', countryCode: 'RS', expires: '' };
+    assert.equal(policy.weatherAlertNotifyTitle(snow, NOW), 'Extreme snow and ice red warning: Backa, Serbia');
+    assert.equal(
+      policy.weatherAlertNotifyTitle({ ...snow, severity: '', event: 'Coastal Event', headline: 'Coastal Event' }, NOW),
+      'Coastal event warning: Backa, Serbia',
+    );
+    assert.equal(
+      policy.weatherAlertNotifyTitle({ ...snow, event: 'High UV Index', headline: 'High UV Index' }, NOW),
+      'Extreme high UV index warning: Backa, Serbia',
+    );
+  });
+
+  it('keeps the casing of a headline fallback, which carries the area name', () => {
+    const title = policy.weatherAlertNotifyTitle({
+      source: 'eccc', event: 'CAP Alert', headline: 'Wind — Banff National Park', severity: 'Severe',
+      areaDesc: 'Banff, AB', countryCode: 'CA', expires: '',
+    }, NOW);
+    assert.equal(title, 'Severe wind — Banff National Park warning: Banff, AB, Canada');
+  });
+
+  it('does not throw on a non-string event from a malformed upstream record', () => {
+    const base = { source: 'swic', headline: '', severity: 'Extreme', areaDesc: 'Backa', countryCode: 'RS', expires: '' };
+    assert.equal(policy.weatherAlertNotifyTitle({ ...base, event: 42 }, NOW), 'Extreme 42 warning: Backa, Serbia');
+    assert.equal(policy.weatherAlertNotifyTitle({ ...base, event: ['Wind'] }, NOW), 'Extreme wind warning: Backa, Serbia');
   });
 
   it('rebuilds a literal "CAP Alert" title from the area and country', () => {

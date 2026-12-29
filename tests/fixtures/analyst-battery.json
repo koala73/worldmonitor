@@ -1,0 +1,2328 @@
+{
+  "about": "WM Analyst question battery (#12102, #12114). Run it with scripts/eval-analyst-battery.mts, whose header explains each field.",
+  "questions": [
+    {
+      "id": "quake-1",
+      "q": "Was there a big earthquake anywhere in the last 24 hours?",
+      "class": "dataset",
+      "blocks": [
+        "earthquakes"
+      ],
+      "pick": [
+        "get_natural_disasters"
+      ],
+      "keys": [
+        "seismology:earthquakes:v1"
+      ]
+    },
+    {
+      "id": "quake-2",
+      "q": "Any strong tremors near Japan this week?",
+      "class": "dataset",
+      "blocks": [
+        "earthquakes"
+      ],
+      "pick": [
+        "get_natural_disasters"
+      ],
+      "keys": [
+        "seismology:earthquakes:v1"
+      ]
+    },
+    {
+      "id": "quake-3",
+      "q": "What was the largest magnitude event recorded today?",
+      "class": "dataset",
+      "blocks": [
+        "earthquakes"
+      ],
+      "pick": [
+        "get_natural_disasters"
+      ],
+      "keys": [
+        "seismology:earthquakes:v1"
+      ]
+    },
+    {
+      "id": "fire-1",
+      "q": "Where are the biggest wildfires burning in Canada right now?",
+      "class": "dataset",
+      "blocks": [
+        "wildfires"
+      ],
+      "pick": [
+        "get_natural_disasters"
+      ],
+      "keys": [
+        "wildfire:fires-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "fire-2",
+      "q": "Is the bushfire situation in Australia getting worse?",
+      "class": "dataset",
+      "blocks": [
+        "wildfires"
+      ],
+      "pick": [
+        "get_natural_disasters"
+      ],
+      "keys": [
+        "wildfire:fires-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "nat-1",
+      "q": "Are any volcanoes erupting right now?",
+      "class": "dataset",
+      "blocks": [
+        "naturalEvents"
+      ],
+      "pick": [
+        "get_natural_disasters"
+      ],
+      "keys": [
+        "natural:events:v1"
+      ]
+    },
+    {
+      "id": "nat-2",
+      "q": "Is there a typhoon heading toward the Philippines?",
+      "class": "dataset",
+      "blocks": [
+        "naturalEvents"
+      ],
+      "pick": [
+        "get_natural_disasters"
+      ],
+      "keys": [
+        "natural:events:v1"
+      ]
+    },
+    {
+      "id": "nat-3",
+      "q": "Which floods are on a red alert level today?",
+      "class": "dataset",
+      "blocks": [
+        "naturalEvents"
+      ],
+      "pick": [
+        "get_natural_disasters"
+      ],
+      "keys": [
+        "natural:events:v1"
+      ]
+    },
+    {
+      "id": "mil-1",
+      "q": "How many military aircraft are flying over the Persian Gulf right now?",
+      "class": "dataset",
+      "blocks": [
+        "militaryPosture"
+      ],
+      "pick": [
+        "get_military_posture"
+      ],
+      "keys": [
+        "theater_posture:sebuf:stale:v1"
+      ]
+    },
+    {
+      "id": "mil-2",
+      "q": "What does the Chinese military activity around Taiwan look like today?",
+      "class": "dataset",
+      "blocks": [
+        "militaryPosture"
+      ],
+      "pick": [
+        "get_military_posture"
+      ],
+      "keys": [
+        "theater_posture:sebuf:stale:v1"
+      ]
+    },
+    {
+      "id": "mil-3",
+      "q": "Are there more US tankers and AWACS in the air than usual?",
+      "class": "dataset",
+      "blocks": [
+        "militaryPosture"
+      ],
+      "pick": [
+        "get_military_posture"
+      ],
+      "keys": [
+        "theater_posture:sebuf:stale:v1"
+      ]
+    },
+    {
+      "id": "choke-1",
+      "q": "How much traffic is going through the Suez Canal compared with normal?",
+      "class": "dataset",
+      "blocks": [
+        "chokepoints"
+      ],
+      "pick": [
+        "get_chokepoint_status"
+      ],
+      "keys": [
+        "supply_chain:transit-summaries:v1"
+      ]
+    },
+    {
+      "id": "choke-2",
+      "q": "Are ships still avoiding the Red Sea?",
+      "class": "dataset",
+      "blocks": [
+        "chokepoints"
+      ],
+      "pick": [
+        "get_chokepoint_status"
+      ],
+      "keys": [
+        "supply_chain:transit-summaries:v1"
+      ]
+    },
+    {
+      "id": "choke-3",
+      "q": "How many vessels crossed the Panama Canal yesterday?",
+      "class": "dataset",
+      "blocks": [
+        "chokepoints"
+      ],
+      "pick": [
+        "get_chokepoint_status"
+      ],
+      "keys": [
+        "supply_chain:transit-summaries:v1"
+      ]
+    },
+    {
+      "id": "cyber-1",
+      "q": "Which malware families are most active this week?",
+      "class": "dataset",
+      "blocks": [
+        "cyberThreats"
+      ],
+      "pick": [
+        "get_cyber_threats"
+      ],
+      "keys": [
+        "cyber:threats-bootstrap:v2"
+      ]
+    },
+    {
+      "id": "cyber-2",
+      "q": "How many command-and-control servers are hosted in Russia?",
+      "class": "dataset",
+      "blocks": [
+        "cyberThreats"
+      ],
+      "pick": [
+        "get_cyber_threats"
+      ],
+      "keys": [
+        "cyber:threats-bootstrap:v2"
+      ]
+    },
+    {
+      "id": "out-1",
+      "q": "Is Iran's internet down right now?",
+      "class": "dataset",
+      "blocks": [
+        "internetOutages"
+      ],
+      "pick": [
+        "get_infrastructure_status"
+      ],
+      "keys": [
+        "infra:outages:v1"
+      ]
+    },
+    {
+      "id": "out-2",
+      "q": "Any big DDoS attacks today?",
+      "class": "dataset",
+      "blocks": [
+        "internetOutages"
+      ],
+      "pick": [
+        "get_infrastructure_status"
+      ],
+      "keys": [
+        "cf:radar:ddos:v1"
+      ]
+    },
+    {
+      "id": "sanc-1",
+      "q": "Which countries face the most sanctions pressure?",
+      "class": "dataset",
+      "blocks": [
+        "sanctions"
+      ],
+      "pick": [
+        "get_sanctions_data"
+      ],
+      "keys": [
+        "sanctions:pressure:v1"
+      ]
+    },
+    {
+      "id": "sanc-2",
+      "q": "Were any new OFAC designations added this week?",
+      "class": "dataset",
+      "blocks": [
+        "sanctions"
+      ],
+      "pick": [
+        "get_sanctions_data"
+      ],
+      "keys": [
+        "sanctions:changes:v1"
+      ]
+    },
+    {
+      "id": "disp-1",
+      "q": "How many people have been displaced by the war in Sudan?",
+      "class": "dataset",
+      "blocks": [
+        "displacement"
+      ],
+      "pick": [
+        "get_displacement_data"
+      ],
+      "keys": [
+        "displacement:summary:v1:2026"
+      ]
+    },
+    {
+      "id": "disp-2",
+      "q": "Which countries produce the most refugees?",
+      "class": "dataset",
+      "blocks": [
+        "displacement"
+      ],
+      "pick": [
+        "get_displacement_data"
+      ],
+      "keys": [
+        "displacement:summary:v1:2026"
+      ]
+    },
+    {
+      "id": "avi-1",
+      "q": "Which airports have the worst delays right now?",
+      "class": "dataset",
+      "blocks": [
+        "aviationDelays"
+      ],
+      "pick": [
+        "get_aviation_status"
+      ],
+      "keys": [
+        "aviation:delays-bootstrap:v2"
+      ]
+    },
+    {
+      "id": "avi-2",
+      "q": "Are flights out of JFK delayed today?",
+      "class": "dataset",
+      "blocks": [
+        "aviationDelays"
+      ],
+      "pick": [
+        "get_aviation_status"
+      ],
+      "keys": [
+        "aviation:delays-bootstrap:v2"
+      ]
+    },
+    {
+      "id": "focal-1",
+      "q": "What are the main hotspots I should watch today?",
+      "class": "dataset",
+      "blocks": [
+        "focalPoints"
+      ],
+      "pick": [
+        "get_focal_points"
+      ],
+      "keys": [
+        "news:insights:v1"
+      ]
+    },
+    {
+      "id": "macro-1",
+      "q": "What is the US unemployment rate?",
+      "class": "dataset",
+      "blocks": [
+        "macroSeries"
+      ],
+      "pick": [
+        "get_fred_series"
+      ],
+      "keys": [
+        "economic:fred:v1:UNRATE:0"
+      ]
+    },
+    {
+      "id": "macro-2",
+      "q": "Where is the 10-year Treasury yield right now?",
+      "class": "dataset",
+      "blocks": [
+        "macroSeries"
+      ],
+      "pick": [
+        "get_fred_series"
+      ],
+      "keys": [
+        "economic:fred:v1:DGS10:0"
+      ]
+    },
+    {
+      "id": "macro-3",
+      "q": "Is US inflation going up or down?",
+      "class": "dataset",
+      "blocks": [
+        "macroSeries"
+      ],
+      "pick": [
+        "get_fred_series"
+      ],
+      "keys": [
+        "economic:fred:v1:CPIAUCSL:0"
+      ]
+    },
+    {
+      "id": "macro-4",
+      "q": "What's the Fed funds rate?",
+      "class": "dataset",
+      "blocks": [
+        "macroSeries"
+      ],
+      "pick": [
+        "get_fred_series",
+        "get_economic_data"
+      ],
+      "keys": [
+        "economic:fred:v1:FEDFUNDS:0"
+      ]
+    },
+    {
+      "id": "dis-1",
+      "q": "Are there any new cholera or Ebola outbreaks?",
+      "class": "dataset",
+      "blocks": [
+        "diseaseOutbreaks"
+      ],
+      "pick": [
+        "get_health_signals"
+      ],
+      "keys": [
+        "health:disease-outbreaks:v1"
+      ]
+    },
+    {
+      "id": "dis-2",
+      "q": "Which disease outbreaks are on alert right now?",
+      "class": "dataset",
+      "blocks": [
+        "diseaseOutbreaks"
+      ],
+      "pick": [
+        "get_health_signals"
+      ],
+      "keys": [
+        "health:disease-outbreaks:v1"
+      ]
+    },
+    {
+      "id": "cii-1",
+      "q": "Which five countries have the highest instability scores?",
+      "class": "fixed",
+      "field": {
+        "riskScores": "\\d"
+      },
+      "keys": [
+        "risk:scores:sebuf:stale:v1"
+      ]
+    },
+    {
+      "id": "cii-2",
+      "q": "What is Venezuela's risk score and what's driving it?",
+      "class": "fixed",
+      "field": {
+        "riskScores": "Venezuela"
+      },
+      "keys": [
+        "risk:scores:sebuf:stale:v1"
+      ]
+    },
+    {
+      "id": "pm-1",
+      "q": "What odds do prediction markets give a Russia-Ukraine ceasefire?",
+      "class": "fixed",
+      "field": {
+        "predictionMarkets|forecasts": "(?i)ukrain|russia|ceasefire"
+      },
+      "keys": [
+        "prediction:markets-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "mkt-1",
+      "q": "How did gold do today?",
+      "class": "fixed",
+      "field": {
+        "marketData": "Gold"
+      },
+      "keys": [
+        "market:commodities-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "mkt-2",
+      "q": "Where is the VIX?",
+      "class": "fixed",
+      "field": {
+        "marketData": "VIX"
+      },
+      "keys": [
+        "market:commodities-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "mkt-3",
+      "q": "Is bitcoin up or down today?",
+      "class": "fixed",
+      "field": {
+        "marketData": "(?i)bitcoin|BTC"
+      },
+      "keys": [
+        "market:crypto:v1"
+      ]
+    },
+    {
+      "id": "mkt-4",
+      "q": "How are European stocks doing today?",
+      "class": "fixed",
+      "field": {
+        "marketData": "(?i)stoxx|DAX|FTSE|CAC|europe"
+      },
+      "keys": [
+        "market:stocks-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "mkt-5",
+      "q": "What is the dollar index doing?",
+      "class": "fixed",
+      "field": {
+        "marketData": "(?i)DX-Y|dollar index|DXY"
+      },
+      "keys": [
+        "market:stocks-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "mkt-6",
+      "q": "How much did NVIDIA move today?",
+      "class": "fixed",
+      "field": {
+        "marketData|stockTechnicals": "NVDA"
+      },
+      "keys": [
+        "market:stocks-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "stk-1",
+      "q": "What is Apple's RSI and is it above its 200-day moving average?",
+      "class": "fixed",
+      "field": {
+        "stockTechnicals": "AAPL"
+      },
+      "keys": []
+    },
+    {
+      "id": "stk-2",
+      "q": "Is Tesla in an uptrend?",
+      "class": "fixed",
+      "field": {
+        "stockTechnicals": "TSLA"
+      },
+      "keys": []
+    },
+    {
+      "id": "en-1",
+      "q": "How full is EU gas storage?",
+      "class": "fixed",
+      "field": {
+        "gasStorage": "\\d"
+      },
+      "keys": [
+        "energy:gas-storage:v1"
+      ]
+    },
+    {
+      "id": "en-2",
+      "q": "What are US crude inventories doing?",
+      "class": "fixed",
+      "field": {
+        "sprLevel|oilStocksCover|energyIntelligence": "(?i)crude|inventor|stock"
+      },
+      "keys": [
+        "energy:spr:v1"
+      ]
+    },
+    {
+      "id": "en-3",
+      "q": "What is the TTF gas price?",
+      "class": "fixed",
+      "field": {
+        "gasSpotTtf|marketData": "TTF"
+      },
+      "keys": [
+        "market:commodities-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "en-4",
+      "q": "How much of Germany's electricity comes from coal?",
+      "class": "fixed",
+      "field": {
+        "electricityMix": "(?i)coal"
+      },
+      "keys": []
+    },
+    {
+      "id": "gap-conflict",
+      "q": "How many people were killed in armed conflict in Myanmar this month?",
+      "class": "gap",
+      "tool": "get_conflict_events",
+      "blocks": [
+        "conflictEvents"
+      ],
+      "pick": [
+        "get_conflict_events"
+      ],
+      "keys": [
+        "conflict:ucdp-country-months:v1",
+        "conflict:ucdp-events-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "gap-weather",
+      "q": "Are there any severe weather alerts in the US right now?",
+      "class": "gap",
+      "tool": "get_climate_data",
+      "blocks": [
+        "weatherAlerts"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": [
+        "weather:alerts:v1"
+      ]
+    },
+    {
+      "id": "gap-anom",
+      "q": "Which regions have the biggest temperature anomalies this week?",
+      "class": "gap",
+      "tool": "get_climate_data",
+      "blocks": [
+        "climateAnomalies"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": [
+        "climate:anomalies:v2"
+      ]
+    },
+    {
+      "id": "gap-aq",
+      "q": "Which cities have the worst air quality right now?",
+      "class": "gap",
+      "tool": "get_health_signals",
+      "blocks": [
+        "airQuality"
+      ],
+      "pick": [
+        "get_health_signals"
+      ],
+      "keys": [
+        "health:air-quality:v1"
+      ]
+    },
+    {
+      "id": "gap-res",
+      "q": "Are Spain's reservoirs running low?",
+      "class": "gap",
+      "tool": "get_reservoir_levels",
+      "blocks": [
+        "reservoirLevels"
+      ],
+      "pick": [
+        "get_reservoir_levels"
+      ],
+      "keys": [
+        "climate:reservoir-levels:v1"
+      ]
+    },
+    {
+      "id": "gap-cyc",
+      "q": "Any cyclone warnings in the Bay of Bengal?",
+      "class": "gap",
+      "tool": "get_imd_cyclone_marine",
+      "blocks": [
+        "cycloneBulletins"
+      ],
+      "pick": [
+        "get_imd_cyclone_marine"
+      ],
+      "keys": [
+        "weather:imd-cyclone-marine:v1"
+      ]
+    },
+    {
+      "id": "gap-freight",
+      "q": "What is the Baltic Dry Index doing?",
+      "class": "gap",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "freightRates"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": [
+        "supply_chain:shipping:v2"
+      ]
+    },
+    {
+      "id": "gap-container",
+      "q": "Have container shipping rates gone up this month?",
+      "class": "gap",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "freightRates"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": [
+        "supply_chain:shipping:v2"
+      ]
+    },
+    {
+      "id": "gap-debt",
+      "q": "Which countries have the highest government debt to GDP?",
+      "class": "gap",
+      "tool": "get_price_and_debt_indicators",
+      "blocks": [
+        "governmentDebt"
+      ],
+      "pick": [
+        "get_price_and_debt_indicators"
+      ],
+      "keys": [
+        "economic:national-debt:v1"
+      ]
+    },
+    {
+      "id": "gap-flows",
+      "q": "Where is foreign capital flowing out of emerging markets?",
+      "class": "gap",
+      "tool": "get_capital_flows",
+      "blocks": [
+        "capitalFlows"
+      ],
+      "pick": [
+        "get_capital_flows"
+      ],
+      "keys": [
+        "economic:capital-flows:v1"
+      ]
+    },
+    {
+      "id": "gap-good",
+      "q": "Is there any good news in the world today?",
+      "class": "gap",
+      "tool": "get_positive_events",
+      "blocks": [
+        "goodNews"
+      ],
+      "pick": [
+        "get_positive_events"
+      ],
+      "keys": [
+        "news:digest:v1:happy:en"
+      ]
+    },
+    {
+      "id": "gap-rad",
+      "q": "Are radiation levels normal around Zaporizhzhia?",
+      "class": "gap",
+      "tool": "get_radiation_data",
+      "blocks": [
+        "radiation"
+      ],
+      "pick": [
+        "get_radiation_data"
+      ],
+      "keys": [
+        "radiation:observations:v1"
+      ]
+    },
+    {
+      "id": "gap-reddit",
+      "q": "What geopolitical topics are trending on Reddit?",
+      "class": "gap",
+      "tool": "get_social_velocity",
+      "blocks": [
+        "redditPosts"
+      ],
+      "pick": [
+        "get_social_velocity"
+      ],
+      "keys": [
+        "intelligence:social:reddit:v1"
+      ]
+    },
+    {
+      "id": "gap-tmp",
+      "q": "Is anything unusual happening compared with the normal baseline today?",
+      "class": "gap",
+      "tool": "get_temporal_anomalies",
+      "blocks": [
+        "temporalAnomalies"
+      ],
+      "pick": [
+        "get_temporal_anomalies"
+      ],
+      "keys": [
+        "temporal:anomalies:v1"
+      ]
+    },
+    {
+      "id": "gap-cmacro",
+      "q": "What are Turkey's inflation rate and GDP growth?",
+      "class": "gap",
+      "tool": "get_country_macro",
+      "blocks": [
+        "countryMacro"
+      ],
+      "pick": [
+        "get_country_macro"
+      ],
+      "keys": [
+        "economic:imf:macro:v2",
+        "economic:imf:growth:v1",
+        "economic:imf:labor:v1"
+      ]
+    },
+    {
+      "id": "gap-oiltrade",
+      "q": "How much crude oil does India import?",
+      "class": "gap",
+      "tool": "get_oil_trade_series",
+      "blocks": [
+        "oilTrade"
+      ],
+      "pick": [
+        "get_oil_trade_series"
+      ],
+      "keys": [
+        "energy:jodi-oil:v1:IN"
+      ]
+    },
+    {
+      "id": "gap-tariff",
+      "q": "What tariff rate does the US charge on imports from China?",
+      "class": "gap",
+      "tool": "get_tariff_averages",
+      "blocks": [
+        "tariffs"
+      ],
+      "pick": [
+        "get_tariff_averages"
+      ],
+      "keys": [
+        "trade:tariffs:v2:840",
+        "trade:tariffs:v2:156"
+      ]
+    },
+    {
+      "id": "gap-food",
+      "q": "Have food prices gone up in Egypt?",
+      "class": "gap",
+      "tool": "get_consumer_prices",
+      "blocks": [
+        "consumerPrices"
+      ],
+      "pick": [
+        "get_consumer_prices"
+      ],
+      "keys": [
+        "economic:fao-ffpi:v1",
+        "consumer-prices:overview:ae"
+      ]
+    },
+    {
+      "id": "gap-mineral",
+      "q": "Who produces most of the world's cobalt?",
+      "class": "gap",
+      "tool": "get_mineral_production",
+      "blocks": [
+        "mineralProduction"
+      ],
+      "pick": [
+        "get_mineral_production"
+      ],
+      "keys": [
+        "supply-chain:mineral-production:v1"
+      ]
+    },
+    {
+      "id": "gap-goldcb",
+      "q": "How much gold are central banks buying?",
+      "class": "gap",
+      "tool": "get_gold_intelligence",
+      "blocks": [
+        "goldMarket"
+      ],
+      "pick": [
+        "get_gold_intelligence"
+      ],
+      "keys": [
+        "market:gold-cb-reserves:v1"
+      ]
+    },
+    {
+      "id": "gap-arrivals",
+      "q": "How many people are crossing from Venezuela into Colombia?",
+      "class": "gap",
+      "tool": "get_cross_border_arrivals",
+      "blocks": [
+        "crossBorderArrivals"
+      ],
+      "pick": [
+        "get_cross_border_arrivals"
+      ],
+      "keys": [
+        "displacement:cross-border:v1"
+      ]
+    },
+    {
+      "id": "gap-escal",
+      "q": "Which hotspots are escalating fastest?",
+      "class": "gap",
+      "tool": "get_hotspot_escalation",
+      "blocks": [
+        "hotspotEscalation"
+      ],
+      "pick": [
+        "get_hotspot_escalation"
+      ],
+      "keys": []
+    },
+    {
+      "id": "gap-spikes",
+      "q": "Which keywords are spiking in the news right now?",
+      "class": "gap",
+      "tool": "get_keyword_spikes",
+      "blocks": [
+        "keywordSpikes"
+      ],
+      "pick": [
+        "get_keyword_spikes"
+      ],
+      "keys": []
+    },
+    {
+      "id": "gap-ecb",
+      "q": "What is the ECB deposit rate?",
+      "class": "gap",
+      "tool": "get_economic_data",
+      "blocks": [
+        "policyRates"
+      ],
+      "pick": [
+        "get_economic_data"
+      ],
+      "keys": [
+        "economic:bis:policy:v1"
+      ]
+    },
+    {
+      "id": "gap-fg",
+      "q": "What does the Fear and Greed index say?",
+      "class": "gap",
+      "tool": "get_market_data",
+      "blocks": [
+        "fearGreed"
+      ],
+      "pick": [
+        "get_market_data"
+      ],
+      "keys": [
+        "market:fear-greed:v1"
+      ]
+    },
+    {
+      "id": "gap-foodstock",
+      "q": "How big are global wheat stocks?",
+      "class": "gap",
+      "tool": "get_food_stocks",
+      "blocks": [
+        "foodStocks"
+      ],
+      "pick": [
+        "get_food_stocks"
+      ],
+      "keys": [
+        "resilience:food-stocks:v1"
+      ]
+    },
+    {
+      "id": "gap-shock",
+      "q": "If Hormuz closed for a month, how hard would Japan be hit on energy?",
+      "class": "gap",
+      "tool": "compute_energy_shock",
+      "blocks": [
+        "energyShock"
+      ],
+      "pick": [
+        "compute_energy_shock"
+      ],
+      "keys": []
+    },
+    {
+      "id": "gap-chokedep",
+      "q": "Which countries depend most on the Strait of Malacca?",
+      "class": "gap",
+      "tool": "get_chokepoint_dependencies",
+      "blocks": [
+        "chokepointDependencies"
+      ],
+      "pick": [
+        "get_chokepoint_dependencies"
+      ],
+      "keys": []
+    },
+    {
+      "id": "gap-research",
+      "q": "What major tech events are coming up this month?",
+      "class": "gap",
+      "tool": "get_research_signals",
+      "blocks": [
+        "techEvents"
+      ],
+      "pick": [
+        "get_research_signals"
+      ],
+      "keys": [
+        "research:tech-events-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "para-weather-1",
+      "q": "Is the National Weather Service warning about anything dangerous tonight?",
+      "class": "paraphrase",
+      "of": "gap-weather",
+      "tool": "get_climate_data",
+      "blocks": [
+        "weatherAlerts"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": [
+        "weather:alerts:v1"
+      ]
+    },
+    {
+      "id": "para-weather-2",
+      "q": "Any blizzard or flood warnings out for Canada?",
+      "class": "paraphrase",
+      "of": "gap-weather",
+      "tool": "get_climate_data",
+      "blocks": [
+        "weatherAlerts"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": [
+        "weather:alerts:v1"
+      ]
+    },
+    {
+      "id": "para-anom-1",
+      "q": "Where is it unusually hot for this time of year?",
+      "class": "paraphrase",
+      "of": "gap-anom",
+      "tool": "get_climate_data",
+      "blocks": [
+        "climateAnomalies"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": [
+        "climate:anomalies:v2"
+      ]
+    },
+    {
+      "id": "para-anom-2",
+      "q": "Has East Asia been warmer than normal lately?",
+      "class": "paraphrase",
+      "of": "gap-anom",
+      "tool": "get_climate_data",
+      "blocks": [
+        "climateAnomalies"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": [
+        "climate:anomalies:v2"
+      ]
+    },
+    {
+      "id": "para-aq-1",
+      "q": "How bad is the smog in India today?",
+      "class": "paraphrase",
+      "of": "gap-aq",
+      "tool": "get_health_signals",
+      "blocks": [
+        "airQuality"
+      ],
+      "pick": [
+        "get_health_signals"
+      ],
+      "keys": [
+        "health:air-quality:v1"
+      ]
+    },
+    {
+      "id": "para-aq-2",
+      "q": "Where is PM2.5 pollution at hazardous levels?",
+      "class": "paraphrase",
+      "of": "gap-aq",
+      "tool": "get_health_signals",
+      "blocks": [
+        "airQuality"
+      ],
+      "pick": [
+        "get_health_signals"
+      ],
+      "keys": [
+        "health:air-quality:v1"
+      ]
+    },
+    {
+      "id": "para-res-1",
+      "q": "Is Lake Mead still dropping?",
+      "class": "paraphrase",
+      "of": "gap-res",
+      "tool": "get_reservoir_levels",
+      "blocks": [
+        "reservoirLevels"
+      ],
+      "pick": [
+        "get_reservoir_levels"
+      ],
+      "keys": [
+        "climate:reservoir-levels:v1"
+      ]
+    },
+    {
+      "id": "para-res-2",
+      "q": "How much water is behind the Grand Ethiopian Renaissance Dam?",
+      "class": "paraphrase",
+      "of": "gap-res",
+      "tool": "get_reservoir_levels",
+      "blocks": [
+        "reservoirLevels"
+      ],
+      "pick": [
+        "get_reservoir_levels"
+      ],
+      "keys": [
+        "climate:reservoir-levels:v1"
+      ]
+    },
+    {
+      "id": "para-cyc-1",
+      "q": "Is a storm brewing off India's east coast?",
+      "class": "paraphrase",
+      "of": "gap-cyc",
+      "tool": "get_imd_cyclone_marine",
+      "blocks": [
+        "cycloneBulletins"
+      ],
+      "pick": [
+        "get_imd_cyclone_marine"
+      ],
+      "keys": [
+        "weather:imd-cyclone-marine:v1"
+      ]
+    },
+    {
+      "id": "para-cyc-2",
+      "q": "What is the sea state in the Arabian Sea for shipping today?",
+      "class": "paraphrase",
+      "of": "gap-cyc",
+      "tool": "get_imd_cyclone_marine",
+      "blocks": [
+        "cycloneBulletins"
+      ],
+      "pick": [
+        "get_imd_cyclone_marine"
+      ],
+      "keys": [
+        "weather:imd-cyclone-marine:v1"
+      ]
+    },
+    {
+      "id": "para-freight-1",
+      "q": "Is it getting more expensive to ship iron ore and grain by sea?",
+      "class": "paraphrase",
+      "of": "gap-freight",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "freightRates"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": [
+        "supply_chain:shipping:v2"
+      ]
+    },
+    {
+      "id": "para-freight-2",
+      "q": "How have Capesize rates moved over the past month?",
+      "class": "paraphrase",
+      "of": "gap-freight",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "freightRates"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": [
+        "supply_chain:shipping:v2"
+      ]
+    },
+    {
+      "id": "para-container-1",
+      "q": "What is the SCFI at this week?",
+      "class": "paraphrase",
+      "of": "gap-container",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "freightRates"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": [
+        "supply_chain:shipping:v2"
+      ]
+    },
+    {
+      "id": "para-container-2",
+      "q": "Is the cost of moving a box out of Shanghai falling?",
+      "class": "paraphrase",
+      "of": "gap-container",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "freightRates"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": [
+        "supply_chain:shipping:v2"
+      ]
+    },
+    {
+      "id": "para-flows-1",
+      "q": "Are foreign investors pulling money out of Turkey?",
+      "class": "paraphrase",
+      "of": "gap-flows",
+      "tool": "get_capital_flows",
+      "blocks": [
+        "capitalFlows"
+      ],
+      "pick": [
+        "get_capital_flows"
+      ],
+      "keys": [
+        "economic:capital-flows:v1"
+      ]
+    },
+    {
+      "id": "para-flows-2",
+      "q": "Which economies are seeing a sudden stop in foreign investment?",
+      "class": "paraphrase",
+      "of": "gap-flows",
+      "tool": "get_capital_flows",
+      "blocks": [
+        "capitalFlows"
+      ],
+      "pick": [
+        "get_capital_flows"
+      ],
+      "keys": [
+        "economic:capital-flows:v1"
+      ]
+    },
+    {
+      "id": "para-rates-1",
+      "q": "Where does the Bank of England's benchmark rate stand?",
+      "class": "paraphrase",
+      "of": "gap-ecb",
+      "tool": "get_economic_data",
+      "blocks": [
+        "policyRates"
+      ],
+      "pick": [
+        "get_economic_data"
+      ],
+      "keys": [
+        "economic:bis:policy:v1"
+      ]
+    },
+    {
+      "id": "para-rates-2",
+      "q": "Did the Bank of Japan change borrowing costs last month?",
+      "class": "paraphrase",
+      "of": "gap-ecb",
+      "tool": "get_economic_data",
+      "blocks": [
+        "policyRates"
+      ],
+      "pick": [
+        "get_economic_data"
+      ],
+      "keys": [
+        "economic:bis:policy:v1"
+      ]
+    },
+    {
+      "id": "para-fg-1",
+      "q": "Is the market mood fearful or greedy right now?",
+      "class": "paraphrase",
+      "of": "gap-fg",
+      "tool": "get_market_data",
+      "blocks": [
+        "fearGreed"
+      ],
+      "pick": [
+        "get_market_data"
+      ],
+      "keys": [
+        "market:fear-greed:v1"
+      ]
+    },
+    {
+      "id": "para-fg-2",
+      "q": "How is investor sentiment on Wall Street this week?",
+      "class": "paraphrase",
+      "of": "gap-fg",
+      "tool": "get_market_data",
+      "blocks": [
+        "fearGreed"
+      ],
+      "pick": [
+        "get_market_data"
+      ],
+      "keys": [
+        "market:fear-greed:v1"
+      ]
+    },
+    {
+      "id": "para-debt-1",
+      "q": "How indebted is Japan relative to the size of its economy?",
+      "class": "paraphrase",
+      "of": "gap-debt",
+      "tool": "get_price_and_debt_indicators",
+      "blocks": [
+        "governmentDebt"
+      ],
+      "pick": [
+        "get_price_and_debt_indicators"
+      ],
+      "keys": [
+        "economic:national-debt:v1"
+      ]
+    },
+    {
+      "id": "para-debt-2",
+      "q": "Which governments owe the most compared with their GDP?",
+      "class": "paraphrase",
+      "of": "gap-debt",
+      "tool": "get_price_and_debt_indicators",
+      "blocks": [
+        "governmentDebt"
+      ],
+      "pick": [
+        "get_price_and_debt_indicators"
+      ],
+      "keys": [
+        "economic:national-debt:v1"
+      ]
+    },
+    {
+      "id": "para-cmacro-1",
+      "q": "How fast are prices rising in Argentina and is its economy growing?",
+      "class": "paraphrase",
+      "of": "gap-cmacro",
+      "tool": "get_country_macro",
+      "blocks": [
+        "countryMacro"
+      ],
+      "pick": [
+        "get_country_macro"
+      ],
+      "keys": [
+        "economic:imf:macro:v2",
+        "economic:imf:growth:v1",
+        "economic:imf:labor:v1"
+      ]
+    },
+    {
+      "id": "para-cmacro-2",
+      "q": "What is the unemployment rate in South Africa?",
+      "class": "paraphrase",
+      "of": "gap-cmacro",
+      "tool": "get_country_macro",
+      "blocks": [
+        "countryMacro"
+      ],
+      "pick": [
+        "get_country_macro"
+      ],
+      "keys": [
+        "economic:imf:macro:v2",
+        "economic:imf:growth:v1",
+        "economic:imf:labor:v1"
+      ]
+    },
+    {
+      "id": "para-arrivals-1",
+      "q": "How many Sudanese refugees has Chad taken in?",
+      "class": "paraphrase",
+      "of": "gap-arrivals",
+      "tool": "get_cross_border_arrivals",
+      "blocks": [
+        "crossBorderArrivals"
+      ],
+      "pick": [
+        "get_cross_border_arrivals"
+      ],
+      "keys": [
+        "displacement:cross-border:v1"
+      ]
+    },
+    {
+      "id": "para-arrivals-2",
+      "q": "Where have people fleeing South Sudan ended up?",
+      "class": "paraphrase",
+      "of": "gap-arrivals",
+      "tool": "get_cross_border_arrivals",
+      "blocks": [
+        "crossBorderArrivals"
+      ],
+      "pick": [
+        "get_cross_border_arrivals"
+      ],
+      "keys": [
+        "displacement:cross-border:v1"
+      ]
+    },
+    {
+      "id": "para-reddit-1",
+      "q": "What is r/worldnews talking about most right now?",
+      "class": "paraphrase",
+      "of": "gap-reddit",
+      "tool": "get_social_velocity",
+      "blocks": [
+        "redditPosts"
+      ],
+      "pick": [
+        "get_social_velocity"
+      ],
+      "keys": [
+        "intelligence:social:reddit:v1"
+      ]
+    },
+    {
+      "id": "para-reddit-2",
+      "q": "Which world news stories are blowing up on Reddit?",
+      "class": "paraphrase",
+      "of": "gap-reddit",
+      "tool": "get_social_velocity",
+      "blocks": [
+        "redditPosts"
+      ],
+      "pick": [
+        "get_social_velocity"
+      ],
+      "keys": [
+        "intelligence:social:reddit:v1"
+      ]
+    },
+    {
+      "id": "para-research-1",
+      "q": "When is CES next year?",
+      "class": "paraphrase",
+      "of": "gap-research",
+      "tool": "get_research_signals",
+      "blocks": [
+        "techEvents"
+      ],
+      "pick": [
+        "get_research_signals"
+      ],
+      "keys": [
+        "research:tech-events-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "para-research-2",
+      "q": "Which big technology conferences are on the calendar for early 2027?",
+      "class": "paraphrase",
+      "of": "gap-research",
+      "tool": "get_research_signals",
+      "blocks": [
+        "techEvents"
+      ],
+      "pick": [
+        "get_research_signals"
+      ],
+      "keys": [
+        "research:tech-events-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "para-rad-1",
+      "q": "Have any radiation monitors picked up a spike?",
+      "class": "paraphrase",
+      "of": "gap-rad",
+      "tool": "get_radiation_data",
+      "blocks": [
+        "radiation"
+      ],
+      "pick": [
+        "get_radiation_data"
+      ],
+      "keys": [
+        "radiation:observations:v1"
+      ]
+    },
+    {
+      "id": "para-rad-2",
+      "q": "What is the background radiation reading in Fukushima?",
+      "class": "paraphrase",
+      "of": "gap-rad",
+      "tool": "get_radiation_data",
+      "blocks": [
+        "radiation"
+      ],
+      "pick": [
+        "get_radiation_data"
+      ],
+      "keys": [
+        "radiation:observations:v1"
+      ]
+    },
+    {
+      "id": "para-tmp-1",
+      "q": "Is military flight activity above its usual level anywhere?",
+      "class": "paraphrase",
+      "of": "gap-tmp",
+      "tool": "get_temporal_anomalies",
+      "blocks": [
+        "temporalAnomalies"
+      ],
+      "pick": [
+        "get_temporal_anomalies"
+      ],
+      "keys": [
+        "temporal:anomalies:v1"
+      ]
+    },
+    {
+      "id": "para-tmp-2",
+      "q": "Are there any statistical anomalies in news volume or vessel traffic today?",
+      "class": "paraphrase",
+      "of": "gap-tmp",
+      "tool": "get_temporal_anomalies",
+      "blocks": [
+        "temporalAnomalies"
+      ],
+      "pick": [
+        "get_temporal_anomalies"
+      ],
+      "keys": [
+        "temporal:anomalies:v1"
+      ]
+    },
+    {
+      "id": "para-conflict-1",
+      "q": "What's the death toll from the fighting in Sudan lately?",
+      "class": "paraphrase",
+      "of": "gap-conflict",
+      "tool": "get_conflict_events",
+      "blocks": [
+        "conflictEvents"
+      ],
+      "pick": [
+        "get_conflict_events"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-conflict-2",
+      "q": "Which wars have been the deadliest in recent months?",
+      "class": "paraphrase",
+      "of": "gap-conflict",
+      "tool": "get_conflict_events",
+      "blocks": [
+        "conflictEvents"
+      ],
+      "pick": [
+        "get_conflict_events"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-good-1",
+      "q": "Tell me something uplifting that happened this week.",
+      "class": "paraphrase",
+      "of": "gap-good",
+      "tool": "get_positive_events",
+      "blocks": [
+        "goodNews"
+      ],
+      "pick": [
+        "get_positive_events"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-good-2",
+      "q": "Any positive stories to balance out the doom?",
+      "class": "paraphrase",
+      "of": "gap-good",
+      "tool": "get_positive_events",
+      "blocks": [
+        "goodNews"
+      ],
+      "pick": [
+        "get_positive_events"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-oiltrade-1",
+      "q": "Where does China get its crude from?",
+      "class": "paraphrase",
+      "of": "gap-oiltrade",
+      "tool": "get_oil_trade_series",
+      "blocks": [
+        "oilTrade"
+      ],
+      "pick": [
+        "get_oil_trade_series"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-oiltrade-2",
+      "q": "How many barrels a day does Saudi Arabia ship abroad?",
+      "class": "paraphrase",
+      "of": "gap-oiltrade",
+      "tool": "get_oil_trade_series",
+      "blocks": [
+        "oilTrade"
+      ],
+      "pick": [
+        "get_oil_trade_series"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-tariff-1",
+      "q": "How high are India's import duties on average?",
+      "class": "paraphrase",
+      "of": "gap-tariff",
+      "tool": "get_tariff_averages",
+      "blocks": [
+        "tariffs"
+      ],
+      "pick": [
+        "get_tariff_averages"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-tariff-2",
+      "q": "What is the effective US tariff rate now?",
+      "class": "paraphrase",
+      "of": "gap-tariff",
+      "tool": "get_tariff_averages",
+      "blocks": [
+        "tariffs"
+      ],
+      "pick": [
+        "get_tariff_averages"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-food-1",
+      "q": "Are groceries getting more expensive in the UAE?",
+      "class": "paraphrase",
+      "of": "gap-food",
+      "tool": "get_consumer_prices",
+      "blocks": [
+        "consumerPrices"
+      ],
+      "pick": [
+        "get_consumer_prices"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-food-2",
+      "q": "Is the world food price index rising or falling?",
+      "class": "paraphrase",
+      "of": "gap-food",
+      "tool": "get_consumer_prices",
+      "blocks": [
+        "consumerPrices"
+      ],
+      "pick": [
+        "get_consumer_prices"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-mineral-1",
+      "q": "Which country dominates lithium mining?",
+      "class": "paraphrase",
+      "of": "gap-mineral",
+      "tool": "get_mineral_production",
+      "blocks": [
+        "mineralProduction"
+      ],
+      "pick": [
+        "get_mineral_production"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-mineral-2",
+      "q": "How much of the world's rare earths come from China?",
+      "class": "paraphrase",
+      "of": "gap-mineral",
+      "tool": "get_mineral_production",
+      "blocks": [
+        "mineralProduction"
+      ],
+      "pick": [
+        "get_mineral_production"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-goldcb-1",
+      "q": "Is anyone still piling into gold ETFs?",
+      "class": "paraphrase",
+      "of": "gap-goldcb",
+      "tool": "get_gold_intelligence",
+      "blocks": [
+        "goldMarket"
+      ],
+      "pick": [
+        "get_gold_intelligence"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-goldcb-2",
+      "q": "Which countries keep the largest share of their reserves in gold?",
+      "class": "paraphrase",
+      "of": "gap-goldcb",
+      "tool": "get_gold_intelligence",
+      "blocks": [
+        "goldMarket"
+      ],
+      "pick": [
+        "get_gold_intelligence"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-escal-1",
+      "q": "How tense is Taipei right now on your escalation scale?",
+      "class": "paraphrase",
+      "of": "gap-escal",
+      "tool": "get_hotspot_escalation",
+      "blocks": [
+        "hotspotEscalation"
+      ],
+      "pick": [
+        "get_hotspot_escalation"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-escal-2",
+      "q": "Rank the flashpoints you track by how heated they are.",
+      "class": "paraphrase",
+      "of": "gap-escal",
+      "tool": "get_hotspot_escalation",
+      "blocks": [
+        "hotspotEscalation"
+      ],
+      "pick": [
+        "get_hotspot_escalation"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-spikes-1",
+      "q": "What terms are suddenly all over the headlines?",
+      "class": "paraphrase",
+      "of": "gap-spikes",
+      "tool": "get_keyword_spikes",
+      "blocks": [
+        "keywordSpikes"
+      ],
+      "pick": [
+        "get_keyword_spikes"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-spikes-2",
+      "q": "Is any name showing up in far more news stories than usual over the last couple of hours?",
+      "class": "paraphrase",
+      "of": "gap-spikes",
+      "tool": "get_keyword_spikes",
+      "blocks": [
+        "keywordSpikes"
+      ],
+      "pick": [
+        "get_keyword_spikes"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-foodstock-1",
+      "q": "Is the world running low on corn reserves?",
+      "class": "paraphrase",
+      "of": "gap-foodstock",
+      "tool": "get_food_stocks",
+      "blocks": [
+        "foodStocks"
+      ],
+      "pick": [
+        "get_food_stocks"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-foodstock-2",
+      "q": "What is the global stocks-to-use ratio for rice?",
+      "class": "paraphrase",
+      "of": "gap-foodstock",
+      "tool": "get_food_stocks",
+      "blocks": [
+        "foodStocks"
+      ],
+      "pick": [
+        "get_food_stocks"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-shock-1",
+      "q": "What would a Malacca blockade do to South Korea's fuel supply?",
+      "class": "paraphrase",
+      "of": "gap-shock",
+      "tool": "compute_energy_shock",
+      "blocks": [
+        "energyShock"
+      ],
+      "pick": [
+        "compute_energy_shock"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-shock-2",
+      "q": "How long could India's oil reserves last if the Strait of Hormuz were shut?",
+      "class": "paraphrase",
+      "of": "gap-shock",
+      "tool": "compute_energy_shock",
+      "blocks": [
+        "energyShock"
+      ],
+      "pick": [
+        "compute_energy_shock"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-chokedep-1",
+      "q": "Who relies on the Suez Canal the most for their imports?",
+      "class": "paraphrase",
+      "of": "gap-chokedep",
+      "tool": "get_chokepoint_dependencies",
+      "blocks": [
+        "chokepointDependencies"
+      ],
+      "pick": [
+        "get_chokepoint_dependencies"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-chokedep-2",
+      "q": "Which of Egypt's imports pass through Bab el-Mandeb?",
+      "class": "paraphrase",
+      "of": "gap-chokedep",
+      "tool": "get_chokepoint_dependencies",
+      "blocks": [
+        "chokepointDependencies"
+      ],
+      "pick": [
+        "get_chokepoint_dependencies"
+      ],
+      "keys": []
+    },
+    {
+      "id": "ctl-news-1",
+      "q": "What happened in Gaza overnight?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-news-2",
+      "q": "Why did the French government collapse?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-news-3",
+      "q": "Who is likely to win the next German election?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-news-4",
+      "q": "Summarize the latest on the US-China trade talks.",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-def-1",
+      "q": "What is a carry trade?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-def-2",
+      "q": "What does NATO Article 5 say?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-help-1",
+      "q": "How do I add a panel to my dashboard?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-help-2",
+      "q": "How do I set up alerts for a country?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-mkt-1",
+      "q": "How did the S&P 500 close?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-chat-1",
+      "q": "Thanks, that was helpful.",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-1",
+      "q": "What is the price of silver today?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-2",
+      "q": "Why is gold seen as a safe haven?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-3",
+      "q": "What is the latest news on the Ukraine peace talks?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-4",
+      "q": "Who won the Nobel Peace Prize this year?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-5",
+      "q": "Should the US raise tariffs on China?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-6",
+      "q": "What is a maritime chokepoint?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "gap-co2",
+      "q": "What is the CO2 level in the atmosphere right now?",
+      "class": "gap",
+      "tool": "get_climate_data",
+      "blocks": [
+        "co2Monitoring"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": [
+        "climate:co2-monitoring:v1"
+      ]
+    },
+    {
+      "id": "gap-ice",
+      "q": "How much Arctic sea ice is there compared to normal?",
+      "class": "gap",
+      "tool": "get_climate_data",
+      "blocks": [
+        "oceanIce"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": [
+        "climate:ocean-ice:v1"
+      ]
+    },
+    {
+      "id": "gap-gscpi",
+      "q": "Is global supply chain pressure rising or easing?",
+      "class": "gap",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "supplyChainPressure"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": [
+        "economic:fred:v1:GSCPI:0"
+      ]
+    },
+    {
+      "id": "gap-hormuzmon",
+      "q": "How many ships crossed the Strait of Hormuz in the last 24 hours, and how many went dark?",
+      "class": "gap",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "hormuzMonitor"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": [
+        "supply_chain:hormuz_monitor:v1"
+      ]
+    },
+    {
+      "id": "gap-fuel",
+      "q": "What does a litre of petrol cost in Malaysia?",
+      "class": "gap",
+      "tool": "get_economic_data",
+      "blocks": [
+        "fuelPrices"
+      ],
+      "pick": [
+        "get_economic_data"
+      ],
+      "keys": [
+        "economic:fuel-prices:v1"
+      ]
+    },
+    {
+      "id": "gap-ddos",
+      "q": "Which countries were hit by the most DDoS attacks this week?",
+      "class": "gap",
+      "tool": "get_infrastructure_status",
+      "blocks": [
+        "internetOutages"
+      ],
+      "pick": [
+        "get_infrastructure_status"
+      ],
+      "keys": [
+        "cf:radar:ddos:v1"
+      ]
+    },
+    {
+      "id": "gap-ffpi",
+      "q": "What is the FAO food price index at now?",
+      "class": "gap",
+      "tool": "get_consumer_prices",
+      "blocks": [
+        "consumerPrices"
+      ],
+      "pick": [
+        "get_consumer_prices"
+      ],
+      "keys": [
+        "economic:fao-ffpi:v1"
+      ]
+    },
+    {
+      "id": "para-co2-1",
+      "q": "How fast is carbon dioxide in the air going up each year?",
+      "class": "paraphrase",
+      "of": "gap-co2",
+      "tool": "get_climate_data",
+      "blocks": [
+        "co2Monitoring"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-co2-2",
+      "q": "What are methane levels measured at Mauna Loa?",
+      "class": "paraphrase",
+      "of": "gap-co2",
+      "tool": "get_climate_data",
+      "blocks": [
+        "co2Monitoring"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-ice-1",
+      "q": "How much has global sea level risen since the 1990s?",
+      "class": "paraphrase",
+      "of": "gap-ice",
+      "tool": "get_climate_data",
+      "blocks": [
+        "oceanIce"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-ice-2",
+      "q": "Is the ocean surface warmer than usual?",
+      "class": "paraphrase",
+      "of": "gap-ice",
+      "tool": "get_climate_data",
+      "blocks": [
+        "oceanIce"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-gscpi-1",
+      "q": "What is the New York Fed's supply chain pressure index showing?",
+      "class": "paraphrase",
+      "of": "gap-gscpi",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "supplyChainPressure"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-gscpi-2",
+      "q": "Are global supply chains more strained than a year ago?",
+      "class": "paraphrase",
+      "of": "gap-gscpi",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "supplyChainPressure"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-hormuzmon-1",
+      "q": "How much oil is being loaded at Fujairah to get around Hormuz?",
+      "class": "paraphrase",
+      "of": "gap-hormuzmon",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "hormuzMonitor"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-hormuzmon-2",
+      "q": "Did any sanctioned tankers sail through Hormuz today?",
+      "class": "paraphrase",
+      "of": "gap-hormuzmon",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "hormuzMonitor"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-fuel-1",
+      "q": "Which country has the cheapest diesel?",
+      "class": "paraphrase",
+      "of": "gap-fuel",
+      "tool": "get_economic_data",
+      "blocks": [
+        "fuelPrices"
+      ],
+      "pick": [
+        "get_economic_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-fuel-2",
+      "q": "Did gasoline prices in France go up this week?",
+      "class": "paraphrase",
+      "of": "gap-fuel",
+      "tool": "get_economic_data",
+      "blocks": [
+        "fuelPrices"
+      ],
+      "pick": [
+        "get_economic_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-ddos-1",
+      "q": "Which country is the biggest DDoS target right now?",
+      "class": "paraphrase",
+      "of": "gap-ddos",
+      "tool": "get_infrastructure_status",
+      "blocks": [
+        "internetOutages"
+      ],
+      "pick": [
+        "get_infrastructure_status"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-ffpi-1",
+      "q": "Are world food commodity prices higher than a year ago?",
+      "class": "paraphrase",
+      "of": "gap-ffpi",
+      "tool": "get_consumer_prices",
+      "blocks": [
+        "consumerPrices"
+      ],
+      "pick": [
+        "get_consumer_prices"
+      ],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-7",
+      "q": "Why does carbon dioxide warm the planet?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-8",
+      "q": "Why does the Strait of Hormuz matter for oil?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-9",
+      "q": "How is a supply chain pressure index calculated?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-10",
+      "q": "Is it cheaper to run an electric car than a petrol car?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    }
+  ]
+}

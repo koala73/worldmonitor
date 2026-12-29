@@ -14,11 +14,14 @@
  */
 
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 
 import { signGrant, verifyGrant, readGrantSecret, GrantConfigError } from '../api/_mcp-grant-hmac.ts';
 import { mintGrantHandler } from '../api/internal/mcp-grant-mint.ts';
 import { grantContextHandler } from '../api/internal/mcp-grant-context.ts';
+import { markMcpEligibleUserInRedis } from '../api/_mcp-eligible-user.ts';
+import { mcpEligibleUserKey } from '../shared/mcp-attribution.ts';
 import { isAllowedRedirectUri } from '../api/oauth/_redirect-uri.js';
 import { OAUTH_BIND_COOKIE, hashOAuthBindValue } from '../api/oauth/_browser-binding.js';
 
@@ -141,6 +144,7 @@ function makeContextDeps(overrides = {}) {
   redis.set(`oauth:client:client_abc`, BASE_CLIENT_DATA);
   const deps = {
     resolveUserId: async () => 'user_pro_123',
+    rateLimit: async () => null,
     redisGet: async (key) => redis.get(key) ?? null,
     getEntitlements: async () => PRO_ENT,
     now: () => FIXED_NOW,
@@ -578,13 +582,66 @@ describe('mintGrantHandler', () => {
 // =========================================================================
 
 describe('grantContextHandler', () => {
-  it('happy path: returns {client_name, redirect_host} from the registered client metadata', async () => {
+  it('happy path: returns {client_name, redirect_host, account_tier, mcp_offer_eligible} from the registered client metadata', async () => {
     const { deps } = makeContextDeps();
     const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('Cache-Control'), 'no-store');
     const body = await res.json();
-    assert.deepEqual(body, { client_name: 'Claude Desktop', redirect_host: 'claude.ai' });
+    assert.deepEqual(body, {
+      client_name: 'Claude Desktop',
+      redirect_host: 'claude.ai',
+      account_tier: 'paid',
+      mcp_offer_eligible: false,
+    });
+  });
+
+  it('free non-ChatGPT account receives account_tier=free, mcp_offer_eligible=true, and dynamic $14.99 offer URL', async () => {
+    const { deps } = makeContextDeps({ getEntitlements: async () => FREE_ENT });
+    const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.account_tier, 'free');
+    assert.equal(body.mcp_offer_eligible, true);
+    assert.equal(body.is_chatgpt_surface, undefined);
+    assert.ok(body.mcp_offer);
+    assert.match(body.mcp_offer.label, /\$14\.99\/mo/);
+    assert.match(body.mcp_offer.label, /save 63%/i);
+    assert.match(body.mcp_offer.label, /\$39\.99/);
+    assert.equal(
+      body.mcp_offer.url,
+      'https://www.worldmonitor.app/mcp-upgrade?nonce=nonce_xyz&utm_source=mcp&utm_medium=oauth&utm_campaign=mcp-paid-funnel&utm_content=mcp-grant',
+    );
+  });
+
+  it('free ChatGPT grant receives mcp_offer_eligible=false and is_chatgpt_surface=true with no offer', async () => {
+    const { deps, redis } = makeContextDeps({ getEntitlements: async () => FREE_ENT });
+    redis.set('oauth:nonce:nonce_xyz', {
+      ...BASE_NONCE_DATA,
+      redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+    });
+    const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.account_tier, 'free');
+    assert.equal(body.mcp_offer_eligible, false);
+    assert.equal(body.is_chatgpt_surface, true);
+    assert.equal(body.mcp_offer, undefined);
+  });
+
+  it('paymentFailed free account receives mcp_offer_eligible=false and no offer', async () => {
+    const { deps } = makeContextDeps({
+      getEntitlements: async () => ({
+        ...FREE_ENT,
+        billingStatus: 'payment_failed',
+      }),
+    });
+    const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.account_tier, 'free');
+    assert.equal(body.mcp_offer_eligible, false);
+    assert.equal(body.mcp_offer, undefined);
   });
 
   it('a custom-scheme redirect surfaces its scheme, not a bare pseudo-host (cursor:// deeplink)', async () => {
@@ -789,6 +846,7 @@ describe('grantContextHandler', () => {
     const { deps } = makeContextDeps({
       // resolveUserId returns the VICTIM's userId (the one apex page is currently signed in as).
       resolveUserId: async () => 'user_pro_123',
+      rateLimit: async () => null,
       redisGet: async (key) => redis.get(key) ?? null,
     });
 
@@ -996,6 +1054,29 @@ describe('mintGrantHandler live-session gate', () => {
     assert.equal(nonceReads, 0);
   });
 
+  it('mcp-grant-context surfaces requests_write_scope and mcp-grant-mint binds approvedWriteScope only on explicit opt-in', async () => {
+    const redis = new Map();
+    redis.set('oauth:nonce:nonce_write', { ...BASE_NONCE_DATA, requested_scope: 'mcp mcp:write' });
+    redis.set('oauth:client:client_abc', BASE_CLIENT_DATA);
+
+    const { deps: ctxDeps } = makeContextDeps({ redisGet: async (k) => redis.get(k) ?? null });
+    const ctxRes = await grantContextHandler(makeGetReq('nonce_write'), ctxDeps);
+    assert.equal(ctxRes.status, 200);
+    const ctxJson = await ctxRes.json();
+    assert.equal(ctxJson.requests_write_scope, true);
+
+    const { deps: mintDeps, setNxExCalls } = makeMintDeps({
+      redisGet: async (k) => redis.get(k) ?? null,
+    });
+    const mintRes = await mintGrantHandler(
+      makePostReq({ nonce: 'nonce_write', approve_write_scope: true }),
+      mintDeps,
+    );
+    assert.equal(mintRes.status, 200);
+    assert.equal(setNxExCalls.length, 1);
+    assert.equal(setNxExCalls[0].value.approvedWriteScope, true);
+  });
+
   it('refuses a session Clerk reports inactive before reading the nonce', async () => {
     const checks = [];
     let nonceReads = 0;
@@ -1028,5 +1109,239 @@ describe('mintGrantHandler live-session gate', () => {
     assert.equal(res.status, 200);
     assert.equal(checks, 1);
     assert.equal(setNxExCalls.length, 1);
+  });
+});
+
+// =========================================================================
+// Enterprise Managed Auth express setup (`ema_issuer:manage`)
+// =========================================================================
+
+describe('Enterprise Managed Auth setup grant', () => {
+  const CLAUDE_CLIENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+  const CLAUDE_REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
+  const SECRET = 'test-secret-32bytes-1234567890ab';
+  const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/oauth-cimd/live-documents.json', import.meta.url), 'utf8'));
+  const claudeFetch = async (input) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url !== CLAUDE_CLIENT) return new Response('not found', { status: 404 });
+    return new Response(JSON.stringify(FIXTURE.documents[CLAUDE_CLIENT].body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const EMA_NONCE = {
+    ...BASE_NONCE_DATA,
+    client_id: CLAUDE_CLIENT,
+    redirect_uri: CLAUDE_REDIRECT,
+    requested_scope: 'ema_issuer:manage',
+  };
+  const ADMIN = async () => ({ kind: 'admin', accountId: 'acct_1', accountName: 'Acme Corp' });
+
+  function emaRedis(nonce = EMA_NONCE) {
+    const redis = new Map();
+    redis.set('oauth:nonce:nonce_xyz', nonce);
+    return redis;
+  }
+
+  function emaMintDeps(overrides = {}) {
+    const redis = overrides.redis ?? emaRedis();
+    const contextCalls = [];
+    const made = makeMintDeps({
+      redisGet: async (k) => redis.get(k) ?? null,
+      redisSetEx: async (k, v) => { redis.set(k, v); return true; },
+      redisSetNxEx: async (k, v) => { if (redis.has(k)) return false; redis.set(k, v); return true; },
+      fetchClientMetadata: claudeFetch,
+      signGrant: (payload) => signGrant(payload, SECRET),
+      getEmaSetupContext: async (userId) => { contextCalls.push(userId); return (overrides.context ?? ADMIN)(userId); },
+      ...overrides.deps,
+    });
+    return { ...made, redis, contextCalls };
+  }
+
+  it('mints a grant naming the administered account only with explicit approval', async () => {
+    const { deps, redis, contextCalls } = emaMintDeps();
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz', approve_ema_setup: true }), deps);
+    assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+    const grant = new URL((await res.json()).redirect).searchParams.get('grant');
+    const ver = await verifyGrant(grant, SECRET, FIXED_NOW);
+    assert.equal(ver.ok, true);
+    assert.equal(ver.payload.emaAccountId, 'acct_1');
+    assert.equal(ver.payload.approvedWriteScope, undefined);
+    assert.equal(redis.get('mcp-grant:nonce_xyz').emaAccountId, 'acct_1');
+    assert.deepEqual(contextCalls, ['user_pro_123']);
+  });
+
+  it('refuses without approve_ema_setup: true', async () => {
+    for (const body of [{ nonce: 'nonce_xyz' }, { nonce: 'nonce_xyz', approve_ema_setup: 'true' }]) {
+      const { deps, redis } = emaMintDeps();
+      const res = await mintGrantHandler(makePostReq(body), deps);
+      assert.equal(res.status, 400);
+      assert.equal((await res.json()).error, 'EMA_SETUP_NOT_APPROVED');
+      assert.equal(redis.has('mcp-grant:nonce_xyz'), false);
+    }
+  });
+
+  it('refuses a user who administers no live Enterprise account', async () => {
+    const { deps, redis } = emaMintDeps({ context: async () => ({ kind: 'not_admin' }) });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz', approve_ema_setup: true }), deps);
+    assert.equal(res.status, 403);
+    assert.equal((await res.json()).error, 'NOT_WORKSPACE_ADMIN');
+    assert.equal(redis.has('mcp-grant:nonce_xyz'), false);
+  });
+
+  it('answers 503 when the account lookup is unavailable', async () => {
+    const { deps } = emaMintDeps({ context: async () => ({ kind: 'transient' }) });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz', approve_ema_setup: true }), deps);
+    assert.equal(res.status, 503);
+  });
+
+  it('refuses a setup nonce for any client or redirect but Claude\'s', async () => {
+    const redis = emaRedis({ ...EMA_NONCE, client_id: 'client_abc' });
+    redis.set('oauth:client:client_abc', BASE_CLIENT_DATA);
+    const { deps, contextCalls } = emaMintDeps({ redis });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz', approve_ema_setup: true }), deps);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, 'INVALID_REQUEST');
+    assert.equal(contextCalls.length, 0);
+  });
+
+  it('an ordinary nonce ignores approve_ema_setup and never looks up the account', async () => {
+    const { deps, contextCalls } = emaMintDeps({ redis: emaRedis({ ...EMA_NONCE, requested_scope: undefined }) });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz', approve_ema_setup: true }), deps);
+    assert.equal(res.status, 200);
+    const ver = await verifyGrant(new URL((await res.json()).redirect).searchParams.get('grant'), SECRET, FIXED_NOW);
+    assert.equal(ver.payload.emaAccountId, undefined);
+    assert.equal(contextCalls.length, 0);
+  });
+
+  it('context names the workspace for its admin and refuses anyone else', async () => {
+    const redis = emaRedis();
+    const base = {
+      redisGet: async (k) => redis.get(k) ?? null,
+      fetchClientMetadata: claudeFetch,
+    };
+    const ok = await grantContextHandler(makeGetReq('nonce_xyz'), makeContextDeps({ ...base, getEmaSetupContext: ADMIN }).deps);
+    assert.equal(ok.status, 200);
+    const body = await ok.json();
+    assert.equal(body.requests_ema_setup, true);
+    assert.equal(body.workspace_name, 'Acme Corp');
+
+    const denied = await grantContextHandler(
+      makeGetReq('nonce_xyz'),
+      makeContextDeps({ ...base, getEmaSetupContext: async () => ({ kind: 'not_admin' }) }).deps,
+    );
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).error, 'NOT_WORKSPACE_ADMIN');
+  });
+});
+
+describe('MCP upgrade eligibility marker is written on approval, not on consent view', () => {
+  const FREE_PAYMENT_FAILED_ENT = { ...FREE_ENT, billingStatus: 'payment_failed' };
+  const chatGptRedisEntries = [
+    ['oauth:nonce:nonce_chatgpt', { ...BASE_NONCE_DATA, client_id: 'client_cgpt', redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect' }],
+    ['oauth:client:client_cgpt', { client_name: 'ChatGPT', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'] }],
+  ];
+
+  // Observe the production writer at the wire: any Upstash pipeline call that
+  // carries the marker key, whichever code path issues it.
+  async function withMarkerWriteObserver(fn) {
+    const writes = [];
+    const realFetch = globalThis.fetch;
+    const savedUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const savedToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      const body = typeof init?.body === 'string' ? init.body : '';
+      if (url.startsWith('https://redis.test') && body.includes('mcp:eligible-user:')) {
+        writes.push(JSON.parse(body));
+        return new Response(JSON.stringify([{ result: 'OK' }]), { status: 200 });
+      }
+      return realFetch(input, init);
+    };
+    try {
+      await fn();
+    } finally {
+      globalThis.fetch = realFetch;
+      if (savedUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = savedUrl;
+      if (savedToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = savedToken;
+    }
+    return writes;
+  }
+
+  it('the marker-write observer sees the production writer (positive control)', async () => {
+    const writes = await withMarkerWriteObserver(() => markMcpEligibleUserInRedis('user_pro_123'));
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0][0][1], mcpEligibleUserKey('user_pro_123'));
+  });
+
+  it('viewing the consent card never writes the 30-day marker, even for an offer-eligible free user', async () => {
+    const { deps } = makeContextDeps({ getEntitlements: async () => FREE_ENT });
+    let body;
+    const writes = await withMarkerWriteObserver(async () => {
+      const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
+      assert.equal(res.status, 200);
+      body = await res.json();
+    });
+    assert.equal(body.mcp_offer_eligible, true);
+    assert.deepEqual(writes, []);
+  });
+
+  it('approving a free non-ChatGPT connection writes the marker', async () => {
+    const marked = [];
+    const { deps } = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async (uid) => { marked.push(uid); },
+    });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), deps);
+    assert.equal(res.status, 200);
+    assert.deepEqual(marked, ['user_pro_123']);
+  });
+
+  it('a marker write failure never fails the approval', async () => {
+    const { deps } = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async () => { throw new Error('redis down'); },
+    });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), deps);
+    assert.equal(res.status, 200);
+  });
+
+  it('does not write the marker for paid, payment-failed, or ChatGPT approvals', async () => {
+    const markedPaid = [];
+    const paid = makeMintDeps({ markMcpEligibleUser: async (uid) => { markedPaid.push(uid); } });
+    assert.equal((await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), paid.deps)).status, 200);
+    assert.deepEqual(markedPaid, []);
+
+    const markedFailed = [];
+    const failed = makeMintDeps({
+      getEntitlements: async () => FREE_PAYMENT_FAILED_ENT,
+      markMcpEligibleUser: async (uid) => { markedFailed.push(uid); },
+    });
+    assert.equal((await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), failed.deps)).status, 200);
+    assert.deepEqual(markedFailed, []);
+
+    const markedChatGpt = [];
+    const chatGpt = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async (uid) => { markedChatGpt.push(uid); },
+    });
+    for (const [k, v] of chatGptRedisEntries) chatGpt.redis.set(k, v);
+    assert.equal((await mintGrantHandler(makePostReq({ nonce: 'nonce_chatgpt' }), chatGpt.deps)).status, 200);
+    assert.deepEqual(markedChatGpt, []);
+  });
+
+  it('a refused approval (browser mismatch) writes no marker', async () => {
+    const marked = [];
+    const { deps } = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async (uid) => { marked.push(uid); },
+    });
+    const req = new Request('https://worldmonitor.app/api/internal/mcp-grant-mint', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer fake-jwt', cookie: `${OAUTH_BIND_COOKIE}=${'c'.repeat(43)}` },
+      body: JSON.stringify({ nonce: 'nonce_xyz' }),
+    });
+    const res = await mintGrantHandler(req, deps);
+    assert.equal(res.status, 403);
+    assert.deepEqual(marked, []);
   });
 });

@@ -1,9 +1,23 @@
+import { isDegradedRateLimit } from './digest-retry';
 import { createTimeoutSignal } from '@/services/timeout-signal';
 import { SITE_VARIANT } from '@/config/variant';
 import { safeStorageGet } from '@/utils/safe-storage';
-import { getClerkToken } from '@/services/clerk';
 import { sleepBeforeRetry, withBillingVerificationRetry } from '@/services/billing-retry';
 import { hasExplicitDesktopSignals, isDesktopRuntime } from './desktop-runtime';
+
+export type BrowserTesterKeyProvider = () => string;
+export type ClerkTokenProvider = () => Promise<string | null>;
+
+let registeredBrowserTesterKeyProvider: BrowserTesterKeyProvider | null = null;
+let registeredClerkTokenProvider: ClerkTokenProvider | null = null;
+
+export function registerBrowserTesterKeyProvider(provider: BrowserTesterKeyProvider | null): void {
+  registeredBrowserTesterKeyProvider = provider;
+}
+
+export function registerClerkTokenProvider(provider: ClerkTokenProvider | null): void {
+  registeredClerkTokenProvider = provider;
+}
 
 // The detector lives in a dependency-free leaf (#5911) so consumers that need
 // only the boolean do not pull this module's variant/Clerk graph. Re-exported
@@ -325,12 +339,12 @@ function isKeyFreeApiTarget(target: string): boolean {
     || target.startsWith('/api/version');
 }
 
-// Key issuance (API and embed) asks Clerk whether the caller's session is live.
-// It needs the caller's standard session token (it carries `sid`). The desktop
-// cloud credential is a template token without one.
+// Checkout needs the caller's bearer even before the user has Pro.
+// API and embed key issuance also need the session ID (`sid`) to check
+// the live Clerk session. The desktop cloud template token lacks it.
 function isSessionBoundApiTarget(target: string): boolean {
   const path = target.split('?')[0];
-  return path === '/api/user-api-keys' || path === '/api/user-embed-keys';
+  return path === '/api/user-api-keys' || path === '/api/user-embed-keys' || path === '/api/create-checkout';
 }
 
 function callerBearer(input: RequestInfo | URL, init?: RequestInit): string | undefined {
@@ -441,6 +455,7 @@ export function installRuntimeFetchPatch(): void {
       if (debug) console.log(`[fetch] ${target} → ${response.status} (${Math.round(performance.now() - t0)}ms)`);
 
       if (!response.ok) {
+        if (isDegradedRateLimit(response) && target.split('?')[0] === '/api/news/v1/list-feed-digest') return response;
         if (!allowCloudFallback) {
           if (debug) console.log(`[fetch] local-only endpoint ${target} returned ${response.status}; skipping cloud fallback`);
           return response;
@@ -513,18 +528,31 @@ export function installWebApiRedirect(): void {
     // Don't overwrite existing auth headers
     if (headers.has('Authorization') || headers.has('X-WorldMonitor-Key')) return init;
     // Legacy test seam. In production, tester keys live in HttpOnly cookies
-    // and are sent through credentials: 'include'.
-    const { getBrowserTesterKey } = await import('@/services/widget-store');
-    const testerKey = getBrowserTesterKey();
-    if (testerKey) {
-      headers.set('X-WorldMonitor-Key', testerKey);
-      return { ...withCredentials(init), headers };
+    // and are sent through credentials: 'include'. Prefer the already-loaded
+    // provider registered by widget-store.ts so a stale-chunk dynamic import
+    // failure cannot permanently strip auth for this tab.
+    try {
+      const getBrowserTesterKey = registeredBrowserTesterKeyProvider
+        ?? (await import('@/services/widget-store')).getBrowserTesterKey;
+      const testerKey = getBrowserTesterKey();
+      if (testerKey) {
+        headers.set('X-WorldMonitor-Key', testerKey);
+        return { ...withCredentials(init), headers };
+      }
+    } catch (err) {
+      console.warn('[runtime] Failed to resolve browser tester key for premium request:', err);
     }
     // Clerk Pro: inject Bearer token (fallback for users without a tester key)
-    const token = await getClerkToken();
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-      return { ...withCredentials(init), headers };
+    try {
+      const getClerkToken = registeredClerkTokenProvider
+        ?? (await import('@/services/clerk')).getClerkToken;
+      const token = await getClerkToken();
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+        return { ...withCredentials(init), headers };
+      }
+    } catch (err) {
+      console.warn('[runtime] Failed to resolve Clerk token for premium request:', err);
     }
     return init;
   };
@@ -541,6 +569,11 @@ export function installWebApiRedirect(): void {
     ): Promise<Response> => {
       try {
         const redirectedResponse = await nativeFetch(redirectedInput, originalInit);
+        // An immediate origin fallback would bypass the digest's Retry-After.
+        if (isDegradedRateLimit(redirectedResponse)) {
+          const url = originalInput instanceof Request ? originalInput.url : originalInput;
+          if (new URL(url, window.location.href).pathname === '/api/news/v1/list-feed-digest') return redirectedResponse;
+        }
         if (!canRetryRequest(originalInput, originalInit) || !shouldFallbackToOrigin(redirectedResponse.status)) return redirectedResponse;
         return nativeFetch(originalInput, originalInit);
       } catch (error) {

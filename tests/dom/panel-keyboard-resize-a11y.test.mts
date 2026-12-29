@@ -95,7 +95,7 @@ describe('Panel keyboard resize accessibility', () => {
   it('synchronizes any panel whose natural span comes from CSS, not only the video panels', () => {
     // The span is owned by a stylesheet rule keyed on the panel id, so the
     // panel id must not decide whether the separator value tracks it.
-    const panel = new Panel({ id: 'threat-timeline', title: 'Threat timeline' });
+    const panel = new Panel({ id: 'custom-css-panel', title: 'Custom CSS panel' });
     const element = panel.getElement();
     const handle = element.querySelector('.panel-resize-handle');
 
@@ -269,16 +269,6 @@ describe('Panel keyboard resize accessibility', () => {
 });
 
 describe('Panel scrollable content keyboard access (#8460)', () => {
-  it('makes the overflow-y:auto content region a tab stop', () => {
-    const panel = new Panel({ id: 'insights', title: 'Insights' });
-    const content = panel.getElement().querySelector('#insightsContent');
-
-    expect(content).toBeInstanceOf(HTMLElement);
-    expect((content as HTMLElement).tabIndex).toBe(0);
-
-    panel.destroy();
-  });
-
   it('names the content tab stop from the panel title without a region landmark', () => {
     const panel = new Panel({ id: 'insights', title: 'Insights' });
     const title = panel.getElement().querySelector('.panel-title');

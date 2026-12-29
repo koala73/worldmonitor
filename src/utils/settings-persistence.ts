@@ -76,6 +76,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+const DISABLED_FEEDS_KEY_RE = /^worldmonitor-disabled-feeds(?:-(?:full|tech|finance|commodity|energy|happy))?$/;
+
+function isStringList(value: unknown): boolean {
+  return Array.isArray(value) && value.every(item => typeof item === 'string');
+}
+
+/** The names a stored source list still holds, or null when it holds none and is not a saved []. */
+function usableSourceNames(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const names = value.filter((name): name is string => typeof name === 'string');
+  return names.length > 0 || value.length === 0 ? names : null;
+}
+
 function isMonitorList(value: unknown): boolean {
   return Array.isArray(value) && value.every(monitor =>
     isRecord(monitor)
@@ -133,6 +146,7 @@ function validateSetting(key: string, raw: string, policies: {
       }
     }
   }
+  if (DISABLED_FEEDS_KEY_RE.test(key) && !isStringList(JSON.parse(raw))) invalid();
 }
 
 function normalizeStoredJson(raw: string, normalize: (parsed: unknown) => unknown): string | null {
@@ -226,6 +240,12 @@ export function exportSettings(): void {
   let variant = 'full';
   for (const [key, value] of snapshot.entries) {
     if (key === 'worldmonitor-variant' && value) variant = value;
+    // Import rejects the whole file over a damaged source list (#12725), so export only its names.
+    if (DISABLED_FEEDS_KEY_RE.test(key)) {
+      const names = normalizeStoredJson(value, usableSourceNames);
+      if (names !== null) data[key] = names;
+      continue;
+    }
     if (isSettingsKey(key)) data[key] = key === PINNED_WEBCAMS_KEY ? normalizePinnedWebcamsPreference(value) : value;
   }
 

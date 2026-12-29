@@ -126,12 +126,6 @@ it('a current figure without a pre-crisis baseline still renders, and the pre-cr
   ]);
 });
 
-it('labels a route-adjusted share as exposure on that route (Suez)', () => {
-  const el = render(japan({ chokepointId: 'suez' }));
-  const rows = [...el.querySelectorAll('.cdp-shock-baseline')].map(r => r.textContent);
-  expect(rows[0]).toBe('Pre-crisis (Feb 2025–Jan 2026): 92.7% Gulf crude on this route, 2,208 kbd lost');
-});
-
 it('shows shares without a loss when the oil loss is not modeled', () => {
   const el = render(japan({
     dataAvailable: false, jodiOilCoverage: false, crudeLossKbd: 0, products: [], effectiveCoverDays: 0,

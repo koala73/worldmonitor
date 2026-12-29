@@ -109,7 +109,7 @@ describe("api plan-limit usage scanner", () => {
     // notice can therefore only come from reading the meter.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) {
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") {
         return new Response(JSON.stringify({ matches: [] }), { status: 200 });
       }
       if (u.includes("rl%3Aapikey%3Aday")) {
@@ -141,7 +141,7 @@ describe("api plan-limit usage scanner", () => {
     // Scan 1: meter over the 1000/day limit -> current over_limit notice.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) return new Response(JSON.stringify({ matches: [] }), { status: 200 });
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") return new Response(JSON.stringify({ matches: [] }), { status: 200 });
       if (u.includes("rl%3Aapikey%3Aday")) return new Response(JSON.stringify({ result: "1200" }), { status: 200 });
       return new Response(JSON.stringify({ result: "0" }), { status: 200 });
     }));
@@ -154,7 +154,7 @@ describe("api plan-limit usage scanner", () => {
     // false-clears a paying customer's live over_limit notice on a Redis hiccup.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) return new Response(JSON.stringify({ matches: [] }), { status: 200 });
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") return new Response(JSON.stringify({ matches: [] }), { status: 200 });
       if (u.includes("rl%3Aapikey%3Aday")) return new Response("<html>bad gateway</html>", { status: 200 });
       return new Response(JSON.stringify({ result: "0" }), { status: 200 });
     }));
@@ -446,7 +446,7 @@ describe("api plan-limit usage scanner", () => {
     // the below-threshold user is not flagged (and writes no rollup).
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) return new Response(JSON.stringify({ matches: [] }), { status: 200 });
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") return new Response(JSON.stringify({ matches: [] }), { status: 200 });
       if (u.includes("user-a")) return new Response(JSON.stringify({ result: "400" }), { status: 200 });
       if (u.includes("user-b")) return new Response(JSON.stringify({ result: "1500" }), { status: 200 });
       return new Response(JSON.stringify({ result: "0" }), { status: 200 });
@@ -583,7 +583,7 @@ describe("api plan-limit usage scanner", () => {
     // scan must read as empty, never axiom_unexpected_body — otherwise the sweep
     // would freeze every open burst notice.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
-      if (String(url).includes("api.axiom.co")) return new Response(JSON.stringify({ matches: [] }), { status: 200 });
+      if (String(url) === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") return new Response(JSON.stringify({ matches: [] }), { status: 200 });
       return new Response(JSON.stringify({ result: "0" }), { status: 200 });
     }));
     const summary = await t.action(usageFns.scanApiPlanLimitUsageInternal, { now: NOW + 3_600_000 });
@@ -977,7 +977,7 @@ describe("api plan-limit usage scanner", () => {
     let burstApl = "";
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) {
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") {
         const apl = JSON.parse(String(init?.body)).apl as string;
         // The api burst query is the one keyed by customer_id + minute buckets.
         if (apl.includes("customer_id") && apl.includes("bin(_time, 1m)")) burstApl = apl;
@@ -1005,7 +1005,7 @@ describe("api plan-limit usage scanner", () => {
     // Redis 60, not the Axiom 80 -- the dual row otherwise flaps the notice.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) {
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") {
         const apl = JSON.parse(String(init?.body)).apl as string;
         if (apl.includes("mcp.toolcall")) {
           return new Response(JSON.stringify({ matches: [{ data: { user_id: "user-pro", usage: 80 } }] }), { status: 200 });
@@ -1043,7 +1043,7 @@ describe("api plan-limit usage scanner", () => {
     // usage value on the single notice is what identifies the winning source.
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
-      if (u.includes("api.axiom.co")) {
+      if (u === "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy") {
         const apl = JSON.parse(String(init?.body)).apl as string;
         if (apl.includes("mcp.toolcall")) {
           return new Response(JSON.stringify({ matches: [{ data: { user_id: "user-pro-business", usage: 400 } }] }), { status: 200 });
@@ -1183,5 +1183,165 @@ describe("api plan-limit usage scanner", () => {
       dimension: "api_daily_requests",
       reason: "unknown_or_inactive_entitlement",
     });
+  });
+
+  test("legacy aggregate series with null groups on empty minute intervals detects and recovers bursts", async () => {
+    const t = convexTest(schema, modules);
+    await seedEntitlement(t, "user-starter", "api_starter");
+    vi.stubEnv("AXIOM_QUERY_TOKEN", "test-token");
+
+    // Matches the live Axiom edge /v1/query/_apl?format=legacy payload where
+    // minute intervals with zero matching events serialize `groups: null`.
+    const makePayload = (usages: number[]) => {
+      const totals = usages.map((usage, index) => ({
+        id: index + 1,
+        group: {
+          customer_id: "user-starter",
+          minute: new Date(NOW - (usages.length - index) * 60_000).toISOString(),
+        },
+        aggregations: [{ op: "usage", value: usage }],
+      }));
+      const emptyIntervalStart = new Date(NOW - (usages.length + 1) * 60_000).toISOString();
+      const emptyIntervalEnd = new Date(NOW - usages.length * 60_000).toISOString();
+      return {
+        ...EMPTY_AXIOM_LEGACY_RESULT,
+        matches: [],
+        status: {
+          ...EMPTY_AXIOM_LEGACY_RESULT.status,
+          rowsMatched: usages.reduce((sum, u) => sum + u, 0),
+          numGroups: totals.length,
+        },
+        buckets: {
+          series: [
+            { startTime: emptyIntervalStart, endTime: emptyIntervalEnd, groups: null },
+            ...totals.map((entry) => ({
+              startTime: entry.group.minute,
+              endTime: new Date(Date.parse(entry.group.minute) + 60_000).toISOString(),
+              groups: [entry],
+            })),
+          ],
+          totals,
+        },
+      };
+    };
+
+    let body = makePayload([61, 62, 63, 65, 66]);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
+
+    const detected = await t.action(usageFns.scanApiPlanLimitUsageInternal, { now: NOW });
+    expect(detected.blocked.filter((b: { dimension?: string }) => b.dimension === "api_minute_burst")).toEqual([]);
+    expect(detected.notified).toBe(1);
+
+    body = makePayload([5, 6, 7, 8, 9]);
+    const recovered = await t.action(usageFns.scanApiPlanLimitUsageInternal, { now: NOW + 60_000 });
+    expect(recovered.blocked.filter((b: { dimension?: string }) => b.dimension === "api_minute_burst")).toEqual([]);
+    expect(recovered.recovered).toBe(1);
+  });
+
+  test("legacy aggregate zero-match placeholder groups recover an idle burst notice", async () => {
+    const t = convexTest(schema, modules);
+    await seedCurrentApiBurstNotice(t);
+    vi.stubEnv("AXIOM_QUERY_TOKEN", "test-token");
+
+    // Matches the live Axiom edge /v1/query/_apl?format=legacy payload when
+    // rowsMatched === 0 and numGroups === 0: both series[*].groups and totals
+    // contain a single `{ id: 0, group: {}, aggregations: [{ op: "usage", value: 0 }] }`.
+    const placeholder = { id: 0, group: {}, aggregations: [{ op: "usage", value: 0 }] };
+    const body = {
+      ...EMPTY_AXIOM_LEGACY_RESULT,
+      matches: [],
+      buckets: {
+        series: [
+          {
+            startTime: new Date(NOW - 120_000).toISOString(),
+            endTime: new Date(NOW - 60_000).toISOString(),
+            groups: [placeholder],
+          },
+          {
+            startTime: new Date(NOW - 60_000).toISOString(),
+            endTime: new Date(NOW).toISOString(),
+            groups: [placeholder],
+          },
+        ],
+        totals: [placeholder],
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
+
+    const summary = await t.action(usageFns.scanApiPlanLimitUsageInternal, { now: NOW + 60_000 });
+    expect(summary.blocked.filter((b: { dimension?: string }) => b.dimension === "api_minute_burst")).toEqual([]);
+    expect(summary.recovered).toBe(1);
+    expect((await t.run((ctx) => ctx.db.query("apiPlanLimitNotices").collect())).filter((n) => n.current)).toHaveLength(0);
+  });
+
+  test.each([
+    {
+      label: "empty-group placeholder with nonzero usage",
+      status: EMPTY_AXIOM_LEGACY_RESULT.status,
+      entry: { id: 0, group: {}, aggregations: [{ op: "usage", value: 5 }] },
+    },
+    {
+      label: "empty-group placeholder when rowsMatched > 0",
+      status: { ...EMPTY_AXIOM_LEGACY_RESULT.status, rowsMatched: 5, numGroups: 0 },
+      entry: { id: 0, group: {}, aggregations: [{ op: "usage", value: 0 }] },
+    },
+    {
+      label: "empty-group placeholder when numGroups > 0",
+      status: { ...EMPTY_AXIOM_LEGACY_RESULT.status, rowsMatched: 0, numGroups: 1 },
+      entry: { id: 0, group: {}, aggregations: [{ op: "usage", value: 0 }] },
+    },
+    {
+      label: "unexpected non-empty group with zero usage",
+      status: EMPTY_AXIOM_LEGACY_RESULT.status,
+      entry: { id: 0, group: { other_field: "x" }, aggregations: [{ op: "usage", value: 0 }] },
+    },
+  ])("malformed $label preserves an active burst notice", async ({ status, entry }) => {
+    const t = convexTest(schema, modules);
+    await seedCurrentApiBurstNotice(t);
+    vi.stubEnv("AXIOM_QUERY_TOKEN", "test-token");
+    const body = {
+      ...EMPTY_AXIOM_LEGACY_RESULT,
+      matches: [],
+      status,
+      buckets: {
+        series: [{ startTime: new Date(NOW - 60_000).toISOString(), endTime: new Date(NOW).toISOString(), groups: [entry] }],
+        totals: [entry],
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
+
+    const summary = await t.action(usageFns.scanApiPlanLimitUsageInternal, { now: NOW + 60_000 });
+    expect(summary.recovered).toBe(0);
+    expect(summary.blocked).toContainEqual({ dimension: "api_minute_burst", reason: "axiom_unexpected_body" });
+    expect((await t.run((ctx) => ctx.db.query("apiPlanLimitNotices").collect())).filter((n) => n.current)).toHaveLength(1);
+  });
+
+  test("logs a compact scan summary with aggregated blocked dimension/reason counts and no userId", async () => {
+    const t = convexTest(schema, modules);
+    await seedEntitlement(t, "user-annual-a", "api_starter_annual");
+    await seedEntitlement(t, "user-annual-b", "api_starter_annual");
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await t.action(usageFns.scanApiPlanLimitUsageInternal, {
+        now: NOW,
+        dryRun: true,
+        rows: [
+          { userId: "user-annual-a", dimension: "api_daily_requests", usage: 1_200, source: "test" },
+          { userId: "user-annual-b", dimension: "api_daily_requests", usage: 1_500, source: "test" },
+        ],
+      });
+      const lines = logSpy.mock.calls.map((args) => args.map(String).join(" "));
+      const summaryLine = lines.find((line) => line.includes("[apiPlanLimitUsage]"));
+      expect(summaryLine).toBeDefined();
+      expect(summaryLine).toContain("dryRun=true");
+      expect(summaryLine).toContain("evaluated=2");
+      expect(summaryLine).toContain("api_daily_requests:api_business_not_self_serve(2)");
+      for (const line of lines) {
+        expect(line).not.toContain("user-annual-a");
+        expect(line).not.toContain("user-annual-b");
+      }
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });

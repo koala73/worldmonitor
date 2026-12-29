@@ -58,7 +58,7 @@ const NOW = Date.parse('2026-07-26T13:30:00Z');
 // The seeder DERIVES its crisis coverage from this registry instead of duplicating
 // the codes, so these tests read the same file rather than restating them: a
 // hand-written expectation here would reintroduce the exact drift being fixed.
-const CRISIS_REGISTRY_PATH = new URL('../shared/crawlable-crises.json', import.meta.url);
+const CRISIS_REGISTRY_PATH = new URL('../scripts/shared/crawlable-crises.json', import.meta.url);
 const CRISIS_REGISTRY_COUNTRIES = [...new Set(
   JSON.parse(readFileSync(CRISIS_REGISTRY_PATH, 'utf8'))
     .flatMap((crisis) => crisis.coverage.map((entry) => entry.code.toUpperCase())),
@@ -307,16 +307,6 @@ test('every crisis-tracker registry country reaches the HAPI aggregation filter'
       `${countryCode} is published by a crisis tracker but is not in the guaranteed coverage contract`,
     );
   }
-});
-
-test('the Railway deploy copy of the crisis registry stays byte-identical', () => {
-  // loadSharedConfig resolves ../shared/ first and scripts/shared/ second, so the
-  // seeder reads a DIFFERENT file inside the Railway image than it does locally.
-  // Divergence would make coverage depend on where the seeder happens to run.
-  assert.equal(
-    readFileSync(new URL('../scripts/shared/crawlable-crises.json', import.meta.url), 'utf8'),
-    readFileSync(CRISIS_REGISTRY_PATH, 'utf8'),
-  );
 });
 
 test('HAPI bulk URL requests national totals for the current and previous month', () => {

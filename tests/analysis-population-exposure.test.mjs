@@ -7,13 +7,11 @@ import {
   getRadiusForEventType,
   listCountryPopulations,
 } from '../shared/analysis-population-exposure.ts';
-import { densityCountryAt, estimatePointExposure } from '../shared/population-density-country-at.ts';
+import { densityCountryAt, densityTopology, estimatePointExposure } from '../shared/population-density-country-at.ts';
 import { inRing, ringEdgesNearLatitude } from '../shared/population-density-geometry.ts';
 import PALESTINE from '../shared/population-density-palestine.json' with { type: 'json' };
-import DATA from '../shared/population-density-boundaries.json' with { type: 'json' };
 import { feature } from 'topojson-client';
-// Accept the old schema only to let the documented revert run reach assertions.
-const BOUNDARIES = { countries: DATA.countries ?? Object.fromEntries(feature(DATA.topology, DATA.topology.objects.countries).features.map(({properties, geometry}) => [properties.code, geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates])) };
+const BOUNDARIES = { countries: Object.fromEntries(feature(densityTopology, densityTopology.objects.countries).features.map(({properties, geometry}) => [properties.code, geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates])) };
 import { resolveCountryCode } from '../shared/country-code-resolve.ts';
 import { getPopulationExposure } from '../server/worldmonitor/displacement/v1/get-population-exposure.ts';
 import { enrichEventsWithExposure, exposureEventCountry } from '../src/services/population-exposure.ts';

@@ -172,6 +172,7 @@ interface UcdpEventsResponse {
   cached_at: string;
   fromCache: boolean;
   exposure: UcdpExposureInput;
+  aggregates?: Record<string, UcdpTabAggregate>;
 }
 
 export async function fetchUcdpEvents(hydrated?: HydratedUcdpPayload): Promise<UcdpEventsResponse> {
@@ -190,6 +191,7 @@ export async function fetchUcdpEvents(hydrated?: HydratedUcdpPayload): Promise<U
           coverage: hydrated.exposureCoverage,
         }
         : { source: 'projection', events },
+      aggregates: hydrated.aggregates,
     };
   }
 
@@ -206,6 +208,7 @@ export async function fetchUcdpEvents(hydrated?: HydratedUcdpPayload): Promise<U
     cached_at: '',
     fromCache: ucdpBreaker.getDataState().mode === 'cached',
     exposure: { source: 'full-feed', events },
+    aggregates: undefined,
   };
 }
 

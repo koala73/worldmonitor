@@ -22,6 +22,31 @@ export function liveSectionMarkers(slug) {
   return { start: `<!--wm-live:${slug}-->`, end: `<!--/wm-live:${slug}-->` };
 }
 
+export function liveHeaderSlug(slug) {
+  return `${slug}:head`;
+}
+
+export function defaultLiveEyebrow(record, { live }) {
+  if (!record) return 'No current reading';
+  if (live) return 'Live data';
+  return record.asOf ? `Published reading · ${formatStaticDate(record.asOf)}` : 'Published reading';
+}
+
+export function renderLiveTopicHeader(page, record, { live }) {
+  const copy = page.headerCopy
+    ? page.headerCopy(record, { live })
+    : {
+      eyebrow: defaultLiveEyebrow(record, { live }),
+      lede: !record || live ? page.description : (page.publishedDescription ?? page.description),
+    };
+  const { start, end } = liveSectionMarkers(liveHeaderSlug(page.slug));
+  return `${start}
+      <p class="eyebrow">${escapeHtml(copy.eyebrow)}</p>
+      <h1>${escapeHtml(page.h1)}</h1>
+      <p class="lede">${escapeHtml(copy.lede)}</p>
+${end}`;
+}
+
 /** Thrown by a topic's record() when a payload cannot be published as current. */
 export class UnpublishableReading extends Error {}
 
@@ -80,21 +105,35 @@ function scriptJson(value) {
  * structured answer together with the visible one. A page that carries several
  * live sections declares one FAQPage of its own and passes `faq: false`.
  */
-export function renderLiveSection({ slug, question, record, live, answer, bodyHtml, asOf, dateOnly = false, sourceHtml, faq = true }) {
+export function renderLiveSection({
+  slug,
+  question,
+  record,
+  live,
+  answer,
+  bodyHtml,
+  asOf,
+  dateOnly = false,
+  sourceHtml,
+  faq = true,
+  sectionEyebrow,
+  statusLabel,
+  timePrefix,
+}) {
   const { start, end } = liveSectionMarkers(slug);
-  const status = record
-    ? (live ? 'Live reading' : 'Published reading')
-    : 'No current reading';
+  const eyebrow = sectionEyebrow ?? (record ? (live ? 'Current reading' : 'Published reading') : 'Reading status');
+  const status = statusLabel ?? (record ? (live ? 'Live reading' : 'Published reading') : 'No current reading');
+  const prefix = timePrefix ?? (live ? 'Live reading' : 'Published reading');
   const when = dateOnly ? `for ${formatStaticDate(asOf)}` : formatStaticDateTime(asOf);
   const time = record && asOf
-    ? `<time data-live-updated datetime="${escapeHtml(dateOnly ? asOf.slice(0, 10) : asOf)}">${escapeHtml(live ? 'Live reading' : 'Published reading')} ${escapeHtml(when)}</time>`
+    ? `<time data-live-updated datetime="${escapeHtml(dateOnly ? asOf.slice(0, 10) : asOf)}">${escapeHtml(prefix)} ${escapeHtml(when)}</time>`
     : '<span data-live-updated>No current reading is available</span>';
   return `${start}
       <section class="live-tool" data-live-topic="${escapeHtml(slug)}" data-state="${record ? 'ready' : 'loading'}"${live && record ? ' data-live-at-request' : ''}>
         <h2>${escapeHtml(question)}</h2>
         <p data-live-answer>${escapeHtml(answer)}</p>
         <div class="tool-head">
-          <p class="eyebrow">Current reading</p>
+          <p class="eyebrow">${escapeHtml(eyebrow)}</p>
           <span class="live-status" data-live-status>${escapeHtml(status)}</span>
         </div>
 ${bodyHtml}
@@ -124,6 +163,44 @@ export function replaceLiveSection(html, slug, section) {
   const end = html.indexOf(close, start);
   if (end === -1) return null;
   return html.slice(0, start) + section + html.slice(end + close.length);
+}
+
+const LIVE_HEAD_META_TAGS = [
+  ['name', 'description', 'description'],
+  ['property', 'og:title', 'title'],
+  ['property', 'og:description', 'description'],
+  ['name', 'twitter:title', 'title'],
+  ['name', 'twitter:description', 'description'],
+];
+
+function replaceHeadTagOnce(html, pattern, replacement) {
+  const matches = html.match(new RegExp(pattern.source, 'g'));
+  if (matches?.length !== 1) return null;
+  return html.replace(pattern, () => replacement);
+}
+
+/**
+ * Updates the document title and description metadata tags when a live reading
+ * is stamped on request. Scoped to the part of the document before `</head>` so
+ * SVG `<title>` elements in the body do not trip the single-match guard.
+ * Fail-open: returns the original HTML untouched if `</head>` or any expected
+ * head tag is missing or duplicated inside the head.
+ */
+export function replaceLiveTopicHead(html, meta) {
+  if (!meta?.title || !meta?.description) return html;
+  const headEnd = html.search(/<\/head>/i);
+  if (headEnd === -1) return html;
+  let head = replaceHeadTagOnce(html.slice(0, headEnd), /<title>[^<]*<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);
+  for (const [attribute, key, field] of LIVE_HEAD_META_TAGS) {
+    if (head === null) return html;
+    const value = meta[field];
+    head = replaceHeadTagOnce(
+      head,
+      new RegExp(`<meta ${attribute}="${key}" content="[^"]*">`),
+      `<meta ${attribute}="${key}" content="${escapeHtml(value)}">`,
+    );
+  }
+  return head === null ? html : head + html.slice(headEnd);
 }
 
 export function metric(label, value, note = '') {

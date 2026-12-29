@@ -219,3 +219,54 @@ export const getBroadcastStats = internalAction({
     };
   },
 });
+
+const KILL_GATE_EVENT_TYPES = [
+  "email.delivered",
+  "email.bounced",
+  "email.complained",
+] as const;
+
+export type KillGateStats = {
+  broadcastId: string;
+  delivered: number;
+  bounced: number;
+  complained: number;
+};
+
+/**
+ * Targeted kill-gate counters for mid-wave safety checks: paginates only the
+ * 3 event types needed for bounce/complaint decisions concurrently via
+ * Promise.all, avoiding sequential scans of opens/clicks/delays.
+ */
+export const getKillGateStats = internalAction({
+  args: { broadcastId: v.string() },
+  handler: async (ctx, { broadcastId }): Promise<KillGateStats> => {
+    const totals = await Promise.all(
+      KILL_GATE_EVENT_TYPES.map(async (eventType) => {
+        let total = 0;
+        let cursor: string | null = null;
+        // eslint-disable-next-line no-constant-condition
+        while (true) {
+          const page: {
+            count: number;
+            isDone: boolean;
+            continueCursor: string;
+          } = await ctx.runQuery(
+            internal.broadcast.metrics._countBroadcastEventsPage,
+            { broadcastId, eventType, cursor },
+          );
+          total += page.count;
+          if (page.isDone) break;
+          cursor = page.continueCursor;
+        }
+        return total;
+      }),
+    );
+    return {
+      broadcastId,
+      delivered: totals[0] ?? 0,
+      bounced: totals[1] ?? 0,
+      complained: totals[2] ?? 0,
+    };
+  },
+});

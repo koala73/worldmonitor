@@ -4,13 +4,17 @@ Dated output of `scripts/seo-answerrank-collect.mjs`. The weekly Search Console
 workflow (`seo-gsc-weekly.yml`) writes them, and they ship in the same review PR
 as the Search Console, Bing and Umami snapshots.
 
-Each run asks AI models the same 13 buyer questions and records how often the
-answers name or cite World Monitor. The questions are in third-party wording,
-copied from HN, Reddit and Search Console. The run uses
+Each run asks AI models the same 24 fixed questions and records how often the
+answers name or cite World Monitor. The original 13 questions (t01-t13) are in
+third-party wording copied from HN, Reddit and Search Console; t14-t18 add
+validated buyer-word prompts for MCP integration, Telegram alert pricing,
+multi-domain investor monitoring, transparent-pricing API alternatives, and
+country-risk/sanctions dashboards; t19-t24, added on 2026-12-01, are the six
+prompts issue 11509 tracks for its answer pages. The run uses
 [answerrank](https://github.com/misbahsy/answerrank), pinned to a commit in the
 workflow. GPT and Claude answer with and without a web search tool, Perplexity
 Sonar answers with its own search, and each question is asked three times per
-variant: 195 answers a week. A judge model reads every answer.
+variant: 360 answers a week. A judge model reads every answer.
 
 These are model API answers. They are not observations of the ChatGPT,
 Perplexity or Google AI products a person uses, so they never fill the
@@ -28,7 +32,9 @@ are likely to move.
   mentions, top picks, web answers, web answers that actually searched, and
   citations, overall and per model
   variant, plus unscored answers, spend and the comparison with the previous
-  comparable week.
+  comparable week. `byQuestion` holds the answers, mentions and top picks per
+  question across every variant, with the question text taken from the
+  committed inputs; it is `null` for a run that scored no per-question counts.
 - `<date>.md` is the human summary: headline counts, the verdict, a table per
   variant, and the whole series that shares the same inputs.
 
@@ -72,7 +78,7 @@ settings the run did not use. A changed judge model also starts a new series.
 The run needs `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY` and `EXA_API_KEY`. Locally
 they are read from `.env.local` through `loadEnvFile()`. In CI they come from
 repository secrets. Without all three, the workflow step skips with a notice.
-One run takes about 30 minutes and costs about $8.
+One run takes about 35–40 minutes and costs about $10.
 
 In CI the run happens in its own `answerrank` job, because answerrank is
 third-party code. That job's token can only read, its checkout keeps no

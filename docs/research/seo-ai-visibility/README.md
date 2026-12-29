@@ -6,9 +6,10 @@ missing source cannot silently become a zero or a site-wide vanity score.
 
 ## Files
 
-- `query-set.json` — the current reviewed query set (`seo-ai-visibility-v2`, 33
-  queries; see [Query sets](#query-sets)) with intent, audience, target
-  page, conversion goal, and named comparison/source entities.
+- `query-set.json` — the current reviewed query set (`seo-ai-visibility-v3`, 25
+  active Search Console and AI Overview queries; see [Query sets](#query-sets))
+  with intent, audience, target page, conversion goal, and named
+  comparison/source entities.
 - `baselines/<date>.json` — normalized source availability, search/referral
   windows, manual AI observations, the exact query-contract digest,
   reproduction context, and the prioritized opportunity queue.
@@ -25,12 +26,30 @@ missing source cannot silently become a zero or a site-wide vanity score.
   referral snapshots from `scripts/seo-bing-collect.mjs` and
   `scripts/seo-umami-collect.mjs`, written by the same weekly run when their
   credentials are configured.
+- `aio/<date>.json` and `aio/<date>.md` — weekly Google AI Overview citation
+  counts from `scripts/seo-aio-collect.mjs`: the US Google searches whose AI
+  Overview cites worldmonitor.app according to DataForSEO Labs, grouped by
+  URL, with the change since the newest earlier snapshot (newly cited and no
+  longer cited searches, only when both snapshots are complete: a partial one
+  holds a subset of rows, so a missing row is not a lost citation). Written by the weekly run when `OPENSEO_API_KEY`
+  is configured (the DataForSEO rows come through OpenSEO's MCP endpoint). It is a modeled SERP index, not an
+  observation of the reviewed queries, so the Google AI Overview surface stays
+  unavailable and its reason quotes this count.
 - `answerrank/<date>.json` and `answerrank/<date>.md` — weekly AI-answer
   snapshots from `scripts/seo-answerrank-collect.mjs`: how often model API
-  answers to 13 fixed buyer questions name or cite World Monitor, and whether
+  answers to 24 fixed buyer and answer-page questions name or cite World Monitor, and whether
   that changed significantly since the last comparable week. They are a proxy,
   not observations of the AI products, so they never fill `aiSurfaces`. See
   `answerrank/README.md`.
+- `fanout/<date>.json` and `fanout/<date>.md` — unbiased Claude query fan-out
+  and citation audits from `scripts/seo-aeo-fanout-audit.mjs`: exact web-search
+  queries Claude writes before recommending, unprompted brands injected into the
+  first search, `cited_not_first_named` World Monitor pages, and a non-competitor
+  third-party citation outreach queue. See `fanout/README.md`.
+- `experiments.json` — the experiment register: hypothesis, pass criteria,
+  freeze dates and readout notes. `frozen-heads.json` holds the titles and
+  descriptions each active experiment froze. See [Experiments](#experiments).
+- `watched-pages.json` — the pages the weekly snapshot reports one by one.
 - `scripts/seo-weekly-baseline.mjs` — turns one date's snapshots into
   `baselines/<date>.json` and `scorecards/<date>.md`. See
   [Weekly regeneration](#weekly-regeneration).
@@ -39,6 +58,35 @@ missing source cannot silently become a zero or a site-wide vanity score.
 - `tests/seo-ai-visibility-collector.test.mjs` and
   `tests/seo-ai-visibility-scorecard.test.mjs` — importer, schema, missingness,
   aggregation, comparison, and reproducibility coverage.
+
+## Experiments
+
+Register an experiment in `experiments.json` before it ships. It freezes the
+title and description of every page in its `family` and `controlFamily` until
+`freezeUntil`. If it changes named pages across families, set `pages`, use
+`"family": "mixed"`, and list in `overlapsWith` each active experiment that
+freezes one of those families, as its own or as its control. Each of those
+needs a `readoutNotes` entry that names the new experiment. Then record the
+heads:
+
+```sh
+node --import tsx scripts/seo-frozen-heads.mjs --capture <experiment-id>
+```
+
+`tests/seo-experiment-guardrails.test.mjs` renders every frozen page in CI and
+fails when a title or description changed. Body edits, new pages and weekly data
+refreshes pass. Hold the change until the freeze ends. If it cannot wait, add
+the `headChanges` entry that the failure prints to each experiment it names. The
+note must say what changed and how the readout must treat the page. Do not edit
+`frozen-heads.json` by hand.
+
+The check has limits. It cannot render the homepage, `/docs/`, `/dashboard` or
+`/pro`, and `--capture` refuses an experiment on a family it cannot render. It
+renders one sample per wording of each request-time head, written into the
+built page by the middleware's own functions. A new wording needs a new sample
+in `LIVE_SAMPLES`. Blog heads are read from front matter and glossary data, so
+a change to an Astro template, or to the category and author pages, is not
+seen.
 
 The committed initial period is `2026-07-27`. It uses baseline contract v1 and
 contains a four-platform manual observation for `q01`. Search Console, Bing
@@ -109,6 +157,12 @@ validates against the set it was measured with
   "global conflict tracker" (q26-q33). The long queries stay for any future
   AI-answer tracking; answerrank's questions in `answerrank/inputs/` are a
   separate list.
+- `seo-ai-visibility-v3` (reviewed 2026-11-29): replaces the 25 unreported
+  long-tail queries with 25 active searches observed in Search Console and US
+  Google AI Overview citations, keeping the eight reported queries from v2.
+  Conversational buyer-word prompts for AI models live in
+  `answerrank/inputs/queries.json` instead so Search Console lookups stay on
+  actual reported search terms.
 
 To change the set, copy `query-set.json` to `query-sets/<its querySetId>.json`,
 then edit it and give it a new `querySetId` and `reviewedAt`. The digest
@@ -254,7 +308,10 @@ clicks, or rank.
 
 The panel was dropped on 2026-11-02 (#10024) and nothing automated replaces
 it, so weekly baselines record every surface as unavailable with that reason
-and carry no observations. AI referral traffic is tracked in the Umami referral
+and carry no observations. When the week has an `aio/<date>.json` snapshot, the
+Google AI Overview surface's reason quotes its keyword-level citation count
+instead; the surface stays unavailable, because that count does not observe the
+reviewed queries. AI referral traffic is tracked in the Umami referral
 snapshot instead. The instructions below describe how the historical
 observations were made.
 
@@ -290,14 +347,19 @@ requested one.
 ### 4. Referral and outcome reconciliation
 
 The weekly snapshot workflow collects referral aggregates automatically.
-`scripts/seo-umami-collect.mjs --live` reads Umami visitors by channel and by
-referrer domain for the 28 complete UTC days before the run. It writes
-`umami/<date>.json` and a markdown summary, mapping each domain onto the
-referrer families above plus search, social, internal and other.
-`google_search_ai` stays unavailable: AI Overviews and AI Mode send the same
-google.com referrer as web search. Only `sessions` reaches the baseline from
-it, as Umami visits; the outcome fields below have no automated source yet and
-stay `null`.
+`scripts/seo-umami-collect.mjs --live` reads Umami totals, channels, referrer
+domains, `utm_source` values, custom product events, site-wide entry/path
+metrics, and per-assistant AI landing-page/conversion slices for the 28 complete
+UTC days before the run. It writes `umami/<date>.json` and a markdown summary,
+mapping each domain onto the referrer families above plus search, social,
+internal and other. `google_search_ai` stays unavailable: AI Overviews and AI
+Mode send the same google.com referrer as web search. From the 28d snapshot,
+`sessions` (Umami `visits`), `dashboardLaunches` (site-wide entry pageviews on
+`homepage` and `dashboard`), `pricingViews` (site-wide `/pro` path pageviews),
+`signUps`, `proConversions`, `apiActions`, `mcpActions`, and per-AI-assistant
+`referrerFamily × landingPageFamily` session segments flow into the weekly
+baseline; `activations` stays `null` because `pro-activation-exit` combines
+completed and skipped exits.
 
 Use read-only aggregate exports from the existing analytics and commerce
 providers. Keep dimensions bounded to referrer family, landing-page family,
@@ -335,8 +397,8 @@ After the collectors run, the weekly workflow calls:
 node scripts/seo-weekly-baseline.mjs --date "$(date -u +%F)"
 ```
 
-It reads `gsc/<date>.json` (required) and `bing/<date>.json` and
-`umami/<date>.json` (each optional), builds the source manifest, runs it
+It reads `gsc/<date>.json` (required) and `bing/<date>.json`,
+`umami/<date>.json` and `aio/<date>.json` (each optional), builds the source manifest, runs it
 through `collectBaseline`, and writes `baselines/<date>.json` and
 `scorecards/<date>.md`. The scorecard is compared with the newest baseline dated
 before `<date>`, which is also the template: the referral classification,
@@ -348,8 +410,8 @@ says why (see [Query sets](#query-sets)). Nothing is written unless both files b
 and the step is `continue-on-error`, so a failure leaves the snapshots to ship
 alone with a note in the PR body. The opportunity queue is human-reviewed:
 edit it in the newest baseline when it no longer fits, and the next week
-carries the edit forward. The current queue was written into
-`baselines/2026-11-10.json` on 2026-11-13 from that week's data.
+carries the edit forward. The current queue was refreshed in
+`baselines/2026-12-15.json` against `seo-ai-visibility-v3` and that week's data.
 
 The collection context is site-wide: all countries, languages, devices and
 visitors, because every figure comes from a whole-property API. Until
@@ -376,7 +438,9 @@ only where its meaning matches the contract field:
 | Bing query and page-family rows | `queries`/`pages` top-100-per-week sums | The source is always `partial` and says so. |
 | Bing AI Performance | none | Always unavailable, with the snapshot's reason: no API method. |
 | Referral `sessions` (28d) | Umami `totals.visits`, summed over 28 one-day queries | Umami totals were missing a day or unavailable. Visitors are visitor-days and are never reported as sessions. |
-| Other referral outcome metrics, the 90d window, segments | none | Always: no landing-page or event breakdown is collected, and Umami keeps 30 days. Referrer-family visitor-days are listed in the reason instead. |
+| Referral `dashboardLaunches`, `pricingViews`, `signUps`, `proConversions`, `apiActions`, `mcpActions` (28d) | Site-wide `entryPages.dashboardLaunches` (`homepage` + `dashboard` entry pageviews), `pathPages.pricingViews` (`pricing` path pageviews), and `events.outcomeMetrics`, each summed over 28 daily queries | That Umami section was missing a day or unavailable. `activations` is always `null` because `pro-activation-exit` does not separate completed exits. |
+| Referral `segments` (28d) | Per-assistant `aiAttribution.*.entryPages.byFamily` (`visits` as sessions, plus `dashboardLaunches`/`pricingViews` on matching families when the site-wide total is present) | That assistant's filtered entry-page query was unavailable, or site-wide `sessions` is unavailable. Non-AI referrer segments are not split; AI segments are lower bounds from each assistant's dominant filter (`utmSource=chatgpt.com`; `referrer=perplexity.ai`, `claude.ai`, `gemini.google.com`). |
+| Referral 90d window | none | Always: Umami keeps 30 days of raw events. |
 | `aiSurfaces`, `aiObservations` | none | Every surface unavailable; no observations. |
 
 A source with no snapshot for the date is `unavailable` with a reason naming

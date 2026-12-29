@@ -8,7 +8,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { clusterByProximity } from '../scripts/seed-correlation.mjs';
-import { haversineKm } from '../shared/geo-distance.ts';
+import { haversineKm } from '../shared/geo-distance.js';
 
 const signalAt = (lat, lon, label) => ({ type: 'test', source: 'test', severity: 50, lat, lon, timestamp: 0, label });
 

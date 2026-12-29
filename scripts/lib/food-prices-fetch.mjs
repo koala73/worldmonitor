@@ -52,24 +52,14 @@ const MAX_SHEET_ROWS = 20_000;
 const MAX_SHEET_COLUMNS = 512;
 
 export async function readWorkbook(bytes) {
-  const { unzipSync } = await import('fflate');
-  let expanded = 0;
-  unzipSync(new Uint8Array(bytes), { filter: file => {
-    expanded += file.originalSize;
-    if (expanded > 50_000_000) throw new Error('food workbook exceeds expansion limit');
-    return false;
-  } });
-  const { default: ExcelJS } = await import('exceljs');
-  const book = new ExcelJS.Workbook();
-  await book.xlsx.load(bytes);
-  return book.worksheets.map(sheet => {
-    // includeEmpty materialises one array per row up to the last used row, so a lone far-away cell
-    // would allocate a million rows; refuse the sheet first (CWE-770).
-    if (sheet.rowCount > MAX_SHEET_ROWS || sheet.columnCount > MAX_SHEET_COLUMNS) throw new Error('food workbook sheet exceeds size limit');
-    const rows = [];
-    sheet.eachRow({ includeEmpty: true }, row => rows.push(row.values.slice(1).map(cell => cell?.result ?? cell)));
-    return rows;
-  });
+  const { readXlsxWorkbook, xlsxSheetRows } = await import('../_xlsx-utils.mjs');
+  const book = readXlsxWorkbook(bytes, { maxExpandedBytes: 50_000_000 });
+  return book.SheetNames.map(name => xlsxSheetRows(book.Sheets[name], {
+    maxRows: MAX_SHEET_ROWS,
+    maxCols: MAX_SHEET_COLUMNS,
+    includeEmptyRows: true,
+    sizeLimitError: 'food workbook sheet exceeds size limit',
+  }));
 }
 
 // Finds each opening tag, then the next </a> through a forward-only pointer, so an anchor that never
@@ -137,11 +127,11 @@ const NULL_BODY_STATUSES = new Set([204, 205, 304]);
  * everywhere. Each exit gets its own timeout and a share of the source budget, so one hung exit cannot spend the
  * time the others need. When every exit fails before the publisher answers, the error carries `proxyUnreachable`.
  */
-async function fetchViaProxy(url, init, { proxyAuth, proxyFetchFn, firstExit, deadline }) {
+async function fetchViaProxy(url, init, { proxyAuth, proxyCountry, proxyFetchFn, firstExit, deadline }) {
   let last;
   let answered = false;
   for (let attempt = 0; attempt < PROXY_EXITS; attempt++) {
-    const proxyConfig = parseProxyConfigForAttempt(proxyAuth, firstExit + attempt);
+    const proxyConfig = parseProxyConfigForAttempt(proxyAuth, firstExit + attempt, { country: proxyCountry });
     if (!proxyConfig) throw new Error('food source proxy: invalid PROXY_URL');
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
@@ -222,11 +212,14 @@ export async function collectFoodSource(id, {
         dispatcher, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs),
       };
       let response;
-      if (adapter?.proxy && proxyAuth) {
+      // `proxy` on the source entry covers the publishers collected inline here (CBSL), which have no adapter module.
+      if ((adapter?.proxy || source.proxy) && proxyAuth) {
         // Proxy-first for publishers that refuse Railway egress on every run (FRED and fuel-prices precedent);
         // direct only when no exit reached the publisher at all.
         try {
-          response = await fetchViaProxy(target.href, { ...init, timeoutMs }, { proxyAuth, proxyFetchFn, firstExit: firstProxyExit, deadline });
+          response = await fetchViaProxy(target.href, { ...init, timeoutMs }, {
+            proxyAuth, proxyCountry: adapter?.proxyCountry || source.proxyCountry, proxyFetchFn, firstExit: firstProxyExit, deadline,
+          });
         } catch (error) {
           if (!error?.proxyUnreachable || deadline <= Date.now()) throw error;
           console.warn(`${id}: ${error.message}; trying direct`);

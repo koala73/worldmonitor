@@ -219,12 +219,7 @@ export function buildSeedOptions(watchlistSize = loadWatchlist().length) {
   };
 }
 
-/** Ships dark with the rest of Orbital Watch (#10710). */
-export const waterExtentEnabled = (env = process.env) => (env.ORBITAL_WATCH_ENABLED ?? '').trim().toLowerCase() === 'true';
-
-if (isMainModule(import.meta.url, process.argv[1]) && !waterExtentEnabled()) {
-  console.log('  SKIPPED: Orbital Watch ships dark (#10710); set ORBITAL_WATCH_ENABLED=true to seed reservoir water extent');
-} else if (isMainModule(import.meta.url, process.argv[1])) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   const fetchWaterExtent = makeFetchWaterExtent({
     readPrevious: () => readCanonicalValue(ORBITAL_WATER_EXTENT_KEY, { strict: true }),
     async readBackoff() {

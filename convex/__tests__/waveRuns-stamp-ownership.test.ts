@@ -6,7 +6,7 @@ import { internal } from "../_generated/api";
 const modules = import.meta.glob("../**/*.ts");
 const runId = "stamp-test-run";
 const waveLabel = "test-wave-2";
-const email = "recipient@example.com";
+const email = "recipient@example.com.au";
 
 async function setup() {
   const t = convexTest(schema, modules);

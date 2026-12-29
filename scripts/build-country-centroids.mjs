@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-// Regenerates scripts/data/country-centroids.json from public/data/countries.geojson.
+// Regenerates scripts/data/country-centroids.json from public/data/countries.geojson,
+// and scripts/data/country-centroid-clearance.json: how far, in degrees, each
+// centroid sits from the nearest edge of its polygon. A point closer to the
+// centroid than that is inside the country.
 //
 // Seeders that only know a country use its centroid as the item's position.
 // Each point is the area centroid of the country's main polygon (mainland,
@@ -14,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 const SOURCE = new URL('../public/data/countries.geojson', import.meta.url);
 const FIFTY_M = new URL('../public/data/countries-50m.json', import.meta.url);
 const TARGET =new URL('./data/country-centroids.json', import.meta.url);
+const CLEARANCE_TARGET = new URL('./data/country-centroid-clearance.json', import.meta.url);
 
 function ringArea(ring) {
   let a = 0;
@@ -139,6 +143,35 @@ async function loadSources() {
   return [JSON.parse(readFileSync(SOURCE, 'utf8')), feature(topo, Object.values(topo.objects)[0])];
 }
 
+function segmentDistance([px, py], [ax, ay], [bx, by]) {
+  const dx = bx - ax, dy = by - ay;
+  const lengthSq = dx * dx + dy * dy;
+  const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/** Distance in degrees from a [lon, lat] point to the nearest edge of the polygon, holes included. */
+export function edgeDistance(point, polygon) {
+  let best = Infinity;
+  for (const ring of polygon) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) best = Math.min(best, segmentDistance(point, ring[j], ring[i]));
+  }
+  return best;
+}
+
+// Rounded down, so a marker within the published distance never reaches the edge.
+export function buildClearances(geojson, fiftyM) {
+  const centroids = buildCentroids(geojson, fiftyM);
+  const out = {};
+  for (const [code, polygon] of countryPolygons(geojson, fiftyM)) {
+    if (!polygon) continue;
+    const [lat, lon] = centroids[code];
+    // Micro-states such as Vatican City clear their border by under 0.001°.
+    out[code] = Math.floor(edgeDistance([lon, lat], polygon) * 1e6) / 1e6;
+  }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b, 'en-US')));
+}
+
 let polygonsCache = null;
 /** The polygon a committed centroid must lie in; null when it is a MANUAL entry. */
 export async function mainPolygonFor(code) {
@@ -148,14 +181,21 @@ export async function mainPolygonFor(code) {
 
 const isMain = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
-  const next = `${JSON.stringify(buildCentroids(...(await loadSources())))}\n`;
+  const sources = await loadSources();
+  const outputs = [
+    [TARGET, `${JSON.stringify(buildCentroids(...sources))}\n`, 'centroids'],
+    [CLEARANCE_TARGET, `${JSON.stringify(buildClearances(...sources))}\n`, 'clearances'],
+  ];
   if (process.argv.includes('--check')) {
-    if (readFileSync(TARGET, 'utf8') !== next) {
-      console.error('scripts/data/country-centroids.json is stale — run: node scripts/build-country-centroids.mjs');
+    const stale = outputs.filter(([target, next]) => readFileSync(target, 'utf8') !== next);
+    if (stale.length > 0) {
+      console.error(`${stale.map(([target]) => target.pathname.split('/scripts/')[1]).join(', ')} stale — run: node scripts/build-country-centroids.mjs`);
       process.exit(1);
     }
   } else {
-    writeFileSync(TARGET, next);
-    console.log(`wrote ${Object.keys(JSON.parse(next)).length} centroids`);
+    for (const [target, next, label] of outputs) {
+      writeFileSync(target, next);
+      console.log(`wrote ${Object.keys(JSON.parse(next)).length} ${label}`);
+    }
   }
 }

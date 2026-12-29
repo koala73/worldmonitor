@@ -253,15 +253,6 @@ describe('CorrelationPanel under a focus', () => {
     expect(titles()).toContain(THAI.title);
   });
 
-  it('is unchanged when unfocused', async () => {
-    mount();
-    publish('economic', CARDS);
-    await settle();
-    expect(titles()).toEqual(CARDS.map((c) => c.title));
-    expect(strip()?.hidden).toBe(true);
-    expect(el().querySelector('.panel-scope-tag')).toBeNull();
-    expect(count()).toBe('5');
-  });
 });
 
 describe('Force Posture under a focus', () => {

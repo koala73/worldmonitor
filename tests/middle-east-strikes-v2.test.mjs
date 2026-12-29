@@ -242,6 +242,12 @@ describe('source trust', () => {
     assert.equal(strikes.channelTrust('RezistanceTrench1').cls, 'propaganda', 'tier 4 needs corroboration');
     assert.equal(strikes.channelTrust('some_new_channel').cls, 'propaganda', 'unknown channels fail closed');
     assert.equal(strikes.channelTrust('sepah').group, strikes.channelTrust('tasnimnewsen').group, 'one state, one voice');
+    assert.equal(strikes.channelTrust('GeneralStaffZSU').cls, 'propaganda');
+    assert.equal(strikes.channelTrust('mod_russia').cls, 'propaganda');
+    assert.equal(strikes.channelTrust('rybar').cls, 'propaganda');
+    assert.equal(strikes.channelTrust('mod_russia').group, 'state:Russia');
+    assert.equal(strikes.channelTrust('mod_russia').group, strikes.channelTrust('rybar').group, 'same Russian state group');
+    assert.equal(strikes.channelTrust('GeneralStaffZSU').group, strikes.channelTrust('kpszsu').group, 'same Ukrainian state group');
   });
 });
 

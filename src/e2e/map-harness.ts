@@ -23,6 +23,7 @@ import {
 // Tech-geo + ai-datacenters + geo-map tables imported directly so they stay off the eager @/config barrel (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '../config/tech-geo';
 import { AI_DATA_CENTERS } from '../config/ai-datacenters';
+import { AI_RESEARCH_LABS } from '../config/ai-research-labs';
 import { UNDERSEA_CABLES, NUCLEAR_FACILITIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '../config/geo-map';
 import type { PositiveGeoEvent } from '../services/positive-events-geo';
 import type { KindnessPoint } from '../services/kindness-data';
@@ -103,6 +104,8 @@ type VisualScenario = {
   expectedDeckLayers: string[];
   expectedSelectors: string[];
   includeNewsLocation?: boolean;
+  /** Minimum data count per layer before the frame is ready, for data that loads after the first draw. */
+  minDeckLayerCounts?: Record<string, number>;
 };
 
 type VisualScenarioSummary = {
@@ -273,6 +276,7 @@ const allLayersEnabled: MapLayers = {
   accelerators: true,
   techHQs: true,
   techEvents: true,
+  aiLabs: true,
   stockExchanges: true,
   financialCenters: true,
   centralBanks: true,
@@ -335,6 +339,7 @@ const allLayersDisabled: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   stockExchanges: false,
   financialCenters: false,
   centralBanks: false,
@@ -976,6 +981,7 @@ const [startupLon, startupLat] = firstLatLon(STARTUP_HUBS, [-122.08, 37.38]);
 const [acceleratorLon, acceleratorLat] = firstLatLon(ACCELERATORS, [-122.41, 37.77]);
 const [techHQLon, techHQLat] = firstLatLon(TECH_HQS, [-122.0, 37.3]);
 const [cloudRegionLon, cloudRegionLat] = firstLatLon(CLOUD_REGIONS, [-122.3, 37.6]);
+const [aiLabLon, aiLabLat] = firstLatLon(AI_RESEARCH_LABS, [-122.4, 37.8]);
 const [aptLon, aptLat] = firstLatLon(APT_GROUPS, [116.4, 39.9]);
 const [portLon, portLat] = firstLatLon(PORTS, [32.5, 29.9]);
 const [exchangeLon, exchangeLat] = firstLatLon(STOCK_EXCHANGES, [-74.0, 40.7]);
@@ -1100,20 +1106,24 @@ const VISUAL_SCENARIOS: VisualScenario[] = [
     expectedSelectors: [],
   },
   {
-    id: 'datacenters-cluster-z3',
+    id: 'datacenters-z3',
     variant: 'both',
     enabledLayers: ['datacenters'],
     camera: toCamera(datacenterLon, datacenterLat, 3.0),
-    expectedDeckLayers: ['datacenter-clusters-layer'],
+    expectedDeckLayers: ['datacenters-layer'],
     expectedSelectors: [],
+    // The general sites load at idle after the AI campuses draw; wait for them so the frame is complete.
+    minDeckLayerCounts: { 'datacenters-layer': AI_DATA_CENTERS.length + 1 },
   },
   {
-    id: 'datacenters-icons-z6',
+    id: 'datacenters-z6',
     variant: 'both',
     enabledLayers: ['datacenters'],
     camera: toCamera(datacenterLon, datacenterLat, 6.0),
     expectedDeckLayers: ['datacenters-layer'],
     expectedSelectors: [],
+    // The general sites load at idle after the AI campuses draw; wait for them so the frame is complete.
+    minDeckLayerCounts: { 'datacenters-layer': AI_DATA_CENTERS.length + 1 },
   },
   {
     id: 'protests-z5',
@@ -1208,6 +1218,14 @@ const VISUAL_SCENARIOS: VisualScenario[] = [
     enabledLayers: ['accelerators'],
     camera: toCamera(acceleratorLon, acceleratorLat, 5.2),
     expectedDeckLayers: ['accelerators-layer'],
+    expectedSelectors: [],
+  },
+  {
+    id: 'ai-labs-z5',
+    variant: 'tech',
+    enabledLayers: ['aiLabs'],
+    camera: toCamera(aiLabLon, aiLabLat, 5.2),
+    expectedDeckLayers: ['ai-labs-layer'],
     expectedSelectors: [],
   },
   {
@@ -1510,6 +1528,7 @@ const seedAllDynamicData = (): void => {
       concernLevel: '',
       source: 'usgs',
       category: '',
+      agencyIds: {},
     },
   ];
 
@@ -1900,6 +1919,12 @@ const isVisualScenarioReady = (scenarioId: string): boolean => {
 
   for (const expectedLayerId of scenario.expectedDeckLayers) {
     if ((layersById.get(expectedLayerId) ?? 0) <= 0) {
+      return false;
+    }
+  }
+
+  for (const [layerId, floor] of Object.entries(scenario.minDeckLayerCounts ?? {})) {
+    if ((layersById.get(layerId) ?? 0) < floor) {
       return false;
     }
   }

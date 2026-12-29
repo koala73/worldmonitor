@@ -4,7 +4,7 @@ import { t } from '../i18n';
 // Inline rather than lucide-react: the dom-tests CI job installs root deps only,
 // and its arrow test renders this component.
 const Chevron = ({ pointsLeft }: { pointsLeft: boolean }) => (
-  <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={pointsLeft ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'} />
   </svg>
 );
@@ -99,7 +99,7 @@ export const VoiceCards = () => {
     if (row) row.scrollBy({ left: (isRtl(row) ? -1 : 1) * direction * row.clientWidth * 0.9, behavior: 'smooth' });
   };
 
-  const arrowClass = 'flex items-center justify-center w-10 h-10 border border-wm-border bg-wm-card text-wm-text hover:border-wm-green disabled:opacity-30 disabled:hover:border-wm-border transition-colors';
+  const arrowClass = 'flex items-center justify-center w-9 h-9 rounded-md border border-wm-border bg-wm-card text-wm-text hover:border-white/25 disabled:opacity-30 disabled:hover:border-wm-border transition-colors';
 
   return (
     <div>
@@ -124,14 +124,14 @@ const VoiceRow = ({ rowRef }: { rowRef: RefObject<HTMLUListElement | null> }) =>
           href={voice.href}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex flex-col w-full bg-wm-card border border-wm-border p-6 hover:border-wm-green transition-colors"
+          className="flex flex-col w-full bg-wm-card border border-wm-border rounded-xl p-6 hover:border-white/20 transition-colors"
         >
           {/* Quotes stay verbatim in English on every locale: lang for screen
               readers, dir so RTL pages do not move the quote marks and ellipses. */}
           <blockquote lang="en" dir="ltr" className="text-wm-text leading-relaxed flex-1">“{voice.quote}”</blockquote>
           <span className="block mt-4 text-sm">
             <span lang="en" dir="ltr">
-              <span className="font-bold text-wm-text">{voice.name}</span>
+              <span className="font-medium text-wm-text">{voice.name}</span>
               <span className="text-wm-muted"> · {voice.role}</span>
             </span>
             {voice.translatedFrom === 'ja' && (

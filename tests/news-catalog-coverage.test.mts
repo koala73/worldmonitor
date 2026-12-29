@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { INTEL_EDITION, digestCarriesFeed } from '../shared/news-catalog-browser';
 import { projectBrowserCatalog } from '../shared/news-catalog';
+import { getSourcePropagandaRisk, getSourceType } from '../shared/source-provenance';
 import { VALID_VARIANTS, __testing__ as digestTesting } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { NEWS_LANGUAGES } from '../src/shared/public-rpc-cache';
 import {
@@ -28,7 +29,7 @@ import {
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), 'utf8'));
 
-const catalog = readJson('shared/news-catalog.json') as {
+const catalog = readJson('scripts/shared/news-catalog.json') as {
   feeds: CoverageFeed[];
   layout: { server: Record<string, string[]> };
 };
@@ -187,11 +188,13 @@ describe('digests serve the categories that used to need per-feed browser fetche
     const trending = catalog.feeds.find(f => f.name === 'GitHub Trending') as { channelDated?: boolean; linkHosts?: string[] } | undefined;
     assert.equal(trending?.channelDated, true);
     assert.deepEqual(trending?.linkHosts, ['github.com']);
-    for (const name of ['FAS', 'New Scientist', 'Ransomware.live']) {
+    for (const name of ['FAS', 'New Scientist']) {
       const feed = catalog.feeds.find(f => f.name === name);
       assert.match(feed?.url ?? '', /^https:\/\/news\.google\.com\/rss\/search\?q=site:[^&]+\+when:\d+d&/,
         `${name} reads a dated Google News site: query`);
     }
+    const ransomwareLive = catalog.feeds.find(f => f.name === 'Ransomware.live');
+    assert.equal(ransomwareLive?.url, 'https://ransomware.live/rss.xml', 'Ransomware.live reads its direct RSS feed');
   });
 
   it('a Spanish outlet the browser shows in every language builds only in the Spanish digest', () => {
@@ -203,6 +206,21 @@ describe('digests serve the categories that used to need per-feed browser fetche
     const browser = projectBrowserCatalog().editions.full!.latam!.find(feed => feed.name === 'La Silla Vacía')!;
     assert.equal(browser.lang, undefined, 'browser targeting unchanged');
     assert.equal(browser.digestLang, 'es');
+  });
+
+  it('Ukrainian native feeds (UNIAN and BBC Ukrainian) build only in the uk digest and carry reviewed provenance', () => {
+    const europeSources = (lang: string) => digestTesting.buildDigestFeedBatches('full', lang).batches.flat()
+      .filter(entry => entry.category === 'europe')
+      .map(entry => entry.feed.name);
+    for (const [name, expectedRisk] of [['UNIAN', 'medium'], ['BBC Ukrainian', 'low']] as const) {
+      assert.ok(europeSources('uk').includes(name), `${name} must be in uk europe digest`);
+      assert.ok(!europeSources('en').includes(name), `${name} must stay out of en europe digest`);
+      const browser = projectBrowserCatalog().editions.full!.europe!.find(feed => feed.name === name)!;
+      assert.equal(browser.lang, 'uk');
+      assert.equal(browser.digestLang, 'uk');
+      assert.equal(getSourceType(name), 'mainstream');
+      assert.equal(getSourcePropagandaRisk(name).risk, expectedRisk);
+    }
   });
 
   it('the browser catalog states exactly which digest languages carry each source', async () => {

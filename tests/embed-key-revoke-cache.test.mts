@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 test('a revoked embed key stops authenticating as soon as the invalidation runs', async () => {
-  const row = { id: 'k1', userId: 'user_partner', name: 'partner-site' };
+  const row = { id: 'k1', userId: 'user_partner', name: 'partner-site', allowedOrigins: [] };
   const state = installRedis({
     [`embed-key:${sha256(KEY)}`]: row,
     [`embed-key:${sha256(OTHER_KEY)}`]: { ...row, id: 'k2' },

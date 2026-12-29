@@ -143,10 +143,6 @@ describe('api/brief/carousel cache policy', () => {
     const stale = await render({ ...sibling, issuedAt: canonical.issuedAt + 1 });
     assert.notDeepEqual(localized, english, 'a valid sibling must change the rendered image');
     assert.deepEqual(stale, english, 'a stale sibling must render the canonical image');
-    for (const lang of ['ar', 'fa']) {
-      const rtl = await render({ ...sibling, lang, data: { ...sibling.data, digest: { ...sibling.data.digest, greeting: 'مساء الخير' } } });
-      assert.deepEqual(rtl, english, `a ${lang} sibling must render the canonical English image`);
-    }
 
     const fallback = await respond(READ_FAILS);
     assert.deepEqual(new Uint8Array(await fallback.arrayBuffer()), english, 'a failed sibling read renders canonical');
@@ -183,16 +179,15 @@ describe('api/brief/carousel cache policy', () => {
     assert.equal((await handler(new Request(`${PATH}?t=${token}`))).status, 404);
   });
 
-  // Right-to-left siblings keep the canonical English image until
-  // right-to-left renders are proven. That image is the intended output,
-  // not a fallback after a failure, so it is cached.
-  it('a right-to-left sibling renders the cached English image', { timeout: 60_000 }, async () => {
+  // A valid right-to-left sibling renders its localized image, cached like
+  // any other localized image.
+  it('a right-to-left sibling renders its localized image, cached', { timeout: 60_000 }, async () => {
     const { sibling, respond, render } = await siblingHarness();
     const english = await render(null);
     for (const [lang, greeting] of [['ar', 'مساء الخير'], ['fa', 'عصر بخیر']]) {
       const rtl = { ...sibling, lang, data: { ...sibling.data, digest: { ...sibling.data.digest, greeting } } };
       const res = await respond(rtl);
-      assert.deepEqual(new Uint8Array(await res.arrayBuffer()), english, `${lang} must render the canonical image`);
+      assert.notDeepEqual(new Uint8Array(await res.arrayBuffer()), english, `${lang} must render its localized image`);
       for (const method of ['GET', 'HEAD']) {
         const headers = (await respond(rtl, method)).headers;
         for (const header of ['Cache-Control', 'CDN-Cache-Control', 'Vercel-CDN-Cache-Control']) {

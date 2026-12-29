@@ -533,6 +533,7 @@ function parseBootstrapKeyTiers(source = read('shared/bootstrap-tier-keys.js')) 
     ['fast', 'FAST_KEY_NAMES'],
     ['slow', 'SLOW_KEY_NAMES'],
     ['on-demand', 'ON_DEMAND_KEY_NAMES'],
+    ['on-demand', 'SLOW_SIZED_ON_DEMAND_KEY_NAMES'],
   ]) {
     const block = source.match(new RegExp(`const ${constName} = new Set\\(\\[([\\s\\S]*?)\\n\\]\\);`));
     if (!block) throw new Error(`docs-stats: could not parse ${constName} in shared/bootstrap-tier-keys.js`);
@@ -952,29 +953,47 @@ function walk(rel, out = []) {
 // #6702: run a callback against a throwaway COPY of the repo tree. Probe
 // tests use this so they never mutate (or transiently create paths inside)
 // the real checkout a sibling test may be scanning concurrently.
-export async function withStatsRoot(fn) {
-  const { cpSync, mkdtempSync, rmSync } = await import('node:fs');
+export async function withStatsRoot(fn, { copyEntries = ['api', 'public'] } = {}) {
+  const { cpSync, mkdtempSync, rmSync, symlinkSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const sandbox = mkdtempSync(join(tmpdir(), 'wm-docs-stats-'));
   const previous = rootOverride;
   rootOverride = sandbox;
+  const copySet = new Set(copyEntries);
   try {
-    // Full tree minus the heavy/vendor directories: computeStats reads a
-    // wide surface (api/, docs/, src/, shared/, data/...), and a missing
-    // file throws rather than counting as zero.
+    // Symlink read-only top-level entries into the sandbox and only deep-copy
+    // the mutable entries (default: api/, public/). Keeps every computeStats
+    // surface intact while avoiding copying thousands of untouched files.
+    const SKIP_SANDBOX_DIRS = new Set([
+      'node_modules', '.git', 'target', 'tests', 'e2e', 'src-tauri',
+      'dist', 'dist-plugin', 'test-results', 'playwright-report', 'coverage',
+    ]);
     const entries = readdirSync(ROOT, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'target') {
+      if (SKIP_SANDBOX_DIRS.has(entry.name)) {
         continue;
       }
+      const srcPath = join(ROOT, entry.name);
+      const dstPath = join(sandbox, entry.name);
       try {
-        cpSync(join(ROOT, entry.name), join(sandbox, entry.name), {
-          recursive: true,
-          filter: (from) => basename(from) !== 'node_modules',
-        });
+        if (copySet.has(entry.name)) {
+          cpSync(srcPath, dstPath, {
+            recursive: true,
+            filter: (from) => basename(from) !== 'node_modules',
+          });
+        } else {
+          try {
+            symlinkSync(srcPath, dstPath, entry.isDirectory() ? 'dir' : 'file');
+          } catch {
+            cpSync(srcPath, dstPath, {
+              recursive: true,
+              filter: (from) => basename(from) !== 'node_modules',
+            });
+          }
+        }
       } catch {
-        // A path that cannot be copied (platform link, transient state): the
-        // stat reports zero for whatever lived there, same as a repo
+        // A path that cannot be linked/copied (platform link, transient state):
+        // the stat reports zero for whatever lived there, same as a repo
         // without it.
       }
     }
@@ -1077,7 +1096,7 @@ function computeStats({ sourceAttribution: suppliedAttribution } = {}) {
 
   // ---- Feed definitions (shared/news-catalog.json) ----
   // One record per feed; a feed placed in several categories counts once.
-  const feedDefinitions = JSON.parse(read('shared/news-catalog.json')).feeds.length;
+  const feedDefinitions = JSON.parse(read('scripts/shared/news-catalog.json')).feeds.length;
 
   // ---- Source attribution inventory (scripts/server/api/src URL contracts) ----
   // Keep this separate from the feed-label count: one provider can expose
@@ -1364,7 +1383,7 @@ export function validateVolatileInventoryClaims() {
     { path: 'docs/ai-intelligence.mdx', text: /8\+ feeds in 2 hours/ },
     { path: 'docs/data-sources.mdx', text: /Natural disasters from 3 sources/ },
     { path: 'docs/zh/data-sources.mdx', text: /来自 3 个数据源的自然灾害/ },
-    { path: 'docs/data-sources.mdx', text: /25 feed categories would have generated 25,000 edge invocations/ },
+    { path: 'docs/data-sources/news-and-feed-aggregation.mdx', text: /25 feed categories would have generated 25,000 edge invocations/ },
     { path: 'docs/tradingview-screener-integration.md', text: /41\/41 operations/ },
     { path: 'docs/api-versioning.mdx', text: /version 1 operation/ },
     { path: 'docs/architecture-topics/api-contracts-and-bootstrap.mdx', text: /protoc-gen-openapiv3.*OpenAPI 3\.1\.0 specs/ },

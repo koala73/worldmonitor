@@ -42,10 +42,13 @@
 import { v } from "convex/values";
 import {
   internalAction,
+  internalMutation,
   internalQuery,
 } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { upsertContactToSegment } from "./_resendContacts";
+import { formatReservedDomainCounts, reservedTestEmailDomain } from "./_reservedTestEmail";
+import { deleteContactIfAddressUnknown } from "./waveRuns";
 
 /**
  * Redact an email for log output: keep the first 2 chars of the local
@@ -135,6 +138,7 @@ type ExportStats = {
   linkedExisting: number;    // pre-existing global contact, attached to our segment by this call
   alreadyExists: number;     // verified already in this segment before this call
   unsubscribedSkipped: number; // existing Resend contact is globally unsubscribed
+  reservedSkipped: number; // RFC 2606/6761 domain, never sent to Resend
   failed: number;
   // Dedup-only counters: shared between live and dry-run (don't depend on Resend).
   suppressedSkipped: number;
@@ -200,6 +204,7 @@ export const exportProLaunchAudience = internalAction({
       linkedExisting: 0,
       alreadyExists: 0,
       unsubscribedSkipped: 0,
+      reservedSkipped: 0,
       failed: 0,
       suppressedSkipped: 0,
       paidSkipped: 0,
@@ -210,6 +215,7 @@ export const exportProLaunchAudience = internalAction({
       continueCursor: page.continueCursor,
       pageProcessed: page.page.length,
     };
+    const reservedDomains = new Map<string, number>();
 
     for (const row of page.page) {
       const email = row.normalizedEmail;
@@ -234,6 +240,13 @@ export const exportProLaunchAudience = internalAction({
         continue;
       }
 
+      const reservedDomain = reservedTestEmailDomain(email);
+      if (reservedDomain) {
+        stats.reservedSkipped++;
+        reservedDomains.set(reservedDomain, (reservedDomains.get(reservedDomain) ?? 0) + 1);
+        continue;
+      }
+
       if (dry) {
         // Dry-run measures dedup math only. We can't know if an email
         // would land in `created` / `linkedExisting` / `alreadyInSegment`
@@ -247,6 +260,9 @@ export const exportProLaunchAudience = internalAction({
       switch (outcome.kind) {
         case "created":
           stats.upserted++;
+          await ctx.runMutation(internal.broadcast.audienceExport._compensateIfErased, {
+            normalizedEmail: email,
+          });
           break;
         case "linkedExisting":
           // Pre-existing global contact, now linked to our segment.
@@ -254,9 +270,15 @@ export const exportProLaunchAudience = internalAction({
           // call) and tracked separately for diagnostics.
           stats.upserted++;
           stats.linkedExisting++;
+          await ctx.runMutation(internal.broadcast.audienceExport._compensateIfErased, {
+            normalizedEmail: email,
+          });
           break;
         case "alreadyInSegment":
           stats.alreadyExists++;
+          await ctx.runMutation(internal.broadcast.audienceExport._compensateIfErased, {
+            normalizedEmail: email,
+          });
           break;
         case "unsubscribed":
           await ctx.runMutation(internal.emailSuppressions.suppress, {
@@ -279,10 +301,24 @@ export const exportProLaunchAudience = internalAction({
       }
     }
 
+    if (reservedDomains.size > 0) {
+      console.log(
+        `[exportProLaunchAudience] skippedReserved=${stats.reservedSkipped} domains=${formatReservedDomainCounts(reservedDomains)}`,
+      );
+    }
     console.log(
       `[exportProLaunchAudience] page complete: ${JSON.stringify(stats)}`,
     );
 
     return stats;
+  },
+});
+
+export const _compensateIfErased = internalMutation({
+  args: { normalizedEmail: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { normalizedEmail }) => {
+    await deleteContactIfAddressUnknown(ctx, normalizedEmail, "audience-export");
+    return null;
   },
 });

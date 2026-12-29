@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import i18next from 'i18next';
+import { createI18nEngine } from '../shared/i18n-engine.ts';
 
 import { fetchLiveTeasers, getFallbackTeasers } from '../pro-test/src/services/teasers.ts';
 import { throwOnMissingStaticTranslation } from '../pro-test/src/static-i18n-guard.ts';
@@ -223,9 +223,9 @@ describe('welcome teaser provenance', () => {
 
 describe('third-party headline text survives the prerender splice', () => {
   it('fails at a real missing static translation instead of scanning rendered data', async () => {
-    const instance = i18next.createInstance();
-    await instance.init({
-      resources: { en: { translation: { welcome: { known: 'Known copy' } } } },
+    const instance = createI18nEngine();
+    instance.init({
+      resources: { en: { welcome: { known: 'Known copy' } } },
       lng: 'en',
       fallbackLng: 'en',
       parseMissingKeyHandler: throwOnMissingStaticTranslation,

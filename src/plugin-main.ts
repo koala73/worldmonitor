@@ -9,6 +9,8 @@ import { clusterNews } from '@/services/clustering';
 import { inferGeoHubsFromTitle } from '@/services/geo-hub-index';
 import { matchKeyword, tokenizeForMatch } from '@/utils/keyword-match';
 import './styles/plugin.css';
+import './styles/plugin-refusal.css';
+import { parseMcpToolRefusal, renderMcpRefusalCard } from '../shared/mcp-refusal-ui';
 import { SearchModal } from '@/components/SearchModal';
 import type { NewsItem } from '@/types';
 import { NewsPanel } from '@/components/NewsPanel';
@@ -24,8 +26,10 @@ import { LAYER_REGISTRY } from '@/config/map-layer-definitions';
 import { loadPluginHazardSnapshot, type PluginHazardSnapshot } from '@/services/plugin-map-snapshot';
 import { newsPanelAdmissionSchema, type NewsPanelAdmission } from '../shared/panel-admission';
 import { hostContextFromInitialize, layoutFlags, mergeHostContext, type PluginHostContext } from './plugin-host-context';
+import { newsViewFromDeepLink } from './plugin-deep-link';
 import { applyHostLayout, createExpandButton, EXPAND_REFUSED } from './plugin-display-mode';
 import { loaderHostChannel } from './plugin-host-channel';
+import { timeRangeCutoff } from '@/utils/time-range';
 
 const DIGEST_RELOAD_FAILED = 'The news feed could not be loaded. Ask for the dashboard again.';
 
@@ -80,6 +84,7 @@ function mountPlugin(): void {
   let countryBriefButton: HTMLButtonElement;
   let serverTools = false;
   let openLinks = false;
+  let lastRefusalMessage = '';
   let hazardSnapshot: PluginHazardSnapshot | undefined;
   let mapStatus: HTMLElement;
   let host: PluginHostContext = hostContextFromInitialize(undefined);
@@ -88,6 +93,8 @@ function mountPlugin(): void {
   let queuedResult: { params: unknown } | undefined;
   let digestReloadAttempted = false;
   let openingResultSeen = false;
+  let appliedDeepLink: string | undefined;
+  let applyingDeepLink: string | undefined;
   let resolveMounted!: () => void;
   let rejectMounted!: (error: unknown) => void;
   const whenMounted = new Promise<void>((resolve, reject) => { resolveMounted = resolve; rejectMounted = reject; });
@@ -119,8 +126,26 @@ function mountPlugin(): void {
     if (!result || typeof result !== 'object') return false;
     const response = result as { isError?: boolean; content?: Array<{ type?: string; text?: string }>; structuredContent?: DashboardDigest };
     if (response.isError) {
-      status.textContent = response.content?.find(item => item.text)?.text ?? 'News refresh failed. Previously loaded news remains visible.';
-      for (const panel of panels.values()) panel.setRefreshDegraded(true);
+      const refusal = parseMcpToolRefusal(response, {
+        fallbackMessage: digest ? 'News refresh failed. Previously loaded news remains visible.' : 'WorldMonitor could not open this news dashboard.',
+      })!;
+      lastRefusalMessage = refusal.message;
+      const hasLoaded = Boolean(digest);
+      document.body.classList.toggle('wm-refusal-only', !hasLoaded && refusal.terminal);
+      const card = renderMcpRefusalCard(refusal, {
+        openLinks,
+        asBanner: hasLoaded,
+        requestOpenLink: async (url) => {
+          const reply = await request('ui/open-link', { url }) as { isError?: boolean } | undefined;
+          if (reply && typeof reply === 'object' && reply.isError === true) throw new Error('Host refused link');
+        },
+        onLayoutChange: reportSize,
+      });
+      status.replaceChildren(card);
+      if (hasLoaded) {
+        for (const panel of panels.values()) panel.setRefreshDegraded(true);
+      }
+      reportSize();
       return false;
     }
     const data = hasCategories(response.structuredContent) ? response.structuredContent : digestFromText(response.content);
@@ -132,6 +157,8 @@ function mountPlugin(): void {
       status.textContent = 'News data is unavailable. Previously loaded news remains visible.';
       return false;
     }
+    lastRefusalMessage = '';
+    document.body.classList.remove('wm-refusal-only');
     const nextAdmission = data.panelRequest === undefined ? undefined : newsPanelAdmissionSchema.parse(data.panelRequest);
     const generation = ++renderGeneration;
     const requestedView = data.requestedView ?? inputView;
@@ -203,7 +230,7 @@ function mountPlugin(): void {
     usageNotice.hidden = !admission;
     if (!admission) return;
     const { remaining, limit, resetsAt } = admission.usage;
-    usageNotice.textContent = `${remaining === null ? 'Unlimited allowance' : `${remaining} of ${limit} requests remaining`}, at the last dashboard request. Resets ${new Date(resetsAt).toLocaleString()}. Opening this dashboard uses 1 request; its news panels and map loads are included. Refresh uses 1 new request.${headlineAnalysis ? ' AI summaries and translations are separate requests.' : ''}`;
+    usageNotice.textContent = `${remaining === null ? 'Unlimited allowance' : `${remaining} of ${limit} requests remaining`}, at the last dashboard request. Resets ${new Date(resetsAt).toLocaleString('en-US')}. Opening this dashboard uses 1 request; its news panels and map loads are included. Refresh uses 1 new request.${headlineAnalysis ? ' AI summaries and translations are separate requests.' : ''}`;
   }
 
   function refreshDashboard(): Promise<void> {
@@ -211,9 +238,11 @@ function mountPlugin(): void {
     if (refreshing) return refreshing;
     if (!refreshAttempt || Date.now() - refreshAttempt.startedAt >= 300_000) refreshAttempt = { id: crypto.randomUUID(), startedAt: Date.now() };
     refreshing = (async () => {
+      lastRefusalMessage = '';
       const result = await request('tools/call', { name: 'open_news_dashboard', arguments: { ...view, refresh: true, request_id: refreshAttempt!.id } });
-      if (!await renderResult(result, true)) throw new Error(status.textContent || 'News refresh failed. Previously loaded news remains visible.');
+      if (!await renderResult(result, true)) throw new Error(lastRefusalMessage || status.textContent || 'News refresh failed. Previously loaded news remains visible.');
       refreshAttempt = undefined;
+      applyDeepLink();
     })().finally(() => { refreshing = undefined; });
     return refreshing;
   }
@@ -247,19 +276,20 @@ function mountPlugin(): void {
             return { summary: result.summary, provider: 'openrouter', model: result.model, cached: false };
           },
           translateText: async (text, lang) => (await analyze({ headlines: [text], lang, mode: 'translate' })).summary,
+          // The host's paid plan admits the call; headlineAnalysis hides the control otherwise.
+          canTranslate: () => true,
         });
         panels.set(category, panel);
         grid.appendChild(panel.getElement());
       }
       const allItems = bucket.items.map(protoItemToNewsItem);
       news.push(...allItems);
-      const hours = { '1h': 1, '6h': 6, '24h': 24, '48h': 48, '7d': 168, all: Infinity }[view.time_range ?? 'all'];
-      const cutoff = Date.now() - hours * 3_600_000;
+      const cutoff = timeRangeCutoff(view.time_range ?? 'all');
       const terms = view.country ? countryMentionTerms(view.country) : null;
       const items = allItems.filter(item =>
         (!view.source || item.source === view.source) &&
-        (!terms || mentionsCountry(`${item.title} ${item.locationName ?? ''}`, terms)) &&
-        (hours === Infinity || (!item.pubDateMissing && item.pubDate.getTime() >= cutoff)));
+        (!terms || mentionsCountry(`${item.title}\n\n${item.locationName ?? ''}`, terms)) &&
+        (cutoff == null || (!item.pubDateMissing && item.pubDate.getTime() >= cutoff)));
       panel.getElement().hidden = Boolean(view.category && view.category !== category);
       panel.setRefreshDegraded(digest.coverage?.servedStale === true);
       if (items.length || !allItems.length) panel.renderNews(items);
@@ -305,25 +335,31 @@ function mountPlugin(): void {
     return receipt;
   }
 
-  async function applyView(input: unknown, options: { reset?: boolean; keepCurrentView?: boolean; reloadLayers?: boolean; generation?: number } = {}): Promise<object> {
+  async function applyView(input: unknown, options: { reset?: boolean; keepCurrentView?: boolean; reloadLayers?: boolean; generation?: number; dropUnloadedCategory?: boolean } = {}): Promise<object> {
     const next = pluginNewsViewSchema.parse(input);
     const operation = viewQueue.then(() => {
       const desired = options.keepCurrentView ? { ...view } : { ...next };
       if (options.reloadLayers && desired.map_layers === undefined) desired.map_layers = view.map_layers ?? [];
-      return updateView(desired, options.reset ?? false, options.generation, Boolean(options.reset || (!options.keepCurrentView && next.category !== undefined)));
+      return updateView(desired, options.reset ?? false, options.generation, Boolean(options.reset || (!options.keepCurrentView && next.category !== undefined)), options.dropUnloadedCategory);
     });
     viewQueue = operation.catch(() => {});
     return operation;
   }
 
-  async function updateView(next: PluginNewsView, reset: boolean, generation?: number, clearCategoryNotice = false): Promise<object> {
+  // dropUnloadedCategory (deep links): a category the current digest lacks is dropped and the rest applies;
+  // a tool call keeps its category refusal. Checked when the queued update runs, against the digest then.
+  async function updateView(next: PluginNewsView, reset: boolean, generation?: number, clearCategoryNotice = false, dropUnloadedCategory = false): Promise<object> {
     const superseded = () => generation !== undefined && generation !== renderGeneration;
     if (superseded()) return { applied: false, superseded: true };
-    const requestedCategory = next.category;
+    let requestedCategory = next.category;
     if (requestedCategory) {
       const resolution = resolveNewsCategory(requestedCategory, loadedCategoryKeys());
-      if ('reason' in resolution) return refuseNewsCategory(requestedCategory, resolution.reason);
-      next = { ...next, category: resolution.category };
+      if ('reason' in resolution && !dropUnloadedCategory) return refuseNewsCategory(requestedCategory, resolution.reason);
+      if ('reason' in resolution) {
+        next = { ...next };
+        delete next.category;
+        requestedCategory = undefined;
+      } else next = { ...next, category: resolution.category };
     }
     const intended = { ...(reset ? { map_layers: view.map_layers } : view), ...next };
     const selectedLayers = intended.map_layers ?? [];
@@ -342,8 +378,9 @@ function mountPlugin(): void {
       if (superseded()) return { applied: false, superseded: true };
       if (requestedCategory) {
         const resolution = resolveNewsCategory(requestedCategory, loadedCategoryKeys());
-        if ('reason' in resolution) return refuseNewsCategory(requestedCategory, resolution.reason);
-        intended.category = resolution.category;
+        if ('reason' in resolution && !dropUnloadedCategory) return refuseNewsCategory(requestedCategory, resolution.reason);
+        if ('reason' in resolution) delete intended.category;
+        else intended.category = resolution.category;
       }
     }
     let renderer: object | undefined;
@@ -516,6 +553,7 @@ function mountPlugin(): void {
     if (message.method === 'ui/notifications/host-context-changed') {
       host = mergeHostContext(host, message.params);
       relayout();
+      applyDeepLink();
     }
   }
 
@@ -525,11 +563,48 @@ function mountPlugin(): void {
     // Later host results can echo the view's own tool calls, whose responses the view already handled.
     // Only a later digest renders; an echoed error or analysis result must not touch the status or panels.
     if (!openingResult && !carriesDigest(params)) return;
-    void renderResult(params, false, openingResult).catch(() => { status.textContent = 'The dashboard response is invalid. Previously loaded news remains visible.'; });
+    void renderResult(params, false, openingResult).then(rendered => {
+      if (rendered) applyDeepLink();
+    }).catch(() => { status.textContent = 'The dashboard response is invalid. Previously loaded news remains visible.'; });
+  }
+
+  // A ChatGPT deep link opens this entrypoint with empty arguments and passes the view in the host context.
+  // Each new link applies once, after the first dashboard result that renders (the opening one, or a refresh
+  // after a failed opening), so that result's empty view cannot overwrite it.
+  // A link that fails (map data or the renderer) stays retryable: the next successful render, such as
+  // Refresh news, applies it again. A link the user interrupted by moving the map counts as applied.
+  function applyDeepLink(): void {
+    const url = host.deepLink;
+    if (!url || url === appliedDeepLink || url === applyingDeepLink || !digest) return;
+    const link = newsViewFromDeepLink(url);
+    if (!link) { appliedDeepLink = url; return; }
+    applyingDeepLink = url;
+    // The view is leaving the last applied link, so a return to it (A, B, then A again) must apply again.
+    appliedDeepLink = undefined;
+    // A finished link counts as applied only while it is still the host's link. When the host moved on and
+    // came back during the wait, the return was queued as a new application, so nothing is skipped.
+    const settle = () => { if (host.deepLink === url) appliedDeepLink = url; };
+    // A link replaces the whole view, so an omitted time range means all time for the news and the map alike.
+    const linked: PluginNewsView = { time_range: 'all', ...link.view };
+    // A category this dashboard did not load is dropped like any other invalid field; the rest still applies.
+    void applyView(linked, { reset: true, dropUnloadedCategory: true }).then(receipt => {
+      const outcome = receipt as { applied?: boolean; viewport?: { interruptedBy?: string } };
+      if (outcome.applied !== false || outcome.viewport?.interruptedBy === 'human') settle();
+    }, error => {
+      // An interrupted map move (the country focus) means the map moved on; repeating it later would undo that.
+      if (error instanceof ViewportTransitionError && error.reason === 'viewport_interrupted') { settle(); return; }
+      status.textContent = 'The linked view could not be applied. Showing news with the previous filters.';
+      mapStatus.textContent = error instanceof Error ? error.message : 'The linked map view is unavailable.';
+    }).then(() => { if (applyingDeepLink === url) applyingDeepLink = undefined; });
   }
 
   function reportSize(): void {
-    if (!layoutFlags(host).fillContainer) send({ method: 'ui/notifications/size-changed', params: { height: document.documentElement.scrollHeight } });
+    if (!layoutFlags(host).fillContainer) {
+      const height = document.body.classList.contains('wm-refusal-only')
+        ? Math.ceil(document.body.getBoundingClientRect().height)
+        : document.documentElement.scrollHeight;
+      send({ method: 'ui/notifications/size-changed', params: { height } });
+    }
   }
 
   function relayout(): void {
@@ -540,10 +615,10 @@ function mountPlugin(): void {
     const channel = loaderHostChannel();
     if (!channel) window.addEventListener('message', onHostMessage);
     // Handshake before the map: Claude drops views that report initialized late.
-    const initialized = await (channel?.initialized ?? request('ui/initialize', { appInfo: { name: 'WorldMonitor', version: '1.0.0' }, appCapabilities: { tools: {}, availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: '2026-01-26' })) as { hostCapabilities?: { serverTools?: object; openLinks?: object; updateModelContext?: object } };
-    serverTools = Boolean(initialized.hostCapabilities?.serverTools);
-    modelContext = Boolean(initialized.hostCapabilities?.updateModelContext);
-    openLinks = Boolean(initialized.hostCapabilities?.openLinks);
+    const initialized = await (channel?.initialized ?? request('ui/initialize', { appInfo: { name: 'WorldMonitor', version: '1.0.0' }, appCapabilities: { tools: {}, availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: '2026-01-26' })) as { hostCapabilities?: { serverTools?: object; openLinks?: object; updateModelContext?: object } } | null | undefined;
+    serverTools = Boolean(initialized?.hostCapabilities?.serverTools);
+    modelContext = Boolean(initialized?.hostCapabilities?.updateModelContext);
+    openLinks = Boolean(initialized?.hostCapabilities?.openLinks);
     host = hostContextFromInitialize(initialized);
     relayout();
     if (channel) channel.adopt(onHostMessage);
@@ -691,7 +766,11 @@ function mountPlugin(): void {
       if (!serverTools) return;
       refresh.disabled = true;
       try { await refreshDashboard(); }
-      catch (error) { status.textContent = error instanceof Error ? error.message : 'News refresh failed. Previously loaded news remains visible.'; }
+      catch (error) {
+        if (!lastRefusalMessage) {
+          status.textContent = error instanceof Error ? error.message : 'News refresh failed. Previously loaded news remains visible.';
+        }
+      }
       finally { refresh.disabled = false; }
     });
     document.getElementById('pluginActions')!.appendChild(refresh);

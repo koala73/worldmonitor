@@ -24,6 +24,7 @@ export const ALL_ALERT_CHANNELS = [
   "email",
   "discord",
   "teams",
+  "notion",
   "webhook",
   "web_push",
 ] as const;
@@ -60,6 +61,7 @@ export interface AlertCapabilityFeatures {
   alertSensitivities?: readonly string[];
   alertDigestModes?: readonly string[];
   aiDigestAccess?: boolean;
+  allowUnscopedDigest?: boolean;
 }
 
 export interface AlertCapabilities {
@@ -76,6 +78,12 @@ export interface AlertCapabilities {
    * own value.
    */
   requireCountryScope: boolean;
+  /**
+   * Permits an unscoped (0-country) daily digest rule during an active 7-day
+   * digest trial without weakening `requireCountryScope` for realtime rules or
+   * the cross-variant free country union cap.
+   */
+  allowUnscopedDigest: boolean;
 }
 
 export function resolveAlertCapabilities(
@@ -99,6 +107,7 @@ export function resolveAlertCapabilities(
     ),
     aiDigestAccess: features?.aiDigestAccess ?? paid,
     requireCountryScope: !paid,
+    allowUnscopedDigest: features?.allowUnscopedDigest ?? paid,
   };
 }
 
@@ -149,6 +158,14 @@ export interface AlertRuleCapabilityState {
    */
   enabled?: boolean;
   effectiveCountriesCount?: number;
+  /** Number of followed horizontal beats for the account (satisfies free-tier scope alongside countries). */
+  effectiveBeatsCount?: number;
+  /**
+   * The rule's EFFECTIVE digestMode (incoming or stored) for the trial
+   * unscoped-digest scope exemption, without re-judging untouched digestMode
+   * fields against `caps.digestModes`.
+   */
+  effectiveDigestMode?: string;
 }
 
 /**
@@ -194,10 +211,17 @@ export function firstAlertCapabilityViolation(
       limit: caps.maxCountries,
     };
   }
+  const effectiveDigestMode = state.effectiveDigestMode ?? state.digestMode;
+  const unscopedDigestAllowed =
+    caps.allowUnscopedDigest &&
+    effectiveDigestMode !== undefined &&
+    effectiveDigestMode !== "realtime";
   if (
     caps.requireCountryScope &&
+    !unscopedDigestAllowed &&
     state.enabled !== false &&
-    state.effectiveCountriesCount === 0
+    state.effectiveCountriesCount === 0 &&
+    (state.effectiveBeatsCount ?? 0) === 0
   ) {
     return {
       code: "ALERT_COUNTRY_SCOPE_REQUIRED",

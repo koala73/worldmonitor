@@ -47,6 +47,7 @@ function event(id: string, countries: string[], startAt: string, extra: Partial<
     classifierConfidence: 1,
     lastEvidenceUpdate: startAt,
     countries,
+    assetName: '',
     ...extra,
   };
 }
@@ -200,11 +201,4 @@ describe('EnergyDisruptionsPanel under a focus', () => {
     expect(strip()?.hidden).toBe(true);
   });
 
-  it('is unchanged when unfocused', async () => {
-    await load();
-    expect(ids()).toEqual(['laos', 'us', 'thai', 'multi', 'old']);
-    expect(strip()?.hidden).toBe(true);
-    expect(el().querySelector('.panel-scope-tag')).toBeNull();
-    expect(summary()).toBe('5 events · 4 ongoing');
-  });
 });

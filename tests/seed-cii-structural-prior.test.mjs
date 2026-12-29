@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as XLSX from '@e965/xlsx';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { CII_COUNTRY_CODES } from '../shared/cii-weights.ts';
 import { __testing__ as health } from '../api/health.js';
 import {
-  buildStructuralPrior, seedStructuralPrior, PRIOR_YEAR, PRIOR_INDICATOR,
+  buildStructuralPrior, readTaiwanPrior, seedStructuralPrior, PRIOR_YEAR, PRIOR_INDICATOR,
   PRIOR_KEY, PRIOR_META_KEY, PRIOR_ACTIVATION_KEY, PRIOR_BULK_URL, PRIOR_SCORED_COUNTRIES,
 } from '../scripts/seed-cii-structural-prior.mjs';
 
@@ -55,6 +56,20 @@ test('missing or older-only scored values and missing Taiwan refuse the snapshot
   assert.throws(() => buildStructuralPrior(api(rows), bulk()), /Missing.*JP/);
   assert.throws(() => buildStructuralPrior(api(), bulk({ code: 'USA' })), /TWN/);
   assert.throws(() => buildStructuralPrior(api(), bulk({ year: PRIOR_YEAR - 1 })), /TWN/);
+});
+
+test('the WGI bulk parse runs in a heap-capped child', () => {
+  // SheetJS builds a cell object for every cell a <hyperlink ref> spans, even with
+  // sheets: ['pv'], so a 6 KB release asks for about 300 MB of heap. The pv row
+  // stays valid: a reader that parsed in-process would return it instead of failing.
+  const files = unzipSync(bulk());
+  const sheet = strFromU8(files['xl/worksheets/sheet1.xml']);
+  const linked = Buffer.from(zipSync({
+    ...files,
+    'xl/worksheets/sheet1.xml': strToU8(sheet.replace('</worksheet>', '<hyperlinks><hyperlink ref="A1:Z60000" location="A1"/></hyperlinks></worksheet>')),
+  }));
+  assert.equal(readTaiwanPrior(bulk(), { maxParseHeapMb: 64 }).pv, 0.9986707);
+  assert.throws(() => readTaiwanPrior(linked, { maxParseHeapMb: 64 }), /workbook parse exceeded 64 MB of heap/);
 });
 
 test('incomplete pagination and conflicting values refuse the snapshot', () => {

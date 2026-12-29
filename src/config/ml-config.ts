@@ -7,6 +7,7 @@ export interface ModelConfig {
   id: string;
   name: string;
   hfModel: string;
+  /** Bytes of quantized weights the browser downloads (e2e/ml-worker-memory-bench.mjs). */
   size: number;
   priority: number;
   required: boolean;
@@ -18,7 +19,7 @@ export const MODEL_CONFIGS: ModelConfig[] = [
     id: 'embeddings',
     name: 'all-MiniLM-L6-v2',
     hfModel: 'Xenova/all-MiniLM-L6-v2',
-    size: 23_000_000,
+    size: 22_972_370,
     priority: 1,
     required: true,
     task: 'feature-extraction',
@@ -27,7 +28,7 @@ export const MODEL_CONFIGS: ModelConfig[] = [
     id: 'sentiment',
     name: 'DistilBERT-SST2',
     hfModel: 'Xenova/distilbert-base-uncased-finetuned-sst-2-english',
-    size: 65_000_000,
+    size: 67_581_197,
     priority: 2,
     required: false,
     task: 'text-classification',
@@ -36,7 +37,7 @@ export const MODEL_CONFIGS: ModelConfig[] = [
     id: 'summarization',
     name: 'Flan-T5-base',
     hfModel: 'Xenova/flan-t5-base',
-    size: 250_000_000,
+    size: 275_241_990,
     priority: 3,
     required: false,
     task: 'text2text-generation',
@@ -45,7 +46,7 @@ export const MODEL_CONFIGS: ModelConfig[] = [
     id: 'summarization-beta',
     name: 'Flan-T5-small',
     hfModel: 'Xenova/flan-t5-small',
-    size: 60_000_000,
+    size: 95_098_458,
     priority: 3,
     required: false,
     task: 'text2text-generation',
@@ -54,7 +55,7 @@ export const MODEL_CONFIGS: ModelConfig[] = [
     id: 'ner',
     name: 'BERT-NER',
     hfModel: 'Xenova/bert-base-NER',
-    size: 65_000_000,
+    size: 108_952_255,
     priority: 4,
     required: false,
     task: 'token-classification',

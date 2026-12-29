@@ -1,0 +1,55 @@
+---
+title: "从 Claude 登录（Enterprise Managed Auth）"
+description: "面向 World Monitor 企业账户管理员的 Enterprise Managed Auth 设置指南：让您的 Claude 组织成员无需单独登录即可在 Claude 中连接 World Monitor，涵盖从 Claude 快速设置、手动添加颁发者、成员只读权限与故障排查。"
+---
+
+借助 [Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth)，Claude 会替您的成员登录 World Monitor 连接器。成员打开 Claude 时，World Monitor 已经以其本人的 World Monitor 账户连接好，不会看到 World Monitor 登录页。
+
+## 前提条件
+
+- 一个合同有效中的 World Monitor 企业账户，且您是该账户的管理员。
+- 一个支持 Enterprise Managed Auth 的 Claude 组织，以及一位可以配置其连接器的 Claude 所有者。
+- 每位成员都已创建 World Monitor 账户、拥有状态为 **有效** 的企业席位（受邀成员须先**接受**邀请；待接受的席位无法使用），并且其 World Monitor **已验证的主邮箱**与 Claude 账户邮箱一致（不区分大小写，保留点号和 `+` 标签）。World Monitor 不会在登录时自动创建账户或自动接受待处理邀请。
+
+World Monitor 只接受 **Claude 颁发**的登录，不支持由您自己的身份提供商（例如 Okta）颁发的登录。
+
+## 从 Claude 设置（推荐）
+
+1. 在 Claude 中打开 World Monitor 连接器的管理设置，进入 **Configuration → Auto-connect → Set up**。
+2. 选择 **Claude-issued** 作为身份来源，然后点击 **Connect**。
+3. 使用管理员账户登录 World Monitor 并批准设置。
+4. 返回 Claude，点击 **Connection status** 下的 **Test connection** 验证登录是否正常。
+
+随后 Claude 会将其颁发者注册到您的 World Monitor 账户，并开启 **从 Claude 登录**。账户此前信任的颁发者会被替换。若要连接多个 Claude 组织（最多 10 个），请先对第一个组织运行此流程，再[手动](#手动设置)添加其余颁发者。
+
+## 手动设置
+
+1. 在 World Monitor 中打开 **设置 → 账户**，在企业席位部分找到 **从 Claude 登录**。
+2. 点击 **开启**（状态显示为 **已开启**），并复制 **租户 ID**。
+3. 在 Claude 中进入 **Configuration → Auto-connect → Set up**，选择 **Claude-issued**，输入您的 **租户 ID**，并复制组织的 **Issuer URL**（格式为 `https://identity.anthropic.com/issuers/<issuer-id>`）。
+4. 回到 World Monitor，粘贴颁发者 URL 并点击 **添加**。
+5. 在 Claude 中点击 **Connection status** 下的 **Test connection** 验证连接。
+
+一个账户最多可信任 10 个颁发者。多个 World Monitor 账户可以信任同一颁发者；Claude 中的 **租户 ID** 决定使用哪个账户，因此请务必填写。
+
+## 成员获得的权限
+
+- **只读访问。** 成员可以使用所有读取数据的 World Monitor MCP 工具。通过 Claude 登录时，无法使用修改设置或已保存内容的工具（需要 `mcp:write`）。
+- **本人账户。** 用量与其他席位一样计入您的企业账户。
+- **无需单独会话。** Claude 大约每小时续期一次访问，不使用刷新令牌。
+
+## 关闭
+
+关闭 **从 Claude 登录**、移除颁发者或移除成员席位后，Claude 将无法再为该成员登录。Claude 已持有的访问会在一小时内过期。
+
+## 故障排查
+
+| 提示或现象 | 处理方法 |
+|---|---|
+| 您必须是有效 World Monitor 企业账户的管理员 | 请使用账户管理员登录，并确认企业合同有效。 |
+| World Monitor 只接受 Claude 颁发的断言 | 在 Claude 中选择 **Claude-issued** 作为身份来源。 |
+| `The assertion could not be verified` | 确认 **设置 → 账户** 中的 **从 Claude 登录** 为 **已开启**，列表中包含精确的颁发者 URL，且 Claude 中的 **Tenant ID** 与 World Monitor 的 **租户 ID** 一致。请务必填写 Tenant ID。当其他 World Monitor 账户也列出同一颁发者时，留空 Tenant ID 时会使用此前已成功完成无租户登录的账户。首次无租户登录要求已验证成员仅在一个符合条件的账户中拥有活跃席位，因此 **Test connection** 通过并不能证明选中的是哪个账户。 |
+| `No member of this workspace has a verified World Monitor account with this email` 或成员未能登录 | 确认成员的企业席位状态为**有效**（受邀成员须已接受邀请；待接受状态无法使用）、其 World Monitor 主邮箱已**验证**，且与 Claude 邮箱完全一致（包含点号与 `+` 标签）。对于超过 20 个有效席位的账户，World Monitor 只匹配已记录的邮箱；如果该邮箱缺失或已过时（例如未经邀请直接添加的席位，或更改过邮箱），请让成员登录一次 World Monitor 仪表板以同步邮箱，然后重试。 |
+| `The member's World Monitor account has no MCP access` | 确认企业合同处于有效期内且成员席位有效。 |
+
+协议细节请参阅 [OAuth 2.1 授权服务器](/zh/api-oauth#enterprise-managed-auth)。

@@ -5,9 +5,9 @@ description: Install redis-server and redis-tools from a package cache, so the R
 # self-skip when the binaries are absent, so this action fails the job rather
 # than warn. `apt-get install` fetched ~1.5 MB from the Azure mirror on every
 # run, and a slow mirror (51 kB/s, 29s in run 39922207309) put 24-58s on the
-# slowest unit shard in 9 of 12 runs. The packages are cached and installed
-# with dpkg, which reads the files: apt-get given the same .deb paths fetches
-# them again when the mirror has the same version (#9554).
+# slowest unit shard in 9 of 12 runs. The packages are cached and unpacked
+# from the cached files (see the install step); apt-get given the same .deb
+# paths fetches them again when the mirror has the same version (#9554).
 runs:
   using: composite
   steps:
@@ -47,11 +47,35 @@ runs:
         sudo rm -rf ~/.cache/wm-redis-debs/partial ~/.cache/wm-redis-debs/lock
         sudo chown -R "$(id -u):$(id -g)" ~/.cache/wm-redis-debs
         ls ~/.cache/wm-redis-debs/*.deb
+    # `dpkg -i` took 10.7s for ~1.4 MB of packages (run 51690160751): 4.6s
+    # reading the package database and 4.7s in the libc-bin and man-db
+    # triggers. The suites only spawn `redis-server` and `redis-cli` from
+    # PATH, so the packages are unpacked into a private tree (about 30 ms) and
+    # two wrappers on PATH add its library directory (liblzf) to the loader
+    # path of those two programs only. The wrappers `exec`, so a spawned
+    # server's PID is Redis itself. If the unpacked binaries cannot start (an
+    # image that dropped a library they link), the step installs the packages
+    # with dpkg as before.
     - name: Install Redis packages
       shell: bash
       run: |
         set -euo pipefail
         debs=(~/.cache/wm-redis-debs/*.deb)
+        root="$RUNNER_TEMP/wm-redis/root"
+        bin="$RUNNER_TEMP/wm-redis/bin"
+        mkdir -p "$root" "$bin"
+        for deb in "${debs[@]}"; do dpkg-deb -x "$deb" "$root"; done
+        libdirs=$(find "$root" -name '*.so*' -printf '%h\n' | sort -u | paste -sd:)
+        for tool in redis-server redis-cli; do
+          printf '#!/bin/sh\nLD_LIBRARY_PATH="%s${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "%s" "$@"\n' \
+            "$libdirs" "$root/usr/bin/$tool" > "$bin/$tool"
+          chmod +x "$bin/$tool"
+        done
+        if "$bin/redis-server" --version && "$bin/redis-cli" --version; then
+          echo "$bin" >> "$GITHUB_PATH"
+          exit 0
+        fi
+        echo "::warning title=Redis::The unpacked Redis binaries did not start; installing the packages with dpkg."
         if ! sudo dpkg -i "${debs[@]}"; then
           # A dependency the image no longer ships: apt fetches only that.
           sudo apt-get install -y -f --no-install-recommends

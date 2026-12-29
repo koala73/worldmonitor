@@ -2,6 +2,7 @@
 // from it bundles the whole catalog JSON into the digest and MCP functions.
 import { SERVER_NEWS_CATALOG } from '../../../../shared/news-catalog.server.generated';
 import { hashString } from '../../../_shared/hash';
+import { feedPublisherHost } from '../../../../shared/publisher-link-gate.js';
 
 export interface ServerFeed {
   name: string;
@@ -57,13 +58,7 @@ export function feedHeadlineLanguage(feed: Pick<ServerFeed, 'lang' | 'headlineLa
   return !feed.lang || /^https:\/\/news\.google\.com\/.*[?&]hl=en\b/.test(feed.url) ? 'en' : feed.lang;
 }
 
-/** Match the digest language unless the catalog explicitly permits cross-language fetching. */
-export function isServerFeedReachableForLanguage(
-  feed: Pick<ServerFeed, 'lang' | 'strategicDefault' | 'fetchInAllLanguages'>,
-  language: string,
-): boolean {
-  return !feed.lang || feed.lang === language || !!feed.strategicDefault || !!feed.fetchInAllLanguages;
-}
+export { isServerFeedReachableForLanguage } from '../../../../shared/news-feed-reach';
 
 export function orderServerFeedEntries<T extends {
   feed: Pick<ServerFeed, 'deadlinePriority'>;
@@ -87,6 +82,16 @@ export function orderServerFeedEntries<T extends {
 export const VARIANT_FEEDS: Record<string, Record<string, ServerFeed[]>> = SERVER_NEWS_CATALOG.variantFeeds;
 
 export const INTEL_SOURCES: ServerFeed[] = SERVER_NEWS_CATALOG.intelSources;
+
+// Curated link aggregators: each item links to the submitted article on any
+// site, so only the URL shape is checked, never the publisher.
+// Their links are not publisher-verified, so they never get `linkVerified`
+// and the alert relay re-gates them.
+const LINK_AGGREGATOR_FEED_HOSTS = new Set(['news.ycombinator.com', 'hnrss.org', 'lobste.rs']);
+
+export function isLinkAggregatorFeed(feed: Pick<ServerFeed, 'url'>): boolean {
+  return LINK_AGGREGATOR_FEED_HOSTS.has(feedPublisherHost(feed?.url));
+}
 
 /** Every edition the digest builds. Derived from the catalog layout. */
 export const SERVER_EDITIONS: readonly string[] = SERVER_NEWS_CATALOG.editions;

@@ -311,7 +311,6 @@
       "help": "امتیازهای ثابت نسخه ۱ شواهد برای غذا، انرژی، جمعیت‌شناسی، فناوری و دفاع. برای بررسی ورودی‌ها، مبدأ منابع و دلایل داده‌های گمشده، یک ردیف را باز کنید.",
       "loading": "در حال بارگذاری کارت امتیازدهی پنج‌عاملی…",
       "unavailable": "کارت امتیازدهی پنج‌عاملی در دسترس نیست.",
-      "proLocked": "برای دسترسی به کارت امتیازدهی تاب‌آوری پنج‌عاملی به نسخه PRO ارتقا دهید",
       "insufficient": "داده‌های ناکافی",
       "notAvailable": "در دسترس نیست",
       "noEvidence": "شواهدی برای این ستون در دسترس نیست.",
@@ -370,6 +369,40 @@
     },
     "defenseIndustrialBase": {
       "proLocked": "برای دسترسی به وابستگی تامین‌کننده تسلیحات و ظرفیت نظامی به PRO ارتقا دهید."
+    },
+    "intelMemory": {
+      "title": "حافظه اطلاعاتی تاریخی",
+      "help": "بایگانی ۱۸۰ روزه رویدادهای قابل توجه درگیری، نظامی، انرژی، ناآرامی، سایبری، دریایی، خطرات طبیعی و هوایی، با تطابق سوابق معنایی درخواستی.",
+      "loading": "در حال بارگذاری حافظه اطلاعاتی تاریخی…",
+      "proLocked": "برای دسترسی به حافظه اطلاعاتی ۱۸۰ روزه و جستجوی سابقه، به PRO ارتقا دهید",
+      "unavailable": "حافظه اطلاعاتی تاریخی موقتاً در دسترس نیست.",
+      "retry": "تلاش مجدد",
+      "empty": "هیچ رویداد اطلاعاتی بایگانی‌شده‌ای برای این کشور و حوزه در بازه ۱۸۰ روز وجود ندارد.",
+      "partial": "پوشش بایگانی برای این پرس‌وجو جزئی است؛ رکوردهای دستیاب باقی مانده‌اند.",
+      "domainFilterLabel": "فیلتر کردن اطلاعات تاریخی حسب حوزه",
+      "domains": {
+        "all": "همه",
+        "conflict": "درگیری",
+        "military": "نظامی",
+        "energy": "انرژی",
+        "unrest": "ناآرامی",
+        "cyber": "سایبری",
+        "maritime": "دریایی",
+        "natural": "خطرات طبیعی",
+        "aviation": "هوانوردی"
+      },
+      "loadMore": "بارگذاری بیشتر",
+      "loadingMore": "در حال بارگذاری بیشتر…",
+      "loadMoreError": "امکان بارگذاری رویدادهای اضافی وجود ندارد. دوباره تلاش کنید.",
+      "sourceLink": "منبع ↗",
+      "similarTitle": "یافتن رویدادهای مشابه در ماضی",
+      "useLatestHeadline": "استفاده از آخرین سرخط",
+      "similarPlaceholder": "یک وضعیت در حال تحول را توصیف کنید (حداقل ۱۰ کاراکتر)…",
+      "findSimilar": "یافتن رویدادهای مشابه",
+      "similarMinLength": "برای جستجوی سوابق گذشته، حداقل ۱۰ کاراکتر وارد کنید.",
+      "similarLoading": "در حال جستجوی سوابق تاریخی…",
+      "similarEmpty": "هیچ رویداد گذشته مشابهی از آستانه شباهت عبور نکرد.",
+      "similarUnavailable": "جستجوی سابقه موقتاً در دسترس نیست. دوباره تلاش کنید."
     }
   },
   "header": {
@@ -450,7 +483,9 @@
     "panelCatMining": "معدن و زنجیره تأمین",
     "panelCatCommodityEcon": "اقتصاد و تجارت",
     "panelCatHappyNews": "اخبار خوب",
-    "panelCatHappyPlanet": "سیاره و نیکوکاری"
+    "panelCatHappyPlanet": "سیاره و نیکوکاری",
+    "searchPlaceholder": "جستجوی کشور، موضوع، نماد، پنل…",
+    "searchMobilePlaceholder": "جستجوی کشور، موضوع…"
   },
   "panels": {
     "liveNews": "اخبار زنده",
@@ -498,6 +533,7 @@
     "etfFlows": "جریان‌های صندوق Bitcoin",
     "stablecoins": "استیبل‌کوین‌ها",
     "deduction": "استنتاج وضعیت",
+    "mediaPerspective": "دیدگاه رسانه‌ها",
     "wsbTickerScanner": "اسکنر نماد WallStreetBets",
     "ucdpEvents": "رویدادهای درگیری مسلحانه",
     "giving": "نیکوکاری جهانی",
@@ -563,7 +599,8 @@
     "fx": "نرخ تبادل ارز",
     "ukmtoIncidents": "رویدادهای UKMTO",
     "reservoirLevels": "سطح آب راهبردی",
-    "gridDisruptionClock": "زمان‌سنج قطعی برق در ایالت‌های آمریکا"
+    "gridDisruptionClock": "زمان‌سنج قطعی برق در ایالت‌های آمریکا",
+    "ukraineSirens": "آژیر هوای اوکراین"
   },
   "commands": {
     "prefixes": {
@@ -645,7 +682,8 @@
         "outages": "نمایش/پنهان کردن قطعی‌های اینترنت",
         "tradeRoutes": "نمایش/پنهان کردن مسیرهای تجاری",
         "canadaRoads": "نمایش/پنهان کردن لایه جاده‌های کانادا",
-        "canadaAlerts": "نمایش/پنهان کردن لایه هشدارهای اضطراری استانی کانادا"
+        "canadaAlerts": "نمایش/پنهان کردن لایه هشدارهای اضطراری استانی کانادا",
+        "cyberIncidents": "نمایش/پنهان کردن حوادث سایبری"
       },
       "view": {
         "dark": "تغییر به حالت تیره",
@@ -712,7 +750,15 @@
       "flightSearchHint": "برای یافتن موقعیت زنده Enter را بزنید یا کلیک کنید",
       "flightNotFound": "موقعیت زنده‌ای برای {{callsign}} یافت نشد",
       "sentAlerts": "هشدارهایی که برای شما ارسال شده‌اند",
-      "sentAlertTime": "ارسال شده {{time}}"
+      "sentAlertTime": "ارسال شده {{time}}",
+      "trySearching": "این جستجوها را امتحان کنید",
+      "searchAllIntel": "جستجو در همه اطلاعات",
+      "countryBrief": "گزارش کشور",
+      "oilEnergy": "نفت و انرژی",
+      "popularSearches": "جستجوهای پرطرفدار",
+      "historyUnavailable": "تاریخچهٔ تیترها در دسترس نیست. سایر نتایج همچنان نمایش داده می‌شوند.",
+      "historyLimited": "تاریخچهٔ تیترها به {{hours}} ساعت گذشته محدود است.",
+      "noPartialMatches": "در نتایج موجود موردی یافت نشد"
     },
     "signal": {
       "title": "یافته اطلاعاتی",
@@ -754,7 +800,6 @@
     "story": {
       "generating": "در حال تولید خبر...",
       "close": "بستن",
-      "shareTitle": "اشتراک‌گذاری خبر",
       "save": "ذخیره",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -864,74 +909,13 @@
         "duration": "مدت"
       }
     },
-    "countryIntel": {
-      "identifying": "در حال شناسایی کشور...",
-      "locating": "در حال یافتن منطقه...",
-      "instabilityIndex": "شاخص بی‌ثباتی",
-      "protests": "اعتراض",
-      "militaryAircraft": "هواپیمای نظامی",
-      "militaryVessels": "شناور نظامی",
-      "outages": "قطعی",
-      "earthquakes": "زمین‌لرزه",
-      "loadingIndex": "در حال بارگذاری شاخص...",
-      "loadingMarkets": "در حال بارگذاری بازارهای پیش‌بینی...",
-      "generatingBrief": "در حال تولید گزارش اطلاعاتی...",
-      "cached": "ذخیره‌شده",
-      "fresh": "تازه",
-      "noMarkets": "بازار پیش‌بینی‌ای یافت نشد",
-      "predictionMarkets": "بازارهای پیش‌بینی",
-      "unavailable": "خلاصه هوش مصنوعی در حال حاضر در دسترس نیست."
-    },
     "countryBrief": {
-      "identifying": "در حال شناسایی کشور...",
-      "locating": "در حال یافتن منطقه...",
-      "limitedCoverage": "پوشش محدود",
-      "instabilityIndex": "شاخص بی‌ثباتی",
-      "notTracked": "تحت نظارت نیست — {{country}} در لیست سطح 1 شاخص ناپایداری کشور قرار ندارد",
-      "intelBrief": "گزارش اطلاعاتی",
-      "generatingBrief": "در حال تولید گزارش اطلاعاتی...",
-      "topNews": "اخبار برتر",
-      "activeSignals": "سیگنال‌های کشور",
-      "timeline": "خط زمانی ۷روزه",
-      "predictionMarkets": "بازارهای پیش‌بینی",
-      "loadingMarkets": "در حال بارگذاری بازارهای پیش‌بینی...",
-      "infrastructure": "مواجهه زیرساختی",
-      "briefUnavailable": "خلاصه هوش مصنوعی در حال حاضر در دسترس نیست.",
-      "cached": "ذخیره‌شده",
-      "fresh": "تازه",
-      "noMarkets": "بازار پیش‌بینی‌ای یافت نشد",
-      "loadingIndex": "در حال بارگذاری شاخص...",
-      "components": {
-        "unrest": "ناآرامی",
-        "conflict": "درگیری",
-        "security": "فعالیت نظامی",
-        "information": "اطلاعات"
-      },
-      "signals": {
-        "protests": "اعتراض",
-        "militaryAir": "هواپیمای نظامی",
-        "militarySea": "شناور نظامی",
-        "outages": "قطعی",
-        "earthquakes": "زمین‌لرزه",
-        "displaced": "آواره",
-        "climate": "تنش اقلیمی",
-        "conflictEvents": "رویداد درگیری",
-        "activeStrikes": "حمله فعال",
-        "aviationDisruptions": "اختلال فرودگاهی",
-        "gpsJammingZones": "مناطق تداخل ناوبری"
-      },
-      "timeAgo": {
-        "m": "{{count}} دقیقه پیش",
-        "h": "{{count}} ساعت پیش",
-        "d": "{{count}} روز پیش"
-      },
       "infra": {
         "pipeline": "خطوط لوله",
         "cable": "کابل‌های زیردریایی",
         "datacenter": "مراکز داده",
         "base": "پایگاه‌های نظامی",
-        "nuclear": "تأسیسات هسته‌ای",
-        "port": "بنادر"
+        "nuclear": "تأسیسات هسته‌ای"
       }
     }
   },
@@ -969,7 +953,6 @@
       "noCarrierData": "هنوز داده‌ای از شرکت‌های هواپیمایی نیست.",
       "noTrackingData": "داده ردیابی هواپیما وجود ندارد.",
       "noNews": "خبر هوانوردی وجود ندارد.",
-      "enterRoute": "مسیر را وارد کنید و قیمت‌ها را جست‌وجو کنید.",
       "searchFlights": "جست‌وجوی پروازها",
       "bestDates": "بهترین تاریخ‌ها",
       "enterRouteAndDate": "برای جست‌وجو یک مسیر و تاریخ وارد کنید",
@@ -1035,7 +1018,6 @@
     },
     "economic": {
       "indicators": "شاخص‌ها",
-      "gov": "دولت",
       "centralBanks": "بانک‌های مرکزی",
       "laborMarket": "بازار کار",
       "metroUnemployment": "بیکاری شهری",
@@ -1067,7 +1049,6 @@
     },
     "energyComplex": {
       "noData": "داده‌های انرژی موقتاً در دسترس نیست - دوباره تلاش می‌شود",
-      "liveTape": "تابلوی زنده",
       "liveTapeSource": "قیمت‌های بازار",
       "infoTooltip": "<strong>مجموعه انرژی</strong> سیگنال‌های انرژی فیزیکی و قابل معامله در یک مکان:<ul><li><strong>معیارهای اداره اطلاعات انرژی ایالات متحده</strong>: WTI، Brent، تولید ایالات متحده و موجودی</li><li><strong>نوار زنده</strong>: قیمت‌های انرژی قابل معامله مانند نفت خام و گاز طبیعی</li><li><strong>منظور</strong>: جداکردن تنش انرژی فیزیکی از پانل‌های کلان و کالا</li></ul>",
       "marketTape": "قیمت‌های بازار",
@@ -1089,8 +1070,10 @@
       "upstreamUnavailable": "داده‌های زنجیره تأمین موقتاً در دسترس نیست — نمایش داده‌های ذخیره‌شده",
       "spikeAlert": "جهش شناسایی شد — نرخ به‌طور چشمگیری بالاتر از میانگین ۵۲ هفته‌ای است (هفتگی)",
       "warnings": "هشدار",
-      "aisDisruptions": "اختلال‌های ردیابی کشتی",
+      "aisDisruptions_one": "{{count}} اختلال در ردیابی کشتی",
+      "aisDisruptions_other": "{{count}} اختلال در ردیابی کشتی",
       "wowChange": "تغییر هفتگی",
+      "asOf": "تا تاریخ {{date}}",
       "riskLevel": "سطح ریسک",
       "disruption": "اختلال",
       "vessels": "کشتی",
@@ -1115,9 +1098,23 @@
       "withheldNote": "W = ارقام منتشرنشده",
       "productionCaption": "سهم کشورها از تولید واقعی. لایه ذخایر نقشه نشان می‌دهد منابع کجا هستند؛ این جدول نشان می‌دهد چه کسانی آن‌ها را استخراج یا پالایش می‌کنند.",
       "productionProLocked": "برای سهم کشور معدن و پالایشگاه با تمرکز (شاخص تمرکز تولید‌کننده) بر اساس مرحله، به PRO ارتقا دهید.",
+      "navigationWarningsUnavailable": "هشدارهای ناوبری در دسترس نیستند. داده‌های AIS و عبور برای {{total}}/{{total}}، پوشش کامل برای ۰. کاهش امتیاز ممکن است به دلیل نبود هشدارها باشد.",
       "partialTransitCoverage": "داده‌های ترانزیت برای {{names}} در دسترس نیست",
       "oilPipelinesUnavailable": "داده‌های خط لوله نفت در دسترس نیست",
-      "gasPipelinesUnavailable": "داده‌های خط لوله گاز در دسترس نیست"
+      "gasPipelinesUnavailable": "داده‌های خط لوله گاز در دسترس نیست",
+      "factWarning": "هشدار",
+      "factTraffic": "ترافیک در مقابل حالت عادی",
+      "factCoverage": "پوشش قابل استفاده",
+      "warningsUnavailable": "هشدارها در دسترس نیستند",
+      "transitCountUnavailable": "تعداد ترانزیت در دسترس نیست",
+      "coverageTimeUnavailable": "زمان پوشش در دسترس نیست",
+      "partialCoverage": "پوشش جزئی",
+      "avg7dVsBaseline": "میانگین ۷ روز {{avg}} در روز در مقابل {{baseline}} در روز خط مبنا",
+      "baselinePerDay": "خط مبنا {{baseline}} در روز",
+      "flowVsNormal": "~{{current}} میلیون بشکه در روز ({{pct}}% از سطح عادی {{baseline}} میلیون بشکه در روز)",
+      "coverageTransits": "ترانزیت‌ها {{date}}",
+      "coverageFlow": "جریان {{date}}",
+      "coverageStatus": "وضعیت {{date}}"
     },
     "tradePolicy": {
       "overview": "نمای کلی",
@@ -1263,7 +1260,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "به‌روزشده {{timeAgo}}",
       "tensionsTitle": "تنش‌های ژئوپلیتیک",
-      "tensionsSource": "تنش‌ها: World Monitor بر اساس رویدادهای GDELT",
       "insufficientData": "داده‌های ناکافی",
       "evidenceStrikes": "حملات گزارش‌شده در ۳ روز ({{countries}}): {{value}}",
       "evidenceAirports": "فرودگاه‌های مختل: {{value}}",
@@ -1276,13 +1272,8 @@
       "evidenceSanctions": "تحریم‌های جدید آمریکا در این هفته ({{country}}): {{value}}",
       "evidenceUsual": "(معمول {{value}})",
       "pizzaUnavailable": "اطلاعات فعالیت پیتزافروشی‌ها در دسترس نیست",
-      "source": "منبع:",
       "statusClosed": "بسته",
       "statusSpike": "جهش",
-      "statusHigh": "بالا",
-      "statusElevated": "افزایش‌یافته",
-      "statusNominal": "عادی",
-      "statusQuiet": "آرام",
       "justNow": "همین حالا",
       "minutesAgo": "{{m}} دقیقه پیش",
       "hoursAgo": "{{h}} ساعت پیش",
@@ -1316,7 +1307,7 @@
         "auxiliary": "پشتیبانی",
         "navalVessels": "شناورهای نظامی"
       },
-      "infoTooltip": "<strong>روش‌شناسی</strong><p>جمع‌آوری هواپیماهای نظامی و کشتی‌های نظامی بر اساس تئاتر عملیاتی.</p><ul><li><strong>عادی:</strong> فعالیت خط‌مبنا</li><li><strong>بالا:</strong> بالاتر از آستانه (۵۰+ هواپیما)</li><li><strong>حیاتی:</strong> تمرکز بالا (۱۰۰+ هواپیما)</li></ul><p><strong>قابلیت ضربه:</strong> تانکرهای سوخت‌رسانی + سیستم اراده‌ی زودرس هوایی + هواپیماهای جنگی در تعداد کافی برای عملیات پایدار.</p>",
+      "infoTooltip": "<strong>روش‌شناسی</strong><p>تعداد هواپیماهای نظامی و کشتی‌های دریایی تحت نظارت در هر تئاتر نظامی را شمارش می‌کند.</p><ul><li><strong>عادی:</strong> زیر آستانه تئاتر نظامی</li><li><strong>بالاتر:</strong> تعداد به 3 تا 8 می‌رسد، بر اساس تئاتر نظامی</li><li><strong>حیاتی:</strong> تعداد به 8 تا 20 می‌رسد، بر اساس تئاتر نظامی</li></ul><p>کشتی‌ها تا نیمی از آستانه بالاتر به شمارش اضافه می‌شوند، بنابراین کشتی‌ها به تنهایی هیچ‌گاه سطح را افزایش نمی‌دهند.</p><p><strong>قابل استفاده برای حمله:</strong> تانکرهای سوخت + هواپیماهای هشدار زودرس + جنگنده‌ها با تعداد کافی برای عملیات مستمر.</p>",
       "scanningTheaters": "در حال پویش صحنه‌های عملیاتی",
       "positions": "موقعیت هواپیماها",
       "navalVesselsLoading": "شناورهای نظامی",
@@ -1358,14 +1349,13 @@
         "east-med-theater": "مدیترانه شرقی",
         "israel-gaza-theater": "اسرائیل/غزه",
         "yemen-redsea-theater": "یمن/دریای سرخ"
-      }
+      },
+      "instabilityChip": "ناپایداری {{score}}",
+      "instabilityNote": "نمره ناپایداری {{nation}}: {{score}} از ۱۰۰. برای مرجع نمایش داده می‌شود. این سطح را تغییر نمی‌دهد، که تعداد هواپیما و کشتی‌های موجود در تئاتر را محاسبه می‌کند."
     },
     "countryBrief": {
       "moreActions": "اقدامات بیشتر",
       "shareLink": "اشتراک‌گذاری پیوند",
-      "shareStory": "اشتراک‌گذاری خبر",
-      "printPdf": "چاپ / PDF",
-      "exportData": "خروجی داده‌ها",
       "sources": {
         "summary": "منابع و بازه‌ها · {{count}} گروه",
         "note": "بازه‌های منابع متفاوت است؛ این جمع ۲۴ ساعته نیست.",
@@ -1399,7 +1389,15 @@
         "conflict": "منطقه درگیری",
         "diseaseAlert": "هشدار بیماری",
         "diseaseWarning": "اخطار بیماری",
-        "diseaseWatch": "مراقبت بیماری"
+        "diseaseWatch": "مراقبت بیماری",
+        "resilienceVeryLow": "تاب‌آوری: بسیار پایین",
+        "resilienceLow": "تاب‌آوری: پایین",
+        "resilienceModerate": "تاب‌آوری: متوسط",
+        "resilienceHigh": "تاب‌آوری: بالا",
+        "resilienceVeryHigh": "تاب‌آوری: بسیار بالا",
+        "breakthrough": "نقطه عطف",
+        "happyCountry": "کشور خوشبخت",
+        "instabilityScale": "مقیاس ناپایداری"
       },
       "layerGuide": "راهنمای لایه‌ها",
       "layerWarningTitle": "اطلاعیه کارایی",
@@ -1424,7 +1422,7 @@
         "techHQs": "دفاتر مرکزی فناوری",
         "accelerators": "شتاب‌دهنده‌ها",
         "cloudRegions": "مناطق ابری",
-        "aiDataCenters": "مراکز داده AI",
+        "aiDataCenters": "مراکز داده",
         "underseaCables": "کابل‌های زیردریایی",
         "internetOutages": "اختلالات اینترنت",
         "cyberThreats": "تهدیدهای سایبری",
@@ -1471,7 +1469,22 @@
         "canadaAlerts": "هشدارهای کانادا",
         "notamAirspace": "محدودیت‌های فضای هوایی NOTAM",
         "no2Activity": "فعالیت صنعتی",
-        "reservoirLevels": "سطح آب"
+        "reservoirLevels": "سطح آب",
+        "radiationWatch": "نظارت بر تشعشع",
+        "aircraftEmergencies": "وضعیت‌های اضطراری هواپیما",
+        "resilienceScore": "تاب‌آوری کشور",
+        "sanctions": "تحریم‌ها",
+        "miningSites": "معادن",
+        "processingPlants": "کارخانه‌های فرآوری",
+        "commodityPorts": "بنادر کالایی",
+        "webcams": "دوربین‌های زنده",
+        "diseaseOutbreaks": "شیوع بیماری‌ها",
+        "storageFacilities": "تاسیسات ذخیره‌سازی",
+        "fuelShortages": "کمبود سوخت",
+        "liveTankers": "موقعیت‌های زنده کشتی‌های نفتکش",
+        "hormuzBypass": "مسیر جایگزین هرمز STS",
+        "aiLabs": "آزمایشگاه‌های تحقیقاتی هوش مصنوعی",
+        "cyberIncidents": "حوادث سایبری"
       },
       "tooltip": {
         "earthquake": "زمین‌لرزه",
@@ -1484,7 +1497,6 @@
         "protestsCount": "{{count}} اعتراض",
         "techHQsCount": "{{count}} دفتر مرکزی فناوری",
         "techEventsCount": "{{count}} رویداد فناوری",
-        "dataCentersCount": "{{count}} مرکز داده",
         "underseaCable": "کابل زیردریایی",
         "pipeline": "خط لوله",
         "conflictZone": "منطقه درگیری",
@@ -1495,7 +1507,6 @@
         "advisory": "اطلاعیه",
         "repairShip": "کشتی تعمیراتی",
         "internetOutage": "اختلال اینترنت",
-        "medium": "متوسط",
         "news": "اخبار",
         "undisclosed": "اعلام‌نشده",
         "stake": "سهم",
@@ -1505,7 +1516,87 @@
         "lastMonth": "ماه گذشته",
         "sourceUnhcrOdp": "منبع: درگاه داده‌های عملیاتی کمیساریای پناهندگان",
         "displaced": "آواره",
-        "sourceIdmc": "منبع: IDMC"
+        "sourceIdmc": "منبع: IDMC",
+        "forecastTrack": "مسیر پیش‌بینی",
+        "pastTrack": "مسیر گذشته",
+        "forecastCone": "مخروط عدم‌قطعیت پیش‌بینی",
+        "notObservedFootprint": "ردپای طوفان مشاهده‌شده نیست",
+        "imdCyclone": "سیکلون IMD",
+        "forecastWindRadii": "شعاع بادهای پیش‌بینی‌شده {{threshold}} گره",
+        "imdSource": "سازمان هواشناسی هند · ردپای مشاهده‌شده نیست",
+        "vsBaseline": "{{delta}} در مقابل خط مبنا",
+        "notamClosure": "بسته‌شدن طبق NOTAM",
+        "noNo2Region": "منطقه پایش فعالیت NO2 وجود ندارد",
+        "plantTypes": {
+          "smelter": "کوره ذوب",
+          "refinery": "پالایشگاه",
+          "separation": "کارخانه جداسازی",
+          "processing": "کارخانه فرآوری"
+        },
+        "gpsJamming": "پارازیت GPS",
+        "trafficAnomaly": "ناهنجاری ترافیک",
+        "positiveEvent": "رویداد مثبت",
+        "happiness": "خوشبختی",
+        "noCiiData": "داده ناپایداری کشور موجود نیست",
+        "noResilienceData": "داده تاب‌آوری موجود نیست",
+        "insufficientData": "داده ناکافی",
+        "lowConfidence": "اعتماد پایین",
+        "outsideHeadlineRanking": "خارج از رتبه‌بندی اصلی",
+        "visualBand": "سطح بصری",
+        "apiLevel": "سطح API",
+        "renewable": "تجدیدپذیر",
+        "resolution": "وضوح",
+        "webcam": "دوربین وب",
+        "parties": "طرف‌های درگیر",
+        "casualties": "تلفات",
+        "escalation": "تشدید: {{score}}/5",
+        "usniInPort": "در بندر، طبق USNI",
+        "usniApprox": "تقریبی، طبق USNI",
+        "activity": "فعالیت",
+        "ddosTarget": "هدف DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} از ترافیک حمله",
+        "wildfire": "آتش‌سوزی جنگلی",
+        "fire": "آتش",
+        "brightness": "روشنایی",
+        "versus": "{{a}} در مقابل {{b}}",
+        "displacement": "جابه‌جایی",
+        "refugees": "پناهندگان",
+        "level": "سطح",
+        "launchFrequency": "فرکانس پرتاب",
+        "avgDelay": "میانگین {{minutes}} دقیقه",
+        "noUcdpData": "داده UCDP یافت نشد.",
+        "historyLoadFailed": "بارگذاری سابقه ناموفق بود.",
+        "namedFinancialCenter": "مرکز مالی {{name}}",
+        "basesCount_one": "{{value}} پایگاه",
+        "basesCount_other": "{{value}} پایگاه",
+        "cases_one": "{{value}} مورد",
+        "cases_other": "{{value}} مورد",
+        "sourcesReporting_one": "{{value}} منبع گزارش‌دهنده",
+        "sourcesReporting_other": "{{value}} منبع گزارش‌دهنده",
+        "webcamsCount_one": "{{value}} وب‌کم",
+        "webcamsCount_other": "{{value}} وب‌کم",
+        "conflictEventsCount_one": "{{value}} رویداد درگیری",
+        "conflictEventsCount_other": "{{value}} رویداد درگیری",
+        "fatalitiesCount_one": "{{value}} کشته",
+        "fatalitiesCount_other": "{{value}} کشته",
+        "climateTypes": {
+          "warm": "ناهنجاری گرم",
+          "cold": "ناهنجاری سرد",
+          "wet": "ناهنجاری مرطوب",
+          "dry": "ناهنجاری خشک",
+          "mixed": "ناهنجاری مختلط"
+        },
+        "renewableTypes": {
+          "solar": "خورشیدی",
+          "wind": "بادی",
+          "hydro": "آبی",
+          "geothermal": "ژئوترمال"
+        },
+        "recoveryStatus": {
+          "recovered": "بهبود یافته",
+          "recovering": "در حال بهبود",
+          "stabilized": "پایدار شد"
+        }
       },
       "layerHelp": {
         "title": "راهنمای لایه‌های نقشه",
@@ -1536,7 +1627,7 @@
           "techHQs": "دفاتر مرکزی شرکت‌های بزرگ فناوری",
           "techAccelerators": "مکان‌های Y Combinator، Techstars و 500 Startups",
           "infraCables": "کابل‌های اصلی فیبر نوری زیردریایی (ستون فقرات اینترنت)",
-          "infraDatacenters": "خوشه‌های محاسباتی AI با 10,000 GPU یا بیشتر",
+          "infraDatacenters": "مراکز هوش مصنوعی با حداقل ۱۰,۰۰۰ GPU، نمایش‌داده‌شده به‌صورت دایره‌های بنفش با اندازه متناسب با توان مصرفی. نقشه WebGL همچنین تمام مراکز داده دیگری را نشان می‌دهد که موقعیت‌شان را داریم",
           "infraOutages": "خاموشی‌های اینترنت و اختلال خدمات",
           "naturalEventsTech": "زمین‌لرزه‌ها، طوفان‌ها، آتش‌سوزی‌ها (ممکن است بر مراکز داده اثر بگذارند)",
           "weatherAlerts": "هشدارهای رسمی آب‌وهوای شدید از خدمات هواشناسی ملی (NWS, ECCC, WMO SWIC)",
@@ -1565,7 +1656,6 @@
           "militaryActivity": "ردیابی زنده هواپیماها و شناورهای نظامی",
           "infraCablesFull": "کابل‌های اصلی فیبر نوری زیردریایی (۲۰ مسیر اصلی)",
           "infraPipelinesFull": "خطوط لوله نفت/گاز (Nord Stream، TAPI و غیره)",
-          "infraDatacentersFull": "فقط خوشه‌های محاسباتی AI با 10,000 GPU یا بیشتر",
           "transportShipping": "موقعیت‌های زنده کشتی‌ها از ترانسپاندرهای کشتی",
           "transportDelays": "تأخیرهای فرودگاهی، توقف‌های زمینی و بسته شدن‌های NOTAM",
           "naturalEventsFull": "زمین‌لرزه‌ها (USGS) + طوفان‌ها، آتش‌سوزی‌ها، آتشفشان‌ها، سیل‌ها (NASA EONET)",
@@ -1589,7 +1679,10 @@
           "canadaAlerts": "هشدارهای ایمنی عمومی استانی از Alberta Emergency Alert، B.C. Evacuation Orders and Alerts و SaskAlert",
           "notamAirspace": "محدودیت‌های پروازی موقت و فضای هوایی محدود، خطرناک و ممنوع از NOTAM‌های FAA که در حال اجرا هستند یا در طی ۲۴ ساعت آینده شروع می‌شوند",
           "no2Activity": "جهت فعالیت NO2 از Sentinel-5P برای ۱۶۷ کشور و ۳۲ خوشه صنعتی: آخرین پنجره ۵۶ روزه در برابر همان تاریخ‌ها در سال‌های گذشته، پس از باند مرده ۱۰٪. شامل داده‌های اصلاح‌شده Copernicus Sentinel است.",
-          "reservoirLevels": "تراز سطح آب مخازن و دریاچه‌های راهبردی از لیدار ماهواره‌ای ICESat-2 ناسا، در مقایسه با تراز معمول همان ماه. ناسا هر گذر را حدود دو ماه پس از اندازه‌گیری منتشر می‌کند."
+          "reservoirLevels": "تراز سطح آب مخازن و دریاچه‌های راهبردی از لیدار ماهواره‌ای ICESat-2 ناسا، در مقایسه با تراز معمول همان ماه. ناسا هر گذر را حدود دو ماه پس از اندازه‌گیری منتشر می‌کند.",
+          "techAILabs": "آزمایشگاه‌های تحقیقاتی هوش مصنوعی شرکتی، دانشگاهی، دولتی و غیرانتفاعی",
+          "cyberIncidents": "سازمان‌ها و کشورهایی که در ۷ روز گذشته مورد حمله قرار گرفته‌اند، بر روی کشور قربانی نشان‌داده شده‌اند. یک مدل زبانی قربانی را از عناوین خبری و خلاصه‌های آن‌ها می‌خواند؛ هر نشانگر به منابع خود پیوند دارد.",
+          "dataCenters": "هر مرکز داده‌ای که موقعیت آن را داریم. دایره‌های بنفش مربوط به پردیس‌های AI از Epoch AI و CNAS هستند؛ نقاط آبی از نقشه داوطلبان OpenStreetMap و مجموعه داده PNNL 2026 می‌آیند (مکان‌ها و توان IT از 451 Research توسط S&P Global). دایره‌های بزرگ‌تر نشان‌دهنده توان بیشتر هستند (توان IT برای سایت‌های نقشه‌برداری شده، توان تسهیلات برای پردیس‌های AI)؛ یک پردیس AI بدون توان گزارش‌شده از تعداد GPU آن اندازه‌گیری می‌شود. پوشش خبری در سراسر کشورها نامتوازن است"
         },
         "notes": {
           "timeAffects": "اثر بر: زمین‌لرزه‌ها، آب‌وهوا، اعتراضات، قطعی‌ها"
@@ -1608,10 +1701,73 @@
         "exitShort": "خروج",
         "reset": "بازنشانی اندازه‌گیری",
         "exit": "خروج از اندازه‌گیری"
+      },
+      "explainLayer": "توضیح لایه {{layer}}",
+      "timeRange": "بازه زمانی",
+      "markerBudget": "{{shown}}/{{total}} نشانگر",
+      "markerBudgetHint": "نمایش {{shown}} از {{total}} نشانگر — مهم‌ترین‌ها و نزدیک‌ترین‌ها به نمای فعلی. نقشه تعداد نشانگرهای هر لایه را محدود می‌کند تا تعامل روان بماند؛ نقشه را جابه‌جا یا بزرگ‌نمایی کنید تا نشانگرهای دیگر نمایش داده شوند.",
+      "webcamMarker": "نشانگر",
+      "webcamModeToggle": "تغییر سبک نشانگر وب‌کم",
+      "webcamIconMode": "حالت آیکون",
+      "webcamEmojiMode": "حالت ایموجی",
+      "webcam": {
+        "openOnWindy": "باز کردن در Windy ↗",
+        "poweredByWindy": "ارائه‌شده توسط Windy",
+        "previewUnavailable": "پیش‌نمایش در دسترس نیست",
+        "loadingPreview": "بارگذاری پیش‌نمایش…",
+        "loadingList": "بارگذاری فهرست…",
+        "listFailed": "بارگذاری فهرست وب‌کم ناموفق بود",
+        "countLoading_one": "{{value}} وب‌کم — بارگذاری…",
+        "countLoading_other": "{{value}} وب‌کم — بارگذاری…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "حریم هوایی بسته",
+          "tfr": "محدودیت پروازی موقت",
+          "prohibited": "منطقه ممنوع",
+          "restricted": "منطقه محدود",
+          "danger": "منطقه خطرناک",
+          "military": "منطقه عملیات نظامی",
+          "reserved": "رزرو حریم هوایی",
+          "overflight": "محدودیت پروازِ بالای سر"
+        },
+        "feet": "{{value}} فوت",
+        "feetAboveGround": "{{value}} فوت بالای زمین",
+        "anyAltitude": "هر ارتفاعی",
+        "andHigher": "{{from}} و بالاتر",
+        "upTo": "تا {{to}}",
+        "groundTo": "از زمین تا {{to}}",
+        "range": "{{from}} تا {{to}}",
+        "at": "در {{at}}",
+        "startsToday": "شروع امروز ساعت {{time}}",
+        "startsOn": "شروع {{date}}، {{time}}",
+        "permanent": "دائمی",
+        "todayAt": "امروز ساعت {{time}}",
+        "setTimesUntil": "در ساعات تعیین‌شده تا {{until}}",
+        "until": "تا {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "در حال تقویت",
+          "weakening": "در حال تضعیف",
+          "unchanged": "بدون تغییر",
+          "pending": "خط‌پایه در انتظار",
+          "excluded": "بدون داده"
+        },
+        "exclusions": {
+          "requestFailed": "درخواست منبع ناموفق",
+          "baselineBackfillPending": "پرکردنِ خط‌پایه در انتظار",
+          "insufficientValidDays": "روزهای معتبر ناکافی",
+          "insufficientBaselineYears": "سال‌های خط‌پایه ناکافی"
+        },
+        "vsPriorYears": "{{state}} {{change}} درمقایسه با سال‌های قبل",
+        "industrialCluster": "خوشه صنعتی",
+        "country": "کشور",
+        "kindLine": "{{kind}} · فعالیتِ NO2",
+        "window": "{{start}} تا {{end}} · {{days}} روزِ معتبر"
       }
     },
     "cii": {
-      "noSignals": "هیچ سیگنال بی‌ثباتی شناسایی نشد",
       "sectionFollowing": "دنبال‌شده",
       "sectionAll": "همه",
       "sourceStates": {
@@ -1673,7 +1829,6 @@
       "frameworkNote": "فقط برای تحلیل‌های تولیدشده در سمت کاربر اعمال می‌شود",
       "loadingServerInsights": "در حال بارگذاری بینش‌های سرور...",
       "usingCachedBrief": "استفاده از گزارش ذخیره‌شده...",
-      "multiPerspectiveAnalysis": "تحلیل چندمنظری...",
       "generatingBriefSub": "در حال تولید گزارش: {{msg}}",
       "breakingConfirmed": "فوری و تأییدشده",
       "multiSource": "چندمنبعی",
@@ -1695,13 +1850,14 @@
       "tonePositive": "مثبت",
       "overall": "کلی: {{tone}}",
       "signalTypesEvents": "{{types}} نوع سیگنال • {{events}} رویداد",
-      "newsSignals": "{{news}} خبر • {{signals}} سیگنال",
+      "newsSignals_one": "{{news}} خبر • {{count}} سیگنال",
+      "newsSignals_other": "{{news}} خبر • {{count}} سیگنال",
       "compiledFrom": "گردآوری‌شده از {{stories}} خبر از {{sources}} منبع",
       "provenanceTitle": "شفافیت پوشش: این گزیده از چه تعداد خبر دریافتی و چند منبع مجزا انتخاب شده است",
       "briefFreshness": "تولید شده {{minutes}}m پیش · جدیدترین منبع {{hours}}h قدیمی",
       "briefStoryDetails": "جزئیات خبر ({{count}})",
       "streamIdleStopLabel": "توقف ویدیوی زنده هنگام عدم فعالیت",
-      "streamIdleStopDesc": "پخش Live News و Live Webcams را پس از این مدت بدون فعالیت متوقف می‌کند و یک پیام را در پنل نمایش می‌دهد.",
+      "streamIdleStopDesc": "پخش Live News و Live Webcams را پس از این مدت بدون فعالیت متوقف می‌کند و یک پیام را در پنل نمایش می‌دهد. Live News تا وقتی صدایش روشن است به پخش ادامه می‌دهد.",
       "streamIdleStopNever": "هرگز",
       "liveNewsAutoplayLabel": "پخش خودکار اخبار زندهٔ",
       "liveNewsAutoplayDesc": "ویدیوی اخبار زندهٔ را بدون صدا به محض ظاهر شدن روی صفحه شروع می‌کند. این گزینه را خاموش کنید تا ویدیو تنها زمانی بارگذاری شود که خود آن را شروع کنید."
@@ -1751,8 +1907,7 @@
       "noRisks": "ریسک قابل‌توجهی شناسایی نشد",
       "levels": {
         "high": "بالا",
-        "medium": "متوسط",
-        "low": "پایین"
+        "medium": "متوسط"
       },
       "trend": "روند",
       "trends": {
@@ -1760,24 +1915,14 @@
         "deEscalating": "در حال کاهش تنش",
         "stable": "پایدار"
       },
-      "insufficientData": "داده ناکافی",
-      "unableToAssess": "ارزیابی سطح ریسک ممکن نیست.",
-      "enableDataSources": "برای شروع پایش، منابع داده را فعال کنید.",
-      "requiredDataSources": "منابع داده الزامی",
-      "optionalSources": "منابع اختیاری",
       "cachedCiiStatus": "شاخص بی‌ثباتی کشور ذخیره‌شده {{states}}",
       "sourceStates": {
         "degraded": "تنزل‌یافته",
         "stale": "منسوخ"
       },
-      "enableCoreFeeds": "فعال‌سازی خوراک‌های اصلی",
-      "waitingForData": "در انتظار داده...",
       "refresh": "بازخوانی",
-      "learningMode": "حالت یادگیری - {{minutes}} دقیقه تا اطمینان‌پذیری",
-      "noData": "بدون داده",
-      "enable": "فعال‌سازی",
       "convergenceMetric": "همگرایی",
-      "ciiDeviation": "انحراف شاخص بی‌ثباتی کشور",
+      "topCiiScore": "بالاترین امتیاز بی‌ثباتی کشور",
       "infraEvents": "رویدادهای زیرساختی",
       "highAlerts": "هشدارهای بالا",
       "dataFreshness": "تازگی داده",
@@ -1885,7 +2030,10 @@
       },
       "infoTooltip": "شناسایی‌های حرارتی ماهواره‌ای NASA FIRMS VIIRS در مناطق درگیری تحت پایش. شدت بالا = روشنایی بیش از 360K و اطمینان بیش از 80%.",
       "possibleExplosions": "{{count}} انفجار احتمالی شناسایی شد",
-      "explosionTooltip": "امضای حرارتی مطابق با انفجار (قدرت تابشی آتش >۸۰ مگاوات، روشنایی >۳۸۰ کلوین)"
+      "explosionTooltip": "امضای حرارتی مطابق با انفجار (قدرت تابشی آتش >۸۰ مگاوات، روشنایی >۳۸۰ کلوین)",
+      "agencyReports": "آتش‌سوزی‌های گزارش‌شده توسط سازمان‌ها",
+      "agencyDates": "تاریخ‌های سازمان",
+      "shownOfTotal": "نمایش {{shown}} از {{total}} رکورد آتش‌سوزی"
     },
     "ucdpEvents": {
       "stateBased": "دولتی",
@@ -1900,32 +2048,14 @@
       "infoTooltip": "<strong>رویدادهای درگیری مسلحانه</strong> داده‌های درگیری در سطح رویداد از دانشگاه اوپسالا (UCDP).<ul><li><strong>دولتی</strong>: دولت در برابر گروه شورشی</li><li><strong>غیردولتی</strong>: گروه مسلح در برابر گروه مسلح</li><li><strong>یک‌طرفه</strong>: خشونت علیه غیرنظامیان</li></ul>شمار کشته‌ها بهترین برآورد است (بازه کم-زیاد). موارد تکراری ACLED به‌طور خودکار حذف می‌شوند."
     },
     "giving": {
-      "activityIndex": "شاخص فعالیت",
-      "trend": "روند",
-      "estDailyFlow": "جریان روزانه برآوردی",
-      "cryptoDaily": "رمزارز روزانه",
       "tabs": {
         "platforms": "پلتفرم‌ها",
         "categories": "دسته‌ها",
-        "crypto": "رمزارز",
         "institutional": "نهادی"
       },
       "platform": "پلتفرم",
-      "dailyVol": "حجم روزانه",
-      "velocity": "سرعت",
-      "freshness": "داده",
-      "category": "دسته",
-      "share": "سهم",
-      "trending": "روند",
-      "dailyInflow": "ورودی ۲۴ساعته",
-      "wallets": "کیف‌پول‌ها",
-      "ofTotal": "% از کل",
-      "topReceivers": "بیشترین دریافت‌کنندگان",
       "oecdOda": "کمک‌های رسمی توسعه‌ای سازمان همکاری اقتصادی و توسعه",
-      "cafIndex": "شاخص CAF",
       "candidGrants": "کمک‌های Candid",
-      "dataLag": "تأخیر داده",
-      "infoTooltip": "<strong>Global Giving Activity Index</strong> Composite index tracking personal giving across crowdfunding platforms and crypto wallets.<ul><li><strong>Platforms</strong>: GoFundMe, GlobalGiving, JustGiving campaign sampling</li><li><strong>Crypto</strong>: On-chain charity wallet inflows (Endaoment, Giving Block)</li><li><strong>Institutional</strong>: OECD ODA, CAF World Giving Index, Candid grants</li></ul>Index is directional (not exact dollar amounts). Combines live sampling with published annual reports.",
       "benchmarkTitle": "معیارهای جهانی کمک‌رسانی",
       "benchmarkInfoTooltip": "<strong>معیارهای جهانی کمک‌رسانی</strong> ادعاهای منتشرشده پلتفرم‌ها و نهادها با دوره‌های منبع و وضعیت تأیید. اعداد سالانه تخمین هستند، نه فعالیت زنده.",
       "status": {
@@ -1950,6 +2080,7 @@
       "refugees": "پناهندگان",
       "asylumSeekers": "پناه‌جویان",
       "idps": "آوارگان داخلی",
+      "stateless": "بی‌تابعیت‌ها",
       "total": "مجموع",
       "origins": "مبدأها",
       "hosts": "میزبان‌ها",
@@ -1970,7 +2101,6 @@
       "latestChange": "آخرین تغییر",
       "accelerating": "در حال شتاب",
       "inDays": "در {{days}} روز",
-      "crossBorderNote": "درگاه داده‌های عملیاتی کمیسری سازمان ملل برای پناهندگان: افرادی که در هر بحران از مرزها عبور کردند، از آخرین گزارش‌های کشوری. موقعیت‌ها همپوشانی دارند، بنابراین آن‌ها جمع نمی‌شوند.",
       "last7And30": "۷ / ۳۰ روز گذشته",
       "staleReport": "گزارش قدیمی",
       "reported": "تعداد",
@@ -2030,8 +2160,10 @@
       "none": "یافته اطلاعاتی اخیری وجود ندارد",
       "monitoring": "در حال پایش",
       "scanning": "در حال پویش همبستگی‌ها و ناهنجاری‌ها...",
-      "reviewRecommended": "{{count}} یافته اطلاعاتی - بررسی توصیه می‌شود",
-      "count": "{{count}} یافته اطلاعاتی",
+      "reviewRecommended_one": "{{count}} یافته اطلاعاتی - بررسی توصیه می‌شود",
+      "reviewRecommended_other": "{{count}} یافته اطلاعاتی - بررسی توصیه می‌شود",
+      "count_one": "{{count}} یافته اطلاعاتی",
+      "count_other": "{{count}} یافته اطلاعاتی",
       "detected": "{{count}} شناسایی‌شده",
       "critical": "{{count}} بحرانی",
       "highPriority": "{{count}} با اولویت بالا",
@@ -2057,7 +2189,8 @@
         "minutesAgo": "{{count}} دقیقه پیش",
         "hoursAgo": "{{count}} ساعت پیش",
         "daysAgo": "{{count}} روز پیش"
-      }
+      },
+      "breakingAlertsNotSaved": "ذخیره ممکن نشد. داده‌های سایت را برای این سایت مجاز کنید یا فضای ذخیره‌سازی مرورگر را آزاد کنید، سپس دوباره امتحان کنید."
     },
     "countryTimeline": {
       "now": "اکنون",
@@ -2122,7 +2255,6 @@
       "divested": "واگذارشده",
       "asset": "دارایی",
       "country": "کشور",
-      "sector": "بخش",
       "investment": "سرمایه‌گذاری",
       "year": "سال",
       "noMatch": "سرمایه‌گذاری‌ای با این فیلترها مطابقت ندارد",
@@ -2351,8 +2483,11 @@
       "infoTooltip": "<strong>شاخص واقعی بیگ‌مک</strong> شاخص بیگ‌مک اکونومیست برابری قدرت خرید را با مقایسه قیمت همبرگر مک‌دونالد در کشورها می‌سنجد. با انتشار داده‌های جدید (فصلی/سالانه) به‌روز می‌شود."
     },
     "fuelPrices": {
+      "unit": "دلار آمریکا/لیتر",
       "infoTooltip": "<strong>قیمت‌های سوخت</strong> قیمت‌های خردهفروشی برای بنزین و گازوئیل در بیش از ۳۰ کشور، نرمال‌شده به دلار آمریکا برای هر لیتر برای مقایسه. قیمت‌ها از برنامه‌های داده باز دولتی رسمی تأمین شده و هفتگی به‌روز می‌شوند. ارزان‌ترین و گران‌ترین کشورها برجسته‌شده‌اند. تغییر هفته‌به‌هفته زمانی نشان داده می‌شود که داده‌های هفته قبل در دسترس باشند.",
-      "countries": "کشور"
+      "countries": "کشور",
+      "observedStale": "{{date}}، {{days}} روز پیش",
+      "monthlyMean": "میانگین {{month}}"
     },
     "faoFoodPriceIndex": {
       "infoTooltip": "<strong>شاخص قیمت مواد غذایی FAO</strong> شاخص قیمت مواد غذایی سازمان خواربار و کشاورزی سازمان ملل متحد قیمت‌های صادراتی بین‌المللی را برای سبد کالاهای غذایی (حبوبات، لبنیات، گوشت، روغن‌ها، شکر) پایش می‌کند (پایه ۲۰۱۴–۲۰۱۶=۱۰۰). ماهانه در اولین جمعه هر ماه به‌روز می‌شود.",
@@ -2375,10 +2510,8 @@
       "closePanel": "بستن پنل",
       "collapsePanel": "جمع کردن پنل",
       "expandPanel": "باز کردن پنل",
-      "addPanel": "افزودن پنل"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "برچسب‌های نقشه برای ویتنامی فعلاً به انگلیسی نمایش داده می‌شوند."
+      "addPanel": "افزودن پنل",
+      "addPanelsMore": "افزودن پنل‌ها ({{count}} مورد دیگر)"
     },
     "internetDisruptions": {
       "noOutages": "قطعی فعالی شناسایی نشد",
@@ -2387,7 +2520,33 @@
       "byProtocol": "پروتکل حمله",
       "byVector": "بردار حمله",
       "topTargets": "کشورهای اصلی هدف",
-      "infoTooltip": "<strong>اختلالات اینترنت</strong> قطعی‌های لحظه‌ای اینترنت، حملات DDoS و ناهنجاری‌های ترافیک از پایش شبکه جهانی:<ul><li><strong>قطعی‌ها</strong>: خرابی‌های اتصال شناسایی‌شده با BGP به تفکیک کشور</li><li><strong>DDoS</strong>: گزارش حملات حجمی به تفکیک پروتکل و بردار</li><li><strong>ناهنجاری‌ها</strong>: الگوهای غیرعادی ترافیک از Cloudflare Radar</li></ul>"
+      "infoTooltip": "<strong>قطعی‌های اینترنتی</strong> قطعی‌های اینترنتی در زمان واقعی، حملات DDoS و ناهنجاری‌های ترافیکی از نظارت شبکه جهانی:<ul><li><strong>قطعی‌ها</strong>: گزارش‌های قطعی از Cloudflare Radar بر اساس کشور، مقایسه‌شده با اندازه‌گیری‌های قابل دسترسی IODA هنگام دستیابی به داده‌های IODA</li><li><strong>DDoS</strong>: گزارش‌های حملات حجمی براساس پروتکل و بردار</li><li><strong>ناهنجاری‌ها</strong>: الگوهای ترافیکی غیرمعمول از Cloudflare Radar</li></ul>",
+      "ioda": {
+        "title": "Cloudflare Radar در برابر IODA",
+        "radarNationwide": "Radar: سراسری",
+        "radarRegional": "Radar: منطقه‌ای",
+        "radarNone": "در Radar نیست",
+        "band": {
+          "normal": "IODA: عادی",
+          "degraded": "IODA: کاهش یافته",
+          "outage": "IODA: قطع",
+          "blackout": "IODA: قطع کامل",
+          "unmeasured": "IODA: اندازه‌گیری نشده"
+        },
+        "verdict": {
+          "agree": "هر دو منبع قطع را تایید می‌کنند",
+          "disagree": "منابع مختلف نظر دارند: IODA کشور را قابل دسترس می‌بیند",
+          "partial": "IODA تنها افت کوچکی را می‌بیند",
+          "regional": "قطع منطقه‌ای؛ IODA کل کشور را اندازه‌گیری می‌کند",
+          "iodaOnly": "IODA افتی را می‌بیند که Cloudflare Radar گزارش نمی‌دهد",
+          "unmeasured": "IODA برای این کشور اندازه‌گیری فعلی ندارد"
+        },
+        "ratio": "دسترس‌پذیری {{pct}}% از میانه ۲۸ روزه",
+        "allNormal": "IODA تمام {{count}} کشور اندازه‌گیری‌شده را قابل دسترس می‌بیند",
+        "noneInFocus": "هیچ قطع IODA یا Radar در کشورهای فوکوس‌شده نیست",
+        "caveat": "IODA آخرین خواندن هر کشور را با میانه 28 روزه‌اش مقایسه می‌کند. خاموشی که هفته‌ها طول بکشد به خط پایه تبدیل شده و به‌عنوان طبیعی خوانده می‌شود.",
+        "attribution": "منبع: IODA، Georgia Tech · به‌روز‌شده {{time}}"
+      }
     },
     "serviceStatus": {
       "infoTooltip": "<strong>وضعیت سرویس‌ها</strong> وضعیت عملیاتی زنده پلتفرم‌های ابری اصلی، زیرساخت مالی و سرویس‌های حیاتی اینترنت. برگرفته از صفحه‌های وضعیت رسمی (AWS، Azure، GCP، Cloudflare، بورس‌ها). حوادث ممکن است نشانه اختلالات گسترده‌تر باشند.",
@@ -2403,31 +2562,6 @@
         "comm": "ارتباطات",
         "ai": "AI",
         "saas": "SaaS"
-      }
-    },
-    "verification": {
-      "title": "چک‌لیست راستی‌آزمایی اطلاعات",
-      "hint": "بر پایه چارچوب OSH از Bellingcat",
-      "verdicts": {
-        "verified": "تأییدشده",
-        "likely": "احتمالاً معتبر",
-        "uncertain": "نامطمئن",
-        "unreliable": "غیرقابل اعتماد"
-      },
-      "notesTitle": "یادداشت‌های راستی‌آزمایی",
-      "noNotes": "یادداشتی اضافه نشده",
-      "addNotePlaceholder": "افزودن یادداشت راستی‌آزمایی...",
-      "add": "افزودن",
-      "resetChecklist": "بازنشانی چک‌لیست",
-      "checks": {
-        "recency": "تازگی زمان تأیید شد",
-        "geolocation": "مکان تأیید شد",
-        "source": "منبع اصلی شناسایی شد",
-        "crossref": "با منابع دیگر تطبیق داده شد",
-        "noAi": "بدون آثار تولید با AI",
-        "noRecrop": "تصاویر بازیافتی/قدیمی نیست",
-        "metadata": "فراداده تأیید شد",
-        "context": "زمینه مشخص شد"
       }
     },
     "liveNews": {
@@ -2487,7 +2621,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>اخبار اقلیمی</strong> تازه‌ترین اطلاعات محیط‌زیستی و اقلیمی از Carbon Brief، UNEP، NASA، The Guardian و دیگر منابع معتبر. هر ۳۰ دقیقه به‌روز می‌شود.",
-      "loadError": "اخبار اقلیمی موقتاً در دسترس نیست"
+      "loadError": "اخبار اقلیمی موقتاً در دسترس نیست",
+      "restoreOriginal": "بازگرداندن متن اصلی",
+      "translate": "ترجمه"
     },
     "chatAnalyst": {
       "infoTooltip": "<strong>تحلیلگر WM</strong> تحلیلگر AI با زمینه زنده در حوزه‌های ژئوپلیتیک، بازار، نظامی و اقتصادی. مبتنی بر Claude با داده‌های لحظه‌ای تزریق‌شده از خوراک‌های فعال WorldMonitor."
@@ -2581,6 +2717,7 @@
       "infoTooltip": "<strong>شاخص تنش مالی</strong> نسبت World Monitor اوراق قرضه پرریسک به اوراق خزانه بلندمدت، تعدیل‌شده برای نوسان‌پذیری سهام و گسترش اوراق قرضه پرریسک: (HYG / TLT) / (VIX × گسترش اوراق قرضه پرریسک / 100). این شاخص تنش مالی فدرال رزرو کنزاس سیتی نیست. خواندن ۱/۵ یا بالاتر تنش پایین است؛ کمتر از ۰/۳ تنش بالا است.",
       "title": "شاخص تنش مالی",
       "usFsiValue": "مقدار شاخص تنش مالی آمریکا",
+      "asOf": "تا تاریخ {{date}}",
       "cissTitle": "EU CISS (تنش سیستمی منطقه یورو)",
       "cissStale": "بانک مرکزی اروپا مقدار جدیدتری منتشر نکرده‌است — این خواندن ممکن است منسوخ باشد.",
       "notAvailable": "N/A",
@@ -2690,7 +2827,13 @@
       "headline": "خلاصه‌های روزانه هوش مصنوعی از طریق ایمیل یا Slack",
       "tagline": "به‌علاوه WM Analyst، قوانین هشدار و MCP برای Claude",
       "cta": "ارتقا به Pro ←",
-      "dismiss": "نادیده گرفتن"
+      "dismiss": "نادیده گرفتن",
+      "promoBadge": "تمدید جمعه سیاه",
+      "promoHeadline": "{{savings}}% تخفیف Pro برای سال اول",
+      "promoTagline": "{{perMonth}} در ماه به جای {{monthly}}، با صورتحساب سالانه. لغو در هر زمان. تا {{date}} پایان می‌یابد.",
+      "promoHeadlineYearlyOnly": "{{percent}}% تخفیف Pro سالانه برای سال اول",
+      "promoTaglineYearlyOnly": "لغو در هر زمان. تاریخ پایان {{date}}.",
+      "promoCta": "دریافت پیشنهاد"
     },
     "billingState": {
       "onHoldDesc": "پرداخت ناموفق بود. روش پرداخت خود را به‌روزرسانی کنید تا دسترسی ویژه بازیابی شود.",
@@ -2716,6 +2859,9 @@
       "retry": "دوباره تلاش کنید",
       "retrying": "در حال تلاش مجدد…",
       "dismiss": "نادیده گرفتن"
+    },
+    "checkoutPendingBanner": {
+      "message": "نتوانستیم پرداخت شما را تأیید کنیم. اگر آن را تأیید کرده‌اید، طرح شما به‌طور خودکار آغاز می‌شود. در غیر این صورت، دوباره تلاش کنید."
     },
     "proActivation": {
       "badge": "PRO",
@@ -2837,7 +2983,7 @@
       "footer": {
         "updated": "به‌روزشده {{time}}",
         "dataset": "مجموعه داده {{date}}",
-        "source": "منبع: Office of Foreign Assets Control · GAC SEMA"
+        "source": "منبع: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} جدید",
@@ -2925,7 +3071,21 @@
       "saved": "آخرین به‌روزرسانی شناخته‌شده {{time}} · در حال بررسی به‌روزرسانی‌ها",
       "savedOffline": "آخرین به‌روزرسانی شناخته‌شده {{time}} · آفلاین",
       "localSignals": "بر اساس سیگنال‌های بارگذاری‌شده در داشبورد",
-      "emptySaved": "در آخرین به‌روزرسانی شناخته‌شده همگرایی وجود نداشت."
+      "emptySaved": "در آخرین به‌روزرسانی شناخته‌شده همگرایی وجود نداشت.",
+      "signalTypes": {
+        "militaryFlight": "پرواز نظامی",
+        "militaryVessel": "شناور نظامی",
+        "aisGap": "قطع AIS",
+        "conflictEvent": "رویداد درگیری",
+        "escalationOutage": "قطع ارتباطات",
+        "newsSeverity": "اخبار جدی",
+        "sanctionsNews": "اخبار تحریم",
+        "marketMove": "حرکت بازار",
+        "commoditySpike": "جهش کالا",
+        "earthquake": "زلزله",
+        "infraOutage": "قطع زیرساخت",
+        "other": "سیگنال"
+      }
     },
     "thermalEscalation": {
       "title": "تشدید حرارتی",
@@ -3365,6 +3525,90 @@
       },
       "warningAge": "از نخستین هشدارِ همچنان فعال",
       "days": "{{amount}} روز"
+    },
+    "externalNavigation": {
+      "blocked": "مرورگر شما برگه جدید را مسدود کرد.",
+      "openLink": "باز کردن {{host}}"
+    },
+    "mediaPerspective": {
+      "tooltip": "کدام نوع رسانه‌ها هر خبر را پوشش دادند، کدام‌ها نه، و رسانه‌های هر کشور یک کشور انتخاب‌شده را چگونه پوشش دادند.",
+      "tabStories": "خبرها",
+      "tabCountries": "کشورها",
+      "outletCount": "رسانه‌ها: {{count}}",
+      "headlineCount": "تیترها: {{count}}",
+      "groups": {
+        "state": "رسانه‌های وابسته به دولت",
+        "wire": "خبرگزاری‌ها",
+        "mainstream": "رسانه‌های خبری بزرگ",
+        "official": "دولت و منابع رسمی",
+        "specialist": "رسانه‌های تخصصی و تحلیلی",
+        "other": "سایر رسانه‌ها یا بررسی‌نشده"
+      },
+      "loadingStories": "در حال بارگیری پوشش از خوراک‌های خبری…",
+      "noStories": "هنوز هیچ خبری از سوی ۳ رسانه یا بیشتر پوشش داده نشده است.",
+      "storyMethodCluster": "هر خبر تیترهای یک خوشهٔ خبری را گرد هم می‌آورد. فقط خبرهایی نمایش داده می‌شوند که ۳ رسانهٔ مختلف یا بیشتر پوشش داده‌اند.",
+      "storyMethodGroups": "گروه‌های رسانه‌ای از فهرست منابع بررسی‌شدهٔ WorldMonitor می‌آیند: اول وابستگی به دولت، سپس نوع رسانه.",
+      "storyMethodNoCoverage": "«بدون پوشش» گروه‌هایی را نشان می‌دهد که خبرهای جاری دیگر را پوشش دادند اما این خبر را نه.",
+      "storyMethodWording": "«واژه‌گزینی متفاوت» تیتری را نشان می‌دهد که چند واژه به کار برده که هیچ رسانهٔ دیگری برای همان خبر به کار نبرده است. فقط تیترهای زبان اصلی خبر مقایسه می‌شوند.",
+      "coveredBy": "پوشش‌دهندگان",
+      "noCoverageFrom": "بدون پوشش از",
+      "differentWording": "واژه‌گزینی متفاوت",
+      "uniqueWords": "واژه‌هایی که فقط این رسانه به کار برد: {{terms}}",
+      "chooseCountryPrompt": "کشوری را انتخاب کنید تا ببینید رسانه‌های هر کشور آن را چگونه پوشش دادند.",
+      "readingCountry": "در حال خواندن پوشش {{country}}…",
+      "countryUnavailable": "اکنون نمی‌توان پوشش این کشور را خواند.",
+      "tryAgain": "تلاش دوباره",
+      "countryCovered": "کشور پوشش‌داده‌شده",
+      "chooseCountry": "انتخاب کشور",
+      "outletsFrom": "رسانه‌ها از",
+      "allCountries": "همهٔ کشورها",
+      "partial": "برخی خوراک‌ها بارگیری نشدند. این نما ناقص است.",
+      "noOutletCovered": "هیچ رسانه‌ای در این بازه {{country}} را پوشش نداد.",
+      "framingNotLabelled": "چارچوب‌بندی هنوز برچسب نخورده است.",
+      "outletCountry": "کشور رسانه: {{country}}",
+      "notRecorded": "ثبت نشده",
+      "audienceDomestic": "مخاطب داخلی",
+      "audienceInternational": "مخاطب بین‌المللی",
+      "audienceUnknown": "مخاطب ثبت نشده",
+      "framing": "چارچوب‌بندی: {{counts}}",
+      "framingFavorable": "موافق: {{count}}",
+      "framingNeutral": "بی‌طرف: {{count}}",
+      "framingCritical": "انتقادی: {{count}}",
+      "framingHostile": "خصمانه: {{count}}",
+      "framingUnlabeled": "بدون برچسب: {{count}}",
+      "noCoverageFromCountries": "بدون پوشش از رسانه‌های",
+      "chooseRegionHint": "انتخاب کنید رسانه‌ها از کجا باشند تا ببینید کدام کشورها پوششی نداشتند.",
+      "unattributed": "تیترهای رسانه‌هایی که کشور مبدأ آن‌ها ثبت نشده: {{count}}.",
+      "countryMethodScope": "تیترهای {{hours}} ساعت گذشته که به {{country}} اشاره دارند، دسته‌بندی‌شده بر اساس کشور مبدأ رسانه و مخاطبی که برایش می‌نویسد.",
+      "countryMethodFeeds": "خوراک‌های خوانده‌شده: {{cached}} از {{total}}.",
+      "countryMethodLabels": "برچسب‌های چارچوب‌بندی: {{method}}.",
+      "countryMethodNoLabels": "برچسب‌های چارچوب‌بندی: هنوز هیچ.",
+      "howBuilt": "این نما چگونه ساخته می‌شود",
+      "upgrade": "ارتقا به Pro",
+      "gateDescription": "پوشش کشوری بخشی از Pro است. ببینید رسانه‌های هر کشور هر کشوری را چگونه پوشش دادند و از کجا پوششی نبود.",
+      "noOutletFromRegion": "هیچ رسانه‌ای از {{region}} در این بازه {{country}} را پوشش نداد.",
+      "intlOrganisations": "سازمان‌های بین‌المللی",
+      "checkingPlan": "در حال بررسی طرح شما…",
+      "storyMethodSharedWording": "«متن یکسان» پنج کلمه یا بیشتر را نشان می‌دهد که پشت سر هم در تیترهای تحریریه‌های مختلف آمده‌اند. وقتی رویترز، AP یا AFP هم همین کلمات را به کار برده باشند، یا تیتری یکی از آن‌ها را منبع بداند، متن خبرگزاری است. تطابق فقط نشان می‌دهد که کلمات یکسان‌اند، نه دلیل آن را.",
+      "sameWording": "متن یکسان",
+      "sameWordingWire": "متن خبرگزاری، رسانه‌ها: {{count}}",
+      "sameWordingUnrelated": "رسانه‌های نامرتبط: {{count}}",
+      "audienceDiaspora": "مخاطبان دیاسپورا"
+    },
+    "widgetBuilder": {
+      "loadFailed": "باز کردن سازنده ویجت ممکن نشد. صفحه را دوباره بارگذاری کرده و دوباره تلاش کنید."
+    },
+    "ukraineSirens": {
+      "checking": "درحال بررسی هشدارهای هوای اوکراین...",
+      "noAlerts": "هیچ هشدار فعالی در {{total}} منطقه تحت نظارت نیست",
+      "unavailable": "خوراک آژیر در دسترس نیست",
+      "reasonStale": "زمان‌مهر خوراک بالادستی بیش از ۱۰ دقیقه قدیمی است — وضعیت امن نشان داده نمی‌شود.",
+      "reasonFrozen": "خوراک هشدار بالادستی به نظر متوقف شده است (بدون هشدار فعال جدید در بیش از ۲۴ ساعت).",
+      "reasonOffline": "امکان دسترسی به خوراک هشدارهای هوای اوکراین وجود ندارد.",
+      "activeSirens": "{{count}} از {{total}} منطقه تحت هشدار هوای",
+      "clearing": "پاک‌سازی",
+      "justNow": "همین الآن",
+      "infoTooltip": "<strong>آژیر هوای اوکراین</strong><br>هشدارهای هوای اوکراین به تفکیک استان از طریق Ubilling Aerial Alerts، هر ۱۵ ثانیه به‌روزرسانی می‌شود.<br><br>شامل هشدارهای ثابت سال ۲۰۲۲ نمی‌شود (استان لوهانسک، سواستوپل، کریمه) و هشدارهای پاک‌شده را برای ۹۰ ثانیه نگه می‌دارد تا از چشمک‌زنی جلوگیری شود."
     }
   },
   "popups": {
@@ -3559,7 +3803,11 @@
       "health": {
         "evidence": "شواهد سلامت"
       },
-      "description": "کابل مخابراتی زیردریایی حامل ترافیک بین‌المللی اینترنت. این کابل‌های فیبر نوری ستون فقرات اتصال جهانی اینترنت هستند و بیش از 95% داده‌های بین‌قاره‌ای را منتقل می‌کنند."
+      "description": "کابل مخابراتی زیردریایی حامل ترافیک بین‌المللی اینترنت. این کابل‌های فیبر نوری ستون فقرات اتصال جهانی اینترنت هستند و بیش از 95% داده‌های بین‌قاره‌ای را منتقل می‌کنند.",
+      "history": "آخرین فعالیت گزارش‌شده توسط NGA",
+      "routeHistory": "سابقه مسیر · کابل تأیید نشده",
+      "routeNotice": "اطلاعیه مسیر · کابل تأیید نشده",
+      "countryContext": "اختلال در کشور · علت تأیید نشده"
     },
     "repairShip": {
       "note": "ردیابی شناور تعمیراتی نشان‌دهنده استقرار فعال به سوی محل خرابی است.",
@@ -3634,10 +3882,10 @@
     "fatalities": "کشته‌شدگان",
     "actors": "بازیگران",
     "near": "نزدیک",
-    "moreEvents": "رویداد دیگر",
     "monitoring": "در حال پایش",
     "viewUSGS": "مشاهده در USGS",
     "viewNRCan": "مشاهده در Earthquakes Canada",
+    "viewEMSC": "مشاهده در EMSC",
     "expired": "منقضی‌شده",
     "timeAgo": {
       "s": "{{count}} ثانیه پیش",
@@ -3682,7 +3930,11 @@
         "sourceDate": "تاریخ انتشار منبع",
         "metadataReviewedAt": "تاریخ بررسی فراداده",
         "firstOperationalDate": "تاریخ آغاز بهره‌برداری (مجموعه داده)",
-        "freshness": "نسخه ذخیره‌شده مجموعه داده. وضعیت و مشخصات فعلی ممکن است تغییر کرده باشند."
+        "freshness": "نسخه ذخیره‌شده مجموعه داده. وضعیت و مشخصات فعلی ممکن است تغییر کرده باشند.",
+        "leadSponsor": "حامی اصلی (Sovereign AI Index)",
+        "budget": "بودجه پروژه اعلام‌شده",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "مجموعه‌داده مراکز داده Epoch AI Frontier"
       },
       "status": {
         "existing": "عملیاتی",
@@ -3696,20 +3948,16 @@
       "sector": "بخش",
       "attribution": "داده: Epoch AI GPU Clusters",
       "chips": "تراشه",
-      "cluster": {
-        "title": "{{count}} مرکز داده",
-        "totalChips": "کل تراشه‌ها",
-        "totalPower": "کل توان",
-        "operational": "عملیاتی",
-        "planned": "برنامه‌ریزی‌شده",
-        "moreDataCenters": "+ {{count}} مرکز داده دیگر",
-        "sampledSites": "نمایش فهرستی نمونه از {{count}} سایت."
-      },
       "sectors": {
         "private": "خصوصی",
         "public": "دولتی",
         "publicPrivate": "دولتی/خصوصی"
-      }
+      },
+      "attributionSovereign": "داده‌ها: CNAS Sovereign AI Index",
+      "attributionBoth": "داده: Epoch AI GPU Clusters، CNAS Sovereign AI Index",
+      "attributionFrontier": "داده: مراکز داده Epoch AI Frontier",
+      "attributionFrontierSovereign": "داده: مراکز داده Epoch AI Frontier، CNAS Sovereign AI Index",
+      "h100Equivalent": "معادل H100 (تخمینی)"
     },
     "startupHub": {
       "tiers": {
@@ -3883,13 +4131,23 @@
     },
     "financialCenter": {
       "gfciRank": "رتبه GFCI",
-      "specialties": "تخصص‌ها"
+      "specialties": "تخصص‌ها",
+      "types": {
+        "global": "جهانی",
+        "regional": "منطقه‌ای",
+        "offshore": "خارج‌ساحلی"
+      }
     },
     "centralBank": {
       "currency": "واحد پول"
     },
     "commodityHub": {
-      "commodities": "کالاها"
+      "commodities": "کالاها",
+      "types": {
+        "exchange": "بورس",
+        "port": "بندر",
+        "refinery": "پالایشگاه"
+      }
     },
     "iranEvent": {
       "relatedEvents": "رویدادهای مرتبط"
@@ -3936,13 +4194,16 @@
       "unknown": "نامشخص",
       "critical": "بحرانی",
       "high": "زیاد",
+      "veryHigh": "بسیار زیاد",
       "medium": "متوسط",
       "low": "کم",
+      "veryLow": "بسیار کم",
       "elevated": "افزایش‌یافته",
       "normal": "عادی",
       "spike": "جهش",
       "watch": "زیر نظر",
-      "stable": "پایدار"
+      "stable": "پایدار",
+      "confirmed": "تایید شده"
     },
     "statusValues": {
       "active": "فعال",
@@ -3974,7 +4235,10 @@
       "operational": "عملیاتی",
       "reduced": "کاهش‌یافته",
       "offline": "غیرفعال",
-      "disputed": "مورد اختلاف"
+      "disputed": "مورد اختلاف",
+      "flowing": "در جریان",
+      "cancelled": "لغو شده",
+      "closed": "بسته شده"
     },
     "aptTactics": {
       "reconnaissance": "شناسایی",
@@ -4130,7 +4394,6 @@
         "conflictSince": "درگیری از",
         "peaceAgreements": "توافق‌های صلح",
         "recordedFatalities": "تلفات ثبت‌شده",
-        "totalFatalities": "کل تلفات",
         "operationalSince": "در حال بهره‌برداری از",
         "treaties": "معاهده‌ها",
         "iaeaStatus": "وضعیت آژانس بین‌المللی انرژی اتمی",
@@ -4355,6 +4618,53 @@
         "death": "مرگ‌ها",
         "encounter": "مواجهه‌ها"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "خبر فوری",
+      "high": "فعالیت بالا",
+      "elevated": "فعالیت افزایش‌یافته",
+      "recent": "نام‌بردن‌های اخیر"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "شرکتی",
+        "academic": "دانشگاهی",
+        "government": "دولتی",
+        "nonprofit": "غیرانتفاعی",
+        "industry": "صنعتی",
+        "researchInstitute": "موسسه تحقیقاتی"
+      },
+      "founded": "تأسیس‌شده",
+      "parent": "نهاد مادری",
+      "focusAreas": "حوزه‌های تمرکز",
+      "labsCount": "{{count}} آزمایشگاه"
+    },
+    "cyberIncident": {
+      "countryTitle": "حملات سایبری گزارش شده در {{country}}",
+      "kinds": {
+        "breach": "نشت داده",
+        "ransomware": "باج‌افزار",
+        "ddos": "حمله DDoS",
+        "intrusion": "نفوذ",
+        "other": "حمله سایبری"
+      },
+      "firstReported": "اولین گزارش",
+      "lastReported": "آخرین گزارش",
+      "sources": "عناوین منابع",
+      "countryLevel": "هیچ سازمان منفردی به این نشانگر اختصاص داده نشده است.",
+      "method": "یک مدل زبانی قربانی و نوع حمله را از این عناوین خبری و خلاصه‌های آن‌ها خوانده است. نشانگر بر روی کشور قربانی نشان‌داده شده است، نه در یک آدرس."
+    },
+    "allDataCenter": {
+      "title": "مرکز داده",
+      "unnamed": "مرکز داده بی‌نام",
+      "operator": "اپراتور",
+      "country": "کشور",
+      "itPower": "توان IT",
+      "powerSource": "451 Research",
+      "noteOsm": "نقشه‌برداری شده توسط داوطلبان OpenStreetMap. پوشش کشوری نابرابر است و یک لیست‌بندی در اینجا نمی‌گوید که چه چیزی در داخل اجرا می‌شود.",
+      "note451": "موقعیت از یک مجموعه داده تحقیقاتی؛ آن نام ندارد. پوشش کشوری نابرابر است.",
+      "viewOnOsm": "مشاهده در OpenStreetMap",
+      "dataset": "مجموعه داده PNNL Global Data Center Environmental Footprint (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4443,12 +4753,16 @@
     "indexFell": "شاخص بی‌ثباتی از {{from}} به {{to}} کاهش یافت ({{change}}). عامل: {{driver}}",
     "geoAlert": "هشدار جغرافیایی: {{location}}",
     "cascadeAlert": "هشدار آبشاری زیرساخت",
-    "infraAlert": "هشدار زیرساخت: {{name}}",
-    "countriesAffected": "{{count}} کشور متأثر، بیشترین اثر: {{impact}}",
     "alert": "هشدار: {{location}}",
     "multipleRegions": "چند منطقه",
     "trending": "«{{term}}» پرطرفدار - {{count}} اشاره در {{hours}} ساعت",
-    "eventsDetected": "{{count}} رویداد در منطقه شناسایی شد ({{lat}}°، {{lon}}°)"
+    "eventsDetected": "{{count}} رویداد شناسایی شد: {{types}} ({{lat}}°، {{lon}}°)",
+    "eventTypes": {
+      "protest": "اعتراضات",
+      "military_flight": "پروازهای نظامی",
+      "military_vessel": "شناورهای نیروی دریایی",
+      "earthquake": "فعالیت لرزه‌ای"
+    }
   },
   "intel": {
     "topics": {
@@ -4523,7 +4837,6 @@
     "security": "فعالیت نظامی",
     "information": "اطلاعات",
     "shareStory": "اشتراک‌گذاری خبر",
-    "exportImage": "خروجی تصویر",
     "exportPdf": "خروجی PDF",
     "new": "جدید",
     "live": "زنده",
@@ -4537,6 +4850,11 @@
     "all": "همه",
     "dismiss": "نادیده گرفتن"
   },
+  "telegramReconnect": {
+    "label": "اعلان‌های تلگرام",
+    "message": "ارسال خلاصه‌ها در تلگرام متوقف شده است. گفت‌وگوی خود را در تنظیمات اعلان‌ها تأیید کنید.",
+    "action": "اتصال دوباره به تلگرام"
+  },
   "connectivity": {
     "offlineCached": "آفلاین — نمایش داده‌های ذخیره‌شده از {{freshness}}.",
     "offlineUnavailable": "آفلاین — داده زنده در حال حاضر در دسترس نیست.",
@@ -4544,9 +4862,6 @@
   },
   "preferences": {
     "display": "نمایش",
-    "intelligence": "اطلاعات",
-    "media": "رسانه",
-    "panels": "پنل‌ها",
     "dataAndCommunity": "داده و جامعه",
     "theme": "پوسته",
     "themeDesc": "حالت خودکار از تنظیمات سیستم شما پیروی می‌کند.",
@@ -4604,7 +4919,9 @@
         "lapsed": "طرح Pro حساب فعال نیست.",
         "unavailable": "نتوانست به World Monitor دسترسی پیدا کند تا این کلید را بررسی کند. بعداً دوباره سعی کنید."
       }
-    }
+    },
+    "productAnalytics": "تحلیل محصول",
+    "productAnalyticsDesc": "ثبت بازدیدهای صفحه و استفاده از ویژگی‌ها تا بتوانیم ببینیم چه چیزی کار می‌کند. هنگام ورود، رویدادها شناسه حساب و طرح شما را شامل می‌شوند. این را خاموش کنید تا تمام تحلیل محصول متوقف شود؛ حساب وارد شده انتخاب را در هر دستگاه نگاه می‌دارد."
   },
   "premium": {
     "pro": "PRO",
@@ -4616,10 +4933,10 @@
     "features": {
       "orefSirens1": "هشدارهای لحظه‌ای موشک و راکت اسرائیل",
       "orefSirens2": "نقشه‌برداری مناطق آژیر با طبقه‌بندی تهدید",
-      "telegramIntel1": "کانال‌های اطلاعاتی منبع‌باز تلگرام منتخب",
-      "telegramIntel2": "به‌روزرسانی‌های تقریباً لحظه‌ای درگیری و ژئوپلیتیک",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "هشدارهای هوای بلادرنگ اوکراین به تفکیک استان",
+      "ukraineSirens2": "خوراک Kyiv با آگاهی DST و محافظت‌های قدیمی و متوقف‌شدگی"
     }
   },
   "contextMenu": {
@@ -4631,7 +4948,7 @@
   "auth": {
     "signIn": "ورود",
     "createAccount": "ایجاد حساب",
-    "freeReason": "رایگان: ذخیره چیدمان، دنبال کردن کشورها، هشدارها",
+    "freeReason": "رایگان: ذخیره چیدمان و هشدارها",
     "settings": "تنظیمات",
     "planBilling": "طرح و صورتحساب",
     "passkeyOffer": {}
@@ -4735,7 +5052,8 @@
     "resilienceMissing": "تاب‌آوری در دسترس نیست",
     "noEvents": "برای این تاریخ تیتر منتخبی ثبت نشده است. این به معنای رخ ندادن رویداد نیست.",
     "unlock90": "۹۰ روز را با Pro باز کنید",
-    "unlock365": "۳۶۵ روز را با طرح API باز کنید"
+    "unlock365": "۳۶۵ روز را با طرح API باز کنید",
+    "snapshotNoteWithTime": "تصویر روزانه ({{time}} UTC) · شاخص بی‌ثباتی زنده در بالا در طول روز به‌روزرسانی می‌شود."
   },
   "layerExplanation": {
     "labels": {
@@ -5016,6 +5334,38 @@
           "2": "وضعیت تازگی داده‌ها",
           "3": "Intelligence Brief"
         }
+      },
+      "fires": {
+        "category": "رویدادهای طبیعی",
+        "purpose": "ناهنجاری‌های حرارتی فعال ماهواره‌ای و تشخیص آتش‌سوزی‌ها را نمایش می‌دهد تا آتش‌سوزی‌های بزرگ، مشعل‌های صنعتی و آتش‌سوزی‌های نزدیک به درگیری‌ها شناسایی شوند.",
+        "source": "داده‌های حرارتی ماهواره‌ای NASA FIRMS همراه با خوراک‌های آتش‌سوزی CWFIS کانادا و بریتیش کلمبیا از طریق سرویس seed-fire-detections.",
+        "freshness": "هر ۱۰ دقیقه از NASA FIRMS و نهادهای آتش‌سوزی به‌روزرسانی می‌شود؛ گذرهای ماهواره‌ای از چند دقیقه تا چند ساعت تأخیر دارند.",
+        "confidence": "تشخیص‌های با توان تابشی بالا سیگنال‌های حرارتی معتبری هستند، اما ماهواره‌ها بدون زمینه محلی بین آتش‌سوزی جنگل، سوزاندن کشاورزی یا مشعل صنعتی تفکیک نمی‌کنند.",
+        "limitations": {
+          "0": "نقشه حداکثر ۵۰۰ تشخیص را در هر به‌روزرسانی نمایش می‌دهد؛ در صورت محدود شدن، ردیف لایه تعداد نمایش‌داده‌شده از کل را نشان می‌دهد.",
+          "1": "پوشش ابر ضخیم، دود غلیظ یا فاصله بین گذرهای مداری می‌تواند تشخیص آتش‌سوزی فعال را به تأخیر بیندازد یا پنهان کند."
+        },
+        "related": {
+          "0": "لایه رویدادهای طبیعی",
+          "1": "لایه هشدارهای هواشناسی",
+          "2": "لایه ناهنجاری‌های اقلیمی"
+        }
+      },
+      "cyberIncidents": {
+        "category": "سایبر",
+        "purpose": "هر کشوری را مشخص می‌کند که در ۷ روز گذشته حمله به سازمانی در آن گزارش شده است: نشت داده، باج‌افزار، حملات DDoS و نفوذ. نشانگر قربانی را نشان می‌دهد، نه مهاجم را.",
+        "source": "عناوین خلاصه اخبار World Monitor که به عنوان سایبری طبقه‌بندی شده‌اند. یک مدل زبانی قربانی، کشور آن و نوع حمله را مشخص می‌کند، و هر نشانگر به عناوینی پیوند دارد که از آن سرچشمه گرفته است.",
+        "freshness": "هر ۳۰ دقیقه از خلاصه اخبار فعلی استخراج شده است. یک حادثه برای ۷ روز پس از آخرین گزارش آن باقی می‌ماند.",
+        "confidence": "برای شناخت سازمان‌ها و کشورهایی که به عنوان قربانیان در اخبار هستند خوب است. یک گزارش تنها زمانی نگاه داشته می‌شود که قربانی نام‌برده شده در عنوان یا خلاصه آن ظاهر شود.",
+        "limitations": {
+          "0": "نشانگر روی کشور قربانی قرار می‌گیرد و جابه‌جا می‌شود تا چند نشانگر جا شوند. موقعیت آن در داخل کشور معنایی ندارد.",
+          "1": "پوشش تابع خوراک‌های خبری است: حمله‌ای که در خلاصه عنوانی ندارد نمایش داده نمی‌شود و ادعای تأییدنشده تا پایان بازه‌اش باقی می‌ماند.",
+          "2": "گزارشی که از هیچ سازمانی نام نمی‌برد به‌صورت یک نشانگر در سطح کشور نمایش داده می‌شود."
+        },
+        "related": {
+          "0": "لایه تهدیدهای سایبری",
+          "1": "پنل اخبار امنیت سایبری"
+        }
       }
     },
     "fallback": {
@@ -5040,7 +5390,8 @@
     "current": "منبع بررسی شد",
     "reportedClaims": "گزارش‌های ناشر. ادعاها ممکن است همچنان در دست بررسی باشند.",
     "occurred": "رویداد",
-    "reported": "انتشار"
+    "reported": "انتشار",
+    "listed": "ثبت"
   },
   "panelVariants": {
     "finance": {
@@ -5301,7 +5652,8 @@
       "agoHours": "{{count}} ساعت پیش",
       "agoDays": "{{count}} روز پیش",
       "clear": "صاف",
-      "clouded": "ابر {{pct}}٪",
+      "cloudAtPoint": "ابر در نقطه",
+      "sceneCloud": "پوشش ابری صحنه {{pct}}%",
       "tabImage": "صحنه",
       "tabChange": "مقایسه",
       "metaAcquired": "ثبت",
@@ -5311,7 +5663,9 @@
       "metaScene": "ابر صحنه",
       "metaSun": "ارتفاع خورشید",
       "showCloudy": "شامل تاریخ‌های ابری ({{count}})",
-      "eventMark": "رویداد {{date}}"
+      "eventMark": "رویداد {{date}}",
+      "reportAnchor": "مبتنی بر نخستین گزارش · {{date}}",
+      "reportMark": "نخستین گزارش {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5445,7 +5799,7 @@
       "change": "تغییر مکان",
       "showUtc": "UTC",
       "showLocal": "وقت محلی",
-      "alert": "هشدار پیش از هر گذر داده‌باز از بالای نقطه، و با هر تصویر صاف جدید.",
+      "alert": "هشدار برای پنجره‌های تصویربرداری و تغییرات تأییدشده.",
       "alertCta": "تنظیم هشدار · Pro",
       "height": {
         "collapsed": "برگه جمع شده است. تا نیمه ارتفاع باز کنید",
@@ -5533,7 +5887,7 @@
       "clouded": "ابر در نقطه · {{pct}}%",
       "cloudShadow": "سایه در نقطه",
       "spotNotChecked": "ابر نقطه نامعلوم",
-      "sceneCloud": "صحنه {{pct}}% ابر · نقطه نامعلوم",
+      "sceneCloud": "پوشش ابری صحنه {{pct}}% · نقطه نامعلوم",
       "radar": "رادار · تحت تأثیر ابر نیست"
     },
     "tile": {
@@ -5551,17 +5905,29 @@
       "latest": "جدیدترین تصویر",
       "nextPass": "گذر بعدی",
       "noImage": "تصویر اخیری یافت نشد",
+      "noGeostationary": "تصویر زمین‌ثابتی پیرامون این هشدار یافت نشد",
       "noPass": "هیچ گذری تا ۷۲ ساعت آینده نیست",
       "openEvidence": "باز کردن شواهد",
       "compareEvent": "قبل / بعد",
       "compareEventLocked": "قبل / بعد · Pro",
+      "compareReport": "تصاویر پیرامون تاریخ گزارش",
+      "compareReportLocked": "تصاویر پیرامون تاریخ گزارش · Pro",
       "compareSearching": "در حال جست‌وجوی تصاویر پیش و پس از {{date}}…",
       "compareNoAfter": "هنوز تصویر صافی پس از {{date}} وجود ندارد.",
+      "predatesEvent": "پیش از آغاز این رویداد در {{date}} گرفته شده است",
       "compareNoAfterWindow": "در {{days}} روز پس از {{date}} تصویر صافی وجود ندارد.",
       "compareNoBefore": "تصویر صافی پیش از {{date}} در بازه آرشیو نیست.",
       "compareFailed": "جست‌وجوی آرشیو ناموفق بود. دوباره تلاش کنید.",
       "imageAlt": "نمای ماهواره‌ای از {{source}}",
       "unavailable": "تصاویر ماهواره‌ای بارگیری نشد.",
+      "evidenceWildfires": "گستره نوری و راداری سوختگی",
+      "evidenceFloods": "گستره آب با رادار (نفوذ از میان ابر)",
+      "evidenceFloodsOptical": "گستره آب نوری (رادار در دسترس نیست)",
+      "evidenceStorms": "تصویر هواشناسی زمین‌ثابت پیرامون زمان هشدار",
+      "evidenceVolcanoes": "گستره نوری خاکستر، گدازه و سوختگی",
+      "evidenceVolcanoesRadar": "تغییر سطح با رادار (نوری مسدود)",
+      "evidenceLandslides": "تغییر سطح نوری",
+      "evidenceLandslidesRadar": "تغییر دامنه با رادار (نوری مسدود)",
       "fire": {
         "title": "تشخیص آتش‌سوزی ماهواره‌ای",
         "detected": "تشخیص‌شده",
@@ -5582,7 +5948,9 @@
         "mosaicNoLayer": "موزاییک روزانه برای این ماهواره دسترس‌پذیر نیست.",
         "mosaicUnavailable": "موزاییک روزانه بارگذاری نشد.",
         "mosaicAlt": "موزاییک روزانه NASA GIBS {{source}} برای {{date}}"
-      }
+      },
+      "startTerminal": "پایانه مبدا",
+      "endTerminal": "پایانه مقصد"
     },
     "site": {
       "heading": "مکان پایش‌شده",
@@ -5719,7 +6087,8 @@
           "seatCap": "هر 4 صندلی استفاده شده است. ابتدا یک صندلی حذف کنید.",
           "ownerDomain": "ایمیل حساب شما باید دامنه شرکتی باشد تا بتوانید اعضای تیم را دعوت کنید.",
           "self": "نمی‌توانید خود را دعوت کنید.",
-          "inviteeDomain": "ایمیل شخص دعوت‌شده باید دامنه شرکتی باشد."
+          "inviteeDomain": "ایمیل شخص دعوت‌شده باید دامنه شرکتی باشد.",
+          "rateLimited": "شما به سقف ۲۰ دعوت‌نامه در یک بازه ۲۴ ساعته متحرک رسیده‌اید. لطفاً پیش از دعوت از همکاران بیشتر صبر کنید."
         }
       },
       "enterpriseSeats": {
@@ -5756,7 +6125,73 @@
           "removeSelf": "نمی‌توانید صندلی خود را حذف کنید. برای تغییر مدیر با پشتیبانی تماس بگیرید.",
           "tooMany": "در هر بار حداکثر 10 نفر را دعوت کنید.",
           "rateLimited": "شما بیشترین تعداد دعوت‌نامه‌ای را که در یک روز مجاز است فرستاده‌اید. فردا دوباره امتحان کنید."
+        },
+        "ema": {
+          "heading": "ورود از Claude",
+          "statusOn": "فعال",
+          "statusOff": "غیرفعال",
+          "turnOn": "فعال کردن",
+          "turnOff": "غیرفعال کردن",
+          "description": "با Enterprise Managed Auth، اعضای سازمان Claude شما می‌توانند World Monitor را در Claude بدون ورود جداگانه متصل کنند. فقط ورودهای صادرشده توسط Claude پذیرفته می‌شوند؛ اعضا دسترسی فقط‌خواندنی دارند.",
+          "setupGuide": "راهنمای راه‌اندازی",
+          "tenantId": "شناسه مستأجر",
+          "copy": "کپی",
+          "copied": "شناسه مستأجر کپی شد",
+          "copyFailed": "نتوانستیم شناسه مستأجر را کپی کنیم",
+          "issuersLabel": "صادرکنندگان مورد اعتماد Claude",
+          "noIssuers": "هنوز صادرکننده‌ای وجود ندارد. روی «Connect» در تنظیمات اتصال خودکار Claude کلیک کنید یا URL صادرکننده Claude را اینجا درج کنید.",
+          "issuerLabel": "URL صادرکننده Claude",
+          "add": "افزودن",
+          "added": "صادرکننده افزوده شد",
+          "removed": "صادرکننده حذف شد",
+          "confirmRemove": "اعتماد به {{issuer}} را متوقف کنید؟ اعضایی که از طریق آن وارد شده‌اند تا یک ساعت دسترسی حفظ می‌کنند.",
+          "confirmTurnOff": "ورود از Claude را غیرفعال کنید؟ اعضایی که قبلاً وارد شده‌اند تا یک ساعت دسترسی حفظ می‌کنند.",
+          "errors": {
+            "invalid": "URL صادرکننده Claude را به شکل https://identity.anthropic.com/issuers/<issuer-id> وارد کنید.",
+            "limit": "این حساب قبلاً به حداکثر 10 صادرکننده اعتماد دارد. ابتدا یکی را حذف کنید.",
+            "failed": "نتوانستیم ورود از Claude را به‌روزرسانی کنیم. دوباره امتحان کنید.",
+            "loadFailed": "نتوانستیم تنظیمات ورود از Claude را بارگذاری کنیم."
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "تبدیل به سالانه",
+        "offerLine": "جمعه سیاه: {{perMonth}} در ماه به جای {{monthly}}، با صورتحساب سالانه. یعنی در سال اول {{percent}}% کمتر از پرداخت ماهانه. با {{renewal}} در سال تمدید می‌شود. هر زمان می‌توانید لغو کنید.",
+        "title": "تبدیل به Pro سالانه",
+        "confirm": "اکنون تبدیل کنید",
+        "dismiss": "فعلاً نه",
+        "previewMoves": "اشتراک Pro ماهانه شما همین حالا به Pro سالانه تبدیل می‌شود.",
+        "previewChargeOffer": "امروز {{charge}} پرداخت می‌کنید: سال اول با {{percent}}% تخفیف، منهای بخش استفاده‌نشده این ماه.",
+        "previewCharge": "امروز {{charge}} پرداخت می‌کنید که بخش استفاده‌نشده این ماه از آن کسر شده است.",
+        "previewRestart": "دوره صورتحساب شما از امروز از نو شروع می‌شود.",
+        "renewsPriceDate": "اشتراک در {{date}} با {{price}} در سال به‌علاوه مالیات احتمالی تمدید می‌شود.",
+        "renewsPrice": "اشتراک با {{price}} در سال به‌علاوه مالیات احتمالی تمدید می‌شود.",
+        "renewsListDate": "اشتراک در {{date}} با قیمت Pro سالانه تمدید می‌شود.",
+        "renewsList": "اشتراک با قیمت Pro سالانه تمدید می‌شود.",
+        "previewTerms": "اگر هر زمان پیش از آن لغو کنید، دیگر هزینه‌ای از شما دریافت نمی‌شود. اگر پرداخت ناموفق باشد، در Pro ماهانه باقی می‌مانید.",
+        "offerNotApplied": "این پیشنهاد برای این تبدیل در دسترس نیست. قیمت بدون پیشنهاد در ادامه آمده است.",
+        "quoteChanged": "این پیشنهاد دیگر در دسترس نیست و طرح شما تغییری نکرده است. قیمت بدون پیشنهاد در ادامه آمده است.",
+        "chargeChanged": "قیمت از زمان استعلام قیمت شما تغییر کرده و طرح شما تغییری نکرده است. قیمت جدید در ادامه آمده است.",
+        "successTitle": "به Pro سالانه تبدیل شد",
+        "successBody": "طرح شما به محض تأیید پرداخت تغییر می‌کند، معمولاً در عرض یک دقیقه.",
+        "done": "انجام شد",
+        "cancelScheduledTitle": "ابتدا Pro ماهانه را از سر بگیرید",
+        "cancelScheduledBody": "اشتراک Pro ماهانه شما طوری تنظیم شده که در پایان این دوره لغو شود. ابتدا آن را در درگاه صورتحساب از سر بگیرید، سپس به Pro سالانه تبدیل کنید.",
+        "openPortal": "باز کردن درگاه صورتحساب",
+        "failedTitle": "تبدیل تأیید نشد",
+        "failedBody": "نتوانستیم تبدیل را تأیید کنیم. پیش از تلاش دوباره، طرح خود را در درگاه صورتحساب بررسی کنید یا به support@worldmonitor.app ایمیل بفرستید.",
+        "accountChangedTitle": "حساب تغییر کرد",
+        "accountChangedBody": "پس از استعلام قیمت، حساب خود را عوض کرده‌اید. تبدیل را از حسابی که می‌خواهید به Pro سالانه منتقل شود دوباره شروع کنید.",
+        "unavailable": "در حال حاضر نتوانستیم قیمت تبدیل را محاسبه کنیم. چند دقیقه دیگر دوباره تلاش کنید یا به support@worldmonitor.app ایمیل بفرستید.",
+        "declinedTitle": "پرداخت رد شد",
+        "declinedBody": "پرداخت شما رد شد و طرح شما تغییر نکرده است. روش پرداخت خود را در درگاه صورتحساب به‌روز کنید و سپس دوباره امتحان کنید."
+      },
+      "dataExport": {
+        "heading": "داده‌های شما",
+        "desc": "کپی JSON از داده‌هایی را که این حساب ذخیره می‌کند دانلود کنید: پروفایل، ترجیحات، هشدارها، کلیدها (بدون مقادیر محرمانه)، سوابق صورت‌حساب و تاریخچه ایمیل.",
+        "button": "دانلود داده‌های من",
+        "preparing": "در حال آماده‌سازی دانلود…",
+        "failed": "دانلود ناموفق بود. دوباره امتحان کنید یا از ایمیل حساب خود به پشتیبانی بنویسید."
       }
     },
     "keywords": {

@@ -433,6 +433,12 @@ export async function publishEventWithOps(event, ops) {
  * @returns {Promise<boolean>} true when enqueued, false on dedup or failure
  */
 export async function publishNotificationEventOutcome(event) {
+  // No worker drains the queue on this install (#12779). Reported as a dedup
+  // hit, which callers treat as settled: anything else makes the China decision
+  // outbox retry the event forever.
+  if (!notificationDedup.notificationQueueingEnabled()) {
+    return { enqueued: false, dedupHit: true, rolledBack: false };
+  }
   let url;
   let token;
   try {

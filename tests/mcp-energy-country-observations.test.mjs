@@ -46,7 +46,7 @@ it('returns country quantities and dates alongside the country index', async () 
   assert.equal(result.data['gas-storage'].DE.gasTwh, 143.4);
   assert.equal(result.data['gas-storage'].DE.date, '2026-09-29');
   const validate = new Ajv2020({ allowUnionTypes: true, strict: false, validateFormats: false })
-    .compile(buildPublicTool(tool, { compressDescriptions: true }).outputSchema);
+    .compile(buildPublicTool(tool, { compressDescriptions: false }).outputSchema);
   assert.ok(validate(result), JSON.stringify(validate.errors));
 });
 

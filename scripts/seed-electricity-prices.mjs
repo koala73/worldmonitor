@@ -3,6 +3,7 @@
 import {
   acquireLockSafely,
   CHROME_UA,
+  EIA_USER_AGENT,
   extendExistingTtl,
   getRedisCredentials,
   httpsProxyFetchRaw,
@@ -229,7 +230,10 @@ async function fetchAllEntsoE(token, today, yesterday) {
     );
     results.push(...batchResults);
     if (i + BATCH < ENTSO_E_REGIONS.length) {
-      await new Promise((res) => setTimeout(res, 300));
+      const batchDelayMs = process.env.NODE_TEST_CONTEXT && process.env.WM_SEED_RETRY_DELAY_MS === '0' ? 0 : 300;
+      if (batchDelayMs > 0) {
+        await new Promise((res) => setTimeout(res, batchDelayMs));
+      }
     }
   }
 
@@ -257,7 +261,7 @@ export async function fetchEiaRegion(region, apiKey, today) {
     const resp = await retryProviderRequest(
       () =>
         fetch(`https://api.eia.gov/v2/electricity/rto/region-data/data/?${params.toString()}`, {
-          headers: { 'User-Agent': CHROME_UA },
+          headers: { 'User-Agent': EIA_USER_AGENT },
           signal: AbortSignal.timeout(20_000),
         }).then((r) => {
           if (!r.ok) throw providerHttpError(r, `EIA-930 ${region.region}`);

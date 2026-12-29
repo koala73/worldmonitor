@@ -99,7 +99,7 @@
     "riskMonitoringDesc": "Globális kockázati pontozás, forgatókönyv-elemzés és geopolitikai kockázatértékelés. Konvergenciadetektálás piaci és politikai jelek között.",
     "morningBriefs": "Személyes hírszerzési desk",
     "morningBriefsDesc": "Legfeljebb 30 rangsorolt történet összefoglalónként, forrásokon közösen eltávolítva. Válaszd meg a napi, naponta kétszer vagy heti ütemezést — vagy valós idejű riasztások kritikus eseményekhez. AI Assessment és Signals to watch a Slackre, Microsoft Teamsre, Discordra, Telegramba, e-mailbe vagy webhookra. Nem hírlevél — egy elemzés.",
-    "oneKey": "Élő Szolgáltatások, 1 Kulcs",
+    "oneKey": "Élő Szolgáltatások, Egy Fiók",
     "oneKeyDesc": "Finnhub, FRED, UCDP, NASA FIRMS, AISStream, OpenSky és még sok más — mind aktív, külön regisztrációk nélkül.",
     "deliveryLabel": "Válassza ki, hogyan találjon Önre az intelligencia",
     "supplyChainLab": "Ellátásilánc-stresszlabor",
@@ -167,7 +167,7 @@
     "rowUsers": "Megnevezett felhasználók",
     "rowDashboards": "Egyéni irányítópultok",
     "rowAi": "Irányítópult MI-kérések naponta",
-    "rowMcp": "MCP + SDK hívások naponta",
+    "rowMcp": "MCP hívások naponta",
     "rowApi": "REST API-kérések naponta",
     "rowExport": "Adatexport (CSV, JSON, PDF)",
     "rowRedistribution": "Továbbadás az ügyfeleinek",
@@ -196,7 +196,7 @@
     "q1": "A World Monitor továbbra is ingyenes?",
     "a1": "Igen. Az alapplatform ingyenes marad. A Pro kiegészíti az értékpapír-kutatást, makroökonómiai elemzéseket és AI-összefoglalókat. A Pro Business hozzáadja a kereskedelmi licencet és adatexportálást. Az Enterprise csapatos telepítéseket és TV-alkalmazásokat biztosít.",
     "q2": "Miért érdemes a Pro csomagért fizetni?",
-    "a2": "A Pro befektetőknek, elemzőknek és szakembereknek készült, akik részvényfigyelést, geopolitikai elemzést, gazdasági analitikát és AI-alapú napi briefeket szeretnének — mindezt egy kulcs alatt.",
+    "a2": "A Pro befektetőknek, elemzőknek és szakembereknek készült, akik részvényfigyelést, geopolitikai elemzést, gazdasági analitikát és AI-alapú napi briefeket szeretnének — mindezt egyetlen fiókban.",
     "q3": "Kinek szól az Enterprise?",
     "a3": "Az Enterprise olyan csapatoknak szól, amelyeknek közös használat, API-k, integrációk, telepítési opciók és közvetlen támogatás kell.",
     "q4": "Kezdhetek Pro csomaggal, és később frissíthetek?",
@@ -206,7 +206,7 @@
     "q6": "Miért marad ingyenes az alapplatform?",
     "a6": "Mert a nyilvános hozzáférés számít. A fizetős csomagok mélyebb munkafolyamatokat finanszíroznak komoly felhasználóknak és szervezeteknek.",
     "q7": "Továbbra is használhatom a saját API-kulcsaimat?",
-    "a7": "Igen. A saját kulcsok behozatala mindig működik. A Pro egyszerűen azt jelenti, hogy nem kell külön szolgáltatásokra regisztrálnod.",
+    "a7": "Igen. Egy önálló üzemeltetett másolat vagy az asztali alkalmazás saját kulcsodon fut terv nélkül tőlünk, beleértve saját AI-d: OpenRouter, helyi Ollama, önállóan üzemeltetett példányon pedig bármilyen OpenAI-kompatibilis végpont, például a saját OpenAI API-d. A worldmonitor.app-on a Pro azt jelenti, hogy nem kell külön szolgáltatásokra regisztrálnod.",
     "q8": "Mi az MCP?",
     "a8": "Az MCP lehetővé teszi a mesterséges intelligencia ügynököknek — Claude, GPT, egyéni LLM-ek — hogy a World Monitor-t eszközként használják, regisztrált szolgáltatások lekérdezésével. A Pro-ban szerepel. Az Enterprise magánMCP-szervereket és egyéni telepítéseket ad hozzá.",
     "q9": "Építhetek saját paneleket?",
@@ -218,7 +218,9 @@
     "q12": "Milyen gyakori a frissítés?",
     "a12": "A Pro 30 másodpercenként frissíti a piaci árakat. A többi adat a saját forrásának ütemét követi. A Free a standard forrásütemen marad.",
     "q13": "Hová kerülnek az adataim?",
-    "a13": "Az értesítési csatornák nyugalmi állapotban AES-256-tal titkosítottak. A digestek soha nem hagyják el a pipeline-unkat az érzékeny adatok kitakarása nélkül."
+    "a13": "Az értesítési csatornák nyugalmi állapotban AES-256-tal titkosítottak. A digestek soha nem hagyják el a pipeline-unkat az érzékeny adatok kitakarása nélkül.",
+    "q14": "Már fizetek a ChatGPT-ért vagy a Claude-ért. Mit ad hozzá a Pro?",
+    "a14": "Azt az adatot, amely az AI-modellnek nincs meg. A Pro élő feedeket, hajó- és repülőgép-követést, piaci és konfliktusadatokat nyújt, korrelálva és pontszámozva, valamint riasztásokat és kereshető előzményeket. Csatlakoztasd saját ChatGPT-d vagy Claude-d az MCP-n keresztül, és működik ezeken az adatokon. Inkább mindezt saját kulcsokkal futtatnád? Futtasd ingyen a World Monitor-t önálló üzemeltetéssel."
   },
   "finalCta": {
     "title": "Hogyan kezdhetek a Pro-val vagy beszélhetek az értékesítéssel?",
@@ -235,7 +237,7 @@
     "title": "World Monitor Pro | AI-hírszerzés és MCP",
     "description": "A World Monitor Pro AI-elemzőt, ütemezett hírösszefoglalókat, egyéni widgeteket, piackutatást és MCP-hozzáférést ad az élő geopolitikai és pénzügyi adatokhoz.",
     "ogTitle": "World Monitor Pro | Geopolitikai AI",
-    "ogDescription": "Kérdezd meg, iratkozz fel, fejlessz tovább. WM Analyst chat, mesterséges intelligencia alapú összefoglaló az ütemezésed szerint (napi, naponta kétszer vagy hetente), egyéni widget builder és MCP Claude/GPT-hez — összes élő szolgáltatás egy kulcssal."
+    "ogDescription": "Kérdezd meg, iratkozz fel, fejlessz tovább. WM Analyst chat, mesterséges intelligencia alapú összefoglaló az ütemezésed szerint (napi, naponta kétszer vagy hetente), egyéni widget builder és MCP Claude/GPT-hez — összes élő szolgáltatás egyetlen fiókban."
   },
   "pricing": {
     "suffixForever": "örökre",
@@ -258,8 +260,9 @@
           "Alap irányítópult-panelek",
           "Globális hírfolyam",
           "Földrengés- és időjárási riasztások",
-          "Alap térképnézet",
-          "3 irányítópult lap"
+          "Minden térképréteg a Resilience kivételével",
+          "3 irányítópult lap",
+          "Nyílt forráskódú: futtasd ingyen saját AI kulcsokkal"
         ],
         "cta": "Kezdés"
       },
@@ -272,7 +275,7 @@
           "Intel memória — historikus keresés, idősorok és hasonló események",
           "Fizikai fémek divergenciája, ásványi anyag koncentrációja és szuverén adósság adat",
           "Ütemezett AI kivonat + riasztási szabálymotor",
-          "MCP + SDK hozzáférés Claude Desktophoz és más AI kliensekhez (50 hívás/nap)",
+          "Élő World Monitor adatok ChatGPT-ben, Claude Desktop-ban és más AI kliensekben (MCP, 50 hívás/nap)",
           "Egyéni widgetek és 10 dashboard (vs 3)",
           "Asztali kulcs az asztali alkalmazáshoz (2 kulcs)"
         ],
@@ -287,10 +290,10 @@
           "Teljes Pro dashboard (1 megnevezett felhasználó)",
           "REST API + hivatalos SDK-k (npm, PyPI, RubyGems, Go)",
           "Licenc / API kulcs",
-          "Valós idejű adatfolyamok",
+          "Esemény webhokok és ütemezett riasztások",
           "60 kérés/perc",
           "1000 kérés/nap (REST + MCP kombinálva; egy élő MCP hívás 2-3-nak számít)",
-          "Webhook értesítések"
+          "5 webhook előfizetés · 500 kézbesítés/nap"
         ],
         "highlightFeatures": [
           "Kereskedelmi felhasználás — csak belső, nem ügyfeleknek szóló"
@@ -301,7 +304,7 @@
         "features": [
           "Minden a Pro + API csomagból",
           "Megosztott csapat-irányítópultok",
-          "10 000 API-kérés naponta, szerződéses alapon több",
+          "10 000 API kérés naponta és egyedi webhook/feed korlátok (szerződésben további lehetőségek)",
           "Dedikált támogatás",
           "Egyedi integrációk",
           "SLA-garancia (szerződés alapján)",
@@ -320,7 +323,7 @@
         "features": [
           "Minden az API Starter csomagból",
           "R1–R3 újraterjesztési jogok ügyfélre nézve nyitott termékekhez",
-          "300 kérés/perc",
+          "300 kérés/perc · 25 webhook előfizetés (5000 kézbesítés/nap)",
           "10 000 kérés/nap (REST + MCP kombinálva; egy élő MCP hívás 2-3-nak számít)",
           "5 Pro licenc — hívjon meg felhasználókat bármely vállalati e-mail-domainről",
           "Megosztott csapat-irányítópultok",
@@ -338,7 +341,7 @@
           "Használat ügyfélmunkához, belső eszközökhöz és jelentésekhez",
           "Adatexportálás — CSV, JSON és PDF jelentések",
           "25 egyéni irányítópult (szemben 10-zel)",
-          "MCP + SDK: 250 hívás/nap (vs. 50)",
+          "Élő adatok az AI-klienseidben: 250 MCP hívás/nap (szemben az 50-zel)",
           "Asztali kulcs az asztali alkalmazáshoz (3 kulcs)",
           "Prioritásos támogatás",
           "Utazási kockázatértékelési vázlatok az irányítópulton és MCP-n keresztül"
@@ -357,7 +360,35 @@
     "axisPersonalNote": "egyéni használat",
     "axisCommercial": "Kereskedelmi",
     "axisCommercialNote": "munka, ügyfelek és termékek",
-    "cancelAnytime": "Bármikor lemondhatja fiókjából. A hozzáférés a kifizetett időszak végéig megmarad."
+    "cancelAnytime": "Bármikor lemondhatja fiókjából. A hozzáférés a kifizetett időszak végéig megmarad.",
+    "promo": {
+      "stripHeadline": "Black Friday: {{savings}}% kedvezmény a Pro verzióra. {{perMonth}}/hó, évente számlázva.",
+      "stripDetail": "{{promoPrice}} az első évre a havi fizetés {{monthlyTotal}} összege helyett. Ezután évi {{listPrice}} áron megújul. Addig bármikor lemondhatod, és nem fizetsz többet.",
+      "stripHeadlineYearlyOnly": "Black Friday: {{percent}}% kedvezmény a Pro Éves verzióra.",
+      "stripDetailYearlyOnly": "{{promoPrice}} az első évre. Ezután évi {{listPrice}} áron megújul. Addig bármikor lemondhatod, és nem fizetsz többet.",
+      "suffixFirstYear": "első év",
+      "payingMonthly": "havi fizetéssel",
+      "badge": "{{percent}}% kedvezmény",
+      "annualNote": "{{perMonth}}/hó, évente számlázva. Majd {{listPrice}}/év. Az ajánlat lejár: {{date}}.",
+      "annualNoteYearlyOnly": "Majd {{listPrice}}/év. Az ajánlat lejár: {{date}}.",
+      "monthlyNote": "Black Friday: {{savings}}% kedvezmény éves előfizetéssel",
+      "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% kedvezmény a Pro Éves verzióra",
+      "srReferencePrice": "Összehasonlítva:",
+      "srOfferPrice": "Ajánlati ár:",
+      "stripEnds": "Meghosszabbítva — lejár: {{date}}.",
+      "cancelNote": "Bármikor lemondhatod. Ha az első év vége előtt lemondod, nem terhelünk meg újra.",
+      "annualNoteShort": "{{perMonth}}/hó, éves számlázással. Utána {{listPrice}}/év.",
+      "annualNoteShortYearlyOnly": "Utána {{listPrice}}/év."
+    },
+    "selfHost": {
+      "title": "Futtasd magad, ingyen",
+      "body": "A World Monitor nyílt forráskódú (AGPL-3.0). Önálló üzemeltetéssel ingyen futtathatod a dashboardot és csatlakoztathatsz saját AI-t: az OpenAI API-d, az OpenRouter, egy helyi Ollama vagy bármilyen OpenAI-kompatibilis végpont. Nincs szükség fiókra vagy tervre. A Pro funkciók a felhőből továbbra is Pro asztali kulcsot igényelnek.",
+      "link": "Önálló üzemeltetési útmutató"
+    },
+    "wechatPass": {
+      "cta": "Fizetés WeChat Pay-vel",
+      "note": "¥199 a kontinentális Kínában 30 napra szóló Pro-hoz, egyszeri fizetés. Nem hosszabbodik meg."
+    }
   },
   "welcome": {
     "meta": {
@@ -389,7 +420,7 @@
       "trustUsers": "2M+ felhasználó",
       "trustOpenSource": "Nyílt forrás · AGPL-3.0",
       "screenshotAlt": "World Monitor élő hírszerzési irányítópult — globális térkép konfliktus, szállítás és piaci rétegekkel",
-      "plateNote": "Az élő térképről rögzítve — kattints a megnyitásához",
+      "plateNote": "Pillanatkép az irányítópultról — nyisd meg az élő térképet",
       "trustBuild": "Építs rá:",
       "positioningLink": "A World Monitor nem nyílt forráskódú Palantir",
       "asOf": "Állapot: {{date}}",
@@ -404,7 +435,7 @@
       "subtitle": "A száz feletti jelzések közül négy, amelyet a World Monitor folyamatosan figyel.",
       "liveBadge": "Élő",
       "pulseBadge": "Közzétett pulse {{date}}",
-      "refreshNote": "A JavaScript engedélyezésével frissíthet — a fent közzétett pulse JavaScript nélkül is elérhető marad.",
+      "refreshNote": "Engedélyezze a JavaScriptet a frissítéshez — a közzétett World Monitor pulse nélküle is elérhető marad.",
       "cardHeadlines": "Legfontosabb jelzések",
       "cardCii": "Instabilitási index",
       "ciiNote": "12 fúzionált jel országonként",
@@ -503,7 +534,7 @@
     "depth": {
       "eyebrow": "A motorháztető alatt",
       "title": "Milyen mély a World Monitor adatmodell?",
-      "sub": "Az alábbi minden szám ma élesben van az irányítópulton — nem egy ütemterv.",
+      "sub": "Minden World Monitor adatmodell-szám ma élő a dashboardon — nem egy ütemterv.",
       "s1l": "Térképréteg-típusok",
       "s2l": "Hír- és OSINT-adatforrások",
       "s3l": "Hozzárendelt szolgáltatók",
@@ -538,7 +569,7 @@
     "agents": {
       "eyebrow": "Építőknek és AI ágenseknek",
       "title": "Hogyan építhetek rá a World Monitor-ra a saját stack-ből?",
-      "sub": "A térképen minden elem API is. Csatornázza az MCP-n keresztül Claude-ba {{mcpTools}} élő eszközzel, hívja meg a REST-végpontokat bárhonnan, vagy telepítsen natív klienst Python, Ruby, Go vagy JavaScript számára — a kód élő adatokkal kutat a képzési adatok memóriái helyett. Az MCP-hozzáférés a Pro csomaggal jár, ${{proMonthlyPrice}}/hó-tól.",
+      "sub": "A térképen minden elem API is. Csatornázza az MCP-n keresztül Claude-ba {{mcpTools}} élő eszközzel, hívja meg a REST-végpontokat bárhonnan, vagy telepítsen natív klienst Python, Ruby, Go vagy JavaScript számára — a kód élő adatokkal kutat a képzési adatok memóriái helyett. Egy ingyenes fiók naponta legfeljebb 5 gyorsítótárazott MCP-hívást kap. A Pro megemeli a korlátot és feloldja az élő adatos eszközöket, ${{proMonthlyPrice}}/hó-tól.",
       "b1": "{{mcpTools}} MCP-eszköz — kockázati pontszámok, szűk keresztmetszetek, konfliktusok, piacok, rövid helyzet­jelentések",
       "b2": "Dokumentált REST API — egy OpenAPI 3.1 specifikáció, egy kulcs",
       "b3": "Hivatalos SDK-k az npm-en, PyPI-n, RubyGemsen és Go-n — zéró függőség, MCP-első",
@@ -569,11 +600,11 @@
       "freeF3": "Szoros keresztmetszetek, kábelek, kaszkád-analízis",
       "freeF4": "Friss riasztási csatorna és figyelőlisták",
       "proTitle": "Pro csomag",
-      "proDesc": "Cselekedj. A döntési réteg, amelyet a fenti pillanatokban használunk:",
+      "proDesc": "Lépjen akcióra élő jelek alapján a World Monitor Pro segítségével:",
       "proF1": "WM Analyst — beszélgetés élő szolgáltatások között, idézésekkel",
       "proF2": "Forgatókönyv-motor és Route Explorer — szimuláld a zavaroknak a becsapódása előtt",
       "proF3": "Személyes AI összefoglaló — naponta, naponta kétszer vagy hetente, Slackra, Telegramba vagy e-mailbe",
-      "proF4": "MCP, REST API & hivatalos SDK-k — élő eszközök egy kulcs alatt",
+      "proF4": "MCP-hozzáférés Claude, ChatGPT és AI-kliensekhez (50 élő hívás/nap) + 2 asztali kulcs",
       "proF5": "Egyéni widgetépítő saját panelek készítéséhez",
       "cta": "Tekintsd meg a csomagokat és árakat",
       "note": "Már $39,99/hó · 3 hónap ingyenes éves számlázás esetén",
@@ -583,7 +614,7 @@
       "eyebrow": "Nincs másodszándék",
       "title": "Milyen gyakori kérdések vannak a World Monitor-ról?",
       "q1": "Tényleg ingyenes a World Monitor?",
-      "a1": "Igen. Az élő térkép $0-ba kerül, nincs regisztráció és nincs próbaidő: {{mapLayers}} térképréteg-típus, minden az Resilience kivételével, valamint válogatott feedek, országbriefek, breaking riasztások és monitoring felületek. A Pro verzió a feedeket finanszírozza: hozzáadja a WM Analyst elemzőt, a scenario engine-t, a Route Explorer-t, ütemezett digesteket, MCP-hozzáférést AI-klienseknek és a Resilience térképréteget. Nincs hirdetés, és mivel nincs fiók, nincs felhasználói adat az eladáshoz.",
+      "a1": "Igen. Az élő térkép $0-ba kerül, nincs regisztráció és nincs próbaidő: {{mapLayers}} térképréteg-típus, minden az Resilience kivételével, valamint válogatott feedek, országbriefek, breaking riasztások és monitoring felületek. A Pro verzió a feedeket finanszírozza: hozzáadja a WM Analyst elemzőt, a scenario engine-t, a Route Explorer-t, ütemezett digesteket, magasabb korlátú MCP-hozzáférést AI-klienseknek (egy ingyenes fiók naponta legfeljebb 5 gyorsítótárazott hívást kap) és a Resilience térképréteget. Nincs hirdetés, és mivel nincs fiók, nincs felhasználói adat az eladáshoz.",
       "q2": "Mi az a globális hírszerzési irányítópult?",
       "a2": "Egy egyetlen élő nézet, amely olyan jeleket egyesít, amelyeket a legtöbb eszköz külön tárol: konfliktusesemények, hajó- és légiforgalom-követés, szállítási szűk keresztmetszetek, műholdak, tengeralatti kábelek, vezetékek, piacok és kiberfenyegetések — egy valós idejű világtérképen, AI-pontozással és összefoglalókkal. A World Monitor egy ingyenes ilyen.",
       "q3": "Honnan származnak az adatok?",
@@ -609,8 +640,8 @@
       "a12": "A World Monitor egy ingyenes, nyílt forráskódú lehetőség: {{feeds}} hír- és OSINT-forrást streamel {{providers}} megnevezett szolgáltatótól egyetlen élő világtérképre, {{mapLayers}} térképréteg-típussal, a geopolitikától a piacokon, a hajózáson és a légiközlekedésen át a kiberbiztonságig. Összekapcsolja őket, így az egybeeső zavarok még azelőtt láthatóvá válnak, hogy a címlapokra kerülnének. Ha más eszközökkel szeretné összevetni, lásd a worldmonitor.app/compare/best-geopolitical-risk-dashboards oldalt."
     },
     "cta": {
-      "title": "Hogyan kezdhetek a világtérkép figyelésbe?",
-      "subtitle": "Nyissa meg a worldmonitor.app/dashboard webhelyet bármilyen böngészőben 0 dollárért, fiók nélkül: {{mapLayers}} térképréteg-típus, minden ingyenes a Resilience kivételével. Kattintson bármilyen országra annak rövid jelentéséhez, vagy nyomja meg a ⌘K / Ctrl-K billentyűkombinációt a parancspalettához. A térkép továbbra is frissült, amíg olvasta ezt az oldalt.",
+      "title": "A világtérkép nem vár rád.",
+      "subtitle": "Míg ezt az oldalt olvasod, továbbra is mozgott — szorosok, forrópontok, piacok, kurátori feedek. Az egyikük holnap címlapja.",
       "button": "Találd meg először",
       "note": "Ingyenes · Nincs regisztráció · Másodpercekben betöltődik",
       "secondary": "Vagy tekintsd meg a Pro csomagokat →"
@@ -641,15 +672,15 @@
     "eyebrow": "Szállítási napló",
     "title": "Újdonságok a World Monitorban",
     "subtitle": "Az elmúlt 30 nap új funkciói — hibajavítások és mérnöki munkák nélkül.",
-    "proTag": "PRO",
-    "m1": "Médiaperspektíva — hogyan tudósítanak az egyes országok médiumai bármely országról, AI-ügynököknek és az API-hoz",
-    "m2": "Stratégiai vízszintek — műholdas lidarral mért vízszintek 50 tározóra és tóra, a térképen és AI-ügynököknek",
-    "m3": "Megerősítő források száma a riasztásokban, összefoglalókban és a térkép felugró ablakaiban, valamint nyilvános /trust oldal",
-    "m4": "Automatikus csapáskövetés — az ország kockázata támadás alatt nő, és a csapások megszűnése után csökken",
-    "m5": "Légtérlezárások az FAA NOTAM-jaiból és térképréteg a bejelentett légi vészhelyzetekhez",
-    "m6": "Ipari aktivitás térképe a Sentinel-5P műhold NO2-adataiból",
-    "m7": "Tőkeáramlások 230 gazdaságra és bármely országpárra, AI-ügynököknek és az API-hoz",
-    "m8": "Terminálos irányítópult és nagyítható CLI-térkép — brew install worldmonitor"
+    "proTag": "Pro",
+    "m1": "ChatGPT-alkalmazás — a World Monitor a ChatGPT-ben teljes képernyős hír- és országnézetekkel, plusz oldalsávos nézetek a Claude-ban és az Antigravity bővítmény",
+    "m2": "Orbital Watch — mikor haladnak el képalkotó műholdak bármely pont felett, archív képekkel, előtte-utána összehasonlítással és az áthaladások pályájával a térképen",
+    "m3": "Élő AIS-figyelő a Hormuzi- és a Báb el-Mandeb-szoroshoz — tankeráthaladások, fudzsejrai elkerülő forgalom és az Ománi-öböl hajóról hajóra történő átrakásait mutató térképréteg",
+    "m4": "Lebegő AI-elemző — mindig a térkép mellett, paneleket nyit meg, rétegeket vált és országokra közelít helyben elérhető Visszavonással, plusz ingyenes előnézettel",
+    "m5": "Hírszerzési megállapításokról szóló riasztások — automatikus riasztások jelkonvergenciára, hirtelen tempókiugrásokra és megugró katonai aktivitásra minden riasztási csatornán",
+    "m6": "Médiaperspektíva panel — hogyan keretezik egy-egy hírt az egyes országok médiumai, és hogyan tudósítanak bármely országról külföldön",
+    "m7": "Történeti hírszerzési memória — az országelemzések és az AI-elemző felidézik a hasonló múltbeli eseményeket",
+    "m8": "Riasztások az országos légi forgalom összeomlásáról — valós idejű riasztások, ha a légitársasági indulások összeomlanak az Egyesült Államokban, az Egyesült Királyságban, Franciaországban, Németországban, Spanyolországban vagy Olaszországban"
   },
   "sourceMarquee": {
     "label": "Figyelt források"

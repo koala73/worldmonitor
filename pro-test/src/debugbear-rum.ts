@@ -40,6 +40,11 @@ export function shouldEnableDebugBearRum(hostname: string): boolean {
   return DEBUGBEAR_RUM_HOSTS.has(hostname.toLowerCase());
 }
 
+/** WebDriver and CDP-driven browsers expose navigator.webdriver === true. */
+export function isAutomatedBrowser(): boolean {
+  return typeof navigator !== 'undefined' && navigator.webdriver === true;
+}
+
 function loadDebugBearRumScript(): void {
   if (typeof document === 'undefined') return;
   if (document.querySelector<HTMLScriptElement>(`script[src="${DEBUGBEAR_RUM_SCRIPT_SRC}"]`)) return;
@@ -74,6 +79,8 @@ function abandonDebugBearRum(): void {
 export function initDebugBearRum(): void {
   if (debugBearRumStarted || typeof window === 'undefined' || typeof document === 'undefined') return;
   if (!shouldEnableDebugBearRum(window.location.hostname)) return;
+  // Automated browsers (email link scanners) are not visitors; see the dashboard sibling.
+  if (isAutomatedBrowser()) return;
   if (Math.random() * 100 >= DEBUGBEAR_RUM_SAMPLE_RATE) return;
 
   debugBearRumStarted = true;

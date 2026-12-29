@@ -32,8 +32,8 @@ loadEnvFile(import.meta.url);
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const VALIDATION_DIR = join(__dirname, '..', 'docs', 'methodology', 'country-resilience-index', 'validation');
 
-const RESILIENCE_SCORE_CACHE_PREFIX = 'resilience:score:v29:';
-const RESILIENCE_RANKING_CACHE_KEY = 'resilience:ranking:v29';
+const RESILIENCE_SCORE_CACHE_PREFIX = 'resilience:score:v30:';
+const RESILIENCE_RANKING_CACHE_KEY = 'resilience:ranking:v30';
 
 const BACKTEST_RESULT_KEY = 'resilience:backtest:outcomes:v1';
 const BACKTEST_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -57,6 +57,9 @@ const POWER_OUTAGE_COUNTRIES_2024_2025 = new Set([
 const SANCTIONS_SHOCK_COUNTRIES_2024_2025 = new Set([
   'RU', 'IR', 'KP', 'CU', 'SY', 'VE', 'BY', 'MM', 'LB', 'YE', 'SD',
 ]);
+
+const displacementKeyPrefix = 'displacement:summary:v1';
+const currentUtcYear = new Date().getUTCFullYear();
 
 const EVENT_FAMILIES = [
   {
@@ -109,13 +112,9 @@ const EVENT_FAMILIES = [
     id: 'refugee-surges',
     label: 'Refugee Surges',
     description: '>= 100k people displaced (refugees + IDPs + stateless)',
-    // seed-displacement-summary.mjs writes `displacement:summary:v1:<year>`
-    // (`${CANONICAL_KEY_PREFIX}:${currentYear}` on line 226) because the
-    // UNHCR dataset is annual. Match the suffix here. Use `getFullYear()`
-    // (not `getUTCFullYear()`) to mirror exactly what the seeder computes
-    // and what seed-cross-source-signals.mjs reads — otherwise the values
-    // can disagree by one for the hours around UTC new year.
-    redisKey: `displacement:summary:v1:${new Date().getFullYear()}`,
+    // Match the UTC year in the annual UNHCR seeder's Redis key.
+    redisKey: `${displacementKeyPrefix}:${currentUtcYear}`,
+    fallbackRedisKey: `${displacementKeyPrefix}:${currentUtcYear - 1}`,
     detect: detectRefugeeSurges,
     dataSource: 'live',
     labelSources: ['Live Redis payload from displacement:summary:v1:<year>, sourced from the UNHCR displacement summary seeding path.'],
@@ -580,6 +579,13 @@ function findFalsePositives(scores, labels, allCountries, limit = 3) {
   return entries.slice(0, limit).map((e) => e.cc);
 }
 
+async function readEventFamilyData(family, reader) {
+  if (!family.redisKey) return null;
+  const current = await reader(family.redisKey);
+  if (current != null || !family.fallbackRedisKey) return current;
+  return reader(family.fallbackRedisKey);
+}
+
 async function runBacktest() {
   const { url, token } = getRedisCredentials();
 
@@ -606,12 +612,10 @@ async function runBacktest() {
     console.log(`--- ${family.label} (${family.id}) ---`);
     console.log(`  Source: ${family.dataSource === 'hardcoded' ? 'hardcoded reference list' : family.redisKey}`);
 
-    let rawData = null;
-    if (family.redisKey) {
-      rawData = await redisGetJson(url, token, family.redisKey);
-      if (!rawData) {
-        console.log(`  [WARN] No data at ${family.redisKey}, using empty set`);
-      }
+    const rawData = await readEventFamilyData(family, key => redisGetJson(url, token, key));
+    if (family.redisKey && rawData == null) {
+      const keys = [family.redisKey, family.fallbackRedisKey].filter(Boolean).join(' or ');
+      console.log(`  [WARN] No data at ${keys}, using empty set`);
     }
 
     const eventLabels = family.detect(rawData, allCountries);
@@ -799,6 +803,7 @@ export {
   findFalsePositives,
   fetchResilienceRankingScores,
   EVENT_FAMILIES,
+  readEventFamilyData,
   backtestCliExitCode,
   isStrictValidationCli,
   SOVEREIGN_STRESS_COUNTRIES_2024_2025,

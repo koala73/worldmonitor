@@ -99,7 +99,7 @@
     "riskMonitoringDesc": "Globalno bodovanje rizika, analiza scenarija i procjena geopolitičkog rizika. Detekcija konvergencije tržišnih i političkih signala.",
     "morningBriefs": "Osobni obavještajni desk",
     "morningBriefsDesc": "Do 30 rangiranih članaka po sažetku, deduplikovano kroz izvore. Odaberi dnevni, dva puta dnevni ili tjedno ritam — ili upozorenja u stvarnom vremenu za kritične događaje. AI Procjena i Signali za praćenje dostavljeni na Slack, Microsoft Teams, Discord, Telegram, Email ili webhook. Nije newsletter — to je analyst.",
-    "oneKey": "Live Services, 1 ključ",
+    "oneKey": "Live Services, jedan račun",
     "oneKeyDesc": "Finnhub, FRED, UCDP, NASA FIRMS, AISStream, OpenSky i drugi — svi aktivni, bez zasebnih registracija.",
     "deliveryLabel": "Odaberite kako obavještajni uvidi dolaze do vas",
     "supplyChainLab": "Laboratorij za stres u lancu opskrbe",
@@ -167,7 +167,7 @@
     "rowUsers": "Imenovani korisnici",
     "rowDashboards": "Prilagođene nadzorne ploče",
     "rowAi": "AI zahtjevi nadzorne ploče dnevno",
-    "rowMcp": "MCP + SDK pozivi dnevno",
+    "rowMcp": "MCP pozivi dnevno",
     "rowApi": "REST API zahtjevi dnevno",
     "rowExport": "Izvoz podataka (CSV, JSON, PDF)",
     "rowRedistribution": "Redistribucija vašim klijentima",
@@ -196,7 +196,7 @@
     "q1": "Je li World Monitor i dalje besplatan?",
     "a1": "Da. Osnovna platforma ostaje besplatna. Pro dodaje istraživanje kapitala, makro analitiku i AI sažetke. Pro Business dodaje komercijalnu licenciju i izvoz podataka. Enterprise dodaje timske implementacije i TV aplikacije.",
     "q2": "Zašto platiti Pro?",
-    "a2": "Pro je za investitore, analitičare i profesionalce koji žele monitoring dionica, geopolitičku analizu, ekonomsku analitiku i AI dnevne sažetke — sve pod jednim ključem.",
+    "a2": "Pro je za investitore, analitičare i profesionalce koji žele monitoring dionica, geopolitičku analizu, ekonomsku analitiku i AI dnevne sažetke — sve unutar jednog računa.",
     "q3": "Za koga je Enterprise?",
     "a3": "Enterprise je za timove kojima trebaju zajedničko korištenje, API-ji, integracije, opcije implementacije i izravna podrška.",
     "q4": "Mogu li početi s Pro planom i kasnije nadograditi?",
@@ -206,7 +206,7 @@
     "q6": "Zašto temeljnu platformu zadržati besplatnom?",
     "a6": "Zato što je javni pristup važan. Plaćeni planovi financiraju dublje radne tokove za ozbiljne korisnike i organizacije.",
     "q7": "Mogu li i dalje koristiti vlastite API ključeve?",
-    "a7": "Da. Prinesi-svoje-ključeve uvijek funkcionira. Pro jednostavno znači da ne trebaš registrirati se za zasebne servise.",
+    "a7": "Da. Samohostana kopija ili desktop aplikacija radi sa vlastitim ključevima bez našeg plana, uključujući tvoju AI: OpenRouter, lokalnu Ollamu, ili na samohosting kopiji bilo koju OpenAI-kompatibilnu krajnju točku kao što je tvoj vlastiti OpenAI API. Na worldmonitor.app, Pro znači da se ne moraš registrirati za odvojene usluge.",
     "q8": "Što je MCP?",
     "a8": "MCP omogućava AI agentima — Claude, GPT, prilagođenim LLM — da koriste World Monitor kao alat, upitujući registrirane servise. Uključeno u Pro. Enterprise dodaje privatne MCP servere i prilagođene implementacije.",
     "q9": "Mogu li izgraditi vlastite panele?",
@@ -218,7 +218,9 @@
     "q12": "Koja je stopa osvježavanja?",
     "a12": "Pro osvježava tržišne cijene svakih 30 sekundi. Ostali podaci slijede ritam svog izvora. Free ostaje na standardnom ritmu izvora.",
     "q13": "Kamo idu moji podaci?",
-    "a13": "Kanali obavijesti šifrirani su AES-256 u mirovanju. Sažeci nikada ne napuštaju naš obradni tok bez uklanjanja osjetljivih podataka."
+    "a13": "Kanali obavijesti šifrirani su AES-256 u mirovanju. Sažeci nikada ne napuštaju naš obradni tok bez uklanjanja osjetljivih podataka.",
+    "q14": "Već plaćam ChatGPT ili Claude. Što Pro dodaje?",
+    "a14": "Podatke koje tvoj model nema. Pro ti daje feedove uživo, praćenje brodova i zrakoplova, podatke o tržištima i konfliktima, korelirane i ocijenjene, plus upozorenja i pretraživanu povijest. Poveži svoj ChatGPT ili Claude preko MCP-a i radi sa tim podacima. Radije bi sve pokretao na vlastitim ključevima? Samohostaj World Monitor besplatno."
   },
   "finalCta": {
     "title": "Kako mogu početi s Pro ili razgovarati sa prodajom?",
@@ -235,7 +237,7 @@
     "title": "World Monitor Pro | AI obavještajni podaci i MCP",
     "description": "World Monitor Pro dodaje AI analitičara, zakazane izvještaje obavještajnih podataka, prilagođene widgete, tržišna istraživanja i MCP pristup uživo geopolitičkim i financijskim podacima.",
     "ogTitle": "World Monitor Pro | Geopolitički AI",
-    "ogDescription": "Pitaj je, pretplati se na nju, razvija na njoj. WM Analyst chat, AI sažetak po tvojoj shemi (dnevno, dva puta dnevno ili tjedno), prilagođeni widget builder i MCP za Claude/GPT — preko Live Services pod jednom ključem."
+    "ogDescription": "Pitaj je, pretplati se na nju, razvija na njoj. WM Analyst chat, AI sažetak po tvojoj shemi (dnevno, dva puta dnevno ili tjedno), prilagođeni widget builder i MCP za Claude/GPT — preko Live Services unutar jednog računa."
   },
   "pricing": {
     "suffixForever": "zauvijek",
@@ -258,8 +260,9 @@
           "Osnovni paneli nadzorne ploče",
           "Globalni news feed",
           "Upozorenja o potresima i vremenu",
-          "Osnovni prikaz karte",
-          "3 jezička za nadzornu ploču"
+          "Svi slojevi karte osim Resilience",
+          "3 jezička za nadzornu ploču",
+          "Open source: samohostaj besplatno sa vlastitim AI ključevima"
         ],
         "cta": "Započnite"
       },
@@ -272,7 +275,7 @@
           "Intel memorija — povijesna pretraga, vremenske linije i slični događaji",
           "Divergencija fizičkih metala, koncentracija minerala i podaci o suverenoj dugu",
           "Zakazani AI sažetak + sustav pravila za upozorenja",
-          "MCP + SDK pristup za Claude Desktop i druge AI klijente (50 poziva/dan)",
+          "Podaci World Monitora uživo unutar ChatGPT-a, Claude Desktopu i drugih AI klijenta (MCP, 50 poziva/dan)",
           "Prilagođeni widgeti i 10 nadzornih ploča (nasuprot 3)",
           "Ključ za desktop aplikaciju (2 ključa)"
         ],
@@ -287,10 +290,10 @@
           "Uključena puna Pro nadzorna ploča (1 imenovani korisnik)",
           "REST API + službeni SDKs (npm, PyPI, RubyGems, Go)",
           "Uključena licenca / API ključ",
-          "Tokovi podataka u realnom vremenu",
+          "Webhook događaji i zakazani upozori",
           "60 zahtjeva/minuta",
           "1.000 zahtjeva/dan uključeno (REST + MCP kombinirano; jedan MCP poziv uživo računa se kao 2-3)",
-          "Obavijesti putem webhooks"
+          "5 webhook pretplata · 500 dostava/dan"
         ],
         "highlightFeatures": [
           "Komercijalna upotreba — samo interno, ne za klijente"
@@ -301,7 +304,7 @@
         "features": [
           "Sve iz Pro + API",
           "Zajedničke nadzorne ploče tima",
-          "10 000 API zahtjeva dnevno, više prema ugovoru",
+          "10.000 API zahtjeva dnevno & prilagođeni webhook/feed limitima (više prema ugovoru)",
           "Namjenska podrška",
           "Prilagođene integracije",
           "SLA jamstvo (ugovorom)",
@@ -320,7 +323,7 @@
         "features": [
           "Sve iz API Startera",
           "R1–R3 prava redistribucije za proizvode usmjerene prema kupcima",
-          "300 zahtjeva/minutu",
+          "300 zahtjeva/minuta · 25 webhook pretplata (5.000 dostava/dan)",
           "10.000 zahtjeva/dan uključeno (REST + MCP kombinovano; live MCP poziv broji kao 2-3)",
           "5 Pro licenci — pozovite korisnike s bilo kojom poslovnom domenom e-pošte",
           "Zajedničke nadzorne ploče tima",
@@ -338,7 +341,7 @@
           "Korištenje za rad s klijentima, interne alate i izvještaje",
           "Izvoz podataka — CSV, JSON i PDF izvještaji",
           "25 prilagođenih nadzornih ploča (nasuprot 10)",
-          "MCP + SDK: 250 poziva/dan (vs 50)",
+          "Podaci uživo u tvojim AI klijentima: 250 MCP poziva/dan (naspram 50)",
           "Ključ za desktop aplikaciju (3 ključa)",
           "Prioritetna podrška",
           "Nacrti procjene putnog rizika na nadzornoj ploči i preko MCP-a"
@@ -357,7 +360,35 @@
     "axisPersonalNote": "individualna upotreba",
     "axisCommercial": "Komercijalno",
     "axisCommercialNote": "rad, klijenti i proizvodi",
-    "cancelAnytime": "Otkaži bilo kada iz svog računa. Zadržavate pristup do kraja razdoblja za koje ste platili."
+    "cancelAnytime": "Otkaži bilo kada iz svog računa. Zadržavate pristup do kraja razdoblja za koje ste platili.",
+    "promo": {
+      "stripHeadline": "Crni petak: {{savings}}% popusta na Pro. {{perMonth}} mjesečno, naplaćeno godišnje.",
+      "stripDetail": "{{promoPrice}} za tvoju prvu godinu umjesto {{monthlyTotal}} ako plaćaš mjesečno. Obnavlja se na {{listPrice}} godišnje. Otkaži bilo kada prije toga i nemaš dodatnih troškova.",
+      "stripHeadlineYearlyOnly": "Crni petak: {{percent}}% popusta na godišnji Pro.",
+      "stripDetailYearlyOnly": "{{promoPrice}} za tvoju prvu godinu. Obnavlja se na {{listPrice}} godišnje. Otkaži bilo kada prije toga i nemaš dodatnih troškova.",
+      "suffixFirstYear": "prva godina",
+      "payingMonthly": "ako plaćaš mjesečno",
+      "badge": "{{percent}}% popusta",
+      "annualNote": "{{perMonth}}/mj, naplaćeno godišnje. Zatim {{listPrice}}/god. Ponuda završava {{date}}.",
+      "annualNoteYearlyOnly": "Zatim {{listPrice}}/god. Ponuda završava {{date}}.",
+      "monthlyNote": "Crni petak: {{savings}}% popusta uz godišnje plaćanje",
+      "monthlyNoteYearlyOnly": "Crni petak: {{percent}}% popusta na godišnji Pro",
+      "srReferencePrice": "Uspoređeno s:",
+      "srOfferPrice": "Cijena ponude:",
+      "stripEnds": "Produljeno — završava {{date}}.",
+      "cancelNote": "Otkaži bilo kada. Ako otkažeš prije nego što se tvoja prva godina završi, neće te se više naplaćivati.",
+      "annualNoteShort": "{{perMonth}}/mj, naplaćeno godišnje. Zatim {{listPrice}}/god.",
+      "annualNoteShortYearlyOnly": "Zatim {{listPrice}}/god."
+    },
+    "selfHost": {
+      "title": "Pokreni sam, besplatno",
+      "body": "World Monitor je open source (AGPL-3.0). Samohostaj dashboard bez troškova i poveži svoju AI: tvoj OpenAI API, OpenRouter, lokalnu Ollamu ili bilo koju OpenAI-kompatibilnu krajnju točku. Nije potreban račun niti plan. Pro značajke iz naše cloud infrastrukture i dalje zahtijevaju Pro ključ za desktop.",
+      "link": "Vodič za samohosting"
+    },
+    "wechatPass": {
+      "cta": "Platite putem WeChat Pay",
+      "note": "¥199 u kontinentalnoj Kini za 30 dana Pro pristupa, plaćeno jednom. Ne obnavlja se."
+    }
   },
   "welcome": {
     "meta": {
@@ -389,7 +420,7 @@
       "trustUsers": "2M+ korisnika",
       "trustOpenSource": "Otvoreni kod · AGPL-3.0",
       "screenshotAlt": "World Monitor živa obavještajna nadzorna ploča — globalna karta sa slojevima sukoba, transporta i tržišta",
-      "plateNote": "Snimljeno sa živih karti — klikni da je otvoriš",
+      "plateNote": "Snimka nadzorne ploče — otvori kartu uživo",
       "trustBuild": "Izgradi na njoj:",
       "positioningLink": "World Monitor nije otvoreni kod Palantira",
       "asOf": "Stanje od {{date}}",
@@ -404,7 +435,7 @@
       "subtitle": "Četiri od stotinu-plus signala koje World Monitor prati 24/7.",
       "liveBadge": "Uživo",
       "pulseBadge": "Objavljeni pregled {{date}}",
-      "refreshNote": "Omogući JavaScript za osvježavanje — objavljeni pregled gore ostaje dostupan bez njega.",
+      "refreshNote": "Omogućite JavaScript za osvježavanje — objavljeni pregled World Monitora ostaje dostupan bez njega.",
       "cardHeadlines": "Vrhunski signali",
       "cardCii": "Indeks nestabilnosti",
       "ciiNote": "12 fuzioniranih signala po zemlji",
@@ -503,7 +534,7 @@
     "depth": {
       "eyebrow": "Ispod haube",
       "title": "Kako detaljno je World Monitor model podataka?",
-      "sub": "Svaki broj dolje je trenutno uživo na nadzornoj ploči — nije dio plana.",
+      "sub": "Svaki broj modela podataka World Monitora je uživo na dashboardu danas — nije to roadmap.",
       "s1l": "Vrste slojeva karte",
       "s2l": "Vijesti i OSINT izvori",
       "s3l": "Pripisani davatelji",
@@ -538,7 +569,7 @@
     "agents": {
       "eyebrow": "Za graditelje i AI agente",
       "title": "Kako mogu graditi na World Monitor iz vlastitog stacka?",
-      "sub": "Sve na karti dostupno je i kao API. Povežite ga s Claudeom preko MCP-a s {{mcpTools}} živih alata, pozovite REST krajnje točke s bilo kojeg mjesta ili instalirajte nativni klijent za Python, Ruby, Go ili JavaScript — vaš kod istražuje s živim podacima umjesto sjećanja iz podataka za treniranje. MCP pristup dolazi s Pro verzijom, od ${{proMonthlyPrice}}/mj.",
+      "sub": "Sve na karti dostupno je i kao API. Povežite ga s Claudeom preko MCP-a s {{mcpTools}} živih alata, pozovite REST krajnje točke s bilo kojeg mjesta ili instalirajte nativni klijent za Python, Ruby, Go ili JavaScript — vaš kod istražuje s živim podacima umjesto sjećanja iz podataka za treniranje. Besplatni račun dobiva do 5 MCP poziva iz predmemorije dnevno. Pro podiže ograničenje i otključava alate s podacima uživo, od ${{proMonthlyPrice}}/mj.",
       "b1": "{{mcpTools}} MCP alata — ocjene rizika, uska grla, konflikti, tržišta, izvještaji",
       "b2": "Dokumentirani REST API — jedna OpenAPI 3.1 specifikacija, jedan ključ",
       "b3": "Službeni SDK-ovi na npm, PyPI, RubyGems i Go — bez ovisnosti, MCP-prvi",
@@ -569,11 +600,11 @@
       "freeF3": "Uska grla, kabeli, analiza kaskade",
       "freeF4": "Pipelina s kritičnim upozorenjem i liste praćenja",
       "proTitle": "Plan Pro",
-      "proDesc": "Djeluj na osnovu toga. Sloj odlučivanja korišten u gornjim trenucima:",
+      "proDesc": "Djelujte na temelju signala uživo s World Monitor Pro:",
       "proF1": "WM Analyst — razgovor preko Live Services, s citatima",
       "proF2": "Scenario engine & Route Explorer — simuliraj prekide prije nego što se dogode",
       "proF3": "Osobni AI sažetak — dnevno, dva puta dnevno ili tjedno, na Slack, Telegram ili email",
-      "proF4": "MCP, REST API & službeni SDK — live alati pod jednim ključem",
+      "proF4": "MCP pristup za Claude, ChatGPT i AI klijente (50 live poziva/dan) + 2 desktop ključa",
       "proF5": "Prilagođeni builder widgeta za vlastite panele",
       "cta": "Pogledaj planove i cijene",
       "note": "Od $39,99/mj · 3 mjeseca besplatno pri godišnjoj naplati",
@@ -583,7 +614,7 @@
       "eyebrow": "Bez skrivenih troškova",
       "title": "Koja su česta pitanja o World Monitor?",
       "q1": "Je li World Monitor stvarno besplatan?",
-      "a1": "Da. Aktivna karta košta $0 bez registracije i bez vremenskog ograničenja: {{mapLayers}} tipova kartografskih slojeva, svi osim Resilience sloja, plus kurirane feed-ove, kratke preglede po zemljama, breaking upozorenja i površine za praćenje. Pro plaća feed-ove: dodaje WM Analyst, scenarijski engine, Route Explorer, zakazane digeste, MCP pristup za AI klijente i Resilience kartografski sloj. Bez oglasa, a bez računa znači da nema korisničkih podataka za prodaju.",
+      "a1": "Da. Aktivna karta košta $0 bez registracije i bez vremenskog ograničenja: {{mapLayers}} tipova kartografskih slojeva, svi osim Resilience sloja, plus kurirane feed-ove, kratke preglede po zemljama, breaking upozorenja i površine za praćenje. Pro plaća feed-ove: dodaje WM Analyst, scenarijski engine, Route Explorer, zakazane digeste, MCP pristup s višim ograničenjima za AI klijente (besplatni račun dobiva do 5 poziva iz predmemorije dnevno) i Resilience kartografski sloj. Bez oglasa, a bez računa znači da nema korisničkih podataka za prodaju.",
       "q2": "Što je globalni intelligence dashboard?",
       "a2": "Jedan živu prikaz koji spaja signale koje većina alata čuva odvojeno: događaje sukoba, praćenje brodova i zrakoplova, trgovačke uske grlo, satelite, podmorske kabele, cjevovode, tržišta i cyber prijetnje — na jednoj karta u stvarnom vremenu, s AI ocjenom i sažecima na vrhu. World Monitor je besplatan.",
       "q3": "Gdje dolaze podaci?",
@@ -609,8 +640,8 @@
       "a12": "World Monitor je besplatna opcija otvorenog koda: prenosi {{feeds}} izvora vijesti i OSINT-a od {{providers}} navedenih pružatelja na jednu živu kartu svijeta s {{mapLayers}} vrsta slojeva karte, pokrivajući geopolitiku, tržišta, pomorski promet, zrakoplovstvo i kibernetičku sigurnost. Povezuje ih tako da se poremećaji koji se podudaraju pokažu prije nego što dospiju u naslove. Za usporedbu s drugim alatima pogledajte worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Kako početi pratiti mapu svijeta?",
-      "subtitle": "Otvorite worldmonitor.app/dashboard u bilo kojem pregledniku za $0, bez računa: {{mapLayers}} vrsta slojeva karte, sve osim Resilience-a besplatno za uključivanje. Kliknite bilo koju zemlju za njen pregled, ili pritisnite ⌘K / Ctrl-K za palettu naredbi. Karta je nastavila ažurirati se tijekom čitanja ove stranice.",
+      "title": "Karta svijeta ne čeka na vas.",
+      "subtitle": "Dok čitate ovu stranicu, ona se nastavila kretati — tjesnaci, žarišta, tržišta, odabrani feedovi. Jedno od njih bit će sutrašnja naslovnica.",
       "button": "Pronađi ga prvi",
       "note": "Besplatno · Bez prijave · Učitava se u sekundama",
       "secondary": "Ili pogledaj Pro planove →"
@@ -641,15 +672,15 @@
     "eyebrow": "Dnevnik dostave",
     "title": "Što je novo u World Monitoru",
     "subtitle": "Nove funkcije iz posljednjih 30 dana — ispravke i tehnički rad nisu uključeni.",
-    "proTag": "PRO",
-    "m1": "Medijska perspektiva — kako mediji iz svake zemlje izvještavaju o bilo kojoj zemlji, za AI agente i API",
-    "m2": "Strateški vodostaji — satelitska lidarska mjerenja razine za 50 akumulacija i jezera, na karti i za AI agente",
-    "m3": "Broj potvrđujućih izvora u upozorenjima, sažecima i skočnim prozorima karte, uz javnu stranicu /trust",
-    "m4": "Automatsko praćenje napada — rizik zemlje raste pod napadom i oporavlja se kad napadi prestanu",
-    "m5": "Zatvaranja zračnog prostora iz FAA NOTAM-ova i sloj karte s prijavljenim izvanrednim situacijama zrakoplova",
-    "m6": "Karta industrijske aktivnosti iz satelitskih podataka o NO2 sa Sentinel-5P",
-    "m7": "Tokovi kapitala za 230 gospodarstava i bilo koji par zemalja, za AI agente i API",
-    "m8": "Nadzorna ploča u terminalu i CLI karta sa zumiranjem — brew install worldmonitor"
+    "proTag": "Pro",
+    "m1": "Aplikacija za ChatGPT — World Monitor u ChatGPT-u s prikazima vijesti i zemalja preko cijelog zaslona, uz prikaze u bočnom panelu za Claude i dodatak Antigravity",
+    "m2": "Orbital Watch — preleti satelita za snimanje iznad bilo koje točke, s arhivskim snimkama, usporedbom prije i poslije te putanjama preleta na karti",
+    "m3": "AIS nadzor Hormuškog tjesnaca i Bab el-Mandeba uživo — prolazi tankera, obilazni tokovi preko Fudžaire i sloj na karti za pretovar s broda na brod u Omanskom zaljevu",
+    "m4": "Plutajući AI analitičar — uvijek uz kartu, otvara panele, prebacuje slojeve i zumira zemlje s ugrađenom opcijom Poništi, uz besplatni pregled",
+    "m5": "Upozorenja o obavještajnim nalazima — automatska upozorenja za konvergenciju signala, nagle skokove tempa i nagle poraste vojne aktivnosti na svim kanalima upozorenja",
+    "m6": "Panel medijske perspektive — kako mediji u svakoj zemlji uokviruju vijest i kako se o bilo kojoj zemlji izvještava u inozemstvu",
+    "m7": "Povijesna obavještajna memorija — analize zemalja i AI analitičar prisjećaju se sličnih prošlih događaja",
+    "m8": "Upozorenja o kolapsu nacionalnog zračnog prometa — upozorenja u stvarnom vremenu kada se polasci zrakoplovnih kompanija uruše u SAD-u, Ujedinjenom Kraljevstvu, Francuskoj, Njemačkoj, Španjolskoj ili Italiji"
   },
   "sourceMarquee": {
     "label": "Izvori koje pratimo"

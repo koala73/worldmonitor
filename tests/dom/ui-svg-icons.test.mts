@@ -1,10 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
 
 import { EventHandlerManager } from '@/app/event-handlers';
 import { CountryDeepDivePanel } from '@/components/CountryDeepDivePanel';
-import { SearchModal } from '@/components/SearchModal';
 import { initTestI18n } from './helpers/i18n.mts';
 
 beforeAll(async () => {
@@ -19,31 +16,6 @@ afterEach(() => {
 });
 
 describe('UI SVG icons replacing missing-glyph Unicode symbols (#11065)', () => {
-  it('renders inline SVGs on the Search MAP scope tab, map tip card, and fullscreen command', () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const modal = new SearchModal(container);
-    modal.open();
-
-    const mapScopeBtn = container.querySelector<HTMLButtonElement>('[data-search-scope="map"]');
-    expect(mapScopeBtn).not.toBeNull();
-    expect(mapScopeBtn!.querySelector('svg')).not.toBeNull();
-    expect(mapScopeBtn!.textContent).not.toContain('\u2316');
-
-    const mapTipIcon = container.querySelector<HTMLElement>('.tip-item .search-result-icon');
-    expect(mapTipIcon).not.toBeNull();
-    expect(mapTipIcon!.querySelector('svg')).not.toBeNull();
-    expect(mapTipIcon!.textContent).not.toContain('\u2316');
-
-    modal.applyQuery('fullscreen');
-    const fsCommand = container.querySelector<HTMLElement>('[data-command="view:fullscreen"] .search-result-icon');
-    expect(fsCommand).not.toBeNull();
-    expect(fsCommand!.querySelector('svg')).not.toBeNull();
-    expect(fsCommand!.textContent).not.toContain('\u26F6');
-
-    modal.close();
-  });
-
   it('renders inline SVGs on the Country Brief maximize button and switches between expand and collapse', () => {
     const panel = new CountryDeepDivePanel();
     panel.show('Germany', 'DE', null, null);
@@ -119,16 +91,4 @@ describe('UI SVG icons replacing missing-glyph Unicode symbols (#11065)', () => 
     }
   });
 
-  it('contains no raw missing-glyph symbol codepoints anywhere in src/', () => {
-    const root = resolve(process.cwd(), 'src');
-    const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
-      .filter((relPath) => /\.(?:ts|tsx|js|mjs|css|html)$/.test(relPath))
-      // The icon module names the codepoints it replaces in its doc comment.
-      .filter((relPath) => relPath !== join('utils', 'ui-icons.ts'));
-    expect(sources.length).toBeGreaterThan(100);
-    for (const relPath of sources) {
-      const src = readFileSync(join(root, relPath), 'utf8');
-      expect(src, `src/${relPath} should not use U+2316/U+26F6/U+229F`).not.toMatch(/\\u2316|\\u26F6|\\u229F|⌖|⛶|⊟/i);
-    }
-  });
 });

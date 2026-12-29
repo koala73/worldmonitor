@@ -69,6 +69,26 @@ describe('relay digest stale gate (#7084)', () => {
     assert.deepEqual([...candidates].filter(([, c]) => c.otherLanguage).map(([title]) => title), ['Es war Völkermord', 'Xi, Trump, dan Putin akhiri pertemuan']);
   });
 
+  it('scores a topic-feed headline on its publisher tier key and labels it with the publisher name', () => {
+    const now = Date.now();
+    const digest = { categories: { world: { items: [
+      // 2026-11-26: Google News said "BBC"; the alert read "BBC Middle East", the bbc family's tier key.
+      { title: 'Gravedigger buried 18,000 in Gaza - BBC', source: 'BBC — El Salvador', originPublisher: 'BBC Middle East', publisherName: 'BBC', publishedAt: now - 60_000 },
+      // A cache row written before publisherName existed.
+      { title: 'Tanker hit in Hormuz', source: 'Strategic Chokepoints', originPublisher: 'Reuters', publishedAt: now - 60_000 },
+      // An aggregator publisher with no curated tier is scored and labelled as the feed.
+      { title: 'Port reopens', source: 'Trade Routes', publisherName: 'TradingView', publishedAt: now - 60_000 },
+      { title: 'Court rules on genocide', source: 'BBC World', publishedAt: now - 60_000 },
+    ] } } };
+    const candidates = buildClassifyCandidateMap(digest, [], 'full', now, 6 * 60 * 60 * 1000);
+    assert.deepEqual([...candidates.values()].map(c => [c.source, c.sourceLabel]), [
+      ['BBC Middle East', 'BBC'],
+      ['Reuters', 'Reuters'],
+      ['Trade Routes', 'Trade Routes'],
+      ['BBC World', 'BBC World'],
+    ]);
+  });
+
   it('marks the two feeds that alerted English subscribers in Norwegian and Polish', () => {
     const now = Date.now();
     const digest = { categories: { europe: { items: [
@@ -157,7 +177,7 @@ describe('relay digest stale gate (#7084)', () => {
     ]]);
   });
 
-  it('preserves fresh digest recency filtering and digest-first title dedupe', () => {
+  it('preserves fresh digest recency filtering, clamps future publishedAt, and keeps digest-first title dedupe', () => {
     const now = Date.parse('2026-08-26T07:00:00Z');
     const recencyMs = 6 * 60 * 60 * 1000;
     const digest = {
@@ -166,6 +186,7 @@ describe('relay digest stale gate (#7084)', () => {
         conflicts: {
           items: [
             { title: 'fresh RSS event', source: 'Reuters', publishedAt: now - 60_000 },
+            { title: 'clock-skewed RSS event', source: 'Jordan News', publishedAt: now + 55 * 60_000 },
             { title: 'old RSS event', source: 'AP', publishedAt: now - recencyMs - 1 },
           ],
         },
@@ -178,8 +199,9 @@ describe('relay digest stale gate (#7084)', () => {
 
     const candidates = buildClassifyCandidateMap(digest, xCandidates, 'global', now, recencyMs);
 
-    assert.deepEqual([...candidates.keys()], ['fresh RSS event', 'fresh X event']);
+    assert.deepEqual([...candidates.keys()], ['fresh RSS event', 'clock-skewed RSS event', 'fresh X event']);
     assert.equal(candidates.get('fresh RSS event').source, 'Reuters');
+    assert.equal(candidates.get('clock-skewed RSS event').publishedAt, now);
   });
 
   it('marks only X-only candidates, so a headline in both keeps its digest build time', () => {

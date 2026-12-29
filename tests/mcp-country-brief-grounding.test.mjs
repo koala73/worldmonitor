@@ -344,6 +344,20 @@ describe('get_country_brief grounding corroboration (#4925 item 3)', () => {
     );
   });
 
+  it('does not let a snippet supply the country signal a headline lacks', async () => {
+    stubDownstream({
+      digestItems: [
+        digestItem({ title: 'Jordan Signs Book Deal With Major Publisher', snippet: 'US officials met on Friday.', link: 'https://example.com/person' }),
+        digestItem({ title: 'Jordan Signs Film Deal With Major Studio', snippet: 'Israel officials met on Friday.', link: 'https://example.com/person-2' }),
+        digestItem({ title: 'Flooding in Jordan', snippet: 'Water Levels Remain High', link: 'https://example.com/country' }),
+      ],
+    });
+
+    const payload = await callCountryBrief({ country_code: 'JO' });
+
+    assert.deepEqual(payload.groundingStories.map((story) => story.url), ['https://example.com/country']);
+  });
+
   it('grounds on nothing when the country\'s only mentions are sports items', async () => {
     // The tool used to fall back to the top global items when no item matched
     // the country, and it never filtered sports: a football score grounded

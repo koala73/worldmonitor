@@ -21,10 +21,12 @@ import {
   renderMarkdown,
   requiresInput,
   runCanary,
+  RETRY_DELAY_MS,
   selectCanaryTools,
   summarize,
   ISSUE_TITLE,
 } from '../scripts/mcp-tool-canary.mjs';
+import { CACHED_FETCH_NEGATIVE_TTL_SECONDS } from '../server/_shared/redis.ts';
 
 const OUTPUT_SCHEMA = {
   type: 'object',
@@ -50,7 +52,7 @@ const GOOD = { content: [{ type: 'text', text: '{}' }], structuredContent: { cac
 
 // Fake MCP endpoint: `tools` drives tools/list; `responder(name, args, attempt)`
 // returns { status, body } or throws for tools/call.
-function fakeFetch(tools, responder) {
+function fakeFetch(tools, responder, describeResponder = null) {
   const attempts = new Map();
   const calls = [];
   const fetchImpl = async (_url, init) => {
@@ -58,6 +60,12 @@ function fakeFetch(tools, responder) {
     assert.equal(init.headers['X-WorldMonitor-Key'], 'wm_test');
     if (msg.method === 'tools/list') {
       return new Response(rpcResult({ tools }, msg.id), { status: 200 });
+    }
+    // describe_tool serves the outputSchema a tool leaves out of tools/list,
+    // unless the test supplies its own describe_tool answer.
+    if (msg.params.name === 'describe_tool' && describeResponder) {
+      const r = await describeResponder(msg.params.arguments.tool_name);
+      return new Response(r.body, { status: r.status ?? 200 });
     }
     const { name, arguments: args } = msg.params;
     const n = (attempts.get(name) ?? 0) + 1;
@@ -119,6 +127,33 @@ describe('runCanary', () => {
     assert.deepEqual(s.stale.map((r) => r.name), ['get_b']);
   });
 
+  it('probes grouped modes through the listed read-only tool and preserves separate results', async () => {
+    const history = tool('search_intel_history', {
+      inputSchema: { properties: { mode: { enum: ['search', 'timeline', 'similar'] } } },
+    });
+    const { fetchImpl, calls } = fakeFetch([history], () => ({ body: rpcResult(GOOD) }));
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.deepEqual(report.results.map(r => r.name), ['get_intel_timeline', 'get_similar_events', 'search_intel_history']);
+    assert.ok(calls.every(c => c.name === history.name));
+    assert.deepEqual(calls.map(c => c.args.mode ?? 'search').sort(), ['search', 'similar', 'timeline']);
+    assert.deepEqual(selectCanaryTools([{ ...history, annotations: {} }]), []);
+    assert.equal(selectCanaryTools([tool(history.name)]).length, 1);
+  });
+
+  it('retries the default and grouped modes independently on the same listed tool', async () => {
+    const history = tool('search_intel_history', {
+      inputSchema: { properties: { mode: { enum: ['search', 'timeline', 'similar'] } } },
+    });
+    const failOnce = new Set(['search', 'timeline']);
+    const { fetchImpl, calls } = fakeFetch([history], (_name, args) => (
+      failOnce.delete(args.mode ?? 'search') ? { status: 503, body: '' } : { body: rpcResult(GOOD) }
+    ));
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.equal(summarize(report).healthy, true);
+    assert.ok(calls.every(c => c.name === history.name));
+    assert.deepEqual(calls.map(c => c.args.mode ?? 'search').sort(), ['search', 'search', 'similar', 'timeline', 'timeline']);
+  });
+
   it('fails on an outputSchema mismatch even though the call answered 200', async () => {
     const { fetchImpl } = fakeFetch([tool('get_a')], () => ({
       body: rpcResult({ content: [], structuredContent: { data: { wrong: true } } }),
@@ -135,6 +170,66 @@ describe('runCanary', () => {
     const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
     assert.equal(summarize(report).healthy, true);
     assert.equal(calls.length, 2);
+  });
+
+  it('waits out the server negative cache before retrying, so the retry reaches the upstream again (#11251)', () => {
+    assert.ok(
+      RETRY_DELAY_MS > CACHED_FETCH_NEGATIVE_TTL_SECONDS * 1000,
+      `retry gap ${RETRY_DELAY_MS}ms must exceed the ${CACHED_FETCH_NEGATIVE_TTL_SECONDS}s negative cache that answers a repeated failing call`,
+    );
+  });
+
+  it('retries failures only after every tool had its first call, so one wait covers every failure', async () => {
+    const tools = [tool('get_a'), tool('get_b'), tool('get_c'), tool('get_d')];
+    const { fetchImpl, calls } = fakeFetch(tools, async (name, _a, attempt) => {
+      if (name === 'get_a') return attempt === 1 ? { status: 503, body: '' } : { body: rpcResult(GOOD) };
+      await new Promise((r) => setTimeout(r, 20));
+      return { body: rpcResult(GOOD) };
+    });
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    const retryAt = calls.findIndex((c) => c.name === 'get_a' && c.attempt === 2);
+    const lastFirstCall = calls.findIndex((c) => c.name === 'get_d' && c.attempt === 1);
+    assert.ok(retryAt > lastFirstCall, `retry ran before get_d's first call: ${JSON.stringify(calls)}`);
+    assert.equal(summarize(report).healthy, true);
+    assert.equal(report.results.find((r) => r.name === 'get_a').attempts, 2);
+  });
+
+  it('chains a dependent from an upstream that recovered on its retry', async () => {
+    const tools = [
+      tool('get_webcam_media', { inputSchema: { type: 'object', properties: {}, required: ['webcam_id'] } }),
+      tool('find_webcams', { inputSchema: { type: 'object', properties: {}, required: ['bound_w'] } }),
+    ];
+    const found = { content: [], structuredContent: { data: { items: [], webcams: [{ webcamId: 'cam-1' }] } } };
+    const { fetchImpl, calls } = fakeFetch(tools, (name, _a, attempt) => {
+      if (name === 'find_webcams') return attempt === 1 ? { status: 503, body: '' } : { body: rpcResult(found) };
+      return { body: rpcResult(GOOD) };
+    });
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.equal(summarize(report).healthy, true, JSON.stringify(report.results));
+    assert.deepEqual(calls.find((c) => c.name === 'get_webcam_media')?.args, { webcam_id: 'cam-1' });
+  });
+
+  it('retries a dependent whose first real call came in the retry pass', async () => {
+    const tools = [
+      tool('get_webcam_media', { inputSchema: { type: 'object', properties: {}, required: ['webcam_id'] } }),
+      tool('find_webcams', { inputSchema: { type: 'object', properties: {}, required: ['bound_w'] } }),
+    ];
+    const found = { content: [], structuredContent: { data: { items: [], webcams: [{ webcamId: 'cam-1' }] } } };
+    const { fetchImpl, calls } = fakeFetch(tools, (name, _a, attempt) => {
+      if (name === 'find_webcams') return attempt === 1 ? { status: 503, body: '' } : { body: rpcResult(found) };
+      return attempt === 1 ? { status: 503, body: '' } : { body: rpcResult(GOOD) };
+    });
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.equal(summarize(report).healthy, true, JSON.stringify(report.results));
+    assert.equal(calls.filter((c) => c.name === 'get_webcam_media').length, 2);
+  });
+
+  it('keeps the first failure when the retry pass cannot start inside the run budget', async () => {
+    const { fetchImpl, calls } = fakeFetch([tool('get_a')], () => ({ status: 503, body: '' }));
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST, retryDelayMs: 60_000, runBudgetMs: 30_000 });
+    assert.equal(calls.length, 1);
+    assert.equal(report.results[0].kind, 'http');
+    assert.equal(report.results[0].attempts, 1);
   });
 
   it('never calls a tool without readOnlyHint: true', async () => {
@@ -217,6 +312,93 @@ describe('runCanary', () => {
   });
 });
 
+describe('outputSchema read from describe_tool', () => {
+  // tools/list ships no outputSchema (Claude Connectors Directory 250 KB limit).
+  const listed = (name) => tool(name, { outputSchema: undefined });
+  const describeAll = (tools) => (name) => ({
+    body: rpcResult({ content: [], structuredContent: tools.some(t => t.name === name) ? tool(name) : { error: 'unknown_tool' } }),
+  });
+
+  it('validates a call against the describe_tool schema when tools/list carries none', async () => {
+    const tools = [listed('get_a')];
+    const good = fakeFetch(tools, () => ({ body: rpcResult(GOOD) }), describeAll(tools));
+    const ok = await runCanary({ key: 'wm_test', fetchImpl: good.fetchImpl, ...FAST });
+    assert.equal(summarize(ok).healthy, true);
+
+    const bad = fakeFetch(tools, () => ({ body: rpcResult({ content: [], structuredContent: { data: { wrong: true } } }) }), describeAll(tools));
+    const failed = await runCanary({ key: 'wm_test', fetchImpl: bad.fetchImpl, ...FAST });
+    assert.equal(failed.results[0].kind, 'schema', 'the schema from describe_tool must still catch a drifting answer');
+  });
+
+  for (const [reason, definition] of [
+    ['empty output schema', tool('get_a', { outputSchema: {} })],
+    ['wrong tool name', tool('get_b')],
+  ]) {
+    it(`rejects a described definition with ${reason} before calling the tool`, async () => {
+      const { fetchImpl, calls } = fakeFetch([listed('get_a')], () => ({ body: rpcResult(GOOD) }),
+        () => ({ body: rpcResult({ content: [], structuredContent: definition }) }));
+      const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+      assert.equal(report.results[0].kind, 'schema_invalid');
+      assert.equal(summarize(report).healthy, false);
+      assert.deepEqual(calls, []);
+    });
+  }
+
+  it('also rejects an empty output schema supplied directly by tools/list', async () => {
+    const { fetchImpl, calls } = fakeFetch([tool('get_a', { outputSchema: {} })], () => ({ body: rpcResult(GOOD) }));
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.equal(report.results[0].kind, 'schema_invalid');
+    assert.deepEqual(calls, []);
+  });
+
+  it('reads each tool schema once, even when the call is retried', async () => {
+    const tools = [listed('get_a')];
+    let described = 0;
+    const { fetchImpl } = fakeFetch(tools, (_n, _a, attempt) => (attempt === 1 ? { status: 503, body: '' } : { body: rpcResult(GOOD) }), (name) => {
+      described += 1;
+      return describeAll(tools)(name);
+    });
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.equal(report.results[0].ok, true);
+    assert.equal(described, 1);
+  });
+
+  for (const wait of ['retry delay', 'pacing']) {
+    it(`keeps the first schema failure if the budget expires during ${wait}`, async (t) => {
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
+      const reads = [];
+      const { fetchImpl } = fakeFetch([listed('get_a'), listed('get_b')], null, (name) => {
+        reads.push(name);
+        return { status: 502, body: '' };
+      });
+      const pending = runCanary({ key: 'wm_test', fetchImpl, ...FAST, retryDelayMs: 10, runBudgetMs: 20, minStartGapMs: 30 });
+      // Let the first 502 schedule its retry. Only the pacing case wakes
+      // before the deadline, then waits for a slot beyond it.
+      await new Promise(resolve => setImmediate(resolve));
+      if (wait === 'pacing') {
+        t.mock.timers.tick(10);
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      t.mock.timers.tick(60);
+      const { results } = await pending;
+      assert.deepEqual(reads, ['get_a']);
+      assert.equal(results[0].kind, 'schema_invalid');
+      assert.match(results[0].detail, /HTTP 502/);
+      assert.equal(results[1].kind, 'budget_exhausted');
+    });
+  }
+
+  it('fails a tool whose schema describe_tool cannot supply instead of skipping the check', async () => {
+    const tools = [listed('get_a')];
+    const { fetchImpl } = fakeFetch(tools, () => ({ body: rpcResult(GOOD) }), () => ({ status: 502, body: '' }));
+    const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST });
+    assert.equal(report.results[0].ok, false);
+    assert.equal(report.results[0].kind, 'schema_invalid');
+    assert.match(report.results[0].detail, /could not read the outputSchema/);
+    assert.equal(summarize(report).healthy, false);
+  });
+});
+
 describe('review regressions (PR #10353)', () => {
   it('fails a tool whose advertised outputSchema cannot compile instead of skipping the check', async () => {
     const broken = tool('get_a', { outputSchema: { type: 'object', properties: { x: { $ref: '#/$defs/missing' } } } });
@@ -228,13 +410,13 @@ describe('review regressions (PR #10353)', () => {
   });
 
   it('stops starting calls once the run budget is spent and reports the rest as not run', async () => {
-    const tools = [tool('get_a'), tool('get_b'), tool('get_c'), tool('get_d')];
+    const tools = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((n) => tool(`get_${n}`));
     const { fetchImpl, calls } = fakeFetch(tools, async () => {
       await new Promise((r) => setTimeout(r, 40));
       return { status: 503, body: '' };
     });
     const report = await runCanary({ key: 'wm_test', fetchImpl, ...FAST, runBudgetMs: 60 });
-    assert.equal(report.results.length, 4, 'every tool is accounted for');
+    assert.equal(report.results.length, 7, 'every tool is accounted for');
     assert.ok(report.results.some((r) => r.kind === 'budget_exhausted'));
     assert.ok(calls.length < 8, `budget must stop retries and new calls (made ${calls.length})`);
     assert.equal(summarize(report).healthy, false);

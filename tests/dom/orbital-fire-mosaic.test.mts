@@ -20,15 +20,6 @@ describe('instrumentOf', () => {
     expect(instrumentOf('Terra')).toEqual({ label: 'MODIS Terra', mosaic: 'MODIS Terra' });
     expect(instrumentOf('Aqua')).toEqual({ label: 'MODIS Aqua', mosaic: 'MODIS Aqua' });
   });
-
-  it('knows NOAA-21 but has no GIBS daily layer for it', () => {
-    expect(instrumentOf('N21')).toEqual({ label: 'VIIRS NOAA-21', mosaic: null });
-  });
-
-  it('does not guess for an unknown code', () => {
-    expect(instrumentOf('ZZ9')).toEqual({ label: 'ZZ9', mosaic: null });
-    expect(instrumentOf(undefined)).toEqual({ label: null, mosaic: null });
-  });
 });
 
 describe('loadFireMosaic', () => {

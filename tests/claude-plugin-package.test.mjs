@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLAUDE_HIDDEN_TOOLS } from '../api/mcp/host-policy.ts';
 import { TOOL_REGISTRY, toolAccess } from '../api/mcp/registry/index.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -58,6 +59,9 @@ describe('claude-plugin bundle', () => {
     assert.ok(existsSync(join(PLUGIN, '.claude-plugin/icon.png')), 'icon.png is read once, at first portal save');
   });
 
+  // Keep /mcp. The plugin directory's automated review refuses a version whose
+  // MCP server URL differs from the live one (v1.0.3 tried /mcp/claude), and
+  // /mcp keeps the plugin's upgrade path, which /mcp/claude leaves out.
   it('declares exactly the connector URL the MCP registry publishes', () => {
     const mcp = JSON.parse(readFileSync(join(PLUGIN, '.mcp.json'), 'utf8'));
     const registryRemote = JSON.parse(readFileSync(join(ROOT, 'server.json'), 'utf8')).remotes[0].url;
@@ -88,6 +92,41 @@ describe('claude-plugin bundle', () => {
     }
   });
 
+  // The directory's automated policy check refused v1.0.1 (2026-12-10) with
+  // "Files include README.md (settings, credentials, hooks, or agents)". It
+  // matches words, not meaning: a sentence saying the plugin has no hooks is
+  // refused like one that adds a hook. Web addresses may appear only in the
+  // manifest's link fields and the connector config's url.
+  const REFUSED_TEXT = [
+    [/https?:\/\/|\bwww\.|\b[a-z0-9-]+\.(?:app|com|org|net|io|ai|dev)\b/i, 'a web address'],
+    [/[\w.+-]+@[\w-]+\.[a-z]{2,}/i, 'an email address'],
+    [/\.mcp\.json|plugin\.json|settings\.json|\.env\b|CLAUDE\.md|AGENTS\.md/, 'a settings, credentials or agent file name'],
+    [/\bhooks?\b|\bcredentials?\b|\bapi[ -]key|\bsettings\b|\bpasswords?\b|\btokens?\b|\bSessionStart\b|\bPreToolUse\b/i, 'a hook, settings or credential word'],
+    [/\b(?:npm|npx|pnpm|yarn|pip|brew|curl|wget)\b|\binstall/i, 'an install step or package manager'],
+    [/(?:^|[\s(`])\/[a-z][a-z-]*\b|(?:^|\s)--[a-z]|\$\{?[A-Za-z_]|&#\d+;/m, 'a command, option, variable or character code'],
+  ];
+  const LINK_FIELDS = new Set(['homepage', 'repository', 'privacyPolicyUrl', 'termsOfServiceUrl', 'supportUrl', 'documentationUrl']);
+
+  it('prose and non-link manifest fields carry no text the directory policy check refuses', () => {
+    const manifest = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin/plugin.json'), 'utf8'));
+    const texts = walk(PLUGIN)
+      .filter((file) => file.endsWith('.md'))
+      .map((file) => [relative(ROOT, file), readFileSync(file, 'utf8')]);
+    for (const [key, value] of Object.entries(manifest)) {
+      if (LINK_FIELDS.has(key)) continue;
+      const strings = key === 'author' ? [value.name, value.email].filter(Boolean) : [value].flat();
+      texts.push([`plugin.json ${key}`, strings.join('\n')]);
+    }
+    const offenders = [];
+    for (const [where, text] of texts) {
+      for (const [pattern, what] of REFUSED_TEXT) {
+        const hit = pattern.exec(text);
+        if (hit) offenders.push(`${where}: ${what} (${JSON.stringify(hit[0].trim())})`);
+      }
+    }
+    assert.deepEqual(offenders, []);
+  });
+
   it('has skills', () => {
     assert.ok(skillDirs.length > 0);
   });
@@ -108,6 +147,7 @@ describe('claude-plugin bundle', () => {
         for (const { tool, access } of rows) {
           const def = toolsByName.get(tool);
           assert.ok(def, `${dir} names unknown MCP tool ${tool}`);
+          assert.ok(!CLAUDE_HIDDEN_TOOLS.has(tool), `${dir} names a tool unavailable in Claude: ${tool}`);
           assert.equal(access, toolAccess(def), `${dir}: ${tool} access class changed`);
         }
       });

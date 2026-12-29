@@ -1,6 +1,7 @@
 import { NewsServiceClient } from '@/services/generated-rpc-clients';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { premiumFetch } from '@/services/premium-fetch';
+import { headlineHistoryWindowHours } from '@/shared/headline-history-window';
 
 /**
  * Headline history search: headlines the dashboard's edition served and no
@@ -24,6 +25,7 @@ export interface HeadlineHistoryQuery {
   lang: string;
   /** Whether the caller holds Pro access; decides which route is asked. */
   premium: boolean;
+  onLimited?: (hours: number) => void;
   signal?: AbortSignal;
 }
 
@@ -61,22 +63,30 @@ function requestSignal(signal?: AbortSignal): AbortSignal {
  */
 export async function searchHeadlineHistory(query: string, options: HeadlineHistoryQuery): Promise<HistoryHeadline[]> {
   const request = { query, variant: options.variant, lang: options.lang };
+  const expected = headlineHistoryWindowHours(options.premium ? 168 : 24, options.lang);
+  function accept(response: { state: string; headlines: HistoryHeadline[]; windowHours: number }) {
+    const results = completed(response);
+    if (!Number.isFinite(response.windowHours) || response.windowHours <= 0) throw new Error('Missing headline search window');
+    if (response.windowHours < expected) options.onLimited?.(response.windowHours);
+    return results;
+  }
   if (options.premium && Date.now() >= archiveDeniedUntil) {
     archiveClient ??= new NewsServiceClient(getRpcBaseUrl(), { fetch: premiumFetch });
     try {
       const response = await archiveClient.searchHeadlineArchive(request, { signal: requestSignal(options.signal) });
-      return completed(response);
+      return accept(response);
     } catch (error) {
       // Read the status off the error instead of importing the generated
       // ApiError class: the generated client loads lazily, off the main bundle.
       const status = (error as { statusCode?: unknown } | null)?.statusCode;
       if (status !== 401 && status !== 403) throw error;
+      if (options.signal?.aborted) throw error;
       archiveDeniedUntil = Date.now() + ARCHIVE_DENIAL_MEMORY_MS;
     }
   }
   freeClient ??= new NewsServiceClient(getRpcBaseUrl(), { fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) });
   const response = await freeClient.searchHeadlines(request, { signal: requestSignal(options.signal) });
-  return completed(response);
+  return accept(response);
 }
 
 function completed(response: { state: string; headlines: HistoryHeadline[] }): HistoryHeadline[] {

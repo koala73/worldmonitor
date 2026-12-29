@@ -204,7 +204,9 @@ for (const status of [401, 403]) {
       : brief.getByRole('link', { name: 'Upgrade to Pro', exact: true });
     await expect(action).toBeVisible();
     if (status === 403) await expect(action).toHaveAttribute('href', '/pro#pricing');
-    await expect(brief.locator('.cdp-summary-only.cdp-assessment-text')).toBeVisible();
+    // The controlled country has no findings, and a missing input is not one.
+    await expect(brief.locator('.cdp-assessment-text')).toHaveCount(0);
+    await expect(brief).not.toContainText('observations unavailable');
     await expect(brief).not.toContainText('Fallback');
     await expect(brief.getByText('Read the full brief and sources', { exact: false })).toHaveCount(0);
     await evidenceScreenshot(brief, { path: testInfo.outputPath(`ai-brief-access-${status}.png`) });
@@ -214,6 +216,46 @@ for (const status of [401, 403]) {
     await expect(action).toBeVisible();
   });
 }
+
+test('a signed-out visitor sees Congo headlines before any sign-in prompt', async ({ page, countryBrief }, testInfo) => {
+  countryBrief.temporalCount = 1;
+  await page.route('**/api/intelligence/v1/get-country-intel-brief?*', route => route.fulfill({
+    status: 401, json: { error: 'Authentication required' },
+  }));
+  const queries: string[] = [];
+  await page.route('**/api/rss-proxy?*', route => {
+    const feed = new URL(new URL(route.request().url()).searchParams.get('url')!);
+    const query = feed.searchParams.get('q') ?? '';
+    if (feed.hostname !== 'news.google.com') return route.fulfill({ status: 503, body: '' });
+    queries.push(query);
+    const item = (title: string, hours: number) => `<item><title>${title}</title><link>https://example.com/${encodeURIComponent(title)}</link>`
+      + `<pubDate>${new Date(Date.now() - hours * 3_600_000).toUTCString()}</pubDate></item>`;
+    return route.fulfill({ contentType: 'application/rss+xml', body: `<?xml version="1.0"?><rss version="2.0"><channel><title>q</title>${[
+      item('QA: WHO chief visits Ebola-hit DRC as violence hinders response - Reuters', 3),
+      item('QA: DR Congo and M23 rebels resume talks - BBC News', 9),
+      item('QA: China buys cobalt stake from DR Congo - Reuters', 12),
+    ].join('')}</channel></rss>` });
+  });
+  await page.goto('/dashboard?country=CD');
+  const brief = page.locator('#cdp-section-assessment');
+  const headlines = brief.locator('.cdp-brief-headline');
+  await expect(headlines).toHaveText([/DR Congo and M23 rebels resume talks|WHO chief visits Ebola-hit DRC/, /DR Congo and M23 rebels resume talks|WHO chief visits Ebola-hit DRC/]);
+  expect(queries).toContain('("democratic republic of the congo" OR "democratic republic of congo" OR "dr congo" OR "drc" OR "congo kinshasa") when:7d');
+  const signIn = brief.getByRole('button', { name: 'Sign In', exact: true });
+  await expect(signIn).toHaveCount(1);
+  await expect(brief).not.toContainText('not attributed to this country');
+  for (const [name, width, height] of [['desktop', 1280, 800], ['mobile', 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    const firstPrompt = page.locator('#country-deep-dive-panel').getByRole('button', { name: 'Sign In', exact: true }).first();
+    const [lastHeadline, prompt] = await Promise.all([headlines.last().boundingBox(), firstPrompt.boundingBox()]);
+    if (name === 'mobile') expect(lastHeadline!.y + lastHeadline!.height).toBeLessThanOrEqual(prompt!.y);
+    const own = await signIn.boundingBox();
+    expect(lastHeadline!.y + lastHeadline!.height).toBeLessThanOrEqual(own!.y);
+    expect(await brief.evaluate(card => card.scrollWidth <= card.clientWidth + 1)).toBe(true);
+    await page.locator('#country-deep-dive-panel .cdp-country-name').scrollIntoViewIfNeeded();
+    await evidenceScreenshot(page, { path: testInfo.outputPath(`congo-signed-out-${name}.png`) }, { testInfo, name: `congo-signed-out-${name}` });
+  }
+});
 
 async function expectCountry(page: Page) {
   const panel = page.locator('#country-deep-dive-panel');
@@ -331,11 +373,19 @@ test('country brief honors an authoritative empty index over bootstrap fallback'
   await screenshot(page, testInfo, 'website-clock-empty-mobile', true);
 });
 
+test('country brief marks an unavailable index without bootstrap matches as unavailable', async ({ page, countryBrief }, testInfo) => {
+  countryBrief.response = { markets: [], dataAvailable: false, fetchedAt: 0 };
+  await page.goto('/dashboard?country=UA');
+  await expectCountry(page);
+  await expect(marketsCard(page).locator('.cdp-empty')).toHaveText('This section could not be loaded. Retry to refresh it.');
+  await screenshot(page, testInfo, 'index-unavailable-mobile', true);
+});
+
 test('country brief recovers from a failed RPC when the user reloads', async ({ page, countryBrief }, testInfo) => {
   countryBrief.status = 503;
   await page.goto('/dashboard?country=UA');
   await expectCountry(page);
-  await expect(marketsCard(page).locator('.cdp-empty')).toHaveText('No active markets for this country.');
+  await expect(marketsCard(page).locator('.cdp-empty')).toHaveText('This section could not be loaded. Retry to refresh it.');
   await expect(marketsCard(page).locator('.cdp-market-item, .cdp-loading-inline')).toHaveCount(0);
   expect(countryBrief.requests).toContainEqual({ method: 'GET', category: 'country:UA', pageSize: '5', status: 503 });
   await screenshot(page, testInfo, 'rpc-failure');
@@ -525,7 +575,7 @@ test('limited country coverage stays navigable and China keeps its own section',
   await expect(panel.locator('#cdp-section-factors')).toContainText('Five-factor scorecard unavailable.');
   await expect(panel.locator('.cdp-scorecard-score')).toHaveCount(0);
   await panel.getByRole('navigation', { name: 'Country topics' }).getByRole('button', { name: 'All sections', exact: true }).click();
-  await expect(panel.locator('[data-brief-section]:visible')).toHaveCount(25);
+  await expect(panel.locator('[data-brief-section]:visible')).toHaveCount(26);
   await expect(panel.locator('#cdp-section-facts')).not.toContainText('Washington');
   await expect(panel.locator('#cdp-section-assessment')).not.toContainText('UNITED STATES');
   for (const id of ['maritime', 'trade', 'scenario']) {
@@ -536,14 +586,14 @@ test('limited country coverage stays navigable and China keeps its own section',
   await expect(panel.locator('#cdp-section-housing')).toBeHidden();
   await expect(panel.locator('#cdp-section-assessment')).toBeVisible();
   await panel.getByRole('button', { name: 'Full brief', exact: true }).click();
-  await expect(panel.locator('[data-brief-section]:visible')).toHaveCount(25);
+  await expect(panel.locator('[data-brief-section]:visible')).toHaveCount(26);
   await expect(panel.locator('#cdp-section-housing')).toBeVisible();
   await page.goto('/dashboard?country=CN&expanded=1');
   await expect(panel.locator('.cdp-country-name')).toHaveText('China');
   await expect(panel.locator('#cdp-section-china')).toBeVisible();
   await expect(panel.locator('.cdp-scorecard-score')).toHaveCount(0);
   await panel.getByRole('navigation', { name: 'Country topics' }).getByRole('button', { name: 'All sections', exact: true }).click();
-  await expect(panel.locator('[data-brief-section]:visible')).toHaveCount(26);
+  await expect(panel.locator('[data-brief-section]:visible')).toHaveCount(27);
   await testInfo.attach('china-sections', { body: await page.screenshot({ path: testInfo.outputPath('china-sections.png') }), contentType: 'image/png' });
   expect(data.countriesRequested).toContain('LS');
   expect(data.countriesRequested).toContain('CN');

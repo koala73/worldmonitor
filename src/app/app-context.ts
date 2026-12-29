@@ -58,6 +58,7 @@ export interface IntelligenceCache {
   usniFleet?: USNIFleetReport;
   iranEvents?: IranEvent[];
   orefAlerts?: { alertCount: number; historyCount24h: number };
+  ukraineAlerts?: { available: boolean; alertCount: number };
   advisories?: SecurityAdvisory[];
   sanctions?: SanctionsPressureResult;
   radiation?: RadiationWatchResult;
@@ -87,6 +88,11 @@ export interface AppContext {
   allNews: NewsItem[];
   newsByCategory: Record<string, NewsItem[]>;
   latestMarkets: MarketData[];
+  latestMarketsUpdatedAt?: number;
+  latestCommodities?: MarketData[];
+  latestCommoditiesUpdatedAt?: number;
+  latestCrypto?: MarketData[];
+  latestCryptoUpdatedAt?: number;
   latestPredictions: import('@/services/prediction').PredictionMarket[];
   latestTechEvents: Array<{ id: string; title: string; location: string; startDate: string; [key: string]: unknown }>;
   latestClusters: ClusteredEvent[];
@@ -124,6 +130,12 @@ export interface AppContext {
   exportPanel: import('@/utils/export').ExportPanel | null;
   unifiedSettings: UnifiedSettingsController | null;
   pizzintIndicator: import('@/components').PizzIntIndicator | null;
+  // Last PizzINT fetch outcome. PizzIntIndicator loads lazily and can mount
+  // after the first fetch completes; replay this so the header never sits on `--`.
+  pizzintLatest?:
+    | { kind: 'data'; status: import('@/types').PizzIntStatus; tensions: import('@/types').GdeltTensionPair[] }
+    | { kind: 'error' }
+    | null;
   correlationEngine: import('@/services/correlation-engine').CorrelationEngine | null;
   llmStatusIndicator: import('@/components').LlmStatusIndicator | null;
   countryBriefPage: import('@/components/CountryBriefPanel').CountryBriefPanel | null;
@@ -154,10 +166,22 @@ export interface AppContext {
   clustersSettled: boolean;
   resolvedLocation: 'global' | 'america' | 'mena' | 'eu' | 'asia' | 'latam' | 'africa' | 'oceania';
   activeChokepoint: string | null;
+  /** Transient ?investigation=<id> War Room overlay id; held in memory only without persisting to storage. */
+  activeInvestigationOverlayId: string | null;
   /** A ?country deep link whose brief has not opened yet; the URL keeps it meanwhile. */
   pendingCountryBrief: { code: string; expanded: boolean } | null;
 
   initialUrlState: import('@/utils').ParsedMapUrlState | null;
+  /**
+   * Arrival URL eligibility for the first-visit mission prompt, captured before
+   * checkout/billing/referral/orbital startup helpers strip query params or hash.
+   */
+  readonly initialMissionPromptUrlEligible?: boolean;
+  /**
+   * True when arrival URL was a /pro or checkout handoff/return flow, captured
+   * before startup helpers strip query params.
+   */
+  readonly initialCheckoutOrProFlow?: boolean;
   readonly PANEL_ORDER_KEY: string;
   readonly PANEL_SPANS_KEY: string;
 }

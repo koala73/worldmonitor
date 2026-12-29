@@ -173,6 +173,7 @@ export interface CountryEnergyProfileData {
   crudeImportsKbd: number;
   jodiGasAvailable: boolean;
   jodiGasDataMonth: string;
+  jodiGasObservedMeasurements?: string[];
   gasTotalDemandTj: number;
   gasLngImportsTj: number;
   gasPipeImportsTj: number;
@@ -211,11 +212,17 @@ export interface CountryPortActivityData {
     lon: number;
     tankerCalls30d: number;
     trendDeltaPct: number;
+    importTankerTonnes?: number;
+    exportTankerTonnes?: number;
+    /** @deprecated Use importTankerTonnes; kept for backwards compatibility with older payloads. */
     importTankerDwt: number;
+    /** @deprecated Use exportTankerTonnes; kept for backwards compatibility with older payloads. */
     exportTankerDwt: number;
     anomalySignal: boolean;
   }[];
   fetchedAt: string;
+  // Latest PortWatch observation date (YYYY-MM-DD) for this country's 30-day window.
+  dataAsOf?: string;
   // The API's last data for a country PortWatch has not refreshed in 7+ days.
   stale?: boolean;
 }
@@ -251,6 +258,7 @@ export interface CountryBriefPanel {
   updateMilitaryActivity?(summary: CountryDeepDiveMilitarySummary | null): void;
   updateDefenseIndustrialBase?(data: GetDefenseIndustrialBaseResponse | null): void;
   syncCountryPremiumSectionsAccess?(hasAccess: boolean): void;
+  mountIntelMemory?(code: string, signal: AbortSignal): void;
   updateEconomicIndicators?(indicators: CountryDeepDiveEconomicIndicator[]): void;
   updateChinaCountrySummary?(data: ChinaCountrySummaryData): void;
   updateCountryFacts?(data: CountryFactsData): void;

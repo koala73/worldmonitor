@@ -120,7 +120,7 @@ The fundamental difference isn't any single feature. It's that World Monitor fus
 | Natural disasters | No | Custom | Limited | No | USGS + NASA FIRMS + EONET |
 | AI analysis (local) | No | No | No | No | Ollama + LM Studio + browser ML |
 | Prediction markets | No | No | No | No | Polymarket integration |
-| Price | $24K/yr (Quartz, 2022) | Undisclosed (enterprise-negotiated) | Undisclosed (enterprise-negotiated) | Undisclosed (enterprise-negotiated) | Free |
+| Price | Bloomberg Terminal $24,000/yr (Quartz, 2022) | Undisclosed (enterprise-negotiated) | Undisclosed (enterprise-negotiated) | Undisclosed (enterprise-negotiated) | Free |
 | Open source | No | No | No | No | AGPL-3.0 |
 
 No single traditional tool covers all these domains. Analysts typically cobble together 5-6 subscriptions. World Monitor provides integrated coverage across all of them. For a deeper dive into the market intelligence capabilities, see [Real-Time Market Intelligence for Traders](/blog/posts/real-time-market-intelligence-for-traders-and-analysts/).

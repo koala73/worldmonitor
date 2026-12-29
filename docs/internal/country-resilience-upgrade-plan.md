@@ -246,7 +246,6 @@ intervals, change attribution, external expert review).
   domain `resilience:static`.
 - **Backtest + validation scripts already exist:**
   `scripts/_resilience-intervals.mjs`,
-  `scripts/validate-resilience-backtest.mjs`,
   `scripts/validate-resilience-correlation.mjs`,
   `scripts/validate-resilience-sensitivity.mjs`. Phase 2's benchmark suite
   extends these, it does not replace them.
@@ -1166,8 +1165,7 @@ are complete.
   CUSUM, forecast).
 - `scripts/seed-resilience-static.mjs`, 11 slots, ~920 lines.
 - `scripts/_resilience-intervals.mjs`, shared interval helpers.
-- `scripts/validate-resilience-backtest.mjs`,
-  `scripts/validate-resilience-correlation.mjs`,
+- `scripts/validate-resilience-correlation.mjs`,
   `scripts/validate-resilience-sensitivity.mjs`, existing validation.
 - `src/components/ResilienceWidget.ts` + `src/components/resilience-widget-utils.ts`
 - `docs/api/ResilienceService.openapi.yaml`

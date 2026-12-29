@@ -428,7 +428,7 @@ describe("updateBillingEmail", () => {
     await apply("first@example.com", NOW + 10);
 
     const rows = await snapshotBillingRows(t);
-    expect(rows.subscriptions[0]!.billingEmailOverride).toEqual({ email: "second@example.com", observedAt: NOW + 20 });
+    expect(rows.subscriptions[0]!.billingEmailOverride).toEqual({ email: "second@example.com", observedAt: NOW + 20, source: "settings" });
     expect(rawEmail(rows.subscriptions[0]!)).toBe("second@example.com");
     expect(rows.customers[0]!.email).toBe("second@example.com");
   });

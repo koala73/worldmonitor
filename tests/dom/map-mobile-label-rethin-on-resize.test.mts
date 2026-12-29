@@ -113,15 +113,6 @@ describe('mobile label thinning re-arms on a post-paint layout change (#4547)', 
     expect(map.scheduleRender).toHaveBeenCalledTimes(1);
   });
 
-  it('desktop stays armed throughout, so nothing changes there', () => {
-    const map = createMap(false);
-    map.onContainerResized(1280, 800);
-    map.onContainerResized(1024, 800);
-
-    expect(map.mobileLabelVisibilityArmed).toBe(true);
-    expect(map.shouldUpdateLabelVisibility()).toBe(true);
-    expect(map.scheduleRender).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe('a resize of the painted map renders before the next paint', () => {

@@ -1,7 +1,9 @@
 import { Panel } from './Panel';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { sanitizeUrl } from '@/utils/sanitize';
+import { parseLocalDate } from '@/utils/calendar-date';
+import { addLocalDays, localYmd } from '@/utils/local-date';
 import { h, replaceChildren } from '@/utils/dom-utils';
 import { isDesktopRuntime } from '@/services/runtime';
 
@@ -12,6 +14,10 @@ import { getHydratedData } from '@/services/bootstrap';
 import { ResearchServiceClient } from '@/services/generated-rpc-clients';
 
 type ViewMode = 'upcoming' | 'conferences' | 'earnings' | 'all';
+
+function isNotOver(event: TechEvent, todayKey: string): boolean {
+  return (event.endDate || event.startDate) >= todayKey;
+}
 
 const getResearchClient = createLazyClient(() => new ResearchServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
@@ -37,7 +43,6 @@ export class TechEventsPanel extends Panel {
     const hydrated = getHydratedData('techEvents') as ListTechEventsResponse | undefined;
     if (hydrated?.events?.length) {
       this.events = hydrated.events;
-      this.setCount(hydrated.conferenceCount || hydrated.events.filter((e: TechEvent) => e.type === 'conference').length);
       this.loading = false;
       this.render();
       return;
@@ -55,7 +60,6 @@ export class TechEventsPanel extends Panel {
       if (!this.element?.isConnected) return;
       if (!data.success) throw new Error(data.error || 'Unknown error');
       this.events = data.events;
-      this.setCount(data.conferenceCount);
       this.error = null;
     } catch (err) {
       if (this.isAbortError(err)) return;
@@ -84,7 +88,9 @@ export class TechEventsPanel extends Panel {
     }
 
     const filteredEvents = this.getFilteredEvents();
-    const upcomingConferences = this.events.filter(e => e.type === 'conference' && new Date(e.startDate) >= new Date());
+    const todayKey = localYmd(new Date());
+    const upcomingConferences = this.events.filter(e => e.type === 'conference' && isNotOver(e, todayKey));
+    this.setCount(upcomingConferences.length);
     const mappableCount = upcomingConferences.filter(e => e.coords && !e.coords.virtual).length;
 
     const tabEntries: [ViewMode, string][] = [
@@ -121,23 +127,21 @@ export class TechEventsPanel extends Panel {
 
   private getFilteredEvents(): TechEvent[] {
     const now = new Date();
-    const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const todayKey = localYmd(now);
+    const thirtyDaysKey = localYmd(addLocalDays(now, 30));
 
     switch (this.viewMode) {
       case 'upcoming':
-        return this.events.filter(e => {
-          const start = new Date(e.startDate);
-          return start >= now && start <= thirtyDaysFromNow;
-        }).slice(0, 20);
+        return this.events.filter(e => isNotOver(e, todayKey) && e.startDate <= thirtyDaysKey).slice(0, 20);
 
       case 'conferences':
-        return this.events.filter(e => e.type === 'conference' && new Date(e.startDate) >= now).slice(0, 30);
+        return this.events.filter(e => e.type === 'conference' && isNotOver(e, todayKey)).slice(0, 30);
 
       case 'earnings':
-        return this.events.filter(e => e.type === 'earnings' && new Date(e.startDate) >= now).slice(0, 30);
+        return this.events.filter(e => e.type === 'earnings' && isNotOver(e, todayKey)).slice(0, 30);
 
       case 'all':
-        return this.events.filter(e => new Date(e.startDate) >= now).slice(0, 50);
+        return this.events.filter(e => isNotOver(e, todayKey)).slice(0, 50);
 
       default:
         return [];
@@ -145,18 +149,24 @@ export class TechEventsPanel extends Panel {
   }
 
   private buildEvent(event: TechEvent): HTMLElement {
-    const startDate = new Date(event.startDate);
-    const endDate = new Date(event.endDate);
+    const startDate = parseLocalDate(event.startDate);
+    const endDate = parseLocalDate(event.endDate || event.startDate);
     const now = new Date();
 
-    const isToday = startDate.toDateString() === now.toDateString();
-    const isSoon = !isToday && startDate <= new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
-    const isThisWeek = startDate <= new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const todayKey = localYmd(now);
+    const isToday = event.startDate <= todayKey && isNotOver(event, todayKey);
+    const isSoon = !isToday && event.startDate <= localYmd(addLocalDays(now, 2));
+    const isThisWeek = event.startDate <= localYmd(addLocalDays(now, 7));
 
-    const dateStr = startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    const endDateStr = endDate > startDate && endDate.toDateString() !== startDate.toDateString()
-      ? ` - ${endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
-      : '';
+    const dateRange = (locale: string): string => {
+      const format = (date: Date): string => date.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
+      return endDate > startDate && endDate.toDateString() !== startDate.toDateString()
+        ? `${format(startDate)} - ${format(endDate)}`
+        : format(startDate);
+    };
+    // Only the number: some locales add a word or a dot to a day on its own.
+    const badgeDay = new Intl.DateTimeFormat(getLocale(), { day: 'numeric' }).formatToParts(startDate)
+      .find(part => part.type === 'day')?.value ?? '';
 
     const typeIcons: Record<string, string> = {
       conference: '🎤',
@@ -184,8 +194,8 @@ export class TechEventsPanel extends Panel {
 
     return h('div', { className },
       h('div', { className: 'event-date' },
-        h('span', { className: 'event-month' }, startDate.toLocaleDateString('en-US', { month: 'short' }).toUpperCase()),
-        h('span', { className: 'event-day' }, String(startDate.getDate())),
+        h('span', { className: 'event-month' }, startDate.toLocaleDateString(getLocale(), { month: 'short' }).toLocaleUpperCase(getLocale())),
+        h('span', { className: 'event-day' }, badgeDay),
         isToday ? h('span', { className: 'today-badge' }, t('components.techEvents.today')) : false,
         isSoon ? h('span', { className: 'soon-badge' }, t('components.techEvents.soon')) : false,
       ),
@@ -198,7 +208,7 @@ export class TechEventsPanel extends Panel {
             : false,
         ),
         h('div', { className: 'event-meta' },
-          h('span', { className: 'event-dates' }, `${dateStr}${endDateStr}`),
+          h('span', { className: 'event-dates' }, dateRange(getLocale())),
           event.location
             ? h('span', { className: 'event-location' }, event.location)
             : false,
@@ -210,7 +220,7 @@ export class TechEventsPanel extends Panel {
               e.preventDefault();
               e.stopPropagation();
 
-              let geoContext = `Event details: ${event.title} (${event.type}) taking place from ${dateStr}${endDateStr}. Location: ${event.location || 'Unknown/Virtual'}.`;
+              let geoContext = `Event details: ${event.title} (${event.type}) taking place from ${dateRange('en-US')}. Location: ${event.location || 'Unknown/Virtual'}.`;
 
               if (this.getLatestNews) {
                 const newsCtx = buildNewsContext(this.getLatestNews);

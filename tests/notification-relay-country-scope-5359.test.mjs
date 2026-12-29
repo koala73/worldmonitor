@@ -301,18 +301,11 @@ describe('#5359 — browser-submitted origins stay deliverable to scoped users (
   });
 });
 
-describe('#5359 — duplicate shared copies must stay byte-identical', () => {
-  // scripts/shared/ and root shared/ both carry the country helper + data
-  // (the relay container COPYs scripts/shared/; edge/server code reads root
-  // shared/). Divergence would mean the relay and the rest of the platform
-  // normalize the same country name differently.
-  for (const file of ['country-name-to-iso2.cjs', 'country-names.json']) {
-    it(`scripts/shared/${file} === shared/${file}`, () => {
-      const a = readFileSync(resolve(__dirname, '..', 'scripts', 'shared', file), 'utf-8');
-      const b = readFileSync(resolve(__dirname, '..', 'shared', file), 'utf-8');
-      assert.equal(a, b, `scripts/shared/${file} and shared/${file} have diverged — sync them (they are duplicate copies, not independent files)`);
-    });
-  }
+describe('#5359 — single canonical country helper in scripts/shared/', () => {
+  it('shared/country-name-to-iso2.cjs delegates to scripts/shared/country-name-to-iso2.cjs', () => {
+    const wrapper = readFileSync(resolve(__dirname, '..', 'shared', 'country-name-to-iso2.cjs'), 'utf-8').trim();
+    assert.equal(wrapper, "module.exports = require('../scripts/shared/country-name-to-iso2.cjs');");
+  });
 });
 
 describe('#5359 — aviation registry country names all normalize', () => {

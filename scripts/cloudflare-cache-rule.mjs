@@ -114,7 +114,7 @@
 import { pathToFileURL } from 'node:url';
 
 import { CONTENT_CORPUS_PREFIXES } from './discover-content-corpus-pages.mjs';
-import agentRequestPolicy from './shared/agent-request-policy.json' with { type: 'json' };
+import agentRequestPolicy from '../shared/agent-request-policy.json' with { type: 'json' };
 
 const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 
@@ -126,8 +126,8 @@ export const CORPUS_HOST = 'www.worldmonitor.app';
 /**
  * The document families the rule claims by prefix. The corpus families are the
  * build-time static HTML from scripts/build-crawlable-corpus.mjs; `blog` is the
- * Astro output copied to public/blog; `docs` is the Mintlify proxy behind the
- * `/docs/:match*` rewrite. Each has a vercel.json header rule carrying the same
+ * Astro output copied to public/blog; `docs` is proxied to Mintlify by
+ * middleware. Each has a vercel.json header rule carrying the same
  * CDN-Cache-Control, and tests/cloudflare-cache-rule.test.mjs fails when the two
  * lists disagree.
  */
@@ -258,8 +258,14 @@ export const ENTRY_DOCUMENTS = Object.freeze(['/', '/dashboard', ...INDEXABLE_LA
  */
 export const USER_AGENT_ROUTED_DOCUMENTS = Object.freeze(['/']);
 
-/** The User-Agents middleware.ts routes to markdown, lowercased for `lower(http.user_agent)`. */
-export const AGENT_USER_AGENTS = Object.freeze(agentRequestPolicy.userAgents.map((agent) => agent.toLowerCase()));
+/**
+ * The User-Agents middleware.ts routes to markdown, lowercased for
+ * `lower(http.user_agent)`: the crawlers, plus the person-driven fetchers that
+ * get markdown or HTML by their Accept header. Both bodies vary by UA.
+ */
+export const AGENT_USER_AGENTS = Object.freeze(
+  [...agentRequestPolicy.userAgents, ...agentRequestPolicy.userFetchers].map((agent) => agent.toLowerCase()),
+);
 
 /**
  * User-Agent substrings Mintlify answers on /docs/* with a markdown rendering
@@ -282,6 +288,19 @@ export const DOCS_MARKDOWN_USER_AGENT_TOKENS = Object.freeze([
   'duckassistbot',
   'mistralai-user',
 ]);
+
+/**
+ * Substrings that stand in for every agent token containing them. `contains`
+ * matching makes `perplexity` cover PerplexityBot and Perplexity-User in one
+ * clause, which keeps the expression under the headroom guard below.
+ */
+const USER_AGENT_STEMS = Object.freeze(['perplexity']);
+
+/** The fewest `contains` substrings that still match every agent token. */
+export function userAgentCarveOutTokens(agents) {
+  const tokens = agents.map((agent) => USER_AGENT_STEMS.find((stem) => agent.includes(stem)) ?? agent);
+  return [...new Set(tokens)];
+}
 
 /** Families whose nested documents vary by User-Agent at the origin, with the UA substrings to carve out. */
 const USER_AGENT_ROUTED_FAMILIES = Object.freeze({ docs: DOCS_MARKDOWN_USER_AGENT_TOKENS });
@@ -387,7 +406,7 @@ function buildCorpusCacheExpression({
   // a request only costs a cache hit, admitting one hands a crawler browser HTML.
   const unguardedDocuments = documents.filter((document) => !userAgentRouted.includes(document) || !agents.length);
   const entryDocuments = documents.filter((document) => userAgentRouted.includes(document) && agents.length).map((document) => {
-    const carveOuts = agents.map(
+    const carveOuts = userAgentCarveOutTokens(agents).map(
       (agent, index) => `        ${index ? 'or ' : ''}lower(http.user_agent) contains "${agent}"`,
     );
     return [
@@ -470,8 +489,9 @@ export function buildCorpusCacheRule(surface = {}) {
       browser_ttl: { mode: 'respect_origin' },
       edge_ttl: {
         // "Use the origin's cache headers, bypass when there are none." The
-        // origin sends s-maxage=600 with stale-while-revalidate=60, so honouring
-        // it gets revalidation for free and keeps one TTL under one owner.
+        // origin sends s-maxage (600 for the corpus, 60 for /dashboard) with
+        // stale-while-revalidate=60, so honouring it gets revalidation for free
+        // and keeps one TTL under one owner.
         mode: 'bypass_by_default',
         status_code_ttl: [
           // -1 is Cloudflare's no-store; 0 is its no-cache, which STORES the

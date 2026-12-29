@@ -9,11 +9,20 @@ import {
   internalAction,
   query,
   type MutationCtx,
+  type QueryCtx,
 } from "../_generated/server";
+import type { PaginationOptions, PaginationResult } from "convex/server";
 import { applyOwnerDeletedFence } from "../companyMonitoring/accounts";
+import { findEmailSuppression } from "../emailSuppressions";
 import { requireUserId, resolveUserId } from "../lib/auth";
-import { runEraseBatch, scheduleEraseContinuation } from "./batches";
 import {
+  PERSONAL_DELETE_TABLES,
+  personalRowsQuery,
+  runEraseBatch,
+  scheduleEraseContinuation,
+} from "./batches";
+import {
+  BRIEF_SWEEP_DELAY_MS,
   PENDING_STALE_AFTER_MS,
   normalizeVerifiedEmail,
   sha256Hex,
@@ -221,6 +230,7 @@ export const getDeletionStatusForOperator = internalQuery({
       userIdHash: v.string(),
       lastError: v.optional(v.string()),
       emailKeyedSkipped: v.optional(v.boolean()),
+      resendContactDeletedAt: v.optional(v.number()),
       externalAttempts: v.optional(v.number()),
       batchAttempts: v.optional(v.number()),
       startedAt: v.number(),
@@ -240,6 +250,7 @@ export const getDeletionStatusForOperator = internalQuery({
       userIdHash: row.userIdHash,
       lastError: row.lastError,
       emailKeyedSkipped: row.emailKeyedSkipped,
+      resendContactDeletedAt: row.resendContactDeletedAt,
       externalAttempts: row.externalAttempts,
       batchAttempts: row.batchAttempts,
       startedAt: row.startedAt,
@@ -350,6 +361,443 @@ const deletionStatusValidator = v.union(
   }),
 );
 
+/**
+ * Rows per table in a self-serve export. A table that reaches the cap is
+ * listed in `truncatedTables`, and the export tells the user to write to
+ * support for the rest, so a cap never reads as "this is everything".
+ */
+export const ACCOUNT_EXPORT_ROWS_PER_TABLE = 500;
+
+/**
+ * Credential material stays out of the file: key hashes, pairing tokens,
+ * encrypted webhook URLs and web-push keys. A downloaded JSON is easy to
+ * leak, and none of these tell the user anything about their data.
+ */
+const EXPORT_REDACTED_FIELDS = new Set([
+  "keyHash",
+  "token",
+  "webhookEnvelope",
+  "webhookSecret",
+  "auth",
+  "endpoint",
+]);
+/**
+ * Left out entirely. Raw payment-provider payloads duplicate the summary
+ * fields beside them. `refereeEmail` is the address of the person who used the
+ * account's referral link, a third party's data, not the downloader's.
+ * `payload` and `html` are queued email rendered copies kept for send retries;
+ * they can hold signed billing-portal (`?t=`) or one-click unsubscribe links
+ * that work for anyone who has the file.
+ */
+const EXPORT_OMITTED_FIELDS = new Set(["rawPayload", "refereeEmail", "payload", "html"]);
+
+/** Table-specific fields omitted from self-serve exports (e.g. signed List-Unsubscribe headers). */
+const EXPORT_TABLE_OMITTED_FIELDS: Record<string, ReadonlySet<string>> = {
+  dunningEmailPayloads: new Set(["html", "headers"]),
+};
+
+export function redactExportRow(row: Record<string, unknown>, table?: string): Record<string, unknown> {
+  const tableOmitted = table ? EXPORT_TABLE_OMITTED_FIELDS[table] : undefined;
+  const out: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(row)) {
+    if (EXPORT_OMITTED_FIELDS.has(field) || tableOmitted?.has(field)) continue;
+    if (table === "followedCountries" && field === "weeklyEmail") {
+      // The delivery state can contain a signed unsubscribe URL inside the queued email.
+      if (value && typeof value === "object" && "dueAt" in value) out[field] = { dueAt: value.dueAt };
+      continue;
+    }
+    out[field] = EXPORT_REDACTED_FIELDS.has(field) && value != null ? "[redacted credential]" : value;
+  }
+  return out;
+}
+
+type AccountExportTables = {
+  tables: Record<string, Array<Record<string, unknown>>>;
+  truncatedTables: string[];
+};
+
+type AccountExport = AccountExportTables & {
+  exportedAt: string;
+  userId: string;
+  verifiedEmail: string | null;
+  notes: string[];
+};
+
+const accountExportValidator = v.object({
+  tables: v.record(v.string(), v.array(v.any())),
+  truncatedTables: v.array(v.string()),
+});
+
+/**
+ * Tables keyed by the account's user id. The action reads each one in pages
+ * whose bytes are bounded, so no document size can push a single query past
+ * the transaction read limit, and payloads are dropped before a page returns.
+ */
+const ACCOUNT_EXPORT_PAGED_TABLES = [
+  ...PERSONAL_DELETE_TABLES,
+  "followedCountries",
+  "customers",
+  "subscriptions",
+  "paymentEvents",
+  "deletedSubscriptionCustomers",
+] as const;
+type AccountExportPagedTable = (typeof ACCOUNT_EXPORT_PAGED_TABLES)[number];
+
+/** Bytes one export page may read, well under the 16 MiB transaction limit. */
+const ACCOUNT_EXPORT_PAGE_BYTES = 4 * 1024 * 1024;
+/** Pages per table: bounds the loop if pages keep splitting. */
+const ACCOUNT_EXPORT_MAX_PAGES = 64;
+
+/**
+ * Largest file the export returns, in UTF-8 bytes of its JSON. Convex caps a
+ * function's return value at 16 MiB; the rest is headroom for the envelope.
+ */
+export const ACCOUNT_EXPORT_MAX_BYTES = 8 * 1024 * 1024;
+
+function pagedTableQuery(ctx: QueryCtx, table: AccountExportPagedTable, userId: string) {
+  switch (table) {
+    case "followedCountries":
+      return ctx.db.query("followedCountries").withIndex("by_user", (q) => q.eq("userId", userId));
+    case "customers":
+      return ctx.db.query("customers").withIndex("by_userId", (q) => q.eq("userId", userId));
+    case "subscriptions":
+      return ctx.db.query("subscriptions").withIndex("by_userId", (q) => q.eq("userId", userId));
+    case "paymentEvents":
+      return ctx.db.query("paymentEvents").withIndex("by_userId", (q) => q.eq("userId", userId));
+    case "deletedSubscriptionCustomers":
+      return ctx.db.query("deletedSubscriptionCustomers").withIndex("by_userId", (q) => q.eq("userId", userId));
+    default:
+      return personalRowsQuery(ctx, table, userId);
+  }
+}
+
+export const collectAccountExportPage = internalQuery({
+  args: {
+    userId: v.string(),
+    table: v.union(...ACCOUNT_EXPORT_PAGED_TABLES.map((name) => v.literal(name))),
+    cursor: v.union(v.string(), v.null()),
+    numItems: v.number(),
+  },
+  returns: v.object({
+    rows: v.array(v.any()),
+    continueCursor: v.string(),
+    isDone: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const result = await (pagedTableQuery(ctx, args.table as AccountExportPagedTable, args.userId) as {
+      paginate(opts: PaginationOptions): Promise<PaginationResult<Record<string, unknown>>>;
+    }).paginate({
+      numItems: Math.max(1, Math.min(args.numItems, ACCOUNT_EXPORT_ROWS_PER_TABLE)),
+      cursor: args.cursor,
+      maximumBytesRead: ACCOUNT_EXPORT_PAGE_BYTES,
+    });
+    return {
+      rows: result.page.map((row) => redactExportRow(row, args.table)),
+      continueCursor: result.continueCursor,
+      isDone: result.isDone,
+    };
+  },
+});
+
+/**
+ * Records found through the account's subscriptions or its verified email.
+ * Subscriptions come in as ids (from the paged subscriptions table), so these
+ * queries never read subscription documents and their provider payloads.
+ */
+const ACCOUNT_EXPORT_SECTIONS = ["subscriptionLinked", "businessProGrants", "companyMonitoring", "emailKeyed", "resendContact"] as const;
+
+/** Broadcast stamps a wave writes when it adds an address to a Resend segment (convex/broadcast). */
+const BROADCAST_STAMPS = [
+  { campaign: "proLaunch", wave: "proLaunchWave", at: "proLaunchWaveAssignedAt" },
+  { campaign: "blackFridayLaunch", wave: "blackFridayLaunchWave", at: "blackFridayLaunchWaveAssignedAt" },
+  { campaign: "blackFridayLastDay", wave: "blackFridayLastDayWave", at: "blackFridayLastDayWaveAssignedAt" },
+] as const;
+
+type BroadcastStamp = { campaign: string; wave: string; addedAt: number };
+
+function broadcastStampsOf(row: Record<string, unknown>): BroadcastStamp[] {
+  const stamps: BroadcastStamp[] = [];
+  for (const { campaign, wave, at } of BROADCAST_STAMPS) {
+    const label = row[wave];
+    const addedAt = row[at];
+    if (typeof label === "string" && label && typeof addedAt === "number") {
+      stamps.push({ campaign, wave: label, addedAt });
+    }
+  }
+  return stamps;
+}
+
+export const collectAccountExport = internalQuery({
+  args: {
+    userId: v.string(),
+    verifiedEmail: v.optional(v.string()),
+    section: v.union(...ACCOUNT_EXPORT_SECTIONS.map((name) => v.literal(name))),
+    subscriptions: v.array(v.object({ id: v.id("subscriptions"), dodoSubscriptionId: v.string() })),
+  },
+  returns: accountExportValidator,
+  handler: async (ctx, args): Promise<AccountExportTables> => {
+    const limit = ACCOUNT_EXPORT_ROWS_PER_TABLE;
+    const userId = args.userId;
+    const tables: Record<string, Array<Record<string, unknown>>> = {};
+    const truncatedTables: string[] = [];
+    const add = (table: string, rows: Array<Record<string, unknown>>) => {
+      if (rows.length === 0) return;
+      tables[table] = rows.map((row) => redactExportRow(row, table));
+      if (rows.length >= limit) truncatedTables.push(table);
+    };
+    // Email-keyed rows only on a verified address, the same rule erasure uses:
+    // a profile address alone could match a third party's waitlist row.
+    const email = args.verifiedEmail ? normalizeVerifiedEmail(args.verifiedEmail) : undefined;
+
+    switch (args.section) {
+      case "subscriptionLinked": {
+        const presentations: Array<Record<string, unknown>> = [];
+        const dunning: Array<Record<string, unknown>> = [];
+        for (const subscription of args.subscriptions) {
+          if (presentations.length < limit) {
+            presentations.push(...await ctx.db.query("proActivationPresentations")
+              .withIndex("by_subscription_cohort", (q) => q.eq("subscriptionId", subscription.id))
+              .take(limit - presentations.length));
+          }
+          if (dunning.length < limit) {
+            dunning.push(...await ctx.db.query("dunningEmails")
+              .withIndex("by_sub_step_episode", (q) => q.eq("dodoSubscriptionId", subscription.dodoSubscriptionId))
+              .take(limit - dunning.length));
+          }
+        }
+        add("proActivationPresentations", presentations);
+        add("dunningEmails", dunning);
+        break;
+      }
+      case "businessProGrants": {
+        const grants = new Map<string, Record<string, unknown>>();
+        const collect = (rows: Array<Doc<"businessProGrants">>) => {
+          for (const grant of rows) if (grants.size < limit) grants.set(grant._id, grant);
+        };
+        for (const subscription of args.subscriptions) {
+          if (grants.size >= limit) break;
+          collect(await ctx.db.query("businessProGrants")
+            .withIndex("by_businessSubscriptionId", (q) => q.eq("businessSubscriptionId", subscription.dodoSubscriptionId))
+            .take(limit - grants.size));
+        }
+        collect(await ctx.db.query("businessProGrants")
+          .withIndex("by_inviteeUserId", (q) => q.eq("inviteeUserId", userId))
+          .take(limit));
+        if (email) {
+          // A grant accepted by another account keeps the address it was sent
+          // to, which its holder may have since given up: it is theirs, not
+          // this account's (the same rule erasure applies to Enterprise seats).
+          collect((await ctx.db.query("businessProGrants")
+            .withIndex("by_inviteeEmail", (q) => q.eq("inviteeEmail", email))
+            .take(limit))
+            .filter((grant) => !grant.inviteeUserId || grant.inviteeUserId === userId));
+        }
+        add("businessProGrants", [...grants.values()]);
+        break;
+      }
+      case "companyMonitoring": {
+        const companyAccounts = await ctx.db.query("companyMonitoringAccounts")
+          .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", userId)).take(limit);
+        add("companyMonitoringAccounts", companyAccounts);
+        const companies: Array<Record<string, unknown>> = [];
+        for (const account of companyAccounts) {
+          if (companies.length >= limit) break;
+          companies.push(...await ctx.db.query("companyMonitoringCompanies")
+            .withIndex("by_account_companyId", (q) => q.eq("ownerAccountId", account.logicalAccountId))
+            .take(limit - companies.length));
+        }
+        add("companyMonitoringCompanies", companies);
+        break;
+      }
+      case "emailKeyed":
+        if (!email) break;
+        add("registrations", await ctx.db.query("registrations")
+          .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit));
+        add("contactMessages", await ctx.db.query("contactMessages")
+          .withIndex("by_normalized_email_received", (q) => q.eq("normalizedEmail", email)).take(limit));
+        add("emailSuppressions", await ctx.db.query("emailSuppressions")
+          .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit));
+        // Pending Enterprise invitations hold only the address; a row bound to
+        // another account is that account's seat (same rule as erasure).
+        add("enterpriseMembers", (await ctx.db.query("enterpriseMembers")
+          .withIndex("by_email", (q) => q.eq("email", email))
+          .take(limit))
+          .filter((row) => !row.userId || row.userId === userId));
+        break;
+      case "resendContact": {
+        // A broadcast wave makes the address a Resend contact. Described from
+        // our own stamps, not a Resend read: this action is public and
+        // unthrottled, and a provider call per download would spend the
+        // quota the transactional sends share. Resend reports an unsubscribe
+        // to us (resendWebhookHandler), which lands in emailSuppressions.
+        if (!email) break;
+        const stamps: BroadcastStamp[] = [];
+        const user = await ctx.db.query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", userId)).first();
+        // A wave stamp belongs to the address the user row had when the wave
+        // ran, and an email change moves normalizedEmail but not the stamps.
+        // Attribute them only while the row's address is still the verified
+        // one; the users table section lists the stamps either way.
+        if (user && user.normalizedEmail === email) {
+          stamps.push(...broadcastStampsOf(user));
+        }
+        for (const row of await ctx.db.query("registrations")
+          .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit)) {
+          stamps.push(...broadcastStampsOf(row));
+        }
+        if (stamps.length === 0) break;
+        const uniqueByKey = new Map<string, BroadcastStamp>();
+        for (const stamp of stamps) {
+          const key = `${stamp.campaign}:${stamp.wave}`;
+          const existing = uniqueByKey.get(key);
+          if (!existing || stamp.addedAt < existing.addedAt) {
+            uniqueByKey.set(key, stamp);
+          }
+        }
+        const unique = [...uniqueByKey.values()].sort((a, b) => a.addedAt - b.addedAt);
+        const suppression = await findEmailSuppression(ctx, email);
+        const unsubscribed =
+          suppression?.reason === "unsubscribe" || suppression?.unsubscribedAt !== undefined;
+        add("resendContacts", [{
+          provider: "Resend",
+          email,
+          firstAddedAt: new Date(unique[0]!.addedAt).toISOString(),
+          unsubscribed,
+          broadcasts: unique.map((stamp) => ({
+            campaign: stamp.campaign, wave: stamp.wave, addedAt: new Date(stamp.addedAt).toISOString(),
+          })),
+        }]);
+        break;
+      }
+    }
+    return { tables, truncatedTables };
+  },
+});
+
+/**
+ * Merge per-section results into one file. Rows of a table found by more than
+ * one section (Enterprise memberships by user id and invitations by address)
+ * are kept once, and the row cap applies to the merged table. A section that
+ * would take the file past `maxBytes` is left out and its tables reported, so
+ * a large account still gets a file.
+ */
+export function assembleAccountExport(
+  sections: AccountExportTables[],
+  maxBytes: number = ACCOUNT_EXPORT_MAX_BYTES,
+  rowsPerTable: number = ACCOUNT_EXPORT_ROWS_PER_TABLE,
+): AccountExportTables & { oversizeTables: string[] } {
+  const encoder = new TextEncoder();
+  const tables: Record<string, Array<Record<string, unknown>>> = {};
+  const truncated = new Set<string>();
+  const oversize: string[] = [];
+  let bytes = 0;
+  for (const section of sections) {
+    const size = encoder.encode(JSON.stringify(section.tables)).length;
+    if (bytes + size > maxBytes) {
+      oversize.push(...Object.keys(section.tables));
+      continue;
+    }
+    bytes += size;
+    for (const [table, rows] of Object.entries(section.tables)) {
+      const merged = tables[table] ?? [];
+      const seen = new Set(merged.map((row) => row._id));
+      for (const row of rows) {
+        if (row._id !== undefined && seen.has(row._id)) continue;
+        if (merged.length >= rowsPerTable) {
+          truncated.add(table);
+          break;
+        }
+        merged.push(row);
+        if (row._id !== undefined) seen.add(row._id);
+      }
+      tables[table] = merged;
+    }
+    for (const table of section.truncatedTables) truncated.add(table);
+  }
+  return { tables, truncatedTables: [...truncated], oversizeTables: oversize };
+}
+
+/**
+ * Self-serve copy of the account's stored data (GDPR Article 15/20). Server
+ * logs, error reports and analytics live with the subprocessors listed in the
+ * privacy policy and are not in this file; the file says so.
+ */
+export const exportOwnAccountData = action({
+  args: {},
+  returns: v.object({
+    exportedAt: v.string(),
+    userId: v.string(),
+    verifiedEmail: v.union(v.string(), v.null()),
+    tables: v.record(v.string(), v.array(v.any())),
+    truncatedTables: v.array(v.string()),
+    notes: v.array(v.string()),
+  }),
+  handler: async (ctx): Promise<AccountExport> => {
+    const userId = await requireUserId(ctx);
+    // The signed-in token already proves the email, as notification channels
+    // accept. A Clerk Backend API lookup here would let any account spend the
+    // deployment's shared Clerk quota by repeating the download.
+    const identity = await ctx.auth.getUserIdentity();
+    const tokenEmail = typeof identity?.email === "string" ? identity.email.trim() : "";
+    const verifiedEmail = identity?.emailVerified === true && tokenEmail ? tokenEmail : undefined;
+    const sections: AccountExportTables[] = [];
+    const subscriptions: Array<{ id: Id<"subscriptions">; dodoSubscriptionId: string }> = [];
+    for (const table of ACCOUNT_EXPORT_PAGED_TABLES) {
+      const rows: Array<Record<string, unknown>> = [];
+      let cursor: string | null = null;
+      let isDone = false;
+      for (let page = 0; page < ACCOUNT_EXPORT_MAX_PAGES && !isDone && rows.length < ACCOUNT_EXPORT_ROWS_PER_TABLE; page += 1) {
+        const result: { rows: Array<Record<string, unknown>>; continueCursor: string; isDone: boolean } =
+          await ctx.runQuery(internal.accountDeletion.erase.collectAccountExportPage, {
+            userId, table, cursor, numItems: ACCOUNT_EXPORT_ROWS_PER_TABLE - rows.length,
+          });
+        rows.push(...result.rows);
+        cursor = result.continueCursor;
+        isDone = result.isDone;
+      }
+      if (table === "subscriptions") {
+        for (const row of rows) {
+          subscriptions.push({ id: row._id as Id<"subscriptions">, dodoSubscriptionId: String(row.dodoSubscriptionId) });
+        }
+      }
+      if (rows.length > 0) {
+        sections.push({ tables: { [table]: rows }, truncatedTables: isDone ? [] : [table] });
+      }
+    }
+    for (const section of ACCOUNT_EXPORT_SECTIONS) {
+      sections.push(await ctx.runQuery(internal.accountDeletion.erase.collectAccountExport, {
+        userId, verifiedEmail, section, subscriptions,
+      }));
+    }
+    const data = assembleAccountExport(sections);
+    const notes = [
+      "This file holds the account data World Monitor stores in its database. Credential values (key hashes, tokens, webhook secrets, push keys) are replaced with [redacted credential].",
+      "Server logs, error reports and product analytics are kept by the subprocessors listed in the World Monitor Privacy Policy for limited periods and are not included. Write to support@worldmonitor.app from your account email to request them.",
+      "Company monitoring research results (claims, evidence and scans about the companies you follow) and payment-provider webhook processing records are not included. Write to support@worldmonitor.app from your account email to request them.",
+    ];
+    if (data.tables.resendContacts) {
+      notes.push("resendContacts lists the addresses that World Monitor's email provider, Resend, holds as contacts because a broadcast email was sent to them, taken from World Monitor's own send records. Waves recorded on your account rather than on a waitlist sign-up are listed under your current address; if you changed your email after such a wave ran, it went to your previous address. Deleting your account deletes the contact for your verified address.");
+    }
+    if (!verifiedEmail) {
+      notes.push("This account has no verified email, so records kept by email address (waitlist sign-ups, contact messages, email suppressions, team invitations sent to an address) are not included. Verify your email in your account settings and download again.");
+    }
+    if (data.oversizeTables.length > 0) {
+      notes.push(`These tables were left out because the file reached its size limit: ${data.oversizeTables.join(", ")}. Write to support@worldmonitor.app from your account email to request them.`);
+    }
+    if (data.truncatedTables.length > 0) {
+      notes.push(`These tables reached the export limit of ${ACCOUNT_EXPORT_ROWS_PER_TABLE} rows and may hold more: ${data.truncatedTables.join(", ")}. Write to support@worldmonitor.app from your account email for the full set.`);
+    }
+    return {
+      exportedAt: new Date().toISOString(),
+      userId,
+      verifiedEmail: verifiedEmail ?? null,
+      tables: data.tables,
+      truncatedTables: data.truncatedTables,
+      notes,
+    };
+  },
+});
+
 export const getOwnDeletionStatus = query({
   args: {},
   returns: deletionStatusValidator,
@@ -399,6 +847,8 @@ const externalSnapshotValidator = v.union(
     mcpTokenIds: v.array(v.string()),
     redisClearedAt: v.optional(v.number()),
     clerkDeletedAt: v.optional(v.number()),
+    verifiedEmail: v.optional(v.string()),
+    resendContactDeletedAt: v.optional(v.number()),
   }),
 );
 
@@ -420,6 +870,8 @@ export const getExternalEraseSnapshot = internalQuery({
       mcpTokenIds: row.mcpTokenIds ?? [],
       redisClearedAt: row.redisClearedAt,
       clerkDeletedAt: row.clerkDeletedAt,
+      verifiedEmail: row.verifiedEmail,
+      resendContactDeletedAt: row.resendContactDeletedAt,
     };
   },
 });
@@ -430,6 +882,7 @@ export const recordExternalProgress = internalMutation({
     cancelledDodoSubscriptionIds: v.optional(v.array(v.string())),
     redisClearedAt: v.optional(v.number()),
     clerkDeletedAt: v.optional(v.number()),
+    resendContactDeletedAt: v.optional(v.number()),
     lastError: v.optional(v.union(v.string(), v.null())),
   },
   returns: v.null(),
@@ -446,9 +899,59 @@ export const recordExternalProgress = internalMutation({
       ...(args.clerkDeletedAt !== undefined
         ? { clerkDeletedAt: args.clerkDeletedAt }
         : {}),
+      ...(args.resendContactDeletedAt !== undefined
+        ? { resendContactDeletedAt: args.resendContactDeletedAt }
+        : {}),
       lastError: args.lastError === null ? undefined : args.lastError,
       updatedAt: Date.now(),
     });
+    return null;
+  },
+});
+
+export const recordResendContactDeleted = internalMutation({
+  args: {
+    deletionId: v.id("accountDeletions"),
+    deletedAt: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.deletionId);
+    if (!row) return null;
+    // Works on already-complete rows too (the email-keyed repair path runs
+    // after markExternalComplete). Scrub verifiedEmail on complete rows once
+    // the Resend delete has succeeded so no completed erasure retains the email.
+    await ctx.db.patch(args.deletionId, {
+      resendContactDeletedAt: row.resendContactDeletedAt ?? args.deletedAt,
+      ...(row.status === "complete" ? { verifiedEmail: undefined } : {}),
+      updatedAt: Date.now(),
+    });
+    return null;
+  },
+});
+
+export const getPendingResendContactDelete = internalQuery({
+  args: { queueId: v.id("pendingResendContactDeletes") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      normalizedEmail: v.string(),
+      source: v.string(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.queueId);
+    if (!row) return null;
+    return { normalizedEmail: row.normalizedEmail, source: row.source };
+  },
+});
+
+export const completePendingResendContactDelete = internalMutation({
+  args: { queueId: v.id("pendingResendContactDeletes") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.queueId);
+    if (row) await ctx.db.delete(row._id);
     return null;
   },
 });
@@ -470,10 +973,17 @@ export const markExternalComplete = internalMutation({
       await scheduleAdvance(ctx, row._id);
       return { status: "pending", userIdHash: row.userIdHash };
     }
+    // An operator repair can attach verifiedEmail while runExternalErase is in
+    // flight (having read an earlier snapshot without it). Do not complete and
+    // clear verifiedEmail until the Resend contact delete records its receipt.
+    if (row.verifiedEmail && row.resendContactDeletedAt === undefined) {
+      await scheduleAdvance(ctx, row._id);
+      return { status: "pending", userIdHash: row.userIdHash };
+    }
     const now = Date.now();
     // Schedule atomically with completion, once. A compose can write envelopes
     // after our index snapshot and fail to clean them up itself.
-    await ctx.scheduler.runAfter(15 * 60_000,
+    await ctx.scheduler.runAfter(BRIEF_SWEEP_DELAY_MS,
       internal.accountDeletion.sideEffects.sweepBriefEnvelopes,
       { deletionId: row._id, cursor: "0", attempt: 0 },
     );

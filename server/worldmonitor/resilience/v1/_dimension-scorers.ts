@@ -1,7 +1,12 @@
-import countryNames from '../../../../shared/country-names.json';
-import iso2ToIso3Json from '../../../../shared/iso2-to-iso3.json';
-import wgiIndicatorKeys from '../../../../shared/wgi-indicator-keys.json';
+import countryNames from '../../../../scripts/shared/country-names.json';
+import iso2ToIso3Json from '../../../../scripts/shared/iso2-to-iso3.json';
+import wgiIndicatorKeys from '../../../../scripts/shared/wgi-indicator-keys.json';
 import { wgiObservationSource } from '../../../../shared/wgi-source-provenance.js';
+import {
+  RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE_IDS,
+  RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE_IDS,
+  RESILIENCE_RETIRED_DIMENSION_IDS,
+} from '../../../../shared/resilience-constants';
 import { normalizeCountryToken } from '../../../_shared/country-token';
 import { getCachedEnvelopeJson, getCachedJson, readCachedEnvelopeJson, readCachedJson } from '../../../_shared/redis';
 import { unwrapEnvelope } from '../../../_shared/seed-envelope';
@@ -445,7 +450,7 @@ const RESILIENCE_ENERGY_MIX_KEY_PREFIX = 'energy:mix:v1:';
 async function readDisplacementSummaryWithFallback(
   reader: ResilienceSeedReader,
 ): Promise<unknown | null> {
-  const currentYear = new Date().getFullYear();
+  const currentYear = new Date().getUTCFullYear();
   const current = await reader(`${RESILIENCE_DISPLACEMENT_PREFIX}:${currentYear}`);
   if (current != null) return current;
   return reader(`${RESILIENCE_DISPLACEMENT_PREFIX}:${currentYear - 1}`);
@@ -2301,24 +2306,38 @@ function readEducationAttainment(
 // and arms embargoes do NOT qualify — those are ordinary policy friction and
 // belong in the graded components.
 export const FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO: ReadonlySet<string> = new Set([
-  'RU', // EO 14024 + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
-  'BY', // EO 14038 + EU Reg. 765/2006 as amended; SWIFT exclusion (2022–)
+  'RU', // EO 14024 + EU Reg. 833/2014 Art. 5a(4) (central-bank reserve transactions) + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
+  'BY', // EO 14038 + EU Reg. 765/2006 Art. 1ja (central-bank reserve transactions) as amended (renewed to 2027-02-28); SWIFT exclusion (2022–).
+        // OFAC's March 2026 easing (Directive 1 rescinded; MinFin, Belinvestbank, Development Bank relieved) left the programme in force.
   'IR', // 31 CFR 560 Iranian Transactions and Sanctions Regulations (comprehensive)
   'KP', // 31 CFR 510 North Korea Sanctions Regulations (comprehensive)
-  'CU', // 31 CFR 515 Cuban Assets Control Regulations (comprehensive, 1963–)
-  'MM', // EO 14014 Burma blocking programme + EU Reg. 2013/184
-  'VE', // EO 13884 blocks all property of the Government of Venezuela
-  'LY', // EO 13566 blocks all property of the Government of Libya; UNSCR 1970/1973
+  'CU', // 31 CFR 515 Cuban Assets Control Regulations (comprehensive, 1963–), tightened 2026-09-30 + 31 CFR 516
+  'MM', // EO 14014 + SDN designation of the state FX banks MFTB and MICB (2023); EU Decision 2013/184/CFSP, Reg. (EU) 401/2013
+  'VE', // EO 13884 blocks all property of the Government of Venezuela; still in force, BCV still on the SDN list.
+        // GL 57 (2026-04-14) licenses correspondent services with the BCV and three state banks but unblocks no property.
 ]);
 
 // Static policy state must expire rather than age silently. OFAC revoked the
 // comprehensive Syria programme effective 2025-07-01
 // (https://ofac.treasury.gov/recent-actions/20250630), but the first #6459 list
-// still included SY in August 2026. Tests enforce this review window so
-// every entry is re-checked against current primary sources before the policy
-// can drift for another release cycle.
-export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON = '2026-08-11';
+// still included SY in August 2026. The 2026-12-09 review removed LY: OFAC
+// unblocked the Government of Libya and the Central Bank of Libya as of
+// 2011-12-16 (31 CFR 570.512), and the UN delisted the Central Bank and the
+// Libyan Foreign Bank the same day (SC/10493). Only
+// Libyan Investment Authority funds stay blocked, an entity-level freeze.
+// Tests enforce this review window so every entry is re-checked against
+// current primary sources before the policy can drift for another release cycle.
+export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON = '2026-12-09';
 export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_MAX_AGE_DAYS = 120;
+
+// Countries whose cap membership changed, mapped to the review date. The score
+// reader gives a listed country its own trend-history key, so points written by
+// the old scorer (even after the review date, before deploy) are never compared
+// with the new score, while every other country keeps its history. Add or
+// update an entry whenever a review adds or removes a country.
+export const FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS: Readonly<Record<string, string>> = Object.freeze({
+  LY: '2026-12-09', // left the cap (#12244)
+});
 
 // Cap, not a floor-to-zero: the graded components still order jurisdictions
 // WITHIN the embargoed set (DPRK's FATF black listing keeps it at 0, below
@@ -3543,7 +3562,7 @@ const IMPORT_HHI_MIN_STALE_CERTAINTY_COVERAGE = 0.3;
 
 export function computeImportHhiCertaintyCoverage(
   sourceYear: number | null | undefined,
-  nowYear = new Date().getFullYear(),
+  nowYear = new Date().getUTCFullYear(),
 ): number {
   if (!Number.isFinite(sourceYear) || !Number.isFinite(nowYear)) {
     return IMPORT_HHI_MIN_STALE_CERTAINTY_COVERAGE;
@@ -3940,20 +3959,11 @@ export async function scoreStateContinuity(
 // low-confidence. See `tests/resilience-confidence-averaging.test.mts`
 // for the exact semantic this set enables.
 //
-// Client-side mirror: `RESILIENCE_RETIRED_DIMENSION_IDS` in
-// `src/components/resilience-widget-utils.ts`. Kept in lockstep via
-// `tests/resilience-retired-dimensions-parity.test.mts`.
-export const RESILIENCE_RETIRED_DIMENSIONS: ReadonlySet<ResilienceDimensionId> = new Set([
-  'fuelStockDays',
-  // PR 2 §3.4 — reserveAdequacy is retired; replaced by the split
-  // { liquidReserveAdequacy, sovereignFiscalBuffer }. The legacy
-  // scorer returns coverage=0 / imputationClass=null (same shape as
-  // scoreFuelStockDays post-retirement) so it's filtered from the
-  // confidence/coverage averages via this registry. Kept in
-  // RESILIENCE_DIMENSION_ORDER for structural continuity (tests,
-  // cached payload shape, registry membership).
-  'reserveAdequacy',
-]);
+// Sourced from shared/resilience-constants.ts so server scoring and the
+// browser widget always filter the exact same retired dimensions.
+export const RESILIENCE_RETIRED_DIMENSIONS: ReadonlySet<ResilienceDimensionId> = new Set(
+  RESILIENCE_RETIRED_DIMENSION_IDS,
+);
 
 // Plan 2026-04-26-001 §U3 — dimensions that are "not-applicable" for
 // some countries. When such a dim emits coverage=0, it means
@@ -3968,9 +3978,9 @@ export const RESILIENCE_RETIRED_DIMENSIONS: ReadonlySet<ResilienceDimensionId> =
 // not-applicable dim is excluded ONLY when its coverage is 0 (i.e.
 // the country doesn't carry the construct); when the country DOES
 // carry it (positive coverage), the dim contributes normally.
-export const RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE: ReadonlySet<ResilienceDimensionId> = new Set([
-  'sovereignFiscalBuffer',
-]);
+export const RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE: ReadonlySet<ResilienceDimensionId> = new Set(
+  RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE_IDS,
+);
 
 // Plan 2026-04-26-001 §U3 (+ review fixup): single-source-of-truth helper
 // for the "exclude this dim from user-facing confidence/coverage means"
@@ -4019,9 +4029,9 @@ export const RESILIENCE_NOT_APPLICABLE_WHEN_ZERO_COVERAGE: ReadonlySet<Resilienc
 // Education remains in this set after activation for its explicit false
 // rollback. The triple-zero discriminator below means active observations and
 // source failures automatically rejoin the confidence and pillar means.
-export const RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE: ReadonlySet<ResilienceDimensionId> = new Set([
-  'education',
-]);
+export const RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE: ReadonlySet<ResilienceDimensionId> = new Set(
+  RESILIENCE_FLAG_DARK_WHEN_ZERO_COVERAGE_IDS,
+);
 
 export function isFlagDarkDimension(
   dimension: { id: string; coverage: number; observedWeight?: number; imputedWeight?: number },

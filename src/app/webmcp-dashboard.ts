@@ -35,6 +35,11 @@ import type { PanelConfig } from '@/types';
 import type { AgentBusApplierOptions } from './agent-bus-applier';
 import type { RendererKind } from '@/config/map-layer-definitions';
 import { currentDashboardMapMode } from './map-dimension-control';
+import {
+  getActiveInvestigationSnapshot,
+  parseInvestigationIdParam,
+} from '@/services/investigation-state';
+import type { WebMcpInvestigationResult } from '@/services/webmcp';
 
 const APP_DESTROYED_RESULT: DashboardActionResult = {
   ok: false,
@@ -44,11 +49,7 @@ const APP_DESTROYED_RESULT: DashboardActionResult = {
   targets: [],
 };
 
-// Tools are intentionally discoverable before Phase 4 finishes. Production
-// cold boots have exceeded the former 10-second bound, so keep this separate
-// from shorter renderer/action waits and large enough for the supported
-// pre-ready invocation contract while still failing a genuinely stuck boot.
-export const WEBMCP_UI_READY_TIMEOUT_MS = 30_000;
+export { WEBMCP_UI_READY_TIMEOUT_MS, waitForWebMcpUiReady } from '@/app/webmcp-ui-ready';
 
 function interruptedViewportResult(
   result: DashboardActionResult,
@@ -88,6 +89,8 @@ export function getWebMcpDashboardContext(
     return typeof tab === 'string' ? [[panelId, tab]] : [];
   }));
 
+  const activeInv = getActiveInvestigationSnapshot();
+
   return {
     variant,
     map: {
@@ -107,6 +110,283 @@ export function getWebMcpDashboardContext(
         .map(([panelId]) => panelId),
       activeTabs,
     },
+    ...(activeInv
+      ? {
+          activeInvestigation: {
+            id: activeInv.investigationId,
+            title: activeInv.title,
+            domain: activeInv.domain,
+            status: activeInv.status,
+            ...(activeInv.countryIso2 ? { countryIso2: activeInv.countryIso2 } : {}),
+            forecastProbability: activeInv.forecastProbability,
+            baseRateBaseline: activeInv.baseRateBaseline,
+            tripwireStatus: activeInv.tripwireStatus,
+            tripwireDeadline: activeInv.tripwireDeadline,
+            ...(activeInv.sensorStatus ? { sensorStatus: activeInv.sensorStatus } : {}),
+            transient: activeInv.transient,
+            pinned: activeInv.pinned,
+            following: activeInv.following,
+          },
+        }
+      : {}),
+  };
+}
+
+export function openWebMcpInvestigation(
+  ctx: AppContext,
+  rawInvestigationId: unknown,
+  openWarRoom: (id: string, opts: { transient: boolean }) => void,
+): WebMcpInvestigationResult {
+  if (ctx.isDestroyed) {
+    return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  const id = parseInvestigationIdParam(typeof rawInvestigationId === 'string' ? rawInvestigationId : undefined);
+  if (!id) {
+    return { ok: false, status: 'invalid', reason: 'invalid_investigation_id', message: 'Provide a valid investigation_id.' };
+  }
+  openWarRoom(id, { transient: true });
+  return {
+    ok: true,
+    status: 'applied',
+    investigationId: id,
+    message: `Opened investigation ${id} in transient War Room view.`,
+  };
+}
+
+// Pin, tripwire and vote results carry account-private state. A response that
+// lands after the signed-in account changed belongs to another account;
+// broadcasting it would show it as the current account's state. Comparing the
+// account only before and after the call misses a switch away and back while
+// the request authenticates, so watch every auth change for its duration.
+type AuthSnapshot = { user: { id: string } | null };
+
+function watchSignedInAccount(
+  subscribe: (cb: (state: AuthSnapshot) => void) => () => void,
+  current: AuthSnapshot,
+): { changed: () => boolean; stop: () => void } {
+  const startUserId = current.user?.id ?? null;
+  let changed = false;
+  const unsubscribe = subscribe((state) => {
+    if ((state.user?.id ?? null) !== startUserId) changed = true;
+  });
+  return {
+    changed: () => changed,
+    stop: unsubscribe,
+  };
+}
+
+const ACCOUNT_CHANGED_RESULT: WebMcpInvestigationResult = {
+  ok: false,
+  status: 'denied',
+  reason: 'account_changed',
+  message: 'The signed-in account changed before the result arrived, so it was not applied to this dashboard.',
+};
+
+export async function runWebMcpPinInvestigation(
+  ctx: AppContext,
+  rawInvestigationId: unknown,
+  pinned: unknown,
+  confirmed: unknown,
+  variant: string,
+  signal?: AbortSignal,
+): Promise<WebMcpInvestigationResult> {
+  throwIfWebMcpAborted(signal);
+  if (ctx.isDestroyed) {
+    return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (confirmed !== true) {
+    return { ok: false, status: 'confirmation_required', reason: 'user_confirmation_required', message: 'Explicit user confirmation required.' };
+  }
+  const id = parseInvestigationIdParam(typeof rawInvestigationId === 'string' ? rawInvestigationId : undefined);
+  if (!id || typeof pinned !== 'boolean') {
+    return { ok: false, status: 'invalid', reason: 'malformed_arguments', message: 'Valid investigation_id and boolean pinned are required.' };
+  }
+  const [{ getAuthState, subscribeAuthState }, { hasPremiumAccess }, { setInvestigationPinned }] = await raceWebMcpAbort(
+    Promise.all([
+      import('@/services/auth-state'),
+      import('@/services/panel-gating'),
+      import('@/services/investigations'),
+    ]),
+    signal,
+  );
+  throwIfWebMcpAborted(signal);
+  if (ctx.isDestroyed) {
+    return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (!hasPremiumAccess(getAuthState())) {
+    return { ok: false, status: 'denied', reason: 'pro_required', message: 'Pro subscription required to pin investigations.' };
+  }
+  const accountWatch = watchSignedInAccount(subscribeAuthState, getAuthState());
+  let res;
+  try {
+    res = await raceWebMcpAbort(
+      setInvestigationPinned(id, pinned, variant, undefined, undefined, signal ? { signal } : undefined),
+      signal,
+    );
+  } finally {
+    accountWatch.stop();
+  }
+  throwIfWebMcpAborted(signal);
+  if (ctx.isDestroyed) {
+    return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (accountWatch.changed()) {
+    return ACCOUNT_CHANGED_RESULT;
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('wm:investigation-pinned', {
+      detail: { investigationId: id, pinned: res.pinned, pinnedInvestigationIds: res.pinnedInvestigationIds },
+    }));
+  }
+  return {
+    ok: true,
+    status: 'applied',
+    investigationId: id,
+    pinned: res.pinned,
+    message: res.pinned ? `Pinned investigation ${id}.` : `Unpinned investigation ${id}.`,
+  };
+}
+
+export async function runWebMcpTripwireSubscription(
+  ctx: AppContext,
+  rawInvestigationId: unknown,
+  subscribed: unknown,
+  confirmed: unknown,
+  signal?: AbortSignal,
+): Promise<WebMcpInvestigationResult> {
+  throwIfWebMcpAborted(signal);
+  if (ctx.isDestroyed) {
+    return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (confirmed !== true) {
+    return { ok: false, status: 'confirmation_required', reason: 'user_confirmation_required', message: 'Explicit user confirmation required.' };
+  }
+  const id = parseInvestigationIdParam(typeof rawInvestigationId === 'string' ? rawInvestigationId : undefined);
+  if (!id || typeof subscribed !== 'boolean') {
+    return { ok: false, status: 'invalid', reason: 'malformed_arguments', message: 'Valid investigation_id and boolean subscribed are required.' };
+  }
+  const [{ getAuthState, subscribeAuthState }, { hasPremiumAccess }, { setInvestigationTripwireSubscription }] = await raceWebMcpAbort(
+    Promise.all([
+      import('@/services/auth-state'),
+      import('@/services/panel-gating'),
+      import('@/services/investigations'),
+    ]),
+    signal,
+  );
+  throwIfWebMcpAborted(signal);
+  if (ctx.isDestroyed) {
+    return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (!hasPremiumAccess(getAuthState())) {
+    return { ok: false, status: 'denied', reason: 'pro_required', message: 'Pro subscription required to manage tripwire subscriptions.' };
+  }
+  const accountWatch = watchSignedInAccount(subscribeAuthState, getAuthState());
+  let res;
+  try {
+    res = await raceWebMcpAbort(
+      setInvestigationTripwireSubscription(id, subscribed, undefined, undefined, signal ? { signal } : undefined),
+      signal,
+    );
+  } finally {
+    accountWatch.stop();
+  }
+  throwIfWebMcpAborted(signal);
+  if (ctx.isDestroyed) {
+    return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (accountWatch.changed()) {
+    return ACCOUNT_CHANGED_RESULT;
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('wm:investigation-tripwire-updated', {
+      detail: {
+        investigationId: id,
+        subscribed: res.subscribed,
+        activeSubscriptionCount: res.activeSubscriptionCount,
+        maxSubscriptions: res.maxSubscriptions,
+      },
+    }));
+  }
+  return {
+    ok: true,
+    status: 'applied',
+    investigationId: id,
+    subscribed: res.subscribed,
+    message: res.subscribed ? `Following tripwire for ${id}.` : `Unfollowed tripwire for ${id}.`,
+  };
+}
+
+export async function runWebMcpVoteInvestigation(
+  ctx: AppContext,
+  rawInvestigationId: unknown,
+  verdict: unknown,
+  confirmed: unknown,
+  reasonCode: unknown,
+  signal?: AbortSignal,
+): Promise<WebMcpInvestigationResult> {
+  throwIfWebMcpAborted(signal);
+  if (ctx.isDestroyed) {
+    return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (confirmed !== true) {
+    return { ok: false, status: 'confirmation_required', reason: 'user_confirmation_required', message: 'Explicit user confirmation required.' };
+  }
+  const id = parseInvestigationIdParam(typeof rawInvestigationId === 'string' ? rawInvestigationId : undefined);
+  if (!id || (verdict !== 'signal' && verdict !== 'slop')) {
+    return { ok: false, status: 'invalid', reason: 'malformed_arguments', message: 'Valid investigation_id and verdict (signal|slop) are required.' };
+  }
+  const [{ getAuthState, subscribeAuthState }, { hasPremiumAccess }, { submitInvestigationVote }] = await raceWebMcpAbort(
+    Promise.all([
+      import('@/services/auth-state'),
+      import('@/services/panel-gating'),
+      import('@/services/investigations'),
+    ]),
+    signal,
+  );
+  throwIfWebMcpAborted(signal);
+  if (ctx.isDestroyed) {
+    return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (!hasPremiumAccess(getAuthState())) {
+    return { ok: false, status: 'denied', reason: 'pro_required', message: 'Pro subscription required to vote on investigations.' };
+  }
+  const accountWatch = watchSignedInAccount(subscribeAuthState, getAuthState());
+  let res;
+  try {
+    res = await raceWebMcpAbort(
+      submitInvestigationVote(id, verdict, {
+        reasonCode: typeof reasonCode === 'string' ? reasonCode : undefined,
+        voterKind: 'agent',
+        signal,
+      }),
+      signal,
+    );
+  } finally {
+    accountWatch.stop();
+  }
+  throwIfWebMcpAborted(signal);
+  if (ctx.isDestroyed) {
+    return { ok: false, status: 'denied', reason: 'app_destroyed', message: 'Dashboard is no longer available.' };
+  }
+  if (accountWatch.changed()) {
+    return ACCOUNT_CHANGED_RESULT;
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('wm:investigation-voted', {
+      detail: {
+        investigationId: id,
+        verdict: res.verdict === 'slop' ? 'slop' : 'signal',
+        voterKind: res.voterKind || 'agent',
+        tallies: res.tallies,
+      },
+    }));
+  }
+  return {
+    ok: true,
+    status: 'applied',
+    investigationId: id,
+    verdict: res.verdict === 'slop' ? 'slop' : 'signal',
+    message: `Recorded ${res.verdict} vote on investigation ${id}.`,
   };
 }
 
@@ -157,49 +437,6 @@ export function listWebMcpDashboardPanels(
     mountedIds: new Set(Object.keys(ctx.panels)),
     isPanelAllowed: options.isPanelAllowed,
   }, query);
-}
-
-export async function waitForWebMcpUiReady(
-  uiReady: Promise<void>,
-  appDestroyed: Promise<void>,
-  timeoutMs: number,
-  target = 'UI',
-  signal?: AbortSignal,
-): Promise<void> {
-  throwIfWebMcpAborted(signal);
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let rejectAbort: ((error: unknown) => void) | null = null;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`${target} did not initialise within ${timeoutMs}ms`)),
-      timeoutMs,
-    );
-  });
-  const aborted = new Promise<never>((_, reject) => {
-    rejectAbort = reject;
-  });
-  const handleAbort = (): void => {
-    try {
-      throwIfWebMcpAborted(signal);
-    } catch (error) {
-      rejectAbort?.(error);
-    }
-  };
-  signal?.addEventListener('abort', handleAbort, { once: true });
-  try {
-    const outcome = await Promise.race([
-      uiReady.then(() => 'ready' as const),
-      appDestroyed.then(() => 'destroyed' as const),
-      timeout,
-      aborted,
-    ]);
-    if (outcome === 'destroyed') {
-      throw new Error('Dashboard is no longer available.');
-    }
-  } finally {
-    if (timer !== null) clearTimeout(timer);
-    signal?.removeEventListener('abort', handleAbort);
-  }
 }
 
 export async function applyWebMcpDashboardAction(

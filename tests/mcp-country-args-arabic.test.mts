@@ -380,7 +380,7 @@ describe('analyze_news_headlines returns Arabic summaries on request', () => {
 
   it('the brief prompt instructs Arabic output', () => {
     const { systemPrompt } = buildArticlePrompts(['A'], ['A'], { mode: 'brief', geoContext: '', variant: 'full', lang: 'ar' });
-    assert.match(systemPrompt, /Output the summary in AR language\./);
+    assert.match(systemPrompt, /Write the summary in Arabic\./);
   });
 });
 

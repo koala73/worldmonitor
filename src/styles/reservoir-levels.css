@@ -43,7 +43,7 @@
   margin: 0;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
   line-height: 1.5;
 }
 .wl-summary-part { white-space: nowrap; }
@@ -62,15 +62,15 @@
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-inline-start: 2px solid var(--wl-tone);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--panel-bg);
   color: var(--text);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
 }
 .wl-card-id { grid-area: id; display: flex; flex-direction: column; min-width: 0; }
-.wl-card-name { font-weight: 600; overflow-wrap: anywhere; }
-.wl-card-river { color: var(--text-muted); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
+.wl-card-name { font-weight: var(--fw-strong); overflow-wrap: anywhere; }
+.wl-card-river { color: var(--text-muted); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
 .wl-card-delta {
   grid-area: delta;
   color: var(--wl-tone-text);
@@ -78,7 +78,7 @@
   font-variant-numeric: tabular-nums;
 }
 .wl-card.wl-tone-ok .wl-card-delta { color: var(--text); }
-.wl-card-measured { grid-area: measured; color: var(--text-dim); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
+.wl-card-measured { grid-area: measured; color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
 .wl-card-spark { grid-area: spark; display: flex; justify-content: flex-end; }
 .wl-card-spark svg { display: block; }
 .wl-card-next {
@@ -87,7 +87,7 @@
   padding-top: 4px;
   border-top: 1px dashed var(--border);
   color: var(--text-secondary);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 .wl-card-next-label { color: var(--text-dim); }
 .wl-card-compact {
@@ -156,7 +156,7 @@
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   line-height: 1.35;
   text-align: start;
   cursor: pointer;
@@ -190,12 +190,12 @@
 }
 
 .wl-panel .wl-name {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 
 .wl-panel .wl-place {
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 
 .wl-chip {
@@ -204,18 +204,18 @@
   justify-self: end;
   padding: 1px 6px;
   border: 1px solid color-mix(in srgb, var(--wl-tone) 45%, transparent);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--wl-tone) 14%, transparent);
   color: var(--wl-tone-text);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   white-space: nowrap;
 }
 
 .wl-tone-normal .wl-chip,
 .wl-tone-muted .wl-chip {
   background: transparent;
-  font-weight: 500;
+  font-weight: var(--fw-strong);
 }
 
 .wl-tone-muted .wl-chip {
@@ -226,14 +226,14 @@
   grid-area: headline;
   min-width: 0;
   color: var(--wl-tone-text);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
-  font-weight: 600;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
   font-variant-numeric: tabular-nums;
 }
 
 .wl-panel :is(.wl-tone-normal, .wl-tone-ok, .wl-tone-muted) .wl-headline {
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--fw-strong);
 }
 
 .wl-panel .wl-spark {
@@ -246,7 +246,7 @@
 .wl-panel .wl-detail {
   grid-area: detail;
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 
@@ -259,7 +259,7 @@
   padding: 8px 2px 2px;
   border-top: 1px solid var(--border);
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   line-height: 1.45;
 }
 
@@ -397,7 +397,7 @@
 .wl-panel .wl-next {
   grid-area: next;
   color: var(--text-muted);
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 
@@ -414,12 +414,12 @@
   margin: 0;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
 }
 
 .wl-water-title {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
   margin-bottom: 6px;
 }
 
@@ -435,7 +435,7 @@
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
 }
 
 .wl-water-value {
@@ -447,5 +447,5 @@
 .wl-water-note {
   margin: 6px 0 0;
   color: var(--text-muted);
-  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }

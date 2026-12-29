@@ -307,6 +307,7 @@ export function collectRelativeRuntimeImports(filePath) {
 // Walk the container-reachable graph from `rootFiles` under `contract`:
 //   contract.repoRoot        — absolute path imports may not escape reporting-wise
 //   contract.copyRootDirs    — absolute dirs the image COPYs (containment set)
+//   contract.dynamicRootFiles — optional set of individually copied absolute paths.
 //   contract.dynamicRootDirs — absolute dirs dynamic import() literals are
 //                              followed into (executed-unconditionally set)
 //   contract.installedPackages — bare-specifier budget beyond node builtins
@@ -391,7 +392,7 @@ export function walkContainerGraph(rootFiles, contract) {
     for (const spec of dynamicSpecs) {
       if (isBare(spec)) continue; // lazy; cannot classify statically
       const resolved = resolveTsxRelative(file, spec);
-      if (resolved && inside(contract.dynamicRootDirs, resolved)) {
+      if (resolved && (inside(contract.dynamicRootDirs, resolved) || contract.dynamicRootFiles?.has(resolved))) {
         if (!visited.has(resolved) && !parent.has(resolved)) parent.set(resolved, file);
         queue.push(resolved);
       }

@@ -1,6 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
+import { internal } from "../_generated/api";
 import { MAX_SIGNATURE_CANDIDATES } from "../lib/svixVerify";
 
 const modules = import.meta.glob("../**/*.ts");
@@ -420,5 +421,380 @@ describe("Resend webhook bounce classification", () => {
     expect(res.status).toBe(200);
     const events = await t.run(async (ctx) => await ctx.db.query("broadcastEvents").collect());
     expect(events).toHaveLength(1);
+  });
+});
+
+describe("Resend webhook engagement capture for brief and alert emails (#11506)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete process.env.RESEND_WEBHOOK_SECRET;
+  });
+
+  async function post(
+    t: ReturnType<typeof convexTest>,
+    event: Record<string, unknown>,
+    messageId: string,
+  ) {
+    const payload = JSON.stringify(event);
+    const signature = await signPayload(payload, { messageId });
+    return await t.fetch("/resend-webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "svix-id": messageId,
+        "svix-timestamp": String(TEST_NOW_SECONDS),
+        "svix-signature": `v1,${signature}`,
+      },
+      body: payload,
+    });
+  }
+
+  // Payload shape from https://resend.com/docs/webhooks/emails/clicked
+  function clicked(tags: unknown, extra: Record<string, unknown> = {}) {
+    return {
+      type: "email.clicked",
+      created_at: "2023-11-14T22:13:20.000Z",
+      data: {
+        email_id: "e_click",
+        from: "WorldMonitor Brief <brief@worldmonitor.app>",
+        to: ["reader@example.com"],
+        subject: "Your brief",
+        tags,
+        click: {
+          ipAddress: "203.0.113.7",
+          link: "https://www.worldmonitor.app/brief/abc",
+          timestamp: "2023-11-14T22:13:20.000Z",
+          userAgent: "Mozilla/5.0",
+        },
+        ...extra,
+      },
+    };
+  }
+
+  function setup() {
+    vi.spyOn(Date, "now").mockReturnValue(TEST_NOW_MS);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    process.env.RESEND_WEBHOOK_SECRET = RESEND_WEBHOOK_SECRET;
+    return convexTest(schema, modules);
+  }
+
+  const rows = (t: ReturnType<typeof convexTest>) =>
+    t.run((ctx) => ctx.db.query("emailEngagementEvents").collect());
+
+  test("a click on a tagged brief email stores one per-user row without the recipient or link", async () => {
+    const t = setup();
+    const res = await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "brief" }), "msg_click_1");
+    expect(res.status).toBe(200);
+    const stored = await rows(t);
+    expect(stored).toHaveLength(1);
+    const { _id, _creationTime, ...row } = stored[0]!;
+    expect(row).toEqual({
+      webhookEventId: "msg_click_1",
+      userId: "user_abc123",
+      kind: "brief",
+      eventType: "email.clicked",
+      emailMessageId: "e_click",
+      occurredAt: Date.parse("2023-11-14T22:13:20.000Z"),
+    });
+    expect(JSON.stringify(stored)).not.toContain("reader@example.com");
+    expect(JSON.stringify(stored)).not.toContain("203.0.113.7");
+    expect(await t.run((ctx) => ctx.db.query("broadcastEvents").collect())).toEqual([]);
+  });
+
+  test("opens are stored for alert and digest sends, and a redelivery is not stored twice", async () => {
+    const t = setup();
+    const opened = { ...clicked({ wm_uid: "user_abc123", wm_kind: "alert" }), type: "email.opened" };
+    expect((await post(t, opened, "msg_open_1")).status).toBe(200);
+    expect((await post(t, opened, "msg_open_1")).status).toBe(200);
+    expect((await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "digest" }), "msg_click_d")).status).toBe(200);
+    expect((await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "lifecycle" }), "msg_click_l")).status).toBe(200);
+    const stored = await rows(t);
+    expect(stored.map((r) => [r.kind, r.eventType]).sort()).toEqual([
+      ["alert", "email.opened"],
+      ["digest", "email.clicked"],
+      ["lifecycle", "email.clicked"],
+    ]);
+  });
+
+  test("the send-request tag array shape is accepted too", async () => {
+    const t = setup();
+    await post(t, clicked([{ name: "wm_uid", value: "user_arr" }, { name: "wm_kind", value: "brief" }]), "msg_arr");
+    expect((await rows(t)).map((r) => r.userId)).toEqual(["user_arr"]);
+  });
+
+  test("untagged, unknown-kind, broadcast and non-engagement events store nothing", async () => {
+    const t = setup();
+    await post(t, clicked(undefined), "msg_untagged");
+    await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "winback" }), "msg_kind");
+    await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "brief" }, { broadcast_id: "b_1" }), "msg_bcast");
+    await post(t, { ...clicked({ wm_uid: "user_abc123", wm_kind: "brief" }), type: "email.delivered" }, "msg_deliv");
+    expect(await rows(t)).toEqual([]);
+  });
+
+  test("an account being deleted gets no new row", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("accountDeletions", {
+        userId: "user_gone",
+        userIdHash: "a".repeat(64),
+        source: "self",
+        status: "pending",
+        step: "personal",
+        startedAt: TEST_NOW_MS,
+        updatedAt: TEST_NOW_MS,
+      });
+    });
+    await post(t, clicked({ wm_uid: "user_gone", wm_kind: "alert" }), "msg_gone");
+    expect(await rows(t)).toEqual([]);
+  });
+});
+
+describe("Resend webhook tag-based batch broadcast routing (#12158)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete process.env.RESEND_WEBHOOK_SECRET;
+  });
+
+  async function post(
+    t: ReturnType<typeof convexTest>,
+    event: Record<string, unknown>,
+    messageId: string,
+  ) {
+    const payload = JSON.stringify(event);
+    const signature = await signPayload(payload, { messageId });
+    return await t.fetch("/resend-webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "svix-id": messageId,
+        "svix-timestamp": String(TEST_NOW_SECONDS),
+        "svix-signature": `v1,${signature}`,
+      },
+      body: payload,
+    });
+  }
+
+  function setup() {
+    vi.spyOn(Date, "now").mockReturnValue(TEST_NOW_MS);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    process.env.RESEND_WEBHOOK_SECRET = RESEND_WEBHOOK_SECRET;
+    return convexTest(schema, modules);
+  }
+
+  test("falls back to tags.wave_id (object and array shapes) into broadcastEvents and keeps bounce/complaint suppression identical", async () => {
+    const t = setup();
+    const resDeliv = await post(
+      t,
+      {
+        type: "email.delivered",
+        created_at: "2023-11-14T22:13:20.000Z",
+        data: {
+          email_id: "e_batch_1",
+          to: ["good@acme.io"],
+          tags: { campaign_id: "post-bf-2026", wave_id: "wave_batch_1" },
+        },
+      },
+      "msg_batch_deliv",
+    );
+    expect(resDeliv.status).toBe(200);
+
+    const resHardBounce = await post(
+      t,
+      {
+        type: "email.bounced",
+        created_at: "2023-11-14T22:13:21.000Z",
+        data: {
+          email_id: "e_batch_2",
+          to: ["hardbounce@acme.io"],
+          bounce: { type: "Permanent", subType: "General" },
+          tags: [
+            { name: "campaign_id", value: "post-bf-2026" },
+            { name: "wave_id", value: "wave_batch_1" },
+          ],
+        },
+      },
+      "msg_batch_hb",
+    );
+    expect(resHardBounce.status).toBe(200);
+
+    const resSoftBounce = await post(
+      t,
+      {
+        type: "email.bounced",
+        created_at: "2023-11-14T22:13:22.000Z",
+        data: {
+          email_id: "e_batch_3",
+          to: ["softbounce@acme.io"],
+          bounce: { type: "Transient", subType: "MailboxFull" },
+          tags: { campaign_id: "post-bf-2026", wave_id: "wave_batch_1" },
+        },
+      },
+      "msg_batch_sb",
+    );
+    expect(resSoftBounce.status).toBe(200);
+
+    const resComplained = await post(
+      t,
+      {
+        type: "email.complained",
+        created_at: "2023-11-14T22:13:23.000Z",
+        data: {
+          email_id: "e_batch_4",
+          to: ["complained@acme.io"],
+          tags: { campaign_id: "post-bf-2026", wave_id: "wave_batch_1" },
+        },
+      },
+      "msg_batch_comp",
+    );
+    expect(resComplained.status).toBe(200);
+
+    const resOpened = await post(
+      t,
+      {
+        type: "email.opened",
+        created_at: "2023-11-14T22:13:24.000Z",
+        data: {
+          email_id: "e_batch_1",
+          to: ["good@acme.io"],
+          tags: { campaign_id: "post-bf-2026", wave_id: "wave_batch_1" },
+        },
+      },
+      "msg_batch_open",
+    );
+    expect(resOpened.status).toBe(200);
+
+    const events = await t.run((ctx) => ctx.db.query("broadcastEvents").collect());
+    // Transient soft bounces are routed to emailSoftBounces only so they cannot trip
+    // the hard-bounce kill gate; only delivered, hard bounce, complaint, and open land here.
+    expect(events).toHaveLength(4);
+    expect(events.every((e) => e.broadcastId === "batch_wave:wave_batch_1")).toBe(true);
+    expect(events.filter((e) => e.eventType === "email.bounced")).toHaveLength(1);
+
+    const killGateStats = await t.action(internal.broadcast.metrics.getKillGateStats, {
+      broadcastId: "batch_wave:wave_batch_1",
+    });
+    expect(killGateStats).toEqual({
+      broadcastId: "batch_wave:wave_batch_1",
+      delivered: 1,
+      bounced: 1,
+      complained: 1,
+    });
+
+    const suppressions = await t.run((ctx) => ctx.db.query("emailSuppressions").collect());
+    expect(
+      suppressions.map((s) => [s.normalizedEmail, s.reason]).sort(),
+    ).toEqual([
+      ["complained@acme.io", "complaint"],
+      ["hardbounce@acme.io", "bounce"],
+    ]);
+
+    const softStrikes = await t.run((ctx) => ctx.db.query("emailSoftBounces").collect());
+    expect(softStrikes).toHaveLength(1);
+    expect(softStrikes[0]?.normalizedEmail).toBe("softbounce@acme.io");
+  });
+
+  test("excludes Transient, Undetermined, and content-caused bounces from wave kill-gate counters", async () => {
+    const t = setup();
+    await post(
+      t,
+      {
+        type: "email.bounced",
+        created_at: "2023-11-14T22:13:20.000Z",
+        data: {
+          email_id: "e_soft_1",
+          to: ["deferred1@acme.io"],
+          bounce: { type: "Transient", subType: "MailboxFull" },
+          tags: { wave_id: "wave_soft_only" },
+        },
+      },
+      "msg_soft_only_1",
+    );
+    await post(
+      t,
+      {
+        type: "email.bounced",
+        created_at: "2023-11-14T22:13:21.000Z",
+        data: {
+          email_id: "e_soft_2",
+          to: ["deferred2@acme.io"],
+          bounce: { type: "Undetermined", subType: "Undetermined" },
+          tags: { wave_id: "wave_soft_only" },
+        },
+      },
+      "msg_soft_only_2",
+    );
+    await post(
+      t,
+      {
+        type: "email.bounced",
+        created_at: "2023-11-14T22:13:22.000Z",
+        data: {
+          email_id: "e_soft_3",
+          to: ["content@acme.io"],
+          bounce: { type: "Transient", subType: "ContentRejected" },
+          tags: { wave_id: "wave_soft_only" },
+        },
+      },
+      "msg_soft_only_3",
+    );
+
+    const killGateStats = await t.action(internal.broadcast.metrics.getKillGateStats, {
+      broadcastId: "batch_wave:wave_soft_only",
+    });
+    expect(killGateStats).toEqual({
+      broadcastId: "batch_wave:wave_soft_only",
+      delivered: 0,
+      bounced: 0,
+      complained: 0,
+    });
+
+    const softStrikes = await t.run((ctx) => ctx.db.query("emailSoftBounces").collect());
+    expect(softStrikes).toHaveLength(2);
+  });
+
+  test("preserves Transient bounces in broadcastEvents for explicit legacy data.broadcast_id", async () => {
+    const t = setup();
+    const res = await post(
+      t,
+      {
+        type: "email.bounced",
+        created_at: "2023-11-14T22:13:20.000Z",
+        data: {
+          email_id: "e_legacy_soft_1",
+          broadcast_id: "b_legacy_ramp_1",
+          to: ["deferred@acme.io"],
+          bounce: { type: "Transient", subType: "MailboxFull" },
+        },
+      },
+      "msg_legacy_soft_1",
+    );
+    expect(res.status).toBe(200);
+
+    const events = await t.run((ctx) => ctx.db.query("broadcastEvents").collect());
+    expect(events).toHaveLength(1);
+    expect(events[0]?.broadcastId).toBe("b_legacy_ramp_1");
+    expect(events[0]?.eventType).toBe("email.bounced");
+  });
+
+  test("prefers explicit data.broadcast_id over tags.wave_id when both are present", async () => {
+    const t = setup();
+    const res = await post(
+      t,
+      {
+        type: "email.delivered",
+        created_at: "2023-11-14T22:13:20.000Z",
+        data: {
+          email_id: "e_both",
+          broadcast_id: "b_explicit",
+          to: ["good@acme.io"],
+          tags: { wave_id: "wave_fallback" },
+        },
+      },
+      "msg_both",
+    );
+    expect(res.status).toBe(200);
+    const events = await t.run((ctx) => ctx.db.query("broadcastEvents").collect());
+    expect(events).toHaveLength(1);
+    expect(events[0]?.broadcastId).toBe("b_explicit");
   });
 });

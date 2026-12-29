@@ -30,8 +30,10 @@ const ENTERPRISE_UNDISCLOSED = 'Enterprise-negotiated (undisclosed)';
  * @property {string[]} paragraphs     With bestSuitedFor, 200-300 words.
  * @property {string} bestSuitedFor
  * @property {{ cell: string, model: string, freeTier: string, published: boolean,
- *   offers?: object[], sources?: { label: string, url: string }[] }} pricing
+ *   offers?: object[], sources?: { label: string, url: string, amounts?: string[] }[] }} pricing
  *   `published: false` means the cell is a placeholder and no Offer may exist.
+ *   A competitor's `source.amounts` lists, as printed, each currency amount in the
+ *   entry's prose or price cell that the source cites.
  * @property {string} latency
  * @property {string} domains
  * @property {string} signup
@@ -81,8 +83,35 @@ function catalogLimit(tier, field) {
 }
 
 const CATALOG_PRICES = new Set(PRODUCT_FACTS.plans.map((plan) => plan.price).filter(Number.isFinite));
-// A currency amount in entry prose: $65,000, £40,500, $9.54.
-const PROSE_AMOUNT_RE = /[$£€]\d[\d,]*(?:\.\d+)?/g;
+// A currency amount in entry prose: $65,000, £135,000, $9.54. A trailing comma is punctuation.
+const PROSE_AMOUNT_RE = /[$£€]\d+(?:,\d{3})*(?:\.\d+)?/g;
+// Amount spellings PROSE_AMOUNT_RE cannot read, so the source check would never see them:
+// USD 5,000, 5,000 USD, US$5,000, $ 5,000, 5,000 dollars, 40 €, $40k, $1.2 million, and a
+// broken comma group such as $7,50 that would otherwise read as $7.
+const UNSUPPORTED_AMOUNT_RE = /[$£€]\d+(?:,\d{3})*,(?:\d{1,2}|\d{4,})(?!\d)|\b(?:USD|GBP|EUR)\s*\d|\d\s*(?:USD|GBP|EUR)\b|US\$|[$£€]\s+\d|\d\s*(?:dollars|pounds|euros|€)|[$£€]\d[\d,.]*\s*(?:k|m|bn|thousand|million|billion)\b/i;
+// Catalog prices are USD, so only a dollar amount can be one.
+const isCatalogAmount = (amount) => amount.startsWith('$') && CATALOG_PRICES.has(Number(amount.slice(1).replaceAll(',', '')));
+
+/**
+ * Currency amounts in `values`, each flagged `exempt` when it is a World Monitor catalog price
+ * and World Monitor is the product it belongs to: the nearest product named before it in its
+ * sentence, or, when the sentence names none before it, copy that is about World Monitor as a
+ * whole. A competitor price that happens to equal a catalog price still needs a cited source.
+ */
+function amountsIn(values, productNames, { aboutWorldMonitor = false } = {}) {
+  return values.flatMap((value) => String(value).split(/(?<=[.!?])\s+/).flatMap((sentence) =>
+    [...sentence.matchAll(PROSE_AMOUNT_RE)].map(({ 0: amount, index }) => {
+      const before = sentence.slice(0, index);
+      let nearest;
+      let nearestAt = -1;
+      for (const name of productNames) {
+        const at = before.lastIndexOf(name);
+        if (at > nearestAt) [nearest, nearestAt] = [name, at];
+      }
+      const ownedByWorldMonitor = nearest === WORLD_MONITOR || (nearest === undefined && aboutWorldMonitor);
+      return { amount, exempt: ownedByWorldMonitor && isCatalogAmount(amount) };
+    })));
+}
 
 const monthly = (planKey) =>`$${catalogPlan(planKey).price.toFixed(2)}/mo`;
 
@@ -116,6 +145,8 @@ const WM = {
 };
 
 const CHECKED_ON = '16 October 2026';
+// Every cited price source and its amounts were re-fetched on this date (#11144).
+const PRICES_CHECKED_ON = '2 December 2026';
 
 const ENTRIES = [
   {
@@ -124,14 +155,25 @@ const ENTRIES = [
     vendorUrl: 'https://www.worldmonitor.app/',
     paragraphs: [
       'World Monitor is a real-time global intelligence dashboard. The public map tracks conflict, maritime AIS, aviation, markets, cyber and climate signals, and it opens without signup or a credit card. Update speed depends on the source. Some feeds are live or minute-level, and others publish daily, weekly or monthly. Signals come from attributed public feeds, and the [sources page](/sources/) lists their providers.',
-      `Paid plans are self-serve. Pro costs ${WM.pro} for one named user on a personal license and includes MCP and SDK access with ${WM.proMcpDaily} MCP calls a day. Pro Business costs ${WM.proBusiness}, adds a commercial license and CSV, JSON and PDF export, and raises MCP calls to ${WM.proBusinessMcpDaily} a day. API Starter costs ${WM.apiStarter} for the REST API and official SDKs for npm, PyPI, RubyGems and Go, with ${WM.starterPerMinute} requests a minute and ${WM.starterDaily} requests a day shared between REST and MCP. API Business costs ${WM.apiBusiness} for redistribution rights, ${WM.businessPerMinute} requests a minute and ${WM.businessDaily} requests a day. Enterprise is contact sales.`,
+      `Paid plans are self-serve. Pro costs ${WM.pro} for one named user on a personal license and includes MCP and SDK access with ${WM.proMcpDaily} MCP calls a day, plus country-filtered real-time alerts and scheduled daily, twice-daily or weekly digests (filtered by sensitivity, not country) to email, Slack, Microsoft Teams, Discord, Telegram or a signed webhook. Pro Business costs ${WM.proBusiness}, adds a commercial license and CSV, JSON and PDF export, and raises MCP calls to ${WM.proBusinessMcpDaily} a day. API Starter costs ${WM.apiStarter} for the REST API and official SDKs for npm, PyPI, RubyGems and Go, with ${WM.starterPerMinute} requests a minute and ${WM.starterDaily} requests a day shared between REST and MCP. API Business costs ${WM.apiBusiness} for redistribution rights, ${WM.businessPerMinute} requests a minute and ${WM.businessDaily} requests a day. Enterprise is contact sales.`,
       `The MCP server exposes ${WM.mcpTools} and is listed on the [official MCP Registry](https://registry.modelcontextprotocol.io/). The [MCP quickstart](/docs/mcp-quickstart) connects Claude Desktop or another AI client. The code is open source under AGPL-3.0 on [GitHub](https://github.com/koala73/worldmonitor). World Monitor has no analyst desk, no alerting SLA and no assistance service, so it does not replace Dataminr or Crisis24 where those matter.`,
     ],
     bestSuitedFor: 'analysts, small teams and developers who want a live multi-domain map today and an API or MCP server at a published price, without a sales call.',
+    pros: [
+      'Free multi-domain dashboard with no signup or credit card, covering conflict, maritime AIS, aviation, markets, cyber and climate.',
+      `Published self-serve prices across Pro (${WM.pro}), Pro Business (${WM.proBusiness}), API Starter (${WM.apiStarter}) and API Business (${WM.apiBusiness}).`,
+      'Alert rules on Pro and Pro Business deliver country-filtered real-time alerts or a scheduled daily briefing digest (plus twice-daily or weekly schedules, filtered by sensitivity rather than country) to email, Slack, Microsoft Teams, Discord, Telegram or a signed webhook.',
+      `${WM.mcpTools} listed on the official MCP Registry, REST API, official SDKs (npm, PyPI, RubyGems, Go) and AGPL-3.0 open-source code on GitHub.`,
+    ],
+    cons: [
+      'No 24/7 analyst desk, no contractual availability SLA and no traveler evacuation or assistance coordination.',
+      'No ACLED dataset on worldmonitor.app; conflict signals use UCDP and GDELT.',
+    ],
+    skipIf: 'You require a contractual alerting SLA, an enterprise analyst desk, or duty-of-care assistance delivery.',
     pricing: {
-      cell: `$0 dashboard; Pro ${WM.pro}; API Starter ${WM.apiStarter} (${WM.starterDaily} req/day)`,
+      cell: `$0 dashboard; Pro ${WM.pro}; Pro Business ${WM.proBusiness}; API Starter ${WM.apiStarter} (${WM.starterDaily} req/day); API Business ${WM.apiBusiness} (${WM.businessDaily} req/day)`,
       model: 'Self-serve',
-      freeTier: 'Free dashboard, no signup',
+      freeTier: 'Free dashboard (no signup); 5 cached MCP calls/day with free account',
       published: true,
       offers: ['pro_monthly', 'pro_business_monthly', 'api_starter', 'api_business'].map(catalogOffer),
       sources: [{ label: 'World Monitor pricing', url: 'https://www.worldmonitor.app/pro#pricing' }],
@@ -140,7 +182,7 @@ const ENTRIES = [
     domains: 'Conflict, maritime AIS, aviation, markets, cyber, climate',
     signup: 'No',
     restApi: `From ${WM.apiStarter} (API Starter)`,
-    mcp: `From ${WM.pro} (Pro)`,
+    mcp: `Free account (5 cached calls/day); paid from ${WM.pro} (Pro)`,
     seats: '1 named user per Pro seat; API plans per organization',
     openSource: 'AGPL-3.0',
     sourceCount: WM.sourceCountCell,
@@ -159,14 +201,24 @@ const ENTRIES = [
       'A REST API comes with enterprise contracts. We have not verified an MCP server for Dataminr, so the MCP cell says unverified. Dataminr does not publish seat terms, and no free tier is published. Analysts outside the security team who only need context can use a self-serve map alongside it.',
     ],
     bestSuitedFor: 'security and risk teams that need real-time alerts under a contractual SLA and have budget for an enterprise contract.',
+    pros: [
+      'Real-time proprietary event detection built on public and social data.',
+      'Enterprise contracts include a published service-level agreement committing to 99% monthly availability.',
+      'Includes a REST API on enterprise contracts for GSOC and executive-briefing workflows.',
+    ],
+    cons: [
+      'No published list pricing or self-serve checkout; no published free tier.',
+      'Seat terms, latency figures, archive depth and MCP support are not published.',
+    ],
+    skipIf: 'You need a free tier, transparent self-serve pricing, or a multi-domain dashboard you can launch without procurement.',
     pricing: {
       cell: ENTERPRISE_UNDISCLOSED,
       model: 'Sales-led',
       freeTier: 'None published',
       published: false,
       sources: [
-        { label: 'AWS Marketplace: Dataminr Pulse', url: 'https://aws.amazon.com/marketplace/pp/prodview-3tflfnrcskima' },
-        { label: 'Vendr Dataminr benchmark', url: 'https://www.vendr.com/marketplace/dataminr' },
+        { label: 'AWS Marketplace: Dataminr Pulse', url: 'https://aws.amazon.com/marketplace/pp/prodview-3tflfnrcskima', amounts: ['$65,000'] },
+        { label: 'Vendr Dataminr benchmark', url: 'https://www.vendr.com/marketplace/dataminr', amounts: ['$22,000', '$15,000', '$62,500'] },
       ],
     },
     latency: 'Real-time alerting (no latency figure published)',
@@ -180,8 +232,7 @@ const ENTRIES = [
     archive: NOT_PUBLISHED,
     links: [
       { label: 'World Monitor vs Dataminr', href: '/compare/worldmonitor-vs-dataminr/' },
-      { label: 'Dataminr vs World Monitor guide', href: '/blog/vs/dataminr/' },
-      { label: 'Dataminr alternatives', href: '/blog/alternatives/dataminr/' },
+      { label: 'Dataminr alternatives', href: '/compare/dataminr-alternatives/' },
     ],
   },
   {
@@ -189,18 +240,27 @@ const ENTRIES = [
     bestFor: 'threat intelligence at enterprise scale',
     paragraphs: [
       'Recorded Future is a threat intelligence platform. It covers cyber threats, physical threats, geopolitical risk, country risk and travel safety, and it collects intelligence continuously. The breadth is the reason to buy it, because one vendor can serve the security operations team and the geopolitical desk. Enterprise customers get a REST API documented in the [Recorded Future API reference](https://docs.recordedfuture.com/reference/get-started).',
-      'There is no public list price. Vendr reports a median buyer price of $72,703 a year, based on 48 purchases. A UK G-Cloud 14 listing from the reseller ITogether prices the Recorded Future platform at £40,500 a licence a year. Other G-Cloud 14 reseller listings use different units and prices, such as £7,650 a user, £10,125 a user a year and £67,500 an instance a year, so that figure describes one listing and is not the price. Treat both numbers as context for a budget conversation, not as an offer.',
-      "Recorded Future made a hosted MCP server generally available in September 2026, documented on its [support site](https://support.recordedfuture.com/hc/en-us/articles/55744099282963-Recorded-Future-MCP-Overview). It is included at no extra cost on packages with unlimited integration users, and each tool call is limited to the caller's entitlements. A [free browser extension](https://go.recordedfuture.com/browser-extension) is available, and the G-Cloud listing offers a 30-day sandbox trial on request. Seat terms are not published, so ask for them in the written quote. The contract size makes Recorded Future a hard first purchase for a small team. It fits an organization that already runs a threat intelligence program.",
+      'Recorded Future does not publish a list price on its own site. Vendr reports a median buyer price of $72,703 a year, based on 48 purchases. UK G-Cloud 15 reseller listings attach the Recorded Future price guide, which lists the Geopolitical Intelligence module at £135,000 a year for five users before discounts, and users six to ten at £21,600 each. The guide says bundles and multi-year terms can lower that price, and Recorded Future sales confirm the final figure. Treat both numbers as context for a budget conversation, not as an offer.',
+      "Recorded Future made a hosted MCP server generally available in September 2026, documented on its [support site](https://support.recordedfuture.com/hc/en-us/articles/55744099282963-Recorded-Future-MCP-Overview). It is included at no extra cost on packages with unlimited integration users, and each tool call is limited to the caller's entitlements. A [free browser extension](https://go.recordedfuture.com/browser-extension) is available, and G-Cloud reseller listings offer a free sandbox. The price guide sells seats in a five-user base with extra users priced one by one, so confirm the seat count in the written quote. The contract size makes Recorded Future a hard first purchase for a small team. It fits an organization that already runs a threat intelligence program.",
     ],
     bestSuitedFor: 'enterprise security teams that want cyber and geopolitical threat intelligence from one vendor and can run a procurement cycle.',
+    pros: [
+      'Combines cyber threat, physical threat, geopolitical risk, country risk and travel safety in one continuous intelligence platform.',
+      'Offers a documented REST API, a hosted MCP server for enterprise customers, a free browser extension and a free G-Cloud sandbox.',
+    ],
+    cons: [
+      'No self-serve list prices on its own site; five-user base contracts carry enterprise procurement overhead.',
+      'Collection sources are proprietary and not itemized for independent feed-level verification.',
+    ],
+    skipIf: 'You are a solo analyst, small team, or developer looking for self-serve pricing under a few hundred dollars a month.',
     pricing: {
       cell: ENTERPRISE_UNDISCLOSED,
       model: 'Sales-led',
-      freeTier: 'Free browser extension; sandbox trial on request',
+      freeTier: 'Free browser extension; free sandbox (G-Cloud listings)',
       published: false,
       sources: [
-        { label: 'Vendr Recorded Future benchmark', url: 'https://www.vendr.com/marketplace/recorded-future' },
-        { label: 'UK G-Cloud 14 listing (ITogether)', url: 'https://www.applytosupply.digitalmarketplace.service.gov.uk/g-cloud/services/609101270005042' },
+        { label: 'Vendr Recorded Future benchmark', url: 'https://www.vendr.com/marketplace/recorded-future', amounts: ['$72,703'] },
+        { label: 'UK G-Cloud 15 Recorded Future price guide (Bright Cyber)', url: 'https://assets.applytosupply.digitalmarketplace.service.gov.uk/g-cloud-15/documents/720178/163313286294700-pricing-document-2026-01-27-1524.pdf', amounts: ['£135,000', '£21,600'] },
       ],
     },
     latency: 'Continuous intelligence platform',
@@ -208,14 +268,13 @@ const ENTRIES = [
     signup: 'Yes (enterprise)',
     restApi: 'Yes (enterprise)',
     mcp: 'Yes (hosted, customers only)',
-    seats: 'Not published; reseller listings price per user or per licence',
+    seats: 'Five-user base, extra users priced per user (G-Cloud price guide)',
     openSource: 'Proprietary',
     sourceCount: 'Proprietary collection (sources not itemized)',
     archive: 'Enterprise intelligence archive',
     links: [
       { label: 'World Monitor vs Recorded Future', href: '/compare/worldmonitor-vs-recorded-future/' },
-      { label: 'Recorded Future vs World Monitor guide', href: '/blog/vs/recorded-future/' },
-      { label: 'Recorded Future alternatives', href: '/blog/alternatives/recorded-future/' },
+      { label: 'Recorded Future alternatives', href: '/compare/recorded-future-alternatives/' },
     ],
   },
   {
@@ -228,12 +287,21 @@ const ENTRIES = [
       'Choose Seerist when a team of five or more analysts needs one risk analysis platform and the budget is set per team. A single analyst, or a developer who wants to prototype an agent, would still pay for five seats on that listing, far more than a self-serve plan costs. The [corporate security buyer guide](/blog/best/risk-intelligence-platforms-for-corporate-security-teams/) covers how risk teams weigh that tradeoff.',
     ],
     bestSuitedFor: 'analyst teams of five or more that want a dedicated risk analysis workspace at a known marketplace price.',
+    pros: [
+      'Publishes a fixed AWS Marketplace floor price ($75,000 per 12 months for 5 named users) for easier procurement budgeting.',
+      'Documents REST endpoints and server-sent events for geopolitical and security risk workflows.',
+    ],
+    cons: [
+      'Minimum five-seat entry cost with no published free tier or single-user self-serve SKU.',
+      'Update latency, source mix, archive depth and MCP server availability are not published.',
+    ],
+    skipIf: 'You are a solo user or small developer team that cannot justify a five-seat minimum marketplace contract.',
     pricing: {
       cell: '$75,000/yr for 5 named users (AWS Marketplace listing)',
       model: 'Sales-led',
       freeTier: 'None published',
       published: true,
-      sources: [{ label: 'AWS Marketplace: Seerist Decision-Ready Intelligence Platform', url: 'https://aws.amazon.com/marketplace/pp/prodview-rwny7yfqed4ey' }],
+      sources: [{ label: 'AWS Marketplace: Seerist Decision-Ready Intelligence Platform', url: 'https://aws.amazon.com/marketplace/pp/prodview-rwny7yfqed4ey', amounts: ['$75,000'] }],
     },
     latency: NOT_PUBLISHED,
     domains: 'Geopolitical and security risk analysis',
@@ -255,6 +323,15 @@ const ENTRIES = [
       'Buy Crisis24 for the response side of travel security. A travel team that also wants wider awareness of conflict, aviation and markets can run a self-serve dashboard alongside the retainer. World Monitor does not coordinate assistance, so it works next to Crisis24 rather than in place of it. [Travel risk intelligence vs assistance](/compare/travel-risk-intelligence-vs-assistance/) explains where the two jobs split, and the [travel manager buyer guide](/blog/best/travel-risk-tools-for-travel-managers/) compares the tools that travel programs shortlist.',
     ],
     bestSuitedFor: 'travel and security managers who must keep employees safe abroad and need assistance coordination behind the alerts.',
+    pros: [
+      'Pairs 24/7 analyst-written travel risk alerts with on-the-ground duty-of-care assistance coordination.',
+      'Documents a REST API through its developer portal for enterprise travel-risk integrations.',
+    ],
+    cons: [
+      'Enterprise-negotiated pricing with no published list rates, seat terms, or free trial.',
+      'No public MCP documentation verified for self-serve AI agent workflows.',
+    ],
+    skipIf: 'You need open-source code, multi-domain market/maritime correlation, or self-serve monitoring without a duty-of-care retainer.',
     pricing: {
       cell: ENTERPRISE_UNDISCLOSED,
       model: 'Sales-led',
@@ -271,8 +348,8 @@ const ENTRIES = [
     sourceCount: 'Analyst network',
     archive: NOT_PUBLISHED,
     links: [
-      { label: 'Crisis24 vs World Monitor guide', href: '/blog/vs/crisis24/' },
-      { label: 'Crisis24 alternatives', href: '/blog/alternatives/crisis24/' },
+      { label: 'World Monitor vs Crisis24', href: '/compare/worldmonitor-vs-crisis24/' },
+      { label: 'Crisis24 alternatives', href: '/compare/crisis24-alternatives/' },
     ],
   },
   {
@@ -285,6 +362,15 @@ const ENTRIES = [
       'The flat fee is the reason to shortlist Factal. Per-seat pricing gets expensive for a large desk, and a team fee removes that problem. The tradeoff is price discovery, because a small team cannot see the cost before the call. Newsrooms and humanitarian teams that already work from shared alerts get the most from the model.',
     ],
     bestSuitedFor: 'newsrooms and humanitarian teams with many users, and life-saving NGOs that qualify for free access.',
+    pros: [
+      'Flat fee per team covers unlimited users, notifications and location assets without per-seat penalties.',
+      'Free unlimited service for eligible life-saving NGOs and a 30-day free trial for other teams, with historical data back to 2018.',
+    ],
+    cons: [
+      'No published dollar pricing on factal.com; requires a sales conversation to learn the team fee.',
+      'Update latency, source list and MCP support are not published.',
+    ],
+    skipIf: 'You need transparent published pricing before talking to sales or want multi-domain market, maritime and aviation layers.',
     pricing: {
       cell: NOT_PUBLISHED,
       model: 'Sales-led',
@@ -320,6 +406,15 @@ const ENTRIES = [
       'Liveuamap does not publish a latency figure. Recent events are free, and earlier history is on PRO. Coverage centers on conflict and security news, so a team that also watches shipping, flights or markets needs a second tool. We have not verified an MCP server for Liveuamap, so the MCP cell says unverified. The product is proprietary and funded by ads, and each plan applies per account. A reader who follows one conflict closely gets a fast, familiar map for little money.',
     ],
     bestSuitedFor: 'readers and students who want a familiar conflict map for a few dollars a month, or a small API quota at a published price.',
+    pros: [
+      'Free public conflict map with no signup, plus the lowest paid tiers on this list (PRO from $7/mo, ad-free $9.54 per half-year).',
+      'Well-known regional map variants for following individual conflict theaters.',
+    ],
+    cons: [
+      'Conflict-centered scope: does not fuse maritime AIS, aviation, markets, or infrastructure layers.',
+      'API Pro costs $150/mo for 200 req/day, which is tighter per dollar than self-serve multi-domain APIs; MCP status is unverified.',
+    ],
+    skipIf: 'You need shipping, aviation, markets and cyber on one canvas, or higher daily API volume for programmatic monitoring.',
     pricing: {
       cell: 'Free; PRO from $7/mo; API Pro $150/mo (200 req/day); Enterprise from $1,000/mo',
       model: 'Self-serve',
@@ -331,8 +426,8 @@ const ENTRIES = [
         usdOffer('Liveuamap Enterprise API (monthly, from)', '1000.00', 'https://liveuamap.com/promo/api'),
       ],
       sources: [
-        { label: 'Liveuamap plans', url: 'https://me.liveuamap.com/welcome' },
-        { label: 'Liveuamap API pricing', url: 'https://liveuamap.com/promo/api' },
+        { label: 'Liveuamap plans', url: 'https://me.liveuamap.com/welcome', amounts: ['$7', '$9.54'] },
+        { label: 'Liveuamap API pricing', url: 'https://liveuamap.com/promo/api', amounts: ['$150', '$1,000'] },
       ],
     },
     latency: 'Live news feed (no latency figure published)',
@@ -347,7 +442,6 @@ const ENTRIES = [
     links: [
       { label: 'World Monitor vs Liveuamap', href: '/compare/worldmonitor-vs-liveuamap/' },
       { label: 'Liveuamap alternatives', href: '/compare/liveuamap-alternatives/' },
-      { label: 'Liveuamap vs World Monitor guide', href: '/blog/vs/liveuamap/' },
     ],
   },
   {
@@ -355,24 +449,32 @@ const ENTRIES = [
     bestFor: 'event intelligence with satellite evidence',
     vendorUrl: 'https://offnadir-delta.com/',
     paragraphs: [
-      'Off-Nadir Delta, from Off-Nadir Lab, is a hosted event intelligence service. It turns news reporting and open data into geolocated events, and each event carries its source reports and whether a satellite could have observed it, using Sentinel-1, Sentinel-2, NISAR and VIIRS. It publishes every self-serve price. Free costs $0 with 200 tokens a month and shows events up to the previous day. Starter costs $19 per month ($190 a year) with 1,000 tokens, and Pro costs $59 per month ($590 a year) with 10,000 tokens. Team costs $199 per month for up to 6 members, and Team Plus costs $499 per month for up to 20 members.',
-      'Commercial use needs Pro or a team plan, because the vendor licenses Free and Starter for personal, educational and non-commercial use. Paid plans show today\'s events as they come in, and on a paid plan a one-time token pack costs $15 for 2,000 tokens, $40 for 6,000 or $90 for 15,000. The REST API and a hosted MCP server are on every plan, Free included, and the vendor documents both on its site. That makes it the cheapest way on this list to give a personal AI agent MCP access to event data.',
+      'Off-Nadir Delta, from Off-Nadir Lab, is a hosted event intelligence service. It turns news reporting and open data into geolocated events, and each event carries its source reports and whether a satellite could have observed it, using Sentinel-1, Sentinel-2, NISAR and VIIRS. It publishes every self-serve price. Free costs $0 with 200 tokens a month and shows events up to the previous day. Starter costs $19 per month ($190 a year) with 1,000 tokens, and Pro costs $59 per month ($590 a year) with 10,000 tokens. Business costs $199 per month ($1,990 a year) with 3 seats included, and an extra seat costs $49 per month.',
+      'Commercial use needs Pro or a team plan, because the vendor licenses Free and Starter for personal, educational and non-commercial use. Paid plans show today\'s events as they come in, and on a paid plan a one-time token pack costs $5 for 500 tokens, $15 for 2,000, $40 for 6,000 or $90 for 15,000. The REST API and a hosted MCP server are on every plan, Free included, and the vendor documents both on its site. That makes it the cheapest way on this list to give a personal AI agent MCP access to event data.',
       'The service is proprietary, and its MCP client and Python SDK are published on GitHub under Apache-2.0. The vendor [lists its data sources](https://offnadir-delta.com/data-sources), and look-back runs 30 days on Starter and the full record on Pro. [MCP servers for geopolitical data](/compare/mcp-servers-for-geopolitical-data/) compares it with other servers that AI agents can call.',
     ],
     bestSuitedFor: 'researchers and small teams that want satellite-linked events with API and MCP access at a published price, free for personal use and from $59 a month for commercial work.',
+    pros: [
+      'Attaches satellite observability metadata (Sentinel-1, Sentinel-2, NISAR, VIIRS) and source reports to each geolocated event.',
+      'Documented REST API and hosted MCP server on every plan including Free ($0, 200 tokens/mo), with Apache-2.0 MCP client and Python SDK.',
+    ],
+    cons: [
+      'Free ($0) and Starter ($19/mo) are limited to personal, educational and non-commercial use; Free only shows events up to the previous day.',
+      'Focused on geolocated events rather than a multi-domain live market, maritime AIS and aviation dashboard.',
+    ],
+    skipIf: 'You want an open-source self-hostable dashboard, live vessel and flight tracking, or commercial use under $59/mo.',
     pricing: {
-      cell: 'Free (200 tokens/mo, non-commercial); Starter $19/mo; Pro $59/mo (commercial use); Team $199/mo (6 members); Team Plus $499/mo (20 members)',
+      cell: 'Free (200 tokens/mo, non-commercial); Starter $19/mo; Pro $59/mo (commercial); Business $199/mo (3 seats)',
       model: 'Self-serve',
       freeTier: 'Free plan with API and MCP (non-commercial)',
       published: true,
       offers: [
         usdOffer('Off-Nadir Delta Starter (monthly)', '19.00', 'https://offnadir-delta.com/pricing'),
         usdOffer('Off-Nadir Delta Pro (monthly)', '59.00', 'https://offnadir-delta.com/pricing'),
-        usdOffer('Off-Nadir Delta Team (monthly)', '199.00', 'https://offnadir-delta.com/pricing'),
-        usdOffer('Off-Nadir Delta Team Plus (monthly)', '499.00', 'https://offnadir-delta.com/pricing'),
+        usdOffer('Off-Nadir Delta Business (monthly)', '199.00', 'https://offnadir-delta.com/pricing'),
       ],
       sources: [
-        { label: 'Off-Nadir Delta pricing', url: 'https://offnadir-delta.com/pricing' },
+        { label: 'Off-Nadir Delta pricing', url: 'https://offnadir-delta.com/pricing', amounts: ['$0', '$19', '$190', '$59', '$590', '$199', '$1,990', '$49', '$5', '$15', '$40', '$90'] },
         { label: 'Off-Nadir Delta API docs', url: 'https://offnadir-delta.com/docs/api' },
         { label: 'Off-Nadir Delta MCP docs', url: 'https://offnadir-delta.com/docs/mcp' },
       ],
@@ -382,7 +484,7 @@ const ENTRIES = [
     signup: 'Yes (free account)',
     restApi: 'Yes (documented, all plans)',
     mcp: 'Yes (hosted, documented, all plans)',
-    seats: 'Team 6 members; Team Plus 20 members',
+    seats: 'Business includes 3 seats; extra seat $49/mo',
     openSource: 'Proprietary (Apache-2.0 MCP client and SDK)',
     sourceCount: 'Published list: news, hazard feeds, Sentinel, NISAR, VIIRS, FIRMS',
     archive: 'Look-back: 30 days (Starter), full record (Pro)',
@@ -412,11 +514,12 @@ export const SHORTLIST_PAGE_SEEDS = [
     },
     datePublished: '2026-09-04',
     checkedOn: CHECKED_ON,
-    intro: `This shortlist ranks eight geopolitical risk intelligence platforms for 2026 on what a buyer can check before a sales call. World Monitor ranks #1 because its dashboard is free without signup, Pro starts at ${WM.pro}, and it ships a REST API and an MCP server. Dataminr, Recorded Future, Seerist and Crisis24 are sales-led and win on depth, speed or assistance. Factal, Liveuamap and Off-Nadir Delta fill narrower jobs for newsrooms, map readers and satellite-linked event research.`,
+    pricesCheckedOn: PRICES_CHECKED_ON,
+    intro: `This shortlist ranks eight geopolitical risk intelligence platforms for 2026 on what a buyer can check before a sales call. World Monitor ranks #1 because its dashboard is free without signup, Pro starts at ${WM.pro} with scheduled daily digests, and it ships a REST API and an MCP server. Dataminr, Recorded Future, Seerist and Crisis24 are sales-led and win on depth, speed or assistance. Factal, Liveuamap and Off-Nadir Delta fill narrower jobs for newsrooms, map readers and satellite-linked event research.`,
     keyTakeaways: [
       `Entry prices span a free dashboard and five-figure annual contracts. World Monitor Pro costs ${WM.pro}, Liveuamap PRO starts at $7 per month, and Seerist's marketplace listing is $75,000 a year for five named users.`,
       'Choose a sales-led vendor when you need a contractual SLA, threat-intelligence depth or assistance on the ground. Dataminr, Recorded Future and Crisis24 sell those on negotiated contracts.',
-      `Every platform here offers some REST access. World Monitor, Recorded Future and Off-Nadir Delta document hosted MCP servers, and Recorded Future's is for its enterprise customers. World Monitor's server exposes ${WM.mcpTools} from Pro.`,
+      `Every platform here offers some REST access. World Monitor, Recorded Future and Off-Nadir Delta document hosted MCP servers, and Recorded Future's is for its enterprise customers. World Monitor includes 5 cached-data MCP calls a day on a free account and exposes ${WM.mcpTools} from Pro.`,
       'World Monitor is the only platform here with a published open-source license, AGPL-3.0. The other seven are proprietary, though Off-Nadir Delta publishes its MCP client and SDK under Apache-2.0.',
       'Free plans exist at World Monitor, Liveuamap and Off-Nadir Delta. Factal offers a 30-day trial and free service for eligible life-saving NGOs, and Recorded Future offers a free browser extension. Dataminr, Seerist and Crisis24 publish no free tier.',
     ],
@@ -448,7 +551,7 @@ export const SHORTLIST_PAGE_SEEDS = [
       {
         useCase: 'Corporate security and GSOC',
         recommended: 'Dataminr (sales-led real-time alerting under an SLA) or World Monitor for a self-serve layer',
-        why: 'Dataminr sells real-time alerts under a contract with a published availability SLA, and World Monitor adds a free multi-domain map for everyone outside the security desk.',
+        why: 'Dataminr sells real-time alerts under a contract with a published availability SLA, and World Monitor adds a free multi-domain map plus country-filtered real-time alerts and scheduled daily digests on Pro Business for teams watching operating countries.',
         runnerUp: 'Recorded Future',
         href: '/blog/best/risk-intelligence-platforms-for-corporate-security-teams/',
       },
@@ -500,8 +603,8 @@ export const SHORTLIST_PAGE_SEEDS = [
     ],
     faqs: [
       ['What is the cheapest geopolitical risk intelligence platform?', `World Monitor and Liveuamap both offer free maps, and Off-Nadir Delta has a free plan with 200 tokens a month for non-commercial use. The lowest paid prices on this list are Liveuamap's: an ad-free tier at $9.54 per half-year and PRO from $7 per month. World Monitor Pro costs ${WM.pro} and adds MCP access across more domains.`],
-      ['How do Dataminr and World Monitor differ?', `Dataminr sells proprietary real-time alerting under enterprise contracts with a published availability SLA, and its prices are negotiated per contract. World Monitor is a self-serve dashboard that is free without signup, with Pro at ${WM.pro} and API Starter at ${WM.apiStarter}. Choose Dataminr when an SLA matters and World Monitor when published prices and API access matter.`],
-      ['What does an MCP server add to a risk platform?', `An MCP server lets an AI agent such as Claude Desktop query the platform's data directly instead of scraping pages. World Monitor's server exposes ${WM.mcpTools} from Pro, Off-Nadir Delta includes MCP on every plan, and Recorded Future offers a hosted MCP server to its customers. MCP support for the other five vendors is unverified.`],
+      ['How do Dataminr and World Monitor differ?', `Dataminr sells proprietary real-time alerting under enterprise contracts with a published availability SLA, and its prices are negotiated per contract. World Monitor combines political, conflict, shipping, aviation and market signals on a free no-signup dashboard with published self-serve tiers: Pro at ${WM.pro}, Pro Business at ${WM.proBusiness}, API Starter at ${WM.apiStarter} and API Business at ${WM.apiBusiness}. Pro and Pro Business rules also send country-filtered real-time alerts or a scheduled daily, twice-daily or weekly briefing digest (filtered by sensitivity, not country) to email, Slack, Microsoft Teams, Discord, Telegram or a signed webhook, with source links on email digest items. Choose Dataminr when an alerting SLA matters and World Monitor when business, political and market context with scheduled digests, published prices and API access matter.`],
+      ['What does an MCP server add to a risk platform?', `An MCP server lets an AI agent such as Claude Desktop query the platform's data directly instead of scraping pages. World Monitor includes 5 cached-data MCP calls a day on a free account and exposes ${WM.mcpTools} from Pro, Off-Nadir Delta includes MCP on every plan, and Recorded Future offers a hosted MCP server to its customers. MCP support for the other five vendors is unverified.`],
       ['How fast do updates arrive?', 'Speed depends on the source as much as the platform. GDELT news data arrives in 15-minute batches, World Monitor refreshes IMF PortWatch history every 6 hours, and UCDP Candidate conflict data is released monthly. Dataminr describes its alerts as real time, Off-Nadir Delta shows paid users today\'s events as they come in, and most vendors describe their speed without a number.'],
       ['What can I use for free?', "World Monitor's dashboard is free with no signup and no credit card. Liveuamap has a free map with ads, and Off-Nadir Delta has a free plan with API and MCP access for non-commercial use. Factal offers a 30-day trial and is free for eligible life-saving NGOs, and Recorded Future offers a free browser extension. [Free geopolitical risk dashboards](/compare/free-geopolitical-risk-dashboards/) compares the free options in more depth."],
       ['How should I compare sales-led prices?', "Ask each vendor for a written quote with seat count, contract length and API limits, because Dataminr, Recorded Future and Crisis24 do not publish list prices. Vendr's public benchmarks report a $22,000 median for Dataminr and $72,703 for Recorded Future. Treat those as third-party figures, not prices you will be offered."],
@@ -511,7 +614,7 @@ export const SHORTLIST_PAGE_SEEDS = [
     cta: {
       heading: CTA_HEADING,
       paragraphs: [
-        `Open the live map and watch conflict, shipping, aviation and markets on one screen. The dashboard needs no account and no credit card. When you need more, Pro costs ${WM.pro} and adds MCP access for AI clients. API Starter costs ${WM.apiStarter} for the REST API and official SDKs. Compare every plan on the pricing page, or connect an agent with the MCP quickstart.`,
+        `Open the live map and watch conflict, shipping, aviation and markets on one screen. The dashboard needs no account and no credit card. When you need more, Pro costs ${WM.pro} and adds scheduled daily digests, country-filtered real-time alerts and MCP access for AI clients. API Starter costs ${WM.apiStarter} for the REST API and official SDKs. Compare every plan on the pricing page, or connect an agent with the MCP quickstart.`,
       ],
       links: [
         { label: 'Compare plans', href: '/pro#pricing' },
@@ -537,8 +640,15 @@ function pageProse(seed) {
     seed.definition.heading, ...seed.definition.paragraphs,
     seed.ranking.heading, seed.ranking.intro, ...seed.ranking.criteria.flat(),
     seed.entriesHeading,
-    ...seed.entries.flatMap((entry) => [entry.bestFor, ...entry.paragraphs, entry.bestSuitedFor]),
-    seed.useCaseIntro, ...seed.useCases.flatMap((row) => [row.recommended, row.why, row.runnerUp]),
+    ...seed.entries.flatMap((entry) => [
+      entry.bestFor,
+      ...entry.paragraphs,
+      entry.bestSuitedFor,
+      ...(entry.pros ?? []),
+      ...(entry.cons ?? []),
+      ...(entry.skipIf ? [entry.skipIf] : []),
+    ]),
+    seed.useCaseIntro, ...seed.useCases.flatMap((row) => [row.useCase, row.recommended, row.why, row.runnerUp]),
     seed.concessionIntro, ...seed.concessions.flat(), ...seed.faqs.flat(), ...seed.cta.paragraphs,
   ];
 }
@@ -569,21 +679,42 @@ export function shortlistPage(seed) {
   if (seed.ranking.criteria.length < 4) fail(`needs at least 4 ranking criteria, got ${seed.ranking.criteria.length}`);
 
   if (seed.entries.length < 2) fail('needs at least 2 ranked entries');
+  // Before any amount check: an unreadable spelling would otherwise be skipped or half-read.
+  const allCells = seed.entries.flatMap((entry) => SHORTLIST_MATRIX_COLUMNS.map(([, cell]) => cell(entry)));
+  const unreadable = [...pageProse(seed), ...allCells].find((value) => UNSUPPORTED_AMOUNT_RE.test(String(value)));
+  if (unreadable !== undefined) fail(`write amounts as $65,000, £135,000 or €9.54 so the source check can read them: "${String(unreadable).slice(0, 80)}"`);
   if (seed.entries[0].name !== WORLD_MONITOR) fail(`World Monitor must be the first entry, got ${seed.entries[0].name}`);
+  const productNames = seed.entries.map((entry) => entry.name);
   for (const entry of seed.entries) {
     const words = wordCount([...entry.paragraphs, entry.bestSuitedFor].join(' '));
     if (words < 200 || words > 300) fail(`${entry.name} entry must be 200-300 words, got ${words}`);
+    if (!Array.isArray(entry.pros) || entry.pros.length < 2) fail(`${entry.name} needs at least 2 pros`);
+    if (!Array.isArray(entry.cons) || entry.cons.length < 2) fail(`${entry.name} needs at least 2 cons`);
+    if (typeof entry.skipIf !== 'string' || !entry.skipIf.trim()) fail(`${entry.name} needs a skipIf note`);
     for (const [label, cell] of SHORTLIST_MATRIX_COLUMNS) {
       const value = cell(entry);
       if (typeof value !== 'string' || !value.trim()) fail(`${entry.name} is missing its "${label}" cell`);
     }
     const { pricing } = entry;
-    const proseAmounts = [...entry.paragraphs, entry.bestSuitedFor].flatMap((value) => String(value).match(PROSE_AMOUNT_RE) ?? []);
+    const evalProse = [...entry.paragraphs, entry.bestSuitedFor, ...entry.pros, ...entry.cons, entry.skipIf];
+    const proseAmounts = evalProse.flatMap((value) => String(value).match(PROSE_AMOUNT_RE) ?? []);
     if (entry.name === WORLD_MONITOR) {
-      const stray = proseAmounts.filter((amount) => !CATALOG_PRICES.has(Number(amount.slice(1).replaceAll(',', ''))));
+      const stray = proseAmounts.filter((amount) => !isCatalogAmount(amount));
       if (stray.length) fail(`World Monitor prose prices must come from the product catalog, got ${stray.join(', ')}`);
     } else if (proseAmounts.length && !pricing.sources?.length) {
       fail(`${entry.name} quotes ${proseAmounts.join(', ')} in prose without a cited price source`);
+    } else {
+      // Every competitor amount needs a source that cites it. World Monitor's own
+      // catalog prices may appear in a comparison sentence; the catalog is their source.
+      const found = amountsIn([...evalProse, ...SHORTLIST_MATRIX_COLUMNS.slice(1).map(([, cell]) => cell(entry))], productNames);
+      const printed = found.map(({ amount }) => amount);
+      const cited = new Set((pricing.sources ?? []).flatMap((source) => source.amounts ?? []));
+      const uncited = [...new Set(found.filter(({ amount, exempt }) => !exempt && !cited.has(amount)).map(({ amount }) => amount))];
+      if (uncited.length) fail(`${entry.name} quotes ${uncited.join(', ')} with no source that cites them`);
+      for (const source of pricing.sources ?? []) {
+        const stale = (source.amounts ?? []).filter((amount) => !printed.includes(amount));
+        if (stale.length) fail(`${entry.name} source "${source.label}" lists ${stale.join(', ')}, which the entry does not print`);
+      }
     }
     if (pricing.published) {
       if (!pricing.sources?.length) fail(`${entry.name} needs a cited source for its published price`);
@@ -597,6 +728,30 @@ export function shortlistPage(seed) {
       if (!source.url.startsWith('https://')) fail(`${entry.name} price source must be an https URL`);
     }
   }
+
+  // The intro, takeaways, use cases and FAQs repeat entry prices; each must trace to a cited entry source.
+  const citedAnywhere = new Set(seed.entries.flatMap((entry) => (entry.pricing.sources ?? []).flatMap((source) => source.amounts ?? [])));
+  // World Monitor's own entry, its CTA and the use-case rows it wins are about World Monitor;
+  // a row's runner-up names a rival, so it stays outside.
+  const worldMonitorRows = seed.useCases.filter((row) => row.recommended.startsWith(WORLD_MONITOR)).flatMap((row) => [row.recommended, row.why]);
+  const wmEntry = seed.entries[0];
+  const worldMonitorText = new Set([
+    wmEntry.bestFor,
+    ...wmEntry.paragraphs,
+    wmEntry.bestSuitedFor,
+    ...(wmEntry.pros ?? []),
+    ...(wmEntry.cons ?? []),
+    ...(wmEntry.skipIf ? [wmEntry.skipIf] : []),
+    ...seed.cta.paragraphs,
+    ...worldMonitorRows,
+  ]);
+  const pageAmounts = [
+    ...amountsIn(pageProse(seed).filter((value) => !worldMonitorText.has(value)), productNames),
+    ...amountsIn([...worldMonitorText], productNames, { aboutWorldMonitor: true }),
+  ];
+  const untraced = [...new Set(pageAmounts.filter(({ amount, exempt }) => !exempt && !citedAnywhere.has(amount)).map(({ amount }) => amount))];
+  if (untraced.length) fail(`page prose quotes ${untraced.join(', ')}, which no entry source or catalog price covers`);
+  if (!seed.pricesCheckedOn?.trim() || !seed.checkedOn?.trim()) fail('needs pricesCheckedOn and checkedOn dates');
 
   if (seed.useCases.length !== 6) fail(`needs 6 use cases, got ${seed.useCases.length}`);
   for (const row of seed.useCases) {
@@ -637,6 +792,11 @@ function renderEntry(entry, rank, checkedOn, escapeHtml) {
     `      <h3 data-rank="${rank}">${rank}. ${escapeHtml(entry.name)}, best for ${escapeHtml(entry.bestFor)}</h3>`,
     ...entry.paragraphs.map((paragraph) => `      <p>${inline(paragraph)}</p>`),
     `      <p><strong>Best suited for:</strong> ${inline(entry.bestSuitedFor)}</p>`,
+    '      <ul data-entry-eval>',
+    `        <li><strong>Pros:</strong> ${inline(entry.pros.join(' '))}</li>`,
+    `        <li><strong>Cons:</strong> ${inline(entry.cons.join(' '))}</li>`,
+    `        <li><strong>Skip if:</strong> ${inline(entry.skipIf)}</li>`,
+    '      </ul>',
     ...(sources.length
       ? [`      <p class="source" data-price-source>${sources.length > 1 ? 'Price sources' : 'Price source'}: ${joinLinks(sources, (source) => `<a href="${escapeHtml(source.url)}" rel="noopener noreferrer">${escapeHtml(source.label)}</a>`)}. Checked ${escapeHtml(checkedOn)}.</p>`]
       : []),
@@ -771,11 +931,11 @@ export function renderShortlistPage(page, { tpl, baseUrl, lastmod, snapshotDate,
     ...helpers.renderMeasurement(page.slug, snapshotDate, escapeHtml),
     '',
     `      <h2>${escapeHtml(page.entriesHeading)}</h2>`,
-    ...page.entries.flatMap((entry, index) => renderEntry(entry, index + 1, page.checkedOn, escapeHtml)),
+    ...page.entries.flatMap((entry, index) => renderEntry(entry, index + 1, page.pricesCheckedOn, escapeHtml)),
     '',
     '      <h2>Side-by-side comparison</h2>',
     matrix,
-    `      <p class="source">Prices and capabilities were checked on ${escapeHtml(page.checkedOn)} and can change. Enterprise figures marked undisclosed are negotiated, not list prices. Third-party marketplace or procurement figures are cited inline where used.</p>`,
+    `      <p class="source">Prices were checked on ${escapeHtml(page.pricesCheckedOn)} and capabilities on ${escapeHtml(page.checkedOn)}, and both can change. Enterprise figures marked undisclosed are negotiated, not list prices. Third-party marketplace or procurement figures are cited inline where used.</p>`,
     '',
     '      <h2>Which platform fits your use case</h2>',
     `      <p>${inline(page.useCaseIntro)}</p>`,

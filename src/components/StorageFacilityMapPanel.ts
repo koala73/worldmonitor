@@ -1,5 +1,7 @@
 import { CountrySectionError } from '@/services/country-brief-error';
+import { storageFacilityImageryTarget } from '@/services/orbital/energy-imagery';
 import { Panel } from './Panel';
+import { syncDrawerImageryRows, type DrawerImageryMount } from './map-popup-imagery';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { iso2ToCountryName } from '@/utils/country-codes';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
@@ -12,7 +14,12 @@ import type {
   EnergyDisruptionEntry,
 } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
 import { formatEventWindow, formatCapacityOffline } from '@/shared/disruption-timeline';
-import { deriveStoragePublicBadge } from '@/shared/storage-evidence';
+import {
+  deriveStoragePublicBadge,
+  isStorageEvidenceStale,
+  normalizeCropHalfSizeKm,
+  STORAGE_EVIDENCE_STALENESS_DAYS,
+} from '@/shared/storage-evidence';
 import {
   ensureStorageFacilityRegistryHydrated,
   getCachedStorageFacilityRegistry,
@@ -21,16 +28,18 @@ import {
 } from '@/shared/storage-facility-registry-store';
 import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import { bindActivationKeys } from '@/utils/activation';
+import { getLocale } from '@/services/i18n';
 
 const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient(getRpcBaseUrl(), {
   fetch: rpcFetch,
 }));
 
-const BADGE_COLOR: Record<string, string> = {
-  operational: '#1e8449',
-  reduced:     '#af601a',
-  offline:     '#c0392b',
-  disputed:    '#9b59b6',
+// .wm-badge tone per public badge.
+const BADGE_TONE: Record<string, string> = {
+  operational: 'positive',
+  reduced:     'caution',
+  offline:     'critical',
+  disputed:    'neutral',
 };
 
 // Short glyph per facility type. Used in the table and drawer header so
@@ -56,9 +65,30 @@ function badgeLabel(badge: string): string {
 }
 
 function badgeChip(badge: string | undefined): string {
-  const safe = badge && BADGE_COLOR[badge] ? badge : 'disputed';
-  const color = BADGE_COLOR[safe] ?? '#5d6d7e';
-  return `<span class="sf-badge" style="background:${color}">${escapeHtml(badgeLabel(safe))}</span>`;
+  const safe = badge && BADGE_TONE[badge] ? badge : 'disputed';
+  return `<span class="wm-badge wm-badge--${BADGE_TONE[safe]} sf-badge">${escapeHtml(badgeLabel(safe))}</span>`;
+}
+
+interface EvidenceAge { date: string; staleNote: string | null }
+
+function evidenceAge(f: StorageFacilityEntry): EvidenceAge {
+  const iso = f.evidence?.lastEvidenceUpdate;
+  const t = iso ? Date.parse(iso) : Number.NaN;
+  const dated = !Number.isNaN(t);
+  const stale = isStorageEvidenceStale(iso);
+  return {
+    date: dated ? new Date(t).toISOString().slice(0, 10) : 'date unknown',
+    staleNote: !stale ? null : dated
+      ? `older than ${STORAGE_EVIDENCE_STALENESS_DAYS} days, status may have changed`
+      : 'evidence date unknown, status may have changed',
+  };
+}
+
+function evidenceAgeLine(f: StorageFacilityEntry): string {
+  const { date, staleNote } = evidenceAge(f);
+  return staleNote
+    ? `<div class="sf-sub sf-ev-age sf-ev-stale" title="Stale: ${escapeHtml(staleNote)}">Evidence <span class="sf-val">${escapeHtml(date)}</span> · stale</div>`
+    : `<div class="sf-sub sf-ev-age">Evidence <span class="sf-val">${escapeHtml(date)}</span></div>`;
 }
 
 function capacityLabel(f: StorageFacilityEntry): string {
@@ -71,7 +101,7 @@ function capacityLabel(f: StorageFacilityEntry): string {
   }
   if ((f.facilityType === 'spr' || f.facilityType === 'crude_tank_farm')
       && typeof f.capacityMb === 'number' && f.capacityMb > 0) {
-    return `${f.capacityMb.toLocaleString()} Mb`;
+    return `${f.capacityMb.toLocaleString(getLocale())} Mb`;
   }
   return '—';
 }
@@ -129,6 +159,7 @@ function projectRawFacility(raw: unknown): StorageFacilityEntry | null {
     : undefined;
 
   const publicBadge = deriveStoragePublicBadge(ev);
+  const cropHalfSizeKm = normalizeCropHalfSizeKm(r.cropHalfSizeKm);
 
   return {
     id,
@@ -144,6 +175,7 @@ function projectRawFacility(raw: unknown): StorageFacilityEntry | null {
     inService: num(r.inService),
     evidence: ev,
     publicBadge,
+    ...(cropHalfSizeKm !== undefined ? { cropHalfSizeKm } : {}),
   };
 }
 
@@ -172,6 +204,7 @@ export class StorageFacilityMapPanel extends Panel {
   private detailLoading = false;
   private detailError: string | null = null;
   private detailEvents: EnergyDisruptionEntry[] | null | undefined = undefined;
+  private imageryMount: DrawerImageryMount | null = null;
   private usedHydrationPaint = false;
   // Claim contract with DeckGLMap: preventDefault() on the cancelable
   // 'energy:open-storage-facility-detail' event means "the atlas owns this
@@ -189,7 +222,6 @@ export class StorageFacilityMapPanel extends Panel {
     super({
       id: 'storage-facility-map',
       title: 'Strategic Storage Atlas',
-      defaultRowSpan: 2,
       infoTooltip:
         'Curated registry of strategic storage assets — underground gas storage, strategic ' +
         'petroleum reserves, LNG terminals, crude tank farms. Public badge is derived from ' +
@@ -217,6 +249,8 @@ export class StorageFacilityMapPanel extends Panel {
   };
 
   public destroy(): void {
+    this.imageryMount?.dispose();
+    this.imageryMount = null;
     if (!this.detailSource && typeof window !== 'undefined') {
       window.removeEventListener('energy:open-storage-facility-detail', this.claimStorageClick);
     }
@@ -243,6 +277,7 @@ export class StorageFacilityMapPanel extends Panel {
       const hydrated = buildBootstrapResponse(registry);
       if (hydrated) {
         const apply = (): void => {
+          if (this.signal.aborted) return;
           this.data = hydrated;
           this.render();
         };
@@ -268,7 +303,10 @@ export class StorageFacilityMapPanel extends Panel {
         this.usedHydrationPaint = true;
       }
       const applyLive = (): void => {
+        if (this.signal.aborted) return;
         if (live.upstreamUnavailable || !live.facilities?.length) {
+          this.imageryMount?.dispose();
+          this.imageryMount = null;
           this.showError('Storage registry unavailable', () => void this.fetchData());
           return;
         }
@@ -283,6 +321,9 @@ export class StorageFacilityMapPanel extends Panel {
     } catch (err) {
       if (this.isAbortError(err)) return;
       const applyError = (): void => {
+        if (this.signal.aborted) return;
+        this.imageryMount?.dispose();
+        this.imageryMount = null;
         this.showError('Storage registry error', () => void this.fetchData());
       };
       if (!this.element?.isConnected) {
@@ -311,21 +352,22 @@ export class StorageFacilityMapPanel extends Panel {
     this.detailLoading = true;
     this.detailError = null;
     this.detailEvents = undefined;
+    this.content.scrollTop = 0;
     this.render();
     try {
       const timeline = (this.detailSource ?? getSupplyChainClient()).listEnergyDisruptions({ assetId: facilityId, assetType: 'storage', ongoingOnly: false }).catch(() => undefined);
       const d = await (this.detailSource ?? getSupplyChainClient()).getStorageFacilityDetail({ facilityId });
-      if (!this.element?.isConnected || this.selectedId !== facilityId) return;
+      if (this.signal.aborted || !this.element?.isConnected || this.selectedId !== facilityId) return;
       this.detail = d;
       this.detailLoading = false;
       this.render();
       void timeline.then(events => {
-        if (!this.element?.isConnected || this.selectedId !== facilityId) return;
+        if (this.signal.aborted || !this.element?.isConnected || this.selectedId !== facilityId) return;
         this.detailEvents = events && !events.upstreamUnavailable ? events.events : null;
         this.render();
       });
     } catch (error) {
-      if (!this.element?.isConnected) return;
+      if (this.signal.aborted || !this.element?.isConnected) return;
       // Mirror the stale-response guard on the failure path: if the user
       // has clicked a different facility while this request was in flight,
       // the newer request owns detailLoading / detail state.
@@ -338,10 +380,32 @@ export class StorageFacilityMapPanel extends Panel {
   }
 
   private closeDetail(): void {
+    this.imageryMount?.dispose();
+    this.imageryMount = null;
     this.selectedId = null;
     this.detail = null;
     this.detailEvents = undefined;
     this.render();
+  }
+
+  private syncImageryRow(): void {
+    if (this.signal.aborted) {
+      this.imageryMount?.dispose();
+      this.imageryMount = null;
+      return;
+    }
+    const f = !this.detailLoading ? this.detail?.facility : null;
+    const target = f ? storageFacilityImageryTarget(f) : null;
+    const slot = this.content.querySelector<HTMLElement>('[data-orbital-imagery-slot]');
+    const key = f && target
+      ? `${f.id}:${target.point.lat}:${target.point.lon}:${target.kind === 'point' ? (target.cropHalfSizeKm ?? '') : ''}`
+      : null;
+    this.imageryMount = syncDrawerImageryRows(
+      this.imageryMount,
+      slot,
+      key,
+      target ? [{ target }] : [],
+    );
   }
 
   private renderDisruptionTimeline(): string {
@@ -396,6 +460,7 @@ export class StorageFacilityMapPanel extends Panel {
       classifierVersion: this.data.classifierVersion,
       creditName: 'Global Energy Monitor (CC-BY 4.0) / GIE AGSI+ / EIA',
       creditUrl: 'https://globalenergymonitor.org/',
+      extraCredits: [{ name: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' }],
     });
 
     const drawer = this.selectedId ? this.renderDrawer() : '';
@@ -420,12 +485,12 @@ export class StorageFacilityMapPanel extends Panel {
       </div>
       ${ATTRIBUTION_FOOTER_CSS}
       <style>
-        .sf-wrap { position: relative; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: sf-wrap / inline-size; }
+        .sf-wrap { position: relative; font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); container: sf-wrap / inline-size; }
         .sf-table tr.sf-row { cursor: pointer; }
-        .sf-table tr.sf-row:hover td { background: rgba(255,255,255,0.03); }
-        .sf-name { font-weight: 600; color: var(--text, #eee); overflow-wrap: break-word; }
+        .sf-table tr.sf-row:hover td { background: var(--overlay-subtle); }
+        .sf-name { font-weight: var(--fw-strong); color: var(--text); overflow-wrap: break-word; }
         .sf-table .sf-val { white-space: nowrap; }
-        .sf-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: anywhere; }
+        .sf-sub  { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: anywhere; }
         /* Four columns cannot fit a narrow column without splitting values, so each
            row stacks: the name takes the full width, the values share one line below.
            The breakpoint is in em of the scaled wrap text (31em is 341px at 100%), so
@@ -437,23 +502,26 @@ export class StorageFacilityMapPanel extends Panel {
           .sf-table tr.sf-row td { padding: 0; border: 0; }
           .sf-table tr.sf-row td:first-child { flex: 1 0 100%; }
           .sf-table tr.sf-row td:last-child { margin-left: auto; }
-          .sf-table tr.sf-row:hover { background: rgba(255,255,255,0.03); }
+          .sf-table tr.sf-row:hover { background: var(--overlay-subtle); }
           .sf-table tr.sf-row:hover td { background: none; }
         }
-        .sf-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 700; color: #fff; text-transform: uppercase; letter-spacing: 0.04em; }
-        .sf-drawer { position: absolute; inset: 0; background: var(--panel-bg, #0f1218); padding: 12px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; }
-        .sf-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim, #888); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
-        .sf-drawer h3 { margin: 0 0 6px 0; font-size: calc(13px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); }
-        .sf-drawer .sf-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
-        .sf-drawer .sf-kv-key { color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
-        .sf-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.06); }
-        .sf-ev-item { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); margin-bottom: 6px; }
-        .sf-ev-item a { color: #4ade80; text-decoration: none; }
+        .sf-drawer { position: absolute; inset: 0; background: var(--panel-bg); padding: 12px; overflow-y: auto; border: 1px solid var(--overlay-medium); border-radius: var(--radius-sm); }
+        .sf-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim); cursor: pointer; font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1)); }
+        .sf-drawer h3 { margin: 0 0 6px 0; font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1)); color: var(--text); }
+        .sf-drawer .sf-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
+        .sf-drawer .sf-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
+        .sf-ev-age { margin-top: 2px; }
+        .sf-ev-age .sf-val { white-space: nowrap; }
+        .sf-ev-stale { color: var(--text-dim); font-style: italic; }
+        .sf-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--overlay-light); }
+        .sf-ev-item { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text); margin-bottom: 6px; }
+        .sf-ev-item a { color: var(--semantic-low-text, var(--semantic-info)); text-decoration: none; }
         .sf-ev-item a:hover { text-decoration: underline; }
       </style>
     `, 'legacy Panel.setContent() migration');
-    if (this.detailSource) this.setSafeContentImmediate(html);
-    else this.setSafeContent(html);
+    const afterUpdate = () => this.syncImageryRow();
+    if (this.detailSource) this.setSafeContentImmediate(html, afterUpdate);
+    else this.setSafeContent(html, afterUpdate);
   }
 
   private renderRow(f: StorageFacilityEntry): string {
@@ -467,7 +535,7 @@ export class StorageFacilityMapPanel extends Panel {
         </td>
         <td role="cell"><span class="sf-val">${escapeHtml(f.country)}</span> · <span class="sf-val">${escapeHtml(typeLabel)}</span></td>
         <td role="cell" class="sf-val">${escapeHtml(capacityLabel(f))}</td>
-        <td role="cell">${badgeChip(f.publicBadge)}</td>
+        <td role="cell">${badgeChip(f.publicBadge)}${evidenceAgeLine(f)}</td>
       </tr>`;
   }
 
@@ -512,6 +580,10 @@ export class StorageFacilityMapPanel extends Panel {
       : `<div class="sf-ev-item"><strong>Fill levels:</strong> not publicly disclosed</div>`;
 
     const typeLabel = TYPE_LABEL[f.facilityType] ?? f.facilityType;
+    const age = evidenceAge(f);
+    const imagerySlot = storageFacilityImageryTarget(f)
+      ? '<div data-orbital-imagery-slot></div>'
+      : '';
 
     return `
       <div class="sf-drawer">
@@ -525,12 +597,14 @@ export class StorageFacilityMapPanel extends Panel {
           <div class="sf-kv-key">Location</div>   <div>${(f.location?.lat ?? 0).toFixed(3)}°, ${(f.location?.lon ?? 0).toFixed(3)}°</div>
           <div class="sf-kv-key">In service</div> <div>${f.inService > 0 ? escapeHtml(String(f.inService)) : '—'}</div>
         </div>
+        ${imagerySlot}
         <div class="sf-evidence">
           <div class="sf-sub" style="margin-bottom:6px">Evidence</div>
           <div class="sf-ev-item">
             <strong>Physical state:</strong> ${escapeHtml(ev?.physicalState || 'unknown')}
             (source: ${escapeHtml(ev?.physicalStateSource || 'unknown')})
           </div>
+          <div class="sf-ev-item${age.staleNote ? ' sf-ev-stale' : ''}"><strong>Evidence as of:</strong> ${escapeHtml(age.date)}${age.staleNote ? ` · stale (${escapeHtml(age.staleNote)})` : ''}</div>
           <div class="sf-ev-item"><strong>Commercial:</strong> ${escapeHtml(ev?.commercialState || 'unknown')}</div>
           ${fillLine}
           ${operatorStatement}

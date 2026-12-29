@@ -18,6 +18,7 @@ import "worldmonitor/intelligence/v1/search_sec_filings.proto";
 import "worldmonitor/intelligence/v1/list_material_events.proto";
 import "worldmonitor/intelligence/v1/list_gps_interference.proto";
 import "worldmonitor/intelligence/v1/list_oref_alerts.proto";
+import "worldmonitor/intelligence/v1/list_ukraine_alerts.proto";
 import "worldmonitor/intelligence/v1/list_satellites.proto";
 import "worldmonitor/intelligence/v1/list_telegram_feed.proto";
 import "worldmonitor/intelligence/v1/list_x_feed.proto";
@@ -140,6 +141,14 @@ service IntelligenceService {
     };
   }
 
+  // ListUkraineAlerts returns active per-oblast Ukrainian air-raid alerts seeded from Ubilling, excluding 2022 standing alerts and flagging stale or frozen feeds as unavailable.
+  rpc ListUkraineAlerts(ListUkraineAlertsRequest) returns (ListUkraineAlertsResponse) {
+    option (sebuf.http.config) = {
+      path: "/list-ukraine-alerts"
+      method: HTTP_METHOD_GET
+    };
+  }
+
   // ListTelegramFeed returns recent OSINT messages from monitored Telegram channels via the relay, filterable by topic or channel, up to 200 per request.
   rpc ListTelegramFeed(ListTelegramFeedRequest) returns (ListTelegramFeedResponse) {
     option (sebuf.http.config) = {
@@ -240,7 +249,7 @@ service IntelligenceService {
     option (sebuf.http.config) = {path: "/compute-energy-shock", method: HTTP_METHOD_GET};
   }
 
-  // GetCountryPortActivity returns up to 25 IMF PortWatch ports for a country with 30-day tanker calls, trend versus the prior 30 days, and tanker DWT.
+  // GetCountryPortActivity returns up to 25 IMF PortWatch ports with 30-day tanker calls, trend, and cargo tonnes.
   rpc GetCountryPortActivity(GetCountryPortActivityRequest) returns (CountryPortActivityResponse) {
     option (sebuf.http.config) = {path: "/get-country-port-activity", method: HTTP_METHOD_GET};
   }

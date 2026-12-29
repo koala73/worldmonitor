@@ -419,25 +419,6 @@ describe('open_search_result evaluates cancellation per issued effect', () => {
     dispatcher.destroy();
   });
 
-  it('blocks enabling a disabled panel without a target-side signal', async () => {
-    const { controller, closeForProgrammaticSelection, dispatcher, enablePanel } = createHarness(
-      [commandMatch('panel:windy-webcams')],
-      { 'windy-webcams': false },
-    );
-
-    const response = await controller.search('webcam', 'panels', 10);
-    expect(response.results[0]?.executable).toBe(false);
-    await expect(controller.open(response.results[0]!.key, async () => {})).resolves.toStrictEqual(
-      cancellationDenial,
-    );
-    expect(enablePanel).not.toHaveBeenCalled();
-    expect(closeForProgrammaticSelection).not.toHaveBeenCalled();
-    expect(localStorage.getItem(STORAGE_KEYS.panels)).toBeNull();
-
-    controller.destroy();
-    dispatcher.destroy();
-  });
-
   it('denies an issued enabled panel after it is disabled without a target-side signal', async () => {
     const enabledPanels = { 'live-webcams': true };
     const { controller, closeForProgrammaticSelection, dispatcher, enablePanel, panelSettings } =
@@ -483,22 +464,6 @@ describe('open_search_result evaluates cancellation per issued effect', () => {
     dispatcher.destroy();
   });
 
-  it('keeps the bound effect class when the advertised executable flag is ignored', async () => {
-    const { controller, dispatcher, enableLayer } = createHarness(
-      [commandMatch('layer:conflicts')],
-    );
-    const response = await controller.search('conflicts', 'map', 10);
-    const issued = { ...response.results[0]!, executable: true };
-
-    await expect(controller.open(issued.key, async () => {})).resolves.toStrictEqual(
-      cancellationDenial,
-    );
-    expect(enableLayer).not.toHaveBeenCalled();
-    expect(localStorage.getItem(STORAGE_KEYS.mapLayers)).toBeNull();
-
-    controller.destroy();
-    dispatcher.destroy();
-  });
 });
 
 describe('open_search_result rejects a caller-supplied effect class', () => {

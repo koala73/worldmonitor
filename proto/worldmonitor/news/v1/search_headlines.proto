@@ -27,7 +27,7 @@ message SearchHeadlinesRequest {
 
 // HeadlineMatch is one headline the edition served inside the search window.
 message HeadlineMatch {
-  // Registered feed name.
+  // Publisher name: trusted origin publisher or registered feed name.
   string source = 1;
   string title = 2;
   // Article URL.

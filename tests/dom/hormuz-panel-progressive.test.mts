@@ -393,29 +393,6 @@ describe('HormuzPanel dates from a tracker payload stored before the ISO seeder 
 });
 
 describe('HormuzPanel shipment index labels', () => {
-  it('labels the WTO series as a Jan–Mar 2025-based index and dates the WTO commentary', async () => {
-    serviceMocks.fetchTracker.mockResolvedValue({
-      ...tracker,
-      updatedDate: '2026-09-21',
-      status: 'disrupted' as const,
-      charts: [
-        { label: 'crude_oil_outbound', title: 'Crude Oil Outbound Shipments', series: [{ date: '2026-11-01', value: 0 }] },
-        { label: 'lng_outbound', title: 'LNG Outbound Shipments', series: [{ date: '2026-11-01', value: 0 }] },
-      ],
-    });
-    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
-
-    const panel = new HormuzPanel();
-    document.body.append(panel.getElement());
-    await panel.fetchData();
-
-    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('Crude Oil Outbound Shipments'));
-    const text = panel.getElement().textContent ?? '';
-    expect(text, 'the WTO series are an index, not tonnage').not.toMatch(/kt\/day|\bunits\b/);
-    expect(text, 'WTO bases the index on January–March 2025').toContain('Jan–Mar 2025 average = 100');
-    expect(text).toContain('WTO commentary 2026-09-21');
-  });
-
   it('dates the header by the daily series, not by the WTO commentary', async () => {
     serviceMocks.fetchTracker.mockResolvedValue({
       ...tracker,
@@ -539,6 +516,137 @@ describe('HormuzPanel shipment index labels', () => {
     resolveRefresh(fresh);
     expect(await refresh).toBe(true);
     await vi.waitFor(() => expect(panel.getElement().textContent).toContain('LNG Fresh Shipments'));
+    panel.destroy();
+  });
+});
+
+describe('HormuzPanel status badge', () => {
+  it('renders an unexpected status as text, not markup, in the normal tone', async () => {
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      status: '<img src=x onerror="window.__hz=1">' as unknown as 'open',
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => expect(panel.getElement().querySelector('.wm-badge')).not.toBeNull());
+    const badge = panel.getElement().querySelector<HTMLElement>('.wm-badge')!;
+    expect(panel.getElement().querySelector('img')).toBeNull();
+    expect(badge.textContent).toBe('<IMG SRC=X ONERROR="WINDOW.__HZ=1">');
+    expect(badge.getAttribute('style')).toContain('var(--semantic-normal)');
+    panel.destroy();
+  });
+});
+
+describe('HormuzPanel liveMonitor enrichment', () => {
+  const liveMonitor = {
+    fetchedAt: Date.parse('2026-12-03T03:05:00Z'),
+    lastPoll: '2026-12-03T03:01:20+00:00',
+    summary: {
+      periodHours: 24,
+      totalCrossings: 22,
+      inbound: 7,
+      outbound: 15,
+      outboundIran: 3,
+      outboundOman: 0,
+      outboundUnidentified: 12,
+      inStrait: 12,
+      persianGulfShips: 1938,
+      gulfOfOmanShips: 833,
+      totalShips: 2771,
+      oilExportBarrels24h: 0,
+      oilExportCrudeBarrels24h: 0,
+      oilExportPetrochemBarrels24h: 0,
+    },
+    flows: {
+      strait24hMbd: 0,
+      strait7dAvgMbd: 0.47,
+      fujairah24hMbd: 2.83,
+      fujairah7dAvgMbd: 2.94,
+      stsExports24hMbd: 0,
+      stsExports7dAvgMbd: 1.26,
+      totalMeasured24hMbd: 2.83,
+      totalMeasured7dAvgMbd: 4.67,
+      prewarStraitMbd: 20,
+      prewarFujairahMbd: 1.2,
+      prewarTotalMbd: 21.2,
+      gas7dAvgKt: 18,
+      dryCargo24hKt: 183,
+      dryCargo7dAvgKt: 195,
+      dryCargoIn24hKt: 31,
+      dryCargoOut24hKt: 152,
+    },
+    daily: {
+      crossings: [{ date: '2026-12-02', inbound: 9, outbound: 13, inStrait: 36 }],
+      oil: [{ date: '2026-12-02', crudeBarrels: 0, petrochemBarrels: 659_938, totalBarrels: 659_938, ships: 3 }],
+      gas: [{ date: '2026-12-02', tons: 52_226, ships: 1 }],
+      dryCargo: [{ date: '2026-12-02', inTons: 67_365, outTons: 107_697, totalTons: 175_062, ships: 13 }],
+      fujairah: [{ date: '2026-12-02', barrels: 2_830_579, calls: 2 }],
+      stsExports: [{ date: '2026-12-02', barrels: 833_496, transfers: 2 }],
+    },
+    sanctionedCrossings24h: 2,
+    sanctionsSource: 'OFAC/US-CSL/SEMA (WorldMonitor)',
+    attribution: {
+      source: 'Hormuz Ship Monitor (hormuz.data-tracking.net)',
+      url: 'https://hormuz.data-tracking.net/',
+      license: 'CC BY 4.0',
+    },
+  };
+
+  it('renders Oil Leaving the Gulf flow table, KPI strip, sanctioned badge, and toggles to WTO tab', async () => {
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      status: 'disrupted',
+      liveMonitor,
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => expect(panel.getElement().querySelector('.hz-live-summary')).not.toBeNull());
+    const text = panel.getElement().textContent ?? '';
+    expect(text).toContain('Oil Leaving the Gulf (mb/d)');
+    expect(text).toContain('Fujairah Bypass');
+    expect(text).toContain('GoO STS Exports');
+    expect(text).toContain('4.67');
+    expect(text).toContain('Iran 3 · Oman 0 · Dark-gap 12');
+    expect(text).toContain('Sanctioned 24h: 2');
+    expect(text).toContain('Measured Gulf Oil (Strait + Fujairah + STS)');
+    expect(text).toContain('Hormuz Ship Monitor (hormuz.data-tracking.net)');
+
+    const wtoBtn = panel.getElement().querySelector<HTMLButtonElement>('[data-hz-tab="wto"]');
+    expect(wtoBtn).not.toBeNull();
+    wtoBtn!.click();
+
+    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('Crude oil transit'));
+    expect(panel.getElement().textContent).toContain('Shipment index by volume');
+    panel.destroy();
+  });
+
+  it('defaults to WTO tab and labels live poll as stale when liveMonitor.stale is true', async () => {
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      status: 'disrupted',
+      liveMonitor: { ...liveMonitor, stale: true },
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => expect(panel.getElement().querySelector('.hz-live-summary')).not.toBeNull());
+    const text = panel.getElement().textContent ?? '';
+    expect(text).toContain('(stale)');
+    expect(text).toContain('STALE (>6h)');
+    expect(text).toContain('Crude oil transit');
+    const wtoBtn = panel.getElement().querySelector<HTMLButtonElement>('[data-hz-tab="wto"]');
+    expect(wtoBtn?.getAttribute('aria-pressed')).toBe('true');
     panel.destroy();
   });
 });

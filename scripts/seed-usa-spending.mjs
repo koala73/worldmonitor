@@ -15,19 +15,11 @@ const AWARD_TYPE_MAP = {
   '07': 'loan', '08': 'loan',
 };
 
-function getDateDaysAgo(days) {
-  const date = new Date();
-  date.setDate(date.getDate() - days);
-  return date.toISOString().split('T')[0];
-}
-
-function getToday() {
-  return new Date().toISOString().split('T')[0];
-}
-
 async function fetchSpending() {
-  const periodStart = getDateDaysAgo(7);
-  const periodEnd = getToday();
+  const date = new Date();
+  const periodEnd = date.toISOString().slice(0, 10);
+  date.setUTCDate(date.getUTCDate() - 7);
+  const periodStart = date.toISOString().slice(0, 10);
 
   const resp = await fetch(`${API_BASE}/search/spending_by_award/`, {
     method: 'POST',

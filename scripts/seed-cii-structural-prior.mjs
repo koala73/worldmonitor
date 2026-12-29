@@ -2,6 +2,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as XLSX from '@e965/xlsx';
+import { readXlsxWorkbook } from './_xlsx-utils.mjs';
 import { CHROME_UA, getRedisCredentials, loadEnvFile, withRetry, writeExtraKeyWithMetaAtomically } from './_seed-utils.mjs';
 import { readBoundedResponseBytes } from './_china-exchange-transport.mjs';
 import { upstashCommand } from './_upstash-rest.mjs';
@@ -22,8 +23,9 @@ export const PRIOR_SCORED_COUNTRIES = Object.freeze([
   'BR', 'AE', 'KR', 'IQ', 'AF', 'LB', 'EG', 'JP', 'QA',
 ]);
 
-export function readTaiwanPrior(buffer) {
-  const workbook = XLSX.read(buffer, { type: 'buffer', sheets: ['pv'] });
+// The release is a download: its parse runs first in a heap- and time-capped child.
+export function readTaiwanPrior(buffer, { maxParseHeapMb, maxParseMs } = {}) {
+  const workbook = readXlsxWorkbook(buffer, { sheets: ['pv'], cellDates: false, maxParseHeapMb, maxParseMs });
   const sheet = workbook.Sheets.pv;
   if (!sheet) throw new Error('WGI bulk release lacks the pv worksheet');
   const [header, ...rows] = XLSX.utils.sheet_to_json(sheet, { header: 1 });

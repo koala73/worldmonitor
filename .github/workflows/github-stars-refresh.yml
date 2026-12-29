@@ -37,6 +37,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
+          filter: blob:none
           # workflow_dispatch can target a feature branch; publication must
           # always branch from main so the review PR stays free of unrelated commits.
           ref: refs/heads/main
@@ -78,7 +79,7 @@ jobs:
             exit 0
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.reconcile.outputs.skip != 'true'
         with:
           node-version: '24'

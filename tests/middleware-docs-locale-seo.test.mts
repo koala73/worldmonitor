@@ -215,30 +215,59 @@ describe('middleware docs locale SEO proxy', () => {
     }
   });
 
-  it('leaves RSC flight requests on the Mintlify rewrite path', () => {
-    const req = new Request('https://www.worldmonitor.app/docs/zh/about', {
-      headers: {
-        accept: 'text/x-component',
-        rsc: '1',
-        'user-agent': 'Mozilla/5.0',
-      },
-    });
-    const res = middleware(req);
-    assert.equal(res, undefined, 'RSC requests must fall through to vercel.json Mintlify rewrite');
+  it('preserves docs flights, assets, Markdown and POST bodies while stripping upstream cookies', async () => {
+    const originalFetch = globalThis.fetch;
+    const cases = [
+      { path: '/docs/zh/about?_rsc=xyz', header: 'rsc', value: '1', type: 'text/x-component' },
+      { path: '/docs/_next/static/file.js', header: 'range', value: 'bytes=0-6', type: 'text/javascript' },
+      { path: '/docs/auth.md', header: 'accept', value: 'text/markdown', type: 'text/markdown' },
+      { path: '/docs/_mintlify/api/request', header: 'content-type', value: 'application/json', type: 'application/json', body: '{"test":true}' },
+    ];
+    try {
+      for (const { path, header, value, type, body } of cases) {
+        const method = body ? 'POST' : 'GET';
+        mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+          assert.equal(url, `https://worldmonitor.mintlify.dev${path}`);
+          assert.equal(init.method, method);
+          assert.equal(new Headers(init.headers).get(header), value);
+          assert.equal(new Headers(init.headers).has('cookie'), false);
+          assert.equal(new Headers(init.headers).has('authorization'), false);
+          if (body) assert.equal(await new Response(init.body).text(), body);
+          return new Response('docs upstream body', {
+            headers: {
+              'content-type': type,
+              'set-cookie': 'upstream=value; Path=/',
+              'x-middleware-next': '1',
+            },
+          });
+        });
+        const response = await middleware(new Request(`https://www.worldmonitor.app${path}`, {
+          method,
+          body,
+          headers: { [header]: value, cookie: 'app-cookie=value', authorization: 'Bearer app-token' },
+        }));
+        assert.ok(response instanceof Response);
+        assert.equal(response.headers.get('set-cookie'), null);
+        assert.equal(response.headers.get('x-middleware-next'), null);
+        assert.equal(response.headers.get('x-wm-docs-locale-seo'), null);
+        assert.equal(response.headers.get('content-type'), type);
+        assert.equal(await response.text(), 'docs upstream body');
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
-  it('supplies AbortSignal.timeout below the routing-middleware deadline', async () => {
-    const originalTimeout = AbortSignal.timeout;
-    const originalFetch = globalThis.fetch;
-    const seenMs: number[] = [];
-    let timeoutSignal: AbortSignal | undefined;
-    let fetchSignal: AbortSignal | undefined;
+  it('leaves the two first-party MCP routes to Vercel', () => {
+    for (const path of ['/docs/mcp', '/docs/mcp/server-card']) {
+      assert.equal(middleware(new Request(`https://www.worldmonitor.app${path}`)), undefined);
+    }
+  });
 
-    AbortSignal.timeout = (ms) => {
-      seenMs.push(ms);
-      timeoutSignal = originalTimeout.call(AbortSignal, ms);
-      return timeoutSignal;
-    };
+  it('arms the upstream deadline below the routing-middleware deadline', async () => {
+    const originalFetch = globalThis.fetch;
+    const armed = mock.method(globalThis, 'setTimeout');
+    let fetchSignal: AbortSignal | undefined;
     mock.method(globalThis, 'fetch', async (_url: string, init?: RequestInit) => {
       fetchSignal = init?.signal ?? undefined;
       return new Response('<!DOCTYPE html><html lang="en"><head></head><body>ok</body></html>', {
@@ -250,15 +279,18 @@ describe('middleware docs locale SEO proxy', () => {
     try {
       const res = await middleware(docsHtmlRequest());
       assert.ok(res instanceof Response);
-      assert.deepEqual(seenMs, [DOCS_UPSTREAM_TIMEOUT_MS]);
+      assert.ok(
+        armed.mock.calls.some((call) => call.arguments[1] === DOCS_UPSTREAM_TIMEOUT_MS),
+        'the docs fetch must arm its upstream deadline',
+      );
       assert.ok(
         DOCS_UPSTREAM_TIMEOUT_MS < ROUTING_MIDDLEWARE_RESPONSE_DEADLINE_MS,
         'docs upstream timeout must stay below the routing-middleware response deadline',
       );
-      assert.equal(fetchSignal, timeoutSignal, 'fetch must receive the timeout signal');
-      assert.equal(fetchSignal?.aborted, false);
+      assert.ok(fetchSignal, 'fetch must receive the deadline signal');
+      assert.equal(fetchSignal.aborted, false);
     } finally {
-      AbortSignal.timeout = originalTimeout;
+      armed.mock.restore();
       globalThis.fetch = originalFetch;
     }
   });
@@ -282,6 +314,135 @@ describe('middleware docs locale SEO proxy', () => {
       assert.ok(res instanceof Response);
       assert.equal(res.status, 502);
       assert.equal(await res.text(), 'Docs upstream unavailable');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  describe('upstream deadline', () => {
+    // Drive both AbortSignal.timeout and setTimeout from mock time, so the test
+    // judges when the fetch is aborted rather than which timer API aborts it.
+    async function withMockDeadline(run: (tick: (ms: number) => Promise<void>) => Promise<void>) {
+      const originalTimeout = AbortSignal.timeout;
+      const originalFetch = globalThis.fetch;
+      mock.timers.enable({ apis: ['setTimeout'] });
+      AbortSignal.timeout = (ms: number) => {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
+        return controller.signal;
+      };
+      const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+      try {
+        await run(async (ms) => {
+          await settle();
+          mock.timers.tick(ms);
+          await settle();
+        });
+      } finally {
+        mock.timers.reset();
+        AbortSignal.timeout = originalTimeout;
+        globalThis.fetch = originalFetch;
+      }
+    }
+
+    // A body that fetch() would error when its signal aborts.
+    function signalBoundStream(signal: AbortSignal | undefined) {
+      let push!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({ start(c) { push = c; } });
+      signal?.addEventListener('abort', () => push.error(signal.reason));
+      return { stream, push };
+    }
+
+    it('keeps streaming a pass-through asset after the header deadline', async () => {
+      await withMockDeadline(async (tick) => {
+        let fetchSignal: AbortSignal | undefined;
+        let push!: ReadableStreamDefaultController<Uint8Array>;
+        mock.method(globalThis, 'fetch', async (_url: string, init?: RequestInit) => {
+          fetchSignal = init?.signal ?? undefined;
+          const bound = signalBoundStream(fetchSignal);
+          push = bound.push;
+          return new Response(bound.stream, { headers: { 'content-type': 'application/javascript' } });
+        });
+        const res = await middleware(new Request('https://www.worldmonitor.app/docs/_mintlify/assets/app.js'));
+        assert.ok(res instanceof Response);
+        assert.equal(res.status, 200);
+        await tick(DOCS_UPSTREAM_TIMEOUT_MS + 1);
+        assert.equal(fetchSignal?.aborted, false, 'a slow asset body must not be cut off at the header deadline');
+        push.enqueue(new TextEncoder().encode('console.log(1)'));
+        push.close();
+        assert.equal(await res.text(), 'console.log(1)');
+      });
+    });
+
+    it('still aborts a hung upstream and a stalled rewritten HTML body', async () => {
+      await withMockDeadline(async (tick) => {
+        mock.method(globalThis, 'fetch', (_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+        }));
+        const hung = middleware(docsHtmlRequest());
+        await tick(DOCS_UPSTREAM_TIMEOUT_MS + 1);
+        assert.equal((await hung as Response).status, 502);
+      });
+      await withMockDeadline(async (tick) => {
+        mock.method(globalThis, 'fetch', async (_url: string, init?: RequestInit) => new Response(
+          signalBoundStream(init?.signal ?? undefined).stream,
+          { headers: { 'content-type': 'text/html; charset=utf-8' } },
+        ));
+        const stalled = middleware(docsHtmlRequest());
+        await tick(DOCS_UPSTREAM_TIMEOUT_MS + 1);
+        assert.equal((await stalled as Response).status, 502);
+      });
+    });
+  });
+
+  it('excludes auto-generated OpenAPI endpoint leaves from /docs/sitemap.xml and marks them noindex, follow', async () => {
+    const originalFetch = globalThis.fetch;
+    const rawSitemap = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://www.worldmonitor.app/docs/api-reference</loc></url>
+  <url><loc>https://www.worldmonitor.app/docs/api-reference/marketservice/getfeargreedindex</loc></url>
+  <url><loc>https://www.worldmonitor.app/docs/zh/api-reference/marketservice/getfeargreedindex</loc></url>
+  <url><loc>https://www.worldmonitor.app/docs/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed</loc></url>
+</urlset>`;
+    const forwardedHeaders: Headers[] = [];
+    mock.method(globalThis, 'fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      forwardedHeaders.push(new Headers(init?.headers));
+      const url = String(_input instanceof Request ? _input.url : _input);
+      if (url.endsWith('/docs/sitemap.xml')) {
+        return new Response(rawSitemap, { headers: { 'content-type': 'application/xml; charset=utf-8' } });
+      }
+      return new Response('<html><head></head><body>Endpoint</body></html>', {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    });
+    try {
+      const sitemapRes = await middleware(new Request('https://www.worldmonitor.app/docs/sitemap.xml', {
+        headers: {
+          'if-none-match': '"stale"',
+          'if-modified-since': 'Thu, 01 Jan 2026 00:00:00 GMT',
+          range: 'bytes=0-10',
+          'if-range': '"stale"',
+        },
+      }));
+      assert.equal(forwardedHeaders[0].get('if-none-match'), null);
+      assert.equal(forwardedHeaders[0].get('if-modified-since'), null);
+      assert.equal(forwardedHeaders[0].get('range'), null);
+      assert.equal(forwardedHeaders[0].get('if-range'), null);
+      const xml = await sitemapRes!.text();
+      assert.match(xml, /\/docs\/api-reference<\/loc>/);
+      assert.match(xml, /chokepoint-disruption-alert-outbound-signed<\/loc>/);
+      assert.doesNotMatch(xml, /getfeargreedindex/);
+
+      const leafRes = await middleware(new Request('https://www.worldmonitor.app/docs/api-reference/marketservice/getfeargreedindex', {
+        headers: { accept: 'text/html' },
+      }));
+      assert.equal(leafRes!.status, 200);
+      assert.equal(leafRes!.headers.get('x-robots-tag'), 'noindex, follow');
+
+      const webhookRes = await middleware(new Request('https://www.worldmonitor.app/docs/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed', {
+        headers: { accept: 'text/html' },
+      }));
+      assert.equal(webhookRes!.headers.get('x-robots-tag'), null);
     } finally {
       globalThis.fetch = originalFetch;
     }

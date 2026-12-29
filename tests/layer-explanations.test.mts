@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, test } from 'node:test';
-import i18next from 'i18next';
+import { createI18nEngine } from '../shared/i18n-engine';
 import {
   getLayerExplanation,
   hasCuratedLayerExplanation,
@@ -132,9 +132,21 @@ function aviationBreakerCacheMinutes(name: string): number {
 function registryCronIntervalMinutes(service: string): number {
   const registry = JSON.parse(readSource('scripts/railway-services.json')) as Array<{ service: string; cronSchedule?: string | null }>;
   const cron = registry.find((entry) => entry.service === service)?.cronSchedule;
-  const match = cron?.match(/^\*\/([0-9]+) \* \* \* \*$/);
-  assert.ok(match, `scripts/railway-services.json must register ${service} with a */N minute cron, saw ${cron}`);
-  return Number(match[1]);
+  const stepMatch = cron?.match(/^\*\/([0-9]+) \* \* \* \*$/);
+  if (stepMatch) return Number(stepMatch[1]);
+  const listMatch = cron?.match(/^([0-9]+(?:,[0-9]+)+) \* \* \* \*$/);
+  if (listMatch) {
+    const minutes = listMatch[1]!.split(',').map(Number);
+    if (minutes.every((m, idx) => m >= 0 && m < 60 && (idx === 0 || m > minutes[idx - 1]!))) {
+      const gap = minutes[1]! - minutes[0]!;
+      const uniform = minutes.every((m, idx) => {
+        const next = idx + 1 < minutes.length ? minutes[idx + 1]! : minutes[0]! + 60;
+        return next - m === gap;
+      });
+      if (uniform && gap > 0) return gap;
+    }
+  }
+  assert.fail(`scripts/railway-services.json must register ${service} with a uniform minute cron, saw ${cron}`);
 }
 
 function maxStaleMin(path: string, seedDomain: string): number {
@@ -192,9 +204,11 @@ describe('layer explanation metadata', () => {
       'waterways',
       'tradeRoutes',
       'cyberThreats',
+      'cyberIncidents',
       'hotspots',
       'no2Activity',
       'reservoirLevels',
+      'fires',
     ]);
 
     assert.deepEqual(new Set(V1_LAYER_EXPLANATION_KEYS), expected);
@@ -414,6 +428,16 @@ describe('layer explanation metadata', () => {
       }
     }
   });
+
+  // resolveLayerLabel falls back to the English fallbackLabel when the catalog
+  // has no key, so a missing en entry leaves the picker English in every locale.
+  test('every layer picker label has an English catalog entry', () => {
+    const layerLabels = lookupLocale(enLocale, 'components.deckgl.layers') as Record<string, string>;
+    const missing = Object.values(LAYER_REGISTRY)
+      .filter((def) => typeof layerLabels[def.i18nSuffix] !== 'string')
+      .map((def) => def.key);
+    assert.deepEqual(missing, []);
+  });
 });
 
 describe('map layer explanation control wiring', () => {
@@ -540,21 +564,20 @@ describe('layer explanation localization', () => {
 
   test('a missing locale value falls back to the English description', async () => {
     const englishPurpose = copyBlock('hotspots').purpose;
-    const instance = i18next.createInstance();
-    await instance.init({
+    const instance = createI18nEngine();
+    instance.init({
       lng: 'de',
       fallbackLng: 'en',
       resources: {
-        de: { translation: { layerExplanation: { labels: { source: 'Quelle' } } } },
-        en: { translation: { layerExplanation: enLocale.layerExplanation } },
+        de: { layerExplanation: { labels: { source: 'Quelle' } } },
+        en: { layerExplanation: enLocale.layerExplanation },
       },
-      interpolation: { escapeValue: false },
       returnNull: false,
     });
     const html = renderLayerExplanationCard(
       'Intel-Hotspots',
       getLayerExplanation('hotspots'),
-      layerExplanationLookup((key, options) => instance.t(key, options)),
+      layerExplanationLookup((key, options) => instance.tRaw(key, options)),
     );
     assert.match(html, />Quelle</);
     assert.match(html, new RegExp(englishPurpose.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));

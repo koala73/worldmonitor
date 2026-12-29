@@ -6,6 +6,7 @@ import type {
   ChinaActivityProxyFamily,
 } from '../../shared/china-activity-nowcast';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
+import { getLocale } from '@/utils/ui-locale';
 
 const STATE_LABELS: Record<ChinaActivityComparisonState, string> = {
   agreement: 'Official and proxies agree',
@@ -32,13 +33,6 @@ const FAMILY_LABELS: Record<ChinaActivityProxyFamily, string> = {
   atmosphere: 'Atmosphere',
 };
 
-const UTC_DATE_FORMATTER = new Intl.DateTimeFormat('en', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
-
 function humanize(value: string): string {
   return value.replace(/_/g, ' ');
 }
@@ -46,7 +40,7 @@ function humanize(value: string): string {
 function formatInstant(value: string): string {
   const parsed = Date.parse(value);
   if (!Number.isFinite(parsed)) return 'time unavailable';
-  return UTC_DATE_FORMATTER.format(new Date(parsed));
+  return new Date(parsed).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
 function contributionValue(contribution: ChinaActivityContribution): string {
@@ -109,7 +103,7 @@ export function renderChinaActivityNowcastView(
           <p>${escapeHtml(`${response.comparisonWindow.days}-day comparison window`)} · No forward-fill · no interpolation</p>
         </div>
         <div class="china-nowcast-confidence">
-          <span>${escapeHtml(response.confidence.level)}</span>
+          <span class="wm-badge wm-badge--neutral">${escapeHtml(response.confidence.level)}</span>
           <strong>${escapeHtml(`${response.confidence.eligibleFamilies}/${response.confidence.totalFamilies} proxy families eligible`)}</strong>
           <small>${escapeHtml(response.confidence.reason)}</small>
         </div>

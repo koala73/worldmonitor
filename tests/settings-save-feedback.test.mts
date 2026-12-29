@@ -86,23 +86,26 @@ async function loadBundledModule<T>(options: BundledModuleOptions): Promise<T> {
 
 async function loadRealChangeLanguage(): Promise<ChangeLanguage> {
   const stubs = new Map<string, string>([
-    ['i18next', `
-      const i18next = {
-        language: 'en',
-        isInitialized: false,
-        hasResourceBundle(){ return false; },
-        addResourceBundle(language){ globalThis.__settingsAddedBundles.push(language); },
-        async changeLanguage(language){
-          globalThis.__settingsChangedLanguages.push(language);
-          i18next.language = language;
-        },
-        use(){ return i18next; },
-        async init(){},
-        t(key){ return key; },
-      };
-      export default i18next;
+    ['../../shared/i18n-engine', `
+      export function createI18nEngine() {
+        const engine = {
+          language: 'en',
+          isInitialized: false,
+          hasResourceBundle(){ return false; },
+          addResourceBundle(language){ globalThis.__settingsAddedBundles.push(language); },
+          changeLanguage(language){
+            globalThis.__settingsChangedLanguages.push(language);
+            engine.language = language;
+          },
+          init(){},
+          t(key){ return key; },
+          tRaw(key){ return key; },
+        };
+        return engine;
+      }
+      export function detectNavigatorLanguage(){ return 'en'; }
+      export function pickSupportedLanguage(){ return null; }
     `],
-    ['i18next-browser-languagedetector', 'export default class LanguageDetector { addDetector(){} }'],
     ['@/bootstrap/sentry-defer', 'export function enqueueSentryCall(){}'],
     ['@/shared/language-tags', 'export function resolveLanguageTag(value){ return value; }'],
     ['@/utils/i18n-url', 'export const EXPLICIT_LOCALE_KEY = "wm-locale-explicit"; export function readQueryLanguage(){} export function stripQueryLanguage(value){ return value; }'],
@@ -126,7 +129,7 @@ async function loadRealChangeLanguage(): Promise<ChangeLanguage> {
 
 async function loadPreferencesModule(): Promise<PreferencesModule> {
   const stubs = new Map<string, string>([
-    ['@/services/i18n', 'export const LANGUAGES = []; export function getCurrentLanguageTag(){ return "en"; } export function changeLanguage(value){ return globalThis.__settingsChangeLanguage?.(value) ?? Promise.resolve(true); } export function t(key){ return key; }'],
+    ['@/services/i18n', 'export const LANGUAGES = []; export function getCurrentLanguageTag(){ return "en"; } export function getLocale(){ return "en-US"; } export function changeLanguage(value){ return globalThis.__settingsChangeLanguage?.(value) ?? Promise.resolve(true); } export function t(key){ return key; }'],
     ['@/services/ai-flow-settings', 'export const STREAM_QUALITY_OPTIONS = []; export function getAiFlowSettings(){ return { cloudLlm: false, browserModel: false, mapNewsFlash: false, headlineMemory: false, badgeAnimation: false }; } export function getStreamQuality(){ return "auto"; } export function setStreamQuality(value){ globalThis.__settingsSavedQuality = value; } export function setAiFlowSetting(){}'],
     ['@/config/basemap', 'export const MAP_PROVIDER_OPTIONS = []; export const MAP_THEME_OPTIONS = { carto: [] }; export function getMapProvider(){ return "carto"; } export function setMapProvider(){} export function getMapTheme(){ return "dark"; } export function setMapTheme(){}'],
     ['@/services/live-stream-settings', 'export const LIVE_MEDIA_IDLE_STOP_OPTIONS = [15, 30, 60, 120, 240, "never"]; export function getLiveNewsAutoplay(){ return true; } export function setLiveNewsAutoplay(value){ globalThis.__settingsSavedNewsAutoplay = value; } export function getLiveStreamsAlwaysOn(){ return false; } export function setLiveStreamsAlwaysOn(){} export function getLiveMediaIdleStop(){ return 60; } export function setLiveMediaIdleStop(value){ globalThis.__settingsSavedIdleStop = value; } export function parseLiveMediaIdleStop(value){ return LIVE_MEDIA_IDLE_STOP_OPTIONS.find((option) => String(option) === value); } export function formatIdleStopMinutes(minutes){ return `${minutes} min`; }'],
@@ -135,7 +138,7 @@ async function loadPreferencesModule(): Promise<PreferencesModule> {
     ['@/services/font-settings', 'export function getFontFamily(){ return "mono"; } export function setFontFamily(){}'],
     ['@/services/font-scale-settings', 'export const FONT_SCALE_CHANGED_EVENT = "font-scale-changed"; export const FONT_SCALE_STEPS = []; export function fontScaleLabel(value){ return String(value); } export function getFontScale(){ return 1; } export function parseFontScale(value){ const parsed = Number(value); return Number.isFinite(parsed) ? parsed : undefined; } export function setFontScale(){}'],
     ['@/utils/sanitize', 'export function escapeHtml(value){ return String(value); }'],
-    ['@/services/analytics', 'export function trackLanguageChange(){} export function track(){}'],
+    ['@/services/analytics', 'export function trackLanguageChange(){} export function track(){} export function isAnalyticsOptedOut(){ return false; } export function setAnalyticsOptOut(){}'],
     ['@/utils/settings-persistence', 'export function exportSettings(){} export async function importSettings(){ return { keysImported: 0 }; }'],
     ['@/utils/cloud-prefs-sync', 'export function getSyncState(){ return "synced"; } export function getLastSyncAt(){ return null; } export async function syncNow(){} export function isCloudSyncEnabled(){ return false; }'],
     ['@/services/analysis-framework-store', 'export function loadFrameworkLibrary(){ return []; } export function saveImportedFramework(){} export function deleteImportedFramework(){} export function renameImportedFramework(){} export function getActiveFrameworkForPanel(){ return null; }'],
@@ -408,7 +411,10 @@ describe('settings save feedback', () => {
       value: {
         body: { appendChild: () => { appended = true; } },
         createElement: () => toast,
-        querySelector: () => ({ remove: () => { replacedExistingToast = true; } }),
+        querySelectorAll: () => [{
+          classList: { contains: () => false },
+          remove: () => { replacedExistingToast = true; },
+        }],
       },
       writable: true,
     });

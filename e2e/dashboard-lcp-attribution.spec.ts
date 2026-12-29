@@ -1,6 +1,10 @@
 import { devices, expect, test, type Page } from '@playwright/test';
 import { evidenceScreenshot } from './evidence-screenshot';
 
+// Layout and paint timing are measured with motion on, as users see it;
+// playwright.config.ts turns reduced motion on for every other spec.
+test.use({ reducedMotion: 'no-preference' });
+
 const { defaultBrowserType: mobileDefaultBrowserType, ...mobileDevice } = devices['iPhone 14 Pro Max'];
 void mobileDefaultBrowserType;
 
@@ -148,7 +152,7 @@ const readLcpAfterCoveragePaint = async (
 // regression that degrades attribution to '' — expectCoverageRowContract below
 // is what pins the one container we know must never win LCP.
 const KNOWN_ATTRIBUTION = new Set([
-  '', 'shell-lcp', 'shell', 'map-container', 'map-section', 'map-renderer-shell', 'panel',
+  '', 'shell-headlines', 'shell-lcp', 'shell-brief', 'shell', 'map-container', 'map-section', 'map-renderer-shell', 'panel',
   'site-footer',
 ]);
 

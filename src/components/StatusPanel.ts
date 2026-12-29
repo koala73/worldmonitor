@@ -44,7 +44,7 @@ const WORLD_APIS = new Set([
   'Cyber Threats API', 'BIS', 'WTO', 'SupplyChain', 'OFAC', 'Signal Aggregator'
 ]);
 
-import { t } from '../services/i18n';
+import { getLocale, t } from '../services/i18n';
 import { Panel } from './Panel';
 
 /** Compact digest coverage summary rendered as the panel's status row (#7085). */
@@ -85,11 +85,12 @@ const DIGEST_COVERAGE_EXPLANATIONS: Record<Exclude<DigestCoverageSummary['state'
  */
 const DEADLINE_COMPLETE_FEED_SHARE = 0.9;
 
-const formatCount = (n: number): string => n.toLocaleString('en-US');
+const formatCount = (n: number): string => n.toLocaleString(getLocale());
 
 function formatAge(seconds: number): string {
   if (seconds < 60) return 'under a minute';
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
   return `${Math.round(seconds / 3600)} h`;
 }
 
@@ -242,7 +243,7 @@ export class StatusPanel extends Panel {
     const diff = now - date.getTime();
     if (diff < 60000) return 'just now';
     if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
-    return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' });
   }
 
   public getElement(): HTMLElement {

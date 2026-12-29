@@ -7,16 +7,26 @@ import { createTimeoutSignal } from '@/services/timeout-signal';
 //   Enforced by tests/notification-relay-payload-audit.test.mjs.
 import type { NewsItem } from '@/types';
 import type { OrefAlert } from '@/services/oref-alerts';
-import { getSourceTier } from '@/config/feeds';
+import { getSourceTier } from '@/config/source-provenance';
 import { isDesktopRuntime, getRemoteApiBaseUrl } from '@/services/runtime';
 import { getClerkToken } from '@/services/clerk';
 import { SITE_VARIANT } from '@/config/variant';
 import { effectivePubDateMs } from '@/services/feed-date';
+import { isRunningTally } from '../../shared/running-tally.js';
+import { isLiveBlogTopicHeader } from '../../shared/live-blog-topic.js';
+import { isNonEventAlertHeadline } from '../../shared/non-event-alert.js';
 import {
   assessCorroboration,
   evidenceFromItem,
   type Corroboration,
 } from '@/utils/corroboration-flag';
+import type { PhysicalBadgeVerdict } from '@/services/physical-verdict-badge';
+import {
+  isStorageAvailable,
+  safeStorageGetChecked,
+  safeStorageSet,
+  safeStorageSetChecked,
+} from '@/utils/safe-storage';
 
 export interface BreakingAlert {
   id: string;
@@ -43,6 +53,14 @@ export interface BreakingAlert {
   description?: string;
   /** Computed once at creation: an alert is an immutable snapshot, so it cannot drift. */
   corroboration: Corroboration;
+  /** Optional explicit coordinates from a caller/feed; heuristic RSS coords stay off the banner. */
+  lat?: number;
+  lon?: number;
+  locationName?: string;
+  /** Marks high-impact/located alerts eligible for non-blocking physical badge enrichment. */
+  physicalLookup?: boolean;
+  /** Pre-resolved physical corroboration summary when supplied upfront or cached. */
+  physicalVerdict?: PhysicalBadgeVerdict;
 }
 
 export interface AlertSettings {
@@ -61,6 +79,7 @@ const IMPORTANCE_SCORE_MIN = 30; // Items below this threshold are too low-signa
 const SETTINGS_KEY = 'wm-breaking-alerts-v1';
 const DEDUPE_KEY = 'wm-breaking-alerts-dedupe';
 const RECENCY_GATE_MS = 15 * 60 * 1000;
+const FUTURE_DATE_TOLERANCE_MS = 60 * 60 * 1000;
 const PER_EVENT_COOLDOWN_MS = 30 * 60 * 1000;
 const GLOBAL_COOLDOWN_MS = 60 * 1000;
 // Suppress RSS-based alerts during initial feed fetch after app load.
@@ -75,6 +94,7 @@ const DEFAULT_SETTINGS: AlertSettings = {
 };
 
 const dedupeMap = new Map<string, number>();
+let dedupeLoaded = false;
 let lastGlobalAlertMs = 0;
 let lastGlobalAlertLevel: 'critical' | 'high' | null = null;
 let storageListener: ((e: StorageEvent) => void) | null = null;
@@ -111,8 +131,11 @@ function makeAlertKey(headline: string, source: string, link?: string): string {
 // Prevents the same article from re-firing on every page load/refresh.
 
 function loadDedupeMap(): void {
+  dedupeLoaded = true;
   try {
-    const raw = localStorage.getItem(DEDUPE_KEY);
+    // Best effort: a dedupe map that cannot be read only means an alert the
+    // reader already saw may fire once more.
+    const raw = safeStorageGetChecked(DEDUPE_KEY).value;
     if (!raw) return;
     const entries: Array<[string, number]> = JSON.parse(raw);
     const now = Date.now();
@@ -124,48 +147,70 @@ function loadDedupeMap(): void {
   } catch {}
 }
 
+function ensureDedupeLoaded(): void {
+  if (!dedupeLoaded) loadDedupeMap();
+}
+
 function saveDedupeMap(): void {
-  try {
-    const entries = [...dedupeMap.entries()];
-    localStorage.setItem(DEDUPE_KEY, JSON.stringify(entries));
-  } catch {}
+  // Best effort, as above: nothing downstream records that this landed.
+  const entries = [...dedupeMap.entries()];
+  safeStorageSet(DEDUPE_KEY, JSON.stringify(entries));
 }
 
 // ─── Settings ──────────────────────────────────────────────────────────────
 
 export function getAlertSettings(): AlertSettings {
   if (cachedSettings) return cachedSettings;
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      cachedSettings = { ...DEFAULT_SETTINGS, ...parsed };
+  const read = safeStorageGetChecked(SETTINGS_KEY);
+  if (read.value) {
+    try {
+      cachedSettings = { ...DEFAULT_SETTINGS, ...JSON.parse(read.value) };
       return cachedSettings!;
-    }
-  } catch {}
-  cachedSettings = { ...DEFAULT_SETTINGS };
-  return cachedSettings;
+    } catch {}
+  }
+  const defaults = { ...DEFAULT_SETTINGS };
+  // Only pin the cache when storage actually answered. A failed read that
+  // cached the defaults would hold `enabled: true` for the rest of the page
+  // view even after storage recovered, so a stored opt-out never took effect.
+  if (read.ok) cachedSettings = defaults;
+  return defaults;
 }
 
-export function updateAlertSettings(partial: Partial<AlertSettings>): void {
+/**
+ * Returns whether the change was persisted.
+ *
+ * These settings are an opt-out from a notification that fans out to push,
+ * Telegram, Slack and email, so absence is intent, not a default. Swallowing
+ * a `QuotaExceededError` here left `cachedSettings` claiming the new value:
+ * the caller re-rendered the switch from that cache, the user saw the opt-out
+ * take effect, and the next page load read the old `enabled: true` and
+ * resumed alerting. `wm-breaking-alerts-v1` is also a CLOUD_SYNC_KEY, so the
+ * opt-out never reached the user's other devices either.
+ */
+export function updateAlertSettings(partial: Partial<AlertSettings>): boolean {
   const current = getAlertSettings();
   const updated = { ...current, ...partial };
-  cachedSettings = updated;
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
-  } catch {}
+  // `safeStorageSetChecked` reports `true` when there is no store at all
+  // (right for cloud-prefs, where nothing durable disagrees). Here the next
+  // load reads the defaults, so a store-less write did not save the opt-out.
+  const persisted = isStorageAvailable() && safeStorageSetChecked(SETTINGS_KEY, JSON.stringify(updated));
+  // Do not let the in-memory copy assert a change that storage rejected. On
+  // failure leave the cache alone: `current` may be defaults from a failed
+  // read, and caching them would hide a stored opt-out once storage recovers.
+  if (persisted) cachedSettings = updated;
+  return persisted;
 }
 
 // ─── Gate checks ───────────────────────────────────────────────────────────
 
 function isRecent(item: { pubDate: Date; pubDateMissing?: boolean }): boolean {
   // Routes through effectivePubDateMs so items with pubDateMissing get 0.
-  // The gate `effective >= Date.now() - RECENCY_GATE_MS` then evaluates
-  // `0 >= (large positive)` → false for missing-date items, excluding
-  // them from breaking-alert eligibility. Without the helper, the
-  // synthesized pubDate (≈ Date.now()) would pass this gate and fire
-  // false-fresh alerts.
-  return effectivePubDateMs(item) >= (Date.now() - RECENCY_GATE_MS);
+  // The gate `effective >= now - RECENCY_GATE_MS` excludes missing-date items,
+  // and the upper bound stops far-future publisher dates from bypassing the
+  // freshness window indefinitely.
+  const effectiveMs = effectivePubDateMs(item);
+  const now = Date.now();
+  return effectiveMs >= (now - RECENCY_GATE_MS) && effectiveMs <= (now + FUTURE_DATE_TOLERANCE_MS);
 }
 
 function isInStartupGrace(): boolean {
@@ -180,6 +225,7 @@ function pruneDedupeMap(): void {
 }
 
 function isDuplicate(key: string): boolean {
+  ensureDedupeLoaded();
   const lastFired = dedupeMap.get(key);
   if (lastFired === undefined) return false;
   return (Date.now() - lastFired) < PER_EVENT_COOLDOWN_MS;
@@ -192,6 +238,7 @@ function isGlobalCooldown(candidateLevel: 'critical' | 'high'): boolean {
 }
 
 function dispatchAlert(alert: BreakingAlert): void {
+  ensureDedupeLoaded();
   console.log('[breaking-news-alerts] dispatching:', alert.origin, alert.threatLevel, alert.headline.slice(0, 60));
   pruneDedupeMap();
   dedupeMap.set(alert.id, Date.now());
@@ -267,7 +314,10 @@ export function checkBatchForBreakingAlerts(items: NewsItem[]): void {
     if (!item.threat) continue;
     if (!isRecent(item)) continue;
 
-    const level = item.threat.level;
+    const notNewEvent = isRunningTally(item.title)
+      || isLiveBlogTopicHeader(item.title, item.source)
+      || isNonEventAlertHeadline(item.title, item.link, [item.publisher, item.originPublisher, item.source]);
+    const level = item.threat.level === 'critical' && notNewEvent ? 'high' : item.threat.level;
     if (level !== 'critical' && level !== 'high') continue;
     if (settings.sensitivity === 'critical-only' && level !== 'critical') continue;
 
@@ -294,6 +344,12 @@ export function checkBatchForBreakingAlerts(items: NewsItem[]): void {
 
     if (isBetter) {
       bestEffectiveMs = itemEffectiveMs;
+      const hasLocationHint =
+        Boolean(item.locationName) ||
+        (typeof item.lat === 'number' &&
+          Number.isFinite(item.lat) &&
+          typeof item.lon === 'number' &&
+          Number.isFinite(item.lon));
       best = {
         id: key,
         headline: item.title,
@@ -304,6 +360,8 @@ export function checkBatchForBreakingAlerts(items: NewsItem[]): void {
         origin: 'rss_alert',
         importanceScore: item.importanceScore,
         ...(item.snippet ? { description: item.snippet } : {}),
+        ...(item.locationName ? { locationName: item.locationName } : {}),
+        ...(level === 'critical' || hasLocationHint ? { physicalLookup: true } : {}),
         corroboration: assessCorroboration(evidenceFromItem(item)),
       };
     }
@@ -344,14 +402,21 @@ export function dispatchOrefBreakingAlert(alerts: OrefAlert[]): void {
 }
 
 export function initBreakingNewsAlerts(): void {
+  if (initTimestamp > 0) return;
   initTimestamp = Date.now();
-  loadDedupeMap();
-  storageListener = (e: StorageEvent) => {
-    if (e.key === SETTINGS_KEY) {
-      cachedSettings = null;
-    }
-  };
-  window.addEventListener('storage', storageListener);
+  ensureDedupeLoaded();
+  if (!storageListener) {
+    storageListener = (e: StorageEvent) => {
+      if (e.key === SETTINGS_KEY) {
+        cachedSettings = null;
+      }
+    };
+    window.addEventListener('storage', storageListener);
+  }
+}
+
+export function ensureBreakingNewsAlertsInitialized(): void {
+  if (initTimestamp === 0) initBreakingNewsAlerts();
 }
 
 export function destroyBreakingNewsAlerts(): void {
@@ -360,6 +425,7 @@ export function destroyBreakingNewsAlerts(): void {
     storageListener = null;
   }
   dedupeMap.clear();
+  dedupeLoaded = false;
   cachedSettings = null;
   lastGlobalAlertMs = 0;
   lastGlobalAlertLevel = null;

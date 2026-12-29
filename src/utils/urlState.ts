@@ -19,6 +19,7 @@ export interface ParsedMapUrlState {
   country?: string;
   expanded?: boolean;
   chokepoint?: string;
+  investigation?: string;
 }
 
 /**
@@ -52,6 +53,11 @@ const clamp = (value: number, min: number, max: number): number =>
 
 /** SearchAction and dashboard deep links share `?q=`. Cap keeps a pasted URL bounded. */
 export const DASHBOARD_SEARCH_QUERY_MAX_CHARS = 200;
+
+/** `/dashboard.html` is where api/dashboard-shell.ts sends a visitor when it cannot read the built page. */
+export function isDashboardPath(pathname: string): boolean {
+  return /^\/dashboard(?:\/|\.html)?$/.test(pathname);
+}
 
 export function readDashboardSearchQuery(search: string): string | null {
   const raw = new URLSearchParams(search).get('q');
@@ -110,6 +116,11 @@ export function parseMapUrlState(
     ? chokepointParam.trim().toLowerCase()
     : undefined;
 
+  const investigationParam = params.get('investigation');
+  const investigation = investigationParam && /^[a-z0-9][a-z0-9_-]{2,127}$/i.test(investigationParam.trim())
+    ? investigationParam.trim().toLowerCase()
+    : undefined;
+
   const layersParam = params.get('layers');
   let layers: MapLayers | undefined;
   if (layersParam !== null) {
@@ -146,6 +157,7 @@ export function parseMapUrlState(
     country,
     expanded,
     chokepoint,
+    investigation,
   };
 }
 
@@ -160,6 +172,7 @@ export function buildMapUrl(
     country?: string;
     expanded?: boolean;
     chokepoint?: string;
+    investigation?: string;
   }
 ): string {
   let url: URL;
@@ -193,6 +206,10 @@ export function buildMapUrl(
 
   if (state.chokepoint) {
     params.set('chokepoint', state.chokepoint);
+  }
+
+  if (state.investigation) {
+    params.set('investigation', state.investigation);
   }
 
   url.search = params.toString();

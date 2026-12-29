@@ -1,5 +1,5 @@
 ---
-title: "Desktop Release Packaging Guide (Local, Reproducible)"
+title: "Reproducible Desktop Release Packaging"
 description: "Reproducible local steps to package the World Monitor desktop app as macOS .app/.dmg or Windows .exe/.msi, with offline Rust builds, signing, and notarization."
 ---
 This guide provides reproducible local packaging steps for the [desktop app](/desktop-app).
@@ -58,6 +58,8 @@ See `docs/TAURI_VALIDATION_REPORT.md` for failure classification labels and trou
 
 ## Packaging commands
 
+On macOS and Linux, install the pinned runtime once and switch your shell back to Node.js 24 (`nvm install "$(cat scripts/bundled-node-version)" && nvm use 24`). Keep the repository build itself on Node.js 24 and set `WM_BUNDLED_NODE` for every packaging command below (unless passing `--skip-node-runtime`), for example `WM_BUNDLED_NODE="$(nvm which "$(cat scripts/bundled-node-version)")" npm run desktop:package -- --os macos`. On Windows, use the PowerShell example below. The packager copies that already-installed runtime; it does not download Node.
+
 To view script usage/help:
 
 ```bash
@@ -74,7 +76,11 @@ npm run desktop:package -- --os macos
 
 ### Windows (`.exe` + `.msi`)
 
-```bash
+```powershell
+$bundled = (Get-Content scripts/bundled-node-version).Trim()
+nvm install $bundled
+# Check your NVM installation directory with `nvm root`, then point WM_BUNDLED_NODE at v<version>\node.exe
+$env:WM_BUNDLED_NODE = "C:\path\to\nvm-root\v$bundled\node.exe"
 npm run desktop:package:windows
 # or generic runner
 npm run desktop:package -- --os windows
@@ -90,6 +96,24 @@ The Node sidecar target follows the host architecture (`x86_64-unknown-linux-gnu
 on x64, `aarch64-unknown-linux-gnu` on arm64), or `NODE_TARGET` when set. CI
 builds both and `/api/download` serves them as `linux-appimage` and
 `linux-appimage-arm64`.
+
+In CI, `scripts/repack-linux-appimage.sh` strips the bundled GPU libraries and
+rebuilds each AppImage with update information
+(`gh-releases-zsync|<owner>|<repo>|latest|World.Monitor_*_<arch>.AppImage.zsync`,
+where `<arch>` is `amd64` or `aarch64`). It also writes the matching `.zsync`
+file, and the workflow uploads it with the AppImage. The publish gate keeps a
+release in draft until both `.zsync` files are present.
+
+The repack also installs `scripts/appimage-bwrap-shim.sh` as the AppImage's
+`usr/bin/bwrap` and links `usr/bin/xdg-dbus-proxy` to `/usr/bin/xdg-dbus-proxy`.
+The bundled WebKitGTK has its `/usr` paths rewritten to `././`, so without the
+shim it cannot start a sandboxed web process. At startup the app runs that
+`bwrap` once. When it can create namespaces and `xdg-dbus-proxy` exists, the
+app sets `WEBKIT_FORCE_SANDBOX=1` and WebKit runs web content inside
+bubblewrap. Otherwise web content runs unsandboxed and `desktop.log` records
+why. If a sandboxed launch never loads a page, later launches of that version
+leave the sandbox off. Setting `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`
+turns it off by hand.
 
 Bundler targets are pinned in the Tauri config and enforced by packaging scripts:
 

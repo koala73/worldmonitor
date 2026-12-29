@@ -2671,7 +2671,8 @@
           "display": "NG=F",
           "price": 2.96,
           "change": 2.28,
-          "sparkline": []
+          "sparkline": [],
+          "stale": true
         },
         {
           "symbol": "TTF=F",

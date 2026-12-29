@@ -1,6 +1,6 @@
 /**
  * Country-name → ISO2 normalizer backed by the repo's shared gazetteer
- * (`shared/country-names.json`, lowercase-name → uppercase-ISO2).
+ * (`scripts/shared/country-names.json`, lowercase-name → uppercase-ISO2).
  *
  * The cron payload has `country` as a free-form string that may be:
  *   - already an ISO2 code ("US", "IR")
@@ -15,7 +15,7 @@
  * NOT an error condition for sentinel values like "Global".
  */
 
-import COUNTRY_NAMES_RAW from '../../shared/country-names.json';
+import COUNTRY_NAMES_RAW from '../../scripts/shared/country-names.json';
 
 const COUNTRY_NAMES = COUNTRY_NAMES_RAW as Record<string, string>;
 

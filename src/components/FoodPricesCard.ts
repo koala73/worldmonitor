@@ -1,6 +1,6 @@
 import type { FoodPriceSource, FoodMarketPrice } from '@/generated/client/worldmonitor/economic/v1/service_client';
 import { h } from '@/utils/dom-utils';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 
 const label = (key: string): string => t(`components.foodPrices.${key}`);
 
@@ -35,7 +35,7 @@ export class FoodPricesCard {
   }
 
   private selector(title: string, values: { value: string; text: string }[], value: string, change: (value: string) => void): HTMLElement {
-    const select = h('select', { 'aria-label': title, onchange: (event: Event) => {
+    const select = h('select', { className: 'panel-select', 'aria-label': title, onchange: (event: Event) => {
       change((event.target as HTMLSelectElement).value);
       Array.from(this.host.querySelectorAll('select')).find(select => select.getAttribute('aria-label') === title)?.focus({ preventScroll: true });
     } },
@@ -44,7 +44,7 @@ export class FoodPricesCard {
   }
 
   private table(prices: FoodMarketPrice[], contextOnly: boolean, sourceId: string, reportDate = ''): HTMLElement {
-    const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
+    const format = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 3 });
     return h('div', { className: 'food-prices-table-wrap', tabIndex: 0, role: 'region', 'aria-label': label('prices'), 'data-price-table': contextOnly ? `context:${sourceId}` : 'weekly' },
       h('table', { className: 'wm-table food-prices-table' },
         h('thead', {}, h('tr', {}, ...[label('product'), label('price'), ...(contextOnly ? [] : [label('weekly')])].map(text => h('th', { scope: 'col' }, text)))),

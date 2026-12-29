@@ -8,7 +8,10 @@
  */
 
 import { Panel } from './Panel';
-import * as d3 from 'd3';
+import { extent, max } from 'd3-array';
+import { scaleLinear } from 'd3-scale';
+import { select } from 'd3-selection';
+import { area as d3Area, curveMonotoneX, line as d3Line } from 'd3-shape';
 import type { SpeciesRecovery } from '@/services/conservation-data';
 import { getCSSColor } from '@/utils';
 import { replaceChildren } from '@/utils/dom-utils';
@@ -16,6 +19,8 @@ import { t, getLocale } from '@/services/i18n';
 
 const SPARKLINE_MARGIN = { top: 4, right: 8, bottom: 16, left: 8 };
 const SPARKLINE_HEIGHT = 50;
+const SPARKLINE_MIN_WIDTH = 200;
+const SPARKLINE_DEFAULT_WIDTH = 280;
 
 let _numFmtLocale = '';
 let _numFmt: Intl.NumberFormat = new Intl.NumberFormat('en-US');
@@ -38,8 +43,19 @@ const FALLBACK_IMAGE_SVG = 'data:image/svg+xml,' + encodeURIComponent(
 );
 
 export class SpeciesComebackPanel extends Panel {
+  private sparklines: Array<{
+    container: HTMLDivElement;
+    data: Array<{ year: number; value: number }>;
+    width: number;
+  }> = [];
+  private chartResize: ResizeObserver | null = null;
+
   constructor() {
     super({ id: 'species', title: 'Conservation Wins', trackActivity: false, infoTooltip: t('components.conservationWins.infoTooltip') });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.chartResize = new ResizeObserver(() => this.refitSparklines());
+      this.chartResize.observe(this.content);
+    }
   }
 
   /**
@@ -47,6 +63,7 @@ export class SpeciesComebackPanel extends Panel {
    */
   public setData(species: SpeciesRecovery[]): void {
     // Clear existing content
+    this.sparklines = [];
     replaceChildren(this.content);
 
     // Empty state
@@ -90,9 +107,14 @@ export class SpeciesComebackPanel extends Panel {
 
     // Render sparkline after card is in DOM (needs measurable width)
     // Use a microtask so the card is attached before we draw
+    const target = { container: sparklineDiv, data: entry.populationData, width: 0 };
+    this.sparklines.push(target);
     queueMicrotask(() => {
+      if (!sparklineDiv.isConnected) return;
       const color = getCSSColor('--green') || '#6B8F5E';
-      this.renderSparkline(sparklineDiv, entry.populationData, color);
+      const measured = this.measureSparklineWidth(sparklineDiv);
+      target.width = measured;
+      this.renderSparkline(sparklineDiv, entry.populationData, color, measured);
     });
 
     // 4. Summary section
@@ -182,27 +204,63 @@ export class SpeciesComebackPanel extends Panel {
     return summaryDiv;
   }
 
+  private measureInnerWidth(container: HTMLDivElement): number {
+    const rectWidth = container.getBoundingClientRect().width;
+    if (rectWidth <= 0) return 0;
+    const style = typeof getComputedStyle === 'function' ? getComputedStyle(container) : null;
+    const horizontalInset = style
+      ? (parseFloat(style.paddingLeft) || 0)
+        + (parseFloat(style.paddingRight) || 0)
+        + (parseFloat(style.borderLeftWidth) || 0)
+        + (parseFloat(style.borderRightWidth) || 0)
+      : 0;
+    return Math.floor(rectWidth - horizontalInset);
+  }
+
+  private measureSparklineWidth(container: HTMLDivElement): number {
+    const measured = this.measureInnerWidth(container);
+    if (measured > 0) return Math.max(SPARKLINE_MIN_WIDTH, measured);
+    return SPARKLINE_DEFAULT_WIDTH;
+  }
+
+  private refitSparklines(): void {
+    if (this.sparklines.length === 0) return;
+    const color = getCSSColor('--green') || '#6B8F5E';
+    for (const target of this.sparklines) {
+      if (!target.container.isConnected) continue;
+      const measured = this.measureInnerWidth(target.container);
+      if (measured <= 0) continue;
+      const nextWidth = Math.max(SPARKLINE_MIN_WIDTH, measured);
+      if (Math.abs(nextWidth - target.width) < 2) continue;
+      target.width = nextWidth;
+      this.renderSparkline(target.container, target.data, color, nextWidth);
+    }
+  }
+
   /**
    * Render a D3 area + line sparkline showing population recovery trend.
-   * Uses viewBox for responsive sizing, matching ProgressChartsPanel pattern.
+   * Sizes its viewBox to the measured container width so it fills the card
+   * without letterboxing while keeping labels at 1:1 scale.
    */
   private renderSparkline(
     container: HTMLDivElement,
     data: Array<{ year: number; value: number }>,
     color: string,
+    viewBoxWidth = SPARKLINE_DEFAULT_WIDTH,
   ): void {
     if (data.length < 2) return;
 
-    // Use a fixed viewBox width for consistent rendering
-    const viewBoxWidth = 280;
+    replaceChildren(container);
+
     const width = viewBoxWidth - SPARKLINE_MARGIN.left - SPARKLINE_MARGIN.right;
     const height = SPARKLINE_HEIGHT;
+    const totalHeight = height + SPARKLINE_MARGIN.top + SPARKLINE_MARGIN.bottom;
 
-    const svg = d3.select(container)
+    const svg = select(container)
       .append('svg')
       .attr('width', '100%')
-      .attr('height', height + SPARKLINE_MARGIN.top + SPARKLINE_MARGIN.bottom)
-      .attr('viewBox', `0 0 ${viewBoxWidth} ${height + SPARKLINE_MARGIN.top + SPARKLINE_MARGIN.bottom}`)
+      .attr('height', totalHeight)
+      .attr('viewBox', `0 0 ${viewBoxWidth} ${totalHeight}`)
       .attr('preserveAspectRatio', 'xMidYMid meet')
       .style('display', 'block');
 
@@ -210,30 +268,30 @@ export class SpeciesComebackPanel extends Panel {
       .attr('transform', `translate(${SPARKLINE_MARGIN.left},${SPARKLINE_MARGIN.top})`);
 
     // Scales
-    const xExtent = d3.extent(data, d => d.year) as [number, number];
-    const yMax = d3.max(data, d => d.value) as number;
+    const xExtent = extent(data, d => d.year) as [number, number];
+    const yMax = max(data, d => d.value) as number;
     const yPadding = yMax * 0.1;
 
-    const x = d3.scaleLinear()
+    const x = scaleLinear()
       .domain(xExtent)
       .range([0, width]);
 
-    const y = d3.scaleLinear()
+    const y = scaleLinear()
       .domain([0, yMax + yPadding])
       .range([height, 0]);
 
     // Area generator with smooth curve
-    const area = d3.area<{ year: number; value: number }>()
+    const area = d3Area<{ year: number; value: number }>()
       .x(d => x(d.year))
       .y0(height)
       .y1(d => y(d.value))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
     // Line generator for top edge
-    const line = d3.line<{ year: number; value: number }>()
+    const line = d3Line<{ year: number; value: number }>()
       .x(d => x(d.year))
       .y(d => y(d.value))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
     // Filled area
     g.append('path')
@@ -256,7 +314,7 @@ export class SpeciesComebackPanel extends Panel {
       .attr('x', x(first.year))
       .attr('y', height + SPARKLINE_MARGIN.bottom - 2)
       .attr('text-anchor', 'start')
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))')
       .attr('fill', 'var(--text-dim, #999)')
       .text(`${first.year}: ${getNumberFormat().format(first.value)}`);
 
@@ -266,7 +324,7 @@ export class SpeciesComebackPanel extends Panel {
       .attr('x', x(last.year))
       .attr('y', height + SPARKLINE_MARGIN.bottom - 2)
       .attr('text-anchor', 'end')
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))')
       .attr('fill', 'var(--text-dim, #999)')
       .text(`${last.year}: ${getNumberFormat().format(last.value)}`);
   }
@@ -275,6 +333,9 @@ export class SpeciesComebackPanel extends Panel {
    * Clean up and call parent destroy.
    */
   public destroy(): void {
+    this.chartResize?.disconnect();
+    this.chartResize = null;
+    this.sparklines = [];
     super.destroy();
   }
 }

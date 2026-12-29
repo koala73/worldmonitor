@@ -4,14 +4,116 @@ All notable changes to World Monitor are documented here.
 
 ## [Unreleased]
 
+## [2.11.12] - 2026-12-27
+
 ### Added
+
+- **`worldmonitor login`: the CLI signs in with your World Monitor account** (#12673, npm `worldmonitor` 0.2.3). `worldmonitor login` opens World Monitor sign-in in your browser over OAuth, the same way MCP clients such as Claude connect, and data commands then use that account. A free account covers the free-account tools, such as `markets`, `conflicts` and `news`, within the free daily allowance, so trying the CLI no longer needs a paid API key. The sign-in is saved to `~/.config/worldmonitor/credentials.json`, readable only by your user on macOS and Linux, renewed on its own, and sent only to the MCP endpoint you signed in to. `worldmonitor logout` revokes it. An API key still takes precedence. `--no-open` and `--port` let you sign in on a remote machine through `ssh -L`.
+- **New price feed: Japan weekly retail fuel prices** (#12569): the fuel price panel adds a Japan row with national regular gasoline and diesel in US$/L, converted from the Agency for Natural Resources and Energy (ANRE) weekly service-station survey. The feed also stores high-octane and the prefecture and bureau averages in JPY per litre, and kerosene store and delivery prices in JPY per 18 litres, which the panel does not show. The survey is published under the Public Data License 1.0.
+- **New price feed: Thailand Bangkok retail fuel prices** (#12061): the fuel price panel adds a Thailand row with the Gasohol 95 E10 and diesel prices in US$/L, converted from Bangkok retail reference prices in the Energy Policy and Planning Office (EPPO) daily price-structure workbook. The feed also stores the workbook's Gasohol 91, E20, E85, premium gasoline and B20 prices in THB per litre and the LPG price in THB per kilogram, which the panel does not show.
+- **AI Data Centers map layer: Epoch AI Frontier campuses, every campus a circle sized by power** (free for everyone): the layer adds the AI campuses from Epoch AI's Frontier Data Centers dataset, and every campus now draws as a purple circle whose area follows its facility power on one shared scale, so the gigawatt campuses draw largest at every zoom instead of as same-size squares and count bubbles. A campus with no reported power is sized from its GPU count. The 3D globe draws the same circles; the SVG map draws them for campuses with at least 10,000 GPUs or H100 equivalents.
+- **Cyber Incidents map layer** (#12333): marks each country where an organization was reported attacked in the last 7 days, with the victim, the attack type (data breach, ransomware, DDoS, intrusion), the dates and links to the source headlines. A seeder reads the victim from cyber headlines in the news digest every 30 minutes. A report that names no organization appears as one country-level marker. The layer is off by default and is drawn on the 2D WebGL map and the 3D globe.
+- **Data Centers map layer: about 11,600 more data centers** (free for everyone): the AI Data Centers layer is now Data Centers. On the WebGL map it also draws about 11,600 more data centers, as circles on the same power scale as the AI campuses (IT power for these sites), so the gigawatt AI campuses still draw largest. They come from OpenStreetMap volunteers' map (ODbL, © OpenStreetMap contributors) merged with the PNNL Global Data Center Environmental Footprint dataset, whose locations and IT power are from 451 Research by S&P Global (CC BY 4.0, reprinted with permission of S&P Global). A popup shows the name and operator when mapped, IT power when the dataset has it, a link to the OpenStreetMap object, and the credit for each source. Coverage is uneven by country. The 660 KB data file loads in the background once the layer is on. The SVG map and 3D globe draw the AI campuses only.
+
+### Changed
+
+- **MCP server 1.64.0 removes the `start_upgrade` tool.** A refusal that a paid plan would answer now links the pricing page, which the user opens in a browser to pay, and a direct `start_upgrade` call returns `Unknown tool`. Refusals keep the `recommendedPlan` and `upgradeUrl` fields; `checkoutTool` is gone.
+- **MCP discovery now groups seven operations under six existing tools.** Earlier names and arguments still work. Use `describe_tool` for complete field descriptions, operation-specific limits and output schemas.
+- **The energy shock scenario is now a PRO feature**: `GET /api/intelligence/v1/compute-energy-shock` and the Shock Scenario widget in the country Energy section require a PRO plan. The scenario is the model the PRO country cost shock reports from, and it was readable without a plan. Calls without PRO access return `401` or `403`.
+
+### Security
+
+- **Desktop dependency updates** (#13065, #13070). The Linux app now uses GLib 0.22.11, which fixes RUSTSEC-2024-0429. The desktop lockfile also drops the unused `zbus` dependency and three unmaintained crates.
+- **The Linux desktop app runs web content in WebKit's bubblewrap sandbox** (#12229). The AppImage and other Linux builds never enabled it, so a WebKit exploit ran with the user's full access. The app now turns it on when bubblewrap can create the namespaces it needs, and otherwise runs as before and records why in `desktop.log`. Setting `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` keeps it off.
+- **`worldmonitor web` no longer runs a dev server from a folder it finds by searching the current directory** (npm `worldmonitor` 0.2.3). The installed CLI walked up from the working directory and ran `npm run dev` in any folder whose `package.json` was named `world-monitor` next to a `vite.config.ts`, with the user's full environment, including `WORLDMONITOR_API_KEY`. It now starts a dev server only for the checkout the CLI itself runs from (`node cli/bin/worldmonitor.mjs web`) and opens the hosted dashboard everywhere else.
+
+### Fixed
+
+- **Scheduled digests are no longer skipped when a run crosses the hour**: the digest job checked each user's hour as it reached them, so a run that started at 13:34 stopped sending to its 13:00 users at 14:00, and they got no digest that day. It now uses the hour the run started in.
+- **News items dated slightly ahead no longer say "in 2,700 seconds"**: the server keeps stories whose feed clock runs up to an hour ahead, and `formatTime` counted the seconds until then. They now read "now".
+- **Relative timestamps no longer say "60 minutes ago" or "24 hours ago"**: `formatTime` chose the unit before rounding, so an item from 59.5 minutes ago read "60 minutes ago" and one from 23.5 hours ago "24 hours ago". It now rounds first and moves to the next unit, so they read "1 hour ago" and "yesterday". The news coverage tooltip in the footer had the same fault and no longer says "from 60 min ago".
+- **Airport closure alerts are no longer lost or repeated** (#12806): a NOTAM closure whose alert could not be queued was saved as already sent, and new closures past the first three in one run never alerted. A failed alert is now retried on the next run, closures past the third alert on later runs, and a closure that already alerted does not alert again while it stays open, even if its source fails to answer in between. One that ends and soon returns alerts again after a quiet period of 4 to 6 hours if it is still open. Aviation disruption alerts follow the same rules.
+- **Saudi Civil Defense early warnings now produce alerts** (#12762): the relay's shared prompt labelled the National Early Warning Platform's fixed early-warning posts `info` in almost every pass, so the producer published nothing. The producer now recognises the early-warning and all-clear templates by their full fixed sentence (Arabic or English, only the place name varies): the warning publishes as `high` without calling the model, the all-clear is dropped, and free-text posts still go through the classifier.
+- **The CLI tells you to pass an API key when a data command is refused** (#12672, npm `worldmonitor` 0.2.3). A keyless `worldmonitor markets` printed the MCP server's refusal, which said to sign in with OAuth and that a free account works. The CLI could not sign in with OAuth, so that advice could not be followed. The CLI now prints a short message that names the tool and how to sign in with `worldmonitor login` or pass a key, and lists the commands that work without one (`worldmonitor tools`, `worldmonitor call get_sources`). A rejected key prints the server's reason and lists where to check the key.
+- **REST country parameter accepts both spellings** (#12657): the API names the country query parameter `countryCode` on the Resilience and Scorecard services and `country_code` on the others. A request using the other spelling got a 400 on camelCase routes and, worse, a 200 with an empty result on snake_case routes such as `get-country-port-activity`. The gateway now copies whichever spelling the caller sends to the other name, so every GET endpoint accepts either; when both are sent, each route reads its documented one.
+- Following a country during signup now schedules free weekly updates to your verified email address. You can unsubscribe from the emails and keep your followed countries.
+- New accounts see the first-day screen again, to follow a country or a beat. It no longer offers the daily brief trial, which opens 48 hours after signup. Choose **Continue with free account** to skip it.
+
+## [2.11.11] - 2026-12-07
+
+### Added
+
+- **Cross-Modal Physical Verification methodology and MCP `verify_claim` physical mode docs** (#11761, #11762, #11763, #11764, #11766, #11767, #11814): documents `POST /api/news/v1/verify-claim-physical` (`15` req/`60 s` per client) and `verify_claim` (`include_physical: true` with optional `lat`, `lon`, `claimed_at_ms`, `media_urls`) across orbital STAC passes, NASA FIRMS thermal detections, UKMTO/NGA maritime warnings, aviation NOTAM/delay feeds, Cloudflare Radar country outages, and USGS/NRCan `M4.5+` seismology; explains read-only live canonical URL sighting lookups (`media:sighting:v1:url:<sha256>`, exact URL/hash sighting attachment, no remote HTTP fetches) versus input-supplied perceptual `dHash` (`<= 6` Hamming distance) grouping and `>= 24 h` recycle detection in `media-provenance` / replay, plus fail-closed `0.75` pinning calibrated on the synthetic `18`/`12` uploader-disjoint fixture set (`tests/fixtures/physical-verify/uploader-holdout.json`), the three-way Read Outcome invariant, `VerdictTrace` audits, `/verify` and breaking-alert badges (`src/services/physical-verdict-badge.ts`), and `scripts/replay-physical-verdicts.mjs`. [Methodology](https://www.worldmonitor.app/docs/methodology/physical-verification).
+
+### Fixed
+
+- **Desktop WM Analyst no longer fails with Error 404** (#12079): the desktop app streams Analyst and Widget Builder answers from the cloud instead of timing out after 3 seconds, and reports a timeout as 504 instead of 404.
+
+## [2.11.10] - 2026-12-05
+
+### Added
+
+- **Media perspective panel** (#11538, #11534): compares how outlets cover one story and one country, and labels each headline's framing toward the subject country.
+- **Live Strait of Hormuz monitor** (#11726, #11727, #11728, #11729, #11799): AIS metrics for the Hormuz and Bab el-Mandeb chokepoints, a Gulf of Oman ship-to-ship and Fujairah bypass map layer with click popups, `GetHormuzMonitor` and an MCP read, and bypass context in Energy Shock.
+- **Investigations War Room** (#11599, #11611): pin, tripwire and vote actions, transient deep links, a Discovery Drops composer and tripwire alerts, with MCP, WebMCP and Analyst parity.
+- **Analyst acts on the dashboard with risk-tiered actions and inline Undo** (#11628, #11553): replaces the opt-in dashboard toggle, and adds a persistent floating HUD and an in-place window.
+- **Self-serve account data download and a product analytics opt-out** (#11777): both in Settings, with a Data requests section in the privacy policy.
+- **Pro as a one-time 30-day pass** (#11785), so buyers in China can pay with WeChat Pay.
+- **Dashboard tabs sync across devices** (#11403).
+- **Server-generated intelligence findings on every alert channel** (#11690, #11702), including military surge and foreign presence findings.
+- **Region-scoped intel timeline** (#11498), including UN M49 sub-regions and African regions.
+- **Tech Monitor worldwide sweep** (#11781, #11773, #11804): hubs, labs, unicorns, cloud regions, AI regulation and AI research labs, with fuller coverage of Africa.
+- **Physical sensor corroboration on /verify** (#11790, #11796): a corroboration matrix, a confidence-gated map pin and physical badges on the breaking banner.
+- **New price feeds**: Saudi Arabia GASTAT monthly average food prices (#11598) and Peru Osinergmin distributor fuel prices (#11596).
+- **7-day Pro digest trial for new free accounts** (#11597).
+- **OAuth token revocation (RFC 7009)** (#11590) and Claude Enterprise Managed Auth for the MCP server (#11674).
+- **Self-host build switches** for analytics, live media and map overrides (#11478).
+
+### Changed
+
+- **A shorter default first-visit dashboard** (#11588), and the mission picker opens as a first-visit prompt on desktop, mobile and campaign arrivals (#11552).
+- **Headline translation is a Pro feature** (#11446). Climate News cards offer on-demand translation (#11086).
+- **Webhooks enforce per-plan subscription and daily delivery caps** (#11801).
+- **63 feeds read from the publishers' own RSS feeds and news sitemaps instead of Google News** (#11522, #11525).
+
+### Fixed
+
+- **Desktop builds install the bundled Node.js runtime through CI** instead of a repository download script (#11760).
+- **Map tooltips, popups, chrome and basemap labels follow the reader's language** (#11730, #11724), and Turkish number and diacritic fixes (#11733, #11459).
+- **Fewer false critical alerts** from idioms, multi-day recaps, running totals, live-blog headers and ongoing-conflict features (#11486, #11740, #11437, #11471, #11723), and alerts work on Safari before 16.4 (#11774).
+- **Sign-in loads more reliably and names the likely blocker when it cannot** (#11782, #11813).
+- **The dashboard no longer jumps while it loads** (#11716).
+- **Xinhua's feed is no longer empty** (#11788).
+
+## [2.11.9] - 2026-11-26
+
+### Added
+
+- **AppImage delta updates** (#5757, #11416): Linux AppImages embed `gh-releases-zsync` update information for the latest GitHub release, and each release publishes a `.zsync` next to each AppImage. AppImageUpdate, AppImageLauncher and similar tools can update World Monitor in place and download only the changed blocks. The desktop app's own updater is unchanged: it notifies and links the installer (#11408).
 
 - **Travel risk assessment drafts through MCP** (#10451, MCP server 1.53.0, 104 tools): `prepare_travel_risk_assessment` drafts a travel risk assessment for 1 to 6 countries in travel order, with optional cities and dates, as Markdown and structured blocks in 9 sections (summary and rating, government advice, security, natural hazards, health, getting in and out, communications, empty analyst headings, and sources with capture time). Every finding names its source and date, and a source that cannot be read is marked unavailable with the reason instead of failing the draft. The new `travelRiskAssessment` plan flag limits it to Pro Business, API Business and Enterprise; other plans get `-32002` with `data.planFeature` before validation or metering. Trip details are kept out of logs, telemetry and cache keys. The `tools/list` description budget moves from 68 KiB to 70 KiB. Recipe `prepare-travel-risk-assessment`; [guide](https://www.worldmonitor.app/docs/travel-risk-assessment). In-app export is a later phase.
 
 - **Strategic Water Levels: reservoir and lake levels from satellite lidar** (#10492, #10498, #10503, #10528; MCP `get_reservoir_levels` in #10526, MCP server 1.52.0, 103 tools): a daily seeder reads NASA ICESat-2 ATL13 water-surface heights through SlideRule Earth for 50 reservoirs and lakes that matter for hydropower, irrigation, shipping and transboundary water disputes, with ATL06 for Darbandikhan and Gibe III, which ATL13 covers poorly, and a backfill from October 2018. `GET /api/climate/v1/list-reservoir-levels` returns each one's latest level in metres above the EGM2008 geoid, the change since the previous pass and over 30, 90 and 365 days, the seasonal anomaly, the recorded range and a status such as `record_low` or `falling_fast`. The Strategic Water Levels panel, on by default in the Energy variant, sorts records and fast moves first and filters to All, Needs attention or Transboundary; the opt-in Water Levels map layer colours one dot per reservoir by status. MCP `get_reservoir_levels` filters by `country` (riparian countries included), `status` and `id`, adds 36 months of passes with `include_series`, and is included in the signed-in free allowance. Levels are not storage volumes, and NASA publishes each pass 50 to 70 days after it is measured. Against the Lake Mead gauge, 156 matched overpasses agree with an RMSE of 0.052 m after removing a 0.046 m datum offset. [Methodology](https://www.worldmonitor.app/docs/data-sources#strategic-water-levels).
 
+### Changed
+
+- **Disease alert level `v2`** (part of #11273): a headline that dates its outbreak to an earlier year than its publication ("Canada's 2025 measles outbreak offers a cautionary tale") stays WATCH instead of ALERT. The Disease Outbreaks payload now carries `alertLevelMethodologyVersion: "v2"`. [Methodology](https://www.worldmonitor.app/docs/methodology/disease-alert-level).
+
+### Security
+
+- **Self-hosted RSS proxy is no longer an open proxy**: in Docker mode (`LOCAL_API_MODE=docker`), the sidecar's `/api/rss-proxy` now enforces the hosted proxy's feed allowlist (`api/_rss-allowed-domain-match.js`) and default ports, and limits each client IP (`X-Real-IP`) to 300 requests a minute. In every mode it stops reading a feed past 5 MiB and runs at most 12 feed fetches at once, with up to 48 more waiting at most 10 seconds each; past that it answers 503. In Docker mode one client (an IPv4 address or IPv6 /64) may hold at most 6 of those fetches, and a fetch stops when its viewer disconnects. Before, nginx's injected local token let any caller who could reach the published port fetch any public host and port through the install and buffer unbounded responses in memory.
+
+## [2.11.8] - 2026-11-04
+
+### Added
+
 - **Pro panels on self-hosted dashboards with your own desktop key** (#10137): a Pro or Pro Business subscriber enters their own desktop key in a self-hosted dashboard's Settings. The install checks it with `GET /api/desktop-key/status` and forwards that browser's Pro requests to World Monitor with the key, metered against the owner's desktop allowance (7,500 a day, 120 a minute). Each user enters their own key; no operator key unlocks every visitor. Operators turn the relay off with `WORLDMONITOR_SELFHOST_RELAY=off`. Tester keys now grant Pro only after the server accepts them, and a reload restores them from `GET /api/wm-session`.
+
 - **Native (non-Docker) self-host installs** (#10124): `SRH_BIND_HOST` and `RELAY_BIND_HOST` bind the Redis REST proxy and the relay to one interface; the military-bases seeder's Lua scripts are in the proxy allowlist; `fetch-osm-bases.mjs` sends a User-Agent, which Overpass requires. `SELF_HOSTING.md` documents installing where the `@bufbuild/buf` install script refuses to run.
+
+## [2.11.7] - 2026-11-01
+
+### Added
 
 - **Arabic spoken answers on MCP** (#9722): the seven tools with `response_mode: "spoken"` also accept `spoken_language: "ar"` and answer in Modern Standard Arabic. The Arabic wording comes from the same template data path as the English, so it speaks the same numbers, caveats and freshness, with identical `citations`, `stale` and `asOf`. Countries, chokepoints, risk levels, dimensions and categories are named in Arabic, numbers stay in Western digits, and data titles keep their published language. The envelope gains `language`. `spoken_language` is rejected with `-32602` without the spoken mode. Tool count unchanged.
 
@@ -22,18 +124,47 @@ All notable changes to World Monitor are documented here.
 - **Webcam discovery and recent media through MCP** (#5704, MCP server 1.47.0, 99 tools): `find_webcams` reads the existing seeded viewport catalog; `get_webcam_media` resolves one selected camera through WebcamService with at most one Windy request. Results separate catalog freshness, capture time and URL resolution time, retain Windy attribution, and report unavailable media without a generic server error. Windy v3 player URLs now come from `player.<timespan>` and detail links from `urls.detail`. Media is recent visual context without guaranteed live conditions.
 
 - **Sentinel-5P NO2 activity by country and cluster** (#9722, MCP server 1.46.0, 97 tools): `GET /api/economic/v1/get-no2-activity` serves the global NO2 activity dataset that `seed-no2-activity` publishes, validated through the shared contract at the Redis boundary and filtered by `country_code` (the country plus its clusters), `region_id` and `kind`. Each region carries the current 56-day window and its valid days, the baseline years, `changePercent`, `direction` and an `exclusion` from the closed vocabulary; `baseline_backfill_pending` is a first-class state while prior years are still being fetched. The response states `generatedAt`, `stale` (72 h, matching `/api/health`), the `methodVersion` that pins the method constants, and the Copernicus credit line. `unavailableReason` separates `NOT_COVERED` (a filter that names no registered region) from seed, contract and cache faults. The MCP tool `get_no2_activity` proxies the route at subscription access, weight 2, and takes country names and alpha-3 codes. The `tools/list` description budget moves from 64 KiB to 68 KiB.
+
 - **Industrial activity (NO2) map layer and country brief line** (#9722): an opt-in deck.gl layer colors the 167 countries and 32 industrial clusters of the Sentinel-5P NO2 dataset by direction (strengthening, weakening, unchanged), with baseline-pending and excluded regions as their own states, a legend carrying the Copernicus credit, and a hover card with the change, window, valid days and exclusion. The country brief gains an Industrial Activity (NO2) section with the same states. Both read `GET /api/economic/v1/get-no2-activity`; the layer reads it only while on, never at bootstrap.
 
 ### Changed
 
 - **Per-country subsea cable exposure in MCP** (#9722): `simulate_infrastructure_cascade` takes `countries` (up to 10) and returns `data.exposure` with each country's landing cables, distinct landing stations, the chokepoints those cables cross and the share each carries, and cables the cable-health monitor flags `FAULT` or `DEGRADED`. The MCP cable adapter now keeps route geometry, and a cable that lands inside the Red Sea and also on the Indian Ocean or Mediterranean side counts as crossing Bab el-Mandeb or Suez. Before this, `cut_cables_through` for `chokepoint:bab_el_mandeb` or `chokepoint:suez` reported that no cable crossed. No new tool.
+
 - **Five-factor country scorecard REST routes are free** (#9742): `GET /api/scorecard/v1/get-five-factor-scorecard`, `get-bloc-scorecard` and `list-five-factor-scorecards` now return 200 for anonymous and free-account callers — removed from `ENDPOINT_ENTITLEMENTS` (`server/_shared/entitlement-check.ts`) and `PREMIUM_RPC_PATHS` (`src/shared/premium-paths.ts`), and from the widget agent's Pro-only exclusion list (`scripts/_widget-data-policy.cjs`), which now advertises the three routes to the anonymous widget session. The Country Deep Dive panel's five-factor scorecard section no longer shows a Pro lock or resubscribes on auth/entitlement changes; it always loads. The MCP tools `get_five_factor_scorecard` and `list_five_factor_scorecards` are unchanged and still require a WorldMonitor subscription — MCP tool calls authenticate separately from the REST API, and every other MCP data tool besides `get_sources` requires credentials by design (`tests/mcp-free-tier-subset.test.mjs`). Every other derived-analytics dataset in the [Pro Intelligence Suite](docs/pro-intelligence-suite.mdx) stays Pro-gated.
+
+### Security
+
+- **CLI escapes server text before printing it** (npm `worldmonitor` 0.2.2, #9743, #9753): `worldmonitor list` escapes control and bidirectional-override characters in route methods, paths and summaries, and the TUI live view strips control sequences from channel names and labels before writing the mpv banner to raw stdout. A cached live video id must be a bare 11-character YouTube id before it reaches a URL, label or the terminal. The TUI live catalog also gains LiveNOW from FOX (#9691).
+
+## [2.11.6] - 2026-10-25
+
+No changelog entries were recorded for this release.
+
+## [2.11.5] - 2026-10-25
+
+No changelog entries were recorded for this release.
+
+## [2.11.4] - 2026-10-24
+
+### Security
+
+- **SDKs and CLI no longer send the API key to a redirect target** (npm `worldmonitor` 0.2.1, `worldmonitor-sdk` 0.1.2, gem `worldmonitor` 0.1.2, Go `sdk/go` v0.1.2). Go's `net/http`, Python's `urllib` and Node's `fetch` follow redirects and forward custom headers, so a 3xx from a configured endpoint passed `X-WorldMonitor-Key` (or the TUI's session token) to whatever host the `Location` named. Go (MCP and REST), Python (REST) and the CLI/TUI (MCP and REST) now refuse redirects and return the 3xx as an API error, as the Rust crate already did; Ruby's `Net::HTTP` never followed them. `worldmonitor list` still follows the spec URL's apex-to-www redirect but keeps the key only while the redirect stays on the original origin. The TUI also trims trailing slashes from its base URL without a backtracking regex. These releases also ship the Go, Python and Ruby changes since 0.1.1: keyless `get_sources` docs and the Ruby linear trailing-slash trim.
+
+## [2.11.3] - 2026-10-23
+
+### Changed
+
 - **Fire detections summary key for the risk-scores and temporal-anomaly rebuilds** (#9509): `seed-fire-detections` now also publishes `wildfire:fires-summary:v1` (per Tier-1-country fire intensity rows, the pre-cap detection total and the FIRMS observation clock, with `seed-meta:wildfire:fires-summary`) beside the 2-5 MB canonical `wildfire:fires:v1`. The CII build and the temporal-anomalies rebuild read the summary (154 KB for 5,716 detections on 2026-10-21) instead of the canonical key, whose GET measured 1.3-2.1 s from a laptop against the 1.5 s Redis deadline; a timed-out read rejected the whole risk-scores build and failed the temporal content clock closed. The CII fire boost formula is unchanged; it now counts every detection of the fetch instead of the first 10,000 rows of the capped canonical array. While the summary is absent the readers recompute it from the canonical key. The `wildfiresSummary` health probe is softened until the seeder's first publish writes `seed-activated:wildfire:fires-summary`.
 
 - **IOM DTM regions in MCP** (#9014): `get_displacement_data` takes `view: "regions"` and returns the latest survey round of each IOM Displacement Tracking Matrix operation in `dtmRegions`, with IDPs by cause, first-level region and region-to-region route, and IOM DTM attribution. It reads only the DTM snapshot and is stale after 48 hours or when the newest round is over 90 days old, matching `/api/health`. No new tool (#9357).
+
 - **Internal displacement surges in cross-source signals** (#9014): IDMC Internal Displacement Updates now emit `CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE` for up to five countries whose last 30 days reach 5,000 people and three times their monthly average of the previous five months. `detectedAt` is the latest displacement date, because IDMC publishes a median of three weeks late. The CII formula is unchanged.
+
 - **CII formula `v14`: hosting-location cyber data and a country's own military activity no longer score, worldwide** (2026-10-21). The cyber boost (up to 12) is removed: every cyber feed it read (AbuseIPDB, Feodo Tracker, URLhaus, C2Intel, OTX) places the abusive IP, C2 server or malware URL where it is hosted, not the country under attack, so it scored datacenter countries (Oct 20: US 129 rows, China 172, UK 40, against Ukraine 2 and none for Israel, Saudi Arabia or Yemen), and AbuseIPDB's 500 CRITICAL rows vanished whenever its blacklist call failed (cause not logged; the daily request cap is one possibility), moving the UK, France, Germany and the US by up to 12 points overnight. Security now counts only foreign military flights and vessels located in the country, at the v13 weight; own flights followed the operator anywhere in the world, so routine RAF and French training sorties kept the UK, France, Germany and the US at Security 95-100. The cyber seeder also keeps its last good 24h AbuseIPDB list when the blacklist call fails instead of publishing none, so the cyber panel and map stop flapping. `riskScores` health coverage now needs the conflict and news families (`minRecordCount` 2). On Oct 21 live inputs: UK 33 -> 20, France 43 -> 28, Germany 34 -> 20, US 33 -> 21; Saudi Arabia, Yemen, Israel and Syria unchanged; Ukraine, Russia and Iran lose only their hosting-location cyber points and at most two own-military points. `combinedScore` values fall for countries that hosted flagged infrastructure or flew their own aircraft; the risk-score cache key family moves to `risk:scores:sebuf:v14` and emitted `methodology_version` is now `v14`.
+
 - **Cross-border movements and CII formula `v13`**: add separately dated UK daily arrivals and CBP monthly encounters beside UNHCR ODP reports, with source health, country/route API filters, an opt-in MCP movement view, and distinct death markers. Fresh source-confirmed arrival surges add five CII points once per explicitly named country. Stock, encounters, deaths, and stale reports do not trigger this boost. `combinedScore` can rise by five points. The risk-score cache key family moves to `risk:scores:sebuf:v13` and emitted `methodology_version` moves to `v13`. Additional route sources remain blocked by permission or access, so global coverage acceptance is incomplete.
+
 - **CII formula `v12`: a country under attack keeps rising, and recovers once the strikes stop, worldwide** (2026-10-19).
   v11 counted strikes only through a 72h term inside Conflict, which carries 18%
   of the composite, so Saudi Arabia scored 54 on Oct 19 under repeated missile
@@ -53,6 +184,15 @@ All notable changes to World Monitor are documented here.
   for struck countries and down slightly where only the old 72h term had
   counted; the risk-score cache key family moved to `risk:scores:sebuf:v12` and
   emitted `methodology_version` is now `v12`, so clients should re-baseline.
+
+## [2.11.2] - 2026-10-20
+
+No changelog entries were recorded for this release.
+
+## [2.11.1] - 2026-10-19
+
+### Changed
+
 - **CII formula `v11`: a sustained crisis scores, and geo events follow real borders, worldwide** (2026-10-19).
   v10 scored GDELT conflict and protest coverage only against each country's own
   28-day median, so a month-long campaign raised its own norm and read as calm
@@ -70,6 +210,7 @@ All notable changes to World Monitor are documented here.
   Alaska. Strike events carry their `countryCode`. `combinedScore` values move
   both ways; the risk-score cache key family moved to `risk:scores:sebuf:v11`
   and emitted `methodology_version` is now `v11`, so clients should re-baseline.
+
 - **CII formula `v10`: GDELT escalation stands in for ACLED in Conflict and Unrest** (2026-10-19).
   Without ACLED access the ACLED event terms were 0 for every country, so the
   October 2026 Riyadh strikes and France's nationwide riots never reached the
@@ -81,6 +222,7 @@ All notable changes to World Monitor are documented here.
   `combinedScore` values rise for countries in an escalation; the risk-score
   cache key family moved to `risk:scores:sebuf:v10` and emitted
   `methodology_version` is now `v10`, so clients should re-baseline.
+
 - **CII formula `v9`: news counts for every country a headline names** (2026-10-19).
   Top stories in `news:insights:v1` now carry `countryCodes`, and the CII
   information component credits each tracked country in it instead of only the
@@ -90,6 +232,11 @@ All notable changes to World Monitor are documented here.
   `get_news_intelligence` returns `countryCodes` and its `country` filter matches
   any of them. The risk-score cache key family moved to `risk:scores:sebuf:v9`
   and emitted `methodology_version` is now `v9`, so clients should re-baseline.
+
+## [2.11.0] - 2026-10-16
+
+### Changed
+
 - **Forecast `projections` no longer returned** (2026-10-07; #8967).
   `GET /api/forecast/v1/get-forecasts`, the `forecast:predictions:v2` payload, and
   the `get_forecast_predictions` and `get_forecast_case` MCP tools no longer
@@ -118,6 +265,44 @@ All notable changes to World Monitor are documented here.
   **Migration:** pass `video_id` (`videoId` on `/api/youtube/live`) to name a
   video. There is no replacement for channel live detection; Live News and Live
   Webcams play verified streams listed in `src/config/live-video-sources.ts`.
+
+### Security
+
+- **`GET /api/telegram-feed` now requires a dashboard session credential and is no longer publicly cacheable** (#7039). The route served Telegram post bodies to any Origin-less caller (`curl` / server-to-server) and advertised `public, s-maxage=120`, the same hole #6654 closed on `/api/x-feed`. It now runs `validateApiKey` (not `forceKey` — the anonymous `wms_` session is the intended credential) and returns `private, max-age=30` with `Vary` on the credential headers. The route is additionally rate-limited to 60 requests/min/IP, so a freely-minted `wms_` token cannot drive unbounded bulk extraction; the panel falls back to its last good payload instead of blanking when a refresh fails, replacing the `stale-if-error` buffer the public cache used to provide.
+
+## [2.10.0] - 2026-08-13
+
+Versions 2.6.5 to 2.8.0 were never tagged, so the work they shipped is listed here under 2.10.0, the first tagged release that contains it.
+
+### Added
+
+- **Pro Business tier ($49.99/month · $499/year, #5604)** — a commercial-license plan between Pro and the API plans, covering client work, internal tools and reporting. Dashboard data export (CSV, JSON, and a new PDF report) is now an entitlement of the plans that carry data export — Pro Business, both API plans, and Enterprise — instead of being open to every visitor; the export control stays visible and explains what unlocks it. Dashboard tabs are capped when a tab is created (3 Free / 10 Pro / 25 Pro Business) and existing tabs are never pruned. MCP + SDK daily quotas are now plan-driven (50/day on Pro, 250/day on Pro Business). `/pro` moves to a five-plan grid with a personal/commercial axis and an Enterprise band. Pro and Pro Business are separate products, so a Pro subscriber upgrades by cancelling in the billing portal and starting the Pro Business checkout — the app walks through both steps.
+
+- **Global inflation (all countries)** — the Consumer Prices panel gains a **World** tab surfacing IMF WEO official annual CPI inflation for every reporting economy (~195 countries), sorted highest-first, leading with year-over-year period-average inflation and an end-of-period secondary column, plus a country filter and severity colour bands. Reuses the already-hydrated `imfMacro` bootstrap bundle (no new network). Discoverable via CMD+K — typing "inflation", "global inflation", or "inflation by country" lands directly on the tab through the new `panel:consumer-prices@world` deep-link command.
+
+- **Unified OpenAPI bundle** — `docs/api/worldmonitor.openapi.yaml` is now emitted alongside per-service specs, merging every WorldMonitor RPC into a single OpenAPI 3.1 document (190 operations). Powered by sebuf v0.11.1's origin-level bundle support ([SebastienMelki/sebuf#158](https://github.com/SebastienMelki/sebuf/issues/158)). Bumps `SEBUF_VERSION` in the Makefile from v0.7.0 to v0.11.1 — rerun `make install-plugins` after pulling.
+
+- **Route Explorer**: standalone full-screen modal (CMD+K) for planning shipments between any two countries. Includes Current/Alternatives/Land/Impact tabs, keyboard-first navigation, URL state sharing, strategic-product trade data, dependency flags, and free-tier blur with public route highlight (#2980, #2982, #2994, #2996, #2997, #2998)
+
+- US Treasury customs revenue in Trade Policy panel with monthly data, FYTD year-over-year comparison, and revenue spike highlighting (#1663)
+
+- Security advisories gold standard migration: Railway cron seed fetches 24 government RSS feeds hourly, Vercel reads Redis only (#1637)
+
+- CMD+K full panel coverage: all 55 panels now searchable (was 31), including AI forecasts, correlation panels, webcams, displacement, security advisories (#1656)
+
+- Chokepoint transit intelligence with 3 free data sources: IMF PortWatch (vessel transit counts), CorridorRisk (risk intelligence), AISStream (24h crossing counter) (#1560)
+
+- 13 monitored chokepoints (was 6): added Cape of Good Hope, Gibraltar, Bosporus Strait (absorbs Dardanelles), Korea, Dover, Kerch, Lombok (#1560, #1572)
+
+- Expandable chokepoint cards with TradingView lightweight-charts 180-day time-series (tanker vs cargo) (#1560)
+
+- Real-time transit counting with enter+dwell+exit crossing detection, 30min cooldown (#1560)
+
+- PortWatch, CorridorRisk, and transit seed loops on Railway relay (#1560)
+
+- R2 trace storage for forecast debugging with Cloudflare API upload (#1655)
+
+### Changed
 
 - **Corporate intelligence is live; `get-company-enrichment` and
   `list-company-signals` are no longer deprecated** (#5695). Both
@@ -159,6 +344,7 @@ All notable changes to World Monitor are documented here.
   UCDP conflict countries (e.g. UA/PK/MX gain a war floor); the risk-score cache
   key family moved to `risk:scores:sebuf:v8` and emitted `methodology_version` is
   now `v8`, so clients should re-baseline.
+
 - **CII formula `v7`** — score attribution now changes for the second
   gap-closure batch. Coordinate attribution resolves three-way bbox overlaps
   before pairwise border rules, so Punggye-ri maps to KP instead of CN and
@@ -173,6 +359,7 @@ All notable changes to World Monitor are documented here.
   `methodology_version` is now `v7`; clients should re-baseline. Remaining
   coordinate attribution is still a rectangular approximation, not full
   point-in-polygon border geometry.
+
 - **CII formula `v6`** — score attribution now changes as one batch for country
   text, coordinate, and climate anomaly inputs. The seed and server country
   resolvers now agree on token/phrase matching, Rio Grande US/MX border
@@ -184,6 +371,7 @@ All notable changes to World Monitor are documented here.
   `combinedScore` values may shift for affected records, the risk-score cache
   key family moved to `risk:scores:sebuf:v6`, and emitted
   `methodology_version` is now `v6`; clients should re-baseline.
+
 - **CII formula `v5`** — `dynamicScore` is now a signed movement delta in the
   range `-100..100`, derived from a valid CII snapshot from approximately 24
   hours earlier. Positive values mean rising risk, negative values mean falling
@@ -193,6 +381,7 @@ All notable changes to World Monitor are documented here.
   unchanged, the risk-score cache key family moved to `risk:scores:sebuf:v5`,
   and emitted `methodology_version` is now `v5`; clients that previously treated
   `dynamicScore` as a non-negative live score should re-baseline.
+
 - **CII methodology `v4`** — country attribution and source inputs were tightened
   for the Composite Instability Index. Text attribution now uses token
   exact-match / phrase matching, known bounding-box overlaps route through
@@ -201,31 +390,12 @@ All notable changes to World Monitor are documented here.
   Client impact: `combinedScore` values may shift for affected countries, the
   risk-score cache key family moved to `risk:scores:sebuf:v4`, and emitted
   `methodology_version` is now `v4`.
+
 - **CII formula `v3`** — conflict event activity now uses log-scaled calibration before the final component cap, preserving distance between moderate and extreme event volumes. The browser CII path now matches the server displacement log-ramp instead of the old `+4/+8` tiers, and browser news-alert pressure is no longer amplified by per-country `eventMultiplier`. Public `combinedScore` values may shift and `methodology_version` is bumped `v2` → `v3`; clients pinned on it should re-baseline. See `docs/methodology/cii-risk-scores.mdx` (#2457, methodology portions of #3726).
+
 - **CII weights source of truth (#3789, foundation for #2457)** — `baselineRisk` and `eventMultiplier` now come from one shared coefficient table used by both server-side risk scoring and frontend client-side CII rendering. The previous 7-country frontend/server drift was resolved to the published server/API values for AF, EG, IQ, JP, KR, LB and QA. Server/API values were unchanged by this refactor — the v3 `methodology_version` bump above is from the calibration changes, not this source-of-truth move.
+
 - **CII formula `v2`** — the Composite Instability Index `Security` component now scores military flights, military vessels and aviation disruptions in addition to GPS jamming (previously GPS-jamming-only — issue #3738). The composite blend gains `newsUrgencyBoost`, `earthquakeBoost`, `sanctionsBoost` and an AIS-disruption boost; `cyberBoost`/`fireBoost` are now severity-weighted. Public `combinedScore` values shift accordingly and `methodology_version` is bumped `v1` → `v2` — clients pinned on it should re-baseline. See `docs/methodology/cii-risk-scores.mdx` (#3864).
-
-### Security
-
-- **Self-hosted RSS proxy is no longer an open proxy**: in Docker mode (`LOCAL_API_MODE=docker`), the sidecar's `/api/rss-proxy` now enforces the hosted proxy's feed allowlist (`api/_rss-allowed-domain-match.js`) and default ports, and limits each client IP (`X-Real-IP`) to 300 requests a minute. In every mode it stops reading a feed past 5 MiB and runs at most 12 feed fetches at once, with up to 48 more waiting at most 10 seconds each; past that it answers 503. In Docker mode one client (an IPv4 address or IPv6 /64) may hold at most 6 of those fetches, and a fetch stops when its viewer disconnects. Before, nginx's injected local token let any caller who could reach the published port fetch any public host and port through the install and buffer unbounded responses in memory.
-
-### Added
-
-- **Pro Business tier ($49.99/month · $499/year, #5604)** — a commercial-license plan between Pro and the API plans, covering client work, internal tools and reporting. Dashboard data export (CSV, JSON, and a new PDF report) is now an entitlement of the plans that carry data export — Pro Business, both API plans, and Enterprise — instead of being open to every visitor; the export control stays visible and explains what unlocks it. Dashboard tabs are capped when a tab is created (3 Free / 10 Pro / 25 Pro Business) and existing tabs are never pruned. MCP + SDK daily quotas are now plan-driven (50/day on Pro, 250/day on Pro Business). `/pro` moves to a five-plan grid with a personal/commercial axis and an Enterprise band. Pro and Pro Business are separate products, so a Pro subscriber upgrades by cancelling in the billing portal and starting the Pro Business checkout — the app walks through both steps.
-- **Global inflation (all countries)** — the Consumer Prices panel gains a **World** tab surfacing IMF WEO official annual CPI inflation for every reporting economy (~195 countries), sorted highest-first, leading with year-over-year period-average inflation and an end-of-period secondary column, plus a country filter and severity colour bands. Reuses the already-hydrated `imfMacro` bootstrap bundle (no new network). Discoverable via CMD+K — typing "inflation", "global inflation", or "inflation by country" lands directly on the tab through the new `panel:consumer-prices@world` deep-link command.
-- **Unified OpenAPI bundle** — `docs/api/worldmonitor.openapi.yaml` is now emitted alongside per-service specs, merging every WorldMonitor RPC into a single OpenAPI 3.1 document (190 operations). Powered by sebuf v0.11.1's origin-level bundle support ([SebastienMelki/sebuf#158](https://github.com/SebastienMelki/sebuf/issues/158)). Bumps `SEBUF_VERSION` in the Makefile from v0.7.0 to v0.11.1 — rerun `make install-plugins` after pulling.
-- **Route Explorer**: standalone full-screen modal (CMD+K) for planning shipments between any two countries. Includes Current/Alternatives/Land/Impact tabs, keyboard-first navigation, URL state sharing, strategic-product trade data, dependency flags, and free-tier blur with public route highlight (#2980, #2982, #2994, #2996, #2997, #2998)
-- US Treasury customs revenue in Trade Policy panel with monthly data, FYTD year-over-year comparison, and revenue spike highlighting (#1663)
-- Security advisories gold standard migration: Railway cron seed fetches 24 government RSS feeds hourly, Vercel reads Redis only (#1637)
-- CMD+K full panel coverage: all 55 panels now searchable (was 31), including AI forecasts, correlation panels, webcams, displacement, security advisories (#1656)
-- Chokepoint transit intelligence with 3 free data sources: IMF PortWatch (vessel transit counts), CorridorRisk (risk intelligence), AISStream (24h crossing counter) (#1560)
-- 13 monitored chokepoints (was 6): added Cape of Good Hope, Gibraltar, Bosporus Strait (absorbs Dardanelles), Korea, Dover, Kerch, Lombok (#1560, #1572)
-- Expandable chokepoint cards with TradingView lightweight-charts 180-day time-series (tanker vs cargo) (#1560)
-- Real-time transit counting with enter+dwell+exit crossing detection, 30min cooldown (#1560)
-- PortWatch, CorridorRisk, and transit seed loops on Railway relay (#1560)
-- R2 trace storage for forecast debugging with Cloudflare API upload (#1655)
-
-### Changed
 
 - **Sebuf API migration (#3207)** — scenario + supply-chain endpoints migrated to the typed sebuf contract. RPC URLs now derive from method names; the five renamed v1 URLs remain live as thin aliases so existing integrations keep working:
   - `/api/scenario/v1/run` → `/api/scenario/v1/run-scenario`
@@ -238,23 +408,27 @@ All notable changes to World Monitor are documented here.
 
 - `POST /api/scenario/v1/run-scenario` now returns `200 OK` instead of the pre-migration `202 Accepted` on successful enqueue. sebuf's HTTP annotations don't support per-RPC status codes. Branch on response body `status === "pending"` instead of `response.status === 202`. `statusUrl` is preserved.
 
-### Security
-
-- **CLI escapes server text before printing it** (npm `worldmonitor` 0.2.2, #9743, #9753): `worldmonitor list` escapes control and bidirectional-override characters in route methods, paths and summaries, and the TUI live view strips control sequences from channel names and labels before writing the mpv banner to raw stdout. A cached live video id must be a bare 11-character YouTube id before it reaches a URL, label or the terminal. The TUI live catalog also gains LiveNOW from FOX (#9691).
-- **SDKs and CLI no longer send the API key to a redirect target** (npm `worldmonitor` 0.2.1, `worldmonitor-sdk` 0.1.2, gem `worldmonitor` 0.1.2, Go `sdk/go` v0.1.2). Go's `net/http`, Python's `urllib` and Node's `fetch` follow redirects and forward custom headers, so a 3xx from a configured endpoint passed `X-WorldMonitor-Key` (or the TUI's session token) to whatever host the `Location` named. Go (MCP and REST), Python (REST) and the CLI/TUI (MCP and REST) now refuse redirects and return the 3xx as an API error, as the Rust crate already did; Ruby's `Net::HTTP` never followed them. `worldmonitor list` still follows the spec URL's apex-to-www redirect but keeps the key only while the redirect stays on the original origin. The TUI also trims trailing slashes from its base URL without a backtracking regex. These releases also ship the Go, Python and Ruby changes since 0.1.1: keyless `get_sources` docs and the Ruby linear trailing-slash trim.
-- **`GET /api/telegram-feed` now requires a dashboard session credential and is no longer publicly cacheable** (#7039). The route served Telegram post bodies to any Origin-less caller (`curl` / server-to-server) and advertised `public, s-maxage=120`, the same hole #6654 closed on `/api/x-feed`. It now runs `validateApiKey` (not `forceKey` — the anonymous `wms_` session is the intended credential) and returns `private, max-age=30` with `Vary` on the credential headers. The route is additionally rate-limited to 60 requests/min/IP, so a freely-minted `wms_` token cannot drive unbounded bulk extraction; the panel falls back to its last good payload instead of blanking when a refresh fails, replacing the `stale-if-error` buffer the public cache used to provide.
-- CDN-Cache-Control header now only set for trusted origins (worldmonitor.app, Vercel previews, Tauri); no-origin server-side requests always reach the edge function so `validateApiKey` can run, closing a potential cache-bypass path for external scrapers
-- **Shipping v2 webhook tenant isolation (#3242)** — `POST /api/v2/shipping/webhooks` (register) and `GET /api/v2/shipping/webhooks` (list) now enforce `validateApiKey(req, { forceKey: true })`, matching the sibling `[subscriberId]{,/[action]}` routes and the documented contract in `docs/api-shipping-v2.mdx`. Without this gate, a Clerk-authenticated pro user with no API key would fall through `callerFingerprint()` to the shared `'anon'` bucket and see/overwrite webhooks owned by other `'anon'`-bucket tenants.
-
 ### Fixed
 
 - Trade Policy panel WTO gate changed from panel-wide to per-tab, so Revenue tab works on desktop without WTO API key (#1663)
+
 - Conflict-intel seed succeeds without ACLED credentials by accepting empty events when humanitarian/PizzINT data is available (#1651)
+
 - Seed-forecasts crash from top-level @aws-sdk/client-s3 import resolved with lazy dynamic import (#1654)
+
 - Bootstrap desktop timeouts restored (5s/8s) while keeping aggressive web timeouts (1.2s/1.8s) (#1653)
+
 - Service worker navigation reverted to NetworkOnly to prevent stale HTML caching on deploy (#1653)
+
 - Railway seed watch paths fixed for 5 services (seed-insights, seed-unrest-events, seed-prediction-markets, seed-infra, seed-gpsjam)
+
 - PortWatch ArcGIS URL, field names, and chokepoint name mappings (#1572)
+
+### Security
+
+- CDN-Cache-Control header now only set for trusted origins (worldmonitor.app, Vercel previews, Tauri); no-origin server-side requests always reach the edge function so `validateApiKey` can run, closing a potential cache-bypass path for external scrapers
+
+- **Shipping v2 webhook tenant isolation (#3242)** — `POST /api/v2/shipping/webhooks` (register) and `GET /api/v2/shipping/webhooks` (list) now enforce `validateApiKey(req, { forceKey: true })`, matching the sibling `[subscriberId]{,/[action]}` routes and the documented contract in `docs/api-shipping-v2.mdx`. Without this gate, a Clerk-authenticated pro user with no API key would fall through `callerFingerprint()` to the shared `'anon'` bucket and see/overwrite webhooks owned by other `'anon'`-bucket tenants.
 
 ## [2.6.1] - 2026-03-11
 

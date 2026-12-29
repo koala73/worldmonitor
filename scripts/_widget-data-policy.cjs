@@ -163,12 +163,12 @@ const RPCS = [
   { path: "/api/economic/v1/get-oil-inventories", group: "Energy & Commodities", params: "", holds: "US crude, SPR and gas stocks (8 weekly points each), EU gas storage, IEA stocks, refinery data" },
   { path: "/api/intelligence/v1/get-country-energy-profile", group: "Energy & Commodities", params: "country_code (ISO2, required)", holds: "Energy mix shares (coal, gas, oil, nuclear, renewables), import share, gas storage, power price" },
   { path: "/api/intelligence/v1/get-country-port-activity", group: "Energy & Commodities", params: "country_code (ISO2, required)", holds: "A country's ports: tanker calls in 30 days, trend %, import/export tanker DWT, anomaly flag" },
-  { path: "/api/intelligence/v1/compute-energy-shock", group: "Energy & Commodities", params: "country_code (ISO2), chokepoint_id (e.g. hormuz), disruption_pct (0-100), fuel_mode (oil|gas|both)", holds: "Modelled supply shortfall if a chokepoint is disrupted: crude loss kb/d, product deficits, cover days" },
   { path: "/api/conflict/v1/list-acled-events", group: "Conflict & Security", params: "country (ISO2), start, end (epoch ms)", holds: "ACLED conflict events: event type, country, location, date, fatalities" },
   { path: "/api/conflict/v1/list-ucdp-events", group: "Conflict & Security", params: "country (ISO2)", holds: "~2,300 UCDP conflict events (vs 150 in ucdpEvents): date, country, sides, deaths, violence type" },
   { path: "/api/conflict/v1/get-humanitarian-summary", group: "Conflict & Security", params: "country_code (ISO2, required)", holds: "Country conflict summary: event count, political violence events, fatalities, demonstrations, period" },
   { path: "/api/intelligence/v1/get-country-risk", group: "Conflict & Security", params: "country_code (ISO2, required)", holds: "One country's instability index with components, travel advisory level, sanctions count" },
   { path: "/api/intelligence/v1/list-oref-alerts", group: "Conflict & Security", params: "mode (MODE_HISTORY for recent waves; default active alerts)", holds: "Israel red alerts (sirens): active alerts by locality and type, recent alert waves, 24h count" },
+  { path: "/api/intelligence/v1/list-ukraine-alerts", group: "Conflict & Security", params: "none", holds: "Ukraine per-oblast air-raid alerts (Ubilling), excluding 2022 standing alerts, with stale/frozen feed status" },
   { path: "/api/military/v1/get-usni-fleet-report", group: "Conflict & Security", params: "", holds: "Latest USNI fleet tracker: ships deployed/underway, carrier strike groups, 35 vessels by region" },
   { path: "/api/military/v1/list-defense-patents", group: "Conflict & Security", params: "cpc_code (e.g. H04B), assignee, limit (default 20, max 100)", holds: "Recent defense/dual-use patent filings: title, date, assignee, CPC category, url" },
   { path: "/api/intelligence/v1/list-satellites", group: "Conflict & Security", params: "country (optional)", holds: "~98 military and intelligence satellites: name, country, type (SAR…), TLE orbit lines" },
@@ -207,6 +207,7 @@ const RPCS = [
 const EXCLUDED_BOOTSTRAP_KEYS = {
   gridDisruptionClock: 'Regional outage reports require source times and coverage for comparison. See the Grid disruption clock.',
   ukmtoIncidents: 'Publisher claims requiring source attribution and freshness; use the UKMTO panel',
+  cyberIncidents: 'Reported attacks extracted from headlines; each needs its source link. Use the Cyber Incidents map layer',
   iranEvents: "Disabled in production (IRAN_EVENTS_ENABLED off); returns nothing",
   liveVideoResolved: "Internal: live-video channel to video-ID map",
   sharedFxRates: "Internal FX conversion table used by other panels",
@@ -228,6 +229,7 @@ const EXCLUDED_BOOTSTRAP_KEYS = {
 const EXCLUDED_RPC_ROUTES = {
   '/api/cyber/v1/get-network-info': 'Opt-in passive lookup for an arbitrary public IP; requires provider authorization and attribution in the Cyber Threat popup',
   '/api/maritime/v1/list-ukmto-incidents': 'Publisher claims requiring source attribution and freshness; use the UKMTO panel',
+  '/api/supply-chain/v1/get-hormuz-monitor': 'Hormuz bypass and Gulf of Oman STS overlay requiring CC BY 4.0 attribution; use the Hormuz Tracker panel or Energy Atlas map',
   "/api/displacement/v1/get-cross-border-movements": "Requires source attribution and per-source freshness; use the cross-border displacement panel",
   "/api/intelligence/v1/get-country-history": "Daily archive is planned and activation-gated; use the country history panel after activation",
   "/api/intelligence/v1/get-country-signal-observations": "Requires an authenticated country panel; unavailable to the anonymous widget session",
@@ -294,14 +296,21 @@ const EXCLUDED_RPC_ROUTES = {
   "/api/infrastructure/v1/get-cable-health": "Returned empty (cables {}) in production",
   "/api/infrastructure/v1/get-ip-geo": "Blocked by relay widget endpoint policy",
   "/api/infrastructure/v1/get-temporal-baseline": "Internal anomaly-detection baseline",
+  "/api/infrastructure/v1/list-internet-connectivity": "IODA reachability for the Internet Disruptions panel; per-country bands, not a widget series",
   "/api/infrastructure/v1/list-internet-ddos-attacks": "Same data as bootstrap key ddosAttacks",
   "/api/infrastructure/v1/list-internet-outages": "Same data as bootstrap key outages",
   "/api/infrastructure/v1/list-internet-traffic-anomalies": "Same data as bootstrap key trafficAnomalies",
   "/api/infrastructure/v1/list-service-statuses": "Same data as bootstrap key serviceStatuses",
+  "/api/investigations/v1/get-investigation": "Living investigations dossier route (War Room surface)",
+  "/api/investigations/v1/get-investigation-user-state": "Pro-only account-private War Room state (401 for anonymous widget session)",
+  "/api/investigations/v1/get-sensor-health": "Living investigations sensor health telemetry (internal/War Room only)",
+  "/api/investigations/v1/list-investigations": "Living investigations index route (War Room surface)",
+  "/api/investigations/v1/list-zero-day-sensors": "Living investigations sensor telemetry list (internal/War Room only)",
   "/api/infrastructure/v1/list-temporal-anomalies": "Same data as internal temporalAnomalies key; usually empty",
   "/api/infrastructure/v1/reverse-geocode": "Utility: lat/lon to country lookup",
   "/api/infrastructure/v1/search-place": "Utility: place name to coordinates lookup for the satellite pass search",
   "/api/intelligence/v1/classify-event": "Pro-only (401 for the anonymous widget session)",
+  "/api/intelligence/v1/compute-energy-shock": "Pro-only (401 for the anonymous widget session)",
   "/api/intelligence/v1/get-china-decision-signals": "Same data as bootstrap key chinaDecisionSignals",
   "/api/intelligence/v1/get-country-coverage": "Pro-only (401 for the anonymous widget session)",
   "/api/intelligence/v1/get-country-intel-brief": "Pro-only (401 for the anonymous widget session)",
@@ -328,7 +337,7 @@ const EXCLUDED_RPC_ROUTES = {
   "/api/market/v1/get-sector-summary": "Same data as bootstrap key sectors (period param ignored)",
   "/api/market/v1/get-stock-analysis-history": "Pro-only (401 for the anonymous widget session)",
   "/api/market/v1/list-ai-tokens": "Same data as bootstrap key aiTokens",
-  "/api/market/v1/list-commodity-quotes": "Same data as bootstrap key commodityQuotes",
+  "/api/market/v1/list-commodity-quotes": "Same quotes as bootstrap key commodityQuotes (uncapped 5-minute intraday sparklines; bootstrap caps sparklines at 96 points)",
   "/api/market/v1/list-crypto-sectors": "Same data as bootstrap key cryptoSectors",
   "/api/market/v1/list-defi-tokens": "Same data as bootstrap key defiTokens",
   "/api/market/v1/list-etf-flows": "Same data as bootstrap key etfFlows",
@@ -348,6 +357,9 @@ const EXCLUDED_RPC_ROUTES = {
   "/api/news/v1/list-label-changes": "Trust-page label history (#9093), not a widget data source",
   "/api/news/v1/list-media-perspective": "Coverage grouped by outlet country and audience for agents (get_media_perspective), not a widget data source",
   "/api/news/v1/list-news-pool": "Several editions and languages merged for agents (get_news_clusters, extract_entities), not a widget data source",
+  "/api/incidents/v1/list-incidents": "Pro-only unified public safety incident feed (#12538); 401 for the anonymous widget session",
+  "/api/incidents/v1/list-incident-changes": "Pro-only incremental incident sync stream (#12538); requires a sync checkpoint",
+  "/api/incidents/v1/get-incident-coverage": "Pro-only country incident coverage and freshness breakdown (#12538)",
   "/api/news/v1/list-source-items": "Cached items of a panel's enabled sources below the digest category cap (#9796), not a widget data source",
   "/api/news/v1/list-sent-alerts": "Account-private alert history for the dashboard search; needs a signed-in Pro account (401 for the anonymous widget session)",
   "/api/news/v1/search-fact-checks": "Fact-check citations for /verify and verify_claim (#9094), not a widget data source",
@@ -421,7 +433,7 @@ const byGroup = (entries, line) => GROUPS
 const WIDGET_DATA_CATALOG = `## Option 1 — Bootstrap (pre-seeded, instant, matches dashboard panels exactly)
 Use: /api/bootstrap?keys=<key> (comma-separate several keys) — response shape: { data: { <key>: <array or object> } }
 PREFER this over RPCs whenever a key matches the user's topic.
-Quote keys (marketQuotes, commodityQuotes, cryptoQuotes, gulfQuotes) hold the current price, change % and a sparkline of recent prices with no dates; its interval varies by source (today's intraday ticks or the last few daily closes), so it is not a dated history; for dated daily closes use /api/market/v1/get-price-history (not crypto). commodityQuotes also carries sparklineStartAt, the first bar's time, and sparklineIntervalSeconds: 300 for the last 24 hours in 5-minute bars, 86400 for daily closes. Add params.symbols (comma-separated) to return only those quotes. commodityQuotes symbols: GC=F gold, SI=F silver, HG=F copper, PL=F platinum, PA=F palladium, CL=F WTI, BZ=F Brent, NG=F natural gas, TTF=F EU gas, ZW=F wheat, ZC=F corn, KC=F coffee, plus FX pairs such as EURUSD=X and USDJPY=X.
+Quote keys (marketQuotes, commodityQuotes, cryptoQuotes, gulfQuotes) hold the current price, change % and a sparkline of recent prices with no dates; its interval varies by source (today's intraday ticks or the last few daily closes), so it is not a dated history; for dated daily closes use /api/market/v1/get-price-history (not crypto). commodityQuotes also carries sparklineStartAt, the first bar's time, and sparklineIntervalSeconds: on /api/bootstrap intraday sparklines are capped at up to 96 points with sparklineIntervalSeconds scaled accordingly (e.g. 900 for 15-minute bars over 24 hours, 300 or 600 for shorter sessions, 86400 for daily closes). Add params.symbols (comma-separated) to return only those quotes. commodityQuotes symbols: GC=F gold, SI=F silver, HG=F copper, PL=F platinum, PA=F palladium, CL=F WTI, BZ=F Brent, NG=F natural gas, TTF=F EU gas, ZW=F wheat, ZC=F corn, KC=F coffee, plus FX pairs such as EURUSD=X and USDJPY=X.
 
 ${byGroup(BOOTSTRAP, entry => `- ${entry.key}: ${entry.holds}`)}
 

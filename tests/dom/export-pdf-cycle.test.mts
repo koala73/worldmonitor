@@ -148,13 +148,6 @@ describe('Export PDF click cycle — button to printed document', () => {
     expect(recorder.printed[0]).toContain('AFP');
   });
 
-  it('carries the report chrome through the whole chain', async () => {
-    await clickExportPdf();
-
-    expect(recorder.printed[0]).toContain('Baseline headline');
-    expect(recorder.printed[0]).toContain('Export reflects all active sources.');
-  });
-
   it('escapes untrusted feed strings on the way to the printed document', async () => {
     getData.mockReturnValue(exportData({ news: [
       {

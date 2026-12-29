@@ -9,14 +9,14 @@ import {
 import { SITE_VARIANT } from '@/config/variant';
 import { isLayerExecutable, sanitizeLayersForVariant } from '@/config/map-layer-definitions';
 import type { RendererKind, MapVariant } from '@/config/map-layer-definitions';
+import { isStockResearchPath } from '@/features/stock-research/stock-research-route';
 import {
+  MISSION_PRESET_STORAGE_KEY,
   type MissionPresetId,
   parseMissionPresetId,
 } from '../../shared/mission-domain';
 
-export type { MissionPresetId } from '../../shared/mission-domain';
-
-export const MISSION_PRESET_STORAGE_KEY = 'worldmonitor-mission-preset-v1';
+export { MISSION_PRESET_STORAGE_KEY, type MissionPresetId } from '../../shared/mission-domain';
 export const MISSION_PRESET_DISMISSED_KEY = 'worldmonitor-mission-preset-dismissed-v1';
 
 export type MissionMapView = 'global' | 'america' | 'mena' | 'eu' | 'asia' | 'latam' | 'africa' | 'oceania';
@@ -64,11 +64,27 @@ export interface ResetMissionPresetState {
   mapLayers: MapLayers;
 }
 
+const IGNORABLE_MISSION_PROMPT_PARAMS = new Set([
+  'ref',
+  'wm_referral',
+  'lang',
+  'fbclid',
+  'gclid',
+  'msclkid',
+  'twclid',
+  'ttclid',
+  'dclid',
+  'wbraid',
+  'gbraid',
+  'mc_cid',
+  'mc_eid',
+]);
+
 export const MISSION_PRESETS: readonly MissionPreset[] = [
   {
     id: 'crisis-desk',
-    label: 'Crisis Desk',
-    shortLabel: 'Crisis',
+    label: 'Crisis & Security',
+    shortLabel: 'Crisis & Security',
     description: 'Conflict, posture, instability, and live intelligence.',
     icon: '!',
     view: 'mena',
@@ -184,8 +200,8 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
   },
   {
     id: 'osint-newsroom',
-    label: 'News Seeker',
-    shortLabel: 'News',
+    label: 'Breaking World News',
+    shortLabel: 'Breaking World News',
     description: 'Breaking news, source context, webcams, advisories, and social signal.',
     icon: 'N',
     view: 'global',
@@ -223,8 +239,8 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
   },
   {
     id: 'macro-market-watch',
-    label: 'Stock Geek',
-    shortLabel: 'Stocks',
+    label: 'Markets & Macro',
+    shortLabel: 'Markets & Macro',
     description: 'Stocks, market breadth, earnings, macro signals, and event context.',
     icon: '$',
     view: 'america',
@@ -371,8 +387,8 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
   },
   {
     id: 'country-watcher',
-    label: 'Country Watcher',
-    shortLabel: 'Watch',
+    label: 'Track a Country',
+    shortLabel: 'Track a Country',
     description: 'Track the countries you care about — instability, sanctions, displacement, and risk in one view.',
     icon: '◉',
     view: 'global',
@@ -485,6 +501,39 @@ export function isMissionPresetAvailableForVariant(
 
 export function getMissionPresetsForVariant(variant: string = SITE_VARIANT): readonly MissionPreset[] {
   return MISSION_PRESETS.filter((preset) => isMissionPresetAvailableForVariant(preset, variant));
+}
+
+/**
+ * Returns true when the arrival URL carries no deep-link parameters, pathname,
+ * or share fragment. Campaign, referral, ad-click, and locale params (`utm_*`,
+ * `ref`, `wm_referral`, `lang`, `fbclid`, `gclid`, etc.) are ignored so
+ * arriving from email or search links still shows the first-visit prompt, while
+ * explicit deep links (`c`, `country`, `chokepoint`, `settings`, `q`,
+ * `lat`/`lon`, `embed`, `wm_checkout`, `billing`, `checkoutProduct`, `view`,
+ * `zoom`, `layers`, `/stocks/...`, `#orbital=...`, etc.) suppress auto-opening.
+ */
+export function isMissionPromptUrlEligible(
+  search: string,
+  options?: { pathname?: string; hash?: string },
+): boolean {
+  if (options?.pathname && isStockResearchPath(options.pathname)) {
+    return false;
+  }
+  if (options?.hash && /(?:^|[#&])orbital=/i.test(options.hash)) {
+    return false;
+  }
+  const trimmed = search.trim();
+  if (!trimmed || trimmed === '?') return true;
+  const params = new URLSearchParams(trimmed);
+  for (const key of params.keys()) {
+    const normalized = key.trim().toLowerCase();
+    if (!normalized) continue;
+    if (normalized.startsWith('utm_') || IGNORABLE_MISSION_PROMPT_PARAMS.has(normalized)) {
+      continue;
+    }
+    return false;
+  }
+  return true;
 }
 
 export function loadStoredMissionPreset(variant: string = SITE_VARIANT): MissionPreset | null {

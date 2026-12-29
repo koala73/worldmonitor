@@ -467,6 +467,27 @@ export interface OrefWave {
   timestampMs: number;
 }
 
+export interface ListUkraineAlertsRequest {
+}
+
+export interface ListUkraineAlertsResponse {
+  available: boolean;
+  unavailableReason: string;
+  alerts: UkraineOblastAlert[];
+  source: string;
+  feedTimestampMs: number;
+  fetchedAtMs: number;
+  totalMonitoredOblasts: number;
+}
+
+export interface UkraineOblastAlert {
+  id: string;
+  name: string;
+  nameUk: string;
+  changedAtMs: number;
+  held: boolean;
+}
+
 export interface ListTelegramFeedRequest {
   limit: number;
   topic: string;
@@ -1079,6 +1100,7 @@ export interface CountryPortActivityResponse {
   fetchedAt: string;
   available: boolean;
   stale: boolean;
+  dataAsOf: string;
 }
 
 export interface PortActivityEntry {
@@ -1092,6 +1114,8 @@ export interface PortActivityEntry {
   exportTankerDwt: number;
   anomalySignal: boolean;
   prevTankerCalls30d?: number;
+  importTankerTonnes: number;
+  exportTankerTonnes: number;
 }
 
 export interface GetChinaDecisionSignalsRequest {
@@ -1369,6 +1393,7 @@ export interface GetIntelTimelineRequest {
   to: number;
   limit: number;
   cursor?: string;
+  region?: string;
 }
 
 export interface GetIntelTimelineResponse {
@@ -1476,6 +1501,7 @@ export interface IntelligenceServiceHandler {
   listSatellites(ctx: ServerContext, req: ListSatellitesRequest): Promise<ListSatellitesResponse>;
   listGpsInterference(ctx: ServerContext, req: ListGpsInterferenceRequest): Promise<ListGpsInterferenceResponse>;
   listOrefAlerts(ctx: ServerContext, req: ListOrefAlertsRequest): Promise<ListOrefAlertsResponse>;
+  listUkraineAlerts(ctx: ServerContext, req: ListUkraineAlertsRequest): Promise<ListUkraineAlertsResponse>;
   listTelegramFeed(ctx: ServerContext, req: ListTelegramFeedRequest): Promise<ListTelegramFeedResponse>;
   listXFeed(ctx: ServerContext, req: ListXFeedRequest): Promise<ListXFeedResponse>;
   getCompanyEnrichment(ctx: ServerContext, req: GetCompanyEnrichmentRequest): Promise<GetCompanyEnrichmentResponse>;
@@ -2106,6 +2132,43 @@ export function createIntelligenceServiceRoutes(
 
           const result = await handler.listOrefAlerts(ctx, body);
           return new Response(JSON.stringify(result as ListOrefAlertsResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/intelligence/v1/list-ukraine-alerts",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const body = {} as ListUkraineAlertsRequest;
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.listUkraineAlerts(ctx, body);
+          return new Response(JSON.stringify(result as ListUkraineAlertsResponse), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });
@@ -3092,6 +3155,7 @@ export function createIntelligenceServiceRoutes(
             to: Number(params.get("to") ?? "0"),
             limit: Number(params.get("limit") ?? "0"),
             cursor: params.get("cursor") ?? "",
+            region: params.get("region") ?? "",
           };
           if (options?.validateRequest) {
             const bodyViolations = options.validateRequest("getIntelTimeline", body);

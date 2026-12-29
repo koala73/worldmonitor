@@ -12,6 +12,9 @@ import type {
 import { ApiError, ValidationError } from '../../../../src/generated/server/worldmonitor/leads/v1/service_server';
 import { getClientIp, verifyTurnstile } from '../../../_shared/turnstile';
 import { EMAIL_ACCENT, emailCard, emailFactRow, emailFacts, emailFrame, emailHeading } from '../../../../shared/email-frame';
+import { FREE_EMAIL_DOMAINS } from '../../../../shared/free-email-domains';
+
+export { FREE_EMAIL_DOMAINS };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // RFC 5321 path limit. Checked before EMAIL_RE, which backtracks
@@ -20,19 +23,6 @@ const MAX_EMAIL = 254;
 const PHONE_RE = /^[+(]?\d[\d\s()./-]{4,23}\d$/;
 const MAX_FIELD = 500;
 const MAX_MESSAGE = 2000;
-
-export const FREE_EMAIL_DOMAINS = new Set<string>([
-  'gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.fr', 'yahoo.co.uk', 'yahoo.co.jp',
-  'hotmail.com', 'hotmail.fr', 'hotmail.co.uk', 'outlook.com', 'outlook.fr',
-  'live.com', 'live.fr', 'msn.com', 'aol.com', 'icloud.com', 'me.com', 'mac.com',
-  'protonmail.com', 'proton.me', 'mail.com', 'zoho.com', 'yandex.com', 'yandex.ru',
-  'gmx.com', 'gmx.net', 'gmx.de', 'web.de', 'mail.ru', 'inbox.com',
-  'fastmail.com', 'tutanota.com', 'tuta.io', 'hey.com',
-  'qq.com', '163.com', '126.com', 'sina.com', 'foxmail.com',
-  'rediffmail.com', 'ymail.com', 'rocketmail.com',
-  'wanadoo.fr', 'free.fr', 'laposte.net', 'orange.fr', 'sfr.fr',
-  't-online.de', 'libero.it', 'virgilio.it',
-]);
 
 function escapeHtml(str: string): string {
   return str

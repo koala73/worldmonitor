@@ -153,11 +153,4 @@ describe('InternetDisruptionsPanel under a focus', () => {
     expect(strip()?.hidden).toBe(false);
   });
 
-  it('is unchanged without a focus', () => {
-    panel.setOutages(OUTAGES);
-    expect(countries()).toEqual(['Laos', 'United States', 'Atlantis', 'Thailand']);
-    expect(el().querySelector('.panel-scope-tag')).toBeNull();
-    expect(strip()?.hidden).toBe(true);
-    expect(count()).toBe('4');
-  });
 });

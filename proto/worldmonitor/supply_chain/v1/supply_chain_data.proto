@@ -157,6 +157,20 @@ message ChokepointInfo {
   // True when the AIS snapshot source returned a valid response; owns
   // ais_disruptions and congestion_level. A missing value fails closed.
   bool ais_snapshot_available = 18;
+  ChokepointLiveMonitor live_monitor = 19;
+}
+
+message ChokepointLiveMonitor {
+  // 24h in/N.
+  int32 in_24h = 1;
+  // 24h out/S.
+  int32 out_24h = 2;
+  // 7d oil mb/d.
+  double oil_7d = 3;
+  // 7d bypass mb/d.
+  double bypass_7d = 4;
+  // 24h dark out.
+  int32 dark_out = 5;
 }
 
 message DirectionalDwt {

@@ -28,7 +28,6 @@ const canonicalizeCountryCode = code => code.toUpperCase();
 const throwIfWebMcpAborted = signal => { signal?.throwIfAborted(); };
 const raceWebMcpAbort = promise => promise;
 const trackCountryBriefOpened = () => {};
-const getChinaDecisionSignalsData = async () => ({});
 const projectChinaCountrySummary = () => ({groups: []});
 const CHINA_DECISION_SIGNAL_GROUP_IDS = [];
 const t = key => key;
@@ -37,10 +36,12 @@ const effectivePubDateMs = () => 0;
 const getCountryCentroid = () => null;
 const ME_STRIKE_BOUNDS = {};
 const preloadCountryGeometry = async () => {};
+const isCountryGeometryLoaded = () => true;
 const preloadMilitaryBases = async () => [];
 const preloadInfrastructureTables = async () => {};
 const getSignalAggregator = async () => ({ getCountryClusters: () => [], getRegionalConvergence: () => [] });
 const collectBriefSources = () => [];
+const briefContextHeadlines = items => items.map(item => item.title);
 const isHeadlineMemoryEnabled = () => false;
 const mlWorker = { isAvailable: false };
 const getActiveFrameworkForPanel = () => null;
@@ -60,8 +61,11 @@ export { CountryBriefController };
       '@/utils/country-codes': 'export const iso2ToIso3 = value => value, iso2ToUnCode = value => value, iso2ToComtradeReporterCode = value => value;',
       '@/services/runtime': 'export const toApiUrl = value => value;',
       '@/services/aviation': 'export const fetchFlightDelays = async () => [];',
+      '@/services/ukraine-alerts': 'export const fetchUkraineAlerts = async () => ({ available: false, unavailableReason: "test", alerts: [], source: "", feedTimestampMs: 0, fetchedAtMs: 0, totalMonitoredOblasts: 24 });',
       '@/services/country-coverage': 'export async function fetchCountryCoverage() { return {headlines: [], timelineEvents: []}; }',
       '@/app/orbital-watch': 'export const openOrbitalWatch = () => {};',
+      '@/services/china-decision-signals': 'export const getChinaDecisionSignalsData = async () => ({});',
+      '@/services/infrastructure-cascade': 'export const buildDependencyGraph = () => ({ nodes: new Map(), edges: [], outgoing: new Map(), incoming: new Map() });',
       '@/components/CountryDeepDivePanel': 'export const CountryDeepDivePanel = class { constructor() { return globalThis.__ciiPresentationTest.makePanel(); } };',
     };
     builder.onResolve({ filter: /^@\// }, args => args.path in stubs
@@ -91,6 +95,9 @@ async function fixture(run, { initial = score(), realController = false } = {}) 
   CountryIntelManager.isCountryHeadline = () => false;
   CountryIntelManager.getCountrySearchTerms = () => [];
   CountryIntelManager.firstMentionPosition = () => Infinity;
+  CountryIntelManager.isCountryMentioned = () => false;
+  CountryIntelManager.getCountryHeadlineNames = country => [country];
+  CountryIntelManager.getCountryHeadlineContextTerms = () => [];
   state.makePanel = () => {
     const panel = harness.createPanel();
     for (const name of ['updateSignalDetails', 'updateMilitaryActivity', 'updateSignals', 'updateChinaCountrySummary', 'updateNews', 'updateInfrastructure', 'updateBrief', 'updateCountryFacts', 'updateEnergyProfile', 'updateMaritimeActivity', 'updateMarkets', 'updateHousingCycle', 'setSectionFailure', 'setSectionCoverage']) panel[name] = () => {};
@@ -269,6 +276,18 @@ test('R14: olderRefresh pending same-country opening preserves current callbacks
     old.stock(stock); fixtureState.check(68); assert.ok(fixtureState.rows().some(indicator => indicator.label === 'Stock Index'));
     fixtureState.scores.CN = score(75); pending.resolve({}); await opening; fixtureState.check(75);
     old.imf(imf); fixtureState.check(75); assert.ok(!fixtureState.rows().some(indicator => indicator.label === 'Real GDP Growth'));
+  });
+});
+test('a refresh that rebuilds signal rows keeps the stock row', async () => {
+  await fixture(async fixtureState => {
+    await fixtureState.open(); fixtureState.hydrations[0].stock(stock);
+    fixtureState.manager.buildFallbackSignalLines = (_score, _signals, _name, context) => (context.stockIndex ? [context.stockIndex] : []);
+    fixtureState.ctx.countryBriefPage.isSignalRowsBrief = () => true;
+    await fixtureState.refresh(score(68));
+    assert.equal(fixtureState.briefPayloads.at(-1).brief, 'Fixture index: 100.25 (-1.25% week)');
+    fixtureState.hydrations[0].stock({ ...stock, available: false });
+    await fixtureState.refresh(score(68));
+    assert.equal(fixtureState.briefPayloads.at(-1).brief, '');
   });
 });
 test('R15: failed latest refresh retains applied pair and cannot revive an older completion', async () => {

@@ -1,8 +1,23 @@
-import { redisPipeline } from './_upstash-json.js';
+import { redisPipelineStrict } from './_upstash-json.js';
 
 const FALLBACK_REDIS_TIMEOUT_MS = 1_000;
 
 let luaUnsupported = false;
+
+export function formatRateLimitErrorCause(err) {
+  if (!(err instanceof Error) || err.cause === undefined) return '';
+  const parts = [];
+  let current = err.cause;
+  let depth = 0;
+  while (current !== undefined && current !== null && depth < 3) {
+    const raw = current instanceof Error ? (current.message || current.name) : String(current);
+    const text = raw.replace(/\s+/g, ' ').trim();
+    if (text && parts[parts.length - 1] !== text) parts.push(text);
+    current = current instanceof Error ? current.cause : undefined;
+    depth += 1;
+  }
+  return parts.join(': ');
+}
 
 // Duration parsing mirrors @upstash/ratelimit's internal (unexported) `ms()`
 // helper. Needed only so the non-Lua fallback can pass a plain-seconds EXPIRE.
@@ -25,12 +40,11 @@ function commandError(entry, command) {
 // 7+; if a self-hosted Redis 6 endpoint returns a per-command error or leaves
 // the key without a TTL, degrade instead of creating a permanent counter.
 async function fixedWindowLimit(key, limit, windowSeconds) {
-  const result = await redisPipeline([
+  const result = await redisPipelineStrict([
     ['INCR', key],
     ['EXPIRE', key, String(windowSeconds), 'NX'],
     ['TTL', key],
   ], FALLBACK_REDIS_TIMEOUT_MS, true);
-  if (!result) throw new Error('rate-limit fallback: Redis pipeline unavailable');
 
   const incrError = commandError(result[0], 'INCR');
   if (incrError) throw incrError;

@@ -6,6 +6,8 @@
 // production and domestic-supply pair when PSD has no complete country balance
 // and no valid USDA stock evidence. The fallback never invents stocks.
 
+import { GDELT_FIPS_TO_ISO2 } from './_gdelt-country-codes.mjs';
+
 export const FOOD_STOCKS_CANONICAL_KEY = 'resilience:food-stocks:v1';
 export const FOOD_STOCKS_WORLD_KEY = '_world';
 export const FOOD_STOCKS_SOURCE_VERSION = 'food-stocks-v1';
@@ -74,12 +76,50 @@ export function parseMarketingYearStart(label) {
   return Number.isInteger(start) ? start : null;
 }
 
+// USDA FAS PSD uses FIPS 10-4 country codes plus legacy FIPS codes retained in
+// PSD (Benin=DM, Guinea=GU, Panama=PN, Serbia=RB, Zimbabwe=RH, UAE=TC,
+// Falkland Islands=FA, U.S. Virgin Islands=VO). Regional aggregates (E4 EU) and
+// historical/catch-all codes (ZZ Other, UR USSR) are intentionally absent so
+// normalizePsdCountryCode drops them rather than storing non-ISO keys.
+const USDA_PSD_LEGACY_FIPS_OVERRIDES = {
+  DM: 'BJ',
+  FA: 'FK',
+  GU: 'GN',
+  PN: 'PA',
+  RB: 'RS',
+  RH: 'ZW',
+  TC: 'AE',
+  VO: 'VI',
+};
+
+export const USDA_PSD_COUNTRY_TO_ISO2 = Object.freeze({
+  ...GDELT_FIPS_TO_ISO2,
+  ...USDA_PSD_LEGACY_FIPS_OVERRIDES,
+});
+
 export function normalizePsdCountryCode(code) {
   const raw = String(code ?? '').trim();
   if (!raw) return null;
   const upper = raw.toUpperCase();
   // Live api.fas.usda.gov world rows use "00"; older fixtures and mocks use 0 / "0".
   if (upper === 'WORLD' || upper === 'WLD' || /^0+$/.test(raw)) return FOOD_STOCKS_WORLD_KEY;
+  if (Object.hasOwn(USDA_PSD_COUNTRY_TO_ISO2, upper)) return USDA_PSD_COUNTRY_TO_ISO2[upper];
+  return null;
+}
+
+function normalizeIso2CountryCode(code) {
+  const raw = String(code ?? '').trim();
+  if (!raw) return null;
+  const upper = raw.toUpperCase();
+  if (/^[A-Z]{2}$/.test(upper)) return upper;
+  return null;
+}
+
+function normalizeSnapshotCountryCode(code) {
+  const raw = String(code ?? '').trim();
+  if (!raw) return null;
+  const upper = raw.toUpperCase();
+  if (upper === 'WORLD' || upper === 'WLD' || upper === '_WORLD') return FOOD_STOCKS_WORLD_KEY;
   if (/^[A-Z]{2}$/.test(upper)) return upper;
   return null;
 }
@@ -259,7 +299,7 @@ export function applyFaostatFoodBalanceFill(psdRecords, faostatRecords, opts) {
   const replacements = new Map();
 
   for (const row of fill) {
-    const countryCode = normalizePsdCountryCode(row?.countryCode);
+    const countryCode = normalizeIso2CountryCode(row?.countryCode);
     const rowCommodity = row?.commodity || commodity;
     if (!countryCode || rowCommodity !== commodity) continue;
     if (protectedPsd.has(countryCode)) continue;
@@ -349,7 +389,7 @@ export function assembleFoodStocksSnapshot(records) {
   /** @type {Map<string, Record<string, ReturnType<typeof toCommodityPayload>>>} */
   const byCountry = new Map();
   for (const rec of records) {
-    const countryCode = normalizePsdCountryCode(rec.countryCode) || rec.countryCode;
+    const countryCode = normalizeSnapshotCountryCode(rec.countryCode);
     if (!countryCode || !rec.commodity || !rec.marketingYear) continue;
     if (!byCountry.has(countryCode)) byCountry.set(countryCode, {});
     const existing = byCountry.get(countryCode)[rec.commodity];

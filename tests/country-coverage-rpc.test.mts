@@ -197,6 +197,26 @@ describe('GetCountryCoverage — country-name collisions', () => {
     assert.ok(query(countryEventFeed('Israel', ['israel']).url).includes('protest OR demonstration'));
     assert.ok(query(countryEventFeed('Israel', ['israel']).url).includes('when:7d'));
   });
+
+  it('searches by the names headlines use when the display name is not one', () => {
+    const query = (url: string) => new URL(url).searchParams.get('q') ?? '';
+    assert.equal(
+      query(countryHeadlineFeed('Congo - Kinshasa', 'CD').url),
+      '("democratic republic of the congo" OR "democratic republic of congo" OR "dr congo" OR "drc" OR "congo kinshasa") when:7d',
+    );
+    // A name news already uses keeps its one-term query and so its cache entry.
+    assert.equal(query(countryHeadlineFeed('Sudan', 'SD').url), '"Sudan" when:7d');
+    assert.equal(query(countryHeadlineFeed('Netherlands', 'NL').url), '"Netherlands" when:7d');
+    assert.equal(query(countryHeadlineFeed('Israel', 'IL').url), '"Israel" when:7d');
+    assert.equal(
+      query(countryHeadlineFeed('Jordan', 'JO').url),
+      '("Jordan" ("Jordanian" OR "Amman" OR "King Abdullah" OR "Hashemite" OR "Middle East")) when:7d',
+    );
+    assert.equal(
+      query(countryHeadlineFeed('Chad', 'TD').url),
+      '("Chad" ("Chadian" OR "N\'Djamena" OR "Ndjamena" OR "Sahel" OR "Sudan" OR "Darfur" OR "Deby")) when:7d',
+    );
+  });
 });
 
 describe('GetCountryCoverage — title normalization', () => {

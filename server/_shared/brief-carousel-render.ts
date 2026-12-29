@@ -27,7 +27,8 @@ import { ImageResponse } from '@vercel/og';
 import { BRIEF_LOCALIZED_ENVELOPE_VERSION } from '../../shared/brief-envelope.js';
 import { briefPlural, briefT, type BriefStringKey } from '../../shared/brief-strings.js';
 import { truncateForDisplay } from '../../shared/brief-text.js';
-import { RTL_UI_LANGUAGES, isUiLanguage, scriptClassFor } from '../../shared/ui-languages.js';
+import { isRtlLanguage, scriptClassFor } from '../../shared/ui-languages.js';
+import { layoutRtl } from './brief-carousel-bidi';
 
 // RUNTIME DEPENDENCY on Google Fonts CDN via jsdelivr.
 //
@@ -119,6 +120,8 @@ function familyForChar(ch: string, lang: string): ExtraFamily | null {
     || (cp >= 0x20000 && cp <= 0x3ffff)) return hanFamily(lang);
   if ((cp >= 0x0900 && cp <= 0x097f) || (cp >= 0xa8e0 && cp <= 0xa8ff)) return FAMILIES.devanagari;
   if (cp >= 0x0e00 && cp <= 0x0e7f) return FAMILIES.thai;
+  // Persian writes ZWNJ inside words; the Arabic subset carries it.
+  if ((cp === 0x200c || cp === 0x200d) && isRtlLanguage(lang)) return FAMILIES.arabic;
   if ((cp >= 0x0600 && cp <= 0x06ff) || (cp >= 0x0750 && cp <= 0x077f) || (cp >= 0x08a0 && cp <= 0x08ff)
     || (cp >= 0xfb50 && cp <= 0xfdff) || (cp >= 0xfe70 && cp <= 0xfeff)) return FAMILIES.arabic;
   if (cp >= 0x2190 && cp <= 0x21ff) return FAMILIES.symbols;
@@ -289,33 +292,23 @@ type Envelope = {
     digest: {
       greeting: string;
       lead: string;
-      threads: Array<{ tag: string; teaser: string }>;
+      threads: Array<{ tag: string; teaser: string; lang?: 'en' }>;
     };
     stories: Array<{
       category: string;
       country: string;
       threatLevel: string;
       headline: string;
+      lang?: 'en';
       source: string;
     }>;
   };
 };
 
-/**
- * True when `sibling` is a localized brief the carousel does not draw: a
- * right-to-left language, until right-to-left renders are proven. The route
- * then renders the canonical English envelope. That image is the intended
- * output, so it is cached like any other.
- */
-export function carouselKeepsEnglish(sibling: unknown): boolean {
-  const lang = (sibling as { lang?: unknown } | null)?.lang;
-  return isUiLanguage(lang) && RTL_UI_LANGUAGES.includes(lang as never);
-}
-
-/** Chrome language: only a v5 sibling carries `lang`; right-to-left languages stay English. */
+/** Chrome language: only a v5 sibling carries `lang`. */
 function carouselLang(env: Envelope): string {
   if (env.version !== BRIEF_LOCALIZED_ENVELOPE_VERSION || typeof env.lang !== 'string') return 'en';
-  return RTL_UI_LANGUAGES.includes(env.lang as never) ? 'en' : env.lang;
+  return env.lang;
 }
 
 const HEADLINE_MAX = 160;
@@ -421,6 +414,11 @@ function openFullLabel(lang: string): any {
   };
 }
 
+/** `lang: 'en'` for the node of a story or thread a localized brief left in English. */
+function englishProps(item: { lang?: 'en' }, lang: string): { lang?: 'en' } {
+  return item.lang === 'en' && lang !== 'en' ? { lang: 'en' } : {};
+}
+
 function buildThreads(env: Envelope): any {
   const { data } = env;
   const lang = carouselLang(env);
@@ -469,6 +467,7 @@ function buildThreads(env: Envelope): any {
                   children: threads.map((t) => ({
                     type: 'div',
                     props: {
+                      ...englishProps(t, lang),
                       style: { display: 'flex', alignItems: 'baseline', gap: 16, fontSize: 26, lineHeight: 1.3 },
                       children: [
                         {
@@ -500,6 +499,8 @@ function buildStory(env: Envelope): any {
   const lang = carouselLang(env);
   const story = data.stories[0];
   if (!story) return buildCover(env);
+  const english = englishProps(story, lang);
+  const storyLang = english.lang ?? lang;
   return {
     type: 'div',
     props: {
@@ -524,6 +525,7 @@ function buildStory(env: Envelope): any {
                     {
                       type: 'div',
                       props: {
+                        ...english,
                         style: { border: `1px solid ${COLORS.paperInk}`, padding: '8px 16px', fontSize: 16, letterSpacing: '0.22em', textTransform: 'uppercase', fontWeight: 600 },
                         children: story.category,
                       },
@@ -548,8 +550,9 @@ function buildStory(env: Envelope): any {
               {
                 type: 'div',
                 props: {
+                  ...english,
                   style: { fontSize: 64, lineHeight: 1.02, fontWeight: 900, letterSpacing: '-0.02em', marginBottom: 36, maxWidth: 900 },
-                  children: truncateForDisplay(story.headline, scriptClassFor(lang) === 'cjk' ? CJK_HEADLINE_MAX : HEADLINE_MAX, lang),
+                  children: truncateForDisplay(story.headline, scriptClassFor(storyLang) === 'cjk' ? CJK_HEADLINE_MAX : HEADLINE_MAX, storyLang),
                 },
               },
               {
@@ -582,7 +585,9 @@ export function buildCarouselTree(envelope: Envelope, page: CarouselPage): any {
   const lang = carouselLang(envelope);
   if (!SPACED_SCRIPTS.has(scriptClassFor(lang))) stripLatinTypography(tree);
   mapText(tree, dropUndrawableEmoji);
-  if (scriptClassFor(lang) === 'thai') mapText(tree, (t) => markWordBreaks(t, lang));
+  if (scriptClassFor(lang) === 'thai') mapText(tree, (t) => markWordBreaks(t, lang), true);
+  // Last: it turns right-to-left strings into element trees.
+  if (isRtlLanguage(lang)) layoutRtl(tree);
   return tree;
 }
 
@@ -605,11 +610,12 @@ function markWordBreaks(text: string, lang: string): string {
   return Array.from(new Intl.Segmenter(lang, { granularity: 'word' }).segment(text), (s) => s.segment).join('\u200B');
 }
 
-function mapText(node: any, fn: (text: string) => string): void {
+function mapText(node: any, fn: (text: string) => string, skipEnglish = false): void {
+  if (skipEnglish && node?.props?.lang === 'en') return;
   const children = node?.props?.children;
   if (typeof children === 'string') node.props.children = fn(children);
-  else if (Array.isArray(children)) node.props.children = children.map((c: any) => (typeof c === 'string' ? fn(c) : (mapText(c, fn), c)));
-  else if (children && typeof children === 'object') mapText(children, fn);
+  else if (Array.isArray(children)) node.props.children = children.map((c: any) => (typeof c === 'string' ? fn(c) : (mapText(c, fn, skipEnglish), c)));
+  else if (children && typeof children === 'object') mapText(children, fn, skipEnglish);
 }
 
 const SPACED_SCRIPTS = new Set(['latin', 'cyrillic', 'greek']);

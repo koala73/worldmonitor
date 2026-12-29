@@ -223,6 +223,11 @@ function isCuratedOmission(key, context = {}) {
 function overrideStringExample(key, context = {}) {
   const where = `${context.operationId ?? ''} ${context.path ?? ''}`.toLowerCase();
   if (key === 'jmespath') return 'keys(@)';
+  // LookupSanctionEntity: authority is validated against US/EU/UK/UN/CA; the
+  // generic "example" placeholder returns zero matches.
+  if (key === 'authority' && (where.includes('lookupsanctionentity') || where.includes('lookup-sanction-entity'))) {
+    return 'US';
+  }
   // Shipping v2 webhooks: eventType is a registry key (shared/event-triggers.json)
   // and countries holds monitored ISO2 codes; the heuristic's "all" / "example"
   // are rejected by registerWebhook.
@@ -234,6 +239,9 @@ function overrideStringExample(key, context = {}) {
   if (key === 'countrycode' && (where.includes('getinternaldisplacement') || where.includes('get-internal-displacement'))) {
     return 'SDN';
   }
+  // ListFeedDigest: category is a digest bucket name; the heuristic's arXiv
+  // "cs.AI" has a dot, which the handler rejects with 400.
+  if (key === 'category' && (where.includes('listfeeddigest') || where.includes('list-feed-digest'))) return 'politics';
   if (where.includes('getpricehistory') || where.includes('get-price-history')) {
     if (key === 'symbols') return 'GC=F,SI=F';
     if (key === 'range') return '3mo';
@@ -373,6 +381,7 @@ function overrideStringExample(key, context = {}) {
   if (key === 'range') {
     if (where.includes('consumerprice') || where.includes('consumer-prices')) return CONSUMER_PRICE_RANGE_EXAMPLE_ID;
   }
+  if (key === 'region' && (where.includes('getinteltimeline') || where.includes('get-intel-timeline'))) return 'southern-africa';
   if (key === 'regionid' && (where.includes('getno2activity') || where.includes('get-no2-activity'))) return 'yangtze-river-delta';
   if (key === 'regionid') return REGIONAL_INTELLIGENCE_EXAMPLE_ID;
   if (key === 'airlines') return 'BA';
@@ -404,6 +413,19 @@ function overrideStringExample(key, context = {}) {
   if ((key === 'symbols' || key === 'symbol')
       && (where.includes('listcommodityquotes') || where.includes('list-commodity-quotes'))) {
     return 'BZ=F';
+  }
+  // IncidentsService enforces closed allowlists for time_field, severity,
+  // confidence, lifecycle statuses, categories, and change types; the generic
+  // heuristics emit values ("2026-01-15T12:00:00Z", "watch", "example", "all")
+  // that handlers reject with HTTP 400.
+  if (where.includes('/api/incidents/v1/') || where.includes('listincidents')
+      || where.includes('listincidentchanges') || where.includes('getincidentcoverage')) {
+    if (key === 'timefield') return 'occurred_at';
+    if (key === 'minseverity' || key === 'severity') return 'medium';
+    if (key === 'minconfidence' || key === 'confidence') return 'corroborated';
+    if (key === 'statuses' || key === 'lifecycle') return 'new';
+    if (key === 'categories' || key === 'incidentclass') return 'transport_disruption';
+    if (key === 'changetypes' || key === 'changetype') return 'upsert';
   }
   return undefined;
 }
@@ -698,7 +720,7 @@ function stringExample(name, schema = {}, context = {}) {
   // ops, so anchor on the exact accepted-values pattern instead of the name.
   // If the contract's pattern ever changes this falls through to the generic
   // heuristic and the schema-validity check reds — the correct failure mode.
-  if (schema.pattern === '^(conflict|military|energy)?$') return 'conflict';
+  if (schema.pattern === '^(conflict|military|energy|unrest|cyber|maritime|natural|aviation)?$') return 'conflict';
   if (schema.pattern === '^(?:|USMCA|EU27|BRICS|GCC|ASEAN|NATO)$') return 'NATO';
   if (key === 'unavailablereason') return '';
   if (key === 'countrycode' && parent === 'inputs') return '';
@@ -1073,6 +1095,62 @@ function getSearchClaimHeadlinesExample() {
   };
 }
 
+function getVerifyClaimPhysicalExample() {
+  return {
+    physicalState: 'sensor-corroborated',
+    observations: [
+      {
+        modality: 'orbital',
+        state: 'blind',
+        summary: '1 imaging satellite pass(es) occurred in window, with no published STAC acquisition yet.',
+        sourceKey: 'orbital:point-passes:v1',
+        evidenceIds: [],
+        reasonCode: 'orbital_no_published_acquisition',
+      },
+      {
+        modality: 'thermal',
+        state: 'corroborated',
+        summary: 'Thermal anomaly matched (1 FIRMS detection, 0 escalation clusters within 50 km).',
+        observedAtMs: 1774999940000,
+        distanceKm: 1.2,
+        sourceKey: 'wildfire:fires:v1',
+        evidenceIds: ['firms:synthetic-1'],
+        reasonCode: 'thermal_anomaly_matched',
+      },
+    ],
+    mediaOrigins: [],
+    verdictTrace: {
+      claim: 'Synthetic refinery fire claim',
+      claimCategory: 'fire_industrial',
+      resolvedSpacetime: {
+        lat: 40.7128,
+        lon: -74.006,
+        radiusKm: 35,
+        windowStartMs: 1774913600000,
+        windowEndMs: 1775021600000,
+        source: 'explicit',
+        locationConfidence: 1.0,
+        placeLabel: '',
+      },
+      locationAbstained: false,
+      sensorsQueried: ['orbital', 'thermal'],
+      evidenceIds: ['firms:synthetic-1'],
+      rulesEvaluated: [
+        'rule:sensor_aggregation',
+        'rule:location_confidence_gate',
+        'rule:media_only_fallback',
+        'rule:recycled_media_override',
+      ],
+      overrides: [],
+      finalState: 'sensor-corroborated',
+    },
+    degraded: false,
+    // server/__tests__/verify-claim-physical.test.ts holds this caveat to PHYSICAL_VERDICT_CAVEAT.
+    caveat: 'Sensor observability, not a truth ruling: corroborated means a physical feed recorded an anomaly in the claimed window; blind or unavailable means the sensor could not observe it.',
+    generatedAtMs: 1775000000000,
+  };
+}
+
 // SearchFactChecks (#9094) returns a fixed caveat and one of three states; the
 // generic builder published a timestamp caveat and state "example". The
 // fact-check is synthetic: no real fact-checker, rating or article is cited.
@@ -1368,6 +1446,13 @@ function exampleForSchema(schema, spec, context = {}, depth = 0, seen = new Set(
   }
   if (
     depth === 0
+    && String(context.operationId ?? '').toLowerCase() === 'verifyclaimphysical'
+    && (context.exampleSurface === 'response' || String(context.name ?? '').toLowerCase().endsWith('response'))
+  ) {
+    return getVerifyClaimPhysicalExample();
+  }
+  if (
+    depth === 0
     && String(context.operationId ?? '').toLowerCase() === 'searchfactchecks'
     && String(context.name ?? '').toLowerCase().endsWith('response')
   ) {
@@ -1473,6 +1558,14 @@ function exampleForSchema(schema, spec, context = {}, depth = 0, seen = new Set(
   if (depth > MAX_OBJECT_DEPTH && (type === 'object' || type === 'array')) return type === 'array' ? [] : {};
 
   if (type === 'array') {
+    const where = `${context.operationId ?? ''} ${context.path ?? ''}`.toLowerCase();
+    const key = normalizeKey(name);
+    if (where.includes('/api/incidents/v1/') || where.includes('listincidents')
+        || where.includes('listincidentchanges') || where.includes('getincidentcoverage')) {
+      if (key === 'statuses') return ['new', 'developing'];
+      if (key === 'categories') return ['transport_disruption'];
+      if (key === 'changetypes') return ['upsert'];
+    }
     return [exampleForSchema(schema.items ?? {}, spec, { ...context, name }, depth + 1, seen)];
   }
   if (type === 'object') {

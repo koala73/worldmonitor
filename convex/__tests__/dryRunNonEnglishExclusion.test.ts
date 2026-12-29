@@ -40,7 +40,7 @@ describe("_dryRunNonEnglishExclusion", () => {
     await seedRegistrations(t, [
       { email: "a@gmail.com" },
       { email: "b@gmail.com" },
-      { email: "c@example.com" },
+      { email: "c@example.com.au" },
     ]);
     const result = await t.action(
       internal.broadcast.waveRuns._dryRunNonEnglishExclusion,

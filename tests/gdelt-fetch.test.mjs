@@ -6,6 +6,7 @@
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 
 import {
   _PROXY_DEFAULTS,
@@ -105,6 +106,70 @@ test('curlFetch applies its caller timeout to curl and leaves a bounded process 
   assert.equal(invocation.args[maxTimeIndex + 1], '30');
   assert.equal(invocation.options.timeout, 35_000);
   assert.deepEqual(JSON.parse(result), PAYLOAD);
+});
+
+test('curlFetch forwards an explicit maxBuffer to execFileSync', () => {
+  let invocation;
+  curlFetch(URL, null, {}, {
+    maxBuffer: 20 * 2 ** 20,
+    exec: (_command, _args, options) => {
+      invocation = options;
+      return `${JSON.stringify(PAYLOAD)}\n200`;
+    },
+  });
+  assert.equal(invocation.maxBuffer, 20 * 2 ** 20);
+});
+
+test('curlFetch default maxBuffer rejects a body larger than 1 MiB, and a raised buffer accepts it', async () => {
+  // curlFetch uses execFileSync, so the HTTP server must live in another
+  // process. A same-process server cannot answer while curl is running.
+  const child = spawn(process.execPath, ['-e', `
+    const http = require('node:http');
+    const body = 'x'.repeat(2000000);
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end(body);
+    });
+    server.listen(0, '127.0.0.1', () => {
+      process.stdout.write(String(server.address().port));
+    });
+  `], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    const port = await new Promise((resolve, reject) => {
+      let buf = '';
+      const timer = setTimeout(() => reject(new Error('local HTS fixture server did not start')), 5_000);
+      child.stdout.on('data', (chunk) => {
+        buf += chunk;
+        const parsed = Number(buf);
+        if (Number.isInteger(parsed) && parsed > 0) {
+          clearTimeout(timer);
+          resolve(parsed);
+        }
+      });
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.on('exit', (code) => {
+        if (!buf) {
+          clearTimeout(timer);
+          reject(new Error(`local HTS fixture server exited ${code}`));
+        }
+      });
+    });
+    const localUrl = `http://127.0.0.1:${port}/hts-notes`;
+    assert.throws(
+      () => curlFetch(localUrl, null, {}, { timeoutMs: 10_000 }),
+      /curl failed/,
+    );
+    const got = curlFetch(localUrl, null, {}, {
+      timeoutMs: 10_000,
+      maxBuffer: 20 * 2 ** 20,
+    });
+    assert.equal(got.length, 2_000_000);
+  } finally {
+    child.kill('SIGTERM');
+  }
 });
 
 test('curlFetch keeps the 15-second ceiling for callers that do not override it', () => {

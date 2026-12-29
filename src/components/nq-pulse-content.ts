@@ -11,6 +11,7 @@ import {
   type NqPulseSymbol,
   type NqPulseUnit,
 } from '@/config/nq-context';
+import { getLocale } from '@/utils/ui-locale';
 
 export type NqFreshnessLabel = 'Current' | 'Delayed' | 'Stale' | 'Freshness unavailable';
 
@@ -87,17 +88,17 @@ export function orderNqPulseRows(
 function formatNqPulsePrice(price: number, unit: NqPulseUnit): string {
   switch (unit) {
     case 'currency':
-      return `$${price.toLocaleString('en-US', {
+      return `$${price.toLocaleString(getLocale(), {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}`;
     case 'percent':
-      return `${price.toLocaleString('en-US', {
+      return `${price.toLocaleString(getLocale(), {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}%`;
     case 'points':
-      return price.toLocaleString('en-US', {
+      return price.toLocaleString(getLocale(), {
         minimumFractionDigits: price >= 1_000 ? 0 : 2,
         maximumFractionDigits: price >= 1_000 ? 0 : 2,
       });

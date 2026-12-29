@@ -239,7 +239,17 @@ export function createOrbitalPassClient(deps: PassClientDeps = {}): OrbitalPassC
         endMs: nowMs + (query.futureHours ?? 72) * HOUR_MS,
       };
       assertPassQuery(query.point, window);
-      const catalog = await Promise.race([loadCatalog(), cancelled]);
+      let catalogTimer: ReturnType<typeof setTimeout> | undefined;
+      const catalogTimeout = new Promise<never>((_, reject) => {
+        catalogTimer = setTimeout(() => {
+          reject(new Error(`Orbital catalog lookup timed out after ${requestTimeoutMs} ms`));
+        }, requestTimeoutMs);
+      });
+      const catalogLoad = Promise.resolve().then(loadCatalog);
+      catalogLoad.catch(() => {});
+      const catalog = await Promise.race([catalogLoad, catalogTimeout, cancelled]).finally(() => {
+        clearTimeout(catalogTimer);
+      });
       if (isCancelled) throw abortError();
       const base = {
         point: query.point,

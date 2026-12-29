@@ -7,6 +7,7 @@ import type {
 import { ApiError } from '../../../../src/generated/server/worldmonitor/infrastructure/v1/service_server';
 import { getCachedJson, setCachedJson } from '../../../_shared/redis';
 import { checkScopedRateLimit } from '../../../_shared/rate-limit';
+import { placeSearchCallerKey } from './search-place';
 import { geocodeCacheKey } from '../../../../shared/geocode-cache-key.js';
 
 const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org/reverse';
@@ -15,6 +16,14 @@ const PROVIDER_RATE_LIMIT_SCOPE = 'reverse-geocode';
 const PROVIDER_RATE_LIMIT_IDENTIFIER = 'global';
 const PROVIDER_RATE_LIMIT_PER_SECOND = 1;
 const PROVIDER_RATE_LIMIT_WINDOW = '1 s' as const;
+// Per-caller cap on cache misses, checked before the global bucket so one
+// caller cannot hold every provider slot. The caller is the gateway-stamped
+// principal when there is one, else `ip:<client>`; anonymous callers share
+// `rl:scope:reverse-geocode-miss:ip:<client>` with api/reverse-geocode.js, so
+// alternating routes does not double a client's share.
+const CLIENT_MISS_RATE_LIMIT_SCOPE = 'reverse-geocode-miss';
+const CLIENT_MISS_RATE_LIMIT_PER_MINUTE = 10;
+const CLIENT_MISS_RATE_LIMIT_WINDOW = '60 s' as const;
 
 interface ReverseCacheEntry {
   country?: string;
@@ -54,7 +63,7 @@ function normalizeCacheEntry(entry: ReverseCacheEntry | null): ReverseGeocodeRes
  * ReverseGeocode resolves coordinates to a country/address with caching.
  */
 export const reverseGeocode: InfrastructureServiceHandler['reverseGeocode'] = async (
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ReverseGeocodeRequest,
 ): Promise<ReverseGeocodeResponse> => {
   const { lat, lon } = req;
@@ -73,6 +82,23 @@ export const reverseGeocode: InfrastructureServiceHandler['reverseGeocode'] = as
   if (cached && typeof cached === 'object') {
     const normalized = normalizeCacheEntry(cached as ReverseCacheEntry);
     if (normalized) return normalized;
+  }
+
+  // The gateway endpoint limiter already enforced the Cloudflare edge proof
+  // for IP-keyed callers before this handler runs.
+  const clientMissLimit = await checkScopedRateLimit(
+    CLIENT_MISS_RATE_LIMIT_SCOPE,
+    CLIENT_MISS_RATE_LIMIT_PER_MINUTE,
+    CLIENT_MISS_RATE_LIMIT_WINDOW,
+    placeSearchCallerKey(ctx.request),
+  );
+  if (clientMissLimit.degraded) {
+    throw new ApiError(503, 'Rate-limit service temporarily unavailable', '');
+  }
+  if (!clientMissLimit.allowed) {
+    // This denial can last most of a minute, so tell the caller when to retry.
+    const retryAfter = Math.max(1, Math.ceil((clientMissLimit.reset - Date.now()) / 1000));
+    throw Object.assign(new ApiError(429, 'Too many requests', ''), { retryAfter });
   }
 
   // Shared with api/reverse-geocode.js as the exact Redis bucket

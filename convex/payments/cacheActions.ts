@@ -8,7 +8,7 @@
  * because Convex actions run in a different environment than Vercel.
  */
 
-import { internalAction } from "../_generated/server";
+import { internalAction, type ActionCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { v } from "convex/values";
 import { entitlementFeaturesValidator } from "../lib/entitlementFeaturesValidator";
@@ -58,6 +58,7 @@ export const syncEntitlementCache = internalAction({
       ? await ctx.runQuery(internal.enterpriseAccounts.getLiveAccountBlockByUserId, { userId: args.userId })
       : null;
     await writeEntitlementCacheToRedis(args.userId, account ? { ...args, account } : args);
+    await dropTrialUserRelayTierCache(ctx, args.userId);
   },
 });
 
@@ -78,8 +79,26 @@ export const resyncEntitlementCacheFromDb = internalAction({
       { userId: args.userId },
     );
     await writeEntitlementCacheToRedis(args.userId, current);
+    await dropTrialUserRelayTierCache(ctx, args.userId);
   },
 });
+
+/**
+ * A digest-trial account's cached relay tier (`relay:entitlement:<userId>`) can
+ * still read 0 after an entitlement change, so the digest worker would keep
+ * stamping "Trial day N of 7" on a now-paid account (or deny a lapsed trial an
+ * upgrade) until the cache expired. Drop it for trial accounts on every sync so
+ * the next digest tick re-reads the tier. Best-effort: the TTL bounds a miss.
+ */
+async function dropTrialUserRelayTierCache(
+  ctx: { runQuery: ActionCtx["runQuery"] },
+  userId: string,
+): Promise<void> {
+  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return;
+  const trial = await ctx.runQuery(internal.digestTrials.getDigestTrialByUserId, { userId });
+  if (!trial) return;
+  await deleteRedisKeysOrThrow("relay entitlement cache", [`relay:entitlement:${userId}`]).catch(() => {});
+}
 
 async function writeEntitlementCacheToRedis(
   userId: string,
@@ -315,5 +334,18 @@ export const invalidateEmbedKeyCaches = internalAction({
       "embed key cache",
       args.keyHashes.map((keyHash) => `embed-key:${keyHash}`),
     );
+  },
+});
+
+/**
+ * Drops the Railway digest worker's cached trial state (`relay:digest-trial:<userId>`)
+ * when a user starts a 7-day Pro digest trial so the next digest tick sees it immediately.
+ */
+export const invalidateDigestTrialCache = internalAction({
+  args: { userId: v.string() },
+  handler: async (_ctx, args) => {
+    await deleteRedisKeysOrThrow("digest trial cache", [
+      `relay:digest-trial:${args.userId}`,
+    ]);
   },
 });

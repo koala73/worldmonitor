@@ -8,7 +8,7 @@ import { createRedisFetch } from './helpers/fake-upstash-redis.mts';
 
 const FREE_USER_KEY = `wm_${'a'.repeat(40)}`;
 const ROUTES = ['/api/orbital/v1/get-point-passes?lat=33.72&lon=51.73', '/api/orbital/v1/get-country-imagery-evidence?country_code=IR'];
-const ENV_KEYS = ['ORBITAL_WATCH_ENABLED', 'WM_SESSION_SECRET', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'CONVEX_SITE_URL', 'CONVEX_SERVER_SHARED_SECRET'];
+const ENV_KEYS = ['WM_SESSION_SECRET', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'CONVEX_SITE_URL', 'CONVEX_SERVER_SHARED_SECRET'];
 const originalEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 const originalFetch = globalThis.fetch;
 const handlerReads: string[] = [];
@@ -17,7 +17,6 @@ let gateway: (request: Request) => Promise<Response>;
 
 before(async () => {
   Object.assign(process.env, {
-    ORBITAL_WATCH_ENABLED: 'true',
     WM_SESSION_SECRET: originalEnv.WM_SESSION_SECRET ?? 'test-secret-must-be-at-least-32-chars-long-xxx',
     UPSTASH_REDIS_REST_URL: 'https://redis.example', UPSTASH_REDIS_REST_TOKEN: 'token',
     CONVEX_SITE_URL: 'https://test.convex.site', CONVEX_SERVER_SHARED_SECRET: 'test-secret',
@@ -75,17 +74,5 @@ describe('orbital Pro RPCs through the gateway', () => {
       assert.deepEqual({ error: body.error, requiredTier: body.requiredTier, currentTier: body.currentTier }, { error: 'Upgrade required', requiredTier: 1, currentTier: 0 }, path);
     }
     assert.deepEqual(handlerReads, [], 'no handler ran');
-  });
-
-  it('stay dark while ORBITAL_WATCH_ENABLED is unset or not true', async () => {
-    try {
-      for (const value of [undefined, 'false', '1']) {
-        if (value === undefined) delete process.env.ORBITAL_WATCH_ENABLED;
-        else process.env.ORBITAL_WATCH_ENABLED = value;
-        for (const path of ROUTES) assert.equal((await call(path, { 'X-Api-Key': FREE_USER_KEY })).status, 404, `${path} with ${value}`);
-      }
-    } finally {
-      process.env.ORBITAL_WATCH_ENABLED = 'true';
-    }
   });
 });

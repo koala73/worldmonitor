@@ -34,10 +34,12 @@ process.env.RESEND_API_KEY ??= 'stub-resend-key';
 
 // Whether the next email send succeeds; a harness sets it.
 let emailOk = () => true;
+// Every payload the relay hands Resend, for assertions on tags and footer.
+const emailPayloads = [];
 const originalLoad = Module._load;
 Module._load = function patchedLoad(request, parent, ...rest) {
   if (request === 'resend') {
-    return { Resend: class { emails = { send: async () => (emailOk() ? { data: { id: 'email-1' } } : { error: { message: 'stub rejection' } }) }; } };
+    return { Resend: class { emails = { send: async (payload) => { emailPayloads.push(payload); return emailOk() ? { data: { id: 'email-1' } } : { error: { message: 'stub rejection' } }; } }; } };
   }
   if (request === 'convex/browser') return { ConvexHttpClient: class { async query() {} } };
   return originalLoad.call(this, request, parent, ...rest);
@@ -113,8 +115,9 @@ function runLua(script, keys, argv, call) {
  * `email: true` gives every user a verified email channel next to Telegram,
  * and `emailSucceeds` decides whether its sends succeed.
  */
-function harness({ rules, telegramOk = () => true, pipelineStatus = 200, held = {}, lists: seededLists = {}, email = false, emailSucceeds = true } = {}) {
+function harness({ rules, telegramOk = () => true, pipelineStatus = 200, held = {}, lists: seededLists = {}, email = false, emailSucceeds = true, emailUrls = undefined } = {}) {
   emailOk = () => emailSucceeds;
+  emailPayloads.length = 0;
   const lists = new Map([
     ...Object.entries(held).map(([key, events]) => [key, events.map((event) => JSON.stringify(event))]),
     ...Object.entries(seededLists).map(([key, rows]) => [key, [...rows]]),
@@ -188,7 +191,10 @@ function harness({ rules, telegramOk = () => true, pipelineStatus = 200, held = 
         status: 200,
         json: async () => [
           { channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: userId },
-          ...(email ? [{ channelType: 'email', verified: true, emailOwnership: 'verified_account', email: `${userId}@example.com` }] : []),
+          ...(email ? [{
+            userId, channelType: 'email', verified: true, emailOwnership: 'verified_account', email: `${userId}@example.com`,
+            ...(emailUrls ? { unsubscribeUrls: emailUrls } : {}),
+          }] : []),
         ],
       };
     }
@@ -196,7 +202,8 @@ function harness({ rules, telegramOk = () => true, pipelineStatus = 200, held = 
       const { chat_id: chatId, text } = JSON.parse(init.body);
       telegramSends.push({ chatId, text });
       const ok = telegramOk(chatId, telegramSends.length);
-      return { ok, status: ok ? 200 : 500, json: async () => ({}), body: { cancel() {} } };
+      if (ok === 'unconfirmed') return new Response('<html>');
+      return { ok, status: ok ? 200 : 500, json: async () => ({ ok, result: { message_id: 1 } }), body: { cancel() {} } };
     }
     return { ok: true, status: 200, json: async () => ({}) };
   };
@@ -208,7 +215,7 @@ function harness({ rules, telegramOk = () => true, pipelineStatus = 200, held = 
     command(['SET', `wm:notif:sent-erased:v1:${userId}`, '1', 'EX', String(7 * 24 * 60 * 60)]);
     command(['DEL', `wm:notif:sent:v1:${userId}`]);
   };
-  return { sentAlerts, historyKeys, deleteAccount, pipelines, telegramSends, lists, strings, ttls };
+  return { sentAlerts, historyKeys, deleteAccount, pipelines, telegramSends, lists, strings, ttls, emailPayloads };
 }
 
 describe('relay sent-alert history', () => {
@@ -279,6 +286,17 @@ describe('relay sent-alert history', () => {
     assert.equal(h.pipelines.length, 0);
   });
 
+  it('stores the feed link an alert was resolved from, so a later block on it still hides the row (#12377)', async () => {
+    const h = harness({ rules: [rule('user-a'), rule('user-b')] });
+    const google = 'https://news.google.com/rss/articles/CBMiExampleArticleId01?oc=5';
+    await relay.processEvent(rssEvent({ link: 'https://www.reuters.com/world/resolved', url: google }));
+    const [record] = h.sentAlerts('user-a');
+    assert.equal(record.link, 'https://www.reuters.com/world/resolved');
+    assert.equal(record.sourceLink, google);
+    await relay.processEvent(rssEvent());
+    assert.equal(h.sentAlerts('user-b')[0].sourceLink, undefined, 'an alert with one link stores no second one');
+  });
+
   it('stores no link when the event has none, instead of the dashboard fallback', async () => {
     const h = harness({ rules: [rule('user-a')] });
     await relay.processEvent(rssEvent({ link: undefined }));
@@ -341,6 +359,25 @@ describe('relay sent-alert history', () => {
   const failSecondTelegramPart = (_chatId, sendNumber) => sendNumber !== 2;
   /** How many of `events` the first Telegram message carried. */
   const inFirstTelegramPart = (h, events) => events.filter((event) => h.telegramSends[0].text.includes(event.payload.title)).length;
+
+  it('finishes the one-time flush after an uncertain part and records only confirmed alerts', async () => {
+    const events = longBatch();
+    const key = 'digest:quiet-held:user-a:full';
+    const h = harness({
+      rules: [rule('user-a', { quietHoursEnabled: false, channels: ['telegram'] })],
+      telegramOk: (_chatId, sendNumber) => sendNumber === 1 ? 'unconfirmed' : true,
+      held: { [key]: events },
+    });
+    await relay.processEvent({ eventType: 'flush_quiet_held', userId: 'user-a', variant: 'full' });
+    const uncertain = inFirstTelegramPart(h, events);
+    assert.ok(uncertain > 0 && uncertain < events.length);
+    for (const event of events) {
+      assert.equal(h.telegramSends.filter(send => send.text.includes(event.payload.title)).length, 1);
+    }
+    assert.deepEqual(h.lists.get(key) ?? [], []);
+    assert.deepEqual(h.sentAlerts('user-a').map(record => record.title).sort(),
+      events.slice(uncertain).map(event => event.payload.title).sort());
+  });
 
   it('records, for each held alert, only the channels that alert arrived on', async () => {
     const events = longBatch();
@@ -433,10 +470,51 @@ describe('sent-alert record shape', () => {
     assert.equal(history.buildSentAlertRecord({ title: 'A headline', link: 'https://example.com/a', sentAt: 1 }).link, 'https://example.com/a');
   });
 
+  it('stores no click target when the feed link a block would match is too long to keep (#12377)', () => {
+    const record = history.buildSentAlertRecord({
+      title: 'Resolved from an over-long feed link',
+      link: 'https://www.reuters.com/world/a',
+      sourceLink: `https://news.google.com/rss/articles/CBMiExampleArticleId01?x=${'y'.repeat(2_100)}`,
+    });
+    assert.equal(record.link, '');
+    assert.equal(record.sourceLink, undefined);
+  });
+
   it('drops an over-long link instead of storing a prefix an exact-URL block cannot match', () => {
     const long = `https://example.com/a?pad=${'x'.repeat(history.SENT_ALERT_LINK_MAX)}`;
     assert.equal(history.buildSentAlertRecord({ title: 'A headline', link: long, sentAt: 1 }).link, '');
     const atLimit = `https://example.com/a?pad=${'x'.repeat(history.SENT_ALERT_LINK_MAX - 'https://example.com/a?pad='.length)}`;
     assert.equal(history.buildSentAlertRecord({ title: 'A headline', link: atLimit, sentAt: 1 }).link, atLimit);
+  });
+});
+
+describe('relay alert and held-digest emails record opens and clicks per user (#11506)', () => {
+  const ALERTS = 'https://synthetic.convex.site/email/unsubscribe?t=v1.alr.sig';
+  const tagsOf = (payload) => Object.fromEntries((payload.tags ?? []).map((t) => [t.name, t.value]));
+
+  it('a real-time alert email is tagged as an alert and has no recording notice', async () => {
+    const h = harness({
+      rules: [rule('user-a', { channels: ['email'] })],
+      email: true,
+      emailUrls: { brief: ALERTS, alerts: ALERTS },
+    });
+    await relay.processEvent(rssEvent());
+    assert.equal(h.emailPayloads.length, 1);
+    const [payload] = h.emailPayloads;
+    assert.deepEqual(tagsOf(payload), { wm_uid: 'user-a', wm_kind: 'alert' });
+    assert.ok(!payload.html.includes('We record'));
+    assert.ok(!payload.text.includes('We record'));
+  });
+
+  it('a quiet-hours batch email is tagged as a digest', async () => {
+    const h = harness({
+      rules: [rule('user-a', { channels: ['email'] })],
+      email: true,
+      emailUrls: { brief: ALERTS, alerts: ALERTS },
+      held: { 'digest:quiet-held:user-a:full': [rssEvent(), rssEvent()] },
+    });
+    await relay.processEvent({ eventType: 'flush_quiet_held', userId: 'user-a', variant: 'full' });
+    assert.equal(h.emailPayloads.length, 1);
+    assert.deepEqual(tagsOf(h.emailPayloads[0]), { wm_uid: 'user-a', wm_kind: 'digest' });
   });
 });

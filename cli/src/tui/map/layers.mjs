@@ -64,12 +64,16 @@ function ciiColor(t, score) {
 
 // --- registry -----------------------------------------------------------------
 
+/** A bounded or estimated chip count keeps its qualifier, as in the web popup. */
+const CHIP_BASIS_PREFIX = { minimum: '≥', maximum: '≤', estimated: '~' };
+
 export const LAYERS = [
   // Infrastructure
   {
     id: 'cables', group: 'infra', label: 'Undersea cables', glyph: '━', kind: 'line', on: true, color: 'accent',
     build: ({ catalog, t }) => (catalog.layers?.cables || []).map((c) => ({
-      id: `cable:${c.id}`, name: c.name, points: c.points, lat: c.points[0][1], lon: c.points[0][0], glyph: '━', color: c.major ? t.accent : t.map, size: c.major ? 2 : 1,
+      id: `cable:${c.id}`, name: c.name, points: c.points, ...(c.segments?.length ? { segments: c.segments } : {}),
+      lat: c.points[0][1], lon: c.points[0][0], glyph: '━', color: c.major ? t.accent : t.map, size: c.major ? 2 : 1,
       ...lineEnds(c.points), nodes: (c.landings || []).map((l) => ({ lat: l.lat, lon: l.lon, name: `${l.city || ''} ${l.country || ''}`.trim() })),
       fromName: c.landings?.[0] && `${c.landings[0].city || ''}, ${c.landings[0].country}`, toName: c.landings?.length > 1 && `${c.landings[c.landings.length - 1].city || ''}, ${c.landings[c.landings.length - 1].country}`,
       info: info([['Type', c.major ? 'major submarine cable' : 'submarine cable'], ['In service', c.rfsYear], ['Capacity', c.capacityTbps && `${c.capacityTbps} Tbps`], ['Owners', c.owners], ['Landings', (c.landings || []).map((l) => `${l.city ? `${l.city}, ` : ''}${l.country}`)]]),
@@ -120,7 +124,7 @@ export const LAYERS = [
   },
   {
     id: 'datacenters', group: 'infra', label: 'AI data centers', glyph: '▪', kind: 'point', on: false, color: 'accent3',
-    build: ({ catalog, t }) => (catalog.layers?.datacenters || []).map((d) => ({ id: `dc:${d.id}`, name: d.name, lat: d.lat, lon: d.lon, glyph: '▪', color: d.status === 'existing' ? t.accent3 : t.dim, size: d.chipCount >= 100000 ? 2 : 1, info: info([['Owner', d.owner], ['Country', d.country], ['Status', d.status], ['Chips', d.chipCount && `${fmtInt(d.chipCount)} × ${d.chipType || ''}`], ['Power', d.powerMW && `${fmtInt(d.powerMW)} MW`]]) })),
+    build: ({ catalog, t }) => (catalog.layers?.datacenters || []).map((d) => ({ id: `dc:${d.id}`, name: d.name, lat: d.lat, lon: d.lon, glyph: '▪', color: d.status === 'existing' ? t.accent3 : t.dim, size: (d.chipCount ?? d.h100Equivalent) >= 100000 ? 2 : 1, info: info([['Owner', d.owner], ['Country', d.country], ['Status', d.status], ['Chips', d.chipCount && `${CHIP_BASIS_PREFIX[d.chipCountBasis] || ''}${fmtInt(d.chipCount)} × ${d.chipType || ''}`], ['H100 equivalents', d.h100Equivalent && `~${fmtInt(d.h100Equivalent)}`], ['Power', d.powerMW && (d.powerMW < 1 ? `${fmtInt(d.powerMW * 1000)} kW` : `${fmtInt(d.powerMW)} MW`)]]) })),
   },
   {
     id: 'cloudRegions', group: 'infra', label: 'Cloud regions', glyph: '☁', kind: 'point', on: false, color: 'info',
@@ -188,7 +192,7 @@ export const LAYERS = [
       const p = loc(o);
       if (!p) return null;
       const sev = enumLabel(o.severity);
-      return { id: `rad:${o.id}`, name: `${o.locationName || o.country} · ${o.value} ${o.unit}`, lat: p[0], lon: p[1], glyph: '◉', color: /normal|low/i.test(sev) ? t.good : severityColor(t, sev), size: /normal|low/i.test(sev) ? 0 : 2, pulse: /spike|high|critical/i.test(sev), ts: o.observedAt, info: info([['Reading', `${o.value} ${o.unit}`], ['Baseline', o.baselineValue && `${o.baselineValue} ${o.unit} (Δ ${o.delta >= 0 ? '+' : ''}${o.delta}, z ${o.zScore})`], ['Severity', sev], ['Source', enumLabel(o.source)], ['Confidence', enumLabel(o.confidence)], ['Corroborated', o.corroborated ? 'yes' : 'no'], ['Observed', when(o.observedAt, now)]]) };
+      return { id: `rad:${o.id}`, name: `${o.locationName || o.country} · ${o.value} ${o.unit}`, lat: p[0], lon: p[1], glyph: '◉', color: /normal|low/i.test(sev) ? t.good : severityColor(t, sev), size: /normal|low/i.test(sev) ? 0 : 2, pulse: /spike|high|critical/i.test(sev), ts: o.observedAt, info: info([['Reading', `${o.value} ${o.unit}`], ['Baseline', o.baselineValue && `${o.baselineValue} ${o.unit} (Δ ${o.delta >= 0 ? '+' : ''}${o.delta}, z ${(o.zScoreAvailable ?? o.zScore !== 0) ? o.zScore : '—'})`], ['Severity', sev], ['Source', enumLabel(o.source)], ['Confidence', enumLabel(o.confidence)], ['Corroborated', o.corroborated ? 'yes' : 'no'], ['Observed', when(o.observedAt, now)]]) };
     }).filter(Boolean),
   },
   {

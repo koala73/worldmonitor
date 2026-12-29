@@ -36,6 +36,7 @@ import {
   deriveUserAgent,
   emitUsageEvents,
 } from '../server/_shared/usage.js';
+import { anyAbortSignal } from './_abort-signal.js';
 
 // Node, not Edge (GHSA-887j): only Node lets the upstream socket be pinned to
 // the DoH-vetted address. Two earlier moves were reverted after production
@@ -386,7 +387,7 @@ async function resolveDnsJson(hostname, recordType, signal) {
       Accept: 'application/dns-json',
       'User-Agent': 'WorldMonitor-MCP-Proxy/1.0',
     },
-    signal: signal ? AbortSignal.any([signal, dnsTimeout]) : dnsTimeout,
+    signal: signal ? anyAbortSignal([signal, dnsTimeout]) : dnsTimeout,
   });
   if (!response.ok) {
     throw new Error(`DNS ${recordType} lookup failed: HTTP ${response.status}`);
@@ -616,7 +617,7 @@ async function cancelResponseBody(response) {
 
 async function parseJsonRpcResponse(resp) {
   try {
-    const body = await readBoundedResponseBody(resp, MAX_MCP_PROXY_RESPONSE_BYTES);
+    const body = await readBoundedResponseBody(resp, MAX_MCP_PROXY_RESPONSE_BYTES, undefined, 'MCP server response');
     const text = new TextDecoder().decode(body);
     const ct = resp.headers.get('content-type') || '';
     if (ct.includes('text/event-stream')) {
@@ -773,7 +774,7 @@ class SseSession {
           }
           bytesRead += value?.byteLength ?? 0;
           if (bytesRead > MAX_MCP_PROXY_RESPONSE_BYTES) {
-            throw new ResponseBodyTooLargeError(MAX_MCP_PROXY_RESPONSE_BYTES);
+            throw new ResponseBodyTooLargeError(MAX_MCP_PROXY_RESPONSE_BYTES, 'MCP server response');
           }
           buf += dec.decode(value, { stream: true });
           const lines = buf.split('\n');

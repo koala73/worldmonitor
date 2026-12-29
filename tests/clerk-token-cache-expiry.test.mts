@@ -837,3 +837,39 @@ describe('refreshClerkTokenAfterRejection', () => {
     assert.equal(skipCacheCalls, callsBefore, 'served from cache, no new Clerk fetch');
   });
 });
+
+describe('getClerkToken without a session', () => {
+  function captureWarnings(): { messages: string[]; restore: () => void } {
+    const original = console.warn;
+    const messages: string[] = [];
+    console.warn = (...args: unknown[]) => { messages.push(args.map(String).join(' ')); };
+    return { messages, restore: () => { console.warn = original; } };
+  }
+
+  it('returns null quietly for a signed-out visitor', async () => {
+    clearClerkTokenCache();
+    __setClerkInstanceForTests({ session: null, user: null } as never);
+    const warnings = captureWarnings();
+    try {
+      assert.equal(await getClerkToken(), null);
+    } finally {
+      warnings.restore();
+    }
+    assert.deepEqual(warnings.messages.filter((m) => m.includes('getClerkToken: no session')), []);
+  });
+
+  it('warns when Clerk has a user but no active session', async () => {
+    clearClerkTokenCache();
+    __setClerkInstanceForTests({ session: null, user: { id: 'user_1' } } as never);
+    const warnings = captureWarnings();
+    try {
+      assert.equal(await getClerkToken(), null);
+    } finally {
+      warnings.restore();
+    }
+    assert.deepEqual(
+      warnings.messages.filter((m) => m.includes('getClerkToken: no session')),
+      ['[clerk] getClerkToken: no session (clerkInstance=true, user=true)'],
+    );
+  });
+});

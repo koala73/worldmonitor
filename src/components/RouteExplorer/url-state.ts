@@ -118,12 +118,3 @@ export function writeExplorerUrl(state: ExplorerUrlState): void {
   }
   window.history.replaceState(window.history.state, '', url.toString());
 }
-
-/**
- * Read state from the current `window.location`. Returns defaults when
- * running in a non-browser context.
- */
-export function readExplorerUrl(): ExplorerUrlState {
-  if (typeof window === 'undefined') return { ...DEFAULT_EXPLORER_STATE };
-  return parseExplorerUrl(window.location.search);
-}

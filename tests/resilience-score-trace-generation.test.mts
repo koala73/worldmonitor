@@ -3,16 +3,19 @@ import { afterEach, describe, test } from 'node:test';
 
 import {
   RESILIENCE_SCORE_CACHE_PREFIX,
+  RESILIENCE_SCORE_TRACE_CACHE_PREFIX,
+  RESILIENCE_STATIC_META_KEY,
   ensureResilienceScoreCached,
   ensureResilienceScoreGenerationCached,
   getCachedResilienceScores,
   rankingCacheTagMatches,
   scoreTraceCacheKey,
   stampRankingCacheTag,
+  warmMissingResilienceScores,
 } from '../server/worldmonitor/resilience/v1/_shared.ts';
 import { getResilienceIndicators } from '../server/worldmonitor/resilience/v1/get-resilience-indicators.ts';
 import { createRedisFetch } from './helpers/fake-upstash-redis.mts';
-import { fixtureReader } from './helpers/resilience-fixtures.mts';
+import { fixtureReader, RESILIENCE_FIXTURES } from './helpers/resilience-fixtures.mts';
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const ORIGINAL_URL = process.env.UPSTASH_REDIS_REST_URL;
@@ -39,6 +42,83 @@ afterEach(() => {
   else process.env.RESILIENCE_FIN_SYS_EXPOSURE_ENABLED = ORIGINAL_FINANCIAL_SYSTEM;
 });
 
+describe('static metadata during ranking warm', () => {
+  async function warm(meta: unknown, timeouts = 0) {
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    process.env.VERCEL_ENV = 'production';
+    const { fetchImpl, redis } = createRedisFetch(RESILIENCE_FIXTURES);
+    if (meta == null) redis.delete(RESILIENCE_STATIC_META_KEY);
+    else redis.set(RESILIENCE_STATIC_META_KEY, JSON.stringify(meta));
+    let reads = 0;
+    globalThis.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (new URL(url).pathname === `/get/${encodeURIComponent(RESILIENCE_STATIC_META_KEY)}`) {
+        if (++reads <= timeouts) throw new Error('timeout');
+      }
+      return fetchImpl(input, init);
+    };
+    const scores = await warmMissingResilienceScores(['AF', 'DE', 'CA']);
+    return { scores, reads, redis };
+  }
+
+  const meta = { fetchedAt: Date.parse('2026-08-30T12:00:00Z'), failedDatasets: ['wgi'] };
+
+  test('one raw GET supplies the date and failed datasets for every country', async () => {
+    const { scores, reads } = await warm(meta);
+    assert.equal(scores.size, 3);
+    assert.equal(reads, 1);
+    for (const score of scores.values()) {
+      assert.equal(score.dataVersion, '2026-08-30');
+      const continuity = score.domains.flatMap(d => d.dimensions).find(d => d.id === 'stateContinuity');
+      assert.equal(continuity?.imputationClass, 'source-failure');
+    }
+  });
+
+  test('joined countries share one recovery after three timeouts', async () => {
+    const { scores, reads } = await warm(meta, 3);
+    assert.equal(reads, 4);
+    assert.equal(scores.get('AF')?.dataVersion, new Date().toISOString().slice(0, 10));
+    assert.equal(scores.get('DE')?.dataVersion, '2026-08-30');
+    assert.equal(scores.get('CA')?.dataVersion, '2026-08-30');
+  });
+
+  test('a genuine miss uses today after only the initial and joined reads', async () => {
+    const { scores, reads } = await warm(null);
+    assert.equal(scores.size, 3);
+    assert.equal(reads, 2);
+    for (const score of scores.values()) assert.equal(score.dataVersion, new Date().toISOString().slice(0, 10));
+  });
+
+  test('an invalid seed date cannot publish a score or trace dated today', async () => {
+    const { scores, reads, redis } = await warm({ ...meta, fetchedAt: 'invalid-date' });
+    assert.equal(reads, 1);
+    assert.equal(scores.size, 0);
+    assert.deepEqual(scores.failures.map(f => f.stage), ['compute', 'compute', 'compute']);
+    assert.deepEqual([...redis.keys()].filter(key =>
+      key.startsWith(RESILIENCE_SCORE_CACHE_PREFIX) || key.startsWith(RESILIENCE_SCORE_TRACE_CACHE_PREFIX)), []);
+  });
+
+  test('scoring starts while a custom metadata read is pending and survives its rejection', async () => {
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    globalThis.fetch = createRedisFetch(RESILIENCE_FIXTURES).fetchImpl;
+    let scoringStarted = false;
+    let overlapped = false;
+    const score = await ensureResilienceScoreCached('NO', async (key) => {
+      if (key === RESILIENCE_STATIC_META_KEY) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        overlapped = scoringStarted;
+        throw new Error('metadata unavailable');
+      }
+      if (key === 'resilience:static:NO') scoringStarted = true;
+      return fixtureReader(key);
+    });
+    assert.ok(overlapped);
+    assert.equal(score.dataVersion, new Date().toISOString().slice(0, 10));
+  });
+});
+
 describe('resilience score trace generations', () => {
   test('the indicator endpoint explains the cached public score without rescoring newer seeds', async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
@@ -50,6 +130,7 @@ describe('resilience score trace generations', () => {
     globalThis.fetch = redisState.fetchImpl;
 
     const score = await ensureResilienceScoreCached('NO', fixtureReader);
+    assert.equal(score.dataVersion, '2024-04-03', 'the custom reader supplies the date, even when Redis differs');
     const cachedRaw = redisState.redis.get(`${RESILIENCE_SCORE_CACHE_PREFIX}NO`);
     assert.ok(cachedRaw);
     const cached = JSON.parse(cachedRaw) as Record<string, unknown>;
@@ -62,6 +143,7 @@ describe('resilience score trace generations', () => {
       return { changedAfterScorePublication: true };
     };
     const generation = await ensureResilienceScoreGenerationCached('NO', newerReader);
+    assert.equal(generation.trace.dataVersion, score.dataVersion);
     assert.equal(newerSeedReads, 0, 'a warm linked trace must not rescore newer seeds');
 
     const scoreDimensions = new Map(

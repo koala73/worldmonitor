@@ -75,11 +75,14 @@ function getCookies(req, name) {
     if (values.length >= MAX_COOKIE_CANDIDATES) break;
     const trimmed = part.trim();
     if (!trimmed.startsWith(prefix)) continue;
-    let value;
-    try {
-      value = decodeURIComponent(trimmed.slice(prefix.length));
-    } catch {
-      value = trimmed.slice(prefix.length);
+    const rawValue = trimmed.slice(prefix.length);
+    let value = rawValue;
+    if (rawValue.includes('%')) {
+      try {
+        value = decodeURIComponent(rawValue);
+      } catch {
+        value = rawValue;
+      }
     }
     if (value) values.push(value);
   }

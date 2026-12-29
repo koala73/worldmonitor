@@ -212,6 +212,67 @@ describe('timeout detector', () => {
     const findings = findTimeouts([{ run: superseded, attempt: 1, jobs: [job('unit-shard (5)', 'cancelled', 916)] }], [superseded, otherWorkflow]);
     assert.equal(findings.length, 1);
   });
+
+  it('ignores a cancelled job whose steps all succeeded through Complete job (#12520)', () => {
+    const stalled = {
+      ...job('docs-stats', 'cancelled', 767),
+      steps: [
+        { name: 'Set up job', conclusion: 'success' },
+        { name: 'Derived files are current (npm run generate)', conclusion: 'success' },
+        { name: 'Complete job', conclusion: 'success' },
+      ],
+    };
+    assert.deepEqual(findTimeouts([{ run: superseded, attempt: 1, jobs: [stalled] }]), []);
+
+    // A real timeout leaves the interrupted step cancelled even if Complete job runs.
+    const timedOut = {
+      ...job('unit-shard (5)', 'cancelled', 916),
+      steps: [
+        { name: 'Set up job', conclusion: 'success' },
+        { name: 'Data tests', conclusion: 'cancelled' },
+        { name: 'Complete job', conclusion: 'success' },
+      ],
+    };
+    assert.deepEqual(
+      findTimeouts([{ run: superseded, attempt: 1, jobs: [timedOut] }]).map((finding) => finding.title),
+      ['CI health (timeout): Test / unit-shard (5)'],
+    );
+  });
+
+  it('treats a slow-finalizing cancelled Test job as superseded when sibling jobs cancelled on the newer push (#12520)', () => {
+    // Run 49155685395: newer main push landed at 04:19:13; `changes` cancelled
+    // 11s later while `docs-stats` finalized 217s later at 04:22:50.
+    const newer = run({ id: 2, created_at: '2026-10-31T04:19:13Z' });
+    const findings = findTimeouts([{
+      run: superseded,
+      attempt: 1,
+      jobs: [
+        job('changes', 'cancelled', 564), // ends at 04:19:24 (+11s)
+        job('docs-stats', 'cancelled', 770), // ends at 04:22:50 (+217s)
+      ],
+    }], [superseded, newer]);
+    assert.deepEqual(findings, []);
+  });
+
+  it('still reports a timeout when the job had a step cancelled before the newer push landed', () => {
+    const newer = run({ id: 2, created_at: '2026-10-31T04:25:00Z' });
+    const timedOutEarlier = {
+      ...job('unit-shard (5)', 'cancelled', 1050), // ends at 04:27:30 (+150s)
+      steps: [
+        { name: 'Set up job', conclusion: 'success', completed_at: '2026-10-31T04:10:05Z' },
+        { name: 'Data tests', conclusion: 'cancelled', completed_at: '2026-10-31T04:24:50Z' },
+      ],
+    };
+    const findings = findTimeouts([{
+      run: superseded,
+      attempt: 1,
+      jobs: [
+        job('changes', 'cancelled', 910), // ends at 04:25:10 (+10s)
+        timedOutEarlier,
+      ],
+    }], [superseded, newer]);
+    assert.deepEqual(findings.map((finding) => finding.title), ['CI health (timeout): Test / unit-shard (5)']);
+  });
 });
 
 describe('failing-main detector', () => {
@@ -493,6 +554,7 @@ describe('issue sync', () => {
 });
 
 describe('collection against a fake GitHub API', () => {
+  const WORKFLOW_NAMES = { 'test.yml': 'Test', 'typecheck.yml': 'Typecheck', 'lint-code.yml': 'Lint Code', 'proto-check.yml': 'Proto Generation Check' };
   // NOW is Saturday 12:00 UTC. The event window reaches back 7 days and 6 hours.
   function fakeGh({ daily = {}, attempts = {}, attemptConclusions = {}, newestMain = [], staleMain = null, successMain = [], logs = {}, commits = {}, pulls = {} }) {
     const paths = [];
@@ -510,6 +572,8 @@ describe('collection against a fake GitHub API', () => {
       if (history) return JSON.stringify(commits[decodeURIComponent(history[1])] ?? []);
       const association = /^repos\/o\/r\/commits\/(\w+)\/pulls$/.exec(path);
       if (association) return JSON.stringify((pulls[association[1]] ?? []).map((number) => ({ number })));
+      const definition = /^repos\/o\/r\/actions\/workflows\/([^/?]+)$/.exec(path);
+      if (definition) return JSON.stringify({ name: WORKFLOW_NAMES[definition[1]] });
       const workflow = /workflows\/([^/]+)\/runs/.exec(path)?.[1];
       const date = /runs\?created=(\d{4}-\d{2}-\d{2})&/.exec(path)?.[1];
       if (date) return JSON.stringify({ workflow_runs: workflow === 'test.yml' ? (daily[date] ?? []) : [] });
@@ -552,6 +616,20 @@ describe('collection against a fake GitHub API', () => {
       assert.match(result.findings[0].evidence[0].detail, /failing: `tests\/mcp-modern-era\.test\.mjs:1:1`$/);
     }
     assert.deepEqual(scan({}).skipped, ['CI health (flaky): Test / unit-shard (3)']);
+  });
+
+  it('names a pull request run by its workflow, not by the run-name test.yml gives it', () => {
+    // test.yml sets `run-name: PR #N into <base>: <title>` on pull requests
+    // (#10926), and the runs API returns that run-name as `name`. Titled by it,
+    // one flaky job became one issue per pull request (#11158-#11170).
+    const rerun = run({ id: 7, run_attempt: 2, event: 'pull_request', name: 'PR #10989 into main: fix(status): keep the reason readable', created_at: '2026-10-29T19:32:00Z' });
+    const { gh } = fakeGh({
+      daily: { '2026-10-29': [rerun] },
+      attempts: { '7/1': [job('variant-smoke (8)', 'failure', 150)], '7/2': [job('variant-smoke (8)', 'success', 150)] },
+    });
+    assert.deepEqual(checkCiHealth({ gh, repository: 'o/r', now: NOW, dryRun: true }).findings.map((finding) => finding.title), [
+      'CI health (flaky): Test / variant-smoke (8)',
+    ]);
   });
 
   it('reads every calendar day the overlapping window touches, so nothing falls between weekly scans', () => {

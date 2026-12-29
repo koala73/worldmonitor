@@ -50,6 +50,18 @@ describe('resolveAdmin1Point', () => {
 });
 
 describe('buildOperations', () => {
+  it('keeps the latest real round when a later round carries a day that does not exist', () => {
+    for (const reportingDate of ['2026-07-32T00:00:00', '2026-06-31T00:00:00', '2026-02-30T00:00:00']) {
+      const [op] = buildOperations([
+        row({ reportingDate: '2026-02-28T00:00:00', roundNumber: 37 }),
+        row({ reportingDate, roundNumber: 38, numPresentIdpInd: 99_999 }),
+      ], { points: POINTS });
+      assert.equal(op.reportingDate, '2026-02-28', reportingDate);
+      assert.equal(op.roundNumber, 37, reportingDate);
+      assert.equal(op.totalIdps, 1000, reportingDate);
+    }
+  });
+
   it('keeps only the latest round of each operation', () => {
     const [op] = buildOperations([
       row({ reportingDate: '2026-06-30T00:00:00', roundNumber: 37, numPresentIdpInd: 99_999 }),

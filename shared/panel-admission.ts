@@ -31,12 +31,10 @@ export const marketPanelReadSchema = z.object({
   asset_class: z.array(z.enum(MARKET_ASSET_CLASSES)).optional().transform(values => values?.length ? [...new Set(values)].sort() : undefined),
   limit: z.number().default(30),
 }).strict();
-export type MarketPanelRead = z.infer<typeof marketPanelReadSchema>;
 export const marketPanelViewSchema = marketPanelReadSchema.extend({
   refresh: z.boolean().default(false),
   request_id: z.string().uuid().optional(),
 }).refine(value => !value.refresh || value.request_id !== undefined, 'Refresh requires a request_id');
-export type MarketPanelView = z.infer<typeof marketPanelViewSchema>;
 export type PanelUsage = z.infer<typeof panelReceiptSchema>['usage'];
 
 export const predictionPanelAdmissionSchema = panelReceiptSchema.extend({ panel: z.literal('predictions') });

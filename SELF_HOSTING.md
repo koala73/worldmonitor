@@ -53,6 +53,8 @@ These must be set in `.env` before `docker compose up -d`. Until all four are se
 | `REDIS_TOKEN` | Bearer token the REST proxy (`redis-rest`) requires on every request, and the value the app and relay send as `UPSTASH_REDIS_REST_TOKEN`. | `openssl rand -hex 32` |
 | `WM_SESSION_SECRET` | Signs the anonymous browser session used by self-hosted API routes. Must be at least 32 characters, or the app container exits on boot. | `openssl rand -hex 32` |
 
+**Incident list and sync.** Before enabling these routes, generate a dedicated secret with `openssl rand -hex 32` and set `INCIDENTS_CURSOR_SECRET` in `.env` on every API replica. Use the same value across replicas in one environment. Recreate the dashboard containers after configuration. Without the secret, even the first list page fails because it signs a sync checkpoint. After rotation, clients must start a new snapshot.
+
 > Earlier releases shipped `wm-local-token` as a default for the REST token. That default has been removed (#3804) — the proxy was only reachable from `127.0.0.1:8079` so external exposure required a hostile `docker-compose.override.yml`, but any user who flipped that binding to `0.0.0.0` was instantly authenticated by a publicly documented string. Fresh installs and existing clones both need to set `REDIS_TOKEN`, `REDIS_PASSWORD`, and `WM_SESSION_SECRET` in `.env` from this release onward.
 
 ## Self-hosted API authentication
@@ -82,7 +84,7 @@ could then supply a false forwarded address and evade the per-IP quota.
 
 A self-hosted install has no World Monitor accounts, so signing in with a worldmonitor.app account does not unlock anything. A subscriber unlocks Pro panels with a [desktop key](https://www.worldmonitor.app/docs/api-keys#desktop-keys) instead: a `wm_` key created at [worldmonitor.app](https://www.worldmonitor.app) under **Settings → API Keys** with **Create desktop key**. Pro includes 2 desktop keys and Pro Business includes 3.
 
-Sign-in stays off on the stock image. It needs the frontend built with `VITE_CLERK_PUBLISHABLE_KEY`; the `Dockerfile` takes no Vite build argument and `.dockerignore` excludes `.env*`, so the browser console logs `[clerk] VITE_CLERK_PUBLISHABLE_KEY not set, auth disabled`, and adding the key to `.env` does not change that. A custom build with the key would also need a Convex deployment and its billing webhooks before entitlements work; this guide covers neither. Premium **API** routes and the MCP server need no desktop key: they answer operator keys from `WORLDMONITOR_VALID_KEYS` (see [Using the MCP server](#-using-the-mcp-server)).
+Sign-in stays off on the stock image. It needs the frontend built with `VITE_CLERK_PUBLISHABLE_KEY`; the `Dockerfile` takes no build argument for it and `.dockerignore` excludes `.env*`, so the browser console logs `[clerk] VITE_CLERK_PUBLISHABLE_KEY not set, auth disabled`, and adding the key to `.env` does not change that. A custom build with the key would also need a Convex deployment and its billing webhooks before entitlements work; this guide covers neither. Premium **API** routes and the MCP server need no desktop key: they answer operator keys from `WORLDMONITOR_VALID_KEYS` (see [Using the MCP server](#-using-the-mcp-server)).
 
 - Each browser user enters their own key in the dashboard's Settings. The API sidecar checks it with `https://api.worldmonitor.app/api/desktop-key/status` and stores it in an HttpOnly `wm-desktop-key` cookie scoped to `/api/` for 30 days. Status checks do not extend that; after 30 days the user enters the key again.
 - Pro panels unlock in that browser only after World Monitor confirms the key. Only desktop keys work; an API Starter or API Business key is reported as not a desktop key.
@@ -187,12 +189,15 @@ CLOUDFLARE_API_TOKEN=
 # inside a container, so "localhost" is the container itself. For Ollama on the
 # Docker host use http://host.docker.internal:11434/v1/chat/completions
 # (on Linux, see "Self-Hosted LLM" below for the extra_hosts entry).
+# Set all three: with LLM_MODEL empty the endpoint is skipped.
 LLM_API_URL=
 LLM_API_KEY=
 LLM_MODEL=
 
 # Lets the relay's classify job read this install's news digest (#7437).
-# Compose passes it to both the app and the relay. Generate: openssl rand -hex 32
+# Compose passes it to the app and the relay.
+# Use a new value, not a WORLDMONITOR_VALID_KEYS entry or another secret.
+# Generate: openssl rand -hex 32
 WORLDMONITOR_RELAY_KEY=
 ```
 
@@ -219,6 +224,21 @@ services:
 ```
 
 Without the X or Telegram credentials those panels load but stay empty. `.env.example` lists every variable the code reads.
+
+### OREF history volumes
+
+If you set `OREF_DATA_DIR` on a relay container, mount a directory that the
+container's `node` user (UID 1000, GID 1000) can write to. Before upgrading an
+existing root-owned volume, stop its relay and change the owner of the mounted
+OREF directory and its existing `oref-history.json` and `oref-history.json.tmp`
+files to `1000:1000`. Give the owner read, write, and search access to the
+directory, and read and write access to the two files if they exist. Apply the
+change on the host for a bind mount, or from a one-off root container with the
+same volume mounted. Restart the relay after the change.
+
+The relay checks these permissions at startup when `OREF_DATA_DIR` is set.
+Check that it logs `OREF local persistence` and that the history file updates
+after the next history save.
 
 ### Docker secrets
 
@@ -250,6 +270,18 @@ The seed scripts fetch upstream data and write it to Redis. They run **on the ho
 ./scripts/run-seeders.sh
 ```
 
+The script points the seeders at this stack's own API, `http://localhost:3000` (or your `WM_PORT`), instead of production. If the API answers elsewhere, set the address for that run only:
+
+```bash
+API_BASE_URL=https://monitor.example.com ./scripts/run-seeders.sh
+```
+
+Use `https://` for an address on another host: some seeders send your operator key to it.
+
+Do not put `API_BASE_URL` in `.env`. Compose also passes that value to the `ais-relay` and `seeders` containers, where `localhost` is the container itself, and `ais-relay` sends `WORLDMONITOR_RELAY_KEY` to that address.
+
+Three seeders (`seed-infra.mjs`, `seed-military-maritime-news.mjs` and `seed-service-statuses.mjs`) only ask the API to refresh its own caches. They need no key on a self-hosted install: they use the same anonymous session as the dashboard. `seed-insights.mjs` reads the news digest the same way.
+
 **⚠️ Important:** Redis data persists across container restarts via the `redis-data` volume, but is lost on `docker compose down -v`. Re-run the seeders if you remove volumes or see stale data. Redis is capped at 256 MB (`--maxmemory 256mb --maxmemory-policy allkeys-lru` in `docker-compose.yml`), so when it fills, the least recently used keys are evicted; raise the cap there if panels lose data between seeder runs.
 
 To automate, add a cron job:
@@ -260,6 +292,16 @@ To automate, add a cron job:
 ```
 
 cron runs with a minimal `PATH`. If `node` lives elsewhere, for example under nvm, set `PATH` at the top of the crontab to include its directory.
+
+### Seeding from a container
+
+Instead of the host cron, the `seeders` profile runs the same `./scripts/run-seeders.sh` in a container on the stack network, so the host needs neither Node.js nor `npm ci`. It pulls `ghcr.io/koala73/worldmonitor-seeders`, which holds `scripts/` with its dependencies installed:
+
+```bash
+docker compose --profile seeders up -d
+```
+
+It starts a pass at once, then another `SEED_INTERVAL_SECONDS` (default `1800`) after each pass began; a pass that takes longer starts the next one late rather than in parallel. `SEED_TIMEOUT` caps each standalone seeder as above. Compose passes it `REDIS_TOKEN` and the API keys `run-seeders.sh` reads, and points `API_BASE_URL` at `http://worldmonitor:8080`; a key that only `docker-compose.override.yml` holds has to be added to the `seeders` service there too. Use the profile or the host cron, not both. Follow it with `docker compose logs -f seeders`.
 
 **Per-seeder timeout (`SEED_TIMEOUT`):** standalone seeders are each wrapped in a
 wall-clock cap so one hung upstream can't starve the rest of the run. It defaults
@@ -368,6 +410,9 @@ long before the item is gone everywhere.
    keep its old read of the set for 10 seconds, and a digest request can take
    up to 25 seconds, so a request that started before the revocation can
    still finish and refill the CDN within that minute. A purely local Docker stack has no CDN and can skip this.
+   The Cyber Incidents map layer cites digest links too. Bootstrap filters
+   them on read, but its `/api/bootstrap?keys=cyberIncidents` response is held
+   by shared caches for up to 25 minutes: purge that path as well.
 2. **It does not force a rebuild.** The existing digest keeps being rebuilt on
    its normal ~900s cycle. To rebuild immediately:
 
@@ -424,9 +469,48 @@ curl -s -X POST "$UPSTASH_REDIS_REST_URL/pipeline" \
 > carries a `mem_limit`, since the proxy buffers each accepted body in full; raise both together
 > if you raise `SRH_MAX_BODY_BYTES`.
 
+## Privacy switches
+
+By default the dashboard loads some resources from other origins in the
+visitor's browser: the Umami analytics script from `abacus.worldmonitor.app`,
+YouTube and HLS news streams in the Live News and Live Webcams panels, and
+country boundary overrides from `maps.worldmonitor.app`. An install on a Tor
+onion address or an isolated network can turn these off. They are Vite build
+settings, so they apply only to an image you build yourself; the published
+images keep the defaults.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `VITE_ANALYTICS_ENABLED` | `true` | `false` never loads the Umami script, and the build removes its tag from the static pages (`/pro`, `/agent` and the generated pages under `public/`). |
+| `VITE_LIVE_MEDIA_PANELS_ENABLED` | `true` | `false` ships Live News and Live Webcams turned off. A visitor can still turn them on in Settings, and a browser that already saved its panel layout keeps it. |
+| `VITE_COUNTRY_OVERRIDES_URL` | `https://maps.worldmonitor.app/country-boundary-overrides.geojson` | `/data/country-boundary-overrides.geojson` serves the copy bundled in the image from your own origin. |
+| `VITE_PMTILES_URL` | unset (OpenFreeMap tiles) | URL of your own PMTiles basemap. |
+
+Put them in `.env` and build: `docker compose up -d --build`. Compose passes
+them to the `Dockerfile` as build arguments. With plain Docker, pass each one
+with `--build-arg`, for example
+`docker build --build-arg VITE_ANALYTICS_ENABLED=false .`.
+
+```bash
+VITE_ANALYTICS_ENABLED=false
+VITE_LIVE_MEDIA_PANELS_ENABLED=false
+VITE_COUNTRY_OVERRIDES_URL=/data/country-boundary-overrides.geojson
+```
+
+The basemap still uses third-party origins. Without `VITE_PMTILES_URL` it loads
+OpenFreeMap or CARTO tiles. With it, tiles come from your URL, but the map
+labels and icons still load from `protomaps.github.io`. Panels and map layers
+a visitor turns on, such as weather radar, can also fetch from their providers.
+
+`VITE_ANALYTICS_ENABLED` is a build setting, so it does not reach the brief
+magazine pages under `/api/brief/`, which the API renders per request with the
+Umami tag. They render only a brief that
+`scripts/seed-digest-notifications.mjs` stored in Redis, and the Compose stack
+does not run that script, so a default self-hosted install serves none.
+
 ## 🔨 Building from Source
 
-`docker compose pull` (above) fetches the three published images: `ghcr.io/koala73/worldmonitor-selfhosted`, `worldmonitor-ais-relay` and `worldmonitor-redis-rest`. The `main` tag, the default, is rebuilt from `main` on every Docker-related merge and daily, so it matches the `docker-compose.yml` in a fresh clone. Release builds are tagged with their version (no leading `v`) and `latest`; pin one by putting `WM_IMAGE_TAG=<version>` in `.env`, and use the `docker-compose.yml` from the same release. Build from source only if you are modifying the app or need a platform the images do not cover (they are linux/amd64 and linux/arm64).
+`docker compose pull` (above) fetches the three published images: `ghcr.io/koala73/worldmonitor-selfhosted`, `worldmonitor-ais-relay` and `worldmonitor-redis-rest`, plus `worldmonitor-seeders` under `--profile seeders`. The `main` tag, the default, is rebuilt from `main` on every Docker-related merge and daily, so it matches the `docker-compose.yml` in a fresh clone. Release builds are tagged with their version (no leading `v`) and `latest`; pin one by putting `WM_IMAGE_TAG=<version>` in `.env`, and use the `docker-compose.yml` from the same release. Build from source only if you are modifying the app or need a platform the images do not cover (they are linux/amd64 and linux/arm64).
 
 ```bash
 # Frontend only (for development)
@@ -474,17 +558,21 @@ Docker:
 
 ```bash
 # 1. Stop the stack and remove its containers, network and the redis-data volume
-docker compose down -v
+#    (--profile '*' also stops and removes the opt-in seeders container if enabled)
+docker compose --profile '*' down -v
 # 2. Remove the images the stack pulled or built (a local build carries the same
 #    names; replace main with your WM_IMAGE_TAG if you pinned one)
 docker image rm ghcr.io/koala73/worldmonitor-selfhosted:main ghcr.io/koala73/worldmonitor-ais-relay:main ghcr.io/koala73/worldmonitor-redis-rest:main docker.io/redis:7-alpine
+# and, if you used the seeders profile:
+docker image rm ghcr.io/koala73/worldmonitor-seeders:main
 ```
 
 Podman:
 
 ```bash
-uvx podman-compose down -v
+uvx podman-compose --profile seeders down -v
 podman image rm ghcr.io/koala73/worldmonitor-selfhosted:main ghcr.io/koala73/worldmonitor-ais-relay:main ghcr.io/koala73/worldmonitor-redis-rest:main docker.io/redis:7-alpine
+podman image rm ghcr.io/koala73/worldmonitor-seeders:main  # if you used the seeders profile
 ```
 
 Then remove the clone, which also removes `.env` and `docker-compose.override.yml`:
@@ -498,21 +586,21 @@ What each step deletes:
 
 | Step | Removes | Keeps |
 | --- | --- | --- |
-| `docker compose down -v` | Containers `worldmonitor`, `worldmonitor-ais-relay`, `worldmonitor-redis`, `worldmonitor-redis-rest`; the Compose network; the `redis-data` volume | Images, the clone |
-| `docker image rm ...` | The three stack images and the pulled Redis image | The clone |
+| `docker compose --profile '*' down -v` | Containers `worldmonitor`, `worldmonitor-ais-relay`, `worldmonitor-redis`, `worldmonitor-redis-rest` (and `worldmonitor-seeders` if enabled); the Compose network; the `redis-data` volume | Images, the clone |
+| `docker image rm ...` | The stack images and the pulled Redis image | The clone |
 | `rm -rf worldmonitor` | The source, `.env` (secrets), `docker-compose.override.yml` (API keys), `node_modules`, any local `dist/` | Nothing |
 
 To keep the seeded data for a later reinstall, stop the stack without `-v`
 and skip step 3:
 
 ```bash
-docker compose down
+docker compose --profile '*' down
 ```
 
 Or, for Podman:
 
 ```bash
-uvx podman-compose down
+uvx podman-compose --profile seeders down
 ```
 
 The `redis-data` volume survives. If you later decide to delete it, the
@@ -621,6 +709,7 @@ or remove it, and older deployed copies will not receive changes to this repo.
 | 📡 Almost every panel is empty | Seeders haven't run. Run `./scripts/run-seeders.sh`. `curl -s 'http://localhost:3000/api/health?compact=1'` reports `summary.ok` against `summary.total`. The health checks mirror the hosted fleet, so a self-hosted stack never reaches all-OK: sources whose keys you have not set stay `EMPTY` or `STALE_SEED`. |
 | 🔴 `docker compose up` says `required variable ... is missing a value` | One of the four [required secrets](#-required-environment-variables) is not in `.env`. |
 | 🔴 `worldmonitor` container exits on boot | Check `docker compose logs worldmonitor` (or `podman logs worldmonitor`). The usual causes are `WM_SESSION_SECRET must be at least 32 characters` and an invalid `WM_TRUSTED_PROXY_CIDRS`. |
+| 📈 **Predictions** says "Predictions temporarily unavailable" | This panel shows Polymarket and Kalshi contracts from `seed-prediction-markets.mjs`, not the output of `seed-forecasts.mjs`. Run `./scripts/run-seeders.sh` and check its `seed-prediction-markets` line. Forecasts appear in a separate panel, **AI Forecasts**, which is off by default; turn it on in Settings → Panels. If the seeder cannot reach Polymarket at all, it publishes Kalshi contracts only, unless Redis already holds Polymarket contracts, which it keeps. |
 | 🔑 Seeders say "Missing UPSTASH_REDIS_REST_URL" | The variables are not set in your shell. Run the seeders through `./scripts/run-seeders.sh`, which sets them, or follow [Manual seeder invocation](#-manual-seeder-invocation). If the stack is down, seeders fail with connection errors instead. |
 | 📦 `npm ci` fails in Docker build | Lockfile mismatch — regenerate with `docker run --rm -v $(pwd):/app -w /app node:24-alpine npm install --package-lock-only` |
 | 🧵 X, Telegram or RSS proxy requests return 502 with `Hostname resolves to a private/reserved IP address` | The image predates the relay allowlist fix ([#10006](https://github.com/koala73/worldmonitor/pull/10006)). Update and rebuild: `git pull && docker compose up -d --build`. |

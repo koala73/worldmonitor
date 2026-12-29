@@ -139,6 +139,7 @@ describe('isSignalInRegion', () => {
     // This is the core regression. Before the fix, these all returned false.
     assert.equal(isSignalInRegion('Middle East', 'mena'), true);
     assert.equal(isSignalInRegion('Sub-Saharan Africa', 'sub-saharan-africa'), true);
+    assert.equal(isSignalInRegion('Central Asia', 'europe'), true);
     assert.equal(isSignalInRegion('Global', 'global'), true);
   });
 

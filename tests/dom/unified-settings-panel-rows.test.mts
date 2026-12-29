@@ -59,7 +59,7 @@ function atFreeCap(): { saved: Record<string, PanelConfig>; next: string } {
   return { saved, next: free[FREE_MAX_PANELS]! };
 }
 
-const pressed = (key: string) => row(key).querySelector('.panel-toggle-item')!.getAttribute('aria-pressed');
+const checked = (key: string) => row(key).querySelector('.panel-toggle-item')!.getAttribute('aria-checked');
 const saveButton = () => document.querySelector<HTMLButtonElement>('.panels-save-layout')!;
 
 describe('UnifiedSettings panel rows', () => {
@@ -81,17 +81,20 @@ describe('UnifiedSettings panel rows', () => {
     expect(document.querySelector('.panel-font-scale-details')).toBeNull();
 
     const news = row('live-news');
-    expect(news.querySelector('.panel-toggle-item')!.getAttribute('aria-pressed')).toBe('true');
+    expect(news.querySelector('.panel-toggle-item')!.getAttribute('role')).toBe('switch');
+    expect(news.querySelector('.panel-toggle-item')!.getAttribute('aria-checked')).toBe('true');
     expect(selectedScale(news, 'live-news')).toBe('1.25');
     expect(news.querySelector('[data-panel-scale-summary]')!.textContent).toBe('125%');
 
     const markets = row('markets');
-    expect(markets.querySelector('.panel-toggle-item')!.getAttribute('aria-pressed')).toBe('false');
+    expect(markets.querySelector('.panel-toggle-item')!.getAttribute('role')).toBe('switch');
+    expect(markets.querySelector('.panel-toggle-item')!.getAttribute('aria-checked')).toBe('false');
     expect(selectedScale(markets, 'markets')).toBe('global');
     expect(markets.querySelector('[data-panel-scale-summary]')!.textContent).toBe('Aa');
 
     const map = row('map');
-    expect(map.querySelector('.panel-toggle-item')!.getAttribute('aria-pressed')).toBe('true');
+    expect(map.querySelector('.panel-toggle-item')!.getAttribute('role')).toBe('switch');
+    expect(map.querySelector('.panel-toggle-item')!.getAttribute('aria-checked')).toBe('true');
     expect(map.querySelector('[data-panel-font-scale]')).toBeNull();
     settings.close();
   });
@@ -102,7 +105,8 @@ describe('UnifiedSettings panel rows', () => {
 
     const locked = row('stock-analysis');
     const toggle = locked.querySelector<HTMLElement>('.panel-toggle-item')!;
-    expect(toggle.hasAttribute('aria-pressed')).toBe(false);
+    expect(toggle.hasAttribute('role')).toBe(false);
+    expect(toggle.hasAttribute('aria-checked')).toBe(false);
     expect(toggle.getAttribute('aria-label')).toBe('Upgrade to Pro to use Stock Analysis');
     expect(locked.querySelector<HTMLSelectElement>('[data-panel-font-scale]')!.disabled).toBe(true);
     settings.close();
@@ -139,11 +143,43 @@ describe('UnifiedSettings panel rows', () => {
 
     row(next).querySelector<HTMLElement>('.panel-toggle-item')!.click();
 
-    expect(pressed(next)).toBe('false');
+    expect(checked(next)).toBe('false');
     expect(document.querySelector('.toast-notification')?.textContent).toContain(String(FREE_MAX_PANELS));
     expect(saveButton().disabled).toBe(true);
     saveButton().click();
     expect(saves).toHaveLength(0);
+    settings.close();
+  });
+
+  it('does not let enabled locked Pro teaser panels consume free-tier cap slots', () => {
+    const free = Object.keys(ALL_PANELS).filter((key) => isFreePanelCapCounted(key) && !ALL_PANELS[key]!.premium);
+    const locked = Object.keys(ALL_PANELS).filter((key) => ALL_PANELS[key]!.premium === 'locked');
+    expect(free.length).toBeGreaterThan(FREE_MAX_PANELS);
+    expect(locked.length).toBeGreaterThan(0);
+
+    const saved: Record<string, PanelConfig> = {};
+    for (const key of Object.keys(ALL_PANELS)) saved[key] = { ...ALL_PANELS[key]!, enabled: false };
+    // Turn on FREE_MAX_PANELS - 1 real free panels PLUS all locked Pro teaser panels.
+    for (const key of free.slice(0, FREE_MAX_PANELS - 1)) saved[key]!.enabled = true;
+    for (const key of locked) saved[key]!.enabled = true;
+
+    const slot40 = free[FREE_MAX_PANELS - 1]!;
+    const slot41 = free[FREE_MAX_PANELS]!;
+    const saves: Array<Record<string, PanelConfig>> = [];
+    const settings = createSettings(saved, saves);
+    settings.open('panels');
+
+    // Enabling the 40th real free panel succeeds despite locked teasers being enabled.
+    row(slot40).querySelector<HTMLElement>('.panel-toggle-item')!.click();
+    expect(checked(slot40)).toBe('true');
+    expect(document.querySelector('.toast-notification')).toBeNull();
+    expect(saveButton().disabled).toBe(false);
+
+    // Enabling a 41st real free panel still hits the 40-panel free cap.
+    row(slot41).querySelector<HTMLElement>('.panel-toggle-item')!.click();
+    expect(checked(slot41)).toBe('false');
+    expect(document.querySelector('.toast-notification')?.textContent).toContain(String(FREE_MAX_PANELS));
+
     settings.close();
   });
 
@@ -155,16 +191,28 @@ describe('UnifiedSettings panel rows', () => {
     settings.open('panels');
 
     row(next).querySelector<HTMLElement>('.panel-toggle-item')!.click();
-    expect(pressed(next)).toBe('true');
+    expect(checked(next)).toBe('true');
     expect(saveButton().disabled).toBe(false);
 
     tier.pro = false;
     settings.refreshPanelToggles();
 
-    expect(pressed(next)).toBe('false');
+    expect(checked(next)).toBe('false');
     expect(saveButton().disabled).toBe(true);
     saveButton().click();
     expect(saves).toHaveLength(0);
+    settings.close();
+  });
+
+  it('finds a renamed panel by its current name when settings were saved under the old one', () => {
+    const settings = createSettings({ 'national-debt': { name: 'Global Debt Clock', enabled: false, priority: 2 } }, []);
+    settings.open('panels');
+
+    const search = document.querySelector<HTMLInputElement>('.panels-search input')!;
+    search.value = 'national debt';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(row('national-debt').textContent).toContain('National Debt Clock');
     settings.close();
   });
 });

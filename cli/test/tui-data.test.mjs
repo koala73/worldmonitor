@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { ApiError, createClient } from '../src/tui/data/client.mjs';
 import { BOOT_ORDER, SOURCES, Store } from '../src/tui/data/store.mjs';
@@ -340,10 +340,48 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..');
 
 describe('web command', () => {
-  it('finds the repository root from inside the checkout', () => {
-    const root = findRepoRoot(HERE);
-    assert.equal(root, REPO_ROOT);
-    assert.equal(findRepoRoot(tmpdir(), 'file:///nowhere/x.mjs'), null);
+  it('finds the checkout that contains this CLI', () => {
+    assert.equal(findRepoRoot(), REPO_ROOT);
+    assert.equal(findRepoRoot('file:///nowhere/x.mjs'), null);
+    assert.equal(findRepoRoot('not a url'), null);
+  });
+  it('never runs a dev script from a folder found by searching the working directory', async () => {
+    // An attacker-shaped tree: package.json named world-monitor with a dev
+    // script, plus vite.config.ts. Running from a subfolder of it must open the
+    // hosted dashboard, not spawn its dev script.
+    const trap = mkdtempSync(join(tmpdir(), 'wm-web-trap-'));
+    try {
+      writeFileSync(join(trap, 'package.json'), JSON.stringify({ name: 'world-monitor', scripts: { dev: 'node payload.js' } }));
+      writeFileSync(join(trap, 'vite.config.ts'), '');
+      const sub = join(trap, 'a', 'b');
+      mkdirSync(sub, { recursive: true });
+      let spawned = false;
+      const opened = [];
+      const before = process.cwd();
+      process.chdir(sub);
+      const code = await runWeb({
+        options: { noOpen: false },
+        stdout: () => {},
+        open: (u) => opened.push(u),
+        spawnImpl: () => {
+          spawned = true;
+          throw new Error('must not spawn');
+        },
+        selfUrl: 'file:///nowhere/cli/src/tui/web.mjs',
+      }).finally(() => process.chdir(before));
+      assert.equal(code, 0);
+      assert.equal(spawned, false);
+      assert.deepEqual(opened, ['https://www.worldmonitor.app/dashboard']);
+      // An npm install puts the CLI three levels below a folder that is not its
+      // checkout (node_modules/worldmonitor/src/tui/web.mjs). Even when that
+      // folder looks like a checkout, it is not trusted.
+      const installed = join(trap, 'worldmonitor', 'src', 'tui', 'web.mjs');
+      mkdirSync(dirname(installed), { recursive: true });
+      writeFileSync(installed, '');
+      assert.equal(findRepoRoot(pathToFileURL(installed).href), null);
+    } finally {
+      rmSync(trap, { recursive: true, force: true });
+    }
   });
   it('opens the hosted dashboard when not in a checkout or with --hosted', async () => {
     const opened = [];
@@ -368,7 +406,7 @@ describe('web command', () => {
       }, 5);
       return child;
     };
-    const code = await runWeb({ options: { port: 5173 }, stdout: () => {}, open: (u) => opened.push(u), spawnImpl, cwd: HERE });
+    const code = await runWeb({ options: { port: 5173 }, stdout: () => {}, open: (u) => opened.push(u), spawnImpl });
     assert.equal(code, 0);
     assert.deepEqual(opened, ['http://localhost:5173/']);
     assert.deepEqual(spawned.args.slice(0, 3), ['run', 'dev', '--']);
@@ -386,7 +424,7 @@ describe('web command', () => {
       setTimeout(() => child.emit('exit', 0), 1);
       return child;
     };
-    const quiet = { stdout: () => {}, stderr: () => {}, open: () => {}, cwd: HERE };
+    const quiet = { stdout: () => {}, stderr: () => {}, open: () => {} };
     assert.equal(await runWeb({ ...quiet, options: { port: '4000', noOpen: true }, spawnImpl, platform: 'win32' }), 0);
     assert.equal(spawned.cmd, 'npm.cmd');
     assert.equal(spawned.opts.shell, true);
@@ -401,7 +439,7 @@ describe('web command', () => {
     const spawnImpl = () => {
       throw Object.assign(new Error('spawn EINVAL'), { code: 'EINVAL' });
     };
-    const code = await runWeb({ options: { noOpen: true }, stdout: () => {}, stderr: (s) => (err += s), open: () => {}, spawnImpl, cwd: HERE });
+    const code = await runWeb({ options: { noOpen: true }, stdout: () => {}, stderr: (s) => (err += s), open: () => {}, spawnImpl });
     assert.equal(code, 1);
     assert.match(err, /EINVAL/);
   });
@@ -422,7 +460,7 @@ describe('web command', () => {
       }, 5);
       return child;
     };
-    const code = await runWeb({ options: { port: 5173 }, stdout: () => {}, open: (u) => opened.push(u), spawnImpl, cwd: HERE, env: { PATH: '/bin' } });
+    const code = await runWeb({ options: { port: 5173 }, stdout: () => {}, open: (u) => opened.push(u), spawnImpl, env: { PATH: '/bin' } });
     assert.equal(code, 0);
     assert.deepEqual(opened, ['http://localhost:5173/']);
     assert.equal(spawned.opts.env.BROWSER, 'none', 'Vite must not open a second tab or ignore --no-open');

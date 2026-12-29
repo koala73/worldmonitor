@@ -15,22 +15,52 @@
 
 import { CLIENT_METADATA_SNAPSHOTS } from './_client-metadata-snapshots.js';
 
+// Kept as a literal: the desktop sidecar ships api/ without shared/agent-client-source.js.
+// tests/agent-client-source.test.mjs pins it equal to the shared constant.
+export const CHATGPT_OAUTH_CLIENT_ID = 'https://chatgpt.com/oauth/client.json';
+
 // Exact client_id URLs, as each vendor publishes them.
 const TRUSTED_CLIENT_METADATA_URLS = new Set([
   // Claude, Claude Code
   'https://claude.ai/oauth/mcp-oauth-client-metadata',
   'https://claude.ai/oauth/claude-code-client-metadata',
   // ChatGPT (stable document, used because we return RFC 9207 `iss`) and Codex
-  'https://chatgpt.com/oauth/client.json',
+  CHATGPT_OAUTH_CLIENT_ID,
   'https://chatgpt.com/oauth/codex/client.json',
   // Cursor (also lists Grok Bot's callback)
   'https://cursor.com/oauth/mcp-client.json',
   // Grok
   'https://grok.com/oauth/mcp-client.json',
-  // VS Code
+  // Perplexity
+  'https://www.perplexity.ai/.well-known/mcp-client.json',
+  // VS Code & VS Code Insiders
   'https://vscode.dev/oauth/client-metadata.json',
+  'https://insiders.vscode.dev/oauth/client-metadata.json',
+  // Google Antigravity
+  'https://antigravity.google/oauth/client-metadata.json',
   // goose
   'https://goose-docs.ai/oauth/client-metadata.json',
+  // Zed
+  'https://zed.dev/oauth/client-metadata.json',
+  // Kiro
+  'https://kiro.dev/oauth/client-metadata.json',
+  // Devin
+  'https://api.devin.ai/mcp/oauth/client-metadata.json',
+  // Replit
+  'https://replit.com/oauth/client.json',
+  // Amp
+  'https://ampcode.com/oauth/client-metadata.json',
+  // Dust (US and EU)
+  'https://dust.tt/.well-known/oauth-client.json',
+  'https://eu.dust.tt/.well-known/oauth-client.json',
+  // Postman
+  'https://www.postman.com/.well-known/oauth/client-metadata.json',
+  // Glama and Glama MCP Inspector
+  'https://glama.ai/api/app/mcp/oauth/client-metadata.json',
+  'https://glama.ai/mcp/inspector/oauth/client-metadata.json',
+  // Meta Muse; platform.muse.ai is the connector portal's credential test
+  'https://muse.ai/oauth/client.json',
+  'https://platform.muse.ai/oauth/client-metadata.json',
   // Notion
   'https://www.notion.so/oauth/mcp-client-metadata.json',
   'https://app.notion.com/oauth/mcp-client-metadata.json',
@@ -48,6 +78,8 @@ const TRUSTED_CLIENT_METADATA_URLS = new Set([
   'https://www.mcpjam.com/.well-known/oauth/client-metadata.json',
   // Manufact Cloud (the mcp-use inspector)
   'https://manufact.com/oauth/client-metadata.json',
+  // Hermes Agent (Nous Research)
+  'https://nousresearch.github.io/hermes-agent/docs/oauth/client-metadata.json',
 ]);
 
 // Vendors that host one document per connector. The id is one path segment,
@@ -397,16 +429,10 @@ export function clientAllowsRedirectUri(client, redirectUri) {
 }
 
 // The consent screens show the client_id host for a CIMD client (the draft's
-// SHOULD), and warn when this authorization goes to a loopback callback: any
-// local app can send a published client_id with a loopback redirect, so the
-// document's client_name proves nothing there. Keyed on the redirect in use,
-// not on whether the document lists only loopback callbacks, so documents
-// that mix hosted and loopback callbacks (VS Code, Cursor) still warn.
-export function clientDisplayInfo(client, redirectUri) {
-  if (!client?.cimd) return { client_host: null, localhost_redirect: false };
-  let localhostRedirect = false;
-  try { localhostRedirect = isLoopbackHttp(new URL(redirectUri)); } catch { /* not a URL */ }
-  return { client_host: new URL(client.client_id).hostname, localhost_redirect: localhostRedirect };
+// SHOULD), since the document's client_name is the vendor's own claim.
+export function clientDisplayInfo(client) {
+  if (!client?.cimd) return { client_host: null };
+  return { client_host: new URL(client.client_id).hostname };
 }
 
 // Copy for an unresolvable client, for the HTML consent routes.

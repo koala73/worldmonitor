@@ -43,7 +43,8 @@ function server(routes) {
 }
 
 describe('Vietnam EVN system bulletin', () => {
-  it('discovers the newest bulletin and reads its summary, mix and dispatch', async () => {
+  it('discovers the newest bulletin and reads its summary, mix and dispatch', async (t) => {
+    const log = t.mock.method(console, 'error', () => {});
     const postUrl = 'https://evn.com.vn/d/vi-VN/news/Thong-tin-chung-ve-van-hanh-he-thong-dien-Quoc-gia-ngay-30102026-60-2015-510168';
     assert.equal(discoverEvnPost(fixture('evn-index.html')), postUrl);
     assert.throws(() => discoverEvnPost('<a href="https://evil.example/d/vi-VN/news/Thong-tin-chung-ve-van-hanh-he-thong-dien-Quoc-gia-ngay-30102026-60-2015-1">x</a>'), /Missing EVN/);
@@ -67,6 +68,18 @@ describe('Vietnam EVN system bulletin', () => {
     const data = await fetchRegionalEnergyFeed('evn', { fetchFn, nowMs: Date.parse('2026-10-31T12:00:00Z') });
     assert.equal(data.observedAt, '2026-10-30T00:00:00.000Z');
     assert.deepEqual(data.dataUrls.at(-1), postUrl);
+    assert.deepEqual(log.mock.calls.map(call => call.arguments), [[`[evn] Discovered bulletin: ${postUrl}`]]);
+  });
+
+  it('retains the discovered URL when the bulletin download fails', async (t) => {
+    const log = t.mock.method(console, 'error', () => {});
+    const postUrl = discoverEvnPost(fixture('evn-index.html'));
+    const { fetchFn } = server({
+      'https://evn.com.vn/vi-VN/news-l/Thong-tin-tom-tat-van-hanh-HTD-Quoc-gia-60-2015': fixture('evn-index.html'),
+      [postUrl]: new Response('Unavailable', { status: 503 }),
+    });
+    await assert.rejects(fetchRegionalEnergyFeed('evn', { fetchFn }), /evn provider HTTP 503/);
+    assert.deepEqual(log.mock.calls.map(call => call.arguments), [[`[evn] Discovered bulletin: ${postUrl}`]]);
   });
 });
 
@@ -212,10 +225,21 @@ describe('Fiji FCCC fuel prices', () => {
     const oct = parseFijiFuel(json('fccc-items-2026-10.json'));
     assert.equal(value(oct, 'fuel.retail_price', '2026-10-01', 'Motor Spirit; Schedule 1'), 3.15);
     assert.equal(value(oct, 'fuel.retail_price', '2026-10-01', 'LPG Autogas; LPG Schedule 1'), 2.24);
+    // December's LPG heading reads "DECEMEBER 2026"; the release is still December's.
+    const dec = parseFijiFuel(json('fccc-items-2026-12.json'));
+    assertUnique(dec);
+    assert.equal(dec.length, 6 * 4 + 4 * 4);
+    assert.ok(dec.every(p => p.period === '2026-12-01'));
+    assert.equal(value(dec, 'fuel.retail_price', '2026-12-01', 'Motor Spirit; Schedule 1'), 3.78);
+    assert.equal(value(dec, 'fuel.retail_price', '2026-12-01', 'LPG 12 Kg Cylinder; LPG Schedule 1'), 45.03);
     const items = json('fccc-items-2026-11.json');
     assert.throws(() => parseFijiFuel(items.filter(i => !(i.page === 3 && i.y > 460))), /Changed FCCC schedule layout/);
     assert.throws(() => parseFijiFuel(items.map(i => (i.text === '$3.70 (VIP)' ? { ...i, text: '$3.80 (VIP)' } : i))), /do not reconcile/);
     assert.throws(() => parseFijiFuel(items.map(i => (i.text === '(Effective 1 November 2026)' ? { ...i, text: '(Effective 2 November 2026)' } : i))), /Inconsistent FCCC effective dates/);
+    // A misspelled heading month still names the release; a different month does not.
+    const lpgHeading = 'NEW APPROVED RETAIL LPG PRICES FOR NOVEMBER 2026';
+    assert.throws(() => parseFijiFuel(items.map(i => (i.text === lpgHeading ? { ...i, text: 'NEW APPROVED RETAIL LPG PRICES FOR OCTOBER 2026' } : i))), /heading month does not match/);
+    assert.throws(() => parseFijiFuel(items.map(i => (i.text === lpgHeading ? { ...i, text: 'NEW APPROVED RETAIL LPG PRICES FOR NOV 2026' } : i))), /Unknown FCCC price release/);
     // Released on 31 October for 1 November: not in effect yet, so the snapshot keeps October.
     // Fiji is UTC+12, so 1 November starts at 12:00Z on 31 October.
     const fiji = feeds.find(f => f.id === 'fccc').utcOffsetMin;
@@ -235,15 +259,18 @@ describe('Fiji FCCC fuel prices', () => {
 
 describe('Guatemala MEM fuel prices', () => {
   const capture = json('mem-daily.json');
-  // ExcelJS reads date cells as Date objects; the fixture stores them as { date }.
+  // SheetJS reads date cells as Date objects; the fixture stores them as { date }.
   const sheetRows = () => capture.rows.map(row => row.map(v => (v && typeof v === 'object' && v.date ? new Date(v.date) : v)));
   const city = label => `${label}; Guatemala City`;
-  const workbook = async (rows = sheetRows()) => {
-    const { default: ExcelJS } = await import('exceljs');
-    const book = new ExcelJS.Workbook();
-    const sheet = book.addWorksheet(capture.sheet);
-    rows.forEach(row => sheet.addRow(row));
-    return Buffer.from(await book.xlsx.writeBuffer());
+  const workbook = async (rows = sheetRows(), merges = [], errorCells = []) => {
+    const XLSX = await import('@e965/xlsx');
+    const book = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet(rows, { UTC: true });
+    if (merges.length > 0) sheet['!merges'] = merges;
+    // Excel error cells (#N/A is code 0x2A), as a broken formula in the publisher's sheet leaves them.
+    for (const { r, c } of errorCells) sheet[XLSX.utils.encode_cell({ r, c })] = { t: 'e', v: 0x2a, w: '#N/A' };
+    XLSX.utils.book_append_sheet(book, sheet, capture.sheet);
+    return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
   };
   // Serves the upload folder: listed files answer HEAD and GET, anything else is 404.
   function uploads(files, overrides = {}) {
@@ -321,6 +348,26 @@ describe('Guatemala MEM fuel prices', () => {
     const { fetchFn } = uploads({}, { [memWorkbookUrl(2026, 11, 2026, 0)]: new Response('', { status: 403 }), [oct]: new Response(null) });
     await assert.rejects(fetchRegionalEnergyFeed('mem', { fetchFn, nowMs: Date.parse('2026-11-01T12:00:00Z') }), /mem provider HTTP 403/);
     await assert.rejects(fetchRegionalEnergyFeed('mem', { fetchFn: uploads({}).fetchFn, nowMs: Date.parse('2026-11-01T12:00:00Z') }), /Missing MEM daily price workbook/);
+  });
+
+  it('preserves horizontally merged GLP header cells when reading MEM workbooks', async () => {
+    const rows = sheetRows();
+    rows[6][7] = null;
+    const bytes = await workbook(rows, [{ s: { r: 6, c: 6 }, e: { r: 6, c: 7 } }]);
+    const url = memWorkbookUrl(2026, 10, 2026, 0);
+    const { fetchFn } = uploads({ [url]: bytes });
+    const data = await fetchRegionalEnergyFeed('mem', { fetchFn, nowMs: Date.parse('2026-10-29T12:00:00Z') });
+    assert.equal(value(data.observations, 'fuel.retail_price', '2026-10-28', city('GLP 25 lb cylinder')), 126);
+    assert.equal(value(data.observations, 'fuel.retail_price', '2026-10-28', city('GLP')), 5.04);
+  });
+
+  it('fails on an Excel error cell in a price column instead of reading it as a blank day', async () => {
+    const rows = sheetRows();
+    const r = rows.findLastIndex(row => row[0] instanceof Date);
+    const bytes = await workbook(rows, [], [{ r, c: 2 }]);
+    const url = memWorkbookUrl(2026, 10, 2026, 0);
+    const { fetchFn } = uploads({ [url]: bytes });
+    await assert.rejects(fetchRegionalEnergyFeed('mem', { fetchFn, nowMs: Date.parse('2026-10-29T12:00:00Z') }), /Invalid energy measurement/);
   });
 });
 

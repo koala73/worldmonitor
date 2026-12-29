@@ -11,10 +11,15 @@ import { describe, it } from 'node:test';
 import { COUNTRY_COORDS, mapTrafficAnomaly } from '../scripts/lib/radar-country-coords.mjs';
 
 const bboxes = JSON.parse(readFileSync(new URL('../scripts/shared/country-bboxes.json', import.meta.url), 'utf8'));
+const centroids = JSON.parse(readFileSync(new URL('../scripts/data/country-centroids.json', import.meta.url), 'utf8'));
 
 describe('Cloudflare Radar country coordinates', () => {
   it('cover every country the shared bounding-box table knows', () => {
     assert.deepEqual(Object.keys(bboxes).filter((code) => !COUNTRY_COORDS[code]), []);
+  });
+
+  it('cover every country and territory in scripts/data/country-centroids.json', () => {
+    assert.deepEqual(Object.keys(centroids).filter((code) => !COUNTRY_COORDS[code]), []);
   });
 
   it('fall inside that country\'s bounding box', () => {
@@ -42,5 +47,14 @@ describe('Cloudflare Radar country coordinates', () => {
       locationDetails: { code: 'LS', name: 'Lesotho' },
     });
     assert.deepEqual([row.latitude, row.longitude], COUNTRY_COORDS.LS);
+  });
+
+  it('places a French Polynesia (PF) traffic anomaly at its territory centroid instead of 0,0', () => {
+    const row = mapTrafficAnomaly({
+      uuid: 'c', type: 'LOCATION', status: 'UNVERIFIED', startDate: '2026-12-06T03:17:17Z',
+      locationDetails: { code: 'PF', name: 'French Polynesia' },
+    });
+    assert.deepEqual([row.latitude, row.longitude], centroids.PF);
+    assert.ok(row.latitude !== 0 || row.longitude !== 0);
   });
 });

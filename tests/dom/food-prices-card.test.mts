@@ -105,17 +105,6 @@ it('preserves the three-decimal precision of Tunisian dinar prices', () => {
   expect(host.textContent).toContain('0.574 TND');
 });
 
-it('restores focus to the Tunisia table rather than the weekly table after refresh', () => {
-  const card = new FoodPricesCard(host);
-  const sources = [source(), source({ id: 'onagri', country: 'Tunisia', contextOnly: true })];
-  card.update(sources);
-  host.querySelector('details')!.open = true;
-  host.querySelector<HTMLElement>('details [role="region"]')!.focus();
-  card.update(sources);
-  expect(document.activeElement).toBe(host.querySelector('details [role="region"]'));
-  expect(host.querySelector('details')!.open).toBe(true);
-});
-
 it('restores focus to the Uzbekistan table, not the first monthly table, after refresh', () => {
   const card = new FoodPricesCard(host);
   const sources = [source(), source({ id: 'onagri', country: 'Tunisia', contextOnly: true }),

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
+import { createPropertyExpression, latest } from '@maplibre/maplibre-gl-style-spec';
 
 async function loadMapLocale(defaultLang = 'en') {
   const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -26,84 +27,122 @@ async function loadMapLocale(defaultLang = 'en') {
   return import(dataUrl);
 }
 
-// Load module twice: once for English (default) and once for Arabic (non-Latin, RTL)
 const enMod = await loadMapLocale('en');
 const arMod = await loadMapLocale('ar');
+const trMod = await loadMapLocale('tr');
 
 const {
-  getLocalizedNameFields,
   getLocalizedNameExpression,
   isLocalizableTextField,
   localizeMapLabels,
 } = enMod;
 
-// ── getLocalizedNameFields ──────────────────────────────────────────
+const CATALOGUE = [
+  'en', 'bg', 'cs', 'fr', 'de', 'el', 'es', 'hr', 'hu', 'it', 'pl', 'pt', 'nl', 'sv', 'ru', 'uk',
+  'ar', 'fa', 'zh', 'zh-TW', 'ja', 'ko', 'ro', 'tr', 'th', 'hi', 'vi', 'sw',
+];
 
-describe('getLocalizedNameFields', () => {
-  it('returns mapped tile field for supported language', () => {
-    assert.deepEqual(getLocalizedNameFields('ko'), ['name:ko']);
-  });
+/** The label MapLibre draws for this feature, evaluated by the style spec's own expression engine. */
+function label(lang: string, properties: Record<string, string>): string {
+  const compiled = createPropertyExpression(
+    getLocalizedNameExpression(lang),
+    'layers[0].layout.text-field',
+    latest.layout_symbol['text-field'],
+  );
+  if (compiled.result !== 'success') {
+    throw new Error(`lang=${lang}: ${compiled.value.map((e: { message: string }) => e.message).join('; ')}`);
+  }
+  const formatted = compiled.value.evaluate({ zoom: 5 }, { type: 1, properties, geometry: [] });
+  return formatted.sections.map((s: { text: string }) => s.text).join('');
+}
 
-  it('falls back to name:en for unsupported language', () => {
-    assert.deepEqual(getLocalizedNameFields('xx'), ['name:en']);
-  });
+// Property fixtures in the shape of decoded tiles. Protomaps features carry
+// `script` for non-Latin local names; OpenFreeMap and CARTO features carry none.
+const TEHRAN = { name: 'تهران', 'name:en': 'Tehran', script: 'Arabic' };
+const HIROSHIMA = { name: '広島市', 'name:en': 'Hiroshima', script: 'Han' };
+const AGRA_PROTOMAPS = { name: 'Agra', 'name:hi': 'आगरा', 'name:en': 'Agra' };
+const BEIJING_OPENFREEMAP = { name: '北京市', 'name:en': 'Beijing' };
 
-  it('falls back to name:en for Vietnamese (no CARTO tile field)', () => {
-    assert.deepEqual(getLocalizedNameFields('vi'), ['name:en']);
-  });
-
-  it('returns correct field for every mapped language', () => {
-    const expected: Record<string, string[]> = {
-      en: ['name:en'], bg: ['name:bg'], cs: ['name:cs'], fr: ['name:fr'],
-      de: ['name:de'], el: ['name:el'], es: ['name:es'], hr: ['name:hr'],
-      hi: ['name:hi'], it: ['name:it'],
-      pl: ['name:pl'], pt: ['name:pt'], nl: ['name:nl'], sv: ['name:sv'],
-      ru: ['name:ru'], ar: ['name:ar'], ja: ['name:ja'],
-      ko: ['name:ko'], ro: ['name:ro'], tr: ['name:tr'], th: ['name:th'],
-      zh: ['name:zh-Hans', 'name:zh'], 'zh-TW': ['name:zh-Hant', 'name:zh'],
-    };
-    for (const [lang, fields] of Object.entries(expected)) {
-      assert.deepEqual(getLocalizedNameFields(lang), fields, `lang=${lang}`);
+describe('basemap label for each reader', () => {
+  it('compiles for every catalogue language', () => {
+    for (const lang of CATALOGUE) {
+      assert.doesNotThrow(() => label(lang, TEHRAN), `lang=${lang}`);
     }
   });
 
-  it('falls back to name:en for empty string', () => {
-    assert.deepEqual(getLocalizedNameFields(''), ['name:en']);
-  });
-});
-
-// ── Chinese: script-tagged tile fields ──────────────────────────────
-
-describe('Chinese tile fields', () => {
-  // Measured on 2026-08-14 against the TileJSON of each source this app loads,
-  // and confirmed on a decoded z10 tile: Protomaps — the DEFAULT basemap — has
-  // name:zh-Hans and name:zh-Hant and no name:zh at all, so the plain `name:zh`
-  // this table used to hold was resolving to name:en, i.e. English labels for
-  // Chinese readers. CARTO is the mirror image: name:zh only.
-  it('asks for the Traditional field first when the catalogue is zh-TW', () => {
-    assert.deepEqual(getLocalizedNameFields('zh-TW'), ['name:zh-Hant', 'name:zh']);
+  it('shows a Persian reader the local Persian name', () => {
+    assert.equal(label('fa', TEHRAN), 'تهران');
   });
 
-  it('asks for the Simplified field first when the catalogue is zh', () => {
-    assert.deepEqual(getLocalizedNameFields('zh'), ['name:zh-Hans', 'name:zh']);
+  it('shows a Japanese reader the local kanji name', () => {
+    assert.equal(label('ja', HIROSHIMA), '広島市');
   });
 
-  it('never offers one script the other script’s field', () => {
-    assert.ok(!getLocalizedNameFields('zh-TW').includes('name:zh-Hans'));
-    assert.ok(!getLocalizedNameFields('zh').includes('name:zh-Hant'));
+  it('prefers the reader’s field over the native name', () => {
+    assert.equal(label('ja', { name: 'Москва', 'name:ja': 'モスクワ', 'name:en': 'Moscow', script: 'Cyrillic' }), 'モスクワ');
   });
 
-  it('keeps name:zh as the second hop for CARTO, ahead of English', () => {
-    for (const lang of ['zh', 'zh-TW']) {
-      const expr = getLocalizedNameExpression(lang);
-      const fields = expr.slice(1).map((get: unknown) => (get as [string, string])[1]);
-      assert.deepEqual(fields.slice(-2), ['name:en', 'name'], `lang=${lang}`);
-      assert.equal(fields[1], 'name:zh', `lang=${lang}`);
+  it('shows a Korean reader a Hangul local name but not a Han one', () => {
+    assert.equal(label('ko', { name: '부산', 'name:en': 'Busan', script: 'Hangul' }), '부산');
+    assert.equal(label('ko', HIROSHIMA), 'Hiroshima');
+  });
+
+  it('shows a Thai reader the Thai local name where the archive has no name:th', () => {
+    assert.equal(label('th', { name: 'กรุงเทพมหานคร', 'name:en': 'Bangkok', script: 'Thai' }), 'กรุงเทพมหานคร');
+  });
+
+  it('shows a Hindi reader name:hi, and a Devanagari local name where it is missing', () => {
+    assert.equal(label('hi', AGRA_PROTOMAPS), 'आगरा');
+    assert.equal(label('hi', { name: 'धनगढी', 'name:en': 'Dhangadhi', script: 'Devanagari' }), 'धनगढी');
+    assert.equal(label('hi', { name: 'Lucknow', 'name:en': 'Lucknow' }), 'Lucknow');
+  });
+
+  it('keeps Latin-script readers on their own field, then English, for non-Latin places', () => {
+    assert.equal(label('fr', BEIJING_OPENFREEMAP), 'Beijing');
+    assert.equal(label('fr', { ...BEIJING_OPENFREEMAP, script: 'Han' }), 'Beijing');
+    assert.equal(label('fr', { ...BEIJING_OPENFREEMAP, 'name:fr': 'Pékin' }), 'Pékin');
+  });
+
+  it('reads English, not the local name, on sources without a script property', () => {
+    for (const lang of ['ja', 'ko', 'zh', 'fa', 'hi']) {
+      assert.equal(label(lang, BEIJING_OPENFREEMAP), 'Beijing', `lang=${lang}`);
     }
   });
+
+  it('reads name:vi for Vietnamese', () => {
+    assert.equal(label('vi', { name: 'กรุงเทพมหานคร', 'name:vi': 'Băng Cốc', 'name:en': 'Bangkok', script: 'Thai' }), 'Băng Cốc');
+  });
+
+  it('reads English, then the local name, for English and for languages with no row', () => {
+    assert.deepEqual(getLocalizedNameExpression('en'), ['coalesce', ['get', 'name:en'], ['get', 'name']]);
+    for (const lang of ['en', 'sw', 'xx', '']) {
+      assert.equal(label(lang, TEHRAN), 'Tehran', `lang=${lang}`);
+      assert.equal(label(lang, { name: 'Wakanda' }), 'Wakanda', `lang=${lang}`);
+    }
+  });
+
+  it('uses the active language when none is passed', () => {
+    assert.deepEqual(enMod.getLocalizedNameExpression(), getLocalizedNameExpression('en'));
+    assert.deepEqual(arMod.getLocalizedNameExpression(), getLocalizedNameExpression('ar'));
+  });
 });
 
-// ── The tile source carries the fields this table names ─────────────
+describe('Chinese labels', () => {
+  // Protomaps — the default basemap — has name:zh-Hans and name:zh-Hant and
+  // no name:zh; CARTO has name:zh only.
+  const TAIPEI_PROTOMAPS = { name: '臺北市', 'name:zh-Hant': '臺北市', 'name:zh-Hans': '台北市', 'name:en': 'Taipei', script: 'Han' };
+  const TAIPEI_CARTO = { name: '臺北市', 'name:zh': '台北市', 'name:en': 'Taipei' };
+
+  it('gives each script its own field on Protomaps', () => {
+    assert.equal(label('zh-TW', TAIPEI_PROTOMAPS), '臺北市');
+    assert.equal(label('zh', TAIPEI_PROTOMAPS), '台北市');
+  });
+
+  it('falls to name:zh, ahead of English, on CARTO', () => {
+    assert.equal(label('zh-TW', TAIPEI_CARTO), '台北市');
+    assert.equal(label('zh', TAIPEI_CARTO), '台北市');
+  });
+});
 
 describe('Protomaps field names', () => {
   // The Chinese rows are only correct while the default basemap spells the
@@ -118,67 +157,6 @@ describe('Protomaps field names', () => {
     assert.ok(langs.has('zh-Hant'), 'Protomaps no longer declares zh-Hant');
     assert.ok(langs.has('zh-Hans'), 'Protomaps no longer declares zh-Hans');
     assert.ok(!langs.has('zh'), 'Protomaps now declares a plain zh — the second hop can be reconsidered');
-  });
-});
-
-// ── getLocalizedNameExpression ───────────────────────────────────────
-
-describe('getLocalizedNameExpression', () => {
-  it('returns simplified English coalesce expression', () => {
-    assert.deepEqual(
-      getLocalizedNameExpression('en'),
-      ['coalesce', ['get', 'name:en'], ['get', 'name']],
-    );
-  });
-
-  it('returns localized-first coalesce expression for non-English language', () => {
-    assert.deepEqual(
-      getLocalizedNameExpression('fr'),
-      ['coalesce', ['get', 'name:fr'], ['get', 'name:en'], ['get', 'name']],
-    );
-  });
-
-  it('returns 3-element coalesce for CJK languages', () => {
-    // zh and zh-TW are the exception — they carry a second script-tagged field
-    // and are covered in the Chinese block below.
-    for (const lang of ['ja', 'ko']) {
-      const expr = getLocalizedNameExpression(lang);
-      assert.equal(expr.length, 4, `lang=${lang} should have coalesce + 3 gets`);
-      assert.deepEqual(expr[1], ['get', `name:${lang}`]);
-      assert.deepEqual(expr[2], ['get', 'name:en']);
-      assert.deepEqual(expr[3], ['get', 'name']);
-    }
-  });
-
-  it('returns 3-element coalesce for Arabic (RTL)', () => {
-    const expr = getLocalizedNameExpression('ar');
-    assert.deepEqual(expr, ['coalesce', ['get', 'name:ar'], ['get', 'name:en'], ['get', 'name']]);
-  });
-
-  it('Vietnamese falls back to English expression (no tile field)', () => {
-    assert.deepEqual(
-      getLocalizedNameExpression('vi'),
-      ['coalesce', ['get', 'name:en'], ['get', 'name']],
-    );
-  });
-
-  it('unknown language falls back to English expression', () => {
-    assert.deepEqual(
-      getLocalizedNameExpression('xx'),
-      ['coalesce', ['get', 'name:en'], ['get', 'name']],
-    );
-  });
-
-  it('uses getCurrentLanguage() when no arg is passed (English module)', () => {
-    // enMod was loaded with getCurrentLanguage = () => 'en'
-    const expr = enMod.getLocalizedNameExpression();
-    assert.deepEqual(expr, ['coalesce', ['get', 'name:en'], ['get', 'name']]);
-  });
-
-  it('uses getCurrentLanguage() when no arg is passed (Arabic module)', () => {
-    // arMod was loaded with getCurrentLanguage = () => 'ar'
-    const expr = arMod.getLocalizedNameExpression();
-    assert.deepEqual(expr, ['coalesce', ['get', 'name:ar'], ['get', 'name:en'], ['get', 'name']]);
   });
 });
 
@@ -261,31 +239,31 @@ describe('isLocalizableTextField', () => {
 
 // ── localizeMapLabels ───────────────────────────────────────────────
 
-describe('localizeMapLabels', () => {
-  /** Helper to build a mock MapLibre map for testing. */
-  function createMockMap(
-    layers: Array<{ id: string; type: string }>,
-    textFields: Map<string, unknown>,
-    opts?: { getThrows?: Set<string>; setThrows?: Set<string> },
-  ) {
-    const setCalls: Array<{ id: string; value: unknown }> = [];
-    return {
-      setCalls,
-      map: {
-        getStyle: () => ({ layers }),
-        getLayoutProperty: (layerId: string, prop: string) => {
-          assert.equal(prop, 'text-field');
-          if (opts?.getThrows?.has(layerId)) throw new Error('layer removed');
-          return textFields.get(layerId);
-        },
-        setLayoutProperty: (layerId: string, prop: string, value: unknown) => {
-          assert.equal(prop, 'text-field');
-          if (opts?.setThrows?.has(layerId)) throw new Error('cannot set');
-          setCalls.push({ id: layerId, value });
-        },
+/** A MapLibre map stand-in that records every layout write. */
+function createMockMap(
+  layers: Array<{ id: string; type: string }>,
+  textFields: Map<string, unknown>,
+  opts?: { getThrows?: Set<string>; setThrows?: Set<string> },
+) {
+  const setCalls: Array<{ id: string; prop: string; value: unknown }> = [];
+  return {
+    setCalls,
+    map: {
+      getStyle: () => ({ layers }),
+      getLayoutProperty: (layerId: string) => {
+        if (opts?.getThrows?.has(layerId)) throw new Error('layer removed');
+        return textFields.get(layerId);
       },
-    };
-  }
+      setLayoutProperty: (layerId: string, prop: string, value: unknown) => {
+        if (opts?.setThrows?.has(layerId)) throw new Error('cannot set');
+        setCalls.push({ id: layerId, prop, value });
+      },
+    },
+  };
+}
+
+describe('localizeMapLabels', () => {
+  const ENGLISH = ['coalesce', ['get', 'name:en'], ['get', 'name']];
 
   it('rewrites only localizable symbol text-field properties', () => {
     const layers = [
@@ -314,10 +292,52 @@ describe('localizeMapLabels', () => {
     assert.deepEqual(
       setCalls,
       [
-        { id: 'waterway_label', value: ['coalesce', ['get', 'name:en'], ['get', 'name']] },
-        { id: 'place_city', value: ['coalesce', ['get', 'name:en'], ['get', 'name']] },
+        { id: 'waterway_label', prop: 'text-field', value: ENGLISH },
+        { id: 'place_city', prop: 'text-field', value: ENGLISH },
       ],
     );
+  });
+
+  it('drops the uppercase transform on localized layers for Turkish', () => {
+    const layers = [
+      { id: 'places_country', type: 'symbol' },
+      { id: 'housenumber', type: 'symbol' },
+    ];
+    const textFields = new Map<string, unknown>([
+      ['places_country', ['get', 'name']],
+      ['housenumber', '{housenumber}'],
+    ]);
+    const { map, setCalls } = createMockMap(layers, textFields);
+
+    trMod.localizeMapLabels(map);
+
+    assert.deepEqual(
+      setCalls.map(({ id, prop, value }) => (prop === 'text-transform' ? { id, prop, value } : { id, prop })),
+      [
+        { id: 'places_country', prop: 'text-field' },
+        { id: 'places_country', prop: 'text-transform', value: 'none' },
+      ],
+    );
+  });
+
+  it('leaves the text transform alone for other languages', () => {
+    const layers = [{ id: 'places_country', type: 'symbol' }];
+    const textFields = new Map<string, unknown>([['places_country', ['get', 'name']]]);
+    for (const mod of [enMod, arMod]) {
+      const { map, setCalls } = createMockMap(layers, textFields);
+      mod.localizeMapLabels(map);
+      assert.deepEqual(setCalls.map((c) => c.prop), ['text-field']);
+    }
+  });
+
+  it('writes the active language’s expression', () => {
+    const layers = [{ id: 'place_country', type: 'symbol' }];
+    const textFields = new Map<string, unknown>([['place_country', '{name_en}']]);
+    const { map, setCalls } = createMockMap(layers, textFields);
+
+    arMod.localizeMapLabels(map);
+
+    assert.deepEqual(setCalls, [{ id: 'place_country', prop: 'text-field', value: getLocalizedNameExpression('ar') }]);
   });
 
   it('is safe when style is missing', () => {
@@ -328,11 +348,6 @@ describe('localizeMapLabels', () => {
   it('is safe when map is null or undefined', () => {
     assert.doesNotThrow(() => localizeMapLabels(null));
     assert.doesNotThrow(() => localizeMapLabels(undefined));
-  });
-
-  it('handles empty layers array', () => {
-    const map = { getStyle: () => ({ layers: [] }) };
-    assert.doesNotThrow(() => localizeMapLabels(map));
   });
 
   it('skips fill/line/circle layers entirely', () => {
@@ -346,45 +361,17 @@ describe('localizeMapLabels', () => {
     assert.equal(setCalls.length, 0);
   });
 
-  it('is idempotent — calling twice produces identical result', () => {
+  it('is idempotent — a second pass over its own output writes the same value', () => {
     const layers = [{ id: 'place_city', type: 'symbol' }];
     const textFields = new Map<string, unknown>([['place_city', '{name_en}']]);
     const { map, setCalls } = createMockMap(layers, textFields);
 
-    localizeMapLabels(map);
-    assert.equal(setCalls.length, 1);
-
-    // Simulate the text-field being set to the coalesce expression
+    arMod.localizeMapLabels(map);
     textFields.set('place_city', setCalls[0]!.value);
-
-    // Second call: should still set (expression contains "name" references)
-    // but the value will be identical — no functional change
-    localizeMapLabels(map);
-    assert.equal(setCalls.length, 2);
-    assert.deepEqual(setCalls[0]!.value, setCalls[1]!.value);
-  });
-
-  it('produces correct Arabic expression when loaded with ar language', () => {
-    const layers = [{ id: 'place_country', type: 'symbol' }];
-    const textFields = new Map<string, unknown>([['place_country', '{name_en}']]);
-    const setCalls: Array<{ id: string; value: unknown }> = [];
-    const map = {
-      getStyle: () => ({ layers }),
-      getLayoutProperty: (_id: string) => textFields.get(_id),
-      setLayoutProperty: (id: string, _prop: string, value: unknown) => {
-        setCalls.push({ id, value });
-      },
-    };
-
     arMod.localizeMapLabels(map);
 
-    assert.equal(setCalls.length, 1);
-    assert.deepEqual(setCalls[0]!.value, [
-      'coalesce',
-      ['get', 'name:ar'],
-      ['get', 'name:en'],
-      ['get', 'name'],
-    ]);
+    assert.equal(setCalls.length, 2);
+    assert.deepEqual(setCalls[0]!.value, setCalls[1]!.value);
   });
 });
 
@@ -429,24 +416,6 @@ describe('CARTO dark-matter style compatibility', () => {
       }
     }
   });
-
-  /** Helper (duplicated for this describe block) */
-  function createMockMap(
-    layers: Array<{ id: string; type: string }>,
-    textFields: Map<string, unknown>,
-  ) {
-    const setCalls: Array<{ id: string; value: unknown }> = [];
-    return {
-      setCalls,
-      map: {
-        getStyle: () => ({ layers }),
-        getLayoutProperty: (layerId: string) => textFields.get(layerId),
-        setLayoutProperty: (layerId: string, _prop: string, value: unknown) => {
-          setCalls.push({ id: layerId, value });
-        },
-      },
-    };
-  }
 });
 
 // ── RTL text: built into MapLibre 6, no plugin ─────────────────────

@@ -19,7 +19,6 @@ afterEach(() => {
 });
 
 const PAID_MODEL = 'deepseek/deepseek-v4-flash';
-const FREE_MODEL = 'google/gemma-4-26b-a4b-it:free';
 const BACKUP_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 const modelOf = (init) => JSON.parse(init.body).model;
 
@@ -147,7 +146,7 @@ describe('seed-insights callLLM retry/budget', () => {
 
     const result = await callLLM('Some breaking headline', { retryDelayMs: 0 });
 
-    assert.deepEqual(models, [PAID_MODEL, FREE_MODEL, BACKUP_MODEL]);
+    assert.deepEqual(models, [PAID_MODEL, BACKUP_MODEL]);
     assert.equal(result?.provider, 'openrouter-free-backup');
   });
 });
@@ -276,7 +275,7 @@ describe('seed-insights callLLM does not sleep on an unreachable Retry-After (#6
       });
 
       assert.deepEqual(waits, [], 'equality must fail-fast, not sleep the full remainder');
-      assert.deepEqual(models, [PAID_MODEL, FREE_MODEL, BACKUP_MODEL], 'saved budget must reach the next provider');
+      assert.deepEqual(models, [PAID_MODEL, BACKUP_MODEL], 'saved budget must reach the next provider');
       assert.equal(result?.provider, 'openrouter-free-backup');
       assert.equal(result?.text, LONG_BRIEF);
     } finally {
@@ -339,14 +338,14 @@ describe('seed-insights callLLM output acceptance (#6001)', () => {
     );
     assert.equal(
       seen.filter((model) => model !== BACKUP_MODEL).length,
-      4,
-      'each of the two rejecting providers is sampled exactly twice',
+      2,
+      'the rejecting provider is sampled exactly twice',
     );
-    assert.equal(seen.length, 5);
+    assert.equal(seen.length, 3);
 
     // The resample must be the SAME model, back to back — a retry that
     // silently moved to the next model would satisfy the counts above.
-    const rejecting = seen.slice(0, 4);
+    const rejecting = seen.slice(0, 2);
     for (let i = 0; i < rejecting.length; i += 2) {
       assert.equal(
         rejecting[i], rejecting[i + 1],
@@ -455,9 +454,9 @@ describe('seed-insights callLLM output acceptance (#6001)', () => {
 
     assert.ok(result, 'the chain still lands on the provider whose sample is accepted');
     assert.equal(result.provider, 'openrouter-free-backup');
-    // No resample: each faulting provider is asked exactly once. Two faulting
-    // providers + the accepting backup = 3 calls, not 5.
-    assert.equal(bodies.length, 3, 'a faulted acceptor never earns a resample');
+    // No resample: the faulting provider is asked exactly once. One faulting
+    // provider + the accepting backup = 2 calls, not 3.
+    assert.equal(bodies.length, 2, 'a faulted acceptor never earns a resample');
     for (const { body } of bodies) {
       assert.equal(body.temperature, 0.1, 'a fault in our own gate must not heat the sampler');
       assert.equal(body.messages[1].content, 'user', 'no correction is appended for our own fault');
@@ -685,5 +684,45 @@ describe('legacy single-headline brief status-qualifier gate (#8441)', () => {
     const result = await legacyWith(story, text);
     assert.equal(result.worldBrief, text);
     assert.equal(result.briefProvider, 'openrouter');
+  });
+});
+
+// #11274: an entity-corroborated story can carry one low-credibility publisher
+// into the single-headline fallback, which must not state its claim as fact.
+describe('legacy single-headline brief low-credibility attribution (#11274)', () => {
+  const story = {
+    primaryTitle: "Russia's war deaths in Ukraine approach 500,000",
+    primarySource: 'Daily Mirror Sri Lanka',
+    primaryLink: 'https://dailymirror.lk/x',
+    sources: ['Daily Mirror Sri Lanka'],
+    uniquePublisherCount: 1,
+    entityCorroboration: true,
+    credibilityScore: 29,
+  };
+  const legacyWith = async (text) => {
+    process.env.OPENROUTER_API_KEY = 'openrouter-test-key';
+    delete process.env.OLLAMA_API_URL;
+    __setInsightsLlmTransportForTests({ fetch: async () => okResponse(text) });
+    return generateLegacySingleHeadlineBrief([story]);
+  };
+
+  it('names the outlet on the LLM summary', async () => {
+    const result = await legacyWith("Russia's war deaths in Ukraine are approaching 500,000.");
+    assert.equal(result.worldBrief, "Daily Mirror Sri Lanka reports: Russia's war deaths in Ukraine are approaching 500,000.");
+  });
+
+  it('names the outlet on the headline fallback', async () => {
+    const result = await legacyWith("Former President Putin said Russia's war deaths in Ukraine approach 500,000.");
+    assert.equal(result.briefProvider, 'openrouter+headline-fallback');
+    assert.equal(result.worldBrief, "Daily Mirror Sri Lanka reports: Russia's war deaths in Ukraine approach 500,000");
+  });
+
+  it('leaves a higher-credibility story unattributed', async () => {
+    process.env.OPENROUTER_API_KEY = 'openrouter-test-key';
+    delete process.env.OLLAMA_API_URL;
+    const text = "Russia's war deaths in Ukraine are approaching 500,000.";
+    __setInsightsLlmTransportForTests({ fetch: async () => okResponse(text) });
+    const result = await generateLegacySingleHeadlineBrief([{ ...story, credibilityScore: 85 }]);
+    assert.equal(result.worldBrief, text);
   });
 });

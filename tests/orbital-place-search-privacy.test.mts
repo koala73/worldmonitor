@@ -55,6 +55,37 @@ describe('place search keeps the point out of the request names a RUM collector 
     near('(-0.5, -78.5)', -0.5, -78.5);
   });
 
+  // Safari before 16.4 has no lookbehind. The pattern is built when the module
+  // loads, so a lookbehind there failed the whole orbital chunk (WORLDMONITOR-1JE).
+  it('loads and reads coordinates where RegExp rejects lookbehind, as Safari before 16.4 does', async () => {
+    const NativeRegExp = globalThis.RegExp;
+    globalThis.RegExp = new Proxy(NativeRegExp, {
+      construct(target, args) {
+        const pattern = args[0] instanceof NativeRegExp ? args[0].source : String(args[0]);
+        if (/\(\?<[=!]/.test(pattern)) throw new SyntaxError('Invalid regular expression: invalid group specifier name');
+        return Reflect.construct(target, args);
+      },
+    });
+    try {
+      const fresh = await import(`../src/services/orbital/place-search.ts?safari15=${Date.now()}`) as typeof import('../src/services/orbital/place-search.ts');
+      const point = fresh.parseTypedCoordinates(`25°06'43"N 55°08'20"E`);
+      assert.ok(point && point !== 'invalid');
+      assert.ok(Math.abs(point.lat - (25 + 6 / 60 + 43 / 3600)) < 1e-6 && Math.abs(point.lon - (55 + 8 / 60 + 20 / 3600)) < 1e-6);
+      assert.equal(fresh.parseTypedCoordinates(`2506'N 5508'E`), 'invalid');
+    } finally {
+      globalThis.RegExp = NativeRegExp;
+    }
+  });
+
+  it('never splits one number into degrees and a minutes or seconds field', () => {
+    for (const text of [`2506'N 5508'E`, `25.106'N 55.108'E`, `25°0643"N 55°0820"E`, `256'43"N 558'20"E`, `25 06 43 N 55 08 20 E 1`]) {
+      assert.equal(parseTypedCoordinates(text), 'invalid', text);
+    }
+    const spaced = parseTypedCoordinates(`25 06' 43" N, 55 08' 20" E`);
+    assert.ok(spaced && spaced !== 'invalid');
+    assert.ok(Math.abs(spaced.lat - (25 + 6 / 60 + 43 / 3600)) < 1e-6 && Math.abs(spaced.lon - (55 + 8 / 60 + 20 / 3600)) < 1e-6);
+  });
+
   it('keeps unreadable coordinate attempts in the browser', async () => {
     const urls = recordRequests();
     for (const text of [`25°61'N 55°08'E`, `25°06'61"N 55°08'E`, '(25.112, 55.139, 3)', '25.112E 55.139N', `-25°06'N 55°E`, `+25°06'S 55°E`, `25°N +55°E`, `25.5°06'N 55°E`, `25.1'N 55.1'E`, `25.1"N 55.1"E`, `2506'N 5508'E`]) {

@@ -3,7 +3,6 @@
 const { buildLlmCallEvent, emitLlmEvents } = require('./llm-telemetry.cjs');
 const {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } = require('./llm-model-policy.cjs');
 
@@ -31,17 +30,39 @@ function stripReasoningPreamble(text) {
 const ANTHROPIC_DEFAULT_MODEL = 'claude-opus-5-5';
 const ANTHROPIC_THINKING_HEADROOM_TOKENS = 4_096;
 
-async function callAnthropic({ apiKey, model, systemPrompt, userPrompt, maxTokens, timeout }) {
+async function callAnthropic({ apiKey, model, systemPrompt, userPrompt, maxTokens, timeout, jsonSchema, deadlineAt }) {
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  // The first import can take long enough to use up the caller's budget; a
+  // request sent after it costs money and its reply is no longer awaited.
+  const left = Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Infinity;
+  if (left <= 0) return { text: '', finishReason: 'deadline', usage: { tokensTotal: 0, tokensPrompt: 0, tokensCompletion: 0 } };
+  const requestTimeout = Math.min(timeout ?? 60_000, left);
   const client = new Anthropic({ apiKey, maxRetries: 0, fetch: (...args) => globalThis.fetch(...args) });
-  const response = await client.messages.create({
-    model,
-    max_tokens: maxTokens + ANTHROPIC_THINKING_HEADROOM_TOKENS,
-    ...(systemPrompt ? { system: systemPrompt } : {}),
-    messages: [{ role: 'user', content: userPrompt }],
-    output_config: { effort: 'low' },
-    fallbacks: 'default',
-  }, { headers: { 'anthropic-beta': 'server-side-fallback-2026-07-01' }, timeout, signal: AbortSignal.timeout(timeout ?? 60_000) });
+  const signal = AbortSignal.timeout(requestTimeout);
+  let response;
+  try {
+    response = await client.messages.create({
+      model,
+      max_tokens: maxTokens + ANTHROPIC_THINKING_HEADROOM_TOKENS,
+      ...(systemPrompt ? { system: systemPrompt } : {}),
+      messages: [{ role: 'user', content: userPrompt }],
+      // A schema constrains the reply to bare JSON, as `response_format` does on
+      // OpenRouter; without it a model may reason in prose before the object.
+      output_config: { effort: 'low', ...(jsonSchema ? { format: { type: 'json_schema', schema: jsonSchema } } : {}) },
+      fallbacks: 'default',
+    }, { headers: { 'anthropic-beta': 'server-side-fallback-2026-07-01' }, timeout: requestTimeout, signal });
+  } catch (err) {
+    // The chain cannot see this cap, so tell it the deadline cut the request.
+    // The SDK reports the abort as APIUserAbortError, not as a timeout.
+    if (signal.aborted && requestTimeout === left && err && typeof err === 'object') err.cutAtDeadline = true;
+    // The SDK's error classes leave `name` as 'Error', so the chain, which
+    // never loads the SDK, cannot tell a connection failure from the rest.
+    // The timeout class extends the connection class.
+    if (err instanceof Anthropic.APIConnectionError && !(err instanceof Anthropic.APIConnectionTimeoutError)) {
+      err.noResponse = true;
+    }
+    throw err;
+  }
   const text = response.stop_reason === 'refusal'
     ? ''
     : (response.content ?? [])
@@ -96,17 +117,8 @@ const LLM_PROVIDERS = [
     name: 'openrouter',
     envKey: 'OPENROUTER_API_KEY',
     apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    model: 'google/gemini-2.5-flash',
+    model: 'google/gemini-3.5-flash-lite',
     headers: (key) => ({ 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://worldmonitor.app', 'X-Title': 'World Monitor', 'User-Agent': SERVICE_UA }),
-    timeout: 20_000,
-  },
-  {
-    name: 'openrouter-free',
-    envKey: 'OPENROUTER_API_KEY',
-    apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    model: OPENROUTER_FREE_PRIMARY_MODEL,
-    headers: (key) => ({ 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://worldmonitor.app', 'X-Title': 'World Monitor', 'User-Agent': SERVICE_UA }),
-    extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
     timeout: 20_000,
   },
   {
@@ -120,8 +132,46 @@ const LLM_PROVIDERS = [
   },
 ];
 
+// The system error codes on an error's `cause` chain.
+function causeCodes(err) {
+  const codes = [];
+  let cause = err?.cause;
+  for (let depth = 0; cause && typeof cause === 'object' && depth < 4; depth++) {
+    if (typeof cause.code === 'string') codes.push(cause.code);
+    cause = cause.cause;
+  }
+  return codes;
+}
+
+// A request that got no HTTP response at all: DNS, refused, reset,
+// unreachable. Undici reports it as TypeError('fetch failed') with the system
+// error on `cause`; callAnthropic marks the SDK's APIConnectionError. A
+// connect timeout arrives in the same wrapper, and timeouts are not retried.
+function isNetworkError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (causeCodes(err).includes('UND_ERR_CONNECT_TIMEOUT')) return false;
+  if (err.noResponse === true) return true;
+  return err instanceof TypeError && err.message === 'fetch failed';
+}
+
+// "fetch failed" alone does not say why; the system error code sits one or
+// two `cause` levels down.
+function networkErrorDetail(err) {
+  let cause = err?.cause;
+  for (let depth = 0; cause && typeof cause === 'object' && depth < 3; depth++) {
+    if (typeof cause.code === 'string') return ` (${cause.code})`;
+    if (!cause.cause && typeof cause.message === 'string' && cause.message) return ` (${cause.message})`;
+    cause = cause.cause;
+  }
+  return '';
+}
+
+// Statuses that can mean "this route does not take that request field": a bad
+// request, and OpenRouter's 404 for no endpoint that supports the parameter.
+const FORMAT_REJECTED = new Set([400, 404, 422]);
+
 /**
- * Call an LLM using the Ollama → paid OpenRouter → fixed free OpenRouter chain.
+ * Call an LLM using the Ollama → paid OpenRouter → fixed free OpenRouter model.
  *
  * @param {string} systemPrompt
  * @param {string} userPrompt
@@ -135,7 +185,21 @@ const LLM_PROVIDERS = [
  *   tried in the order given. Opt-in providers (anthropic) run only when named here.
  * @param {string[]} [opts.skipProviders] - Optional provider denylist
  * @param {Record<string, string>} [opts.modelOverrides] - Per-provider model override, keyed by provider name
+ * @param {Record<string, unknown>} [opts.extraBody] - Request fields added to every OpenAI-compatible
+ *   attempt after the provider's own (e.g. `reasoning`, `response_format`). Not sent to `invoke` providers.
+ * @param {Record<string, unknown>} [opts.jsonSchema] - JSON schema for the reply, sent to `invoke`
+ *   providers (anthropic) as structured output. OpenAI-compatible attempts take theirs from `extraBody`.
+ * @param {boolean} [opts.formatOptional] - The caller can read a reply that ignores the format
+ *   (`extraBody.response_format`, `jsonSchema`). A route that rejects the request while it carries
+ *   one is asked once more without it, before the same deadline.
+ * @param {number[]} [opts.networkRetryDelaysMs] - Waits before retrying the same provider when an
+ *   attempt gets no HTTP response (DNS, refused, reset). One retry per entry; none by default.
+ *   HTTP errors, timeouts (connect timeouts included) and bad replies are never retried. A wait
+ *   that ends past `deadlineAt` records the attempt as `deadline`.
  * @param {string} [opts.stage] - llm_call telemetry surface tag (#4944 U5)
+ * @param {(attempt: { provider: string, ok: boolean, reason?: string }) => void} [opts.onAttempt] - Called
+ *   after each provider attempt; a failed one carries the telemetry reason (`http_402`, `timeout`, ...).
+ *   `deadline` marks an attempt cut off at `deadlineAt`; no provider starts after it.
  * @returns {Promise<string|null>} Generated text, or null if all providers fail
  */
 async function callLLM(systemPrompt, userPrompt, opts = {}) {
@@ -147,7 +211,12 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
     allowedProviders,
     skipProviders,
     modelOverrides,
+    extraBody,
+    jsonSchema,
     stage = 'llm-chain',
+    onAttempt,
+    formatOptional = false,
+    networkRetryDelaysMs = [],
   } = opts;
   const allowedSet = allowedProviders ? new Set(allowedProviders) : null;
   const skipSet = skipProviders ? new Set(skipProviders) : null;
@@ -171,13 +240,33 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
     const apiUrl = provider.apiUrlFn ? provider.apiUrlFn(envVal) : provider.apiUrl;
     const model = modelOverrides?.[provider.name]
       ?? (typeof provider.model === 'function' ? provider.model() : provider.model);
-    const leftMs = Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Infinity;
+    let leftMs = Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Infinity;
     if (leftMs <= 0) break;
-    const timeout = Math.min(timeoutMs ?? provider.timeout, leftMs);
+    let timeout = Math.min(timeoutMs ?? provider.timeout, leftMs);
+    // Re-sends the request after a connection failure, waiting each delay in
+    // turn. A retry gets only the time still left before the deadline.
+    const sendWithRetry = async (send) => {
+      for (let retry = 0; ; retry++) {
+        try {
+          return await send();
+        } catch (err) {
+          const delay = networkRetryDelaysMs[retry];
+          if (!isNetworkError(err) || delay === undefined) throw err;
+          const left = Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Infinity;
+          if (delay >= left) throw err;
+          console.warn(`[llm-chain] ${provider.name} network error${networkErrorDetail(err)}, retry ${retry + 1}/${networkRetryDelaysMs.length} in ${delay}ms`);
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          leftMs = Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Infinity;
+          // A busy event loop can wake the timer after the deadline.
+          if (leftMs <= 0) throw Object.assign(err, { cutAtDeadline: true });
+          timeout = Math.min(timeoutMs ?? provider.timeout, leftMs);
+        }
+      }
+    };
 
     // Skipped/unconfigured providers never sent the prompt — only real
     // attempts get an event and advance the fallback index.
-    const t0 = Date.now();
+    let t0 = Date.now();
     const record = (ok, extra = {}) => {
       events.push(buildLlmCallEvent({
         provider: provider.name, model, stage, ok,
@@ -185,13 +274,42 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
         fallbackIndex: attemptIndex++,
         ...extra,
       }));
+      // Inside the attempt's try: a throwing hook must not record it twice.
+      try { onAttempt?.({ provider: provider.name, ok, reason: extra.reason }); } catch { /* the caller's hook */ }
+    };
+
+    // `send(true)` sends the reply format, `send(false)` leaves it out.
+    const sendWithFormat = async (hasFormat, send) => {
+      let result;
+      let error;
+      try {
+        result = await sendWithRetry(() => send(true));
+      } catch (err) {
+        error = err;
+      }
+      const status = error ? error.status : result.status;
+      const left = Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Infinity;
+      if (!formatOptional || !hasFormat || !FORMAT_REJECTED.has(status) || left <= 0) {
+        if (error) throw error;
+        return result;
+      }
+      console.warn(`[llm-chain] ${provider.name} API error: ${status} with a reply format, asking without it`);
+      record(false, { reason: `http_${status}` });
+      // The hook in `record` may have taken time.
+      leftMs = Number.isFinite(deadlineAt) ? Math.max(1, deadlineAt - Date.now()) : Infinity;
+      timeout = Math.min(timeoutMs ?? provider.timeout, leftMs);
+      t0 = Date.now();
+      return sendWithRetry(() => send(false));
     };
 
     try {
       if (provider.invoke) {
-        const result = await provider.invoke({
-          apiKey: envVal, model, systemPrompt, userPrompt, maxTokens, timeout,
-        });
+        const result = await sendWithFormat(Boolean(jsonSchema), (withFormat) => provider.invoke({
+          apiKey: envVal, model, systemPrompt, userPrompt, maxTokens, timeout, jsonSchema: withFormat ? jsonSchema : undefined, deadlineAt,
+        }));
+        // The deadline passed before the request was sent: nothing was
+        // attempted, and no later provider may start either.
+        if (result.finishReason === 'deadline') break;
         if (result.finishReason === 'max_tokens') {
           console.warn(`[llm-chain] ${provider.name}: length-limited response, trying next provider`);
           record(false, { ...result.usage, reason: 'length' });
@@ -209,7 +327,8 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
         return text;
       }
 
-      const resp = await fetch(apiUrl, {
+      const { response_format: responseFormat, ...plainBody } = { ...provider.extraBody, ...extraBody };
+      const resp = await sendWithFormat(Boolean(responseFormat), (withFormat) => fetch(apiUrl, {
         method: 'POST',
         headers: provider.headers(envVal),
         body: JSON.stringify({
@@ -220,10 +339,11 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
           ],
           max_tokens: maxTokens,
           temperature,
-          ...provider.extraBody,
+          ...plainBody,
+          ...(withFormat && responseFormat ? { response_format: responseFormat } : {}),
         }),
         signal: AbortSignal.timeout(timeout),
-      });
+      }));
 
       if (!resp.ok) {
         console.warn(`[llm-chain] ${provider.name} API error: ${resp.status}`);
@@ -256,10 +376,14 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
       void emitLlmEvents(events); // fire-and-forget: telemetry never delays the return path
       return text;
     } catch (err) {
-      console.warn(`[llm-chain] ${provider.name} failed: ${err.message}`);
+      console.warn(`[llm-chain] ${provider.name} failed: ${err.message}${networkErrorDetail(err)}`);
       const status = typeof err?.status === 'number' ? err.status : null;
       const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError' || err?.name === 'APIConnectionTimeoutError';
-      record(false, { reason: status ? `http_${status}` : timedOut ? 'timeout' : 'fetch_error' });
+      // A timeout capped at the deadline means the deadline has passed, even
+      // when Date.now() still trails the timer that fired it.
+      const cutAtDeadline = err?.cutAtDeadline === true || (timedOut && timeout === leftMs);
+      record(false, { reason: status ? `http_${status}` : cutAtDeadline ? 'deadline' : timedOut ? 'timeout' : 'fetch_error' });
+      if (cutAtDeadline) break;
     }
   }
 

@@ -1,4 +1,4 @@
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import type { PipelineEntry } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
@@ -6,12 +6,11 @@ import enShell from '@/locales/en.shell.json';
 import { pipelineCoverageWarning } from '@/services/supply-chain/pipeline-coverage';
 
 // English first paint loads only en.shell.json; the full catalogue arrives later.
-beforeAll(async () => {
-  await i18next.init({
+beforeAll(() => {
+  i18nEngine.init({
     lng: 'en',
     fallbackLng: 'en',
-    resources: { en: { translation: enShell as Record<string, unknown> } },
-    interpolation: { escapeValue: false },
+    resources: { en: enShell as Record<string, unknown> },
   });
 });
 

@@ -17,7 +17,6 @@ import {
 import {
   computeFireOnceRecord,
   computeMountClaim,
-  computePendingMarker,
   decideActivationMount,
   activationFlowRetryDelay,
   deriveActivationAccountKey,
@@ -146,11 +145,7 @@ function toSubscriptionSnapshot(
   };
 }
 
-/** Write the durable checkout-return marker without persisting a Clerk user id. */
-export function markProActivationPending(productId: string | null, now = Date.now()): void {
-  const accountKey = deriveActivationAccountKey(getAuthState().user?.id);
-  writePendingMarker(computePendingMarker(productId, accountKey, now));
-}
+export { markProActivationPending } from '@/app/pro-activation-boot';
 
 export interface ProActivationControllerOptions {
   /** Checkout-return boot reloads immediately; evaluate only on the next boot. */
@@ -469,24 +464,20 @@ export class ProActivationController implements AppModule {
     // Both listener services replay their current snapshot SYNCHRONOUSLY on
     // subscribe when state is already loaded. armRetry is only called right
     // after an evaluate() consumed that exact snapshot, so the replay is
-    // always redundant — swallow the first invocation per registration or the
+    // always redundant — ignore calls made during registration or the
     // exhaustion fallback in scheduleFlowRetry() would instantly re-trigger
     // evaluate() and recreate the retry loop it was meant to stop.
-    const skipSyncReplay = (cb: () => void): (() => void) => {
-      let first = true;
-      return () => {
-        if (first) {
-          first = false;
-          return;
-        }
-        cb();
-      };
-    };
+    // When state is still null (fresh sign-in) there is no replay, and the
+    // first call is the real first snapshot, so only the synchronous window
+    // may be skipped, never "the first call".
+    let replaying = true;
     const reEvaluate = (): void => {
+      if (replaying) return;
       queueMicrotask(() => void this.evaluate());
     };
-    this.retryUnsubscribers.push(onEntitlementChange(skipSyncReplay(reEvaluate)));
-    this.retryUnsubscribers.push(onSubscriptionChange(skipSyncReplay(reEvaluate)));
+    this.retryUnsubscribers.push(onEntitlementChange(reEvaluate));
+    this.retryUnsubscribers.push(onSubscriptionChange(reEvaluate));
+    replaying = false;
   }
 
   private teardownRetry(): void {

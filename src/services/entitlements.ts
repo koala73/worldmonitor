@@ -13,6 +13,7 @@ import {
   waitForConvexAuth,
   waitForConvexAuthForUser,
 } from './convex-client';
+import { recordSentryPlan } from './sentry-plan-tags';
 import { getCurrentClerkUser } from './clerk';
 import { hasAccountEmbedAccess } from '../../shared/embed-access';
 import { hasTabFocus } from '../../shared/tab-focus-access';
@@ -87,8 +88,19 @@ export interface EntitlementState {
      * is fail-closed on `undefined`. The MCP tool enforces it on the server.
      */
     travelRiskAssessment?: boolean;
+    alertMaxCountries?: number;
+    alertChannels?: readonly string[];
+    alertSensitivities?: readonly string[];
+    alertDigestModes?: readonly string[];
+    aiDigestAccess?: boolean;
+    allowUnscopedDigest?: boolean;
   };
   validUntil: number;
+  telegramReconnectRequired?: boolean;
+  digestTrialStartedAt?: number;
+  digestTrialEndsAt?: number;
+  /** The trial switched the user's real-time alert rule to the digest until it ends. */
+  digestTrialPausedRealtime?: boolean;
 }
 
 /**
@@ -149,6 +161,7 @@ export function resetEntitlementVerification(): void {
  * they cannot drift apart on that guarantee.
  */
 function notifyListeners(state: EntitlementState | null): void {
+  recordSentryPlan(state && { planKey: state.planKey, isPaid: (now) => isEntitlementActive(state, now) });
   for (const cb of listeners) {
     try {
       cb(state);

@@ -138,19 +138,100 @@ const COUNTRY_CODES = {
 function r1(n) { return Math.round(n * 10) / 10; }
 function r2(n) { return Math.round(n * 100) / 100; }
 
-function simplifyRoute(coords) {
-  if (!coords || coords.length === 0) return [];
-  if (coords.length <= 6) return coords.map(c => [r1(c[0]), r1(c[1])]);
-  const result = [];
-  const step = Math.max(1, Math.floor(coords.length / 5));
-  for (let i = 0; i < coords.length; i += step) {
-    result.push([r1(coords[i][0]), r1(coords[i][1])]);
+// Maps WorldMonitor curated slugs to their current TeleGeography upstream slug
+// when TeleGeography renames a cable while we preserve our stable internal ID.
+const UPSTREAM_SLUG_BY_CURATED = new Map([
+  ['sat-3wasc', 'sat-3'],
+  ['tata-tgn-western-europe', 'tata-tgn-western-europe-west'],
+]);
+
+const CURATED_SLUG_BY_UPSTREAM = new Map(
+  [...UPSTREAM_SLUG_BY_CURATED.entries()].map(([curated, upstream]) => [upstream, curated]),
+);
+
+export function resolveUpstreamCableSlug(curatedSlug) {
+  return UPSTREAM_SLUG_BY_CURATED.get(curatedSlug) ?? curatedSlug;
+}
+
+export function resolveCuratedCableSlug(upstreamSlug, curatedIds) {
+  const aliased = CURATED_SLUG_BY_UPSTREAM.get(upstreamSlug) ?? upstreamSlug;
+  if (curatedIds.has(aliased)) return aliased;
+  const stripped = aliased.replace(/-\d+$/, '');
+  return curatedIds.has(stripped) ? stripped : aliased;
+}
+
+function sqSegmentDist(p, a, b) {
+  let x = a[0];
+  let y = a[1];
+  let dx = b[0] - x;
+  let dy = b[1] - y;
+  if (dx !== 0 || dy !== 0) {
+    const t = ((p[0] - x) * dx + (p[1] - y) * dy) / (dx * dx + dy * dy);
+    if (t > 1) {
+      x = b[0];
+      y = b[1];
+    } else if (t > 0) {
+      x += dx * t;
+      y += dy * t;
+    }
   }
-  const last = coords[coords.length - 1];
-  const lastR = [r1(last[0]), r1(last[1])];
-  const prev = result[result.length - 1];
-  if (prev[0] !== lastR[0] || prev[1] !== lastR[1]) result.push(lastR);
+  dx = p[0] - x;
+  dy = p[1] - y;
+  return dx * dx + dy * dy;
+}
+
+function simplifyPolyline(coords, tolerance = 0.1) {
+  if (!coords || coords.length === 0) return [];
+  if (coords.length <= 2) return coords.map(c => [r2(c[0]), r2(c[1])]);
+  const sqTol = tolerance * tolerance;
+  const keep = new Uint8Array(coords.length);
+  keep[0] = 1;
+  keep[coords.length - 1] = 1;
+  const stack = [[0, coords.length - 1]];
+  while (stack.length > 0) {
+    const [first, last] = stack.pop();
+    let maxDist = 0;
+    let index = -1;
+    for (let i = first + 1; i < last; i++) {
+      const dist = sqSegmentDist(coords[i], coords[first], coords[last]);
+      if (dist > maxDist) {
+        maxDist = dist;
+        index = i;
+      }
+    }
+    if (maxDist > sqTol && index !== -1) {
+      keep[index] = 1;
+      stack.push([first, index], [index, last]);
+    }
+  }
+  const result = [];
+  for (let i = 0; i < coords.length; i++) {
+    if (!keep[i]) continue;
+    const pt = [r2(coords[i][0]), r2(coords[i][1])];
+    const prev = result[result.length - 1];
+    if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) result.push(pt);
+  }
   return result;
+}
+
+export function simplifyRouteSegments(segments, tolerance = 0.1) {
+  if (!Array.isArray(segments) || segments.length === 0) return [];
+  const simplified = [];
+  for (const segment of segments) {
+    if (!Array.isArray(segment) || segment.length < 2) continue;
+    const pts = simplifyPolyline(segment, tolerance);
+    if (pts.length >= 2) simplified.push(pts);
+  }
+  return simplified;
+}
+
+function pickPrimarySegment(segments) {
+  if (segments.length === 0) return [];
+  let best = segments[0];
+  for (let i = 1; i < segments.length; i++) {
+    if (segments[i].length > best.length) best = segments[i];
+  }
+  return best;
 }
 
 function slugToId(slug) { return slug.replace(/-/g, '_'); }
@@ -204,13 +285,16 @@ export async function fetchSubmarineCables() {
   for (const feat of cableGeo.features) {
     const id = feat.properties?.id;
     if (id) {
-      const stripped = id.replace(/-\d+$/, '');
-      const baseId = allIdSet.has(stripped) ? stripped : id;
+      const baseId = resolveCuratedCableSlug(id, allIdSet);
       if (!routeMap.has(baseId)) routeMap.set(baseId, []);
       if (feat.geometry?.type === 'MultiLineString') {
         for (const segment of feat.geometry.coordinates) {
-          routeMap.get(baseId).push(...segment);
+          if (Array.isArray(segment) && segment.length >= 2) {
+            routeMap.get(baseId).push(segment);
+          }
         }
+      } else if (feat.geometry?.type === 'LineString' && feat.geometry.coordinates.length >= 2) {
+        routeMap.get(baseId).push(feat.geometry.coordinates);
       }
     }
   }
@@ -243,15 +327,18 @@ export async function fetchSubmarineCables() {
   for (let i = 0; i < allIds.length; i += 5) {
     const batch = allIds.slice(i, i + 5);
     const results = await Promise.all(batch.map(async (id) => {
+      const upstreamId = resolveUpstreamCableSlug(id);
       try {
-        const resp = await fetch(`${BASE}/cable/${id}.json`, {
+        const resp = await fetch(`${BASE}/cable/${upstreamId}.json`, {
           headers: { 'User-Agent': CHROME_UA },
           signal: AbortSignal.timeout(15_000),
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        return { id, data: await readJsonResponse(resp, `cable/${id}.json`) };
+        return { id, data: await readJsonResponse(resp, `cable/${upstreamId}.json`) };
       } catch (err) {
-        failed.push({ id, reason: err?.message || String(err) });
+        const reason = err?.message || String(err);
+        failed.push({ id, upstreamId, reason });
+        console.warn(`  Failed detail fetch for ${id}${upstreamId !== id ? ` (upstream: ${upstreamId})` : ''}: ${reason}`);
         return null;
       }
     }));
@@ -260,7 +347,8 @@ export async function fetchSubmarineCables() {
       if (!result) continue;
       const { id, data } = result;
 
-      let points = simplifyRoute(routeMap.get(id) || []);
+      const segments = simplifyRouteSegments(routeMap.get(id) || []);
+      let points = pickPrimarySegment(segments);
       const landingPoints = [];
 
       if (data.landing_points) {
@@ -292,6 +380,7 @@ export async function fetchSubmarineCables() {
         id: slugToId(id),
         name: data.name,
         points,
+        ...(segments.length > 1 ? { segments } : {}),
         major: true,
         rfsYear: data.rfs_year ?? null,
         owners: Array.isArray(data.owners) ? data.owners : (typeof data.owners === 'string' ? data.owners.split(',').map(s => s.trim()).filter(Boolean) : []),
@@ -308,11 +397,11 @@ export async function fetchSubmarineCables() {
     if (i + 5 < allIds.length) await new Promise(r => setTimeout(r, 150));
   }
 
-  console.log(`  Fetched ${cables.length}/${allIds.length} cables`);
+  console.log(`  Fetched ${cables.length}/${allIds.length} cables (${failed.length} failed)`);
   if (failed.length) {
     const preview = failed
       .slice(0, 10)
-      .map(f => `${f.id} (${f.reason})`)
+      .map(f => `${f.id}${f.upstreamId !== f.id ? `->${f.upstreamId}` : ''} (${f.reason})`)
       .join(', ');
     console.warn(`  Failed details (${failed.length}): ${preview}${failed.length > 10 ? ', ...' : ''}`);
   }

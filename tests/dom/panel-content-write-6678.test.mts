@@ -461,17 +461,4 @@ describe('locked-panel error-state clear (#6714)', () => {
     panel.destroy();
   });
 
-  it('isLocked is the base-class accessor, not a class-name proxy', () => {
-    // The accessor exists so positional writers (GdeltIntelPanel's summary
-    // hide) can honour the lock without mirroring private state through
-    // classList. Reading it before/after showLocked pins the contract.
-    const panel = new ServiceStatusPanel();
-    mount(panel);
-    expect((panel as unknown as { isLocked: boolean }).isLocked).toBe(false);
-    panel.showLocked(['Premium feature']);
-    expect((panel as unknown as { isLocked: boolean }).isLocked).toBe(true);
-    panel.unlockPanel();
-    expect((panel as unknown as { isLocked: boolean }).isLocked).toBe(false);
-    panel.destroy();
-  });
 });

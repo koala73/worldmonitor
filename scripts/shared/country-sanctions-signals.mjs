@@ -1,9 +1,19 @@
-const SOURCES = ['SDN', 'CONSOLIDATED', 'sema-ca'];
-const SOURCE_VERSION = 'ofac-sls-advanced-xml+sema-ca-json-v4';
+const SOURCES = ['SDN', 'CONSOLIDATED', 'eu-fsf', 'uk-fcdo', 'un-sc', 'sema-ca'];
+const SOURCE_VERSION = 'ofac-sls-advanced-xml+eu-fsf-xml+uk-fcdo-xml+un-sc-xml+sema-ca-json-v5';
+const SOURCE_ERROR_CODES = {
+  SDN: 'OFAC_INGEST_FAILED',
+  CONSOLIDATED: 'OFAC_INGEST_FAILED',
+  'eu-fsf': 'EU_INGEST_FAILED',
+  'uk-fcdo': 'UK_INGEST_FAILED',
+  'un-sc': 'UN_INGEST_FAILED',
+  'sema-ca': 'SEMA_INGEST_FAILED',
+};
 const POPULATION = 'top-12-first-iso2-display-v1';
 export const MAX_COUNTRY_SANCTIONS_BYTES = 4096;
 const DATE_MAX = 8640000000000000;
 const RETAIN_MS = 48 * 3600000;
+// Must match the per-source retention in scripts/seed-sanctions-pressure.mjs.
+const EXTENDED_RETAIN_MS = { 'eu-fsf': 30 * 86400000 };
 const MAX_STALE_MS = 720 * 60000;
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const clock = value => Number.isSafeInteger(value) && value > 0 && value <= DATE_MAX;
@@ -53,8 +63,7 @@ export function projectCountrySanctions(snapshot, countryCode, readAt = Date.now
       || !['ok', 'retained', 'unavailable'].includes(health.status)
       || health.lastAttemptAt !== at || !count(health.recordCount)
       || !(health.quarantinedCount === null || count(health.quarantinedCount))
-      || health.errorCode !== (health.status === 'ok' ? null
-        : sourceName === 'sema-ca' ? 'SEMA_INGEST_FAILED' : 'OFAC_INGEST_FAILED')) {
+      || health.errorCode !== (health.status === 'ok' ? null : SOURCE_ERROR_CODES[sourceName])) {
       return unavailable('Missing source evidence');
     }
     if (health.status === 'unavailable') {
@@ -62,7 +71,7 @@ export function projectCountrySanctions(snapshot, countryCode, readAt = Date.now
         || health.publishedAt !== null || health.recordCount !== 0
         || health.quarantinedCount !== null) return unavailable('Invalid unavailable source');
     } else if (!clock(health.lastSuccessAt) || health.lastSuccessAt > at
-      || !clock(health.retainedUntil) || health.retainedUntil !== health.lastSuccessAt + RETAIN_MS
+      || !clock(health.retainedUntil) || health.retainedUntil !== health.lastSuccessAt + (EXTENDED_RETAIN_MS[sourceName] ?? RETAIN_MS)
       || at >= health.retainedUntil || !count(health.publishedAt) || health.publishedAt > health.lastSuccessAt
       || health.recordCount === 0 || (health.status === 'ok'
         && (health.lastSuccessAt !== at || !count(health.quarantinedCount)))) {
@@ -79,7 +88,7 @@ export function projectCountrySanctions(snapshot, countryCode, readAt = Date.now
   if (byteLength(metadata) > 4096) return unavailable('Canonical metadata too large');
   const source = {
     cacheKey: 'sanctions:pressure:v1', schemaVersion: metadata.schemaVersion, sourceVersion: metadata.sourceVersion,
-    attribution: 'OFAC SDN and consolidated lists; Global Affairs Canada SEMA.',
+    attribution: 'OFAC SDN and consolidated lists; EU FSF; UK FCDO; UN Security Council; Global Affairs Canada SEMA.',
     scope: 'Producer top-12 country-pressure display rows; first ISO2 match. Omitted country is display zero, not list-wide absence.',
     computationAt: snapshot.fetchedAt, datasetDate: snapshot.datasetDate, sourceHealth,
   };

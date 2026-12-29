@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { describe, it } from 'node:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
 
 import {
   API_KEY_HEADER,
@@ -17,6 +19,10 @@ import {
   summarizeSpec,
 } from '../src/core.mjs';
 import { run } from '../src/run.mjs';
+
+// Every test home lives under one directory, removed when the file finishes.
+const HOMES = mkdtempSync(join(tmpdir(), 'wm-cli-home-'));
+after(() => rmSync(HOMES, { recursive: true, force: true }));
 
 describe('version', () => {
   it('escapes terminal controls from a fetched OpenAPI listing', async () => {
@@ -96,6 +102,15 @@ describe('planRequest — MCP curated commands', () => {
   it('merges --key value flags into the tool arguments', () => {
     const plan = planRequest(parseArgs(['conflicts', '--country', 'IR', '--limit', '5']));
     assert.deepEqual(rpcOf(plan).params.arguments, { country: 'IR', limit: '5' });
+  });
+
+  it('accepts a typed --args JSON object', () => {
+    const plan = planRequest(parseArgs(['markets', '--args', '{"symbols":["AAPL","MSFT"]}']));
+    assert.deepEqual(rpcOf(plan).params.arguments, { symbols: ['AAPL', 'MSFT'] });
+  });
+
+  it('throws UsageError when --args is not a JSON object', () => {
+    assert.throws(() => planRequest(parseArgs(['risk', 'IR', '--args', 'null'])), UsageError);
   });
 
   it('sets the User-Agent and (when present) the API key header', () => {
@@ -213,6 +228,37 @@ describe('formatOutput', () => {
   it('passes strings through with --raw', () => {
     assert.equal(formatOutput('hello', { raw: true }), 'hello');
   });
+
+  // A feed title can carry C1 controls (U+009B CSI, U+009D OSC ... U+009C ST)
+  // and bidi overrides, which JSON.stringify leaves as raw characters.
+  const hostile = 'a\u009d0;x\u009c b\u009b2J c\u202e d\u2066e\u007f\u2028';
+  const TERMINAL_CONTROLS = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+  for (const [label, opts] of [['pretty', {}], ['compact', { compact: true }]]) {
+    it(`escapes terminal controls in ${label} JSON and keeps the same value`, () => {
+      const out = formatOutput({ t: hostile, [hostile]: [hostile] }, opts);
+      assert.doesNotMatch(out, TERMINAL_CONTROLS);
+      assert.deepEqual(JSON.parse(out), { t: hostile, [hostile]: [hostile] });
+    });
+  }
+  it('escapes terminal controls in a JSON-encoded plain string', () => {
+    const out = formatOutput(hostile);
+    assert.doesNotMatch(out, TERMINAL_CONTROLS);
+    assert.equal(JSON.parse(out), hostile);
+  });
+  it('escapes --raw strings bound for a terminal but keeps newlines and tabs', () => {
+    const out = formatOutput(`${hostile}\u001b[2J\r\nline\tend`, { raw: true, terminal: true });
+    assert.doesNotMatch(out.replace(/\t/g, ''), TERMINAL_CONTROLS);
+    assert.match(out, /\\u009b2J/);
+    assert.match(out, /\\u001b\[2J/);
+    assert.ok(out.endsWith('\nline\tend'));
+  });
+  it('keeps --raw strings verbatim when output is not a terminal', () => {
+    assert.equal(formatOutput(hostile, { raw: true, terminal: false }), hostile);
+  });
+  it('escapes --raw JSON only when output is a terminal', () => {
+    assert.equal(formatOutput({ t: hostile }, { raw: true, terminal: false }), JSON.stringify({ t: hostile }, null, 2));
+    assert.doesNotMatch(formatOutput({ t: hostile }, { raw: true, terminal: true }), TERMINAL_CONTROLS);
+  });
 });
 
 // A tiny fetch stub so run() can be exercised with no network.
@@ -234,6 +280,9 @@ function collect() {
   let out = '';
   let err = '';
   return {
+    // An empty home: a sign-in stored on the machine running the tests must
+    // never reach a stubbed request.
+    home: mkdtempSync(join(HOMES, 'h-')),
     stdout: (s) => {
       out += s;
     },
@@ -282,14 +331,65 @@ describe('run', () => {
     assert.deepEqual(JSON.parse(io.out), { tools: [] });
   });
 
-  it('returns exit 1 and hints on an MCP auth error', async () => {
+  it('names the rejected key without the OAuth advice when a sent key is refused', async () => {
     const io = collect();
-    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32001, message: 'Authentication required.' } });
+    // The production refusal for an unknown key carries the same OAuth nextStep.
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      error: {
+        code: -32001,
+        message: 'Invalid API key',
+        data: { reason: 'no-account', nextStep: 'Connect via OAuth (see the WWW-Authenticate header) to sign in with a free account.' },
+      },
+    });
     const { fetchImpl } = stubFetch({ body });
-    const code = await run(['risk', 'IR'], { ...io, fetch: fetchImpl, env: {} });
+    const code = await run(['risk', 'IR', '--api-key', 'wm_bad'], { ...io, fetch: fetchImpl, env: {} });
     assert.equal(code, 1);
-    assert.match(io.err, /Authentication required/);
+    assert.doesNotMatch(io.err, /OAuth|free account/);
+    assert.match(io.err, /^Error: Invalid API key\./);
     assert.match(io.err, /--api-key/);
+    assert.match(io.err, /WORLDMONITOR_API_KEY/);
+    assert.doesNotMatch(io.err, /needs a key/);
+  });
+
+  it('escapes terminal and text-direction controls in a rejected-key reason', async () => {
+    const io = collect();
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32001, message: '\u001b]0;pwned\u0007Invalid \u202eAPI key' } });
+    const { fetchImpl } = stubFetch({ body });
+    const code = await run(['risk', 'IR', '--api-key', 'wm_bad'], { ...io, fetch: fetchImpl, env: {} });
+    assert.equal(code, 1);
+    assert.doesNotMatch(io.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/);
+    assert.ok(io.err.startsWith('Error: \\u001b]0;pwned\\u0007Invalid \\u202eAPI key.'), io.err);
+  });
+
+  it('replaces the OAuth sign-in refusal with login and key instructions when no credential was sent', async () => {
+    const io = collect();
+    // The production refusal for a keyless call. Its OAuth wording is for MCP
+    // hosts; the CLI says which command to run instead.
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      error: {
+        code: -32001,
+        message: 'Sign-in required. Connect with OAuth (your client opens World Monitor sign-in; a free account works) or send an API key in the X-WorldMonitor-Key header.',
+        data: {
+          reason: 'no-account',
+          nextStep: 'Connect via OAuth (see the WWW-Authenticate header) to sign in with a free account, or call get_sources, which needs no credential.',
+        },
+      },
+    });
+    const { fetchImpl } = stubFetch({ body });
+    const code = await run(['markets'], { ...io, fetch: fetchImpl, env: {} });
+    assert.equal(code, 1);
+    assert.equal(io.out, '');
+    assert.doesNotMatch(io.err, /OAuth|WWW-Authenticate/);
+    assert.match(io.err, /^Error: get_market_data needs sign-in\./);
+    assert.match(io.err, /worldmonitor login/);
+    assert.match(io.err, /--api-key/);
+    assert.match(io.err, /WORLDMONITOR_API_KEY/);
+    assert.match(io.err, /worldmonitor tools/);
+    assert.match(io.err, /worldmonitor call get_sources/);
   });
 
   it('returns exit 1 on MCP HTTP transport errors', async () => {
@@ -328,6 +428,52 @@ describe('run', () => {
     assert.match(io.err, /not found/);
     // A non-auth failure must NOT suggest a key — the hint is 401-scoped.
     assert.doesNotMatch(io.err, /--api-key/);
+  });
+
+  it('escapes C1 and bidi controls from a feed headline before printing it', async () => {
+    const title = 'Port\u009d0;pwned\u009c closed\u009b2J \u202eevil';
+    const body = JSON.stringify({ items: [{ title }] });
+    const C1_OR_BIDI = /[\u0080-\u009f\u202a-\u202e\u2066-\u2069]/;
+    for (const isTTY of [true, false]) {
+      const io = collect();
+      const { fetchImpl } = stubFetch({ body });
+      assert.equal(await run(['get', '/api/news/v1/list-feed-digest'], { ...io, fetch: fetchImpl, env: {}, isTTY }), 0);
+      assert.doesNotMatch(io.out, C1_OR_BIDI);
+      assert.equal(JSON.parse(io.out).items[0].title, title);
+    }
+  });
+
+  it('escapes a --raw text body on a terminal and keeps it verbatim in a pipe', async () => {
+    const body = 'headline\u009b2J\u001b]0;x\u0007';
+    const { fetchImpl } = stubFetch({ contentType: 'text/plain', body });
+    const tty = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...tty, fetch: fetchImpl, env: {}, isTTY: true }), 0);
+    assert.equal(tty.out, 'headline\\u009b2J\\u001b]0;x\\u0007\n');
+    const pipe = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...pipe, fetch: fetchImpl, env: {}, isTTY: false }), 0);
+    assert.equal(pipe.out, `${body}\n`);
+  });
+
+  it('escapes a --raw error body by the terminal state of stderr, not stdout', async () => {
+    const body = 'bad\u009b2J gateway';
+    const { fetchImpl } = stubFetch({ ok: false, status: 502, contentType: 'text/plain', body });
+    const errTerminal = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...errTerminal, fetch: fetchImpl, env: {}, stdoutIsTTY: false, stderrIsTTY: true }), 1);
+    assert.equal(errTerminal.err, 'bad\\u009b2J gateway\n');
+    const errPiped = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...errPiped, fetch: fetchImpl, env: {}, stdoutIsTTY: true, stderrIsTTY: false }), 1);
+    assert.equal(errPiped.err, `${body}\n`);
+  });
+
+  it('escapes a --raw success body by the terminal state of stdout, not stderr', async () => {
+    const body = 'ok\u009b2J';
+    const { fetchImpl } = stubFetch({ contentType: 'text/plain', body });
+    const outTerminal = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...outTerminal, fetch: fetchImpl, env: {}, stdoutIsTTY: true, stderrIsTTY: false }), 0);
+    assert.equal(outTerminal.out, 'ok\\u009b2J\n');
+    const outPiped = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...outPiped, fetch: fetchImpl, env: {}, stdoutIsTTY: false, stderrIsTTY: true }), 0);
+    assert.equal(outPiped.out, `${body}\n`);
   });
 
   it('hints to pass a key on a REST 401 (e.g. `health` with no key)', async () => {

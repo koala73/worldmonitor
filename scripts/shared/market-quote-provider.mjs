@@ -41,9 +41,16 @@ export function hasSufficientFreshQuoteCoverage(
 }
 
 /**
- * @typedef {{ price: number; change: number; sparkline: number[] }} NormalizedQuote
- * @typedef {{ symbol: string; name: string; display: string; price: number; change: number; sparkline: number[] }} SeedQuote
+ * `priceAt` is the provider's observation time in epoch ms (#12039). A row kept
+ * from last-good keeps it, so a reader can tell an old move from today's.
+ * @typedef {{ price: number; change: number; sparkline: number[]; priceAt?: number }} NormalizedQuote
+ * @typedef {{ symbol: string; name: string; display: string; price: number; change: number; sparkline: number[]; priceAt?: number }} SeedQuote
  */
+
+/** @param {unknown} ms */
+function validObservationTime(ms) {
+  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0;
+}
 
 /**
  * @param {string} symbol
@@ -59,6 +66,7 @@ export function toSeedQuote(symbol, q, meta = {}) {
     price: q.price,
     change: q.change,
     sparkline: Array.isArray(q.sparkline) ? q.sparkline : [],
+    ...(validObservationTime(q.priceAt) ? { priceAt: q.priceAt } : {}),
   };
 }
 
@@ -92,10 +100,13 @@ export async function fetchFinnhubEquityQuote(symbol, apiKey, opts = {}) {
     if (!data || typeof data !== 'object') return null;
     if (data.c === 0 && data.h === 0 && data.l === 0) return null;
     if (!Number.isFinite(data.c) || data.c <= 0) return null;
+    // `t` is the quote's time in unix seconds.
+    const priceAt = Number.isFinite(data.t) ? data.t * 1000 : NaN;
     return {
       price: data.c,
       change: Number.isFinite(data.dp) ? data.dp : 0,
       sparkline: [],
+      ...(validObservationTime(priceAt) ? { priceAt } : {}),
     };
   } catch (err) {
     console.warn(`  [Finnhub] ${symbol} error: ${err.message}`);

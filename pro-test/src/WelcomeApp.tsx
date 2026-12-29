@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { startWelcomeExperiment } from './welcome/pro-intent';
+import { useEffect, useState } from 'react';
 import { Nav } from './welcome/Nav';
 import { Hero } from './welcome/Hero';
 import { TaskRoutes } from './welcome/TaskRoutes';
@@ -13,11 +14,12 @@ import { PricingTeaser } from './welcome/PricingTeaser';
 import { FAQ } from './welcome/FAQ';
 import { FinalCta } from './welcome/FinalCta';
 import { Footer } from './components/Footer';
-import { t } from './i18n';
+import { effectiveWelcomeContentLanguage, t } from './i18n';
 import { readDocumentCookie } from './services/clerk-session';
 import { maybeRedirectWelcomeVisitor } from './services/welcome-redirect';
 
 export default function WelcomeApp() {
+  const [arm, setArm] = useState<'control' | 'value'>();
   useEffect(() => {
     // Send a returning, actively-signed-in visitor straight to the app. We
     // decide this from the live `__session` JWT alone so the Clerk SDK (~3MB)
@@ -27,7 +29,8 @@ export default function WelcomeApp() {
     // to /, and no redirect loop is possible.
     // readDocumentCookie() absorbs sandboxed-iframe SecurityError on cookie
     // access (Sentry WORLDMONITOR-14B) so the landing page still renders.
-    maybeRedirectWelcomeVisitor(readDocumentCookie(), window.location);
+    if (maybeRedirectWelcomeVisitor(readDocumentCookie(), window.location)) return;
+    if (effectiveWelcomeContentLanguage() === 'en') return startWelcomeExperiment(setArm);
   }, []);
 
   return (
@@ -40,7 +43,7 @@ export default function WelcomeApp() {
       </a>
       <Nav />
       <main id="main-content" tabIndex={-1} className="focus:outline-none">
-        <Hero />
+        <Hero arm={arm} />
         <TaskRoutes />
         <LiveStrip />
         <Voices />

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { registerWebhook, MAX_WEBHOOKS_PER_OWNER } from '../server/worldmonitor/shipping/v2/register-webhook';
+import { registerWebhook, MAX_WEBHOOKS_PER_OWNER, OPERATOR_MAX_WEBHOOKS_PER_OWNER } from '../server/worldmonitor/shipping/v2/register-webhook';
 import { ALL_INDEX_KEY, callerFingerprint, ownerIndexKey, webhookKey, WEBHOOK_TTL } from '../server/worldmonitor/shipping/v2/webhook-shared';
 import unsubscribe from '../api/v2/shipping/webhooks/[subscriberId]';
 import action from '../api/v2/shipping/webhooks/[subscriberId]/[action]';
@@ -71,14 +71,14 @@ test('real Redis enforces webhook quotas across concurrency, keys and lifecycle'
       return Response.json(url.endsWith('/pipeline') ? (body as (string | number)[][]).map(run) : run(body as (string | number)[]));
     };
 
-    await t.test('parallel requests stop at 10 without orphan records or indexes', async () => {
+    await t.test('parallel requests stop at operator cap without orphan records or indexes', async () => {
       const results = await Promise.allSettled(Array.from({ length: 40 }, () => register()));
-      assert.equal(results.filter(r => r.status === 'fulfilled').length, MAX_WEBHOOKS_PER_OWNER);
+      assert.equal(results.filter(r => r.status === 'fulfilled').length, OPERATOR_MAX_WEBHOOKS_PER_OWNER);
       for (const result of results) if (result.status === 'rejected') assert.equal(result.reason.statusCode, 429);
       const owner = await callerFingerprint(request('pro-test-key'));
-      assert.equal(command('SCARD', ownerIndexKey(owner)), 10);
-      assert.equal(command('SCARD', ALL_INDEX_KEY), 10);
-      assert.equal((command('KEYS', 'webhook:sub:*') as string[]).length, 10);
+      assert.equal(command('SCARD', ownerIndexKey(owner)), OPERATOR_MAX_WEBHOOKS_PER_OWNER);
+      assert.equal(command('SCARD', ALL_INDEX_KEY), OPERATOR_MAX_WEBHOOKS_PER_OWNER);
+      assert.equal((command('KEYS', 'webhook:sub:*') as string[]).length, OPERATOR_MAX_WEBHOOKS_PER_OWNER);
       const separate = await register('other-key');
       assert.ok(command('GET', webhookKey(separate.subscriberId)));
     });
@@ -87,30 +87,30 @@ test('real Redis enforces webhook quotas across concurrency, keys and lifecycle'
       command('FLUSHDB');
       const keys = ['wm_' + 'a'.repeat(40), 'wm_' + 'b'.repeat(40)];
       const records = [];
-      for (let i = 0; i < 10; i++) records.push(await register(keys[i % 2]));
+      for (let i = 0; i < MAX_WEBHOOKS_PER_OWNER; i++) records.push(await register(keys[i % 2]));
       await assert.rejects(register(keys[1]), (err: { statusCode: number }) => err.statusCode === 429);
       const id = records[0].subscriberId;
       const stored = JSON.parse(command('GET', webhookKey(id)) as string);
       const quotaKey = ownerIndexKey(stored.quotaTag);
       assert.notEqual(stored.quotaTag, stored.ownerTag);
-      assert.equal(command('SCARD', quotaKey), 10);
+      assert.equal(command('SCARD', quotaKey), MAX_WEBHOOKS_PER_OWNER);
       command('EXPIRE', quotaKey, 60);
       assert.equal((await action(request(keys[0], id, 'POST', '/rotate-secret'))).status, 200);
       assert.ok(Number(command('TTL', quotaKey)) >= WEBHOOK_TTL - 2);
       assert.equal((await action(request(keys[0], id, 'POST', '/reactivate'))).status, 200);
       assert.equal((await unsubscribe(request(keys[0], id, 'DELETE'))).status, 200);
-      assert.equal(command('SCARD', quotaKey), 9);
+      assert.equal(command('SCARD', quotaKey), MAX_WEBHOOKS_PER_OWNER - 1);
       await register(keys[1]);
       // Expiry leaves stale membership until the next bounded registration sweep.
       command('DEL', webhookKey(records[1].subscriberId));
       await register(keys[0]);
-      assert.equal(command('SCARD', quotaKey), 10);
+      assert.equal(command('SCARD', quotaKey), MAX_WEBHOOKS_PER_OWNER);
     });
 
     await t.test('legacy oversized indexes reject new registrations', async () => {
       command('FLUSHDB');
       const owner = await callerFingerprint(request('pro-test-key'));
-      for (let i = 0; i < 11; i++) {
+      for (let i = 0; i < OPERATOR_MAX_WEBHOOKS_PER_OWNER + 1; i++) {
         command('SET', webhookKey(`legacy-${i}`), '{}');
         command('SADD', ownerIndexKey(owner), `legacy-${i}`);
       }

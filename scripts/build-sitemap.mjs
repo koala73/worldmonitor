@@ -112,11 +112,11 @@ export const STATIC_ROUTE_MANIFEST = Object.freeze([
     'pro-test/src/locales',
     'src/config/products.ts',
   ]),
-  route('https://worldmonitor.app/mcp', 'mcp', [
-    'api/mcp.ts',
-    'api/mcp',
-    'public/mcp-server.md',
-  ]),
+  // No /mcp entry: https://worldmonitor.app/mcp is the bare-apex Streamable
+  // HTTP transport endpoint (Cache-Control: no-store), not a www content page.
+  // Human/search discovery belongs on /agent/ and /docs/mcp-overview; agents
+  // discover /mcp via /.well-known/mcp/server-card.json, Link headers, and
+  // llms.txt. Keep the www sitemap restricted to indexable site pages.
   route(`${SITE_ORIGIN}/agent/`, 'agent', [
     'public/agent/index.html',
   ]),

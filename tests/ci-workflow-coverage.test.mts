@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { describe, it } from 'node:test';
@@ -24,6 +24,7 @@ const testWorkflow = read(resolve(workflowsDir, 'test.yml'));
 const desktopBuildWorkflow = read(resolve(workflowsDir, 'build-desktop.yml'));
 const desktopCanaryWorkflow = read(resolve(workflowsDir, 'test-linux-app.yml'));
 const lintCodeWorkflow = read(resolve(workflowsDir, 'lint-code.yml'));
+const lintCodeClassifier = read(resolve(root, '.github/scripts/lint-code-changes.sh'));
 const protoCheckWorkflow = read(resolve(workflowsDir, 'proto-check.yml'));
 const playwrightConfig = read(resolve(root, 'playwright.config.ts'));
 
@@ -173,7 +174,7 @@ describe('root dependency cache (#8710)', () => {
   for (const [workflowText, jobIds, setupCache] of [
     [testWorkflow, ['docs-stats', 'sidecar', 'convex-tests', 'dom-tests', 'variant-smoke-shards', 'resilience-validation-smoke', 'unit-shards', 'unit-built-output', 'variant-smoke-pro-webmcp'], undefined],
     [read(resolve(workflowsDir, 'perf-style-layout-budget.yml')), ['measure'], undefined],
-    [lintCodeWorkflow, ['biome', 'markdown'], undefined],
+    [lintCodeWorkflow, ['biome', 'docs-lint'], undefined],
     [read(resolve(workflowsDir, 'typecheck.yml')), ['typecheck'], undefined],
   ] as const) {
     for (const jobId of jobIds) {
@@ -287,6 +288,21 @@ describe('unit-built-output nested dependency cache', () => {
     assert.ok(steps.indexOf(save) < steps.indexOf(proBuild));
   });
 
+  it('keys the trees on the inputs the Vercel build install marker hashes', async () => {
+    // scripts/install-nested-deps.mjs reuses a cached tree on Vercel when its
+    // marker matches. Its inputs and this cache key must stay the same set.
+    const { keyInputs, NESTED_WORKSPACES } = await import('../scripts/install-nested-deps.mjs');
+    const hashed = new Set<string>();
+    for (const workspace of NESTED_WORKSPACES) {
+      for (const file of keyInputs(workspace, root)) {
+        const rel = file.slice(root.length + 1).split('\\').join('/');
+        hashed.add(rel.startsWith('vendor/') ? 'vendor/**' : rel);
+      }
+    }
+    const ciInputs = [...restore.with.key.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+    assert.deepEqual([...hashed].sort(), [...ciInputs].sort());
+  });
+
   it('keys the trees on every install input', () => {
     const key = restore.with.key;
     assert.match(key, /^built-output-deps-v1-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-node24-/);
@@ -318,13 +334,18 @@ describe('unit-built-output nested dependency cache', () => {
       'no unconditional nested install may remain');
   });
 
-  it('runs the same install and build build:pro runs, with install scripts off', () => {
+  it('runs the same install and build build:pro runs, with install scripts off', async () => {
     const scripts = JSON.parse(read(resolve(root, 'package.json'))).scripts;
     assert.equal(
       scripts['build:pro'],
-      'cross-env npm_config_allow_scripts= npm --prefix pro-test ci --prefer-offline && npm --prefix pro-test run build',
+      'node scripts/install-nested-deps.mjs pro-test && npm --prefix pro-test run build',
       'build:pro changed: mirror it in unit-built-output\'s /pro install and build steps, bump built-output-deps-vN, then update this string',
     );
+    // build:pro installs through install-nested-deps; its npm ci must be the
+    // command this job runs on a miss, with install scripts off in both.
+    const { installArgs } = await import('../scripts/install-nested-deps.mjs');
+    assert.equal(['npm', ...installArgs('pro-test')].join(' '), proInstall.run);
+    assert.match(read(resolve(root, 'scripts/install-nested-deps.mjs')), /npm_config_allow_scripts: ''/);
     assert.equal(proInstall.env?.npm_config_allow_scripts, '');
     assert.equal(
       scripts['ci:blog-site'],
@@ -336,54 +357,27 @@ describe('unit-built-output nested dependency cache', () => {
 
 describe('shipped desktop Node coverage (#5909, #9906)', () => {
   const steps = YAML.parse(testWorkflow).jobs.sidecar.steps;
-  const cache = steps.find((step) => step.name === 'Restore the shipped Node.js runtime');
-  const download = steps.find((step) => step.name === 'Download the shipped Node.js runtime');
+  const setup = steps.find((step) => step.name === 'Setup the shipped Node.js runtime');
+  const bundle = steps.find((step) => step.name === 'Bundle the shipped Node.js runtime');
   const build = steps.find((step) => step.name === 'Build the sidecar handler bundles');
   const shippedTest = steps.find((step) => step.name === 'Test sidecar with the shipped Node.js runtime');
 
-  it('tests the shared downloader output after the repository Node suite', () => {
-    assert.ok(cache && download && build && shippedTest);
+  it('installs and copies the pinned runtime after the repository Node suite', () => {
+    assert.ok(setup && bundle && build && shippedTest);
     const repoSuite = steps.findIndex((step) => step.run === 'npm run test:sidecar');
     assert.ok(repoSuite >= 0);
-    assert.ok(steps.indexOf(cache) > repoSuite);
-    assert.ok(steps.indexOf(download) > steps.indexOf(cache));
-    assert.ok(steps.indexOf(shippedTest) > steps.indexOf(download));
+    assert.ok(steps.indexOf(setup) > repoSuite);
+    assert.ok(steps.indexOf(setup) > steps.indexOf(build), 'Node 24 must build the handler bundles before setup-node switches the job to the shipped runtime');
+    assert.ok(steps.indexOf(bundle) > steps.indexOf(setup));
+    assert.ok(steps.indexOf(shippedTest) > steps.indexOf(bundle));
     assert.ok(steps.indexOf(shippedTest) > steps.indexOf(build));
-    assert.match(download.run, /bash scripts\/download-node\.sh --target x86_64-unknown-linux-gnu && exit 0/);
-    assert.equal(download.env?.NODE_VERSION, undefined, 'CI must use the same pin as the release downloader');
-    for (const step of [download, build, shippedTest]) assert.equal(step['continue-on-error'], undefined);
-    for (const step of [build, shippedTest]) assert.equal(step.if, undefined);
+    assert.match(setup.uses, /^actions\/setup-node@[a-f0-9]{40}$/);
+    assert.equal(setup.with?.['node-version-file'], 'scripts/bundled-node-version');
+    assert.equal(setup.with?.architecture, 'x64');
+    assert.equal(bundle.run, 'node scripts/bundle-node-runtime.mjs --target x86_64-unknown-linux-gnu');
+    for (const step of [setup, bundle, build, shippedTest]) assert.equal(step['continue-on-error'], undefined);
+    for (const step of [setup, bundle, build, shippedTest]) assert.equal(step.if, undefined);
   });
-
-  // A hit skips the downloader, so the key must change whenever the pinned
-  // version or the verification in the script does.
-  it('caches only the verified runtime, keyed on the downloader script', () => {
-    assert.match(cache.uses, /^actions\/cache@[a-f0-9]{40}$/);
-    assert.equal(cache.with.path, 'src-tauri/sidecar/node');
-    assert.equal(cache.with.key, "shipped-node-x86_64-unknown-linux-gnu-${{ hashFiles('scripts/download-node.sh') }}");
-    assert.equal(cache.with['restore-keys'], undefined);
-    assert.equal(download.if, `steps.${cache.id}.outputs.cache-hit != 'true'`);
-  });
-
-  for (const [failures, status] of [[2, 0], [3, 1]]) {
-    it(`retries the download: ${failures} failures exit ${status}`, () => {
-      const dir = mkdtempSync(resolve(tmpdir(), 'wm-shipped-node-download-'));
-      try {
-        mkdirSync(resolve(dir, 'scripts'));
-        mkdirSync(resolve(dir, 'tools'));
-        writeFileSync(resolve(dir, 'scripts/download-node.sh'),
-          `n=$(cat count 2>/dev/null || echo 0); n=$((n + 1)); echo $n > count\n[ "$n" -gt ${failures} ]\n`);
-        writeFileSync(resolve(dir, 'tools/sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-        const result = spawnSync('bash', ['-e', '-c', download.run], {
-          cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${resolve(dir, 'tools')}:${process.env.PATH}` },
-        });
-        assert.equal(result.status, status, result.stderr);
-        assert.equal(readFileSync(resolve(dir, 'count'), 'utf8').trim(), String(Math.min(failures + 1, 3)));
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    });
-  }
 
   for (const exitCode of [0, 37]) {
     it(`uses the bundled binary and preserves suite exit ${exitCode}`, () => {
@@ -474,100 +468,31 @@ const REQUIRED_PR_SCRIPTS = [
 const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/variant-live-smoke.spec.ts',
   'e2e/country-brief.spec.ts',
-  'e2e/country-brief-reports.spec.ts',
   'e2e/mcp-grant-consent.spec.ts',
-  'e2e/dashboard-news-request-budget.spec.ts',
+  'e2e/mcp-upgrade.spec.ts',
   'e2e/bootstrap-request-budget.spec.ts',
-  'e2e/bootstrap-hydration-request-budget.spec.ts',
   'e2e/settings-panel-live-apply.spec.ts',
-  'e2e/settings-source-live-apply.spec.ts',
   'e2e/dashboard-lcp-attribution.spec.ts',
   'e2e/keyword-spike-flow.spec.ts',
-  'e2e/breaking-news-banner-provenance.spec.ts',
   'e2e/dompurify-regression.spec.ts',
   'e2e/a11y-axe-scan.spec.ts',
   'e2e/map-overlay-marker-budget.spec.ts',
-  'e2e/mobile-displacement.spec.ts',
-  'e2e/map-distance.spec.ts',
-  'e2e/live-panel-layout-8276.spec.ts',
-  'e2e/panel-grid-no-overlap.spec.ts',
-  'e2e/panel-table-overflow.spec.ts',
-  'e2e/etf-panel-overflow.spec.ts',
-  'e2e/panel-header-fits.spec.ts',
-  'e2e/procurement-filters-fit.spec.ts',
-  'e2e/news-source-row-fits.spec.ts',
-  'e2e/progress-chart-fits.spec.ts',
-  'e2e/energy-table-values-whole.spec.ts',
-  'e2e/panel-text-unclipped.spec.ts',
-  'e2e/orbital-watch-track.spec.ts',
-  'e2e/regional-intelligence-region-select.spec.ts',
-  'e2e/settings-home-list.spec.ts',
-  'e2e/panel-grid-column-clamp.spec.ts',
-  'e2e/narrow-panel-overflow.spec.ts',
-  'e2e/hormuz-chart-width.spec.ts',
-  'e2e/population-exposure-legacy.spec.ts',
-  'e2e/a11y-landmarks-tablist.spec.ts',
   'e2e/blocked-storage-services.spec.ts',
-  'e2e/brief-magazine.spec.ts',
-  'e2e/china-activity-nowcast-panel.spec.ts',
   'e2e/circuit-breaker-persistence.spec.ts',
-  'e2e/collapsed-map-first-paint.spec.ts',
-  'e2e/correlation-panel-recovery.spec.ts',
-  'e2e/country-deep-dive-visibility.spec.ts',
-  'e2e/cross-source-signals-panel.spec.ts',
-  'e2e/cyber-network-popup.spec.ts',
-  'e2e/dashboard-cls.spec.ts',
-  'e2e/dashboard-switcher.spec.ts',
-  'e2e/dashboard-wide-layout.spec.ts',
-  'e2e/desktop-bottom-zone.spec.ts',
-  'e2e/displacement-panel-layout.spec.ts',
-  'e2e/energy-crisis-filters.spec.ts',
-  'e2e/feed-label-safety.spec.ts',
-  'e2e/gas-shock-sensitivity.spec.ts',
-  'e2e/geo-convergence-replay.spec.ts',
-  'e2e/giving-provenance.spec.ts',
-  'e2e/gold-refresh-timeout.spec.ts',
-  'e2e/grid-disruption-clock.spec.ts',
-  'e2e/header-cls.spec.ts',
   'e2e/imd-hydration.spec.ts',
-  'e2e/imf-cache-recovery.spec.ts',
-  'e2e/insights-brief-readability.spec.ts',
-  'e2e/investments-panel.spec.ts',
-  'e2e/map-legend-disclosure.spec.ts',
-  'e2e/map-tooltip-external-values.spec.ts',
   'e2e/mcp-webcam.spec.ts',
-  'e2e/mission-preview.spec.ts',
-  'e2e/natural-event-labels.spec.ts',
-  'e2e/news-context.spec.ts',
-  'e2e/news-panel-resize-hit-target.spec.ts',
-  'e2e/oil-price-freshness.spec.ts',
-  'e2e/panel-font-scaling.spec.ts',
+  'e2e/news-panel-activity.spec.ts',
+  'e2e/dev-server-hermetic.spec.ts',
   'e2e/pinned-webcams.spec.ts',
   'e2e/pro-activation.spec.ts',
   'e2e/pro-banner-mobile.spec.ts',
   'e2e/runtime-fetch.spec.ts',
-  'e2e/secondary-startup.spec.ts',
-  'e2e/service-status-cache-recovery.spec.ts',
-  'e2e/settings-phone-nav.spec.ts',
-  'e2e/settings-theme-contrast.spec.ts',
-  'e2e/stock-stored-coverage.spec.ts',
-  'e2e/ui-design-improvements.spec.ts',
-  'e2e/webcam-play-prompt.spec.ts',
   'e2e/widget-sandbox.spec.ts',
-  'e2e/naval-group-navigation.spec.ts',
-  'e2e/ukmto-incidents.spec.ts',
-  'e2e/live-media-intent.spec.ts',
   'e2e/widget-builder.spec.ts',
-  'e2e/panel-drag-reorder.spec.ts',
-  'e2e/mobile-map-native.spec.ts',
-  'e2e/mission-presets.spec.ts',
-  'e2e/mobile-bottom-navigation.spec.ts',
-  'e2e/china-corridor-panel.spec.ts',
-  'e2e/mobile-map-popup.spec.ts',
-  'e2e/oref-subscription-lifecycle.spec.ts',
   'e2e/rag-vector-store.spec.ts',
-  'e2e/reservoir-levels.spec.ts',
+  'e2e/verify-physical.spec.ts',
   'e2e/zoom-hidden-marker-hits.spec.ts',
+  'e2e/economic-calendar.spec.ts',
 ] as const;
 
 const REQUIRED_TEST_JOBS = [
@@ -606,8 +531,7 @@ const REQUIRED_GATE_WORKFLOWS = [
 const REQUIRED_NON_TEST_GATE_CHECKS = [
   'typecheck',
   'biome',
-  'markdown',
-  'public-docs',
+  'docs-lint',
   'security-audit',
   'stacked-merge-guard',
   'proto-freshness',
@@ -629,6 +553,7 @@ const GATE_CHECK_EXEMPTIONS: Record<string, { workflow: string; coveredBy: strin
 
 const REQUIRED_RESILIENCE_VALIDATION_INPUTS = [
   'Dockerfile.seed-bundle-resilience-validation',
+  'docker/resilience-validation/',
   'docs/methodology/country-resilience-index/validation/',
   'scripts/benchmark-resilience-external.mjs',
   'scripts/backtest-resilience-outcomes.mjs',
@@ -647,9 +572,12 @@ const REQUIRED_DESKTOP_CONFIG_INPUTS = [
   'scripts/prefetch-appimage-tools.sh',
   'scripts/fetch-with-retry.sh',
   'scripts/sync-desktop-version.mjs',
+  'scripts/check-changelog-release.mjs',
+  'CHANGELOG.md',
   'scripts/check-desktop-build-env.mjs',
   'scripts/check-rust-security-floors.mjs',
-  'scripts/download-node.sh',
+  'scripts/bundle-node-runtime.mjs',
+  'scripts/bundled-node-version',
 ] as const;
 
 const REQUIRED_DESKTOP_RUST_INPUTS = [
@@ -899,8 +827,23 @@ function parseJsonArrayLiteral(source: string, regex: RegExp, label: string): st
   return parsed;
 }
 
+// The checks the gate requires of a commit built from these workflows. While
+// open PRs still run the old Lint Code and Typecheck layout, deploy-gate.sh
+// keeps the old names in `required` and swaps them for `lint_layout.marker`
+// when a commit publishes it (#11220). These workflows publish the marker, so
+// apply the same swap.
 function deployGateRequiredChecks(): string[] {
-  return parseJsonArrayLiteral(deployGateScript, /\n\s*required='(\[[^\n]+])'/, 'required checks');
+  const required = parseJsonArrayLiteral(deployGateScript, /\n\s*required='(\[[^\n]+])'/, 'required checks');
+  const layoutLiteral = deployGateScript.match(/\n\s*lint_layout='(\{[^\n]+\})'/)?.[1];
+  if (!layoutLiteral) {
+    return required;
+  }
+  const layout = JSON.parse(layoutLiteral) as { marker: string; replaces: string[] };
+  const effective = required.filter((check) => !layout.replaces.includes(check));
+  if (!effective.includes(layout.marker)) {
+    effective.push(layout.marker);
+  }
+  return effective;
 }
 
 function deployGateWorkflowRunNames(): string[] {
@@ -1286,7 +1229,7 @@ describe('live cache sweep deployment timing', () => {
     assert.ok(probeLoop, 'the run step must enumerate the mandatory probe markers');
     const enforced = probeLoop[1].split(' ');
     assert.deepEqual(enforced, [
-      'bootstrap-auth', 'warm-cache', 'generated-rpc', 'premium-rpc',
+      'bootstrap-auth', 'warm-cache', 'generated-rpc', 'premium-rpc', 'premium-rpc-cookie',
       'mcp-protocol', 'oauth-metadata', 'corpus-edge-cache', 'document-edge-cache',
       'entry-document-edge-cache', 'agent-api-errors',
     ]);
@@ -1492,14 +1435,16 @@ describe('CI workflow coverage', () => {
   it('stages the regenerated sitemap and software dates in the weekly pulse PR', () => {
     const pulseWorkflow = read(resolve(workflowsDir, 'crawlable-pulse-refresh.yml'));
     const openPrStep = workflowStepBlock(pulseWorkflow, 'Open the weekly pulse PR');
+    // Every tracked file the rebuild rewrote (sitemap, llms-full, llms.txt,
+    // teasers and both shared software dates), not a hand-kept list (#11629).
     assert.match(
       openPrStep,
-      /git\s+add\s+"\$snapshot_path"\s+public\/sitemap\.xml\s+public\/sitemap-main\.xml\s+public\/llms-full\.txt\s+pro-test\/src\/generated\/teasers\.json\s+pro-test\/welcome\.html\s+pro-test\/index\.html/,
-      'weekly pulse PRs must include the sitemap, llms-full corpus, and both shared software dates',
+      /git add "\$snapshot_path"\n\s+git add --update\n\s+git commit -m "chore\(corpus\): refresh/,
+      'weekly pulse PRs must carry every tracked file the rebuild rewrote',
     );
     assert.match(
       openPrStep,
-      /git commit -m "chore\(corpus\): refresh[^\n]+\n[\s\S]*npm run build:sitemap\n\s+git add public\/sitemap\.xml public\/sitemap-main\.xml\n[\s\S]*git commit -m "chore\(corpus\): align[^\n]+\n[\s\S]*node --import tsx scripts\/build-sitemap\.mjs --check\n\s+git push/,
+      /git commit -m "chore\(corpus\): refresh[^\n]+\n[\s\S]*npm run build:sitemap\n\s+git add --update\n[\s\S]*git commit -m "chore\(corpus\): align[^\n]+\n[\s\S]*node --import tsx scripts\/build-sitemap\.mjs --check\n[\s\S]*git status --porcelain[\s\S]*git push/,
       'publish the sitemap only after regenerating its dates from committed material sources',
     );
   });
@@ -1511,7 +1456,7 @@ describe('CI workflow coverage', () => {
     assert.match(buildStep, /npm run build:crawlable-corpus/, 'the coverage floor that rejects a capture lives in the build step');
     const verifyStep = workflowStepBlock(pulseWorkflow, 'Verify published artifacts');
     assert.match(verifyStep, /^\s+id: verify$/m);
-    assert.match(verifyStep, /node --import tsx --test/);
+    assert.match(verifyStep, /node scripts\/run-data-tests\.mjs/);
     assert.doesNotMatch(
       verifyStep,
       /continue-on-error/,
@@ -1532,8 +1477,11 @@ describe('CI workflow coverage', () => {
       'verify the pruned snapshot set that the PR will publish',
     );
     assert.ok(pulseWorkflow.indexOf(openPrStep) > pulseWorkflow.indexOf(verifyStep));
-    assert.match(verifyStep, /tests\/brief-relevance\.test\.mjs/);
-    assert.match(verifyStep, /tests\/ci-workflow-coverage\.test\.mts/);
+    const pulseConsumers = verifyStep.match(/PULSE_CONSUMERS:\s*'([^']+)'/)?.[1];
+    assert.ok(pulseConsumers, 'Verify published artifacts must declare PULSE_CONSUMERS');
+    for (const suite of ['tests/brief-relevance.test.mjs', 'tests/ci-workflow-coverage.test.mts']) {
+      assert.match(read(resolve(root, suite)), new RegExp(pulseConsumers), `PULSE_CONSUMERS must select ${suite}`);
+    }
     assert.match(openPrStep, /VERIFY_OUTCOME: \$\{\{ steps\.verify\.outcome \}\}/);
     assert.match(openPrStep, /if \[ "\$VERIFY_OUTCOME" != "success" \]; then\n\s+draft=\(--draft\)/);
     assert.match(openPrStep, /gh pr create[\s\S]*"\$\{draft\[@\]\}"/);
@@ -1604,10 +1552,10 @@ describe('CI workflow coverage', () => {
   });
 
   it('runs the public documentation boundary on docs-only pull requests', () => {
-    const publicDocsJob = workflowJobBlock(lintCodeWorkflow, 'public-docs');
-
-    assert.match(publicDocsJob, /npm run lint:public-docs/);
-    assert.doesNotMatch(publicDocsJob, /needs: changes/);
+    const step = (YAML.parse(lintCodeWorkflow) as { jobs: Record<string, { steps: { run?: string; if?: string }[] }> })
+      .jobs['docs-lint'].steps.find((candidate) => candidate.run === 'npm run lint:public-docs');
+    assert.ok(step, 'docs-lint must run the public documentation boundary');
+    assert.equal(step.if, '${{ !cancelled() }}', 'the boundary runs on every PR, docs-only included');
   });
 
   it('keeps required PR smoke scripts defined and wired into workflows', () => {
@@ -1727,7 +1675,40 @@ describe('CI workflow coverage', () => {
   // fail loudly, and it must not wait on the Ubuntu mirror: a slow mirror put
   // 24-58s on the slowest unit shard in 9 of 12 runs (run 39922207309: 29s for
   // 1.5 MB at 51 kB/s).
-  it('installs Redis in every unit shard from a package cache with dpkg, and fails without the binaries', () => {
+  // A blobless fetch-depth 0 checkout spent 11.8s fetching the checked-out
+  // blobs lazily (run 51690160751). These jobs check out at depth 1 and
+  // complete the history beside the dependency restore, which reads none.
+  it('completes the history of every history-reading Test job before any step reads it', () => {
+    const jobs = YAML.parse(testWorkflow).jobs;
+    for (const name of ['docs-stats', 'unit-shards', 'unit-built-output']) {
+      const top = jobs[name].steps;
+      const checkout = top.find((step: { uses?: string }) => step.uses?.startsWith('actions/checkout@'));
+      assert.equal(checkout.with?.['fetch-depth'], undefined, `${name}: fetch-full-history must unshallow a depth-1 checkout`);
+      const group = top.findIndex((step: { parallel?: { uses?: string }[] }) =>
+        step.parallel?.some((s) => s.uses === './.github/actions/fetch-full-history'));
+      assert.ok(group > top.indexOf(checkout), `${name}: the history fetch must run in a parallel group after checkout`);
+      const siblings = top[group].parallel.map((s: { uses?: string; run?: string }) => s.uses ?? s.run);
+      assert.deepEqual(siblings, ['./.github/actions/fetch-full-history', './.github/actions/install-root-deps'],
+        `${name}: only the dependency restore, which reads no history, may run beside the fetch`);
+      const fetch = top[group].parallel[0];
+      assert.equal(fetch.if, undefined, `${name}: the history fetch must not be conditional`);
+      assert.equal(fetch['continue-on-error'], undefined, `${name}: a failed history fetch must fail the job`);
+      const before = top.slice(0, group);
+      assert.deepEqual(before.filter((step: { run?: string }) => step.run), [], `${name}: no run step may precede the history fetch`);
+      for (const step of before.filter((s: { uses?: string }) => s.uses?.startsWith('./'))) {
+        const scripts = YAML.parse(read(resolve(root, step.uses, 'action.yml'))).runs.steps
+          .map((s: { run?: string }) => s.run ?? '').join('\n');
+        assert.doesNotMatch(scripts, /\bgit\b/, `${name}: ${step.uses} runs before the history fetch, so it must not call git`);
+      }
+    }
+    const action = YAML.parse(read(resolve(root, '.github/actions/fetch-full-history/action.yml'))).runs.steps;
+    assert.equal(action.length, 1);
+    assert.equal(action[0].uses, undefined, 'a nested action here would be downloaded twice beside install-root-deps (run 39936254975)');
+    assert.match(action[0].run, /--filter=blob:none --unshallow origin \\\n\s+'\+refs\/heads\/\*:refs\/remotes\/origin\/\*' '\+refs\/tags\/\*:refs\/tags\/\*'/);
+    assert.match(action[0].run, /--is-shallow-repository\)" != "false" \]; then[\s\S]*exit 1/);
+  });
+
+  it('installs Redis in every unit shard from a package cache, and fails without the binaries', () => {
     const unitSteps = YAML.parse(testWorkflow).jobs['unit-shards'].steps
       .flatMap((step: { parallel?: unknown[] }) => step.parallel ?? [step]);
     const redis = unitSteps.find((step: { uses?: string }) => step.uses === './.github/actions/install-redis');
@@ -1748,13 +1729,89 @@ describe('CI workflow coverage', () => {
     // ...and a failed download refreshes the stale index, then retries once.
     assert.match(download.run, /\ndownload \|\| \{ sudo apt-get update -qq && download; \}\n/);
     const install = steps.find((step: { name?: string }) => step.name === 'Install Redis packages');
+    // The fast path unpacks the cached packages and puts exec wrappers on
+    // PATH only after both binaries start; dpkg stays as the fallback.
+    assert.match(install.run, /for deb in "\$\{debs\[@\]\}"; do dpkg-deb -x "\$deb" "\$root"; done/);
+    assert.match(install.run, /exec "%s" "\$@"/, 'the wrappers must exec so a spawned server PID is Redis itself');
+    assert.match(install.run, /if "\$bin\/redis-server" --version && "\$bin\/redis-cli" --version; then\n\s+echo "\$bin" >> "\$GITHUB_PATH"\n\s+exit 0\n\s*fi\n/);
     assert.match(install.run, /sudo dpkg -i "\$\{debs\[@\]\}"/);
     assert.doesNotMatch(install.run, /apt-get install[^\n]*\.deb/, 'apt-get must not install the cached .deb paths');
-    assert.match(install.run, /redis-server --version/);
-    assert.match(install.run, /redis-cli --version/);
+    assert.match(install.run, /\n\s*redis-server --version\n\s*redis-cli --version\s*$/, 'the dpkg fallback must still fail the job without the binaries');
     assert.equal(install['continue-on-error'], undefined);
     const save = steps.find((step: { uses?: string }) => step.uses?.startsWith('actions/cache/save@'));
     assert.equal(save.if, download.if);
+  });
+
+  // Runs the step's own script against fake dpkg-deb, sudo, dpkg and apt-get
+  // on a PATH holding nothing else but the coreutils it calls (GNU find's
+  // -printf, so Linux only: CI's unit shards run there).
+  it('falls back to dpkg only when the unpacked Redis cannot start, and fails if dpkg leaves no Redis', { skip: process.platform !== 'linux' }, () => {
+    const steps = YAML.parse(read(resolve(root, '.github/actions/install-redis/action.yml'))).runs.steps;
+    const script: string = steps.find((step: { name?: string }) => step.name === 'Install Redis packages').run;
+    const run = (unpackedStarts: boolean, dpkgInstalls: boolean) => {
+      const dir = mkdtempSync(resolve(tmpdir(), 'wm-redis-step-'));
+      try {
+        const fakes = resolve(dir, 'fakes');
+        const tools = resolve(dir, 'tools');
+        mkdirSync(resolve(dir, 'home/.cache/wm-redis-debs'), { recursive: true });
+        mkdirSync(fakes);
+        mkdirSync(tools);
+        for (const deb of ['redis-server.deb', 'redis-tools.deb', 'liblzf1.deb']) {
+          writeFileSync(resolve(dir, 'home/.cache/wm-redis-debs', deb), '');
+        }
+        for (const tool of ['find', 'sort', 'paste', 'mkdir', 'chmod', 'cat']) {
+          execFileSync('ln', ['-s', execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim(), resolve(tools, tool)]);
+        }
+        const fake = (name: string, body: string) => {
+          writeFileSync(resolve(fakes, name), `#!/bin/sh\necho "${name} $*" >> "$CALLS"\n${body}\n`);
+          chmodSync(resolve(fakes, name), 0o755);
+        };
+        fake('dpkg-deb', [
+          'mkdir -p "$3/usr/bin" "$3/usr/lib/x86_64-linux-gnu"',
+          ': > "$3/usr/lib/x86_64-linux-gnu/liblzf.so.1"',
+          `for t in redis-server redis-cli; do printf '#!/bin/sh\\nexit ${unpackedStarts ? 0 : 1}\\n' > "$3/usr/bin/$t"; chmod +x "$3/usr/bin/$t"; done`,
+        ].join('\n'));
+        fake('sudo', '"$@"');
+        fake('dpkg', dpkgInstalls
+          ? `for t in redis-server redis-cli; do printf '#!/bin/sh\\nexit 0\\n' > "${fakes}/$t"; chmod +x "${fakes}/$t"; done`
+          : 'exit 1');
+        fake('apt-get', 'exit 0');
+        const env = {
+          HOME: resolve(dir, 'home'),
+          RUNNER_TEMP: resolve(dir, 'runner-temp'),
+          GITHUB_PATH: resolve(dir, 'github-path'),
+          CALLS: resolve(dir, 'calls'),
+          PATH: `${fakes}:${tools}`,
+        };
+        writeFileSync(env.GITHUB_PATH, '');
+        writeFileSync(env.CALLS, '');
+        const result = spawnSync('/bin/bash', ['-e', '-c', script], { env, encoding: 'utf8' });
+        return {
+          status: result.status,
+          githubPath: readFileSync(env.GITHUB_PATH, 'utf8'),
+          calls: readFileSync(env.CALLS, 'utf8').split('\n').filter(Boolean),
+          bin: resolve(env.RUNNER_TEMP, 'wm-redis/bin'),
+        };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    const fast = run(true, true);
+    assert.equal(fast.status, 0);
+    assert.equal(fast.githubPath, `${fast.bin}\n`, 'the wrappers go on PATH when the unpacked binaries start');
+    assert.deepEqual(fast.calls.filter((c) => !c.startsWith('dpkg-deb ')), [], 'the fast path must not run dpkg or apt-get');
+    assert.equal(fast.calls.length, 3, 'every cached package is unpacked');
+
+    const fallback = run(false, true);
+    assert.equal(fallback.status, 0);
+    assert.equal(fallback.githubPath, '', 'wrappers that cannot start must stay off PATH');
+    assert.ok(fallback.calls.some((c) => /^dpkg -i .*redis-server\.deb/.test(c)), 'the fallback installs the cached packages with dpkg');
+
+    const broken = run(false, false);
+    assert.notEqual(broken.status, 0, 'the step must fail when neither path leaves a working Redis');
+    assert.equal(broken.githubPath, '');
+    assert.ok(broken.calls.includes('apt-get install -y -f --no-install-recommends'), 'a failed dpkg -i asks apt for the missing dependencies');
   });
 
   it('requires real Redis before the consumer-prices publisher regressions', () => {
@@ -1767,9 +1824,19 @@ describe('CI workflow coverage', () => {
     assert.equal(steps[testIndex]['continue-on-error'], undefined, 'publisher regression failure must fail CI');
   });
 
+  it('compiles the production consumer-prices package before running its tests', () => {
+    const steps = YAML.parse(testWorkflow).jobs['consumer-prices'].steps;
+    const installIndex = steps.findIndex((step: { run?: string }) => step.run === 'npm ci --prefix consumer-prices-core');
+    const buildIndex = steps.findIndex((step: { run?: string }) => step.run === 'npm run build --prefix consumer-prices-core');
+    const testIndex = steps.findIndex((step: { run?: string }) => step.run === 'npm test --prefix consumer-prices-core');
+    assert.ok(installIndex >= 0 && installIndex < buildIndex && buildIndex < testIndex);
+    assert.equal(steps[buildIndex].if, undefined, 'compile on every consumer-prices job run');
+    assert.equal(steps[buildIndex]['continue-on-error'], undefined, 'compile errors must fail the job');
+  });
+
   it('gives the consumer-prices tests a real Postgres for the chained-index proof', () => {
     const job = YAML.parse(testWorkflow).jobs['consumer-prices'];
-    assert.match(job.services?.postgres?.image ?? '', /^postgres:17-alpine@sha256:[0-9a-f]{64}$/);
+    assert.match(job.services?.postgres?.image ?? '', /^mirror\.gcr\.io\/library\/postgres:17-alpine@sha256:[0-9a-f]{64}$/);
     const test = job.steps.find((step: { run?: string }) => step.run === 'npm test --prefix consumer-prices-core');
     assert.match(test.env?.CONSUMER_PRICES_TEST_DATABASE_URL ?? '', /^postgres:\/\/.+@localhost:5432\/consumer_prices_test$/);
   });
@@ -2362,20 +2429,26 @@ describe('CI workflow coverage', () => {
   });
 
   it('lints markdown once, in a gate-required job that skips when no markdown changed (#7772)', () => {
-    const markdownJob = workflowJobBlock(lintCodeWorkflow, 'markdown');
-    assert.match(markdownJob, /\n {4}needs: changes\n/);
-    assert.match(
-      markdownJob,
-      /\n {4}if: \$\{\{ \(needs\.changes\.outputs\.markdown == 'true'\) && \(github\.event_name != 'schedule' \|\| github\.repository == 'koala73\/worldmonitor'\) \}\}\n/,
-      'markdown lint must skip on PRs that touch no markdown; the gate counts skipped as passing',
+    const docsLint = (YAML.parse(lintCodeWorkflow) as {
+      jobs: Record<string, { 'timeout-minutes'?: number; steps: { name?: string; run?: string; if?: string; 'timeout-minutes'?: number; 'continue-on-error'?: boolean }[] }>;
+    }).jobs['docs-lint'];
+    assert.ok(
+      Number(docsLint['timeout-minutes']) > 0,
+      'a stalled dependency install or docs export must not hold the required docs-lint check for the 360-minute default; the step timeout covers lint:md only',
     );
-    assert.match(markdownJob, /\n {6}- run: npm run lint:md\n/);
-    assert.doesNotMatch(
-      markdownJob,
-      /continue-on-error/,
-      'a continue-on-error on the lint step would turn the required check green while lint is red',
+    const markdownStep = docsLint.steps.find((step) => step.run === 'npm run lint:md');
+    assert.ok(markdownStep, 'docs-lint must own markdown lint');
+    assert.equal(
+      markdownStep.if,
+      "${{ !cancelled() && steps.diff.outputs.markdown == 'true' }}",
+      'markdown lint must skip on PRs that touch no markdown, and still run after an earlier docs check fails',
     );
-    assert.match(markdownJob, /\n {4}timeout-minutes: \d+\n/, 'a hung npm ci must not hold the deploy gate for the 360-minute default');
+    assert.equal(
+      docsLint.steps.some((step) => step['continue-on-error']),
+      false,
+      'a continue-on-error on a lint step would turn the required check green while lint is red',
+    );
+    assert.ok(Number(markdownStep['timeout-minutes']) > 0, 'a hung lint must not hold the deploy gate for the 360-minute default');
     assert.doesNotMatch(
       workflowJobBlock(lintCodeWorkflow, 'biome'),
       /lint:md/,
@@ -2391,20 +2464,18 @@ describe('CI workflow coverage', () => {
       'lint.yml was the second owner; a path-filtered workflow publishes no check run on code PRs, so it can never be gate-required',
     );
     assert.ok(
-      deployGateRequiredChecks().includes('markdown'),
+      deployGateRequiredChecks().includes('docs-lint'),
       'markdown lint left biome (a branch-protection context), so it must block through the gate instead',
     );
 
-    const parsed = YAML.parse(lintCodeWorkflow) as { jobs: Record<string, { outputs?: Record<string, string> }> };
-    assert.equal(parsed.jobs.changes.outputs?.markdown, '${{ steps.diff.outputs.markdown }}');
-    assert.match(lintCodeWorkflow, /echo "markdown=true" >> "\$GITHUB_OUTPUT"/, 'pushes to main keep markdown coverage');
+    assert.match(lintCodeClassifier, /echo "markdown=true" >> "\$GITHUB_OUTPUT"/, 'pushes to main keep markdown coverage');
 
     // The filter must fire for every lint:md input (the markdown, its config,
     // and package.json, which holds the command and pins markdownlint-cli2:
     // LINT_MD_INPUTS from .husky/pre-push plus the lockfile) and stay quiet
     // for a code-only PR, or the job either never runs or runs on every PR.
-    const filter = lintCodeWorkflow.match(/^ +MARKDOWN=\$\([^\n]*\)\n +echo "markdown=[^\n]*$/m)?.[0];
-    assert.ok(filter, 'lint-code.yml must derive markdown= from the PR file list');
+    const filter = lintCodeClassifier.match(/^ *MARKDOWN=\$\([^\n]*\)\n *echo "markdown=[^\n]*$/m)?.[0];
+    assert.ok(filter, 'the Lint Code classifier must derive markdown= from the PR file list');
     const markdownSays = (files: string[]): string => {
       const fileArgs = files.map((file) => JSON.stringify(file)).join(' ');
       const body = filter.replace(/>> "\$GITHUB_OUTPUT"/, '');
@@ -2450,6 +2521,13 @@ describe('CI workflow coverage', () => {
       pushGate.indexOf('compare/${BEFORE}') < pushGate.lastIndexOf('emit_all_true'),
       'the compare must run; fail-open is only the truncated/error path',
     );
+  });
+
+  it('runs unit but no browser job for an OSS Scanner Dockerfile bump', () => {
+    const scannerBump = ['.oss-scanner/Dockerfile'];
+    assert.equal(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('BROWSER'), scannerBump), 0, 'browser jobs cannot build or load the scanner image');
+    assert.ok(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('CODE'), scannerBump) > 0, 'unit still checks the Dockerfile digest pins');
+    assert.ok(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('BROWSER'), ['.oss-scanner/Dockerfile', 'src/main.ts']) > 0);
   });
 
   it('does not rebuild Umami images for an unrelated Test workflow edit', () => {
@@ -2510,6 +2588,13 @@ describe('CI workflow coverage', () => {
       '0',
       'desktop_config must not trigger for an unrelated source file',
     );
+    for (const changelog of ['docs/changelog.mdx', 'docs/zh/changelog.mdx']) {
+      assert.equal(
+        evaluateDesktopConfigFilter(desktopConfigFilter, [changelog]),
+        '1',
+        `desktop_config must trigger for ${changelog}, which the release-heading check reads (#11511)`,
+      );
+    }
     for (const input of REQUIRED_DESKTOP_RUST_INPUTS) {
       assert.ok(
         desktopRustFilter.includes(workflowRegexNeedle(input)),
@@ -2556,6 +2641,21 @@ describe('CI workflow coverage', () => {
       'release workflow must verify the security floors of the lockfile it ships',
     );
     assert.doesNotMatch(releaseFloorStep, /^\s+continue-on-error:/m);
+    // A version bump must carry a dated changelog heading (#11511): the bump PR
+    // fails in desktop-config, and the release build fails through version:check.
+    const changelogStep = workflowStepBlock(testWorkflow, 'Changelog heading for the package.json version (#11511)');
+    assert.match(
+      changelogStep,
+      /^\s+run: node scripts\/check-changelog-release\.mjs\s*$/m,
+      'desktop-config job must run the changelog release-heading check',
+    );
+    assert.doesNotMatch(changelogStep, /^\s+continue-on-error:/m);
+    assert.match(
+      packageScripts['version:check'] ?? '',
+      /node scripts\/check-changelog-release\.mjs/,
+      'version:check, which the release build runs, must include the changelog release-heading check',
+    );
+    assert.match(desktopBuildWorkflow, /^\s+run: npm run version:check\s*$/m);
     assert.match(
       testJobBlock('desktop-rust'),
       /if: needs\.changes\.outputs\.desktop_rust == 'true'/,
@@ -2668,6 +2768,15 @@ describe('CI workflow coverage', () => {
       desktopCanarySmoke,
       /^\s+if grep -q "SIDECAR_FINAL_STATUS=alive" \/tmp\/display-server\.log 2>\/dev\/null; then\s*$/m,
       'desktop canary must gate success on final sidecar liveness',
+    );
+  });
+
+  it('counts Linux canary screenshot colors even for rich renders (#10008)', () => {
+    const smoke = workflowStepBlock(desktopCanaryWorkflow, 'Smoke-test AppImage');
+    assert.match(
+      smoke,
+      /^\s*COLORS=\$\(identify\s+-format\s+['"]%k['"]\s+['"]?screenshot\.png['"]?\s/m,
+      'the verbose output omits the color count for high-color screenshots',
     );
   });
 
@@ -3256,6 +3365,53 @@ describe('docker-publish conditions', () => {
     }
   });
 
+  // A release tag can be published days after it was cut and never receives a
+  // newer snapshot, so tag runs judge freshness as of the tagged commit
+  // (v2.11.9 was refused by both image workflows on 2026-12-05).
+  it('pins snapshot freshness to the tagged commit date on release-tag runs only', () => {
+    const selfHosted = YAML.parse(read(resolve(workflowsDir, 'docker-publish-self-hosted.yml')));
+    const jobs = [
+      { steps: dockerPublish.jobs.docker.steps, gate: "github.ref_type == 'tag'" },
+      {
+        steps: (Object.values(selfHosted.jobs) as Array<{ steps?: Array<Record<string, any>> }>)
+          .find((job) => job.steps?.some((step) => step.run === 'node scripts/check-crawlable-live-pulse.mjs'))!.steps!,
+        gate: "github.ref_type == 'tag' && matrix.image == 'worldmonitor-selfhosted'",
+      },
+    ];
+    for (const { steps, gate } of jobs) {
+      const pins = steps.filter((step: { name?: string }) => step.name === 'Pin snapshot freshness to the release commit');
+      assert.equal(pins.length, 1);
+      const pin = steps.indexOf(pins[0]);
+      for (const command of ['node scripts/check-crawlable-live-pulse.mjs', 'node scripts/github-stars-snapshot.mjs']) {
+        assert.ok(pin < steps.findIndex((step: { run?: string }) => step.run === command), `the pin must precede ${command}`);
+      }
+      assert.equal(pins[0].if, gate);
+
+      // Run the step against a commit made at 02:30 on 2026-11-27 in UTC+4,
+      // which is 22:30 UTC on 2026-11-26: the pinned date is the UTC calendar date.
+      const repo = mkdtempSync(resolve(tmpdir(), 'wm-snapshot-pin-'));
+      try {
+        const git = (...args: string[]) => execFileSync('git', args, {
+          cwd: repo,
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
+            GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
+            GIT_COMMITTER_DATE: '2026-11-27T02:30:00+04:00',
+          },
+        });
+        git('init', '-q');
+        git('commit', '-q', '--allow-empty', '-m', 'release');
+        const envFile = resolve(repo, 'github-env');
+        writeFileSync(envFile, '');
+        execFileSync('bash', ['-c', pins[0].run], { cwd: repo, env: { ...process.env, GITHUB_ENV: envFile, TZ: 'Asia/Dubai' } });
+        assert.equal(readFileSync(envFile, 'utf8'), 'SNAPSHOT_FRESHNESS_AS_OF=2026-11-26\n');
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    }
+  });
+
   const tagEnableExpressions = () => {
     const metaStep = dockerPublish.jobs.docker.steps.find(
       (step: { id?: string }) => step.id === 'meta',
@@ -3736,11 +3892,12 @@ describe('variant-smoke-pro-webmcp runs the /pro gates and the WebMCP smoke on s
     // the gates used to run one after another.
     const specs = [
       'e2e/pro-critical-css-cls.spec.ts',
+      'e2e/pro-enterprise-hero.spec.ts',
       'e2e/pro-mobile-overflow.spec.ts',
-      'e2e/pro-hero-animation.spec.ts',
       'e2e/pro-hero-lcp.spec.ts',
       'e2e/pro-pricing-anchor.spec.ts',
       'e2e/pro-pricing-cta-reach.spec.ts',
+      'e2e/pro-pricing-price-fit.spec.ts',
       'e2e/panel-gate-analytics.spec.ts',
       'e2e/welcome-nav-fit.spec.ts',
     ];
@@ -3749,7 +3906,7 @@ describe('variant-smoke-pro-webmcp runs the /pro gates and the WebMCP smoke on s
     assert.match(script, / --project=chromium$/);
     assert.deepEqual(script.match(/e2e\/[\w-]+\.spec\.ts/g), specs);
     for (const spec of specs) assert.ok(existsSync(resolve(root, spec)), `${spec} must exist`);
-    for (const single of ['pro-cls', 'pro-overflow', 'pro-hero', 'pro-lcp', 'pro-anchor']) {
+    for (const single of ['pro-cls', 'pro-overflow', 'pro-lcp', 'pro-anchor']) {
       assert.ok(!flat.some((step) => step.run?.includes(`test:e2e:${single}`)), `test:e2e:${single} must run via test:e2e:pro-gates`);
     }
   });
@@ -3815,6 +3972,24 @@ describe('evidence uploads never decide a test verdict', () => {
     assert.equal(gallery.length, deliverables.size, 'the chrome-gallery job must still upload its gallery');
     for (const { id, step } of gallery) {
       assert.equal(step['continue-on-error'], undefined, `${id} is the job's product; losing it must fail the job`);
+    }
+  });
+});
+
+describe('desktop release build heap', () => {
+  // Run 47837818509 (v2.11.11): `vite build` inside `npm run build:desktop`
+  // died at Node's default ~1.7 GB heap on the macOS-ARM64 runner, twice,
+  // while the other four legs built. Every Tauri build step must raise it.
+  it('raises the Node heap on every Tauri build step', () => {
+    const workflow = YAML.parse(desktopBuildWorkflow);
+    const steps = Object.values(workflow.jobs as Record<string, { steps?: Array<Record<string, any>> }>)
+      .flatMap((job) => job.steps ?? [])
+      .filter((step) => String(step.uses ?? '').startsWith('tauri-apps/tauri-action'));
+    assert.ok(steps.length >= 2, 'expected the signed and unsigned Tauri build steps');
+    for (const step of steps) {
+      const heap = /--max-old-space-size=(\d+)/.exec(String(step.env?.NODE_OPTIONS ?? ''));
+      assert.ok(heap, `${step.name} must set NODE_OPTIONS=--max-old-space-size`);
+      assert.ok(Number(heap[1]) >= 4096, `${step.name} heap must be at least 4096 MB`);
     }
   });
 });

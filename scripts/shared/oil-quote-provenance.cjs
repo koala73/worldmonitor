@@ -1,5 +1,5 @@
-function crudeOilQuoteProvenance(symbol, priceSource, priceBasis, priceAt) {
-  if (symbol !== 'BZ=F' && symbol !== 'CL=F') return {};
+function energyQuoteProvenance(symbol, priceSource, priceBasis, priceAt) {
+  if (symbol !== 'BZ=F' && symbol !== 'CL=F' && symbol !== 'NG=F') return {};
   return {
     priceSource,
     priceBasis,
@@ -7,4 +7,4 @@ function crudeOilQuoteProvenance(symbol, priceSource, priceBasis, priceAt) {
   };
 }
 
-module.exports = { crudeOilQuoteProvenance };
+module.exports = { energyQuoteProvenance };

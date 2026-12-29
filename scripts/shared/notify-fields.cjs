@@ -182,7 +182,7 @@ function sanitizeNotificationLinkUrl(value) {
 // new channel here must be added to all three.
 const NOTIFY_ALERT_UTM_SOURCE = 'worldmonitor';
 const NOTIFY_ALERT_UTM_MEDIUM = 'alert';
-const NOTIFY_ALERT_CHANNELS = ['email', 'telegram', 'slack', 'discord', 'teams', 'web_push'];
+const NOTIFY_ALERT_CHANNELS = ['email', 'telegram', 'slack', 'discord', 'teams', 'notion', 'web_push'];
 
 function withAlertReferrer(value, channel) {
   const classified = classifyNotificationLink(value);

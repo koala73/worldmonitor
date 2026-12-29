@@ -50,6 +50,7 @@ function exportRow({
   id = 'event-1',
   timestamp = '20260730120000',
   country = 'SU',
+  url = `https://example.com/${id}`,
 }) {
   const fields = Array.from({ length: 61 }, () => '');
   fields[0] = id;
@@ -64,7 +65,7 @@ function exportRow({
   fields[34] = '-3';
   fields[53] = country;
   fields[59] = timestamp;
-  fields[60] = `https://example.com/${id}`;
+  fields[60] = url;
   return fields.join('\t');
 }
 
@@ -327,6 +328,7 @@ function materializationFiles({
 
 function publicationData() {
   return {
+    _dyads: { updatedAt: 1785413100000, tensionPairs: [{ id: 'usa_iran', score: 60 }], days: { '2026-07-29': {} }, cursor: '20260730120000' },
     fetchedAt: '2026-07-30T12:05:00.000Z',
     _timelines: Object.fromEntries(
       TOPICS.map((topic) => [topic, {
@@ -361,6 +363,77 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     const replay = await fetchMaterializedGdelt(deps);
     assert.deepEqual(replay._dyads, first._dyads);
     assert.equal(first._dyads.days['2026-07-30'].pairs.usa_russia.intensity, 10);
+  });
+  it('ranks outlets the dashboard carries first in the published topic list (#12042)', async () => {
+    const record = (id, source, title) => ({
+      id,
+      date: '2026-07-30T12:00:00.000Z',
+      url: `http://${source}/${id}`,
+      source,
+      title,
+      image: '',
+      tone: -1,
+      themes: ['MILITARY'],
+      locations: [],
+    });
+    const result = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:05:00Z'),
+      _readSnapshot: async () => null,
+      _fetchFiles: async () => materializationFiles({
+        records: [
+          record('a', 'aa.example', 'Troops deploy to the border'),
+          record('b', 'carried.example', 'Army reinforces the border'),
+        ],
+      }),
+      _loadCarriedOutletMatcher: () => (source) => source === 'carried.example',
+    });
+    assert.deepEqual(
+      result.topics.find((topic) => topic.id === 'military').articles.map((article) => article.source),
+      ['carried.example', 'aa.example'],
+    );
+  });
+  it('keeps a row the gate admitted on a corroborated word through the next run (#12042)', async () => {
+    const record = (id, timestamp, title) => ({
+      id,
+      date: `${timestamp.slice(0, 4)}-${timestamp.slice(4, 6)}-${timestamp.slice(6, 8)}T${timestamp.slice(8, 10)}:${timestamp.slice(10, 12)}:00.000Z`,
+      url: `https://example.com/${id}`,
+      source: 'example.com',
+      title,
+      image: '',
+      tone: -1,
+      themes: ['MILITARY'],
+      locations: [],
+    });
+    const first = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:05:00Z'),
+      _readSnapshot: async () => null,
+      _fetchFiles: async () => materializationFiles({
+        records: [record('strike', '20260730120000', 'Israeli strike hits Gaza City')],
+      }),
+    });
+    assert.equal(first._state.topicGate, 'headline-v1');
+    const second = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:20:00Z'),
+      _readSnapshot: async (key) => {
+        if (key === GDELT_BULK_STATE_KEY) return first._state;
+        if (key === GDELT_INTEL_KEY) return first;
+        return null;
+      },
+      _fetchFiles: async () => materializationFiles({
+        timestamp: '20260730121500',
+        records: [record('troops', '20260730121500', 'Troops reach the border')],
+      }),
+    });
+    assert.deepEqual(
+      second.topics.find((topic) => topic.id === 'military').articles.map((article) => article.url),
+      ['https://example.com/troops', 'https://example.com/strike'],
+    );
   });
   it('accepts a cohort GDELT published before its nominal timestamp', async () => {
     // GDELT lists 193000 at ~19:18:45; a run starting then crashed every
@@ -472,6 +545,45 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
       ['gdelt-event-event-1', 'gdelt-event-prior'],
     );
     assert.equal(result.topics.find((topic) => topic.id === 'military').articles.length, 1);
+  });
+
+  it('gives a conflict event the headline of its source article when the headline names its country (#12015)', async () => {
+    const longTail = ' after talks collapse'.repeat(20);
+    const result = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:05:00Z'),
+      _readSnapshot: async () => null,
+      _fetchFiles: async () => [
+        {
+          descriptor: { kind: 'gkg', timestamp: '20260730120000' },
+          csv: [
+            gkgRow({}),
+            gkgRow({ id: 'gkg-sudan', url: 'https://example.com/named', title: 'Sudanese army shells RSF positions in El Fasher' }),
+            gkgRow({ id: 'gkg-ohio', url: 'https://example.com/elsewhere', title: 'Family remembers Springfield father shot outside store' }),
+            gkgRow({ id: 'gkg-long', url: 'https://example.com/long', title: `Sudan ceasefire breaks down${longTail}` }),
+          ].join('\n'),
+        },
+        {
+          descriptor: { kind: 'export', timestamp: '20260730120000' },
+          csv: [
+            exportRow({ id: 'named' }),
+            exportRow({ id: 'elsewhere' }),
+            exportRow({ id: 'long' }),
+            exportRow({ id: 'no-article' }),
+            exportRow({ id: 'fragment', url: 'https://EXAMPLE.com/named#comments' }),
+          ].join('\n'),
+        },
+      ],
+    });
+
+    const titles = Object.fromEntries(result._conflict.events.map((event) => [event.id, event.title]));
+    assert.equal(titles['gdelt-event-named'], 'Sudanese army shells RSF positions in El Fasher');
+    assert.equal(titles['gdelt-event-elsewhere'], undefined, 'a headline that does not name the country is not attached');
+    assert.equal(titles['gdelt-event-no-article'], undefined);
+    assert.equal(titles['gdelt-event-fragment'], 'Sudanese army shells RSF positions in El Fasher', 'the export URL is matched in the GKG URL form');
+    assert.ok(titles['gdelt-event-long'].startsWith('Sudan ceasefire breaks down after talks collapse'));
+    assert.ok(titles['gdelt-event-long'].length <= 200, `headline is capped; got ${titles['gdelt-event-long'].length}`);
   });
 
   it('reads the previous per-country index from its own key and merges the cohort into it (#7748)', async () => {
@@ -833,7 +945,15 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
       },
     });
 
-    assert.deepEqual(outcome, { completionState: 'OK' });
+    assert.deepEqual(outcome, {
+      completionState: 'OK',
+      freshnessMetaPatch: {
+        sourceState: 'ok',
+        errorCode: null,
+        lastSourceFailureCode: null,
+        consecutiveSourceFailures: 0,
+      },
+    });
     assert.equal(writes.filter(({ key }) => key.startsWith('gdelt:intel:')).length, 12);
     for (const key of [
       GDELT_BULK_CONFLICT_KEY,
@@ -851,6 +971,12 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     assert.equal(dyadWrite.type, 'meta');
     assert.equal(dyadWrite.args[2], 92 * 86_400);
     assert.equal(dyadWrite.args[4], 'seed-meta:gdelt:bulk:dyad-tension');
+    assert.deepEqual(dyadWrite.args[1], data._dyads);
+    const scores = writes.find(({ key }) => key === 'gdelt:bulk:dyad-scores:v1');
+    assert.equal(scores.type, 'meta');
+    assert.deepEqual(scores.args[1], { updatedAt: data._dyads.updatedAt, tensionPairs: data._dyads.tensionPairs });
+    assert.equal(scores.args[2], 45 * 60);
+    assert.equal(scores.args[3], 1);
     const countryIndexWrite = writes.find(({ key }) => key === GDELT_BULK_COUNTRY_ARTICLES_KEY);
     assert.equal(countryIndexWrite.type, 'meta', 'the per-country index publishes with its own seed-meta record (#7748)');
     assert.deepEqual(countryIndexWrite.args[1], data._countryIndex);
@@ -885,6 +1011,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     const outcome = await afterPublish(data, undefined, {
       _writeExtraKey: async () => undefined,
       _writeExtraKeyWithMeta: async (key) => (key === GDELT_BULK_COUNTRY_ARTICLES_KEY ? false : true),
+      _readExistingSeedMeta: async () => null,
       _writeActivationMarker: async () => { marked += 1; },
     });
     assert.equal(marked, 0, 'a rejected index metadata write must not activate the probe');
@@ -894,6 +1021,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     await afterPublish(data, undefined, {
       _writeExtraKey: async (key) => { if (key === GDELT_BULK_UNREST_KEY) throw new Error('unrest down'); },
       _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => null,
       _writeActivationMarker: async () => { marked += 1; },
     });
     assert.equal(marked, 1, 'a failed sibling write does not hold the index probe pending');
@@ -918,6 +1046,17 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     assert.deepEqual(RUN_SEED_OPTS.preserveKeyTtls, expected);
   });
 
+  it('holds the replay cursor if the compact scores fail to publish', async () => {
+    const writes = [];
+    const result = await afterPublish(publicationData(), undefined, {
+      _writeExtraKey: async key => { writes.push(key); },
+      _writeExtraKeyWithMeta: async key => key !== 'gdelt:bulk:dyad-scores:v1',
+      _readExistingSeedMeta: async () => null,
+    });
+    assert.equal(result.completionState, 'DEGRADED');
+    assert.ok(!writes.includes(GDELT_BULK_STATE_KEY));
+  });
+
   it('settles all output writes and rejects false metadata writes before state', async () => {
     const data = publicationData();
     let releaseSlowWrite;
@@ -936,6 +1075,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
         return undefined;
       },
       _writeExtraKeyWithMeta: async () => false,
+      _readExistingSeedMeta: async () => null,
     });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(stateWritten, false);
@@ -946,7 +1086,9 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     // (#5478 / #5863 review). The cursor stays unwritten so the cohort replays.
     const outcome = await publish;
     assert.equal(outcome.completionState, 'DEGRADED');
-    assert.equal(outcome.freshnessMetaPatch.status, 'error');
+    assert.equal(outcome.freshnessMetaPatch.sourceState, 'degraded');
+    assert.equal(outcome.freshnessMetaPatch.errorCode, 'GDELT_BULK_OUTPUTS_INCOMPLETE');
+    assert.equal(outcome.freshnessMetaPatch.consecutiveSourceFailures, 1);
     assert.equal(outcome.freshnessMetaPatch.errorReason, 'gdelt_bulk_outputs_incomplete');
     assert.equal(slowWriteSettled, true);
     assert.equal(stateWritten, false);
@@ -969,6 +1111,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
         return undefined;
       },
       _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => null,
     });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(stateWritten, false);
@@ -987,9 +1130,56 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
         return undefined;
       },
       _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => ({
+        lastSourceFailureCode: 'GDELT_BULK_OUTPUTS_INCOMPLETE',
+        consecutiveSourceFailures: 1,
+      }),
     });
     assert.equal(outcome.completionState, 'DEGRADED');
+    assert.equal(outcome.freshnessMetaPatch.sourceState, 'degraded');
+    assert.equal(outcome.freshnessMetaPatch.errorCode, 'GDELT_BULK_CURSOR_WRITE_FAILED');
+    assert.equal(outcome.freshnessMetaPatch.consecutiveSourceFailures, 2);
     assert.equal(outcome.freshnessMetaPatch.errorReason, 'gdelt_bulk_cursor_write_failed');
+
+    const failedHistory = await afterPublish(data, undefined, {
+      _writeExtraKey: async (key) => {
+        if (key === GDELT_BULK_STATE_KEY) throw new Error('cursor write failed');
+        return undefined;
+      },
+      _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => { throw new Error('redis read failed'); },
+    });
+    assert.equal(failedHistory.freshnessMetaPatch.consecutiveSourceFailures, null);
+
+    // Preserves an unknown streak (null) across subsequent degraded ticks until a clean publish.
+    const afterUnknown = await afterPublish(data, undefined, {
+      _writeExtraKey: async (key) => {
+        if (key === GDELT_BULK_STATE_KEY) throw new Error('cursor write failed');
+        return undefined;
+      },
+      _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => ({
+        lastSourceFailureCode: 'GDELT_BULK_CURSOR_WRITE_FAILED',
+        consecutiveSourceFailures: null,
+      }),
+    });
+    assert.equal(afterUnknown.freshnessMetaPatch.consecutiveSourceFailures, null);
+
+    // Exercises the production strict reader against an HTTP 500 from Redis (no stubbed throw).
+    const priorFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response('down', { status: 500 });
+    try {
+      const prodReadFailure = await afterPublish(data, undefined, {
+        _writeExtraKey: async (key) => {
+          if (key === GDELT_BULK_STATE_KEY) throw new Error('cursor write failed');
+          return undefined;
+        },
+        _writeExtraKeyWithMeta: async () => true,
+      });
+      assert.equal(prodReadFailure.freshnessMetaPatch.consecutiveSourceFailures, null);
+    } finally {
+      globalThis.fetch = priorFetch;
+    }
   });
 });
 
@@ -1526,12 +1716,13 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
 
   // 2026-11-19 00:03 UTC: GDELT sent headers, then the body stalled until the
   // 30 s request timeout aborted the read.
-  const stalledBody = async () => new Response(new ReadableStream({
+  const stalledBodyWithStatus = (status) => async () => new Response(new ReadableStream({
     start(controller) {
       controller.enqueue(new TextEncoder().encode('partial'));
       controller.error(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
     },
-  }), { status: 206 });
+  }), { status });
+  const stalledBody = stalledBodyWithStatus(206);
 
   it('tags a body GDELT stopped sending as an outage the seeder may ride out', async () => {
     await assert.rejects(fetchGdeltBulkFiles({ fetchImpl: stalledBody }),
@@ -1559,7 +1750,35 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
       (error) => error.preservableFetchFailure !== true && /HTTP 404/.test(error.message));
   });
 
-  async function runUnreachableTick(lastGoodAgeMin, fetchImpl = connectTimeout) {
+  // 2026-12-11 01:32 UTC: a cron tick landed seven minutes after a redeploy's
+  // run had consumed the newest 15-minute file, and exit 75 marked the
+  // deployment CRASHED.
+  const caughtUpFixture = bulkFixture();
+  const caughtUpCursor = { gkg: '20260730120000', export: '20260730120000' };
+  // Serves the manifest on every request, so runSeed's retries re-read it.
+  const caughtUpManifest = async () => new Response(caughtUpFixture.manifest, {
+    status: 206,
+    headers: { 'content-range': `bytes 0-${caughtUpFixture.manifest.length - 1}/${caughtUpFixture.manifest.length}` },
+  });
+
+  it('tags a manifest with nothing newer than the cursor as a wait the seeder may ride out', async () => {
+    await assert.rejects(fetchGdeltBulkFiles({
+      fetchImpl: caughtUpManifest,
+      afterTimestamp: caughtUpCursor,
+    }), (error) => error.preservableFetchFailure === true && /no newer GKG or export snapshot/.test(error.message));
+  });
+
+  it('keeps a manifest tail with no readable descriptor alarming', async () => {
+    await assert.rejects(fetchGdeltBulkFiles({
+      // The first line is the discarded range prefix; the retained text has no descriptor.
+      fetchImpl: fakeBulkFetch('partial line\nnot a descriptor\n', caughtUpFixture.files, 206, 123),
+    }), (error) => error.preservableFetchFailure !== true && /no newer GKG or export snapshot/.test(error.message));
+  });
+
+  async function runUnreachableTick(lastGoodAgeMin, fetchImpl = connectTimeout, fetchArgs = {}, {
+    fetcher = () => fetchGdeltBulkFiles({ fetchImpl, ...fetchArgs }),
+    snapshotResponse = null,
+  } = {}) {
     const { runSeed } = await import('../scripts/_seed-utils.mjs');
     const { withSeedLockFence } = await import('./helpers/seed-lock-fence.mjs');
     const originalFetch = globalThis.fetch;
@@ -1578,13 +1797,18 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
         const fetchedAt = Date.now() - lastGoodAgeMin * 60_000;
         return new Response(JSON.stringify({ result: JSON.stringify({ fetchedAt, recordCount: 60 }) }), { status: 200 });
       }
+      if (snapshotResponse && String(url).includes(`/get/${encodeURIComponent(GDELT_BULK_STATE_KEY)}`)) {
+        return snapshotResponse();
+      }
+      if (snapshotResponse && String(url).includes('/get/')) {
+        return new Response(JSON.stringify({ result: null }), { status: 200 });
+      }
       return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
     });
     process.exit = (code) => { throw Object.assign(new Error('__test_exit__'), { exitCode: code }); };
     console.log = (...args) => logs.push(args.join(' '));
     try {
-      await runSeed('intelligence', 'gdelt-intel', GDELT_INTEL_KEY,
-        () => fetchGdeltBulkFiles({ fetchImpl }), RUN_SEED_OPTS);
+      await runSeed('intelligence', 'gdelt-intel', GDELT_INTEL_KEY, fetcher, RUN_SEED_OPTS);
       return { exitCode: null, logs };
     } catch (error) {
       if (error.message !== '__test_exit__') throw error;
@@ -1613,9 +1837,68 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
     assert.ok(logs.some((line) => line.includes('=== Refresh failed; last-good retained')));
   });
 
+  it('exits 0 when a tick finds no file newer than the last good publish', async () => {
+    const { exitCode, logs } = await runUnreachableTick(
+      7,
+      caughtUpManifest,
+      { afterTimestamp: caughtUpCursor },
+    );
+    assert.equal(exitCode, 0, 'a tick that beat the next GDELT file must not crash the deployment');
+    assert.ok(logs.some((line) => line.includes('=== Refresh failed; last-good retained')));
+  });
+
+  it('still exits 75 when GDELT has published nothing new past maxStaleMin', async () => {
+    const { exitCode } = await runUnreachableTick(
+      RUN_SEED_OPTS.maxStaleMin + 5,
+      caughtUpManifest,
+      { afterTimestamp: caughtUpCursor },
+    );
+    assert.equal(exitCode, 75);
+  });
+
   it('still exits 75 when GDELT has been unreachable past maxStaleMin', async () => {
     const { exitCode, logs } = await runUnreachableTick(RUN_SEED_OPTS.maxStaleMin + 5);
     assert.equal(exitCode, 75);
     assert.ok(logs.some((line) => line.includes('=== Failed gracefully')));
   });
+
+  // 2026-12-16 13:02 UTC (and 2026-12-11 01:01): Upstash answered 200, then the
+  // ~3.7 MB state body stalled past the 30 s read timeout on all four attempts.
+  const runSnapshotTick = (lastGoodAgeMin, snapshotResponse) => runUnreachableTick(
+    lastGoodAgeMin, undefined, undefined, {
+      fetcher: () => fetchMaterializedGdelt({
+        _fetchFiles: async () => assert.fail('a failed state read must stop the tick before any download'),
+      }),
+      snapshotResponse,
+    });
+
+  for (const [name, snapshotResponse] of [
+    ['stalls mid-body', stalledBodyWithStatus(200)],
+    ['is cut off mid-body', async () => new Response(new ReadableStream({
+      start(controller) { controller.error(new TypeError('terminated')); },
+    }), { status: 200 })],
+    ['never connects', connectTimeout],
+  ]) {
+    it(`exits 0 when the Redis state read ${name} and the last good publish is one tick old`, async () => {
+      const { exitCode, logs } = await runSnapshotTick(17, snapshotResponse);
+      assert.equal(exitCode, 0, 'one slow Redis read must not crash the deployment');
+      assert.ok(logs.some((line) => line.includes('=== Refresh failed; last-good retained')));
+    });
+  }
+
+  it('still exits 75 when Redis state reads have stalled past maxStaleMin', async () => {
+    const { exitCode } = await runSnapshotTick(RUN_SEED_OPTS.maxStaleMin + 5, stalledBodyWithStatus(200));
+    assert.equal(exitCode, 75);
+  });
+
+  for (const [name, snapshotResponse] of [
+    ['is rejected as unauthorized', async () => new Response('{"error":"WRONGPASS"}', { status: 401 })],
+    ['holds malformed stored JSON', async () => new Response(JSON.stringify({ result: '{"cursor":' }), { status: 200 })],
+    ['answers with a body that is not JSON', async () => new Response('<html>', { status: 200 })],
+  ]) {
+    it(`keeps alarming when the Redis state read ${name}`, async () => {
+      const { exitCode } = await runSnapshotTick(17, snapshotResponse);
+      assert.equal(exitCode, 75);
+    });
+  }
 });

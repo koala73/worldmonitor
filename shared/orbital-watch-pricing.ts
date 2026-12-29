@@ -1,6 +1,6 @@
 /**
  * Orbital Watch on the pricing page and in the product facts (#10761), published at
- * launch (#10768) together with VITE_ENABLE_ORBITAL_WATCH and ORBITAL_WATCH_ENABLED.
+ * launch (#10768).
  * The copy names only shipped, gated features; own sites and the Business rows of
  * #10713 are not built yet.
  */

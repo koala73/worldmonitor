@@ -1,6 +1,7 @@
 /**
  * External account-deletion side effects: Dodo cancel, Redis invalidation,
- * MCP negative-cache sentinels, and Clerk user delete.
+ * MCP negative-cache sentinels, Clerk user delete, and the Resend contact
+ * delete for the verified account email.
  *
  * Convex actions in this codebase use fetch (no `"use node"`). Tests mock
  * network; this module must not call live providers from unit tests.
@@ -11,6 +12,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internalAction, internalMutation, type ActionCtx } from "../_generated/server";
+import { deleteResendContact, ResendContactError } from "../broadcast/_resendContacts";
 import { mergeUniqueStrings } from "./registry";
 
 const REDIS_FETCH_TIMEOUT_MS = 5_000;
@@ -27,7 +29,7 @@ const MCP_NEG_CACHE_TTL_SECONDS = 60;
 // relay module.
 const SENT_ALERTS_ERASED_TTL_SECONDS = 7 * 24 * 60 * 60;
 const USER_AGENT = "worldmonitor-convex/1.0";
-const MAX_EXTERNAL_ATTEMPTS = 5;
+export const MAX_EXTERNAL_ATTEMPTS = 5;
 const RETRY_BASE_DELAY_MS = 30_000;
 const RETRY_MAX_DELAY_MS = 5 * 60_000;
 
@@ -280,7 +282,7 @@ async function redisZrangeAll(key: string): Promise<string[]> {
     : [];
 }
 
-async function deleteAccountRedisKeys(args: {
+export async function deleteAccountRedisKeys(args: {
   userId: string;
   keyHashes: string[];
   embedKeyHashes: string[];
@@ -288,6 +290,8 @@ async function deleteAccountRedisKeys(args: {
 }): Promise<void> {
   const keys = [
     entitlementKey(args.userId),
+    `relay:digest-trial:${args.userId}`,
+    `mcp:eligible-user:${args.userId}`,
     // Alerts delivered to the account (scripts/lib/sent-alert-history.cjs).
     `wm:notif:sent:v1:${args.userId}`,
     ...args.keyHashes.flatMap((hash) => [
@@ -360,6 +364,35 @@ function isAccountBriefKey(key: string, userId: string): boolean {
   return false;
 }
 
+export async function scanAccountBriefPage(userId: string, cursor: string): Promise<{ cursor: string; keys: string[] }> {
+  // Redis MATCH is a glob, not a literal. Escape identity characters; the
+  // glob over-matches (brief:erased:, ids sharing a prefix), so every key
+  // is checked against the exact account shapes before deleting.
+  const pattern = `brief:*${userId.replace(/[\\*?\[\]]/g, "\\$&")}*`;
+  const response = await redisCommand("", {
+    body: JSON.stringify(["SCAN", cursor, "MATCH", pattern, "COUNT", "1000"]),
+  });
+  const body = await redisResult(response, "BRIEF_SCAN") as { result?: unknown };
+  const result = body.result;
+  if (!Array.isArray(result) || result.length !== 2 ||
+      typeof result[0] !== "string" || !/^\d+$/.test(result[0]) ||
+      !Array.isArray(result[1]) || !result[1].every((key: unknown) =>
+        typeof key === "string" && key.startsWith("brief:") && key.includes(userId))) {
+    throw new Error("REDIS_BRIEF_SCAN_INVALID_RESULT");
+  }
+  return { cursor: result[0], keys: (result[1] as string[]).filter(key => isAccountBriefKey(key, userId)) };
+}
+
+export async function deleteAccountBriefPage(userId: string, page: { keys: string[] }): Promise<void> {
+  if (!page.keys.every(key => isAccountBriefKey(key, userId))) {
+    throw new Error("REDIS_BRIEF_PAGE_INVALID_KEYS");
+  }
+  // COUNT is a hint, so bound each delete request independently.
+  for (let i = 0; i < page.keys.length; i += 100) {
+    await redisRevoke(page.keys.slice(i, i + 100), []);
+  }
+}
+
 function reportBriefSweepFailure(
   args: { deletionId: string; cursor: string; pages?: number },
   error: string,
@@ -392,32 +425,9 @@ export const sweepBriefEnvelopes = internalAction({
       // data still needs cleanup even if cancellation is pending or failed.
       if (!snapshot) return null;
       const { userId } = snapshot;
-      // Redis MATCH is a glob, not a literal. Escape identity characters; the
-      // glob over-matches (brief:erased:, ids sharing a prefix), so every key
-      // is checked against the exact account shapes before deleting.
-      const pattern = `brief:*${userId.replace(/[\\*?\[\]]/g, "\\$&")}*`;
-      if (!page) {
-        const response = await redisCommand("", {
-          body: JSON.stringify(["SCAN", args.cursor, "MATCH", pattern, "COUNT", "1000"]),
-        });
-        const body = await redisResult(response, "BRIEF_SCAN") as { result?: unknown };
-        const result = body.result;
-        if (!Array.isArray(result) || result.length !== 2 ||
-            typeof result[0] !== "string" || !/^\d+$/.test(result[0]) ||
-            !Array.isArray(result[1]) || !result[1].every((key: unknown) =>
-              typeof key === "string" && key.startsWith("brief:") && key.includes(userId))) {
-          throw new Error("REDIS_BRIEF_SCAN_INVALID_RESULT");
-        }
-        page = { cursor: result[0], keys: (result[1] as string[]).filter(key => isAccountBriefKey(key, userId)) };
-      }
-      if (!page.keys.every(key => isAccountBriefKey(key, userId))) {
-        throw new Error("REDIS_BRIEF_PAGE_INVALID_KEYS");
-      }
-      const { keys, cursor } = page;
-      // COUNT is a hint, so bound each delete request independently.
-      for (let i = 0; i < keys.length; i += 100) {
-        await redisRevoke(keys.slice(i, i + 100), []);
-      }
+      if (!page) page = await scanAccountBriefPage(userId, args.cursor);
+      await deleteAccountBriefPage(userId, page);
+      const { cursor } = page;
       if (cursor !== "0") {
         const pages = (args.pages ?? 0) + 1;
         if (pages >= MAX_BRIEF_SWEEP_PAGES) {
@@ -480,6 +490,163 @@ async function deleteClerkUser(userId: string): Promise<"deleted" | "missing"> {
   }
   return "deleted";
 }
+
+/**
+ * Delete the Resend contact the broadcast waves created for this address
+ * (convex/broadcast). Callers pass only verified proof of the address, never a
+ * cached profile email. A missing key is a configuration fault, not a skip:
+ * the deletion fails visibly instead of completing with the contact still
+ * subscribed.
+ */
+async function deleteErasedResendContact(email: string): Promise<"deleted" | "missing"> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) throw new Error("RESEND_API_KEY_MISSING");
+  return deleteResendContact(apiKey, email);
+}
+
+function resendRetryDelayMs(attempt: number, err: unknown): number {
+  const retryAfterMs =
+    err instanceof ResendContactError && err.retryAfterMs !== undefined
+      ? err.retryAfterMs
+      : 0;
+  const base = Math.min(
+    RETRY_MAX_DELAY_MS,
+    Math.max(RETRY_BASE_DELAY_MS * 2 ** attempt, retryAfterMs),
+  );
+  const jitter = Math.floor(base * 0.2 * Math.random());
+  return Math.min(RETRY_MAX_DELAY_MS, base + jitter);
+}
+
+/**
+ * Resend contact delete for paths outside `runExternalErase`: the email-keyed
+ * repair on an `accountDeletions` row (`deletionId`), waitlist-only erasure,
+ * and broadcast-race compensation (`queueId`). Reads the address from Convex
+ * instead of taking plaintext email as a scheduled-function argument so erased
+ * addresses do not linger in `_scheduled_functions` for 7 days. Retries on its
+ * own jittered backoff ladder.
+ */
+export const deleteResendContactForErasure = internalAction({
+  args: {
+    deletionId: v.optional(v.id("accountDeletions")),
+    queueId: v.optional(v.id("pendingResendContactDeletes")),
+    attempt: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args): Promise<null> => {
+    const retryArgs = {
+      ...(args.deletionId ? { deletionId: args.deletionId } : {}),
+      ...(args.queueId ? { queueId: args.queueId } : {}),
+      attempt: args.attempt + 1,
+    };
+    let email: string | undefined;
+    let source: string | undefined;
+    try {
+      if (args.deletionId) {
+        const snapshot = await ctx.runQuery(
+          internal.accountDeletion.erase.getExternalEraseSnapshot,
+          { deletionId: args.deletionId },
+        );
+        if (!snapshot || snapshot.resendContactDeletedAt !== undefined || !snapshot.verifiedEmail) {
+          return null;
+        }
+        email = snapshot.verifiedEmail;
+        source = "email_keyed_repair";
+      } else if (args.queueId) {
+        const entry = await ctx.runQuery(
+          internal.accountDeletion.erase.getPendingResendContactDelete,
+          { queueId: args.queueId },
+        );
+        if (!entry) return null;
+        email = entry.normalizedEmail;
+        source = entry.source;
+      } else {
+        return null;
+      }
+    } catch (err) {
+      if (args.attempt + 1 < MAX_EXTERNAL_ATTEMPTS) {
+        await ctx.scheduler.runAfter(
+          resendRetryDelayMs(args.attempt, err),
+          internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+          retryArgs,
+        );
+        return null;
+      }
+      // sentry-coverage-ok: structured console.error is forwarded by Convex,
+      // and this IS the alert: nothing else retries this action.
+      console.error(JSON.stringify({
+        breadcrumb: "account_deletion_resend_contact_failed",
+        attempt: args.attempt,
+        ...(args.deletionId ? { deletionId: args.deletionId } : {}),
+        ...(args.queueId ? { queueId: args.queueId } : {}),
+        error: errorMessage(err),
+      }));
+      throw err;
+    }
+
+    try {
+      await deleteErasedResendContact(email);
+    } catch (err) {
+      if (isRetryable(err) && args.attempt + 1 < MAX_EXTERNAL_ATTEMPTS) {
+        await ctx.scheduler.runAfter(
+          resendRetryDelayMs(args.attempt, err),
+          internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+          retryArgs,
+        );
+        return null;
+      }
+      // sentry-coverage-ok: structured console.error is forwarded by Convex,
+      // and this IS the alert: nothing else retries this action. The address
+      // is not logged; operators correlate via deletionId/queueId and re-run
+      // deleteResendContactForErasure (or completeEmailKeyedErasure).
+      console.error(JSON.stringify({
+        breadcrumb: "account_deletion_resend_contact_failed",
+        attempt: args.attempt,
+        ...(args.deletionId ? { deletionId: args.deletionId } : {}),
+        ...(args.queueId ? { queueId: args.queueId } : {}),
+        ...(source ? { source } : {}),
+        error: errorMessage(err),
+      }));
+      throw err;
+    }
+
+    try {
+      if (args.deletionId) {
+        await ctx.runMutation(
+          internal.accountDeletion.erase.recordResendContactDeleted,
+          { deletionId: args.deletionId, deletedAt: Date.now() },
+        );
+      } else if (args.queueId) {
+        await ctx.runMutation(
+          internal.accountDeletion.erase.completePendingResendContactDelete,
+          { queueId: args.queueId },
+        );
+      }
+    } catch (err) {
+      // The Resend delete already succeeded; a Convex mutation failure here is
+      // safe to retry because a repeat DELETE returns 404 (missing) and counts
+      // as done.
+      if (args.attempt + 1 < MAX_EXTERNAL_ATTEMPTS) {
+        await ctx.scheduler.runAfter(
+          resendRetryDelayMs(args.attempt, err),
+          internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+          retryArgs,
+        );
+        return null;
+      }
+      // sentry-coverage-ok: structured console.error is forwarded by Convex.
+      console.error(JSON.stringify({
+        breadcrumb: "account_deletion_resend_contact_failed",
+        attempt: args.attempt,
+        ...(args.deletionId ? { deletionId: args.deletionId } : {}),
+        ...(args.queueId ? { queueId: args.queueId } : {}),
+        ...(source ? { source } : {}),
+        error: errorMessage(err),
+      }));
+      throw err;
+    }
+    return null;
+  },
+});
 
 const runResultValidator = v.object({
   status: v.union(
@@ -585,37 +752,70 @@ export const runExternalErase = internalAction({
       return { status };
     }
 
-    try {
-      await deleteAccountRedisKeys({
-        userId: snapshot.userId,
-        keyHashes: snapshot.keyHashes,
-        embedKeyHashes: snapshot.embedKeyHashes,
-        mcpTokenIds: snapshot.mcpTokenIds,
-      });
-      await ctx.runMutation(internal.accountDeletion.erase.recordExternalProgress, {
-        deletionId: args.deletionId,
-        redisClearedAt: Date.now(),
-        lastError: null,
-      });
-    } catch (err) {
-      const status = await recordFailureSafely(
-        ctx, args.deletionId, `REDIS:${errorMessage(err)}`, isRetryable(err),
-      );
-      return { status };
+    if (snapshot.redisClearedAt === undefined) {
+      try {
+        await deleteAccountRedisKeys({
+          userId: snapshot.userId,
+          keyHashes: snapshot.keyHashes,
+          embedKeyHashes: snapshot.embedKeyHashes,
+          mcpTokenIds: snapshot.mcpTokenIds,
+        });
+        await ctx.runMutation(internal.accountDeletion.erase.recordExternalProgress, {
+          deletionId: args.deletionId,
+          redisClearedAt: Date.now(),
+          lastError: null,
+        });
+      } catch (err) {
+        const status = await recordFailureSafely(
+          ctx, args.deletionId, `REDIS:${errorMessage(err)}`, isRetryable(err),
+        );
+        return { status };
+      }
     }
 
-    try {
-      await deleteClerkUser(snapshot.userId);
-      await ctx.runMutation(internal.accountDeletion.erase.recordExternalProgress, {
-        deletionId: args.deletionId,
-        clerkDeletedAt: Date.now(),
-        lastError: null,
-      });
-    } catch (err) {
-      const status = await recordFailureSafely(
-        ctx, args.deletionId, `CLERK_DELETE:${errorMessage(err)}`, isRetryable(err),
-      );
-      return { status };
+    if (snapshot.clerkDeletedAt === undefined) {
+      try {
+        await deleteClerkUser(snapshot.userId);
+        await ctx.runMutation(internal.accountDeletion.erase.recordExternalProgress, {
+          deletionId: args.deletionId,
+          clerkDeletedAt: Date.now(),
+          lastError: null,
+        });
+      } catch (err) {
+        const status = await recordFailureSafely(
+          ctx, args.deletionId, `CLERK_DELETE:${errorMessage(err)}`, isRetryable(err),
+        );
+        return { status };
+      }
+    }
+
+    // After Clerk, so a Resend fault can never leave a live login. Only the
+    // verified proof captured at the start counts; a webhook deletion has none
+    // and its repair command (batches:completeEmailKeyedErasure) does this.
+    if (snapshot.verifiedEmail && snapshot.resendContactDeletedAt === undefined) {
+      try {
+        await deleteErasedResendContact(snapshot.verifiedEmail);
+      } catch (err) {
+        const status = await recordFailureSafely(
+          ctx, args.deletionId, `RESEND_CONTACT_DELETE:${errorMessage(err)}`, isRetryable(err),
+        );
+        return { status };
+      }
+      try {
+        await ctx.runMutation(internal.accountDeletion.erase.recordExternalProgress, {
+          deletionId: args.deletionId,
+          resendContactDeletedAt: Date.now(),
+          lastError: null,
+        });
+      } catch (err) {
+        // The Resend delete already succeeded; a Convex mutation failure here
+        // (OCC conflict, transient RPC error) is safe to retry because a repeat
+        // DELETE returns 404 (missing) and counts as done.
+        const status = await recordFailureSafely(
+          ctx, args.deletionId, `RESEND_CONTACT_PROGRESS:${errorMessage(err)}`, true,
+        );
+        return { status };
+      }
     }
 
     const result = await ctx.runMutation(internal.accountDeletion.erase.markExternalComplete, {

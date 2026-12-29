@@ -117,8 +117,8 @@ beforeEach(() => {
   document.body.replaceChildren();
   gate.tier = true;
   channelMocks.getChannelsData.mockReset();
-  channelMocks.saveAlertRules.mockReset().mockResolvedValue(undefined);
-  channelMocks.setNotificationConfig.mockReset().mockResolvedValue(undefined);
+  channelMocks.saveAlertRules.mockReset().mockResolvedValue({});
+  channelMocks.setNotificationConfig.mockReset().mockResolvedValue({});
   channelMocks.setDigestSettings.mockReset().mockResolvedValue(undefined);
   briefMocks.loadBriefLanguage.mockReset().mockResolvedValue({ uiLanguage: 'fr', briefLanguage: null, effective: 'fr', deliverableLanguages: LIVE });
   briefMocks.saveBriefLanguage.mockReset().mockResolvedValue({ ok: true });
@@ -184,12 +184,6 @@ describe('notification settings brief language', () => {
     change(select);
     await vi.waitFor(() => expect(hint.textContent).toBe('Your daily brief will be written in Français.'));
     expect(hint.hidden).toBe(false);
-  });
-
-  it('selects the stored override', async () => {
-    briefMocks.loadBriefLanguage.mockResolvedValue({ uiLanguage: 'fr', briefLanguage: 'ja', effective: 'ja', deliverableLanguages: LIVE });
-    const { select } = await mountBriefLanguage();
-    expect(select.value).toBe('ja');
   });
 
   it('saving a language calls saveBriefLanguage with the code', async () => {

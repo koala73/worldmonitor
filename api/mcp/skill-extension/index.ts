@@ -9,10 +9,15 @@ type SkillResource =
   | { mimeType: string; text: string }
   | { mimeType: string; blob: string };
 
+function skillVisible(uri: string, claude: boolean): boolean {
+  return !claude || !uri.startsWith('skill://research-stocks/');
+}
+
 export function buildSkillsListResponse(
   id: unknown,
   params: unknown,
   corsHeaders: Record<string, string>,
+  claude = false,
 ): Response {
   const cursor = (params as { cursor?: unknown } | null)?.cursor;
   if (cursor !== undefined) {
@@ -20,7 +25,7 @@ export function buildSkillsListResponse(
   }
   return rpcOk(id, {
     resultType: 'complete',
-    skills: SKILL_ENTRIES.slice(0, SKILLS_LIST_LIMIT),
+    skills: SKILL_ENTRIES.filter(entry => skillVisible(entry.uri, claude)).slice(0, SKILLS_LIST_LIMIT),
   }, corsHeaders);
 }
 
@@ -33,18 +38,19 @@ export function buildSkillsGetResponse(
   id: unknown,
   params: unknown,
   corsHeaders: Record<string, string>,
+  claude = false,
 ): Response {
   const uri = (params as { uri?: unknown } | null)?.uri;
   if (typeof uri !== 'string') {
     return rpcError(id, -32602, 'Invalid params: missing skill uri', corsHeaders);
   }
   const skill = entriesByUri.get(uri);
-  if (!skill) return rpcError(id, -32602, `Unknown skill uri "${uri}".`, corsHeaders);
+  if (!skill || !skillVisible(uri, claude)) return rpcError(id, -32602, `Unknown skill uri "${uri}".`, corsHeaders);
   return rpcOk(id, { resultType: 'complete', skill }, corsHeaders);
 }
 
-export function isSkillResourceUri(uri: unknown): uri is keyof typeof SKILL_RESOURCES {
-  return typeof uri === 'string' && Object.prototype.hasOwnProperty.call(SKILL_RESOURCES, uri);
+export function isSkillResourceUri(uri: unknown, claude = false): uri is keyof typeof SKILL_RESOURCES {
+  return typeof uri === 'string' && skillVisible(uri, claude) && Object.prototype.hasOwnProperty.call(SKILL_RESOURCES, uri);
 }
 
 export function isSkillUri(uri: unknown): uri is string {

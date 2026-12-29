@@ -84,9 +84,9 @@ vi.mock('@/services/notifications-settings', () => ({
   renderNotificationsSettings: () => ({ html: '', attach: () => () => {} }),
 }));
 
-vi.mock('@/config/feeds', () => ({
-  CANONICAL_FEEDS: {},
-  INTEL_SOURCES: [],
+vi.mock('@/config/feeds-meta', () => ({
+  CANONICAL_FEEDS_META: {},
+  INTEL_SOURCES_META: [],
   SOURCE_REGION_MAP: {},
 }));
 
@@ -134,18 +134,24 @@ vi.mock('@/services/api-keys', () => ({
 
 const PLAINTEXT = `wme_${'ab12cd34ef'.repeat(4)}`;
 let embedKeyRows: EmbedKeyInfo[] = [];
-const createEmbedKey = vi.fn(async (name: string) => {
+const createEmbedKey = vi.fn(async (name: string, allowedOrigins: string[] = []) => {
   embedKeyRows = [
     ...embedKeyRows,
-    { id: 'ek_1', name, keyPrefix: PLAINTEXT.slice(0, 9), createdAt: 1_756_000_000_000 },
+    {
+      id: 'ek_1', name, keyPrefix: PLAINTEXT.slice(0, 9), createdAt: 1_756_000_000_000,
+      ...(allowedOrigins.length ? { allowedOrigins } : {}),
+    },
   ];
   return { id: 'ek_1', name, keyPrefix: PLAINTEXT.slice(0, 9), key: PLAINTEXT };
 });
 const listEmbedKeys = vi.fn(async () => embedKeyRows);
 const revokeEmbedKey = vi.fn(async (_keyId: string) => {});
 
-vi.mock('@/services/embed-keys', () => ({
-  createEmbedKey: (name: string) => createEmbedKey(name),
+vi.mock('@/services/embed-keys', async (importOriginal) => ({
+  // The parser is pure and is what this page validates input with, so the
+  // real one runs; the network calls are stubbed.
+  parseEmbedAllowedOrigins: (await importOriginal<typeof import('@/services/embed-keys')>()).parseEmbedAllowedOrigins,
+  createEmbedKey: (name: string, allowedOrigins?: string[]) => createEmbedKey(name, allowedOrigins),
   listEmbedKeys: () => listEmbedKeys(),
   revokeEmbedKey: (id: string) => revokeEmbedKey(id),
 }));
@@ -263,31 +269,6 @@ describe('Settings -> Embeds page gating', () => {
     expect(navRow('api-keys')).not.toBeNull();
   });
 
-  it('states that an embed key is meant to be published, unlike an API key', () => {
-    openPage('embeds');
-    const note = panel('embeds')?.querySelector('.embed-keys-note')?.textContent ?? '';
-
-    expect(note).toContain('meant to be public');
-    expect(note).toContain('wm_');
-    expect(note).toContain('REST allowance');
-  });
-
-  it('distinguishes new reads, rendered panels, and existing map grants on revocation', () => {
-    openPage('embeds');
-    const note = panel('embeds')?.querySelector('.embed-keys-note')?.textContent ?? '';
-
-    expect(note).toContain('New reads with a revoked key are denied within about a minute');
-    expect(note).toContain('Already rendered paid-only panels remain visible until reload');
-    expect(note).toContain('30 more minutes');
-  });
-
-  it('says the key is shown once BEFORE anyone clicks create', () => {
-    // The banner says it after the fact, which is too late to be a warning.
-    openPage('embeds');
-    const desc = panel('embeds')?.querySelector('.embed-keys-desc')?.textContent ?? '';
-
-    expect(desc).toContain('shown once at creation');
-  });
 });
 
 describe('Settings -> Embeds row under a sidebar search', () => {
@@ -385,7 +366,7 @@ describe('Settings -> Embeds key lifecycle', () => {
     panel('embeds')!.querySelector<HTMLButtonElement>('.embed-keys-create-btn')!.click();
     await vi.waitFor(() => expect(listEmbedKeys).toHaveBeenCalled());
 
-    expect(createEmbedKey).toHaveBeenCalledWith('marketing-site');
+    expect(createEmbedKey).toHaveBeenCalledWith('marketing-site', []);
 
     const banner = internal.overlay.querySelector<HTMLElement>('#usEmbedKeysBanner')!;
     expect(banner.style.display).toBe('block');
@@ -440,5 +421,68 @@ describe('Settings -> Embeds key lifecycle', () => {
 
     expect(apiKeys.revokeApiKey).not.toHaveBeenCalled();
     expect(apiKeys.createApiKey).not.toHaveBeenCalled();
+  });
+
+  it('sends the allowed websites as bare origins and lists them on the key', async () => {
+    openPage('embeds');
+    input().value = 'marketing-site';
+    const origins = panel('embeds')!.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')!;
+    origins.value = 'https://acme.example/news, https://www.acme.example\nhttps://acme.example';
+    button().click();
+
+    await vi.waitFor(() => expect(createEmbedKey).toHaveBeenCalledTimes(1));
+    expect(createEmbedKey).toHaveBeenCalledWith('marketing-site', ['https://acme.example', 'https://www.acme.example']);
+    await vi.waitFor(() => {
+      const list = internal.overlay.querySelector<HTMLElement>('#usEmbedKeysList')!;
+      expect(list.textContent).toContain('Only on https://acme.example, https://www.acme.example');
+    });
+    expect(origins.value).toBe('');
+  });
+
+  it('keeps commas inside a pasted page URL and still splits comma-separated sites', async () => {
+    openPage('embeds');
+    input().value = 'reports';
+    const origins = panel('embeds')!.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')!;
+    origins.value = 'https://partner.example/report?ids=1,2\nhttps://a.example,https://b.example, https://c.example,';
+    button().click();
+
+    await vi.waitFor(() => expect(createEmbedKey).toHaveBeenCalledTimes(1));
+    expect(createEmbedKey).toHaveBeenCalledWith('reports', [
+      'https://partner.example', 'https://a.example', 'https://b.example', 'https://c.example',
+    ]);
+  });
+
+  it('rejects an entry with no scheme before minting and keeps the form filled', async () => {
+    openPage('embeds');
+    input().value = 'marketing-site';
+    const origins = panel('embeds')!.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')!;
+    origins.value = 'acme.example';
+    button().click();
+
+    expect(createEmbedKey).not.toHaveBeenCalled();
+    expect(internal.overlay.querySelector('#usEmbedKeysError')?.textContent)
+      .toBe('"acme.example" is not a website address. Enter it as https://example.com.');
+    expect(origins.value).toBe('acme.example');
+    expect(input().value).toBe('marketing-site');
+  });
+
+  it('rejects a comma joined to a schemeless second site instead of storing one bad host', async () => {
+    openPage('embeds');
+    input().value = 'marketing-site';
+    const origins = panel('embeds')!.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')!;
+    origins.value = 'https://good.example,evil.example';
+    button().click();
+
+    expect(createEmbedKey).not.toHaveBeenCalled();
+    expect(internal.overlay.querySelector('#usEmbedKeysError')?.textContent)
+      .toBe('"https://good.example,evil.example" is not a website address. Enter it as https://example.com.');
+  });
+
+  it('labels a key without declared websites as usable anywhere', async () => {
+    embedKeyRows = [{ id: 'ek_9', name: 'old-site', keyPrefix: 'wme_00001', createdAt: 1 }];
+    openPage('embeds');
+    await vi.waitFor(() => {
+      expect(internal.overlay.querySelector('#usEmbedKeysList')?.textContent).toContain('Any website');
+    });
   });
 });

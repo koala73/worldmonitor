@@ -14,6 +14,9 @@ before(async () => {
           const value = cache?.get(key);
           cache?.delete(key);
           return value;
+        }
+        export async function ensureHydrated(key) {
+          return getHydratedData(key);
         }`, loader: 'ts',
       }));
     } }], logLevel: 'silent',

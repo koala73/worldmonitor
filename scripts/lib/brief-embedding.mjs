@@ -32,10 +32,11 @@ import { stripSourceSuffix } from './brief-dedup-jaccard.mjs';
 import { defaultRedisPipeline } from './_upstash-pipeline.mjs';
 
 export class EmbeddingProviderError extends Error {
-  constructor(message, { status, cause } = {}) {
+  constructor(message, { status, cause, transport } = {}) {
     super(message);
     this.name = 'EmbeddingProviderError';
     if (status !== undefined) this.status = status;
+    if (transport) this.transport = true;
     if (cause !== undefined) this.cause = cause;
   }
 }
@@ -137,6 +138,13 @@ async function cacheGetBatched(uniqueKeys, pipelineImpl, deadline = Infinity, no
   return hits;
 }
 
+function isTransientProviderError(err) {
+  if (!(err instanceof EmbeddingProviderError)) return false;
+  // A rejected fetch (connection reset, DNS) or a 5xx; never a parse or
+  // shape failure, which a retry would only repeat.
+  return err.transport === true || (typeof err.status === 'number' && err.status >= 500);
+}
+
 /**
  * Single batched OpenRouter /embeddings call for `missingTitles`.
  * Returns a number[N] where N = missingTitles.length. Throws
@@ -178,7 +186,7 @@ async function callEmbeddingsApi({ fetchImpl, apiKey, missingTitles, timeoutMs, 
     }
     throw new EmbeddingProviderError(
       `embedBatch: fetch failed — ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err },
+      { cause: err, transport: true },
     );
   }
   if (!resp.ok) {
@@ -312,13 +320,25 @@ async function embedBatchWithUsage(normalizedTitles, deps, usage) {
       }
     }
     const missingTitles = missingKeys.map((k) => missingTitleByKey.get(k) ?? '');
-    const freshVectors = await callEmbeddingsApi({
+    const call = () => callEmbeddingsApi({
       fetchImpl,
       apiKey,
       missingTitles,
       timeoutMs: deadline - nowImpl(),
       usage,
     });
+    let freshVectors;
+    try {
+      freshVectors = await call();
+    } catch (err) {
+      // OpenRouter answers an isolated 502 and the next request succeeds
+      // (2026-12-09: three consecutive cron runs of seed-conflict-intel and
+      // two corroboration checks each failed on one 502). Retry a 5xx or a
+      // transport failure once inside the same deadline; a 4xx, a timeout,
+      // or a spent budget fails as before.
+      if (!isTransientProviderError(err) || nowImpl() >= deadline) throw err;
+      freshVectors = await call();
+    }
     const cacheWrites = [];
     for (let i = 0; i < freshVectors.length; i++) {
       const key = missingKeys[i];

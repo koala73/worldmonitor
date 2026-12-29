@@ -1,15 +1,24 @@
 #!/usr/bin/env node
 import { runBundle, HOUR, DAY } from './_bundle-runner.mjs';
 import { CHINA_MACRO_CACHE_KEY } from './_china-macro-contract.mjs';
-import { orderMacroSections } from './_macro-bundle-order.mjs';
+import { orderMacroSections, placeTreasurySection } from './_macro-bundle-order.mjs';
 import { claimBundleTurn, acknowledgeBundleTurn } from './_bundle-turn.mjs';
 import { EDUCATION_SECTION_TIMEOUT_MS } from './seed-education-attainment.mjs';
 import { PHYSICAL_PREMIUM_SECTION_TIMEOUT_MS } from './seed-physical-premiums.mjs';
+import { NATIONAL_DEBT_TREASURY_SECTION_TIMEOUT_MS } from './seed-national-debt-treasury.mjs';
+import { NATIONAL_DEBT_SOURCE_VERSION } from './seed-national-debt.mjs';
 
 const EDUCATION_SECTION = { label: 'Education-Attainment', script: 'seed-education-attainment.mjs', seedMetaKey: 'resilience:education-attainment', canonicalKey: 'resilience:education-attainment:v1', completionMetaKey: 'seed-completion:resilience:education-attainment', intervalMs: 7 * DAY, timeoutMs: EDUCATION_SECTION_TIMEOUT_MS };
 // SGE SHAU/SHAG daily PM benchmarks joined only to the already-seeded
 // commodity and FX snapshots. Keep this section outside MACRO_SECTIONS so it
 // always receives an early admission slot with 80 seconds of bundle headroom.
+// US Treasury's Debt to the Penny publishes every business day and anchors the
+// US debt clock. This section re-anchors the monthly IMF payload. It leads the
+// 10:00 tick, so no earlier member can defer it there, and follows the protected
+// first slot at 08:00/09:00 so Physical-Premiums keeps its worst case. Both national
+// debt sections write the same canonical envelope, so each reads freshness from
+// its own seed-meta.
+const NATIONAL_DEBT_TREASURY_SECTION = { label: 'National-Debt-Treasury', script: 'seed-national-debt-treasury.mjs', seedMetaKey: 'economic:national-debt-treasury', canonicalKey: 'economic:national-debt:v1', freshnessMetaKey: 'seed-meta:economic:national-debt-treasury', intervalMs: DAY, timeoutMs: NATIONAL_DEBT_TREASURY_SECTION_TIMEOUT_MS };
 const PHYSICAL_PREMIUM_SECTION = { label: 'Physical-Premiums', script: 'seed-physical-premiums.mjs', seedMetaKey: 'market:physical-premium', canonicalKey: 'market:physical-premium:v1', completionMetaKey: 'seed-completion:market:physical-premium', intervalMs: DAY, timeoutMs: PHYSICAL_PREMIUM_SECTION_TIMEOUT_MS };
 
 const MACRO_SECTIONS = [
@@ -43,7 +52,7 @@ const MACRO_SECTIONS = [
   { label: 'Eurostat-GovDebtQ', script: 'seed-eurostat-gov-debt-q.mjs', seedMetaKey: 'economic:eurostat-gov-debt-q', canonicalKey: 'economic:eurostat:gov-debt-q:v1', intervalMs: 2 * DAY, timeoutMs: 300_000 },
   { label: 'Eurostat-IndProd', script: 'seed-eurostat-industrial-production.mjs', seedMetaKey: 'economic:eurostat-industrial-production', canonicalKey: 'economic:eurostat:industrial-production:v1', intervalMs: DAY, timeoutMs: 300_000 },
   { label: 'IMF-Macro', script: 'seed-imf-macro.mjs', seedMetaKey: 'economic:imf-macro', canonicalKey: 'economic:imf:macro:v2', intervalMs: 30 * DAY, timeoutMs: 300_000 },
-  { label: 'National-Debt', script: 'seed-national-debt.mjs', seedMetaKey: 'economic:national-debt', canonicalKey: 'economic:national-debt:v1', intervalMs: 30 * DAY, timeoutMs: 300_000 },
+  { label: 'National-Debt', script: 'seed-national-debt.mjs', seedMetaKey: 'economic:national-debt', canonicalKey: 'economic:national-debt:v1', freshnessMetaKey: 'seed-meta:economic:national-debt', expectedSourceVersion: NATIONAL_DEBT_SOURCE_VERSION, intervalMs: 30 * DAY, timeoutMs: 300_000 },
   { label: 'FAO-FFPI', script: 'seed-fao-food-price-index.mjs', seedMetaKey: 'economic:fao-ffpi', canonicalKey: 'economic:fao-ffpi:v1', intervalMs: DAY, timeoutMs: 120_000 },
   // plan 2026-04-25-004 Phase 2: financialSystemExposure component seeders.
   // Bundle placement = Option A per Codex R1 #5 (less operational overhead
@@ -100,13 +109,13 @@ const MACRO_SECTIONS = [
   { label: 'Food-MIT', script: 'seed-food-prices-mit.mjs', seedMetaKey: 'economic:food-prices-mit', canonicalKey: 'economic:food-prices:mit:v1', completionMetaKey: 'seed-completion:economic:food-prices-mit', intervalMs: DAY, timeoutMs: 115_000 },
   { label: 'Food-UCDA', script: 'seed-food-prices-ucda.mjs', seedMetaKey: 'economic:food-prices-ucda', canonicalKey: 'economic:food-prices:ucda:v1', completionMetaKey: 'seed-completion:economic:food-prices-ucda', intervalMs: DAY, timeoutMs: 145_000 },
   { label: 'Food-AMMAN', script: 'seed-food-prices-amman.mjs', seedMetaKey: 'economic:food-prices-amman', canonicalKey: 'economic:food-prices:amman:v1', completionMetaKey: 'seed-completion:economic:food-prices-amman', intervalMs: DAY, timeoutMs: 115_000 },
-  { label: 'Food-TCB', script: 'seed-food-prices-tcb.mjs', seedMetaKey: 'economic:food-prices-tcb', canonicalKey: 'economic:food-prices:tcb:v1', completionMetaKey: 'seed-completion:economic:food-prices-tcb', intervalMs: DAY, timeoutMs: 115_000 },
+  // Food-TCB is parked while TCB daily reports are scanned-image PDFs (#12290).
   { label: 'Food-MADR', script: 'seed-food-prices-madr.mjs', seedMetaKey: 'economic:food-prices-madr', canonicalKey: 'economic:food-prices:madr:v1', completionMetaKey: 'seed-completion:economic:food-prices-madr', intervalMs: DAY, timeoutMs: 115_000 },
   { label: 'Food-FEWSSD', script: 'seed-food-prices-fewssd.mjs', seedMetaKey: 'economic:food-prices-fewssd', canonicalKey: 'economic:food-prices:fewssd:v1', completionMetaKey: 'seed-completion:economic:food-prices-fewssd', intervalMs: DAY, timeoutMs: 115_000 },
   { label: 'Food-FEWSSS', script: 'seed-food-prices-fewsss.mjs', seedMetaKey: 'economic:food-prices-fewsss', canonicalKey: 'economic:food-prices:fewsss:v1', completionMetaKey: 'seed-completion:economic:food-prices-fewsss', intervalMs: DAY, timeoutMs: 115_000 },
   { label: 'Food-FEWSYE', script: 'seed-food-prices-fewsye.mjs', seedMetaKey: 'economic:food-prices-fewsye', canonicalKey: 'economic:food-prices:fewsye:v1', completionMetaKey: 'seed-completion:economic:food-prices-fewsye', intervalMs: DAY, timeoutMs: 115_000 },
   { label: 'Food-FEWSHT', script: 'seed-food-prices-fewsht.mjs', seedMetaKey: 'economic:food-prices-fewsht', canonicalKey: 'economic:food-prices:fewsht:v1', completionMetaKey: 'seed-completion:economic:food-prices-fewsht', intervalMs: DAY, timeoutMs: 115_000 },
-  { label: 'Food-TWMOA', script: 'seed-food-prices-twmoa.mjs', seedMetaKey: 'economic:food-prices-twmoa', canonicalKey: 'economic:food-prices:twmoa:v1', completionMetaKey: 'seed-completion:economic:food-prices-twmoa', intervalMs: DAY, timeoutMs: 115_000 },
+  { label: 'Food-TWMOA', script: 'seed-food-prices-twmoa.mjs', seedMetaKey: 'economic:food-prices-twmoa', canonicalKey: 'economic:food-prices:twmoa:v1', completionMetaKey: 'seed-completion:economic:food-prices-twmoa', intervalMs: DAY, timeoutMs: 145_000 },
   { label: 'Food-GEOSTAT', script: 'seed-food-prices-geostat.mjs', seedMetaKey: 'economic:food-prices-geostat', canonicalKey: 'economic:food-prices:geostat:v1', completionMetaKey: 'seed-completion:economic:food-prices-geostat', intervalMs: DAY, timeoutMs: 115_000 },
   { label: 'Food-PRICECATCHER', script: 'seed-food-prices-pricecatcher.mjs', seedMetaKey: 'economic:food-prices-pricecatcher', canonicalKey: 'economic:food-prices:pricecatcher:v1', completionMetaKey: 'seed-completion:economic:food-prices-pricecatcher', intervalMs: DAY, timeoutMs: 175_000 },
   { label: 'Food-MCBA', script: 'seed-food-prices-mcba.mjs', seedMetaKey: 'economic:food-prices-mcba', canonicalKey: 'economic:food-prices:mcba:v1', completionMetaKey: 'seed-completion:economic:food-prices-mcba', intervalMs: DAY, timeoutMs: 175_000 },
@@ -118,6 +127,12 @@ const MACRO_SECTIONS = [
   { label: 'Food-CSBLV', script: 'seed-food-prices-csblv.mjs', seedMetaKey: 'economic:food-prices-csblv', canonicalKey: 'economic:food-prices:csblv:v1', completionMetaKey: 'seed-completion:economic:food-prices-csblv', intervalMs: DAY, timeoutMs: 115_000 },
   { label: 'Food-MAKSTAT', script: 'seed-food-prices-makstat.mjs', seedMetaKey: 'economic:food-prices-makstat', canonicalKey: 'economic:food-prices:makstat:v1', completionMetaKey: 'seed-completion:economic:food-prices-makstat', intervalMs: DAY, timeoutMs: 115_000 },
   { label: 'Food-NSOMN', script: 'seed-food-prices-nsomn.mjs', seedMetaKey: 'economic:food-prices-nsomn', canonicalKey: 'economic:food-prices:nsomn:v1', completionMetaKey: 'seed-completion:economic:food-prices-nsomn', intervalMs: DAY, timeoutMs: 85_000 },
+  { label: 'Food-ODEPA', script: 'seed-food-prices-odepa.mjs', seedMetaKey: 'economic:food-prices-odepa', canonicalKey: 'economic:food-prices:odepa:v1', completionMetaKey: 'seed-completion:economic:food-prices-odepa', intervalMs: DAY, timeoutMs: 100_000 },
+  { label: 'Food-STATCAN', script: 'seed-food-prices-statcan.mjs', seedMetaKey: 'economic:food-prices-statcan', canonicalKey: 'economic:food-prices:statcan:v1', completionMetaKey: 'seed-completion:economic:food-prices-statcan', intervalMs: DAY, timeoutMs: 115_000 },
+  { label: 'Food-IBGE', script: 'seed-food-prices-ibge.mjs', seedMetaKey: 'economic:food-prices-ibge', canonicalKey: 'economic:food-prices:ibge:v1', completionMetaKey: 'seed-completion:economic:food-prices-ibge', intervalMs: DAY, timeoutMs: 85_000 },
+  // Food-GASTAT is parked while stats.gov.sa gates workbook downloads behind F5 Bot Defense (#12913).
+  { label: 'Food-INSEE', script: 'seed-food-prices-insee.mjs', seedMetaKey: 'economic:food-prices-insee', canonicalKey: 'economic:food-prices:insee:v1', completionMetaKey: 'seed-completion:economic:food-prices-insee', intervalMs: DAY, timeoutMs: 85_000 },
+  { label: 'Food-MIC', script: 'seed-food-prices-mic.mjs', seedMetaKey: 'economic:food-prices-mic', canonicalKey: 'economic:food-prices:mic:v1', completionMetaKey: 'seed-completion:economic:food-prices-mic', intervalMs: DAY, timeoutMs: 95_000 },
   // Malaysia DOSM monthly trade by SITC section: two small CSV documents (<0.3 MB),
   // read by GetMonthlySitcTrade. Tail placement for the same admission reason as US-CPI.
   { label: 'SITC-Trade-MY', script: 'seed-trade-sitc-my.mjs', seedMetaKey: 'trade:monthly-sitc-my', canonicalKey: 'trade:monthly-sitc:my:v1', completionMetaKey: 'seed-completion:trade:monthly-sitc-my', intervalMs: DAY, timeoutMs: 120_000 },
@@ -136,13 +151,13 @@ if (rotates && !claim) {
   console.log('[Bundle:macro] scheduler lease held or Redis unavailable; deferring this tick.');
   process.exit(0);
 }
-const sections = orderMacroSections(
+const sections = placeTreasurySection(orderMacroSections(
   runAt,
   EDUCATION_SECTION,
   PHYSICAL_PREMIUM_SECTION,
   MACRO_SECTIONS,
   claim?.turn ?? null,
-);
+), NATIONAL_DEBT_TREASURY_SECTION, rotates);
 
 await runBundle('macro', sections, {
   // Limit section admission to the configured budget. Defer sections whose full

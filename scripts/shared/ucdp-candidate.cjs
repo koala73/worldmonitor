@@ -446,15 +446,17 @@ function summarizeUcdpWindow(mappedEvents, { startMs, endMs }) {
     const group = partyGroups.get(key) ?? { country, sideA, sideB, month, deaths: 0, events: 0 };
     // Facts only: unlike the legacy activity rollup, do not invent one death for a zero-death row.
     const best = Number(event.deathsBest);
-    group.deaths += Number.isFinite(best) ? Math.max(0, best) : 0;
+    const reportedDeaths = Number.isFinite(best) ? Math.max(0, best) : 0;
+    group.deaths += reportedDeaths;
     group.events += 1;
     partyGroups.set(key, group);
     if (!name) continue;
     if (!byCountry.has(name)) byCountry.set(name, new Map());
     const days = byCountry.get(name);
-    const row = days.get(day) ?? [day, 0, 0];
+    const row = days.get(day) ?? [day, 0, 0, 0];
     row[1] += 1;
     row[2] += deaths;
+    row[3] += reportedDeaths;
     days.set(day, row);
   }
   // Events per day of each month's overlap with the window; a month under
@@ -474,11 +476,15 @@ function summarizeUcdpWindow(mappedEvents, { startMs, endMs }) {
     && monthKeys.slice(i + 1).some((later) => months[later] > 0)
     && !(i === 0 && overlapDays(month) < WINDOW_MIN_MONTH_OVERLAP_DAYS));
   const countryDays = {};
+  const classificationDays = {};
   for (const [name, days] of [...byCountry.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    countryDays[name] = [...days.values()].sort((a, b) => a[0] - b[0]);
+    const sorted = [...days.values()].sort((a, b) => a[0] - b[0]);
+    countryDays[name] = sorted.map(([day, events, activityDeaths]) => [day, events, activityDeaths]);
+    classificationDays[name] = sorted.map(([day, events, , reportedDeaths]) => [day, events, reportedDeaths]);
   }
   return {
     countryDays,
+    classificationDays,
     partyMonths: [...partyGroups.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, row]) => row),
     dailyTotals: [...daily.entries()].sort((a, b) => a[0] - b[0]),
     months,

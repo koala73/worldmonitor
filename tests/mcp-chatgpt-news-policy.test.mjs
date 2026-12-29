@@ -179,6 +179,17 @@ describe('news results reach ChatGPT as pointers', () => {
     assert.deepEqual(pointerOnlyNewsResult('get_stock_research', { symbol: 'AAPL', newsSummary: 'LLM text', headlines: ['h'] }), { symbol: 'AAPL', headlines: ['h'] });
   });
 
+  it('keeps no-news stock narratives and backtest summaries, and filters news-marked snapshots individually', () => {
+    const core = { newsSearched: false, headlines: [], summary: 'Technical', ratingSummary: 'Fundamentals' };
+    const news = { ...core, newsSearched: true, ratingWhyNow: 'Headline analysis' };
+    const history = { items: [{ snapshots: [core, news] }] };
+    assert.deepEqual(pointerOnlyNewsResult('get_stock_research', history), {
+      items: [{ snapshots: [core, { newsSearched: true, headlines: [] }] }],
+    });
+    const backtest = { operation: 'backtest', data: { summary: 'Simulated result' } };
+    assert.deepEqual(pointerOnlyNewsResult('get_stock_research', backtest), backtest);
+  });
+
   it('other tools pass through untouched', () => {
     const result = { data: { summary: 'kept', snippet: 'kept' } };
     assert.equal(pointerOnlyNewsResult('get_market_data', result), result);

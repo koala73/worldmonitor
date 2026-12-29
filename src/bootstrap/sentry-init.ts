@@ -6,6 +6,16 @@
  * entry chunk. Keep pre-init queuing in `sentry-defer.ts`; keep SDK setup here.
  */
 
+import {
+  addBreadcrumb,
+  addEventProcessor,
+  captureEvent,
+  captureException,
+  captureMessage,
+  init,
+  setUser,
+} from '@sentry/browser';
+import type { SentryClient } from './sentry-defer';
 import { isDesktopRuntime } from '@/services/desktop-runtime';
 import { isIosLikeUserAgent } from './platform-ua';
 import { installPageUnloadSignal, isPageUnloading } from './page-unload-signal';
@@ -26,7 +36,7 @@ declare global {
   var __WM_CHUNK_OWNERSHIP__: Record<string, number> | undefined;
 }
 
-type SentryNs = typeof import('@sentry/browser');
+type SentryNs = SentryClient;
 
 // Known third-party hosts fetched by MapLibre (tiles, styles, glyphs, sprites).
 // Hosts whose `Failed to fetch (<host>)` errors are suppressed in beforeSend.
@@ -436,7 +446,6 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       /Response cannot have a body with the given status/, // Safari: Response constructor with 204/304 + body
       /ClerkJS: Network error/, // Clerk SDK transient network failures on user devices
       /^ClerkJS: Response: needs_(?:first|second)_factor\b/, // Clerk SDK auth-flow branch not yet supported; SDK-internal limitation, not our code — WORLDMONITOR-Q1. Narrow to the observed `needs_*_factor` family so future actionable `ClerkJS: Response: <something>` errors (e.g. misconfigured redirect URI) still surface.
-      /\[clerk\] failed to load/, // Clerk SDK failed to load its own UI chunk from clerk.worldmonitor.app — SDK-internal load failure, not our code (WORLDMONITOR-??: Yandex Browser 26.4).
       /doesn't provide an export named/, // stale cached chunk after deploy references removed export
       /Possible side-effect in debug-evaluate/, // Chrome DevTools internal EvalError
       /ConvexError: CONFLICT/, // Expected OCC rejection on concurrent preference saves
@@ -506,6 +515,16 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
         event.tags?.kind === undefined
         && (event.exception?.values?.[0]?.type === 'TypeError' || msg.startsWith('TypeError: '))
         && /^(?:TypeError: )?Load failed( \(.*\))?$/.test(msg)
+      ) return null;
+      // Clerk UMD script load failure or timeout, relocated from `ignoreErrors`.
+      // Anchored to Clerk's `/npm/@clerk/` script path and gated on
+      // `tags.kind === undefined` so passive/unowned loads stay suppressed while
+      // interactive Sign In / Create Account clicks claimed with
+      // `tags.kind = 'auth_surface_failed'` survive (see
+      // docs/solutions/logic-errors/a-suppression-layer-above-beforesend-cannot-see-your-ownership-tag.md).
+      if (
+        event.tags?.kind === undefined
+        && /^(?:(?:Error|TimeoutError): )?\[clerk\] (?:failed to load|timed out loading) https:\/\/[^\s]+\/npm\/@clerk\//.test(msg)
       ) return null;
       const frames = event.exception?.values?.[0]?.stacktrace?.frames ?? [];
       // Chunks whose code is entirely third-party. `beforeSend` runs in the
@@ -592,8 +611,12 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       // the allowlist itself is the load-bearing safety (#6746).
       const isHostScopedFetchFailure = excType === 'TypeError'
         && /^(?:TypeError: )?(?:Failed to fetch|NetworkError when attempting to fetch resource\.?) \([^)]+\)$/.test(msg);
+      // `Uncaught TypeError: ...` typed as a plain `Error` is how WebKit forwards an
+      // uncaught throw from a Worker to the page's onerror. WORLDMONITOR-19D: a
+      // NetCast TV browser without `String.prototype.replaceAll` crashing inside
+      // the maplibre-gl worker chunk. The vendor-frame gate below still decides.
       if (!isHostScopedFetchFailure
-          && (excType === 'TypeError' || excType === 'RangeError' || /^(?:TypeError|RangeError):/.test(msg))
+          && (excType === 'TypeError' || excType === 'RangeError' || /^(?:Uncaught )?(?:TypeError|RangeError):/.test(msg))
           && frames.length > 0) {
         if (nonInfraFrames.length > 0 && nonInfraFrames.every(f => /\/(map|maplibre|deck-stack)-[A-Za-z0-9_-]+\.js/.test(f.filename ?? ''))) return null;
       }
@@ -1018,7 +1041,7 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       // path. The fire-and-forget variant theme import is consumed and
       // re-reported at warning level by bootstrap/variant-theme.ts.
       const preloadCssUrl = msg.match(
-        /^(?:Error: )?Unable to preload CSS for ((?:https?:\/\/[^\s'")]+)?\/assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.css)$/,
+        /^(?:Error: )?Unable to preload CSS for ((?:https?:\/\/[^\s'")]+)?\/assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.css(?:\?[^\s'"]*)?)$/,
       )?.[1];
       if (preloadCssUrl && isOwnedAssetUrl(preloadCssUrl)) return null;
       // Stale-chunk-after-deploy: modulepreload / dynamic import failures arrive with no
@@ -1375,7 +1398,14 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
 
 export async function loadAndInitSentry(): Promise<SentryNs> {
   installPageUnloadSignal();
-  const ns = await import('@sentry/browser');
-  ns.init(buildSentryInitOptions());
-  return ns;
+  init(buildSentryInitOptions());
+  return {
+    addBreadcrumb,
+    addEventProcessor,
+    captureEvent,
+    captureException,
+    captureMessage,
+    init,
+    setUser,
+  };
 }

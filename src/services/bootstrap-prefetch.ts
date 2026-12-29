@@ -1,4 +1,5 @@
 import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
+import { isShellBriefWanted, paintShellWorldBriefFromResponse } from '@/bootstrap/shell-world-brief';
 
 /**
  * Starts the fast bootstrap tier from the dashboard entry script, before the
@@ -6,7 +7,8 @@ import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
  * instead of issuing its own, so the first dashboard data no longer waits
  * behind the largest chunk on the page.
  *
- * Kept free of bootstrap.ts imports so the entry chunk only gains this file.
+ * Kept free of bootstrap.ts imports so the entry chunk only gains this file
+ * and the shell brief painter.
  */
 
 const FAST_TIER_PATH = '/api/bootstrap?tier=fast&public=1';
@@ -38,8 +40,30 @@ export function primeBootstrapFastTier(): void {
   // The adopter observes the rejection; this branch only keeps an unadopted
   // failure from surfacing as an unhandled rejection.
   const entry: PrimedTier = { url, startedAt, respondedAt: null, response, controller };
-  response.then(() => { entry.respondedAt = performance.now(); }, () => undefined);
+  response.then((resp) => {
+    entry.respondedAt = performance.now();
+    paintShellBriefFrom(resp);
+  }, () => undefined);
   primed = entry;
+}
+
+/**
+ * The App reads this response only once its init runs, then replaces the boot
+ * skeleton in the same pass, so the World Brief would never reach the shell.
+ * Clone it now, before the adopter consumes the body (this handler is attached
+ * first), and paint from the copy. The painter ships in the entry chunk: a
+ * lazy chunk queues behind the App chunk and lands after the skeleton is gone.
+ */
+function paintShellBriefFrom(resp: Response): void {
+  if (!resp.ok || !isShellBriefWanted()) return;
+  let copy: Response;
+  try {
+    copy = resp.clone();
+  } catch {
+    return;
+  }
+  paintShellWorldBriefFromResponse(copy)
+    .catch(() => { /* the hydrated panel still paints the brief */ });
 }
 
 /**

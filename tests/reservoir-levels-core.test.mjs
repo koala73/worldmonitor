@@ -285,6 +285,19 @@ describe('pass merge', () => {
     assert.deepEqual(mergePasses([b], [a]), once);
   });
 
+  it('orders stored and incoming pass times with different ISO precision', () => {
+    const later = { ...a, rgt: 1202, time: '2026-06-01T20:00:30.000Z' };
+    assert.deepEqual(mergePasses([a], [later]), [a, later]);
+  });
+
+  it('keeps a total order when an unparseable timestamp is mixed with valid passes', () => {
+    const early = { ...a, rgt: 500, date: '2026-06-01', time: '2026-06-01T00:00:00Z' };
+    const invalid = { ...a, rgt: 300, date: 'invalid', time: 'not-a-timestamp' };
+    const late = { ...a, rgt: 100, date: '2026-06-02', time: '2026-06-02T00:00:00Z' };
+    assert.deepEqual(mergePasses([late, invalid, early], []), [early, late, invalid]);
+    assert.deepEqual(mergePasses([early, invalid, late], []), [early, late, invalid]);
+  });
+
   it('keeps the record with more segments when a pass arrives twice', () => {
     const partial = { ...a, n: 12, levelM: 320.4 };
     assert.deepEqual(mergePasses([partial], [a]), [a]);

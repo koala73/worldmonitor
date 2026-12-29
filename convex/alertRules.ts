@@ -18,10 +18,17 @@ import {
   type AlertRuleShapeCode,
   ORBITAL_SITE_ALERT_EVENT_TYPES,
   RESERVOIR_ALERT_EVENT_TYPE,
+  INTELLIGENCE_FINDING_EVENT_TYPE,
+  INCIDENT_UPDATE_EVENT_TYPE,
+  resolveRuleEnabled,
+  RULE_ENABLED_INTENTS,
+  type ResolvedRuleEnabled,
+  type RuleSaveResult,
 } from "../shared/alert-rule-shape";
-import { mergeEntitlementFeatures } from "./lib/entitlements";
+import { rowFeatures } from "./lib/entitlements";
 import { assertAlertCapabilities, freeAccountCountryUnionCount, loadAlertCapabilities } from "./lib/alertCapabilities";
 import { seedCountriesForRule } from "./lib/alertScopeSeed";
+import { ALERT_CAPABILITY_VIOLATION_CODES } from "../shared/alert-capabilities";
 
 type DigestMode = "realtime" | "daily" | "twice_daily" | "weekly";
 type Sensitivity = "all" | "high" | "critical";
@@ -131,7 +138,55 @@ async function assertAlertCapabilitiesFor(
       ),
     };
   }
+  if (
+    caps.requireCountryScope &&
+    state.enabled !== false &&
+    state.effectiveCountriesCount === 0 &&
+    state.effectiveBeatsCount === undefined
+  ) {
+    const beatRows = await ctx.db
+      .query("followedBeats")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .collect();
+    const hasBeat = beatRows.some((row) => Array.isArray(row.beats) && row.beats.length > 0);
+    if (hasBeat) {
+      state = { ...state, effectiveBeatsCount: 1 };
+    }
+  }
   assertAlertCapabilities(caps, state);
+}
+
+/**
+ * Runs the capability check for the resolved `enabled` (#10976). When the
+ * server switched alerts on for a first channel and the plan refuses the
+ * enabled rule, the rule is stored off instead and the refusal becomes the
+ * reason, so connecting a channel never fails on a rung only an enabled rule
+ * has to pass. Any other refusal still throws.
+ */
+type RuleSaveDecision<E extends boolean | undefined> = Omit<RuleSaveResult, "enabled"> & { enabled: E | boolean };
+
+async function checkResolvedEnabled<E extends boolean | undefined>(
+  resolved: ResolvedRuleEnabled<E>,
+  check: (enabled: E | boolean) => Promise<void>,
+): Promise<RuleSaveDecision<E>> {
+  try {
+    await check(resolved.enabled);
+  } catch (err) {
+    const reason = resolved.firstChannel ? capabilityRefusal(err) : null;
+    if (!reason) throw err;
+    await check(false);
+    return { enabled: false, firstChannel: "held", reason };
+  }
+  return resolved.firstChannel ? { enabled: true, firstChannel: "on" } : { enabled: resolved.enabled };
+}
+
+const enabledIntentValidator = v.union(...RULE_ENABLED_INTENTS.map((intent) => v.literal(intent)));
+
+function capabilityRefusal(err: unknown): { code: string; message: string } | null {
+  if (!(err instanceof ConvexError)) return null;
+  const data = err.data as { code?: unknown; message?: unknown } | null;
+  if (typeof data?.code !== "string" || !(ALERT_CAPABILITY_VIOLATION_CODES as readonly string[]).includes(data.code)) return null;
+  return { code: data.code, message: typeof data.message === "string" ? data.message : "" };
 }
 
 // Cross-field invariant enforcement for (digestMode, sensitivity).
@@ -283,7 +338,7 @@ function normalizeChokepoints(input: string[]): string[] {
 }
 
 /**
- * Binary Pro gate, kept ONLY for the orbital-site and reservoir rungs below.
+ * Binary Pro gate, kept ONLY for the orbital-site, reservoir and intelligence-finding rungs below.
  * Every other write path validates against the caller's alert-ladder
  * capabilities (#4273, lib/alertCapabilities.ts); orbital watched-site and
  * reservoir level alerts are not on the ladder — they are Pro-only outright,
@@ -353,6 +408,43 @@ async function assertReservoirAlertEntitlement(
   if (wantsEvent || (args.reservoirAlert?.reservoirs.length ?? 0) > 0) await assertProEntitlement(ctx, userId);
 }
 
+/** Intelligence findings are Pro-only on every writer: asking for the event type creates the rule. */
+async function assertIntelligenceFindingEntitlement(
+  ctx: MutationCtx,
+  userId: string,
+  args: { eventTypes?: string[] },
+): Promise<void> {
+  if (args.eventTypes?.includes(INTELLIGENCE_FINDING_EVENT_TYPE)) await assertProEntitlement(ctx, userId);
+}
+
+/** Incident update webhooks are Pro-only on every writer: asking for the event type creates the rule. */
+async function assertIncidentUpdateEntitlement(
+  ctx: MutationCtx,
+  userId: string,
+  args: { eventTypes?: string[] },
+): Promise<void> {
+  if (args.eventTypes?.includes(INCIDENT_UPDATE_EVENT_TYPE)) await assertProEntitlement(ctx, userId);
+}
+
+async function maybeClearAlertsEmailOptOut(
+  ctx: MutationCtx,
+  userId: string,
+  channels: readonly string[] | undefined,
+  digestMode: string | undefined,
+  enabled: boolean,
+): Promise<void> {
+  if (!enabled) return;
+  if (digestMode !== undefined && digestMode !== "realtime") return;
+  if (!Array.isArray(channels) || !channels.includes("email")) return;
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  if (user && user.alertsEmailOptOut === true) {
+    await ctx.db.patch(user._id, { alertsEmailOptOut: false });
+  }
+}
+
 export const getAlertRulesByUserId = internalQuery({
   args: { userId: v.string() },
   handler: async (ctx, args) => {
@@ -368,6 +460,7 @@ export const setAlertRulesForUser = internalMutation({
     userId: v.string(),
     variant: v.string(),
     enabled: v.boolean(),
+    enabledIntent: v.optional(enabledIntentValidator),
     eventTypes: v.array(v.string()),
     sensitivity: v.optional(sensitivityValidator),
     channels: v.array(channelTypeValidator),
@@ -388,6 +481,8 @@ export const setAlertRulesForUser = internalMutation({
     assertRuleShape(args);
     await assertOrbitalAlertEntitlement(ctx, args.userId, args);
     await assertReservoirAlertEntitlement(ctx, args.userId, args);
+    await assertIntelligenceFindingEntitlement(ctx, args.userId, args);
+    await assertIncidentUpdateEntitlement(ctx, args.userId, args);
     const { userId, ...rest } = args;
     const eventTypes = dedupeStrings(rest.eventTypes);
     const channels = dedupeStrings(rest.channels);
@@ -407,7 +502,8 @@ export const setAlertRulesForUser = internalMutation({
     const normalizedCountries = rest.countries !== undefined
       ? normalizeCountries(rest.countries)
       : undefined;
-    if (rest.enforceEntitlement) {
+    const result = await checkResolvedEnabled(resolveRuleEnabled(rest.enabled, rest.enabledIntent, existing, channels), async (enabled) => {
+      if (!rest.enforceEntitlement) return;
       // Validate only what this call writes — see the sister comment in
       // setNotificationConfigForUser. `channels` is a required arg here, so
       // it is always judged; sensitivity only when sent (or on insert, where
@@ -419,16 +515,17 @@ export const setAlertRulesForUser = internalMutation({
         ...(rest.aiDigestEnabled !== undefined ? { aiDigestEnabled: rest.aiDigestEnabled } : {}),
         // Whole-rule view for the worldwide-scope check — see
         // setNotificationConfigForUser.
-        enabled: rest.enabled,
+        enabled,
         effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: existing?.digestMode,
         // Judge the union when this call writes the scope AND when it
         // re-enables a row carrying a stored scope: staging disabled variant
         // rows and enabling them without resending `countries` must not
         // skip the account-wide rung (Strix review 7).
-      }, normalizedCountries !== undefined || (rest.enabled && existing?.enabled === false)
+      }, normalizedCountries !== undefined || (enabled && existing?.enabled === false)
         ? { variant: rest.variant, countries: normalizedCountries ?? existing?.countries ?? [] }
         : undefined);
-    }
+    });
     const normalizedTickers = rest.tickers !== undefined
       ? normalizeTickers(rest.tickers)
       : undefined;
@@ -439,7 +536,7 @@ export const setAlertRulesForUser = internalMutation({
     const now = Date.now();
     if (existing) {
       const patch: Record<string, unknown> = {
-        enabled: rest.enabled,
+        enabled: result.enabled,
         eventTypes,
         channels,
         updatedAt: now,
@@ -459,7 +556,7 @@ export const setAlertRulesForUser = internalMutation({
       await ctx.db.insert("alertRules", {
         userId,
         variant: rest.variant,
-        enabled: rest.enabled,
+        enabled: result.enabled,
         eventTypes,
         sensitivity: pair.sensitivity,
         channels,
@@ -472,6 +569,8 @@ export const setAlertRulesForUser = internalMutation({
         updatedAt: now,
       });
     }
+    await maybeClearAlertsEmailOptOut(ctx, userId, channels, pair.digestMode, result.enabled);
+    return result;
   },
 });
 
@@ -541,6 +640,10 @@ export const setDigestSettingsForUser = internalMutation({
       existing: existing ?? undefined,
     });
     assertCompatibleDeliveryMode(pair);
+    // A first save in realtime mode has no channel to deliver to, so it must
+    // not create a rule the relay treats as a subscription (#10976). A digest
+    // cadence is not a realtime subscription, so it is still saved enabled.
+    const ruleEnabled = existing?.enabled ?? pair.digestMode !== "realtime";
 
     const now = Date.now();
     const normalizedCountries = countries !== undefined
@@ -548,18 +651,17 @@ export const setDigestSettingsForUser = internalMutation({
       : undefined;
     if (enforceEntitlement) {
       // `digestMode` is a required arg here, so it is always judged;
-      // countries only when sent — see setNotificationConfigForUser. A
-      // countries write also carries the effective enabled state so the
-      // worldwide-scope rung fires for `[]` on an enabled row, exactly as the
-      // sibling mutations judge it (CodeRabbit review, 2026-11-14).
+      // countries only when sent — see setNotificationConfigForUser. Always
+      // pass the effective enabled state, country count, and digest mode so
+      // switching an enabled unscoped trial digest rule back to `realtime`
+      // without resending `countries` still trips ALERT_COUNTRY_SCOPE_REQUIRED.
       await assertAlertCapabilitiesFor(ctx, userId, {
         digestMode: pair.digestMode,
+        enabled: ruleEnabled,
+        effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: pair.digestMode,
         ...(normalizedCountries !== undefined
-          ? {
-              countriesCount: normalizedCountries.length,
-              enabled: existing?.enabled ?? true,
-              effectiveCountriesCount: normalizedCountries.length,
-            }
+          ? { countriesCount: normalizedCountries.length }
           : {}),
       }, normalizedCountries !== undefined
         ? { variant, countries: normalizedCountries }
@@ -572,7 +674,7 @@ export const setDigestSettingsForUser = internalMutation({
     } else {
       await assertRuleSlotAvailable(ctx, userId);
       await ctx.db.insert("alertRules", {
-        userId, variant, enabled: true, eventTypes: [], sensitivity: pair.sensitivity, channels: [],
+        userId, variant, enabled: ruleEnabled, eventTypes: [], sensitivity: pair.sensitivity, channels: [],
         ...digest, countries: normalizedCountries, updatedAt: now,
       });
     }
@@ -606,7 +708,10 @@ export const setQuietHoursForUser = internalMutation({
       const effectiveStart = rest.quietHoursStart ?? existing?.quietHoursStart;
       const effectiveEnd = rest.quietHoursEnd ?? existing?.quietHoursEnd;
       if (effectiveStart !== undefined && effectiveEnd !== undefined && effectiveStart === effectiveEnd) {
-        throw new ConvexError("quietHoursStart and quietHoursEnd must differ (same value = no quiet window)");
+        throw new ConvexError({
+          code: "QUIET_HOURS_SAME_HOUR",
+          message: "Quiet hours need different start and end hours.",
+        });
       }
     }
 
@@ -615,6 +720,9 @@ export const setQuietHoursForUser = internalMutation({
     // rationale. resolveEffectivePair still supplies sensitivity:'critical' on fresh
     // insert (compatible by construction under the tightened rule).
     const pair = resolveEffectivePair({ existing: existing ?? undefined });
+    // A quiet-hours save chooses no channel, so a first save must not create
+    // a rule the relay treats as a realtime subscription (#10976).
+    const ruleEnabled = existing?.enabled ?? false;
 
     const now = Date.now();
     const normalizedCountries = countries !== undefined
@@ -628,16 +736,21 @@ export const setQuietHoursForUser = internalMutation({
       // (CodeRabbit review, 2026-11-14).
       await assertAlertCapabilitiesFor(ctx, userId, {
         countriesCount: normalizedCountries.length,
-        enabled: existing?.enabled ?? true,
+        enabled: ruleEnabled,
         effectiveCountriesCount: normalizedCountries.length,
+        effectiveDigestMode: existing?.digestMode,
       }, { variant: rest.variant, countries: normalizedCountries });
     }
+    // Only quietHoursEnabled is required. db.patch deletes a field passed as
+    // undefined, so an omitted window/timezone/override must stay out of the
+    // patch: a partial save keeps the stored value, as the start/end check
+    // above already assumes.
     const patch = {
       quietHoursEnabled: rest.quietHoursEnabled,
-      quietHoursStart: rest.quietHoursStart,
-      quietHoursEnd: rest.quietHoursEnd,
-      quietHoursTimezone: rest.quietHoursTimezone,
-      quietHoursOverride: rest.quietHoursOverride,
+      ...(rest.quietHoursStart !== undefined ? { quietHoursStart: rest.quietHoursStart } : {}),
+      ...(rest.quietHoursEnd !== undefined ? { quietHoursEnd: rest.quietHoursEnd } : {}),
+      ...(rest.quietHoursTimezone !== undefined ? { quietHoursTimezone: rest.quietHoursTimezone } : {}),
+      ...(rest.quietHoursOverride !== undefined ? { quietHoursOverride: rest.quietHoursOverride } : {}),
       updatedAt: now,
       ...(normalizedCountries !== undefined ? { countries: normalizedCountries } : {}),
     };
@@ -647,11 +760,49 @@ export const setQuietHoursForUser = internalMutation({
     } else {
       await assertRuleSlotAvailable(ctx, userId);
       await ctx.db.insert("alertRules", {
-        userId, variant: rest.variant, enabled: true,
+        userId, variant: rest.variant, enabled: ruleEnabled,
         eventTypes: [], sensitivity: pair.sensitivity, channels: [],
         ...patch,
       });
     }
+  },
+});
+
+/**
+ * Update only the ticker scope of a rule that is still enabled and opted in.
+ * Returns the rule's stored tickers after the call, or null when no enabled
+ * opted-in rule exists, so a client can track the scope a skipped
+ * compare-and-set left in place.
+ */
+export const syncWatchlistTickersForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    variant: v.string(),
+    tickers: v.array(v.string()),
+    expectedWatchlistTickers: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, { userId, variant, tickers, expectedWatchlistTickers }) => {
+    await assertAccountWritable(ctx, userId);
+    assertRuleShape({ variant });
+    const existing = await ctx.db.query("alertRules")
+      .withIndex("by_user_variant", (q) => q.eq("userId", userId).eq("variant", variant))
+      .unique();
+    if (!existing?.enabled || !existing.eventTypes.includes("watchlist_story_alert")) return null;
+
+    const storedTickers = normalizeTickers(existing.tickers ?? []);
+    if (expectedWatchlistTickers !== undefined) {
+      const expected = normalizeTickers(expectedWatchlistTickers);
+      const stored = new Set(storedTickers);
+      if (expected.length !== stored.size || !expected.every((ticker) => stored.has(ticker))) {
+        return { tickers: storedTickers };
+      }
+    }
+
+    // The rule's country scope and delivery mode can predate today's limits.
+    // The relay still applies delivery limits to those fields.
+    const nextTickers = normalizeTickers(tickers);
+    await ctx.db.patch(existing._id, { tickers: nextTickers, updatedAt: Date.now() });
+    return { tickers: nextTickers };
   },
 });
 
@@ -672,6 +823,7 @@ export const setNotificationConfigForUser = internalMutation({
     userId: v.string(),
     variant: v.string(),
     enabled: v.optional(v.boolean()),
+    enabledIntent: v.optional(enabledIntentValidator),
     eventTypes: v.optional(v.array(v.string())),
     sensitivity: v.optional(sensitivityValidator),
     channels: v.optional(v.array(channelTypeValidator)),
@@ -697,6 +849,8 @@ export const setNotificationConfigForUser = internalMutation({
     // needs the same gates the *ForUser paths carry.
     await assertOrbitalAlertEntitlement(ctx, args.userId, args);
     await assertReservoirAlertEntitlement(ctx, args.userId, args);
+    await assertIntelligenceFindingEntitlement(ctx, args.userId, args);
+    await assertIncidentUpdateEntitlement(ctx, args.userId, args);
     const { userId, variant } = args;
     const eventTypes = args.eventTypes !== undefined ? dedupeStrings(args.eventTypes) : undefined;
     const channels = args.channels !== undefined ? dedupeStrings(args.channels) : undefined;
@@ -761,28 +915,31 @@ export const setNotificationConfigForUser = internalMutation({
     // wider-than-plan row, so untouched stored fields are not re-judged here.
     // Delivery stays clamped to the caller's ladder either way
     // (scripts/notification-relay.cjs).
-    await assertAlertCapabilitiesFor(ctx, userId, {
-      ...(args.sensitivity !== undefined || !existing ? { sensitivity: pair.sensitivity } : {}),
-      ...(args.digestMode !== undefined || !existing ? { digestMode: pair.digestMode } : {}),
-      ...(channels !== undefined ? { channels } : {}),
-      ...(normalizedCountries !== undefined ? { countriesCount: normalizedCountries.length } : {}),
-      ...(args.aiDigestEnabled !== undefined ? { aiDigestEnabled: args.aiDigestEnabled } : {}),
-      // Whole-rule view for the worldwide-scope check (Greptile P1): an
-      // omitted or empty countries list is a worldwide rule, which the free
-      // ladder does not include. Disables stay allowed.
-      enabled: args.enabled ?? existing?.enabled ?? true,
-      effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
-      // Union also judged on a re-enable without countries — see the sister
-      // comment in setAlertRulesForUser (Strix review 7).
-    }, normalizedCountries !== undefined || (args.enabled === true && existing?.enabled === false)
-      ? { variant, countries: normalizedCountries ?? existing?.countries ?? [] }
-      : undefined);
+    const decision = await checkResolvedEnabled(resolveRuleEnabled(args.enabled, args.enabledIntent, existing, channels), (enabled) =>
+      assertAlertCapabilitiesFor(ctx, userId, {
+        ...(args.sensitivity !== undefined || !existing ? { sensitivity: pair.sensitivity } : {}),
+        ...(args.digestMode !== undefined || !existing ? { digestMode: pair.digestMode } : {}),
+        ...(channels !== undefined ? { channels } : {}),
+        ...(normalizedCountries !== undefined ? { countriesCount: normalizedCountries.length } : {}),
+        ...(args.aiDigestEnabled !== undefined ? { aiDigestEnabled: args.aiDigestEnabled } : {}),
+        // Whole-rule view for the worldwide-scope check (Greptile P1): an
+        // omitted or empty countries list is a worldwide rule, which the free
+        // ladder does not include. Disables stay allowed.
+        enabled: enabled ?? existing?.enabled ?? true,
+        effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: pair.digestMode,
+        // Union also judged on a re-enable without countries — see the sister
+        // comment in setAlertRulesForUser (Strix review 7).
+      }, normalizedCountries !== undefined || (enabled === true && existing?.enabled === false)
+        ? { variant, countries: normalizedCountries ?? existing?.countries ?? [] }
+        : undefined));
+    const result: RuleSaveResult = { ...decision, enabled: decision.enabled ?? existing?.enabled ?? true };
 
     const now = Date.now();
 
     if (existing) {
       const patch: Record<string, unknown> = { updatedAt: now };
-      if (args.enabled !== undefined) patch.enabled = args.enabled;
+      if (decision.enabled !== undefined) patch.enabled = decision.enabled;
       if (eventTypes !== undefined) patch.eventTypes = eventTypes;
       // Only patch sensitivity when caller explicitly supplied it.
       if (args.sensitivity !== undefined) patch.sensitivity = args.sensitivity;
@@ -802,7 +959,7 @@ export const setNotificationConfigForUser = internalMutation({
       await ctx.db.insert("alertRules", {
         userId,
         variant,
-        enabled: args.enabled ?? true,
+        enabled: result.enabled,
         eventTypes: eventTypes ?? [],
         sensitivity: pair.sensitivity,
         channels: channels ?? [],
@@ -818,6 +975,8 @@ export const setNotificationConfigForUser = internalMutation({
         updatedAt: now,
       });
     }
+    await maybeClearAlertsEmailOptOut(ctx, userId, channels ?? existing?.channels, pair.digestMode, result.enabled);
+    return result;
   },
 });
 
@@ -844,6 +1003,18 @@ export const getByEnabled = internalQuery({
   args: { enabled: v.boolean(), ...pageArgs },
   handler: async (ctx, args) => {
     const result = await paginateEnabledRules(ctx, args.enabled, args.cursor, args.numItems);
+    return { page: result.page, continueCursor: result.continueCursor, isDone: result.isDone };
+  },
+});
+
+/** The relay checks each candidate's local time when it drains the held queues. */
+export const getBatchOnWakeRules = internalQuery({
+  args: pageArgs,
+  handler: async (ctx, args) => {
+    const result = await ctx.db.query("alertRules")
+      .withIndex("by_enabled_quietHoursEnabled_quietHoursOverride", (q) =>
+        q.eq("enabled", true).eq("quietHoursEnabled", true).eq("quietHoursOverride", "batch_on_wake"))
+      .paginate({ cursor: args.cursor, numItems: clampPageItems(args.numItems), maximumBytesRead: RULES_PAGE_MAX_BYTES });
     return { page: result.page, continueCursor: result.continueCursor, isDone: result.isDone };
   },
 });
@@ -889,7 +1060,7 @@ export const listPaidUserIds = internalQuery({
       .paginate({ cursor: args.cursor, numItems: clampPageItems(args.numItems), maximumBytesRead: RULES_PAGE_MAX_BYTES });
     return {
       page: result.page
-        .filter((e) => (mergeEntitlementFeatures(e.planKey, e.features).tier ?? 0) >= 1)
+        .filter((e) => (rowFeatures(e, args.now).tier ?? 0) >= 1)
         .map((e) => e.userId),
       continueCursor: result.continueCursor,
       isDone: result.isDone,

@@ -59,7 +59,7 @@ type ScannerSummary = {
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const AXIOM_QUERY_URL = "https://api.axiom.co/v1/datasets/_apl?format=legacy";
+const AXIOM_QUERY_URL = "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy";
 
 const dimensionValidator = v.union(
   v.literal("api_daily_requests"),
@@ -218,12 +218,26 @@ function parseAxiomAggregateGroup(entry: unknown): AxiomAggregateRow | null {
   return { customer_id: userId, minute, usage };
 }
 
-function extractAxiomAggregateRows(buckets: Record<string, unknown>): unknown[] | null {
+function isAxiomZeroMatchPlaceholder(entry: unknown): boolean {
+  if (!isRecord(entry) || !isRecord(entry.group) ||
+    Object.keys(entry.group).length !== 0 ||
+    !Array.isArray(entry.aggregations) || entry.aggregations.length !== 1) return false;
+  const aggregation = entry.aggregations[0];
+  return isRecord(aggregation) &&
+    (aggregation.op === "count" || aggregation.op === "usage") &&
+    parseAxiomCount(aggregation.value) === 0;
+}
+
+function extractAxiomAggregateRows(
+  buckets: Record<string, unknown>,
+  allowZeroPlaceholder: boolean,
+): unknown[] | null {
   if ((buckets.series === undefined && buckets.totals === undefined) ||
     (buckets.series !== undefined && !Array.isArray(buckets.series)) ||
     (buckets.totals !== undefined && !Array.isArray(buckets.totals))) return null;
   const totals: AxiomAggregateRow[] = [];
   for (const entry of buckets.totals ?? []) {
+    if (allowZeroPlaceholder && isAxiomZeroMatchPlaceholder(entry)) continue;
     const row = parseAxiomAggregateGroup(entry);
     if (row === null) return null;
     totals.push(row);
@@ -234,8 +248,10 @@ function extractAxiomAggregateRows(buckets: Record<string, unknown>): unknown[] 
       if (!isRecord(interval) || !isAxiomDateTime(interval.startTime) ||
         !isAxiomDateTime(interval.endTime) ||
         Date.parse(interval.endTime) <= Date.parse(interval.startTime) ||
-        (interval.groups !== undefined && !Array.isArray(interval.groups))) return null;
+        // Axiom's legacy format serializes empty minute intervals as `groups: null`.
+        (interval.groups !== undefined && interval.groups !== null && !Array.isArray(interval.groups))) return null;
       for (const entry of interval.groups ?? []) {
+        if (allowZeroPlaceholder && isAxiomZeroMatchPlaceholder(entry)) continue;
         const row = parseAxiomAggregateGroup(entry);
         if (row === null) return null;
         const minute = row.minute ?? (Date.parse(interval.endTime) - Date.parse(interval.startTime) === 60_000
@@ -298,7 +314,8 @@ function extractAxiomRowSets(data: unknown): AxiomRowSet[] | null {
     if (data.buckets.series !== undefined || data.buckets.totals !== undefined) {
       if (status === null || !isNonnegativeInteger(status.rowsMatched) ||
         !isNonnegativeInteger(status.numGroups)) return null;
-      const entries = extractAxiomAggregateRows(data.buckets);
+      const allowZeroPlaceholder = status.rowsMatched === 0 && status.numGroups === 0;
+      const entries = extractAxiomAggregateRows(data.buckets, allowZeroPlaceholder);
       if (entries === null) return null;
       rowSets.push({ entries, fromMatches: false });
     }
@@ -849,6 +866,18 @@ async function scanHandler(ctx: any, args: {
       summary.recovered += result.cleared;
     }
   }
+
+  const blockedCounts = new Map<string, number>();
+  for (const b of summary.blocked) {
+    const key = `${b.dimension ?? "unknown"}:${b.reason}`;
+    blockedCounts.set(key, (blockedCounts.get(key) ?? 0) + 1);
+  }
+  const blockedSummary = blockedCounts.size === 0
+    ? "none"
+    : [...blockedCounts.entries()].map(([key, count]) => `${key}(${count})`).join(",");
+  console.log(
+    `[apiPlanLimitUsage] scan complete dryRun=${summary.dryRun} evaluated=${summary.evaluated} wouldNotify=${summary.wouldNotify} notified=${summary.notified} recovered=${summary.recovered} skipped=${summary.skipped.length} blocked=${blockedSummary}`,
+  );
 
   return summary;
 }

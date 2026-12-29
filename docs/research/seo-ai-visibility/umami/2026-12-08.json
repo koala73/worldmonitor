@@ -1,0 +1,2905 @@
+{
+  "schemaVersion": 1,
+  "snapshotId": "umami-2026-12-08",
+  "observedAt": "2026-12-08T06:25:20.467Z",
+  "source": "umami-api",
+  "window": {
+    "label": "28d",
+    "startDate": "2026-11-10",
+    "endDate": "2026-12-07"
+  },
+  "totals": {
+    "endpoint": "stats",
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-values",
+    "daysReported": 28,
+    "pageviews": 6158890,
+    "visitorDays": 319284,
+    "visits": 456686,
+    "bounceRate": 0.3408,
+    "avgVisitSeconds": 405
+  },
+  "channels": {
+    "endpoint": "metrics?type=channel",
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-values",
+    "daysReported": 28,
+    "rows": [
+      {
+        "channel": "direct",
+        "visitorDays": 224818
+      },
+      {
+        "channel": "organicSearch",
+        "visitorDays": 80073
+      },
+      {
+        "channel": "referral",
+        "visitorDays": 22226
+      },
+      {
+        "channel": "paidAds",
+        "visitorDays": 3102
+      },
+      {
+        "channel": "organicSocial",
+        "visitorDays": 1791
+      },
+      {
+        "channel": "llm",
+        "visitorDays": 306
+      },
+      {
+        "channel": "organicVideo",
+        "visitorDays": 285
+      },
+      {
+        "channel": "email",
+        "visitorDays": 15
+      }
+    ]
+  },
+  "referrers": {
+    "endpoint": "metrics?type=referrer",
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-values",
+    "daysReported": 28,
+    "domains": 763,
+    "byFamily": {
+      "chatgpt": {
+        "visitorDays": 44,
+        "domains": 1,
+        "top": [
+          {
+            "domain": "chatgpt.com",
+            "visitorDays": 44
+          }
+        ]
+      },
+      "perplexity": {
+        "visitorDays": 102,
+        "domains": 1,
+        "top": [
+          {
+            "domain": "perplexity.ai",
+            "visitorDays": 102
+          }
+        ]
+      },
+      "claude": {
+        "visitorDays": 14,
+        "domains": 1,
+        "top": [
+          {
+            "domain": "claude.ai",
+            "visitorDays": 14
+          }
+        ]
+      },
+      "copilot_bing": {
+        "visitorDays": 0,
+        "domains": 0,
+        "top": []
+      },
+      "other_ai_search": {
+        "visitorDays": 154,
+        "domains": 5,
+        "top": [
+          {
+            "domain": "gemini.google.com",
+            "visitorDays": 136
+          },
+          {
+            "domain": "l.meta.ai",
+            "visitorDays": 15
+          },
+          {
+            "domain": "chat.deepseek.com",
+            "visitorDays": 1
+          },
+          {
+            "domain": "chat.qwen.ai",
+            "visitorDays": 1
+          },
+          {
+            "domain": "poe.com",
+            "visitorDays": 1
+          }
+        ]
+      },
+      "search": {
+        "visitorDays": 80625,
+        "domains": 110,
+        "top": [
+          {
+            "domain": "google.com",
+            "visitorDays": 67683
+          },
+          {
+            "domain": "bing.com",
+            "visitorDays": 4762
+          },
+          {
+            "domain": "duckduckgo.com",
+            "visitorDays": 2722
+          },
+          {
+            "domain": "search.brave.com",
+            "visitorDays": 2623
+          },
+          {
+            "domain": "com.google.android.googlequicksearchbox",
+            "visitorDays": 1390
+          }
+        ]
+      },
+      "social": {
+        "visitorDays": 4495,
+        "domains": 24,
+        "top": [
+          {
+            "domain": "lm.facebook.com",
+            "visitorDays": 1152
+          },
+          {
+            "domain": "facebook.com",
+            "visitorDays": 657
+          },
+          {
+            "domain": "l.facebook.com",
+            "visitorDays": 598
+          },
+          {
+            "domain": "t.co",
+            "visitorDays": 509
+          },
+          {
+            "domain": "instagram.com",
+            "visitorDays": 287
+          }
+        ]
+      },
+      "internal": {
+        "visitorDays": 28925,
+        "domains": 16,
+        "top": [
+          {
+            "domain": "worldmonitor.app",
+            "visitorDays": 9691
+          },
+          {
+            "domain": "tech.worldmonitor.app",
+            "visitorDays": 8456
+          },
+          {
+            "domain": "finance.worldmonitor.app",
+            "visitorDays": 3346
+          },
+          {
+            "domain": "happy.worldmonitor.app",
+            "visitorDays": 2606
+          },
+          {
+            "domain": "energy.worldmonitor.app",
+            "visitorDays": 2584
+          }
+        ]
+      },
+      "other": {
+        "visitorDays": 7096,
+        "domains": 605,
+        "top": [
+          {
+            "domain": "github.com",
+            "visitorDays": 3359
+          },
+          {
+            "domain": "teams.public.onecdn.static.microsoft",
+            "visitorDays": 576
+          },
+          {
+            "domain": "fck-bloomberg-tradingview.fullist.dev",
+            "visitorDays": 425
+          },
+          {
+            "domain": "ntp.msn.com",
+            "visitorDays": 225
+          },
+          {
+            "domain": "checkout.dodopayments.com",
+            "visitorDays": 119
+          }
+        ]
+      }
+    },
+    "utmSources": {
+      "endpoint": "metrics?type=utmSource",
+      "availability": "available",
+      "reason": null,
+      "basis": "sum-of-daily-values",
+      "daysReported": 28,
+      "byFamily": {
+        "chatgpt": {
+          "visitorDays": 3828,
+          "sources": [
+            {
+              "source": "chatgpt.com",
+              "visitorDays": 3828
+            }
+          ]
+        },
+        "perplexity": {
+          "visitorDays": 30,
+          "sources": [
+            {
+              "source": "perplexity",
+              "visitorDays": 30
+            }
+          ]
+        },
+        "claude": {
+          "visitorDays": 0,
+          "sources": []
+        },
+        "copilot_bing": {
+          "visitorDays": 0,
+          "sources": []
+        },
+        "other_ai_search": {
+          "visitorDays": 0,
+          "sources": []
+        }
+      },
+      "top": [
+        {
+          "source": "chatgpt.com",
+          "family": "chatgpt",
+          "visitorDays": 3828
+        },
+        {
+          "source": "email",
+          "family": "other",
+          "visitorDays": 1653
+        },
+        {
+          "source": "welcome",
+          "family": "other",
+          "visitorDays": 244
+        },
+        {
+          "source": "worldmonitor",
+          "family": "other",
+          "visitorDays": 111
+        },
+        {
+          "source": "shouldseethis.com",
+          "family": "other",
+          "visitorDays": 84
+        },
+        {
+          "source": "sp_auto_dm",
+          "family": "other",
+          "visitorDays": 82
+        },
+        {
+          "source": "opensourcealternatives.to",
+          "family": "other",
+          "visitorDays": 65
+        },
+        {
+          "source": "seo-country",
+          "family": "other",
+          "visitorDays": 63
+        },
+        {
+          "source": "embed",
+          "family": "other",
+          "visitorDays": 48
+        },
+        {
+          "source": "perplexity",
+          "family": "perplexity",
+          "visitorDays": 30
+        }
+      ]
+    },
+    "referrerFamilies": {
+      "chatgpt": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 3828,
+        "referrerVisitorDays": 44,
+        "utmVisitorDays": 3828,
+        "basis": "max-of-referrer-and-utm-lower-bound"
+      },
+      "perplexity": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 102,
+        "referrerVisitorDays": 102,
+        "utmVisitorDays": 30,
+        "basis": "max-of-referrer-and-utm-lower-bound"
+      },
+      "claude": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 14,
+        "referrerVisitorDays": 14,
+        "utmVisitorDays": 0,
+        "basis": "max-of-referrer-and-utm-lower-bound"
+      },
+      "copilot_bing": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 0,
+        "referrerVisitorDays": 0,
+        "utmVisitorDays": 0,
+        "basis": "max-of-referrer-and-utm-lower-bound"
+      },
+      "other_ai_search": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 154,
+        "referrerVisitorDays": 154,
+        "utmVisitorDays": 0,
+        "basis": "max-of-referrer-and-utm-lower-bound"
+      },
+      "google_search_ai": {
+        "availability": "unavailable",
+        "reason": "Google AI Overviews and AI Mode send the same google.com referrer as web search, so a referrer cannot separate them.",
+        "visitorDays": null
+      },
+      "unknown_direct": {
+        "availability": "available",
+        "reason": null,
+        "visitorDays": 224818,
+        "source": "channel direct"
+      }
+    },
+    "top": [
+      {
+        "domain": "google.com",
+        "family": "search",
+        "visitorDays": 67683
+      },
+      {
+        "domain": "worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 9691
+      },
+      {
+        "domain": "tech.worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 8456
+      },
+      {
+        "domain": "bing.com",
+        "family": "search",
+        "visitorDays": 4762
+      },
+      {
+        "domain": "github.com",
+        "family": "other",
+        "visitorDays": 3359
+      },
+      {
+        "domain": "finance.worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 3346
+      },
+      {
+        "domain": "duckduckgo.com",
+        "family": "search",
+        "visitorDays": 2722
+      },
+      {
+        "domain": "search.brave.com",
+        "family": "search",
+        "visitorDays": 2623
+      },
+      {
+        "domain": "happy.worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 2606
+      },
+      {
+        "domain": "energy.worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 2584
+      },
+      {
+        "domain": "commodity.worldmonitor.app",
+        "family": "internal",
+        "visitorDays": 2124
+      },
+      {
+        "domain": "com.google.android.googlequicksearchbox",
+        "family": "search",
+        "visitorDays": 1390
+      },
+      {
+        "domain": "lm.facebook.com",
+        "family": "social",
+        "visitorDays": 1152
+      },
+      {
+        "domain": "facebook.com",
+        "family": "social",
+        "visitorDays": 657
+      },
+      {
+        "domain": "l.facebook.com",
+        "family": "social",
+        "visitorDays": 598
+      },
+      {
+        "domain": "teams.public.onecdn.static.microsoft",
+        "family": "other",
+        "visitorDays": 576
+      },
+      {
+        "domain": "t.co",
+        "family": "social",
+        "visitorDays": 509
+      },
+      {
+        "domain": "fck-bloomberg-tradingview.fullist.dev",
+        "family": "other",
+        "visitorDays": 425
+      },
+      {
+        "domain": "instagram.com",
+        "family": "social",
+        "visitorDays": 287
+      },
+      {
+        "domain": "youtube.com",
+        "family": "social",
+        "visitorDays": 286
+      },
+      {
+        "domain": "l.instagram.com",
+        "family": "social",
+        "visitorDays": 249
+      },
+      {
+        "domain": "ntp.msn.com",
+        "family": "other",
+        "visitorDays": 225
+      },
+      {
+        "domain": "search.yahoo.com",
+        "family": "search",
+        "visitorDays": 193
+      },
+      {
+        "domain": "ecosia.org",
+        "family": "search",
+        "visitorDays": 172
+      },
+      {
+        "domain": "m.facebook.com",
+        "family": "social",
+        "visitorDays": 167
+      }
+    ]
+  },
+  "events": {
+    "endpoint": "metrics?type=event",
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-values",
+    "daysReported": 28,
+    "outcomeMetrics": {
+      "signUps": 2202,
+      "proConversions": 145,
+      "apiActions": 71,
+      "mcpActions": 3
+    },
+    "top": [
+      {
+        "event": "panel-viewed",
+        "count": 1999851
+      },
+      {
+        "event": "gate-hit",
+        "count": 1963587
+      },
+      {
+        "event": "webmcp-registered",
+        "count": 734110
+      },
+      {
+        "event": "map-layer-toggle",
+        "count": 616928
+      },
+      {
+        "event": "live-video-attempt-failed",
+        "count": 235619
+      },
+      {
+        "event": "country-brief-opened",
+        "count": 192399
+      },
+      {
+        "event": "dashboard-first-interaction",
+        "count": 171047
+      },
+      {
+        "event": "country-selected",
+        "count": 153845
+      },
+      {
+        "event": "panel-toggle",
+        "count": 139408
+      },
+      {
+        "event": "welcome-cta",
+        "count": 119334
+      },
+      {
+        "event": "mission-picker-shown",
+        "count": 109925
+      },
+      {
+        "event": "search-used",
+        "count": 52252
+      },
+      {
+        "event": "live-video-resolved-applied",
+        "count": 44894
+      },
+      {
+        "event": "variant-switch",
+        "count": 37767
+      },
+      {
+        "event": "webcam-selected",
+        "count": 34448
+      },
+      {
+        "event": "webcam-region-filter",
+        "count": 33502
+      },
+      {
+        "event": "github-star-prompt-shown",
+        "count": 25361
+      },
+      {
+        "event": "mission-selected",
+        "count": 20844
+      },
+      {
+        "event": "settings-open",
+        "count": 18747
+      },
+      {
+        "event": "mission-picker-dismissed",
+        "count": 17223
+      },
+      {
+        "event": "search-open",
+        "count": 15047
+      },
+      {
+        "event": "layout-customize",
+        "count": 14466
+      },
+      {
+        "event": "pro-preview-viewed",
+        "count": 12651
+      },
+      {
+        "event": "live-media-idle-stopped",
+        "count": 11025
+      },
+      {
+        "event": "pwa-install-entry-shown",
+        "count": 8965
+      }
+    ]
+  },
+  "entryPages": {
+    "endpoint": "metrics/expanded?type=entry",
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-values",
+    "daysReported": 28,
+    "visits": 456738,
+    "visitorDays": 332156,
+    "pageviews": 457009,
+    "paths": 465,
+    "dashboardLaunches": 435727,
+    "byFamily": {
+      "dashboard": {
+        "visits": 278577,
+        "visitorDays": 168450,
+        "pageviews": 278841,
+        "paths": 1,
+        "top": [
+          {
+            "path": "/dashboard",
+            "visits": 278577,
+            "visitorDays": 168450,
+            "pageviews": 278841
+          }
+        ]
+      },
+      "homepage": {
+        "visits": 156879,
+        "visitorDays": 143135,
+        "pageviews": 156886,
+        "paths": 9,
+        "top": [
+          {
+            "path": "/",
+            "visits": 148595,
+            "visitorDays": 135115,
+            "pageviews": 148602
+          },
+          {
+            "path": "/fr/",
+            "visits": 4558,
+            "visitorDays": 4441,
+            "pageviews": 4558
+          },
+          {
+            "path": "/es/",
+            "visits": 1650,
+            "visitorDays": 1594,
+            "pageviews": 1650
+          },
+          {
+            "path": "/de/",
+            "visits": 941,
+            "visitorDays": 912,
+            "pageviews": 941
+          },
+          {
+            "path": "/pt/",
+            "visits": 414,
+            "visitorDays": 381,
+            "pageviews": 414
+          }
+        ]
+      },
+      "tools": {
+        "visits": 7659,
+        "visitorDays": 7434,
+        "pageviews": 7659,
+        "paths": 13,
+        "top": [
+          {
+            "path": "/tools/internet-outages/",
+            "visits": 3212,
+            "visitorDays": 3137,
+            "pageviews": 3212
+          },
+          {
+            "path": "/tools/fear-and-greed-index/",
+            "visits": 2612,
+            "visitorDays": 2505,
+            "pageviews": 2612
+          },
+          {
+            "path": "/tools/national-debt-clock/",
+            "visits": 1142,
+            "visitorDays": 1109,
+            "pageviews": 1142
+          },
+          {
+            "path": "/tools/prediction-markets/",
+            "visits": 226,
+            "visitorDays": 224,
+            "pageviews": 226
+          },
+          {
+            "path": "/tools/",
+            "visits": 129,
+            "visitorDays": 124,
+            "pageviews": 129
+          }
+        ]
+      },
+      "pricing": {
+        "visits": 4391,
+        "visitorDays": 4159,
+        "pageviews": 4391,
+        "paths": 1,
+        "top": [
+          {
+            "path": "/pro",
+            "visits": 4391,
+            "visitorDays": 4159,
+            "pageviews": 4391
+          }
+        ]
+      },
+      "crises": {
+        "visits": 3738,
+        "visitorDays": 3583,
+        "pageviews": 3738,
+        "paths": 21,
+        "top": [
+          {
+            "path": "/crises/",
+            "visits": 1467,
+            "visitorDays": 1370,
+            "pageviews": 1467
+          },
+          {
+            "path": "/monitor-the-situation/",
+            "visits": 604,
+            "visitorDays": 576,
+            "pageviews": 604
+          },
+          {
+            "path": "/crises/sahel-insurgency/",
+            "visits": 148,
+            "visitorDays": 144,
+            "pageviews": 148
+          },
+          {
+            "path": "/crises/haiti-gang-crisis/",
+            "visits": 142,
+            "visitorDays": 141,
+            "pageviews": 142
+          },
+          {
+            "path": "/crises/myanmar-civil-war/",
+            "visits": 136,
+            "visitorDays": 135,
+            "pageviews": 136
+          }
+        ]
+      },
+      "country_pages": {
+        "visits": 1960,
+        "visitorDays": 1928,
+        "pageviews": 1960,
+        "paths": 197,
+        "top": [
+          {
+            "path": "/countries/",
+            "visits": 386,
+            "visitorDays": 372,
+            "pageviews": 386
+          },
+          {
+            "path": "/country-instability-index/",
+            "visits": 247,
+            "visitorDays": 229,
+            "pageviews": 247
+          },
+          {
+            "path": "/countries/venezuela/",
+            "visits": 44,
+            "visitorDays": 44,
+            "pageviews": 44
+          },
+          {
+            "path": "/countries/iran/",
+            "visits": 38,
+            "visitorDays": 38,
+            "pageviews": 38
+          },
+          {
+            "path": "/countries/argentina/",
+            "visits": 33,
+            "visitorDays": 33,
+            "pageviews": 33
+          }
+        ]
+      },
+      "chokepoints": {
+        "visits": 1762,
+        "visitorDays": 1728,
+        "pageviews": 1762,
+        "paths": 14,
+        "top": [
+          {
+            "path": "/chokepoints/",
+            "visits": 511,
+            "visitorDays": 503,
+            "pageviews": 511
+          },
+          {
+            "path": "/chokepoints/kerch-strait/",
+            "visits": 309,
+            "visitorDays": 303,
+            "pageviews": 309
+          },
+          {
+            "path": "/chokepoints/bab-el-mandeb/",
+            "visits": 235,
+            "visitorDays": 230,
+            "pageviews": 235
+          },
+          {
+            "path": "/chokepoints/suez-canal/",
+            "visits": 202,
+            "visitorDays": 198,
+            "pageviews": 202
+          },
+          {
+            "path": "/chokepoints/panama-canal/",
+            "visits": 159,
+            "visitorDays": 154,
+            "pageviews": 159
+          }
+        ]
+      },
+      "compare": {
+        "visits": 426,
+        "visitorDays": 416,
+        "pageviews": 426,
+        "paths": 22,
+        "top": [
+          {
+            "path": "/compare/best-geopolitical-risk-dashboards/",
+            "visits": 95,
+            "visitorDays": 95,
+            "pageviews": 95
+          },
+          {
+            "path": "/compare/liveuamap-alternatives/",
+            "visits": 93,
+            "visitorDays": 91,
+            "pageviews": 93
+          },
+          {
+            "path": "/compare/mcp-servers-for-geopolitical-data/",
+            "visits": 40,
+            "visitorDays": 34,
+            "pageviews": 40
+          },
+          {
+            "path": "/compare/",
+            "visits": 30,
+            "visitorDays": 29,
+            "pageviews": 30
+          },
+          {
+            "path": "/compare/worldmonitor-vs-gdelt/",
+            "visits": 23,
+            "visitorDays": 22,
+            "pageviews": 23
+          }
+        ]
+      },
+      "sources": {
+        "visits": 400,
+        "visitorDays": 388,
+        "pageviews": 400,
+        "paths": 52,
+        "top": [
+          {
+            "path": "/sources/",
+            "visits": 204,
+            "visitorDays": 197,
+            "pageviews": 204
+          },
+          {
+            "path": "/sources/news/",
+            "visits": 37,
+            "visitorDays": 35,
+            "pageviews": 37
+          },
+          {
+            "path": "/sources/energy/",
+            "visits": 20,
+            "visitorDays": 20,
+            "pageviews": 20
+          },
+          {
+            "path": "/sources/geopolitics/",
+            "visits": 19,
+            "visitorDays": 16,
+            "pageviews": 19
+          },
+          {
+            "path": "/sources/military/",
+            "visits": 9,
+            "visitorDays": 9,
+            "pageviews": 9
+          }
+        ]
+      },
+      "research": {
+        "visits": 307,
+        "visitorDays": 304,
+        "pageviews": 307,
+        "paths": 3,
+        "top": [
+          {
+            "path": "/research/strait-of-hormuz-transit-report-2026-07/",
+            "visits": 229,
+            "visitorDays": 226,
+            "pageviews": 229
+          },
+          {
+            "path": "/accuracy/",
+            "visits": 67,
+            "visitorDays": 67,
+            "pageviews": 67
+          },
+          {
+            "path": "/research/",
+            "visits": 11,
+            "visitorDays": 11,
+            "pageviews": 11
+          }
+        ]
+      },
+      "blog": {
+        "visits": 244,
+        "visitorDays": 243,
+        "pageviews": 244,
+        "paths": 86,
+        "top": [
+          {
+            "path": "/blog/glossary/pentagon-pizza-index/",
+            "visits": 64,
+            "visitorDays": 64,
+            "pageviews": 64
+          },
+          {
+            "path": "/blog/",
+            "visits": 10,
+            "visitorDays": 10,
+            "pageviews": 10
+          },
+          {
+            "path": "/blog/posts/best-global-conflict-trackers-2026/",
+            "visits": 8,
+            "visitorDays": 8,
+            "pageviews": 8
+          },
+          {
+            "path": "/blog/posts/tracking-global-trade-routes-chokepoints-freight-costs/",
+            "visits": 6,
+            "visitorDays": 6,
+            "pageviews": 6
+          },
+          {
+            "path": "/blog/authors/elie-habib",
+            "visits": 5,
+            "visitorDays": 5,
+            "pageviews": 5
+          }
+        ]
+      },
+      "developer_mcp": {
+        "visits": 191,
+        "visitorDays": 188,
+        "pageviews": 191,
+        "paths": 32,
+        "top": [
+          {
+            "path": "/reference/coverage/",
+            "visits": 83,
+            "visitorDays": 80,
+            "pageviews": 83
+          },
+          {
+            "path": "/agent/",
+            "visits": 33,
+            "visitorDays": 33,
+            "pageviews": 33
+          },
+          {
+            "path": "/reference/changelog/page/8/",
+            "visits": 28,
+            "visitorDays": 28,
+            "pageviews": 28
+          },
+          {
+            "path": "/reference/coverage",
+            "visits": 7,
+            "visitorDays": 7,
+            "pageviews": 7
+          },
+          {
+            "path": "/reference/changelog/",
+            "visits": 5,
+            "visitorDays": 5,
+            "pageviews": 5
+          }
+        ]
+      },
+      "use_cases": {
+        "visits": 184,
+        "visitorDays": 180,
+        "pageviews": 184,
+        "paths": 13,
+        "top": [
+          {
+            "path": "/use-cases/",
+            "visits": 79,
+            "visitorDays": 77,
+            "pageviews": 79
+          },
+          {
+            "path": "/use-cases/monitor-supply-chain-disruptions/",
+            "visits": 20,
+            "visitorDays": 19,
+            "pageviews": 20
+          },
+          {
+            "path": "/use-cases/monitor-country-risk/",
+            "visits": 18,
+            "visitorDays": 17,
+            "pageviews": 18
+          },
+          {
+            "path": "/use-cases/monitor-internet-outages/",
+            "visits": 17,
+            "visitorDays": 17,
+            "pageviews": 17
+          },
+          {
+            "path": "/use-cases/verify-breaking-news/",
+            "visits": 12,
+            "visitorDays": 12,
+            "pageviews": 12
+          }
+        ]
+      },
+      "other": {
+        "visits": 20,
+        "visitorDays": 20,
+        "pageviews": 20,
+        "paths": 1,
+        "top": [
+          {
+            "path": "/unmapped",
+            "visits": 20,
+            "visitorDays": 20,
+            "pageviews": 20
+          }
+        ]
+      }
+    },
+    "top": [
+      {
+        "path": "/dashboard",
+        "family": "dashboard",
+        "visits": 278577,
+        "visitorDays": 168450,
+        "pageviews": 278841
+      },
+      {
+        "path": "/",
+        "family": "homepage",
+        "visits": 148595,
+        "visitorDays": 135115,
+        "pageviews": 148602
+      },
+      {
+        "path": "/fr/",
+        "family": "homepage",
+        "visits": 4558,
+        "visitorDays": 4441,
+        "pageviews": 4558
+      },
+      {
+        "path": "/pro",
+        "family": "pricing",
+        "visits": 4391,
+        "visitorDays": 4159,
+        "pageviews": 4391
+      },
+      {
+        "path": "/tools/internet-outages/",
+        "family": "tools",
+        "visits": 3212,
+        "visitorDays": 3137,
+        "pageviews": 3212
+      },
+      {
+        "path": "/tools/fear-and-greed-index/",
+        "family": "tools",
+        "visits": 2612,
+        "visitorDays": 2505,
+        "pageviews": 2612
+      },
+      {
+        "path": "/es/",
+        "family": "homepage",
+        "visits": 1650,
+        "visitorDays": 1594,
+        "pageviews": 1650
+      },
+      {
+        "path": "/crises/",
+        "family": "crises",
+        "visits": 1467,
+        "visitorDays": 1370,
+        "pageviews": 1467
+      },
+      {
+        "path": "/tools/national-debt-clock/",
+        "family": "tools",
+        "visits": 1142,
+        "visitorDays": 1109,
+        "pageviews": 1142
+      },
+      {
+        "path": "/de/",
+        "family": "homepage",
+        "visits": 941,
+        "visitorDays": 912,
+        "pageviews": 941
+      },
+      {
+        "path": "/monitor-the-situation/",
+        "family": "crises",
+        "visits": 604,
+        "visitorDays": 576,
+        "pageviews": 604
+      },
+      {
+        "path": "/chokepoints/",
+        "family": "chokepoints",
+        "visits": 511,
+        "visitorDays": 503,
+        "pageviews": 511
+      },
+      {
+        "path": "/pt/",
+        "family": "homepage",
+        "visits": 414,
+        "visitorDays": 381,
+        "pageviews": 414
+      },
+      {
+        "path": "/countries/",
+        "family": "country_pages",
+        "visits": 386,
+        "visitorDays": 372,
+        "pageviews": 386
+      },
+      {
+        "path": "/chokepoints/kerch-strait/",
+        "family": "chokepoints",
+        "visits": 309,
+        "visitorDays": 303,
+        "pageviews": 309
+      },
+      {
+        "path": "/country-instability-index/",
+        "family": "country_pages",
+        "visits": 247,
+        "visitorDays": 229,
+        "pageviews": 247
+      },
+      {
+        "path": "/chokepoints/bab-el-mandeb/",
+        "family": "chokepoints",
+        "visits": 235,
+        "visitorDays": 230,
+        "pageviews": 235
+      },
+      {
+        "path": "/id/",
+        "family": "homepage",
+        "visits": 235,
+        "visitorDays": 225,
+        "pageviews": 235
+      },
+      {
+        "path": "/research/strait-of-hormuz-transit-report-2026-07/",
+        "family": "research",
+        "visits": 229,
+        "visitorDays": 226,
+        "pageviews": 229
+      },
+      {
+        "path": "/tools/prediction-markets/",
+        "family": "tools",
+        "visits": 226,
+        "visitorDays": 224,
+        "pageviews": 226
+      },
+      {
+        "path": "/sources/",
+        "family": "sources",
+        "visits": 204,
+        "visitorDays": 197,
+        "pageviews": 204
+      },
+      {
+        "path": "/chokepoints/suez-canal/",
+        "family": "chokepoints",
+        "visits": 202,
+        "visitorDays": 198,
+        "pageviews": 202
+      },
+      {
+        "path": "/ja/",
+        "family": "homepage",
+        "visits": 183,
+        "visitorDays": 173,
+        "pageviews": 183
+      },
+      {
+        "path": "/chokepoints/panama-canal/",
+        "family": "chokepoints",
+        "visits": 159,
+        "visitorDays": 154,
+        "pageviews": 159
+      },
+      {
+        "path": "/ar/",
+        "family": "homepage",
+        "visits": 154,
+        "visitorDays": 147,
+        "pageviews": 154
+      }
+    ]
+  },
+  "pathPages": {
+    "endpoint": "metrics/expanded?type=path",
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-values",
+    "daysReported": 28,
+    "paths": 467,
+    "pricingViews": 13412,
+    "top": [
+      {
+        "path": "/dashboard",
+        "family": "dashboard",
+        "visits": 384696,
+        "visitorDays": 259939,
+        "pageviews": 5893753
+      },
+      {
+        "path": "/",
+        "family": "homepage",
+        "visits": 154423,
+        "visitorDays": 139433,
+        "pageviews": 215676
+      },
+      {
+        "path": "/pro",
+        "family": "pricing",
+        "visits": 11622,
+        "visitorDays": 11056,
+        "pageviews": 13412
+      },
+      {
+        "path": "/fr/",
+        "family": "homepage",
+        "visits": 4671,
+        "visitorDays": 4527,
+        "pageviews": 5256
+      },
+      {
+        "path": "/tools/internet-outages/",
+        "family": "tools",
+        "visits": 3255,
+        "visitorDays": 3180,
+        "pageviews": 3528
+      },
+      {
+        "path": "/tools/fear-and-greed-index/",
+        "family": "tools",
+        "visits": 2648,
+        "visitorDays": 2537,
+        "pageviews": 2997
+      },
+      {
+        "path": "/crises/",
+        "family": "crises",
+        "visits": 1982,
+        "visitorDays": 1849,
+        "pageviews": 2232
+      },
+      {
+        "path": "/es/",
+        "family": "homepage",
+        "visits": 1717,
+        "visitorDays": 1652,
+        "pageviews": 2057
+      },
+      {
+        "path": "/tools/national-debt-clock/",
+        "family": "tools",
+        "visits": 1153,
+        "visitorDays": 1118,
+        "pageviews": 1310
+      },
+      {
+        "path": "/monitor-the-situation/",
+        "family": "crises",
+        "visits": 976,
+        "visitorDays": 826,
+        "pageviews": 1157
+      },
+      {
+        "path": "/de/",
+        "family": "homepage",
+        "visits": 1002,
+        "visitorDays": 965,
+        "pageviews": 1142
+      },
+      {
+        "path": "/use-cases/",
+        "family": "use_cases",
+        "visits": 1019,
+        "visitorDays": 998,
+        "pageviews": 1115
+      },
+      {
+        "path": "/countries/",
+        "family": "country_pages",
+        "visits": 974,
+        "visitorDays": 947,
+        "pageviews": 1090
+      },
+      {
+        "path": "/sources/",
+        "family": "sources",
+        "visits": 948,
+        "visitorDays": 922,
+        "pageviews": 1052
+      },
+      {
+        "path": "/chokepoints/",
+        "family": "chokepoints",
+        "visits": 880,
+        "visitorDays": 859,
+        "pageviews": 1004
+      },
+      {
+        "path": "/tools/",
+        "family": "tools",
+        "visits": 480,
+        "visitorDays": 467,
+        "pageviews": 620
+      },
+      {
+        "path": "/pt/",
+        "family": "homepage",
+        "visits": 433,
+        "visitorDays": 395,
+        "pageviews": 496
+      },
+      {
+        "path": "/chokepoints/kerch-strait/",
+        "family": "chokepoints",
+        "visits": 342,
+        "visitorDays": 324,
+        "pageviews": 373
+      },
+      {
+        "path": "/accuracy/",
+        "family": "research",
+        "visits": 338,
+        "visitorDays": 333,
+        "pageviews": 362
+      },
+      {
+        "path": "/country-instability-index/",
+        "family": "country_pages",
+        "visits": 331,
+        "visitorDays": 296,
+        "pageviews": 358
+      },
+      {
+        "path": "/id/",
+        "family": "homepage",
+        "visits": 249,
+        "visitorDays": 236,
+        "pageviews": 325
+      },
+      {
+        "path": "/reference/coverage/",
+        "family": "developer_mcp",
+        "visits": 277,
+        "visitorDays": 266,
+        "pageviews": 308
+      },
+      {
+        "path": "/chokepoints/strait-of-hormuz/",
+        "family": "chokepoints",
+        "visits": 286,
+        "visitorDays": 265,
+        "pageviews": 302
+      },
+      {
+        "path": "/tools/prediction-markets/",
+        "family": "tools",
+        "visits": 266,
+        "visitorDays": 264,
+        "pageviews": 276
+      },
+      {
+        "path": "/ar/",
+        "family": "homepage",
+        "visits": 189,
+        "visitorDays": 180,
+        "pageviews": 267
+      }
+    ]
+  },
+  "landingPageOutcomes": {
+    "availability": "available",
+    "reason": null,
+    "basis": "sum-of-daily-event-data-values",
+    "byMetric": {
+      "signUps": {
+        "endpoint": "event-data/values?event=sign-up&propertyName=landingPageFamily",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "totalAttributed": 100,
+        "byFamily": {
+          "dashboard": 27,
+          "docs_zh": 1,
+          "documentation": 2,
+          "homepage": 61,
+          "pricing": 9
+        }
+      },
+      "proConversions": {
+        "endpoint": "event-data/values?event=checkout-success&propertyName=landingPageFamily",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "totalAttributed": 6,
+        "byFamily": {
+          "dashboard": 1,
+          "homepage": 3,
+          "pricing": 2
+        }
+      },
+      "apiActions": {
+        "endpoint": "event-data/values?event=api-action&propertyName=landingPageFamily",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "totalAttributed": 6,
+        "byFamily": {
+          "dashboard": 1,
+          "homepage": 1,
+          "pricing": 4
+        }
+      },
+      "mcpActions": {
+        "endpoint": "event-data/values?event=mcp-connect-success&propertyName=landingPageFamily",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "totalAttributed": 0,
+        "byFamily": {}
+      },
+      "dashboardInteractions": {
+        "endpoint": "event-data/values?event=dashboard-first-interaction&propertyName=landingPageFamily",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "totalAttributed": 7558,
+        "byFamily": {
+          "blog": 41,
+          "chokepoints": 5,
+          "compare": 3,
+          "country_pages": 4,
+          "crises": 19,
+          "dashboard": 2736,
+          "developer_mcp": 8,
+          "docs_zh": 3,
+          "documentation": 38,
+          "homepage": 4567,
+          "pricing": 115,
+          "tools": 16,
+          "use_cases": 3
+        }
+      },
+      "checkoutStarts": {
+        "endpoint": "event-data/values?event=checkout-start&propertyName=landingPageFamily",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "totalAttributed": 41,
+        "byFamily": {
+          "dashboard": 3,
+          "docs_zh": 2,
+          "documentation": 2,
+          "homepage": 14,
+          "pricing": 20
+        }
+      }
+    },
+    "byFamily": {
+      "dashboard": {
+        "visits": 278577,
+        "visitorDays": 168450,
+        "entryPageviews": 278841,
+        "dashboardInteractions": 2736,
+        "signUps": 27,
+        "checkoutStarts": 3,
+        "proConversions": 1,
+        "apiActions": 1,
+        "mcpActions": 0,
+        "signUpRate": 0.0001,
+        "proConversionRate": 0
+      },
+      "homepage": {
+        "visits": 156879,
+        "visitorDays": 143135,
+        "entryPageviews": 156886,
+        "dashboardInteractions": 4567,
+        "signUps": 61,
+        "checkoutStarts": 14,
+        "proConversions": 3,
+        "apiActions": 1,
+        "mcpActions": 0,
+        "signUpRate": 0.0004,
+        "proConversionRate": 0
+      },
+      "tools": {
+        "visits": 7659,
+        "visitorDays": 7434,
+        "entryPageviews": 7659,
+        "dashboardInteractions": 16,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "pricing": {
+        "visits": 4391,
+        "visitorDays": 4159,
+        "entryPageviews": 4391,
+        "dashboardInteractions": 115,
+        "signUps": 9,
+        "checkoutStarts": 20,
+        "proConversions": 2,
+        "apiActions": 4,
+        "mcpActions": 0,
+        "signUpRate": 0.002,
+        "proConversionRate": 0.0005
+      },
+      "crises": {
+        "visits": 3738,
+        "visitorDays": 3583,
+        "entryPageviews": 3738,
+        "dashboardInteractions": 19,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "country_pages": {
+        "visits": 1960,
+        "visitorDays": 1928,
+        "entryPageviews": 1960,
+        "dashboardInteractions": 4,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "chokepoints": {
+        "visits": 1762,
+        "visitorDays": 1728,
+        "entryPageviews": 1762,
+        "dashboardInteractions": 5,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "compare": {
+        "visits": 426,
+        "visitorDays": 416,
+        "entryPageviews": 426,
+        "dashboardInteractions": 3,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "sources": {
+        "visits": 400,
+        "visitorDays": 388,
+        "entryPageviews": 400,
+        "dashboardInteractions": 0,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "research": {
+        "visits": 307,
+        "visitorDays": 304,
+        "entryPageviews": 307,
+        "dashboardInteractions": 0,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "blog": {
+        "visits": 244,
+        "visitorDays": 243,
+        "entryPageviews": 244,
+        "dashboardInteractions": 41,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "developer_mcp": {
+        "visits": 191,
+        "visitorDays": 188,
+        "entryPageviews": 191,
+        "dashboardInteractions": 8,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "use_cases": {
+        "visits": 184,
+        "visitorDays": 180,
+        "entryPageviews": 184,
+        "dashboardInteractions": 3,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "other": {
+        "visits": 20,
+        "visitorDays": 20,
+        "entryPageviews": 20,
+        "dashboardInteractions": 0,
+        "signUps": 0,
+        "checkoutStarts": 0,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": 0,
+        "proConversionRate": 0
+      },
+      "docs_zh": {
+        "visits": 0,
+        "visitorDays": 0,
+        "entryPageviews": 0,
+        "dashboardInteractions": 3,
+        "signUps": 1,
+        "checkoutStarts": 2,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": null,
+        "proConversionRate": null
+      },
+      "documentation": {
+        "visits": 0,
+        "visitorDays": 0,
+        "entryPageviews": 0,
+        "dashboardInteractions": 38,
+        "signUps": 2,
+        "checkoutStarts": 2,
+        "proConversions": 0,
+        "apiActions": 0,
+        "mcpActions": 0,
+        "signUpRate": null,
+        "proConversionRate": null
+      }
+    }
+  },
+  "aiAttribution": {
+    "chatgpt": {
+      "signal": "utmSource=chatgpt.com",
+      "entryPages": {
+        "endpoint": "metrics/expanded?type=entry&utmSource=chatgpt.com",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "visits": 3831,
+        "visitorDays": 3725,
+        "pageviews": 3833,
+        "paths": 32,
+        "dashboardLaunches": 3517,
+        "byFamily": {
+          "homepage": {
+            "visits": 2826,
+            "visitorDays": 2741,
+            "pageviews": 2828,
+            "paths": 9,
+            "top": [
+              {
+                "path": "/",
+                "visits": 2755,
+                "visitorDays": 2672,
+                "pageviews": 2757
+              },
+              {
+                "path": "/es/",
+                "visits": 25,
+                "visitorDays": 24,
+                "pageviews": 25
+              },
+              {
+                "path": "/de/",
+                "visits": 13,
+                "visitorDays": 13,
+                "pageviews": 13
+              },
+              {
+                "path": "/fr/",
+                "visits": 11,
+                "visitorDays": 11,
+                "pageviews": 11
+              },
+              {
+                "path": "/pt/",
+                "visits": 10,
+                "visitorDays": 9,
+                "pageviews": 10
+              }
+            ]
+          },
+          "dashboard": {
+            "visits": 689,
+            "visitorDays": 674,
+            "pageviews": 689,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/dashboard",
+                "visits": 689,
+                "visitorDays": 674,
+                "pageviews": 689
+              }
+            ]
+          },
+          "tools": {
+            "visits": 213,
+            "visitorDays": 208,
+            "pageviews": 213,
+            "paths": 6,
+            "top": [
+              {
+                "path": "/tools/fear-and-greed-index/",
+                "visits": 96,
+                "visitorDays": 94,
+                "pageviews": 96
+              },
+              {
+                "path": "/tools/internet-outages/",
+                "visits": 87,
+                "visitorDays": 84,
+                "pageviews": 87
+              },
+              {
+                "path": "/tools/travel-advisory-map/",
+                "visits": 16,
+                "visitorDays": 16,
+                "pageviews": 16
+              },
+              {
+                "path": "/tools/national-debt-clock/",
+                "visits": 8,
+                "visitorDays": 8,
+                "pageviews": 8
+              },
+              {
+                "path": "/tools/prediction-markets/",
+                "visits": 4,
+                "visitorDays": 4,
+                "pageviews": 4
+              }
+            ]
+          },
+          "crises": {
+            "visits": 68,
+            "visitorDays": 67,
+            "pageviews": 68,
+            "paths": 9,
+            "top": [
+              {
+                "path": "/monitor-the-situation/",
+                "visits": 47,
+                "visitorDays": 47,
+                "pageviews": 47
+              },
+              {
+                "path": "/crises/",
+                "visits": 13,
+                "visitorDays": 12,
+                "pageviews": 13
+              },
+              {
+                "path": "/crises/myanmar-civil-war/",
+                "visits": 2,
+                "visitorDays": 2,
+                "pageviews": 2
+              },
+              {
+                "path": "/crises/how-many-wars/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              },
+              {
+                "path": "/crises/india-pakistan-conflict/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "pricing": {
+            "visits": 18,
+            "visitorDays": 18,
+            "pageviews": 18,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/pro",
+                "visits": 18,
+                "visitorDays": 18,
+                "pageviews": 18
+              }
+            ]
+          },
+          "developer_mcp": {
+            "visits": 8,
+            "visitorDays": 8,
+            "pageviews": 8,
+            "paths": 2,
+            "top": [
+              {
+                "path": "/reference/coverage/",
+                "visits": 6,
+                "visitorDays": 6,
+                "pageviews": 6
+              },
+              {
+                "path": "/agent/",
+                "visits": 2,
+                "visitorDays": 2,
+                "pageviews": 2
+              }
+            ]
+          },
+          "compare": {
+            "visits": 7,
+            "visitorDays": 7,
+            "pageviews": 7,
+            "paths": 2,
+            "top": [
+              {
+                "path": "/compare/best-geopolitical-risk-dashboards/",
+                "visits": 6,
+                "visitorDays": 6,
+                "pageviews": 6
+              },
+              {
+                "path": "/compare/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "research": {
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/accuracy/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "sources": {
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/sources/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          }
+        },
+        "top": [
+          {
+            "path": "/",
+            "family": "homepage",
+            "visits": 2755,
+            "visitorDays": 2672,
+            "pageviews": 2757
+          },
+          {
+            "path": "/dashboard",
+            "family": "dashboard",
+            "visits": 689,
+            "visitorDays": 674,
+            "pageviews": 689
+          },
+          {
+            "path": "/tools/fear-and-greed-index/",
+            "family": "tools",
+            "visits": 96,
+            "visitorDays": 94,
+            "pageviews": 96
+          },
+          {
+            "path": "/tools/internet-outages/",
+            "family": "tools",
+            "visits": 87,
+            "visitorDays": 84,
+            "pageviews": 87
+          },
+          {
+            "path": "/monitor-the-situation/",
+            "family": "crises",
+            "visits": 47,
+            "visitorDays": 47,
+            "pageviews": 47
+          },
+          {
+            "path": "/es/",
+            "family": "homepage",
+            "visits": 25,
+            "visitorDays": 24,
+            "pageviews": 25
+          },
+          {
+            "path": "/pro",
+            "family": "pricing",
+            "visits": 18,
+            "visitorDays": 18,
+            "pageviews": 18
+          },
+          {
+            "path": "/tools/travel-advisory-map/",
+            "family": "tools",
+            "visits": 16,
+            "visitorDays": 16,
+            "pageviews": 16
+          },
+          {
+            "path": "/crises/",
+            "family": "crises",
+            "visits": 13,
+            "visitorDays": 12,
+            "pageviews": 13
+          },
+          {
+            "path": "/de/",
+            "family": "homepage",
+            "visits": 13,
+            "visitorDays": 13,
+            "pageviews": 13
+          },
+          {
+            "path": "/fr/",
+            "family": "homepage",
+            "visits": 11,
+            "visitorDays": 11,
+            "pageviews": 11
+          },
+          {
+            "path": "/pt/",
+            "family": "homepage",
+            "visits": 10,
+            "visitorDays": 9,
+            "pageviews": 10
+          },
+          {
+            "path": "/tools/national-debt-clock/",
+            "family": "tools",
+            "visits": 8,
+            "visitorDays": 8,
+            "pageviews": 8
+          },
+          {
+            "path": "/compare/best-geopolitical-risk-dashboards/",
+            "family": "compare",
+            "visits": 6,
+            "visitorDays": 6,
+            "pageviews": 6
+          },
+          {
+            "path": "/reference/coverage/",
+            "family": "developer_mcp",
+            "visits": 6,
+            "visitorDays": 6,
+            "pageviews": 6
+          }
+        ]
+      },
+      "pathPages": {
+        "endpoint": "metrics/expanded?type=path&utmSource=chatgpt.com",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "paths": 34,
+        "pricingViews": 37,
+        "top": [
+          {
+            "path": "/",
+            "family": "homepage",
+            "visits": 2872,
+            "visitorDays": 2773,
+            "pageviews": 3816
+          },
+          {
+            "path": "/dashboard",
+            "family": "dashboard",
+            "visits": 779,
+            "visitorDays": 759,
+            "pageviews": 956
+          },
+          {
+            "path": "/tools/fear-and-greed-index/",
+            "family": "tools",
+            "visits": 96,
+            "visitorDays": 94,
+            "pageviews": 107
+          },
+          {
+            "path": "/tools/internet-outages/",
+            "family": "tools",
+            "visits": 87,
+            "visitorDays": 84,
+            "pageviews": 95
+          },
+          {
+            "path": "/monitor-the-situation/",
+            "family": "crises",
+            "visits": 49,
+            "visitorDays": 49,
+            "pageviews": 68
+          },
+          {
+            "path": "/es/",
+            "family": "homepage",
+            "visits": 26,
+            "visitorDays": 25,
+            "pageviews": 40
+          },
+          {
+            "path": "/pro",
+            "family": "pricing",
+            "visits": 26,
+            "visitorDays": 26,
+            "pageviews": 37
+          },
+          {
+            "path": "/tools/travel-advisory-map/",
+            "family": "tools",
+            "visits": 16,
+            "visitorDays": 16,
+            "pageviews": 25
+          },
+          {
+            "path": "/de/",
+            "family": "homepage",
+            "visits": 14,
+            "visitorDays": 14,
+            "pageviews": 21
+          },
+          {
+            "path": "/reference/coverage/",
+            "family": "developer_mcp",
+            "visits": 14,
+            "visitorDays": 14,
+            "pageviews": 16
+          },
+          {
+            "path": "/crises/",
+            "family": "crises",
+            "visits": 14,
+            "visitorDays": 13,
+            "pageviews": 15
+          },
+          {
+            "path": "/pt/",
+            "family": "homepage",
+            "visits": 11,
+            "visitorDays": 10,
+            "pageviews": 13
+          },
+          {
+            "path": "/ar/",
+            "family": "homepage",
+            "visits": 4,
+            "visitorDays": 4,
+            "pageviews": 13
+          },
+          {
+            "path": "/fr/",
+            "family": "homepage",
+            "visits": 11,
+            "visitorDays": 11,
+            "pageviews": 12
+          },
+          {
+            "path": "/chokepoints/",
+            "family": "chokepoints",
+            "visits": 5,
+            "visitorDays": 3,
+            "pageviews": 11
+          }
+        ]
+      },
+      "events": {
+        "endpoint": "metrics?type=event&utmSource=chatgpt.com",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "outcomeMetrics": {
+          "signUps": 0,
+          "proConversions": 0,
+          "apiActions": 0,
+          "mcpActions": 0
+        },
+        "top": [
+          {
+            "event": "welcome-cta",
+            "count": 2441
+          },
+          {
+            "event": "gate-hit",
+            "count": 536
+          },
+          {
+            "event": "webmcp-registered",
+            "count": 395
+          },
+          {
+            "event": "panel-viewed",
+            "count": 59
+          },
+          {
+            "event": "content-handoff",
+            "count": 43
+          },
+          {
+            "event": "pro-cta",
+            "count": 38
+          },
+          {
+            "event": "mission-picker-shown",
+            "count": 17
+          },
+          {
+            "event": "live-video-resolved-applied",
+            "count": 15
+          },
+          {
+            "event": "checkout-start",
+            "count": 3
+          },
+          {
+            "event": "dashboard-first-interaction",
+            "count": 3
+          },
+          {
+            "event": "agent-copy-command",
+            "count": 1
+          },
+          {
+            "event": "agent-docs-click",
+            "count": 1
+          },
+          {
+            "event": "agent-outbound-click",
+            "count": 1
+          },
+          {
+            "event": "checkout-auth-choice",
+            "count": 1
+          },
+          {
+            "event": "checkout-auth-shown",
+            "count": 1
+          },
+          {
+            "event": "country-brief-opened",
+            "count": 1
+          }
+        ]
+      }
+    },
+    "perplexity": {
+      "signal": "referrer=perplexity.ai",
+      "entryPages": {
+        "endpoint": "metrics/expanded?type=entry&referrer=perplexity.ai",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "visits": 100,
+        "visitorDays": 99,
+        "pageviews": 100,
+        "paths": 9,
+        "dashboardLaunches": 86,
+        "byFamily": {
+          "homepage": {
+            "visits": 74,
+            "visitorDays": 73,
+            "pageviews": 74,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/",
+                "visits": 74,
+                "visitorDays": 73,
+                "pageviews": 74
+              }
+            ]
+          },
+          "dashboard": {
+            "visits": 12,
+            "visitorDays": 12,
+            "pageviews": 12,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/dashboard",
+                "visits": 12,
+                "visitorDays": 12,
+                "pageviews": 12
+              }
+            ]
+          },
+          "crises": {
+            "visits": 6,
+            "visitorDays": 6,
+            "pageviews": 6,
+            "paths": 2,
+            "top": [
+              {
+                "path": "/monitor-the-situation/",
+                "visits": 4,
+                "visitorDays": 4,
+                "pageviews": 4
+              },
+              {
+                "path": "/crises/sahel-insurgency/",
+                "visits": 2,
+                "visitorDays": 2,
+                "pageviews": 2
+              }
+            ]
+          },
+          "tools": {
+            "visits": 4,
+            "visitorDays": 4,
+            "pageviews": 4,
+            "paths": 2,
+            "top": [
+              {
+                "path": "/tools/fear-and-greed-index/",
+                "visits": 3,
+                "visitorDays": 3,
+                "pageviews": 3
+              },
+              {
+                "path": "/tools/internet-outages/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "country_pages": {
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/countries/chile/",
+                "visits": 2,
+                "visitorDays": 2,
+                "pageviews": 2
+              }
+            ]
+          },
+          "chokepoints": {
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/chokepoints/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "compare": {
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/compare/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          }
+        },
+        "top": [
+          {
+            "path": "/",
+            "family": "homepage",
+            "visits": 74,
+            "visitorDays": 73,
+            "pageviews": 74
+          },
+          {
+            "path": "/dashboard",
+            "family": "dashboard",
+            "visits": 12,
+            "visitorDays": 12,
+            "pageviews": 12
+          },
+          {
+            "path": "/monitor-the-situation/",
+            "family": "crises",
+            "visits": 4,
+            "visitorDays": 4,
+            "pageviews": 4
+          },
+          {
+            "path": "/tools/fear-and-greed-index/",
+            "family": "tools",
+            "visits": 3,
+            "visitorDays": 3,
+            "pageviews": 3
+          },
+          {
+            "path": "/countries/chile/",
+            "family": "country_pages",
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2
+          },
+          {
+            "path": "/crises/sahel-insurgency/",
+            "family": "crises",
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2
+          },
+          {
+            "path": "/chokepoints/",
+            "family": "chokepoints",
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1
+          },
+          {
+            "path": "/compare/",
+            "family": "compare",
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1
+          },
+          {
+            "path": "/tools/internet-outages/",
+            "family": "tools",
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1
+          }
+        ]
+      }
+    },
+    "claude": {
+      "signal": "referrer=claude.ai",
+      "entryPages": {
+        "endpoint": "metrics/expanded?type=entry&referrer=claude.ai",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "visits": 11,
+        "visitorDays": 11,
+        "pageviews": 11,
+        "paths": 3,
+        "dashboardLaunches": 10,
+        "byFamily": {
+          "homepage": {
+            "visits": 8,
+            "visitorDays": 8,
+            "pageviews": 8,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/",
+                "visits": 8,
+                "visitorDays": 8,
+                "pageviews": 8
+              }
+            ]
+          },
+          "dashboard": {
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/dashboard",
+                "visits": 2,
+                "visitorDays": 2,
+                "pageviews": 2
+              }
+            ]
+          },
+          "compare": {
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/compare/worldmonitor-vs-acled/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          }
+        },
+        "top": [
+          {
+            "path": "/",
+            "family": "homepage",
+            "visits": 8,
+            "visitorDays": 8,
+            "pageviews": 8
+          },
+          {
+            "path": "/dashboard",
+            "family": "dashboard",
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2
+          },
+          {
+            "path": "/compare/worldmonitor-vs-acled/",
+            "family": "compare",
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1
+          }
+        ]
+      }
+    },
+    "other_ai_search": {
+      "signal": "referrer=gemini.google.com",
+      "entryPages": {
+        "endpoint": "metrics/expanded?type=entry&referrer=gemini.google.com",
+        "availability": "available",
+        "reason": null,
+        "basis": "sum-of-daily-values",
+        "daysReported": 28,
+        "visits": 138,
+        "visitorDays": 134,
+        "pageviews": 138,
+        "paths": 26,
+        "dashboardLaunches": 94,
+        "byFamily": {
+          "homepage": {
+            "visits": 86,
+            "visitorDays": 85,
+            "pageviews": 86,
+            "paths": 6,
+            "top": [
+              {
+                "path": "/",
+                "visits": 81,
+                "visitorDays": 80,
+                "pageviews": 81
+              },
+              {
+                "path": "/es/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              },
+              {
+                "path": "/fr/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              },
+              {
+                "path": "/id/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              },
+              {
+                "path": "/ja/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "crises": {
+            "visits": 18,
+            "visitorDays": 16,
+            "pageviews": 18,
+            "paths": 8,
+            "top": [
+              {
+                "path": "/crises/drc-eastern-conflict/",
+                "visits": 5,
+                "visitorDays": 3,
+                "pageviews": 5
+              },
+              {
+                "path": "/monitor-the-situation/",
+                "visits": 5,
+                "visitorDays": 5,
+                "pageviews": 5
+              },
+              {
+                "path": "/crises/",
+                "visits": 2,
+                "visitorDays": 2,
+                "pageviews": 2
+              },
+              {
+                "path": "/crises/taiwan-strait-tensions/",
+                "visits": 2,
+                "visitorDays": 2,
+                "pageviews": 2
+              },
+              {
+                "path": "/crises/haiti-gang-crisis/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "tools": {
+            "visits": 15,
+            "visitorDays": 14,
+            "pageviews": 15,
+            "paths": 2,
+            "top": [
+              {
+                "path": "/tools/fear-and-greed-index/",
+                "visits": 14,
+                "visitorDays": 13,
+                "pageviews": 14
+              },
+              {
+                "path": "/tools/internet-outages/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "dashboard": {
+            "visits": 8,
+            "visitorDays": 8,
+            "pageviews": 8,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/dashboard",
+                "visits": 8,
+                "visitorDays": 8,
+                "pageviews": 8
+              }
+            ]
+          },
+          "compare": {
+            "visits": 4,
+            "visitorDays": 4,
+            "pageviews": 4,
+            "paths": 3,
+            "top": [
+              {
+                "path": "/compare/best-geopolitical-risk-dashboards/",
+                "visits": 2,
+                "visitorDays": 2,
+                "pageviews": 2
+              },
+              {
+                "path": "/compare/chokepoint-monitoring-tools/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              },
+              {
+                "path": "/compare/liveuamap-alternatives/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "research": {
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/research/strait-of-hormuz-transit-report-2026-07/",
+                "visits": 2,
+                "visitorDays": 2,
+                "pageviews": 2
+              }
+            ]
+          },
+          "chokepoints": {
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2,
+            "paths": 2,
+            "top": [
+              {
+                "path": "/chokepoints/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              },
+              {
+                "path": "/chokepoints/suez-canal/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "blog": {
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/blog/glossary/pentagon-pizza-index/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "country_pages": {
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/countries/japan/",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          },
+          "pricing": {
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1,
+            "paths": 1,
+            "top": [
+              {
+                "path": "/pro",
+                "visits": 1,
+                "visitorDays": 1,
+                "pageviews": 1
+              }
+            ]
+          }
+        },
+        "top": [
+          {
+            "path": "/",
+            "family": "homepage",
+            "visits": 81,
+            "visitorDays": 80,
+            "pageviews": 81
+          },
+          {
+            "path": "/tools/fear-and-greed-index/",
+            "family": "tools",
+            "visits": 14,
+            "visitorDays": 13,
+            "pageviews": 14
+          },
+          {
+            "path": "/dashboard",
+            "family": "dashboard",
+            "visits": 8,
+            "visitorDays": 8,
+            "pageviews": 8
+          },
+          {
+            "path": "/crises/drc-eastern-conflict/",
+            "family": "crises",
+            "visits": 5,
+            "visitorDays": 3,
+            "pageviews": 5
+          },
+          {
+            "path": "/monitor-the-situation/",
+            "family": "crises",
+            "visits": 5,
+            "visitorDays": 5,
+            "pageviews": 5
+          },
+          {
+            "path": "/compare/best-geopolitical-risk-dashboards/",
+            "family": "compare",
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2
+          },
+          {
+            "path": "/crises/",
+            "family": "crises",
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2
+          },
+          {
+            "path": "/crises/taiwan-strait-tensions/",
+            "family": "crises",
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2
+          },
+          {
+            "path": "/research/strait-of-hormuz-transit-report-2026-07/",
+            "family": "research",
+            "visits": 2,
+            "visitorDays": 2,
+            "pageviews": 2
+          },
+          {
+            "path": "/blog/glossary/pentagon-pizza-index/",
+            "family": "blog",
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1
+          },
+          {
+            "path": "/chokepoints/",
+            "family": "chokepoints",
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1
+          },
+          {
+            "path": "/chokepoints/suez-canal/",
+            "family": "chokepoints",
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1
+          },
+          {
+            "path": "/compare/chokepoint-monitoring-tools/",
+            "family": "compare",
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1
+          },
+          {
+            "path": "/compare/liveuamap-alternatives/",
+            "family": "compare",
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1
+          },
+          {
+            "path": "/countries/japan/",
+            "family": "country_pages",
+            "visits": 1,
+            "visitorDays": 1,
+            "pageviews": 1
+          }
+        ]
+      }
+    }
+  },
+  "guardrails": [
+    "Every count is a sum of 28 daily values. Visitors are visitor-days: a returning visitor counts once per day, and channel and referrer rows overlap.",
+    "No previous window: Umami keeps 30 days of raw events, so week-over-week change comes from comparing weekly snapshots.",
+    "AI family visitor-days are the larger of the referrer count and the utm_source count, never their sum: the two aggregates cannot be joined per visit and one visit can carry both, so the figure is a lower bound.",
+    "AI landing-page and conversion slices filter each assistant by its dominant Umami signal (utmSource=chatgpt.com; referrer=perplexity.ai, claude.ai, gemini.google.com), so they are lower bounds that exclude secondary hosts or untagged visits; visits are summed daily sessions, never visitor-days.",
+    "activations remains null because Umami event totals combine completed and skipped pro-activation-exit events.",
+    "google_search_ai is unavailable, never zero: a referrer cannot separate AI Overviews and AI Mode from web search.",
+    "The credentials and session token stay in operator configuration and never reach this file."
+  ]
+}

@@ -37,6 +37,7 @@ test('OREF keeps origin and method checks ahead of canonical redirects', async (
 const OAUTH_START_ENV = {
   slack: { SLACK_CLIENT_ID: 'client', SLACK_REDIRECT_URI: 'https://worldmonitor.app/api/slack/oauth/callback' },
   discord: { DISCORD_CLIENT_ID: 'client', DISCORD_REDIRECT_URI: 'https://worldmonitor.app/api/discord/oauth/callback' },
+  notion: { NOTION_CLIENT_ID: 'client', NOTION_REDIRECT_URI: 'https://worldmonitor.app/api/notion/oauth/callback' },
 };
 
 function oauthStart(provider, { admission = null, pipeline = [{ result: 'OK' }, { result: 'OK' }], token = 'redis-token', realAdmission = false } = {}) {
@@ -61,6 +62,7 @@ function oauthStart(provider, { admission = null, pipeline = [{ result: 'OK' }, 
 }
 const slack = (options) => oauthStart('slack', options);
 const discord = (options) => oauthStart('discord', options);
+const notion = (options) => oauthStart('notion', options);
 
 test('Slack rejects foreign Origin before authentication and requires Redis token', async () => {
   const app = slack();
@@ -105,6 +107,28 @@ test('Discord admission is fail-closed and user-scoped before state writes, matc
   const response = await app.request();
   assert.equal(response.status, 200);
   assert.equal(new URL((await response.json()).oauthUrl).hostname, 'discord.com');
+  assert.equal(app.calls.limit.length, 1);
+  assert.equal(app.calls.writes.length, 1);
+});
+
+test('Notion admission is fail-closed and user-scoped before state writes, matching Slack', async () => {
+  for (const status of [429, 503]) {
+    const app = notion({ admission: new Response(null, { status }) });
+    assert.equal((await app.request()).status, status);
+    assert.equal(app.calls.writes.length, 0);
+    const options = app.calls.limit[0][2];
+    assert.equal(options.identifier, 'user-1');
+    assert.equal(options.scope, 'notion-oauth-start');
+    assert.equal(options.limit, 5);
+    assert.equal(options.window, '60 s');
+    assert.equal(options.failClosed, true);
+  }
+  const app = notion();
+  const response = await app.request();
+  assert.equal(response.status, 200);
+  const url = new URL((await response.json()).oauthUrl);
+  assert.equal(url.hostname, 'api.notion.com');
+  assert.equal(url.pathname, '/v1/oauth/authorize');
   assert.equal(app.calls.limit.length, 1);
   assert.equal(app.calls.writes.length, 1);
 });

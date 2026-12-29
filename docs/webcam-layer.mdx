@@ -80,7 +80,7 @@ The webcam layer does not hydrate marker or preview data from the bootstrap payl
 
 | Method | Route | What it feeds |
 |--------|-------|---------------|
-| `GET` | `/api/webcam/v1/list-webcams` | Map webcam markers and clusters for the current viewport; the handler reads seeded Redis geo/metadata keys and caches clustered viewport responses. |
+| `GET` | `/api/webcam/v1/list-webcams` | Map webcam markers and clusters for the current viewport; the handler reads seeded Redis geo/metadata keys through a fixed tile cache, then filters and clusters each viewport in memory. |
 | `GET` | `/api/webcam/v1/get-webcam-image` | Tooltip preview images and Windy player URLs for a selected camera; the handler calls Windy on demand and caches each webcam image lookup for 5 minutes. |
 
 ### Server-side clustering
@@ -94,7 +94,7 @@ Three cache layers work together to minimize latency and external API calls:
 | Layer | Scope | TTL | Key |
 |-------|-------|-----|-----|
 | **Redis — geo + metadata** | Seeded camera index | 24 hours | `webcam:cameras:geo:{version}`, `webcam:cameras:meta:{version}` |
-| **Redis — viewport responses** | Clustered results per map view | 24 hours | `webcam:resp:{version}:{zoom}:{quantizedBbox}` |
+| **Redis — catalog tiles** | The seeded catalog split into 72 fixed 30° tiles; never keyed by viewport or zoom | 1 hour | `webcam:tile:{version}:{col}:{row}` |
 | **Redis — image lookups** | Per-webcam image/player URLs | 5 minutes | `webcam:image:{webcamId}` |
 | **Client — image cache** | In-memory Map in browser | 9 minutes | webcamId |
 | **Client — pinned store** | localStorage (permanent) | None (user-managed) | `wm-pinned-webcams` |
@@ -103,7 +103,7 @@ Three cache layers work together to minimize latency and external API calls:
 
 On first interaction after a container start, there is a noticeable delay as caches are cold:
 
-1. **Map viewport change** → `listWebcams` RPC → server performs Redis geo search, builds clustered response, caches it. Subsequent identical viewports return instantly from Redis cache (24h TTL).
+1. **Map viewport change** → `listWebcams` RPC → server reads the catalog tiles under the viewport, then filters and clusters them in memory. When a tile is missing, one Redis geo search rebuilds all tiles for the catalog version (1h TTL). The cache size is fixed, so no viewport or zoom value can add entries.
 2. **First click on a webcam marker** → `getWebcamImage` RPC → server calls Windy API (network round-trip to external service), caches the response for 5 minutes server-side. The client also caches for 9 minutes — so re-clicking the same webcam within 9 minutes is instant with no server call.
 3. **Pinning a webcam** → the player iframe loads from Windy's CDN (another external round-trip for the embed page). This is not cached by us — the browser handles iframe caching.
 
@@ -111,7 +111,7 @@ Once caches are warm, the only external calls are for webcams not viewed in the 
 
 ### Redis data is ephemeral
 
-Redis data does not survive container rebuilds. After rebuilding the stack, the seeder (`scripts/seed-webcams.mjs`) must re-run to repopulate the geo index and metadata. Without seeded data, the webcam layer will show no markers. Viewport response caches and image caches will rebuild organically as users interact with the map.
+Redis data does not survive container rebuilds. After rebuilding the stack, the seeder (`scripts/seed-webcams.mjs`) must re-run to repopulate the geo index and metadata. Without seeded data, the webcam layer will show no markers. Catalog tiles and image caches will rebuild organically as users interact with the map.
 
 ### No automatic re-seeding (known gap)
 

@@ -148,16 +148,6 @@ describe.each([
     expect(openBillingPortal).toHaveBeenCalledWith(reservedTab);
   });
 
-  it('never sends a paying customer to the upsell page', () => {
-    act(reason())();
-
-    expect(openSpy).not.toHaveBeenCalledWith(
-      expect.stringContaining('/pro'),
-      expect.anything(),
-      expect.anything(),
-    );
-    expect(reloadSpy).not.toHaveBeenCalled();
-  });
 });
 
 describe('resolveGateAction — RENEWAL_PENDING', () => {

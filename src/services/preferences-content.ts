@@ -1,4 +1,4 @@
-import { LANGUAGES, getCurrentLanguageTag, changeLanguage, t } from '@/services/i18n';
+import { LANGUAGES, getCurrentLanguageTag, changeLanguage, getLocale, t } from '@/services/i18n';
 import { getAiFlowSettings, setAiFlowSetting, getStreamQuality, setStreamQuality, STREAM_QUALITY_OPTIONS } from '@/services/ai-flow-settings';
 import { getMapProvider, setMapProvider, MAP_PROVIDER_OPTIONS, MAP_THEME_OPTIONS, getMapTheme, setMapTheme, type MapProvider } from '@/config/basemap';
 import {
@@ -26,7 +26,7 @@ import {
   type FontScaleChangedDetail,
 } from '@/services/font-scale-settings';
 import { escapeHtml } from '@/utils/sanitize';
-import { trackLanguageChange } from '@/services/analytics';
+import { isAnalyticsOptedOut, setAnalyticsOptOut, trackLanguageChange } from '@/services/analytics';
 import { exportSettings, importSettings, type ImportResult } from '@/utils/settings-persistence';
 import { getSyncState, getLastSyncAt, syncNow, isCloudSyncEnabled } from '@/utils/cloud-prefs-sync';
 import { declareOverlay } from '@/utils/open-modal';
@@ -109,7 +109,7 @@ function updateSyncStatusUI(container: HTMLElement): void {
 
   dot.style.background = (SYNC_STATE_COLORS[state] ?? SYNC_STATE_COLORS.error) as string;
   label.textContent = SYNC_STATE_LABELS[state] ?? 'Unknown';
-  time.textContent = `Last synced: ${lastSync ? new Date(lastSync).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : 'Never'}`;
+  time.textContent = `Last synced: ${lastSync ? new Date(lastSync).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' }) : 'Never'}`;
 }
 
 function updateAiStatus(container: HTMLElement): void {
@@ -225,10 +225,9 @@ const displaySection: PreferenceSectionSpec = {
       html += `<option value="${lang.code}"${selected}>${lang.flag} ${escapeHtml(lang.label)}</option>`;
     }
     html += `</select>`;
-    if (currentLang === 'vi') {
-      html += `<div class="ai-flow-toggle-desc">${t('components.languageSelector.mapLabelsFallbackVi')}</div>`;
-    }
     html += toggleRowHtml('us-badge-anim', t('components.insights.badgeAnimLabel'), t('components.insights.badgeAnimDesc'), getAiFlowSettings().badgeAnimation);
+    html += toggleRowHtml('us-product-analytics', t('preferences.productAnalytics'), t('preferences.productAnalyticsDesc'), !isAnalyticsOptedOut());
+    html += `<div class="us-toggle-save-error" role="alert" data-product-analytics-save-error hidden>${escapeHtml(t('components.intelligenceFindings.breakingAlertsNotSaved'))}</div>`;
     return html;
   },
   onChange: {
@@ -253,6 +252,13 @@ const displaySection: PreferenceSectionSpec = {
     'us-badge-anim': (target) => {
       setAiFlowSetting('badgeAnimation', target.checked);
       return true;
+    },
+    'us-product-analytics': (target, root) => {
+      const saved = setAnalyticsOptOut(!target.checked);
+      if (!saved) target.checked = !target.checked;
+      const error = root.querySelector<HTMLElement>('[data-product-analytics-save-error]');
+      if (error) error.hidden = saved;
+      return saved;
     },
   },
   attach(root, _host, signal) {
@@ -493,7 +499,7 @@ const syncSection: PreferenceSectionSpec = {
       const syncState = getSyncState();
       const lastSync = getLastSyncAt();
       const lastSyncStr = lastSync
-        ? new Date(lastSync).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
+        ? new Date(lastSync).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' })
         : 'Never';
       html += sectionHeading('Cloud Sync');
       html += `<div class="wm-sync-status-row">
@@ -674,9 +680,10 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
       }).then(async (res) => {
         if (res.status === 429) throw new Error('rate-limit');
         if (!res.ok) throw new Error('network');
-        return res.json() as Promise<{ name?: string; description?: string; instructions?: string }>;
-      }).then((data) => {
-        if (!data.instructions) {
+        return res.json() as Promise<unknown>;
+      }).then((body) => {
+        const data = readSkillDefinition(body);
+        if (!data) {
           showImportError(errEl, 'This skill has no instructions — it may use tools only (not supported).');
           return;
         }
@@ -688,7 +695,7 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
           preview.style.display = 'block';
           (preview as HTMLElement & { _fwData?: { name: string; description: string; instructions: string } })._fwData = {
             name: data.name ?? 'Unnamed skill',
-            description: data.description ?? '',
+            description: data.description,
             instructions: data.instructions,
           };
         }
@@ -725,14 +732,19 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
       const errEl = container.querySelector<HTMLElement>('#fwJsonError');
       if (!textarea) return;
       hideImportError(errEl);
-      let parsed: { name?: string; description?: string; instructions?: string };
+      let value: unknown;
       try {
-        parsed = JSON.parse(textarea.value) as typeof parsed;
+        value = JSON.parse(textarea.value);
       } catch {
         showImportError(errEl, 'Could not parse skill definition. Paste valid JSON.');
         return;
       }
-      if (!parsed.instructions) {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        showImportError(errEl, 'Paste one skill as a JSON object, like { "name": "...", "instructions": "..." }.');
+        return;
+      }
+      const parsed = readSkillDefinition(value);
+      if (!parsed) {
         showImportError(errEl, 'This skill has no instructions — it may use tools only (not supported).');
         return;
       }
@@ -740,7 +752,7 @@ function attachFrameworkHandlers(container: HTMLElement, signal: AbortSignal): v
         saveImportedFramework({
           id: crypto.randomUUID(),
           name: parsed.name ?? 'Imported skill',
-          description: parsed.description ?? '',
+          description: parsed.description,
           systemPromptAppend: parsed.instructions,
         });
         textarea.value = '';
@@ -791,6 +803,22 @@ function renderFrameworkLibraryHtml(): string {
       ` : ''}
     </div>
   `).join('');
+}
+
+/**
+ * Reads a pasted or fetched skill. Returns null unless it is an object with
+ * non-blank text instructions; a name or description that is not text is
+ * dropped so the caller's default applies.
+ */
+function readSkillDefinition(value: unknown): { name?: string; description: string; instructions: string } | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { name, description, instructions } = value as Record<string, unknown>;
+  if (typeof instructions !== 'string' || !instructions.trim()) return null;
+  return {
+    name: typeof name === 'string' && name.trim() ? name : undefined,
+    description: typeof description === 'string' ? description : '',
+    instructions,
+  };
 }
 
 function refreshFrameworkLibrary(container: HTMLElement): void {

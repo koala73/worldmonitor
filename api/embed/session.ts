@@ -17,7 +17,7 @@ export const config = { runtime: 'edge' };
 import { getCorsHeaders } from '../_cors.js';
 import { checkEndpointRateLimit } from '../../server/_shared/rate-limit';
 import { getEntitlements, isEntitlementBackendConfigured } from '../../server/_shared/entitlement-check';
-import { embedCredentialFromHeaders, validateEmbedKey } from '../../server/_shared/embed-key';
+import { embedCredentialFromHeaders, embedParentOriginFromHeaders, validateEmbedKey } from '../../server/_shared/embed-key';
 import { mintEmbedGrant } from '../../server/_shared/embed-grant';
 import { evaluateEmbedSession } from '../../server/_shared/embed-session';
 import { lookupClerkPlan } from '../../server/auth-session';
@@ -62,6 +62,7 @@ export default async function handler(req: Request): Promise<Response> {
       mintGrant: (claims) => mintEmbedGrant(claims),
       now: () => Date.now(),
     },
+    embedParentOriginFromHeaders(stripped.headers),
   );
 
   const headers: Record<string, string> = { ...jsonHeaders };

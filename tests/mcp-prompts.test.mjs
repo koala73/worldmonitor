@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import jmespath from 'jmespath';
+import { selectOperation } from '../api/mcp/registry/_operation-groups.ts';
 
 import {
   BASE_URL,
@@ -86,6 +87,7 @@ describe('api/mcp.ts — prompts capability + JMESPath-vs-schema parity', () => 
     const expectedNames = [
       'country-view', 'country-briefing', 'energy-shock-watch', 'market-open-prep',
       'conflict-pulse', 'route-risk-check', 'freshness-audit', 'trade-exposure-check',
+      'investigate-anomaly',
     ];
     assert.equal(body.result.prompts.length, expectedNames.length, `Expected ${expectedNames.length} prompts, got ${body.result.prompts.length}`);
     const actualNames = body.result.prompts.map((p) => p.name);
@@ -303,7 +305,9 @@ describe('api/mcp.ts — prompts capability + JMESPath-vs-schema parity', () => 
           unknown, [],
           `prompt "${prompt.name}" step ${i + 1} (${step.tool}) passes arguments the tool does not declare: ${unknown.join(', ')}`,
         );
-        const required = toolByName.get(step.tool)?.inputSchema?.required ?? [];
+        const operation = selectOperation(step.tool, rendered[i], TOOL_REGISTRY);
+        assert.ok(!('error' in operation), step.tool);
+        const required = toolByName.get(operation.name).inputSchema.required;
         for (const key of required) {
           assert.ok(
             rendered[i][key] !== undefined && rendered[i][key] !== '',
@@ -417,7 +421,7 @@ describe('api/mcp.ts — prompts capability + JMESPath-vs-schema parity', () => 
 
     for (const prompt of PROMPT_REGISTRY) {
       for (const [i, step] of prompt.steps.entries()) {
-        const tool = toolByName.get(step.tool);
+        const tool = toolByName.get(selectOperation(step.tool, step.args, TOOL_REGISTRY).name);
         assert.ok(tool, `prompt "${prompt.name}" step ${i + 1}: unknown tool "${step.tool}" (covered by sibling test, but guard here too)`);
 
         // (a) Compiles.
@@ -603,6 +607,48 @@ describe('api/mcp.ts — prompts capability + JMESPath-vs-schema parity', () => 
       stale: false,
       data: { insights: { topStories: [{ primaryTitle: 'Market alert', primarySource: 'Wire', isAlert: true }] } },
     }),
+    get_investigation: () => ({
+      investigation: {
+        investigationId: 'inv-suez-ais-2026',
+        title: 'Suez northbound tanker queue divergence',
+        status: 'active',
+        domain: 'maritime',
+        forecastProbability: 0.68,
+        tripwireDeadline: 1796126400000,
+      },
+      tripwire: {
+        investigationId: 'inv-suez-ais-2026',
+        status: 'armed',
+        deadlineAt: 1796126400000,
+        condition: 'Dark AIS transits stay above 30 for 72h.',
+      },
+      sensor: {
+        sensorId: 'suez-berth-queue',
+        sourceDomain: 'feeds.example.org',
+        status: 'active',
+        pollIntervalMin: 30,
+      },
+      voteTallies: {
+        humanSignal: 4,
+        humanSlop: 1,
+        agentSignal: 1,
+        agentSlop: 0,
+      },
+      dataAvailable: true,
+    }),
+    list_investigations: () => ({
+      investigations: [
+        {
+          investigationId: 'inv-suez-ais-2026',
+          title: 'Suez northbound tanker queue divergence',
+          status: 'active',
+          domain: 'maritime',
+          forecastProbability: 0.68,
+          tripwireDeadline: 1796126400000,
+        },
+      ],
+      dataAvailable: true,
+    }),
   };
 
   // Report every array-of-objects column whose value is null/undefined on all
@@ -636,11 +682,12 @@ describe('api/mcp.ts — prompts capability + JMESPath-vs-schema parity', () => 
 
     for (const prompt of PROMPT_REGISTRY) {
       for (const [i, step] of prompt.steps.entries()) {
-        const file = FIXTURE_BY_TOOL[step.tool];
+        const operation = selectOperation(step.tool, step.args, TOOL_REGISTRY).name;
+        const file = FIXTURE_BY_TOOL[operation];
         const sources = file
           ? [{ fixture: JSON.parse(readFileSync(path.join(fixtureDir, file), 'utf8')), label: file }]
-          : FIXTURE_BUILDERS[step.tool]
-            ? [{ fixture: FIXTURE_BUILDERS[step.tool](), label: 'producer-backed fixture' }]
+          : FIXTURE_BUILDERS[operation]
+            ? [{ fixture: FIXTURE_BUILDERS[operation](), label: 'producer-backed fixture' }]
             : [];
         if (sources.length === 0) {
           uncovered.push(`prompt "${prompt.name}" step ${i + 1} (${step.tool})`);

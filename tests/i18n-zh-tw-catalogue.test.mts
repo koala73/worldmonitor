@@ -163,6 +163,8 @@ interface KeyRule {
 const EXPECTED_KEY_RULES: KeyRule[] = [
   { catalogue: 'src', path: 'popups.techEvent.days.inDays', from: '天后', to: '天後' },
   { catalogue: 'pro-test', path: 'faq.q5', from: '這隻', to: '這只' },
+  { catalogue: 'src', path: 'orbitalWatch.viewer.cloudAtPoint', from: '有云', to: '有雲' },
+  { catalogue: 'src', path: 'orbitalWatch.caption.clouded', from: '有云', to: '有雲' },
 ];
 
 /**
@@ -180,6 +182,7 @@ const EXPECTED_KEY_RULES: KeyRule[] = [
 const KEY_OVERRIDE_ALLOWED_PATHS = new Map<string, readonly string[]>([
   ['天后', []],
   ['這隻', []],
+  ['有云', []],
 ]);
 
 /** Field by field, so reordering the Python table is not a failure. */

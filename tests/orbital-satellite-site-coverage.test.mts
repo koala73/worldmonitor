@@ -272,11 +272,11 @@ describe('privacy and dark launch', () => {
     }
   });
 
-  it('leaves the satellite layer unchanged while Orbital Watch is dark', () => {
+  it('loads the satellite-sites view lazily from one place', () => {
     const globe = source('src/components/GlobeMap.ts');
-    assert.match(globe, /const positions = ORBITAL_WATCH_ENABLED \? orbitalLayerSatellites\(input\) : input;/);
-    assert.match(globe, /const pinnedCard = ORBITAL_WATCH_ENABLED && d\._kind === 'satellite';/);
-    assert.match(globe, /if \(ORBITAL_WATCH_ENABLED\) \{\s*el\.classList\.add\('osat-card'\);/);
+    assert.match(globe, /const positions = orbitalLayerSatellites\(input\);/);
+    assert.match(globe, /const pinnedCard = d\._kind === 'satellite';/);
+    assert.match(globe, /el\.classList\.add\('osat-card'\);/);
     assert.equal(globe.match(/orbital-satellite-sites-view/g)?.length, 1, 'the view loads lazily from one place');
   });
 });

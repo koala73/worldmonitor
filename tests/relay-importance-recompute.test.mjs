@@ -18,6 +18,12 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
+import {
+  capUncorroboratedLocalOptInScore,
+  createLocalOptInSourceSet,
+  effectiveImportanceTier,
+} from '../shared/country-opt-in-alert-cap.js';
+import { publisherFamilyFor } from '../shared/publisher-families.js';
 
 const { reachesRealtimeRules } = createRequire(import.meta.url)('../scripts/lib/news-story-key.cjs');
 
@@ -120,20 +126,25 @@ describe('ais-relay importanceScore publish path', () => {
 describe('relay recency for a re-headlined live blog (#10978, ADNOC)', () => {
   const start = relaySrc.indexOf('const RELAY_SCORE_WEIGHTS');
   const end = relaySrc.indexOf('\nconst CLASSIFY_VALID_LEVELS', start);
-  const tiers = JSON.parse(readFileSync(resolve(__dirname, '..', 'shared', 'source-tiers.json'), 'utf-8'));
+  const tiers = JSON.parse(readFileSync(resolve(__dirname, '..', 'scripts', 'shared', 'source-tiers.json'), 'utf-8'));
+  const optIns = JSON.parse(readFileSync(resolve(__dirname, '..', 'shared', 'country-news-opt-ins.json'), 'utf-8'));
+  const localOptIns = createLocalOptInSourceSet(tiers, optIns, publisherFamilyFor);
   const title = 'Middle East War: Iran attacks Bahrain, ADNOC vessel hit in Hormuz, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm';
   const publishedAt = Date.parse('2026-11-18T03:21:05Z');
   const firstSeen = Date.parse('2026-11-18T07:00:46.293Z');
   const queuedAt = Date.parse('2026-11-18T07:01:46.475Z');
-  const score = (recencyFrom) => {
+  const score = (recencyFrom, corroborationCount = 1) => {
     assert.ok(start > 0 && end > start, 'scoring block not found');
     const context = {
       relayGetSourceTier: (source) => tiers[source] ?? 4,
+      RELAY_LOCAL_OPT_IN_SOURCES: localOptIns,
+      relayEffectiveImportanceTier: effectiveImportanceTier,
+      relayCapUncorroboratedLocalOptInScore: capUncorroboratedLocalOptInScore,
       Date: { now: () => queuedAt }, Math, Number, String, RegExp,
     };
     vm.createContext(context);
     vm.runInContext(relaySrc.slice(start, end), context);
-    return vm.runInContext('relayComputeImportanceScore', context)('critical', 'Gulf News', 1, recencyFrom, {
+    return vm.runInContext('relayComputeImportanceScore', context)('critical', 'Gulf News', corroborationCount, recencyFrom, {
       title, classSource: 'llm', entityCorroborationCount: 0,
     });
   };
@@ -142,8 +153,10 @@ describe('relay recency for a re-headlined live blog (#10978, ADNOC)', () => {
     assert.equal(score(publishedAt), 81);
   });
 
-  it('reaches the bar from the first sighting, at the first ADNOC headline the relay saw', () => {
-    assert.equal(score(Math.max(publishedAt, firstSeen)), 83);
-    assert.ok(reachesRealtimeRules('critical', score(Math.max(publishedAt, firstSeen))));
+  it('lifts recency from the first sighting (83 lone, 86 corroborated past the global bar)', () => {
+    assert.equal(score(Math.max(publishedAt, firstSeen), 1), 83);
+    assert.equal(reachesRealtimeRules('critical', score(Math.max(publishedAt, firstSeen), 1)), false);
+    assert.equal(score(Math.max(publishedAt, firstSeen), 2), 86);
+    assert.ok(reachesRealtimeRules('critical', score(Math.max(publishedAt, firstSeen), 2)));
   });
 });

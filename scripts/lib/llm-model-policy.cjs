@@ -1,6 +1,17 @@
 'use strict';
 
-const OPENROUTER_FREE_PRIMARY_MODEL = 'google/gemma-4-26b-a4b-it:free';
+// The free chain is one model. Its provider name keeps the "-backup" suffix
+// because telemetry, stored routing policies and env overrides use that name.
+//
+// The former free primary, google/gemma-4-26b-a4b-it:free ("openrouter-free"),
+// was removed on 2026-12-20 (#12696): it answered 0 of 148 production calls in
+// 30 days, all HTTP 429 from a quota shared by every OpenRouter free user, so
+// each fallback paid a wasted round trip. No other non-NVIDIA free model worked
+// with production's request shape on 2026-12-19. Before adding a second leg,
+// confirm it answers real calls over days, not one probe.
+//
+// History of this leg:
+//
 // openai/gpt-oss-20b:free was delisted by OpenRouter — every call returned
 // HTTP 404, so the "backup" leg of the free chain had been dead weight for an
 // unknown span (observed during the 2026-08-28 newsInsights incident: the
@@ -40,7 +51,7 @@ const OPENROUTER_FREE_PRIMARY_MODEL = 'google/gemma-4-26b-a4b-it:free';
 // Keep any new user-text path off it the same way.
 //
 // tests/openrouter-free-models-live.test.mjs, run daily by
-// .github/workflows/openrouter-free-models-live.yml, fails when either free
+// .github/workflows/openrouter-free-models-live.yml, fails when the free
 // leg leaves the listing, is 14 days from its expiration_date, loses its last
 // usable endpoint, or (with a key) refuses a real completion.
 const OPENROUTER_FREE_BACKUP_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
@@ -51,6 +62,5 @@ const OPENROUTER_PROVIDER_ROUTING = {
 
 module.exports = {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 };

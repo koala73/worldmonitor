@@ -5,6 +5,7 @@ import type { CountryBriefSignals } from '@/types';
 
 const geometryMocks = vi.hoisted(() => ({
   preloadCountryGeometry: vi.fn(),
+  loaded: false,
 }));
 
 const infraMocks = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ const militaryMocks = vi.hoisted(() => ({
 vi.mock('@/services/country-geometry', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/country-geometry')>(),
   preloadCountryGeometry: () => geometryMocks.preloadCountryGeometry(),
+  isCountryGeometryLoaded: () => geometryMocks.loaded,
 }));
 
 vi.mock('@/services/related-assets', async (importOriginal) => ({
@@ -194,6 +196,7 @@ function createBriefHarness(code: string) {
 describe('CountryIntelManager infrastructure preload barrier', () => {
   beforeEach(() => {
     geometryMocks.preloadCountryGeometry.mockReset();
+    geometryMocks.loaded = false;
     infraMocks.preloadInfrastructureTables.mockReset();
     militaryMocks.preloadMilitaryBases.mockReset();
     militaryMocks.preloadMilitaryBases.mockResolvedValue([]);
@@ -245,6 +248,7 @@ describe('CountryIntelManager infrastructure preload barrier', () => {
   });
 
   it('refreshes the visible military card after lazy base data settles', async () => {
+    geometryMocks.loaded = true;
     geometryMocks.preloadCountryGeometry.mockResolvedValue(undefined);
     infraMocks.preloadInfrastructureTables.mockResolvedValue(undefined);
     const bases = deferred<[]>();

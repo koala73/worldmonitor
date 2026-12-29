@@ -1,7 +1,7 @@
 ---
 title: "Best conflict data platforms for researchers"
 description: "Compare conflict data platforms for researchers: ACLED for coded event datasets, World Monitor for live cross-domain context and API, and Liveuamap for cases."
-metaTitle: "Best conflict data platforms for researchers"
+metaTitle: "Best conflict data platforms for researchers (2026)"
 keywords: "Conflict researchers, best conflict data platforms for researchers, conflict event data, ACLED alternatives, OSINT research tools, global intelligence tools"
 audience: "Conflict researchers"
 pubDate: "2026-10-02"
@@ -109,7 +109,7 @@ For ACLED, check the [myACLED access table](https://acleddata.com/myacled-faqs) 
 
 ## Head-to-head comparisons
 
-- [World Monitor vs ACLED](/blog/vs/acled/)
-- [ACLED alternatives](/blog/alternatives/acled/)
-- [World Monitor vs Liveuamap](/blog/vs/liveuamap/)
-- [Liveuamap alternatives](/blog/alternatives/liveuamap/)
+- [World Monitor vs ACLED](/compare/worldmonitor-vs-acled/)
+- [ACLED alternatives](/compare/acled-alternatives/)
+- [World Monitor vs Liveuamap](/compare/worldmonitor-vs-liveuamap/)
+- [Liveuamap alternatives](/compare/liveuamap-alternatives/)

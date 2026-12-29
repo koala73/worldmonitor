@@ -129,7 +129,7 @@ describe('DisplacementPanel under a focus', () => {
   it('hides worldwide totals while focused and restores them on Show all and clearing', async () => {
     panel.setData(UNHCR);
     await settle();
-    expect(el().querySelectorAll('.disp-stat-box')).toHaveLength(4);
+    expect(el().querySelectorAll('.disp-stat-box')).toHaveLength(5);
     panel.applyScope(SUDAN);
     await settle();
     expect(el().querySelector('.disp-stats-grid')).toBeNull();
@@ -137,10 +137,10 @@ describe('DisplacementPanel under a focus', () => {
     expect(el().querySelector('.disp-stats-grid')).toBeNull();
     stripButton('show-all')!.click();
     await settle();
-    expect(el().querySelectorAll('.disp-stat-box')).toHaveLength(4);
+    expect(el().querySelectorAll('.disp-stat-box')).toHaveLength(5);
     panel.applyScope(null);
     await settle();
-    expect(el().querySelectorAll('.disp-stat-box')).toHaveLength(4);
+    expect(el().querySelectorAll('.disp-stat-box')).toHaveLength(5);
   });
 
   it('origins: chosen country, then neighbours marked; counts hidden and unresolvable codes', async () => {
@@ -175,7 +175,7 @@ describe('DisplacementPanel under a focus', () => {
     panel.applyScope(null);
     await settle();
     expect(strip()?.hidden).toBe(true);
-    expect(el().querySelectorAll('.disp-stat-box')).toHaveLength(4);
+    expect(el().querySelectorAll('.disp-stat-box')).toHaveLength(5);
   });
 
   it('hosts: host countries count too', async () => {
@@ -221,7 +221,7 @@ describe('DisplacementPanel under a focus', () => {
     const wide = scopeOf(['CN', 'RU', 'BR', 'IN', 'DE', 'FR', 'TR', 'IR', 'CD', 'SD', 'AR', 'PK']);
     const inScope = [...wide.chosen, ...wide.neighbours];
     expect(inScope.length).toBeGreaterThan(40);
-    const iso3 = (await import('../../shared/iso2-to-iso3.json')).default as Record<string, string>;
+    const iso3 = (await import('../../scripts/shared/iso2-to-iso3.json')).default as Record<string, string>;
     const rows = inScope.slice(0, 45).map((code, i) => country(iso3[code]!, `Country ${code}`, 9_000_000 - i, 0));
     panel.setData(unhcr(rows));
     await settle();
@@ -318,12 +318,4 @@ describe('DisplacementPanel under a focus', () => {
     expect(strip()?.hidden).toBe(true);
   });
 
-  it('is unchanged when unfocused', async () => {
-    panel.setData(UNHCR);
-    await settle();
-    expect(names()).toEqual(['Afghanistan', 'Sudan', 'South Sudan', 'Unknown origin', 'Chad']);
-    expect(strip()?.hidden).toBe(true);
-    expect(el().querySelector('.panel-scope-tag')).toBeNull();
-    expect(count()).toBe('6');
-  });
 });

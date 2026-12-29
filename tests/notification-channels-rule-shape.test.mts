@@ -125,12 +125,63 @@ describe('/api/notification-channels alert-rule shape bounds', () => {
     assert.deepEqual(relayBodies[0]!.channels, ['email', 'telegram', 'web_push']);
   });
 
+  it('forwards a guarded ticker-only repair under the current account', async () => {
+    const { mod, relayBodies } = await installDeps({ status: 200, body: { ok: true, tickers: ['MSFT'] } });
+    const update = { action: 'sync-watchlist-tickers', variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: [] };
+    const response = await mod.default(makeRequest(update), ctx);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, tickers: ['MSFT'] });
+    assert.deepEqual(relayBodies, [{ ...update, userId: 'user_shape' }]);
+  });
+
+  for (const body of [{ ok: true, tickers: null }, { ok: true }, { ok: true, tickers: [7] }]) {
+    it(`reports no stored ticker scope for relay body ${JSON.stringify(body)}`, async () => {
+      const { mod } = await installDeps({ status: 200, body });
+      const response = await mod.default(makeRequest({ action: 'sync-watchlist-tickers', variant: 'full', tickers: ['NVDA'] }), ctx);
+      assert.deepEqual(await response.json(), { ok: true, tickers: null });
+    });
+  }
+
+  for (const expectedWatchlistTickers of ['AAPL', [7]]) {
+    it(`rejects expected ticker input ${JSON.stringify(expectedWatchlistTickers)} before contacting the relay`, async () => {
+      const { mod, relayBodies } = await installDeps();
+      const response = await mod.default(makeRequest({
+        action: 'sync-watchlist-tickers', variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers,
+      }), ctx);
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: 'WATCHLIST_TICKER_SYNC_INVALID' });
+      assert.deepEqual(relayBodies, []);
+    });
+  }
+
   for (const action of ['set-alert-rules', 'set-notification-config', 'set-digest-settings', 'set-quiet-hours']) {
     it(`${action}: the relay's per-account row cap 400 passes through with its body`, async () => {
       const { mod } = await installDeps({ status: 400, body: { error: 'RULE_LIMIT_EXCEEDED', message: 'an account holds at most 6 alert rules (one per variant)' } });
       const res = await mod.default(makeRequest({ action, variant: 'full', ...base, digestMode: 'daily', quietHoursEnabled: false }), ctx);
       assert.equal(res.status, 400);
       assert.deepEqual(await res.json(), { error: 'RULE_LIMIT_EXCEEDED', message: 'an account holds at most 6 alert rules (one per variant)' });
+    });
+  }
+});
+
+describe('/api/notification-channels enabledIntent (#10976)', () => {
+  for (const action of ['set-alert-rules', 'set-notification-config']) {
+    it(`${action}: relays enabledIntent with enabled and returns the relay's first-channel decision`, async () => {
+      const decision = { ok: true, enabled: false, firstChannel: 'held', reason: { code: 'ALERT_COUNTRY_SCOPE_REQUIRED', message: 'Choose 1–3 countries.' } };
+      const { mod, relayBodies } = await installDeps({ status: 200, body: decision });
+      const res = await mod.default(makeRequest({ action, variant: 'full', enabled: false, enabledIntent: 'connect', eventTypes: [], channels: ['email'] }), ctx);
+      assert.equal(res.status, 200);
+      assert.deepEqual(await res.json(), decision);
+      assert.equal(relayBodies[0]!.enabled, false);
+      assert.equal(relayBodies[0]!.enabledIntent, 'connect');
+    });
+
+    it(`${action}: an unknown enabledIntent → 400 ENABLED_INTENT_INVALID without a relay call`, async () => {
+      const { mod, relayBodies } = await installDeps();
+      const res = await mod.default(makeRequest({ action, variant: 'full', enabled: true, enabledIntent: 'always', eventTypes: [], channels: ['email'] }), ctx);
+      assert.equal(res.status, 400);
+      assert.equal((await res.json() as { error: string }).error, 'ENABLED_INTENT_INVALID');
+      assert.deepEqual(relayBodies, []);
     });
   }
 });

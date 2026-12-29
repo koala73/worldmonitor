@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { getRpcBaseUrl } from '@/services/rpc-client';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 
 import type { ListEtfFlowsResponse } from '@/generated/client/worldmonitor/market/v1/service_client';
@@ -13,7 +13,7 @@ function formatVolume(v: number): string {
   if (Math.abs(v) >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
   if (Math.abs(v) >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
   if (Math.abs(v) >= 1e3) return `${(v / 1e3).toFixed(0)}K`;
-  return v.toLocaleString();
+  return v.toLocaleString(getLocale());
 }
 
 function flowClass(direction: string): string {
@@ -113,7 +113,7 @@ export class ETFFlowsPanel extends Panel {
     const s = d.summary || { etfCount: 0, totalVolume: 0, totalEstFlow: 0, netDirection: 'NEUTRAL', inflowCount: 0, outflowCount: 0 };
     const dirClass = `flow-${netFlowKind(s.netDirection)}`;
 
-    const rows = d.etfs.map(etf => `
+    const rows = [...d.etfs].sort((a, b) => b.volume - a.volume).map(etf => `
       <tr class="etf-row ${flowClass(etf.direction)}">
         <td class="etf-ticker">${escapeHtml(etf.ticker)}</td>
         <td class="etf-issuer">${escapeHtml(etf.issuer)}</td>

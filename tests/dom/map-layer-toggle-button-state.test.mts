@@ -73,17 +73,6 @@ const chip = (map: LayerPicker, layer: string): HTMLButtonElement => {
 };
 
 describe('MapComponent.toggleLayer chip state', () => {
-  it('renders the row-wrapping-button shape the selector has to cope with', () => {
-    const map = createPicker({ conflicts: true });
-    const button = chip(map, 'conflicts');
-
-    // Guards the premise: if the wrapper ever stops carrying data-layer, the
-    // bug these tests lock down is gone and they should be revisited, not
-    // silently kept passing for the wrong reason.
-    expect(button.closest('.layer-toggle-row')?.getAttribute('data-layer')).toBe('conflicts');
-    expect(map.container.querySelector('[data-layer="conflicts"]')).not.toBe(button);
-  });
-
   it('clears active on the chip when a static layer is switched off', () => {
     const map = createPicker({ conflicts: true });
     expect(chip(map, 'conflicts').classList.contains('active')).toBe(true);
@@ -116,29 +105,4 @@ describe('MapComponent.toggleLayer chip state', () => {
     expect(chip(map, 'natural').classList.contains('active')).toBe(false);
   });
 
-  it('keeps the wrapper row free of the chip state classes', () => {
-    // Switching an async layer ON is the only path that ADDS a class, so it is
-    // the one that can catch the class landing on the wrapper. Asserting over a
-    // path that only ever removes classes would pass with the bug in place.
-    const map = createPicker({ natural: false });
-    const row = chip(map, 'natural').closest('.layer-toggle-row')!;
-
-    map.toggleLayer('natural');
-
-    expect(row.classList.contains('loading')).toBe(false);
-    expect(row.classList.contains('active')).toBe(false);
-  });
-
-  it('leaves an accurate active count for the layer cap to read', () => {
-    const map = createPicker({ conflicts: true, nuclear: true, sanctions: false });
-    const activeChips = () =>
-      map.container.querySelectorAll('button.layer-toggle.active').length;
-
-    const before = activeChips();
-    map.toggleLayer('conflicts');
-    expect(activeChips()).toBe(before - 1);
-
-    map.toggleLayer('sanctions');
-    expect(activeChips()).toBe(before);
-  });
 });

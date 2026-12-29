@@ -16,10 +16,13 @@ import { isFeatureAvailable } from '../runtime-config';
 import { dataFreshness } from '../data-freshness';
 import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
 import { mergeCbrPolicyRate } from './cbr-policy-rate';
+import { FRED_SERIES, toFredSeries, type FredSeries } from './fred-series';
+export type { FredSeries } from './fred-series';
 import { degradedSources, toEurSpotRows, toFxStressRows, toRubQuoteRows, toUsdSpotRows, type FxPanelRows } from './fx-rates';
 import { toApiUrl } from '@/services/runtime';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { EconomicServiceClient } from '@/services/generated-rpc-clients';
+import { getLocale } from '@/utils/ui-locale';
 
 // ---- Client + Circuit Breakers ----
 
@@ -86,48 +89,6 @@ const oilStocksAnalysisBreaker = createCircuitBreaker<GetOilStocksAnalysisRespon
 // FRED -- replaces src/services/fred.ts
 // ========================================================================
 
-export interface FredSeries {
-  id: string;
-  name: string;
-  value: number | null;
-  previousValue: number | null;
-  change: number | null;
-  changePercent: number | null;
-  date: string;
-  unit: string;
-  observations: Array<{ date: string; value: number }>;
-}
-
-interface FredConfig {
-  id: string;
-  name: string;
-  unit: string;
-  precision: number;
-  scaleDivisor?: number;
-}
-
-const FRED_SERIES: FredConfig[] = [
-  { id: 'VIXCLS', name: 'VIX', unit: '', precision: 2 },
-  { id: 'BAMLH0A0HYM2', name: 'HY Spread', unit: '%', precision: 2 },
-  { id: 'ICSA', name: 'Jobless Claims', unit: '', precision: 0 },
-  { id: 'MORTGAGE30US', name: '30Y Mortgage', unit: '%', precision: 2 },
-  { id: 'FEDFUNDS', name: 'Fed Funds Rate', unit: '%', precision: 2 },
-  { id: 'T10Y2Y', name: '10Y-2Y Spread', unit: '%', precision: 2 },
-  { id: 'M2SL', name: 'M2 Supply', unit: '$T', precision: 1, scaleDivisor: 1000 },
-  { id: 'UNRATE', name: 'Unemployment', unit: '%', precision: 1 },
-  { id: 'CPIAUCSL', name: 'CPI Index', unit: '', precision: 1 },
-  { id: 'DGS10', name: '10Y Treasury', unit: '%', precision: 2 },
-  { id: 'WALCL', name: 'Fed Total Assets', unit: '$T', precision: 1, scaleDivisor: 1000 },
-];
-
-function toDisplayValue(value: number, config: FredConfig): number {
-  return value / (config.scaleDivisor ?? 1);
-}
-
-function roundValue(value: number, precision: number): number {
-  return Number(value.toFixed(precision));
-}
-
 export async function fetchFredData(): Promise<FredSeries[]> {
   if (!isFeatureAvailable('economicFred')) return [];
 
@@ -154,45 +115,7 @@ export async function fetchFredData(): Promise<FredSeries[]> {
     }
   }, emptyFredBatchFallback, { shouldCache: (r) => r.fetched > 0 });
 
-  const out: FredSeries[] = [];
-  for (const config of FRED_SERIES) {
-    const series = resp.results[config.id];
-    if (!series) continue;
-    const obs = series.observations;
-    if (!obs || obs.length === 0) continue;
-
-    if (obs.length >= 2) {
-      const latest = obs[obs.length - 1]!;
-      const previous = obs[obs.length - 2]!;
-      const latestDisplayValue = toDisplayValue(latest.value, config);
-      const previousDisplayValue = toDisplayValue(previous.value, config);
-      const change = latestDisplayValue - previousDisplayValue;
-      const changePercent = previous.value !== 0
-        ? ((latest.value - previous.value) / previous.value) * 100
-        : null;
-
-      out.push({
-        id: config.id, name: config.name,
-        value: roundValue(latestDisplayValue, config.precision),
-        previousValue: roundValue(previousDisplayValue, config.precision),
-        change: roundValue(change, config.precision),
-        changePercent: changePercent !== null ? Number(changePercent.toFixed(2)) : null,
-        date: latest.date, unit: config.unit,
-        observations: obs.slice(-30).map(o => ({ date: o.date, value: toDisplayValue(o.value, config) })),
-      });
-    } else {
-      const latest = obs[0]!;
-      const displayValue = toDisplayValue(latest.value, config);
-      out.push({
-        id: config.id, name: config.name,
-        value: roundValue(displayValue, config.precision),
-        previousValue: null, change: null, changePercent: null,
-        date: latest.date, unit: config.unit,
-        observations: obs.map(o => ({ date: o.date, value: toDisplayValue(o.value, config) })),
-      });
-    }
-  }
-  return out;
+  return toFredSeries(resp.results);
 }
 
 // ========================================================================
@@ -276,7 +199,7 @@ function getFractionDigits(value: number): number {
 
 function formatValueWithUnit(value: number, unit: string): string {
   const digits = getFractionDigits(value);
-  const formatted = value.toLocaleString('en-US', {
+  const formatted = value.toLocaleString(getLocale(), {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
@@ -621,8 +544,8 @@ function applyTechReadinessCoverage(
 export async function getTechReadinessRankings(
   countries?: string[],
 ): Promise<TechReadinessScore[]> {
-  // Fast path: bootstrap-hydrated data available on first page load
-  const hydrated = getHydratedData('techReadiness') as CachedTechReadinessScore[] | undefined;
+  // Fast path: tier hydration, else the CDN-shielded public per-key URL.
+  const hydrated = (await ensureHydrated('techReadiness')) as CachedTechReadinessScore[] | undefined;
   if (hydrated?.length) {
     return applyTechReadinessCoverage(hydrated, countries);
   }
@@ -665,10 +588,8 @@ const nationalDebtBreaker = createCircuitBreaker<GetNationalDebtResponse>({ name
 const emptyNationalDebtFallback: GetNationalDebtResponse = { entries: [], seededAt: '', unavailable: true };
 
 export async function getNationalDebtData(): Promise<GetNationalDebtResponse> {
-  const hydrated = getHydratedData('nationalDebt') as GetNationalDebtResponse | undefined;
-  if (hydrated?.entries?.length) return hydrated;
-
-  // Race all fetch paths against a hard 20s deadline so the panel never hangs.
+  // Race all fetch paths, the on-demand bootstrap read included, against one
+  // hard 20s deadline so the panel never hangs.
   return Promise.race([
     _fetchNationalDebt(),
     new Promise<GetNationalDebtResponse>(resolve =>
@@ -678,15 +599,8 @@ export async function getNationalDebtData(): Promise<GetNationalDebtResponse> {
 }
 
 async function _fetchNationalDebt(): Promise<GetNationalDebtResponse> {
-  try {
-    const resp = await fetch(toApiUrl('/api/bootstrap?keys=nationalDebt'), {
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (resp.ok) {
-      const { data } = (await resp.json()) as { data: { nationalDebt?: GetNationalDebtResponse } };
-      if (data.nationalDebt?.entries?.length) return data.nationalDebt;
-    }
-  } catch { /* fall through to RPC */ }
+  const published = (await ensureHydrated('nationalDebt')) as GetNationalDebtResponse | undefined;
+  if (published?.entries?.length) return published;
 
   // Anonymous (non-premium) users stay on the shared bootstrap copy above.
   // The RPC is free, but it serves the same seed, so a bootstrap miss would
@@ -711,16 +625,15 @@ export interface BisData {
   fetchedAt: Date;
 }
 
-export async function getBisCreditData(): Promise<GetBisCreditResponse> {
-  const hydrated = getHydratedData('bisCredit') as GetBisCreditResponse | undefined;
-  if (hydrated?.entries?.length) {
-    bisCreditBreaker.recordSuccess(hydrated);
-    return hydrated;
-  }
+async function bisCreditFetch(): Promise<GetBisCreditResponse> {
+  const hydrated = (await ensureHydrated('bisCredit')) as GetBisCreditResponse | undefined;
+  return hydrated?.entries?.length ? hydrated : client.getBisCredit({}, { signal: AbortSignal.timeout(20_000) });
+}
 
+export async function getBisCreditData(): Promise<GetBisCreditResponse> {
   try {
     return await bisCreditBreaker.execute(
-      () => client.getBisCredit({}, { signal: AbortSignal.timeout(20_000) }),
+      () => bisCreditFetch(),
       emptyBisCreditFallback,
       { shouldCache: (r) => (r.entries?.length ?? 0) > 0 },
     );
@@ -732,17 +645,6 @@ export async function getBisCreditData(): Promise<GetBisCreditResponse> {
 export async function fetchBisData(): Promise<BisData> {
   const empty: BisData = { policyRates: [], exchangeRates: [], creditToGdp: [], fetchedAt: new Date() };
 
-  const hPolicy = getHydratedData('bisPolicy') as GetBisPolicyRatesResponse | undefined;
-  const hEer = getHydratedData('bisExchange') as GetBisExchangeRatesResponse | undefined;
-  const hCredit = getHydratedData('bisCredit') as GetBisCreditResponse | undefined;
-
-  // Warm the three breakers with the accepted hydration so a later recurring
-  // fetchBisData/getBisCreditData reads them from cache instead of refetching
-  // (#7048). The same acceptance guards as the Promise.resolve fast paths
-  // below mirror each breaker's shouldCache.
-  if (hPolicy?.rates?.length) bisPolicyBreaker.recordSuccess(hPolicy);
-  if (hEer?.rates?.length) bisEerBreaker.recordSuccess(hEer);
-  if (hCredit?.entries?.length) bisCreditBreaker.recordSuccess(hCredit);
 
   // BIS WS_CBPOL has no Russia (scripts/seed-bis-data.mjs covers 12 banks and the
   // CBR is not one), so the key rate comes from its own seeder and is appended to
@@ -753,9 +655,17 @@ export async function fetchBisData(): Promise<BisData> {
 
   try {
     const [policy, eer, credit] = await Promise.all([
-      hPolicy?.rates?.length ? Promise.resolve(hPolicy) : bisPolicyBreaker.execute(() => client.getBisPolicyRates({}, { signal: AbortSignal.timeout(20_000) }), emptyBisPolicyFallback, { shouldCache: (r) => (r.rates?.length ?? 0) > 0 }),
-      hEer?.rates?.length ? Promise.resolve(hEer) : bisEerBreaker.execute(() => client.getBisExchangeRates({}, { signal: AbortSignal.timeout(20_000) }), emptyBisEerFallback, { shouldCache: (r) => (r.rates?.length ?? 0) > 0 }),
-      hCredit?.entries?.length ? Promise.resolve(hCredit) : bisCreditBreaker.execute(() => client.getBisCredit({}, { signal: AbortSignal.timeout(20_000) }), emptyBisCreditFallback, { shouldCache: (r) => (r.entries?.length ?? 0) > 0 }),
+      // Each breaker answers from its fresh cache without a request; on a miss
+      // its fetcher reads the public per-key URL before the RPC.
+      bisPolicyBreaker.execute(async () => {
+        const hydrated = (await ensureHydrated('bisPolicy')) as GetBisPolicyRatesResponse | undefined;
+        return hydrated?.rates?.length ? hydrated : client.getBisPolicyRates({}, { signal: AbortSignal.timeout(20_000) });
+      }, emptyBisPolicyFallback, { shouldCache: (r) => (r.rates?.length ?? 0) > 0 }),
+      bisEerBreaker.execute(async () => {
+        const hydrated = (await ensureHydrated('bisExchange')) as GetBisExchangeRatesResponse | undefined;
+        return hydrated?.rates?.length ? hydrated : client.getBisExchangeRates({}, { signal: AbortSignal.timeout(20_000) });
+      }, emptyBisEerFallback, { shouldCache: (r) => (r.rates?.length ?? 0) > 0 }),
+      bisCreditBreaker.execute(() => bisCreditFetch(), emptyBisCreditFallback, { shouldCache: (r) => (r.entries?.length ?? 0) > 0 }),
     ]);
     return {
       policyRates: mergeCbrPolicyRate(policy.rates, await cbrPayload),
@@ -884,15 +794,13 @@ export async function getEuGasStorageData(): Promise<GetEuGasStorageResponse> {
 export type { GetEurostatCountryDataResponse, EurostatCountryEntry };
 
 export async function getEurostatCountryData(): Promise<GetEurostatCountryDataResponse> {
-  const hydrated = getHydratedData('eurostatCountryData') as GetEurostatCountryDataResponse | undefined;
-  if (hydrated && !hydrated.unavailable && Object.keys(hydrated.countries).length > 0) {
-    eurostatBreaker.recordSuccess(hydrated);
-    return hydrated;
-  }
-
   try {
     return await eurostatBreaker.execute(
-      () => client.getEurostatCountryData({}, { signal: AbortSignal.timeout(12_000) }),
+      async () => {
+        const hydrated = (await ensureHydrated('eurostatCountryData')) as GetEurostatCountryDataResponse | undefined;
+        if (hydrated && !hydrated.unavailable && Object.keys(hydrated.countries ?? {}).length > 0) return hydrated;
+        return client.getEurostatCountryData({}, { signal: AbortSignal.timeout(12_000) });
+      },
       emptyEurostatFallback,
       { shouldCache: (r) => !r.unavailable && Object.keys(r.countries).length > 0 },
     );

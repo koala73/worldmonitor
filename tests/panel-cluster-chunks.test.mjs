@@ -194,7 +194,7 @@ function returnedStringLiterals(ast) {
 function panelKeyForFile(fileName) {
   const baseName = fileName.replace(/\.ts$/, '');
   if (baseName === 'Panel') return null;
-  if (baseName === 'CountryBriefPage' || baseName === 'RegionalIntelligenceBoard') return baseName;
+  if (baseName === 'RegionalIntelligenceBoard') return baseName;
   if (baseName.endsWith('Panel')) return baseName.slice(0, -'Panel'.length);
   return null;
 }
@@ -384,7 +384,7 @@ describe('panel cluster chunk guardrails', () => {
 
     const configuredKeys = [...panelCluster.keys(), ...panelSupportCluster.keys()];
     const stale = configuredKeys
-      .filter(key => key !== 'CountryBriefPage' && key !== 'RegionalIntelligenceBoard')
+      .filter(key => key !== 'RegionalIntelligenceBoard')
       .filter(key => !existsSync(resolve(componentDir, `${key}Panel.ts`)));
     assert.deepEqual(stale, [], 'Panel chunk maps contain entries for missing panel files.');
 

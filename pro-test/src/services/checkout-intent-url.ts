@@ -26,13 +26,26 @@ import {
   type DesktopCheckoutHandoff,
 } from '../../../shared/desktop-checkout-handoff';
 
+export const CHECKOUT_CANCEL_PARAM = 'wm_checkout_cancel';
+
+export function cancelledCheckoutPlan(search: string, tiers: ReadonlyArray<{
+  monthlyProductId?: string; annualProductId?: string; localeKey: string;
+}>) {
+  const productId = new URLSearchParams(search).get(CHECKOUT_CANCEL_PARAM);
+  if (!productId) return null;
+  const tier = tiers.find((t) => t.monthlyProductId === productId || t.annualProductId === productId);
+  return tier ? { productId, hash: '#plan-' + tier.localeKey } : null;
+}
+
 export const CHECKOUT_PRODUCT_PARAM = 'wm_checkout_product';
+const CHECKOUT_ATTEMPT_PARAM = 'wm_checkout_attempt';
 export const CHECKOUT_REF_PARAM = 'wm_checkout_ref';
 export const CHECKOUT_DISCOUNT_PARAM = 'wm_checkout_discount';
 export const CHECKOUT_ATTRIBUTION_PARAM = 'wm_checkout_attribution';
 
 export interface CheckoutIntentFromUrl {
   productId: string;
+  attemptId?: string;
   referralCode?: string;
   discountCode?: string;
   attributionSource?: string;
@@ -47,6 +60,7 @@ export interface CheckoutIntentFromUrl {
  */
 export function parseCheckoutIntentFromSearch(search: string): CheckoutIntentFromUrl | null {
   const params = new URLSearchParams(search);
+  if (params.has(CHECKOUT_CANCEL_PARAM)) return null;
   const productId = params.get(CHECKOUT_PRODUCT_PARAM);
   if (!productId) return null;
   const checkoutAttribution = parseMissionPreviewAttribution(
@@ -54,8 +68,10 @@ export function parseCheckoutIntentFromSearch(search: string): CheckoutIntentFro
     params.get(CHECKOUT_PANEL_PARAM),
   );
   const desktopHandoff = parseDesktopCheckoutHandoff(search);
+  const attempts = params.getAll(CHECKOUT_ATTEMPT_PARAM);
   return {
     productId,
+    ...(attempts.length === 1 && attempts[0] ? { attemptId: attempts[0] } : {}),
     referralCode: params.get(CHECKOUT_REF_PARAM) ?? undefined,
     discountCode: params.get(CHECKOUT_DISCOUNT_PARAM) ?? undefined,
     attributionSource: params.get(CHECKOUT_ATTRIBUTION_PARAM) ?? undefined,
@@ -77,6 +93,7 @@ export function parseCheckoutIntentFromSearch(search: string): CheckoutIntentFro
 export function stripCheckoutIntentFromSearch(search: string): string {
   const params = new URLSearchParams(search);
   params.delete(CHECKOUT_PRODUCT_PARAM);
+  params.delete(CHECKOUT_ATTEMPT_PARAM);
   params.delete(CHECKOUT_REF_PARAM);
   params.delete(CHECKOUT_DISCOUNT_PARAM);
   params.delete(CHECKOUT_ATTRIBUTION_PARAM);
@@ -98,6 +115,7 @@ export function buildCheckoutReturnUrl(
   currentHref: string,
   productId: string,
   options?: {
+    attemptId?: string;
     referralCode?: string;
     discountCode?: string;
     attributionSource?: string;
@@ -106,7 +124,9 @@ export function buildCheckoutReturnUrl(
   },
 ): string {
   const url = new URL(currentHref);
+  url.searchParams.delete(CHECKOUT_CANCEL_PARAM);
   url.searchParams.delete(CHECKOUT_PRODUCT_PARAM);
+  url.searchParams.delete(CHECKOUT_ATTEMPT_PARAM);
   url.searchParams.delete(CHECKOUT_REF_PARAM);
   url.searchParams.delete(CHECKOUT_DISCOUNT_PARAM);
   url.searchParams.delete(CHECKOUT_ATTRIBUTION_PARAM);
@@ -115,6 +135,7 @@ export function buildCheckoutReturnUrl(
   url.searchParams.delete(CHECKOUT_HANDOFF_PARAM);
   url.searchParams.delete(CHECKOUT_DESKTOP_ACCOUNT_PARAM);
   url.searchParams.set(CHECKOUT_PRODUCT_PARAM, productId);
+  if (options?.attemptId && !options.desktopHandoff) url.searchParams.set(CHECKOUT_ATTEMPT_PARAM, options.attemptId);
   if (options?.referralCode) url.searchParams.set(CHECKOUT_REF_PARAM, options.referralCode);
   if (options?.discountCode) url.searchParams.set(CHECKOUT_DISCOUNT_PARAM, options.discountCode);
   if (options?.attributionSource) {

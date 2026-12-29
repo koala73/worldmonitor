@@ -360,6 +360,29 @@ describe('bootstrap hydration reuse (#7048)', () => {
     assert.equal(rpcUrlCount(requests), 0, 'accepted hydration must not be followed by an RPC refetch');
   });
 
+  it('distinguishes an unavailable earthquake RPC from a live empty list', async () => {
+    bootstrapStub({}, () => ({ earthquakes: [] }));
+    assert.deepEqual(await harness.fetchEarthquakes(), []);
+    bootstrapStub({}, () => { throw new Error('seismology unavailable'); });
+    await assert.rejects(harness.fetchEarthquakes(), /Seismology unavailable/);
+  });
+
+  it('retires expired earthquakes after a live empty poll, even if the next poll fails', async (t) => {
+    const now = Date.now();
+    const clock = t.mock.method(Date, 'now', () => now);
+    harness.bootstrapTesting.seedHydrationCacheForTests({ earthquakes: { earthquakes: [EARTHQUAKE] } });
+    assert.deepEqual(await harness.fetchEarthquakes(), [EARTHQUAKE]);
+
+    clock.mock.mockImplementation(() => now + 10 * 60_000);
+    const requests = bootstrapStub({}, () => ({ earthquakes: [] }));
+    assert.deepEqual(await harness.fetchEarthquakes(), []);
+    assert.equal(rpcUrlCount(requests), 1);
+
+    clock.mock.mockImplementation(() => now + 20 * 60_000);
+    bootstrapStub({}, () => { throw new Error('seismology unavailable'); });
+    await assert.rejects(harness.fetchEarthquakes(), /Seismology unavailable/);
+  });
+
   it('concurrent first reads of accepted hydration make zero RPC requests', async () => {
     const requests = bootstrapStub({ earthquakes: { earthquakes: [EARTHQUAKE] } });
     await harness.fetchBootstrapData();
@@ -603,7 +626,14 @@ describe('bootstrap hydration reuse (#7048)', () => {
       harness.fetchTrafficAnomalies(),
     ]);
 
-    assert.deepEqual(firstDdos, { protocol: [], vector: [], dateRangeStart: '', dateRangeEnd: '', topTargetLocations: [] });
+    assert.deepEqual(firstDdos, {
+      protocol: [],
+      vector: [],
+      dateRangeStart: '',
+      dateRangeEnd: '',
+      topTargetLocations: [],
+      topLayer7TargetLocations: [],
+    });
     assert.deepEqual(firstTraffic, { anomalies: [], totalCount: 0 });
     assert.equal(rpcUrlCount(requests), 2, 'each malformed live response must reach its runtime guard');
   });
@@ -638,7 +668,14 @@ describe('bootstrap hydration reuse (#7048)', () => {
     const first = await harness.fetchDdosAttacks();
     const second = await harness.fetchDdosAttacks();
 
-    assert.deepEqual(first, { protocol: [], vector: [], dateRangeStart: '', dateRangeEnd: '', topTargetLocations: [] });
+    assert.deepEqual(first, {
+      protocol: [],
+      vector: [],
+      dateRangeStart: '',
+      dateRangeEnd: '',
+      topTargetLocations: [],
+      topLayer7TargetLocations: [],
+    });
     assert.deepEqual(second, first, 'the empty global DDoS snapshot replaces the previous cached response');
     assert.equal(rpcUrlCount(requests), 0, 'valid empty DDoS hydration must stay in the breaker cache');
   });
@@ -741,6 +778,49 @@ describe('bootstrap hydration reuse (#7048)', () => {
       2,
       'partial SEMA data must not suppress later recovery attempts',
     );
+  });
+
+  it('sanctionsPressure: a failed retry after partial SEMA hydration keeps the shown result', async () => {
+    // Boot runs a full and a viewport load pass. The first consumes the
+    // hydrated copy; partial SEMA data keeps the breaker cold, so the second
+    // refetches. When that refetch throws (DebugBear mobile run 93447160:
+    // "TypeError: Failed to fetch"), the panel, map layer and signal
+    // aggregator must keep what they already show instead of an empty result,
+    // and the absorbed failure must not log a console error.
+    const partial = {
+      entries: [{
+        id: 'sdn-kept', name: 'Kept entry', entityType: 'ENTITY', countryCodes: [],
+        countryNames: [], programs: [], sourceLists: [], effectiveAt: 0, isNew: false, note: '',
+      }],
+      countries: [], programs: [], totalCount: 1, sdnCount: 1, consolidatedCount: 0,
+      semaCount: 5823, semaError: 'SEMA_INVALID_RECORD', newEntryCount: 0, vesselCount: 0,
+      aircraftCount: 0, fetchedAt: 1, datasetDate: 1,
+    };
+    const requests = bootstrapStub({ sanctionsPressure: partial });
+    await harness.fetchBootstrapData();
+    const hydrated = await harness.fetchSanctionsPressure();
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requests.push(String(input));
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch;
+    const errors: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => { errors.push(args.map(String).join(' ')); };
+    let retried;
+    try {
+      retried = await harness.fetchSanctionsPressure();
+    } finally {
+      console.error = originalError;
+    }
+
+    assert.equal(
+      requests.filter((url) => url.includes('keys=sanctionsPressure')).length,
+      1,
+      'the retry still goes to the network (partial data keeps recovery attempts)',
+    );
+    assert.strictEqual(retried, hydrated, 'a thrown retry must return the result already shown');
+    assert.deepEqual(errors, [], 'an absorbed retry failure must not log a console error');
   });
 
   it('sanctionsPressure: accepted hydration reaches callers and warms the anonymous path', async () => {
@@ -1203,12 +1283,22 @@ describe('bootstrap hydration reuse (#7048)', () => {
       ['src/services/pizzint.ts', /pizzintBreaker\.recordSuccess\(status\)/],
       ['src/services/thermal-escalation.ts', /breaker\.recordSuccess\(watch, cacheKey\)/],
       ['src/services/unrest/index.ts', /unrestBreaker\.recordSuccess\(hydrated,\s*'available-v1'\)/],
-      ['src/services/economic/index.ts', /bisPolicyBreaker\.recordSuccess\(hPolicy\)/],
-      ['src/services/consumer-prices/index.ts', /overviewBreaker\.recordSuccess\(hydrated,/],
     ];
     for (const [file, marker] of mustWarm) {
       const source = readFileSync(resolve(root, file), 'utf8');
       assert.match(source, marker, `${file} must warm its owner cache with accepted hydration`);
+    }
+
+    // On-demand keys read their published snapshot inside the breaker fetcher,
+    // so the breaker caches it like any fetch result and a fresh cache entry
+    // answers without a request.
+    const readsInsideBreaker: Array<[string, RegExp]> = [
+      ['src/services/economic/index.ts', /bisPolicyBreaker\.execute\(async \(\) => \{\s*const hydrated = \(await ensureHydrated\('bisPolicy'\)\)/],
+      ['src/services/consumer-prices/index.ts', /overviewBreaker\.execute\([\s\S]{0,250}?async \(\) => \{[\s\S]{0,150}?await ensureHydrated\('consumerPricesOverview'\)/],
+    ];
+    for (const [file, marker] of readsInsideBreaker) {
+      const source = readFileSync(resolve(root, file), 'utf8');
+      assert.match(source, marker, `${file} must read its on-demand snapshot inside the breaker fetcher`);
     }
 
     const thermalSource = readFileSync(resolve(root, 'src/services/thermal-escalation.ts'), 'utf8');

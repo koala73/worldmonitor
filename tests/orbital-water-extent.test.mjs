@@ -34,7 +34,6 @@ import {
   makeFetchWaterExtent,
   makeSceneSearch,
   makeStatisticsFetch,
-  waterExtentEnabled,
 } from '../scripts/seed-orbital-water-extent.mjs';
 import { WATCHED_SITES } from '../scripts/shared/orbital-watched-sites.generated.mjs';
 import { ORBITAL_SITES_BACKOFF_KEY } from '../scripts/_orbital-sites.mjs';
@@ -287,17 +286,10 @@ describe('reservoir water extent: seed contract', () => {
     assert.ok(!JSON.stringify(summary).includes('observations'), 'the series stays on the canonical key');
   });
 
-  it('ships dark with Orbital Watch', () => {
-    assert.equal(waterExtentEnabled({}), false);
-    assert.equal(waterExtentEnabled({ ORBITAL_WATCH_ENABLED: 'false' }), false);
-    assert.equal(waterExtentEnabled({ ORBITAL_WATCH_ENABLED: ' TRUE ' }), true);
-  });
-
   it('is registered in health, the climate bundle and the Railway watch paths', () => {
     const health = readFileSync(new URL('../api/health.js', import.meta.url), 'utf8');
     assert.match(health, new RegExp(`orbitalWaterExtent: '${ORBITAL_WATER_EXTENT_KEY}'`));
     assert.match(health, /orbitalWaterExtent: \{ key: 'seed-meta:orbital:water-extent', maxStaleMin: 4320/);
-    assert.match(health, /ORBITAL_WATCH_ENABLED \? \[\] : \['orbitalSites', 'orbitalWaterExtent'\]/);
     const bundle = readFileSync(new URL('../scripts/seed-bundle-climate.mjs', import.meta.url), 'utf8');
     assert.match(bundle, /script: 'seed-orbital-water-extent\.mjs', seedMetaKey: 'orbital:water-extent', canonicalKey: 'orbital:water-extent:v1'/);
     const railway = readFileSync(new URL('../scripts/railway-services.json', import.meta.url), 'utf8');

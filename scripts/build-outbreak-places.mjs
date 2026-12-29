@@ -22,6 +22,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const TARGET = new URL('./data/outbreak-places.json', import.meta.url);
+const ADMIN1_TARGET = new URL('./data/outbreak-places-admin1.json', import.meta.url);
 const MIN_POPULATION = 100_000;
 // A region outranks a smaller city of the same name (Irkutsk Oblast's seat is
 // Irkutsk anyway); a city this large outranks a region named like it.
@@ -52,7 +53,7 @@ if (!citiesPath || !admin1Path) {
 const round = (n) => Math.round(n * 100) / 100;
 const places = new Map(); // country -> Map(name -> { lat, lng, rank })
 
-function add(country, name, lat, lng, rank) {
+function add(country, name, lat, lng, rank, admin1) {
   const trimmed = name.trim();
   if (trimmed.length < MIN_NAME_LENGTH || EXCLUDED_NAMES.has(trimmed)) return;
   let countryName;
@@ -61,11 +62,13 @@ function add(country, name, lat, lng, rank) {
   if (!places.has(country)) places.set(country, new Map());
   const byName = places.get(country);
   const existing = byName.get(trimmed);
-  if (!existing || rank > existing.rank) byName.set(trimmed, { lat: round(lat), lng: round(lng), rank });
+  if (!existing || rank > existing.rank) byName.set(trimmed, { lat: round(lat), lng: round(lng), rank, admin1 });
+  return trimmed;
 }
 
 const seats = new Map(); // "CC.admin1" -> { lat, lng }
 const majorCities = new Map(); // "CC.name" -> { lat, lng } for cities of MAJOR_CITY_POPULATION or more
+const cityNames = new Set(); // "CC.name" for every city row
 for (const line of readFileSync(citiesPath, 'utf8').split('\n')) {
   const f = line.split('\t');
   if (f.length < 15) continue;
@@ -76,11 +79,18 @@ for (const line of readFileSync(citiesPath, 'utf8').split('\n')) {
   if (featureCode === 'PPLA') seats.set(`${country}.${admin1}`, { lat, lng });
   if (population >= MAJOR_CITY_POPULATION) majorCities.set(`${country}.${name}`, { lat, lng });
   if (population >= MIN_POPULATION) {
-    add(country, name, lat, lng, population);
-    add(country, asciiName, lat, lng, population);
+    for (const cityName of [name, asciiName]) {
+      const added = add(country, cityName, lat, lng, population, admin1);
+      if (added) cityNames.add(`${country}.${added}`);
+    }
   }
 }
 
+// A region named like one of its country's cities (Berlin, Delhi, Irkutsk) is
+// left out: "Paris, Berlin" names two cities, not a city inside Berlin.
+// A region placed on its big city's row ("New York") is listed under `cityRows` too.
+const regionNames = new Map(); // country -> Map(region name -> admin1 code)
+const regionCityRows = new Map(); // country -> Set(region names placed on a city row)
 for (const line of readFileSync(admin1Path, 'utf8').split('\n')) {
   const [code, name, asciiName] = line.split('\t');
   const seat = seats.get(code);
@@ -90,8 +100,18 @@ for (const line of readFileSync(admin1Path, 'utf8').split('\n')) {
     if (!variant) continue;
     // GeoNames names the city "New York City"; headlines say "New York".
     const city = majorCities.get(`${country}.${variant} City`);
-    if (city) add(country, variant, city.lat, city.lng, MAJOR_CITY_POPULATION);
-    else add(country, variant, seat.lat, seat.lng, MAJOR_CITY_POPULATION);
+    const admin1 = code.slice(3);
+    const added = city
+      ? add(country, variant, city.lat, city.lng, MAJOR_CITY_POPULATION, admin1)
+      : add(country, variant, seat.lat, seat.lng, MAJOR_CITY_POPULATION, admin1);
+    if (added && !cityNames.has(`${country}.${added}`)) {
+      if (!regionNames.has(country)) regionNames.set(country, new Map());
+      regionNames.get(country).set(added, admin1);
+      if (city) {
+        if (!regionCityRows.has(country)) regionCityRows.set(country, new Set());
+        regionCityRows.get(country).add(added);
+      }
+    }
   }
 }
 
@@ -102,4 +122,26 @@ for (const country of [...places.keys()].sort()) {
     .map(([name, { lat, lng }]) => [name, lat, lng]);
 }
 writeFileSync(TARGET, `${JSON.stringify(out)}\n`);
+
+// First-level membership for the rows above, aligned by row index with
+// `outbreak-places.json` so city name strings are not duplicated in the Edge
+// bundle: per country, `c` holds each row's admin1 code (or ""), `r` maps
+// admin1-region row indices to their admin1 code, and `cr` lists row indices
+// of regions placed on a city's row.
+const admin1Out = {};
+for (const [country, entries] of Object.entries(out)) {
+  const byName = places.get(country);
+  const regMap = regionNames.get(country);
+  const citySet = regionCityRows.get(country);
+  const c = entries.map(([name]) => byName.get(name)?.admin1 ?? '');
+  const r = {};
+  const cr = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const name = entries[i][0];
+    if (regMap?.has(name)) r[i] = regMap.get(name);
+    if (citySet?.has(name)) cr.push(i);
+  }
+  admin1Out[country] = { c, r, cr };
+}
+writeFileSync(ADMIN1_TARGET, `${JSON.stringify(admin1Out)}\n`);
 console.log(`[outbreak-places] ${Object.keys(out).length} countries, ${Object.values(out).reduce((n, rows) => n + rows.length, 0)} names`);

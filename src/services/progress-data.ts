@@ -7,7 +7,7 @@
  */
 
 import { createCircuitBreaker } from '@/utils/circuit-breaker';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { toApiUrl } from '@/services/runtime';
 
 // ---- Types ----
@@ -161,7 +161,7 @@ function resolveFromSeeds(seedMap: Map<string, SeedProgressIndicator>): Progress
 
 export async function fetchProgressDataFresh(): Promise<ProgressDataResult> {
   // 1. Try bootstrap hydration cache (first page load)
-  const hydrated = getHydratedData('progressData') as SeedProgressIndicator[] | undefined;
+  const hydrated = (await ensureHydrated('progressData')) as SeedProgressIndicator[] | undefined;
   if (hydrated?.length) {
     return { datasets: resolveFromSeeds(buildSeedMap(hydrated)), source: 'hydrated' };
   }

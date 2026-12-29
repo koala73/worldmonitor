@@ -313,7 +313,6 @@
       "help": "Zamrznute v1 dokazne ocjene za hranu, energiju, demografiju, tehnologiju i obranu. Proširite red za pregled ulaznih podataka, izvora i razloga nedostajućih podataka.",
       "loading": "Učitavanje petofaktorske ocjene…",
       "unavailable": "Petofaktorska ocjena nije dostupna.",
-      "proLocked": "Nadogradite na PRO za petofaktorsku ocjenu otpornosti",
       "insufficient": "Nedovoljno podataka",
       "notAvailable": "Nije dostupno",
       "noEvidence": "Nema dostupnih dokaza za ovaj stup.",
@@ -372,6 +371,40 @@
     },
     "defenseIndustrialBase": {
       "proLocked": "Nadogradi na PRO za ovisnost dobavljača oružja i vojnu kapacitetu"
+    },
+    "intelMemory": {
+      "title": "Arhiva povijesne obavještajne analize",
+      "help": "Arhiva od 180 dana značajnih događaja vezanih uz konflikt, vojsku, energiju, nemire, kibernetiku, pomorstvo, prirodne katastrofe i zrakoplovstvo, s odgovarajućom semantičkom pretraživanjem prethodnih slučajeva.",
+      "loading": "Učitavanje arhive povijesne obavještajne analize…",
+      "proLocked": "Nadogradite se na PRO za arhivu od 180 dana i pretragu prethodnih slučajeva",
+      "unavailable": "Arhiva povijesne obavještajne analize nije dostupna.",
+      "retry": "Pokušaj ponovno",
+      "empty": "Nema arhiviranih obavještajnih događaja koji se podudaraju s tom zemljom i domenom u prozoru od 180 dana.",
+      "partial": "Pokrivenost arhive je djelomična za ovaj upit; dostupni zapisi ostaju vidljivi.",
+      "domainFilterLabel": "Filtriraj povijesnu obavještajnu analizu po domeni",
+      "domains": {
+        "all": "Sve",
+        "conflict": "Sukobi",
+        "military": "Vojna",
+        "energy": "Energija",
+        "unrest": "Nemiri",
+        "cyber": "Kibernetika",
+        "maritime": "Pomorstvo",
+        "natural": "Prirodne opasnosti",
+        "aviation": "Zrakoplovstvo"
+      },
+      "loadMore": "Učitaj više",
+      "loadingMore": "Učitavanje…",
+      "loadMoreError": "Nije moguće učitati dodatne događaje. Pokušaj ponovno.",
+      "sourceLink": "Izvor ↗",
+      "similarTitle": "Pronađi slične prethodne događaje",
+      "useLatestHeadline": "Koristi najnoviju vijest",
+      "similarPlaceholder": "Opiši razvijajuću se situaciju (najmanje 10 znakova)…",
+      "findSimilar": "Pronađi slične događaje",
+      "similarMinLength": "Unesi najmanje 10 znakova za pretragu prethodnih slučajeva.",
+      "similarLoading": "Pretraživanje povijesnih prethodnih slučajeva…",
+      "similarEmpty": "Nema sličnih prethodnih događaja koji su prošli prag sličnosti.",
+      "similarUnavailable": "Pretraga prethodnih slučajeva nije dostupna. Pokušaj ponovno."
     }
   },
   "header": {
@@ -452,7 +485,9 @@
     "panelCatCommodityEcon": "Ekonomija i trgovina",
     "panelCatHappyNews": "Dobre vijesti",
     "panelCatHappyPlanet": "Planet i pomoć",
-    "embed": "Ugradi"
+    "embed": "Ugradi",
+    "searchPlaceholder": "Pretraži državu, temu, oznaku, ploču…",
+    "searchMobilePlaceholder": "Pretraži državu, temu…"
   },
   "panels": {
     "liveNews": "Vijesti uživo",
@@ -500,6 +535,7 @@
     "etfFlows": "Tokovi Bitcoin fondova",
     "stablecoins": "Stablecoini",
     "deduction": "Odbitna Situacija",
+    "mediaPerspective": "Medijska perspektiva",
     "wsbTickerScanner": "Skener tickera WallStreetBets",
     "ucdpEvents": "Događaji Oružanih Sukoba",
     "giving": "Globalno Davanje",
@@ -565,7 +601,8 @@
     "fx": "Tečajevi deviza",
     "ukmtoIncidents": "Incidenti UKMTO-a",
     "reservoirLevels": "Strateški vodostaji",
-    "gridDisruptionClock": "Sat prekida opskrbe električnom energijom u saveznim državama SAD-a"
+    "gridDisruptionClock": "Sat prekida opskrbe električnom energijom u saveznim državama SAD-a",
+    "ukraineSirens": "Sirene u Ukrajini"
   },
   "commands": {
     "prefixes": {
@@ -647,7 +684,8 @@
         "outages": "Uključi/isključi ispade interneta",
         "tradeRoutes": "Uključi/isključi trgovačke rute",
         "canadaRoads": "Uključi/isključi sloj cesta Kanade",
-        "canadaAlerts": "Uključi/isključi sloj pokrajinskih hitnih upozorenja Kanade"
+        "canadaAlerts": "Uključi/isključi sloj pokrajinskih hitnih upozorenja Kanade",
+        "cyberIncidents": "Prikaži/sakrij kibernetske incidente"
       },
       "view": {
         "dark": "Prebedi na tamni način",
@@ -715,7 +753,15 @@
       "flightNotFound": "Nijedna aktivna pozicija pronađena za {{callsign}}",
       "addPanel": "Dodaj",
       "sentAlerts": "Upozorenja poslana vama",
-      "sentAlertTime": "Poslano {{time}}"
+      "sentAlertTime": "Poslano {{time}}",
+      "trySearching": "Pokušajte pretražiti",
+      "searchAllIntel": "Pretraži sve podatke",
+      "countryBrief": "Sažetak zemlje",
+      "oilEnergy": "Nafta i energija",
+      "popularSearches": "Popularne pretrage",
+      "historyUnavailable": "Povijest naslova nije dostupna. Ostali rezultati i dalje su vidljivi.",
+      "historyLimited": "Povijest naslova ograničena je na zadnjih {{hours}} sati.",
+      "noPartialMatches": "Nema podudaranja u dostupnim rezultatima"
     },
     "signal": {
       "title": "OBAVJEŠTAJNI NALAZ",
@@ -757,7 +803,6 @@
     "story": {
       "generating": "Generisanje priče...",
       "close": "Zatvori",
-      "shareTitle": "Deli priču",
       "save": "Spremi",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -867,74 +912,13 @@
         "duration": "Trajanje"
       }
     },
-    "countryIntel": {
-      "identifying": "Prepoznavanje zemlje...",
-      "locating": "Lociranje regije...",
-      "instabilityIndex": "Indeks nestabilnosti",
-      "protests": "prosvjedi",
-      "militaryAircraft": "mil. zrakoplovi",
-      "militaryVessels": "mil. brodovi",
-      "outages": "prekidi",
-      "earthquakes": "potresi",
-      "loadingIndex": "Učitavanje indeksa...",
-      "loadingMarkets": "Učitavanje tržišta predviđanja...",
-      "generatingBrief": "Generiranje obavještajnog izvještaja...",
-      "cached": "Cache",
-      "fresh": "Novo",
-      "noMarkets": "Nema pronađenih tržišta predviđanja",
-      "predictionMarkets": "Tržišta predviđanja",
-      "unavailable": "AI sažetak nije dostupan sada."
-    },
     "countryBrief": {
-      "identifying": "Prepoznavanje zemlje...",
-      "locating": "Lociranje regije...",
-      "limitedCoverage": "Ograničena pokrivenost",
-      "instabilityIndex": "Indeks nestabilnosti",
-      "notTracked": "Nije praćeno — {{country}} se ne nalazi na popisu razine 1 Indeksa nestabilnosti zemlje",
-      "intelBrief": "Obavještajni izvještaj",
-      "generatingBrief": "Generiranje obavještajnog izvještaja...",
-      "topNews": "Glavne vijesti",
-      "activeSignals": "Signali zemlje",
-      "timeline": "Vremenska linija od 7 dana",
-      "predictionMarkets": "Tržišta predviđanja",
-      "loadingMarkets": "Učitavanje tržišta predviđanja...",
-      "infrastructure": "Izloženost infrastrukture",
-      "briefUnavailable": "AI sažetak nije dostupan sada.",
-      "cached": "Cache",
-      "fresh": "Novo",
-      "noMarkets": "Nema pronađenih tržišta predviđanja",
-      "loadingIndex": "Učitavanje indeksa...",
-      "components": {
-        "unrest": "Nemir",
-        "conflict": "Sukob",
-        "security": "Mil. aktivnost",
-        "information": "Informacije"
-      },
-      "signals": {
-        "protests": "prosvjedi",
-        "militaryAir": "mil. zrakoplovi",
-        "militarySea": "vojna plovila",
-        "outages": "prekidi",
-        "earthquakes": "potresi",
-        "displaced": "raseljeni",
-        "climate": "klimatski stres",
-        "conflictEvents": "događaji u sukobu",
-        "activeStrikes": "aktivni štrajkovi",
-        "aviationDisruptions": "prekidi na aerodromima",
-        "gpsJammingZones": "Zone smetnji navigaciji"
-      },
-      "timeAgo": {
-        "m": "prije {{count}}m",
-        "h": "prije {{count}}h",
-        "d": "prije {{count}}d"
-      },
       "infra": {
         "pipeline": "Cjevovodi",
         "cable": "Podmorski kabeli",
         "datacenter": "Podatkovni centri",
         "base": "Vojne baze",
-        "nuclear": "Nuklearni objekti",
-        "port": "Luke"
+        "nuclear": "Nuklearni objekti"
       },
       "levels": {},
       "trends": {},
@@ -975,7 +959,6 @@
       "noCarrierData": "Nema podataka o prijevozniku.",
       "noTrackingData": "Nema podataka o praćenju zrakoplova.",
       "noNews": "Nema vijesti iz avijacije.",
-      "enterRoute": "Unesite rutu i pretražite cijene.",
       "searchFlights": "Pretražite letove",
       "bestDates": "Najbolji datumi",
       "enterRouteAndDate": "Unesite rutu i datum za pretragu",
@@ -1041,7 +1024,6 @@
     },
     "economic": {
       "indicators": "Pokazatelji",
-      "gov": "Vlada",
       "centralBanks": "Središnje Banke",
       "laborMarket": "Tržište Rada",
       "metroUnemployment": "Nezaposlenost po Većem Području",
@@ -1073,7 +1055,6 @@
     },
     "energyComplex": {
       "noData": "Energetski podaci privremeno nisu dostupni — pokušaj će se ponoviti",
-      "liveTape": "Uživo Trak",
       "liveTapeSource": "Tržišne cijene",
       "infoTooltip": "<strong>Energetski kompleks</strong> Fizički i trgovinski signali energije na jednom mjestu:<ul><li><strong>Metrike Administracije za energetske informacije SAD-a</strong>: WTI, Brent, proizvodnja SAD-a i zalihe</li><li><strong>Uživo</strong>: Trgovinski cijeni energije kao što su sirova nafta i prirodni plin</li><li><strong>Svrha</strong>: Odvojenost fizičkog stresa energije od šire makroekonomske i robe panela</li></ul>",
       "marketTape": "Tržišne kotacije",
@@ -1095,8 +1076,11 @@
       "upstreamUnavailable": "Podaci lanaca nabave privremeno nisu dostupni — prikazuju se keširani podaci",
       "spikeAlert": "Detektiran skok — stopa značajno iznad prosjeka od 52 tjedna (tjedno)",
       "warnings": "upozorenje(a)",
-      "aisDisruptions": "Poremećaji praćenja plovila",
+      "aisDisruptions_one": "{{count}} poremećaj praćenja plovila",
+      "aisDisruptions_few": "{{count}} poremećaja praćenja plovila",
+      "aisDisruptions_other": "{{count}} poremećaja praćenja plovila",
       "wowChange": "Promjena od tjedna do tjedna",
+      "asOf": "na dan {{date}}",
       "riskLevel": "Razina rizika",
       "disruption": "Poremećaj",
       "vessels": "brodovi",
@@ -1121,9 +1105,23 @@
       "withheldNote": "W neobjavljeno",
       "productionCaption": "Udio svake zemlje u stvarnoj proizvodnji. Sloj nalazišta na karti pokazuje gdje je resurs; ova tablica pokazuje tko ga vadi ili rafinira.",
       "productionProLocked": "Nadogradite se na PRO za udio rudnika i rafinerija po zemlji s koncentracijom (indeks koncentracije proizvođača) po fazi.",
+      "navigationWarningsUnavailable": "Navigacijska upozorenja nisu dostupna. Podaci o AIS-u i prolasku za {{total}}/{{total}}, potpuna pokrivenost za 0. Ocjene mogu pasti zbog nedostatka upozorenja.",
       "partialTransitCoverage": "Podaci o tranzitu nedostupni: {{names}}",
       "oilPipelinesUnavailable": "Podaci o naftovodima nisu dostupni",
-      "gasPipelinesUnavailable": "Podaci o plinovodima nisu dostupni"
+      "gasPipelinesUnavailable": "Podaci o plinovodima nisu dostupni",
+      "factWarning": "Upozorenje",
+      "factTraffic": "Promet naspram normalnog",
+      "factCoverage": "Upotrebljiva pokrivenost",
+      "warningsUnavailable": "Upozorenja nisu dostupna",
+      "transitCountUnavailable": "Broj tranzita nije dostupan",
+      "coverageTimeUnavailable": "Vrijeme pokrivenosti nije dostupno",
+      "partialCoverage": "djelomična pokrivenost",
+      "avg7dVsBaseline": "7d prosjek {{avg}}/dan naspram {{baseline}}/dan bazne vrijednosti",
+      "baselinePerDay": "bazna vrijednost {{baseline}}/dan",
+      "flowVsNormal": "~{{current}} mil. bbl/dan ({{pct}}% od normalnih {{baseline}} mil. bbl/dan)",
+      "coverageTransits": "tranziti {{date}}",
+      "coverageFlow": "protok {{date}}",
+      "coverageStatus": "status {{date}}"
     },
     "tradePolicy": {
       "overview": "Pregled",
@@ -1135,7 +1133,7 @@
       "noFlowData": "Nema dostupnih podataka o tokovima trgovine",
       "noBarriers": "Nisu izvještene trgovinske barijere",
       "apiKeyMissing": "Potreban ključ API Svjetske trgovinske organizacije — dodajte ga u Postavke",
-      "upstreamUnavailable": "Podaci Svjetske trgovinske organizacije privremeno недostupni — prikazuje keširane podatke",
+      "upstreamUnavailable": "Podaci Svjetske trgovinske organizacije privremeno nedostupni — prikazuju se keširane podatke",
       "mfnAppliedRate": "Opća carinska stopa bez preferencijalnog tretmana",
       "baselineMfnTariff": "Opća temeljna carinska stopa",
       "effectiveTariffRateLabel": "Efektivna carinska stopa",
@@ -1270,7 +1268,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "Ažurirano {{timeAgo}}",
       "tensionsTitle": "Geopolitička napetost",
-      "tensionsSource": "Napetosti: World Monitor na temelju događaja GDELT-a",
       "insufficientData": "Nedovoljno podataka",
       "evidenceStrikes": "Prijavljeni napadi u 3 dana ({{countries}}): {{value}}",
       "evidenceAirports": "Pogođene zračne luke: {{value}}",
@@ -1283,13 +1280,8 @@
       "evidenceSanctions": "Nove sankcije SAD-a ovaj tjedan ({{country}}): {{value}}",
       "evidenceUsual": "(uobičajeno {{value}})",
       "pizzaUnavailable": "Aktivnost pizzerija nije dostupna",
-      "source": "Izvor:",
       "statusClosed": "ZATVORENO",
       "statusSpike": "SKOK",
-      "statusHigh": "VISOKO",
-      "statusElevated": "POVIŠENO",
-      "statusNominal": "NORMALNO",
-      "statusQuiet": "MIRNO",
       "justNow": "upravo sada",
       "minutesAgo": "prije {{m}}m",
       "hoursAgo": "prije {{h}}h",
@@ -1323,7 +1315,7 @@
         "auxiliary": "Pomoćni",
         "navalVessels": "Brodovi"
       },
-      "infoTooltip": "<strong>Metodologija</strong><p>Agreguira vojnu zrakoplove i ratne brodove po teatru operacija.</p><ul><li><strong>Normalna:</strong> Temeljna aktivnost</li><li><strong>Pojačana:</strong> Iznad praga (50+ zrakoplova)</li><li><strong>Kritična:</strong> Visoka koncentracija (100+ zrakoplova)</li></ul><p><strong>Sposobna za udar:</strong> Tankeri + Radarsko upozorenje iz zraka + Borbeni zrakoplovi prisutni u dovoljan broju za održive operacije.</p>",
+      "infoTooltip": "<strong>Metodologija</strong><p>Broji vojne zrakoplove i praćene mornaričke brodove u svakom području operacija.</p><ul><li><strong>Normalno:</strong> Ispod praga područja</li><li><strong>Povišeno:</strong> Broj doseže 3 do 8, po području</li><li><strong>Kritično:</strong> Broj doseže 8 do 20, po području</li></ul><p>Brodovi se dodaju u broj do polovice povišenog praga, pa brodovi sami nikada ne podižu razinu.</p><p><strong>Sposoban za udarce:</strong> Tankeri + Zrakoplovi ranog upozorenja + Borbeni zrakoplovi prisutni u dovoljnom broju za održane operacije.</p>",
       "scanningTheaters": "Skeniranje teatara",
       "positions": "Pozicije zrakoplova",
       "navalVesselsLoading": "Brojevni brodovi",
@@ -1365,14 +1357,13 @@
         "east-med-theater": "Istočno Sredozemlje",
         "israel-gaza-theater": "Izrael/Gaza",
         "yemen-redsea-theater": "Jemen/Crveno more"
-      }
+      },
+      "instabilityChip": "Nestabilnost {{score}}",
+      "instabilityNote": "Indeks nestabilnosti {{nation}}: {{score}} od 100. Prikazano radi konteksta. Ne mijenja razinu, koja broji zrakoplove i brodove u teatru operacija."
     },
     "countryBrief": {
       "moreActions": "Više radnji",
       "shareLink": "Dijeli vezu",
-      "shareStory": "Dijeli priču",
-      "printPdf": "Ispiši / PDF",
-      "exportData": "Izvezi podatke",
       "sources": {
         "summary": "Izvori i razdoblja · {{count}} skupina",
         "note": "Razdoblja izvora se razlikuju; ovo nije 24-satni zbroj.",
@@ -1406,7 +1397,15 @@
         "conflict": "Zona konflikta",
         "diseaseAlert": "Upozorenje na bolest",
         "diseaseWarning": "Upozorenje na bolest",
-        "diseaseWatch": "Praćenje bolesti"
+        "diseaseWatch": "Praćenje bolesti",
+        "resilienceVeryLow": "Otpornost: Vrlo niska",
+        "resilienceLow": "Otpornost: Niska",
+        "resilienceModerate": "Otpornost: Umjerena",
+        "resilienceHigh": "Otpornost: Visoka",
+        "resilienceVeryHigh": "Otpornost: Vrlo visoka",
+        "breakthrough": "Proboj",
+        "happyCountry": "Sretna zemlja",
+        "instabilityScale": "Ljestvica nestabilnosti"
       },
       "layerGuide": "Vodič slojeva",
       "layerWarningTitle": "Obavijest o performansama",
@@ -1431,7 +1430,7 @@
         "techHQs": "Tehnološke Glavnice",
         "accelerators": "Akceleratori",
         "cloudRegions": "Područja Oblaka",
-        "aiDataCenters": "AI Data Centri",
+        "aiDataCenters": "Podatkovni centri",
         "underseaCables": "Podmorski Kabeli",
         "internetOutages": "Prekidi Interneta",
         "cyberThreats": "Kibernetske Prijetnje",
@@ -1478,7 +1477,22 @@
         "canadaAlerts": "Upozorenja Kanada",
         "notamAirspace": "NOTAM ograničenja zračnog prostora",
         "no2Activity": "Industrijska aktivnost",
-        "reservoirLevels": "Vodostaji"
+        "reservoirLevels": "Vodostaji",
+        "radiationWatch": "Nadzor radijacije",
+        "aircraftEmergencies": "Hitne situacije zrakoplova",
+        "resilienceScore": "Otpornost država",
+        "sanctions": "Sankcije",
+        "miningSites": "Rudnici",
+        "processingPlants": "Pogoni za preradu",
+        "commodityPorts": "Robne luke",
+        "webcams": "Web kamere uživo",
+        "diseaseOutbreaks": "Izbijanja bolesti",
+        "storageFacilities": "Skladišni objekti",
+        "fuelShortages": "Nestašice goriva",
+        "liveTankers": "Pozicije tankera uživo",
+        "hormuzBypass": "Obilazak Hormuza STS",
+        "aiLabs": "AI laboratoriji za istraživanje",
+        "cyberIncidents": "Kibernetski incidenti"
       },
       "tooltip": {
         "earthquake": "Zemljotres",
@@ -1491,7 +1505,6 @@
         "protestsCount": "{{count}} protesta",
         "techHQsCount": "{{count}} tehnoloških sjedišta",
         "techEventsCount": "{{count}} tehnoloških događaja",
-        "dataCentersCount": "{{count}} podatkovnih centara",
         "underseaCable": "Podvodni kabel",
         "pipeline": "Cjevovod",
         "conflictZone": "Konfliktna zona",
@@ -1502,7 +1515,6 @@
         "advisory": "Upozorenje",
         "repairShip": "Popravni brod",
         "internetOutage": "Prekid interneta",
-        "medium": "srednje",
         "news": "Vijesti",
         "undisclosed": "Neobjavljen",
         "stake": "udjel",
@@ -1512,7 +1524,93 @@
         "lastMonth": "prošli mjesec",
         "sourceUnhcrOdp": "Izvor: UNHCR-ov portal operativnih podataka",
         "displaced": "raseljeni",
-        "sourceIdmc": "Izvor: IDMC"
+        "sourceIdmc": "Izvor: IDMC",
+        "forecastTrack": "Prognozirana putanja",
+        "pastTrack": "Prošla putanja",
+        "forecastCone": "Prognozirani konus nesigurnosti",
+        "notObservedFootprint": "Nije promatrani otisak oluje",
+        "imdCyclone": "IMD ciklona",
+        "forecastWindRadii": "Prognoziran radijus vjetra {{threshold}} kt",
+        "imdSource": "India Meteorological Department · nije promatrani otisak",
+        "vsBaseline": "{{delta}} prema osnovici",
+        "notamClosure": "ZATVARANJE NOTAM",
+        "noNo2Region": "Nema regije s aktivnosti NO2",
+        "plantTypes": {
+          "smelter": "Topionik",
+          "refinery": "Rafinerija",
+          "separation": "Postrojenje za separaciju",
+          "processing": "Postrojenje za preradu"
+        },
+        "gpsJamming": "Ometanje GPS-a",
+        "trafficAnomaly": "Anomalija u prometu",
+        "positiveEvent": "Pozitivan događaj",
+        "happiness": "Sreća",
+        "noCiiData": "Nema podataka o nestabilnosti zemlje",
+        "noResilienceData": "Nema podataka o otpornosti",
+        "insufficientData": "Nedovoljno podataka",
+        "lowConfidence": "Niska pouzdanost",
+        "outsideHeadlineRanking": "Izvan glavne ljestvice",
+        "visualBand": "Vizualni razred",
+        "apiLevel": "API razina",
+        "renewable": "Obnovljivo",
+        "resolution": "Rezolucija",
+        "webcam": "Web-kamera",
+        "parties": "Strane",
+        "casualties": "Žrtve",
+        "escalation": "Eskalacija: {{score}}/5",
+        "usniInPort": "u luci, prema USNI",
+        "usniApprox": "približno, prema USNI",
+        "activity": "Aktivnost",
+        "ddosTarget": "DDoS meta: {{country}}",
+        "attackTrafficShare": "{{share}} napadačkog prometa",
+        "wildfire": "Šumski požar",
+        "fire": "Požar",
+        "brightness": "Sjaj",
+        "versus": "{{a}} naspram {{b}}",
+        "displacement": "Raseljavanje",
+        "refugees": "Izbjeglice",
+        "level": "Razina",
+        "launchFrequency": "Frekvencija lansiranja",
+        "avgDelay": "prosječno {{minutes}} min",
+        "noUcdpData": "Nema pronađenih UCDP podataka.",
+        "historyLoadFailed": "Nije moguće učitati povijest.",
+        "basesCount_one": "{{value}} baza",
+        "basesCount_few": "{{value}} baze",
+        "basesCount_other": "{{value}} baza",
+        "cases_one": "{{value}} slučaj",
+        "cases_few": "{{value}} slučaja",
+        "cases_other": "{{value}} slučajeva",
+        "sourcesReporting_one": "{{value}} izvor izvješćuje",
+        "sourcesReporting_few": "{{value}} izvora izvješćuju",
+        "sourcesReporting_other": "{{value}} izvora izvješćuje",
+        "webcamsCount_one": "{{value}} web-kamera",
+        "webcamsCount_few": "{{value}} web-kamere",
+        "webcamsCount_other": "{{value}} web-kamera",
+        "conflictEventsCount_one": "{{value}} sukobni događaj",
+        "conflictEventsCount_few": "{{value}} sukobna događaja",
+        "conflictEventsCount_other": "{{value}} sukobnih događaja",
+        "fatalitiesCount_one": "{{value}} smrtni slučaj",
+        "fatalitiesCount_few": "{{value}} smrtna slučaja",
+        "fatalitiesCount_other": "{{value}} smrtnih slučajeva",
+        "namedFinancialCenter": "Financijski centar {{name}}",
+        "climateTypes": {
+          "warm": "Anomalija topline",
+          "cold": "Anomalija hladnoće",
+          "wet": "Anomalija vlage",
+          "dry": "Anomalija suše",
+          "mixed": "Mješovita anomalija"
+        },
+        "renewableTypes": {
+          "solar": "Solarna energija",
+          "wind": "Energija vjetra",
+          "hydro": "Hidroenergija",
+          "geothermal": "Geotermalna energija"
+        },
+        "recoveryStatus": {
+          "recovered": "Oporavljena",
+          "recovering": "U oporavku",
+          "stabilized": "Stabilizirana"
+        }
       },
       "layerHelp": {
         "title": "Vodič slojeva mape",
@@ -1543,7 +1641,7 @@
           "techHQs": "Sjedišta najvećih tehnoloških tvrtki",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups lokacije",
           "infraCables": "Glavnih podmorskih optičkih kablova (internetska osnovna mreža)",
-          "infraDatacenters": "AI compute klasteri >=10.000 GPU-a",
+          "infraDatacenters": "AI kampusi s najmanje 10.000 GPU-a, prikazani kao ljubičasti krugovi proporcionalni snazi. WebGL karta prikazuje i sve ostale podatkovne centre za koje imamo lokaciju",
           "infraOutages": "Internetske crne točke i prekidi usluga",
           "naturalEventsTech": "Zemljotresi, oluje, požari (mogu utjecati na podatkovne centre)",
           "weatherAlerts": "Službena upozorenja za opasne vremenske prilike nacionalnih meteoroloških službi (NWS, ECCC, WMO SWIC)",
@@ -1572,7 +1670,6 @@
           "militaryActivity": "Praćenje vojnih zrakoplova i brodova u stvarnom vremenu",
           "infraCablesFull": "Glavne podvodne svjetlovodne kabeli (20 okosnih ruta)",
           "infraPipelinesFull": "Naftni/plinski plinovodi (Nord Stream, TAPI, itd.)",
-          "infraDatacentersFull": "AI compute klasteri >=10.000 GPU-a samo",
           "transportShipping": "Aktivne pozicije plovila iz brodskih transpondera",
           "transportDelays": "Kašnjenja na aerodromima, zaustavljanja i NOTAM zatvaranja",
           "naturalEventsFull": "Zemljotresi (USGS) + oluje, požari, vulkani, poplave (NASA EONET)",
@@ -1596,7 +1693,10 @@
           "canadaAlerts": "Pokrajinska upozorenja za javnu sigurnost iz Alberta Emergency Alert, B.C. Evacuation Orders and Alerts i SaskAlert.",
           "notamAirspace": "Privremena ograničenja letenja i ograničeni, opasni i zabranjeni zračni prostor prema FAA NOTAM-ima, koji su trenutno na snazi ili počinju u roku od 24 sata",
           "no2Activity": "Smjer NO2 aktivnosti iz Sentinel-5P za 167 zemalja i 32 industrijska klastera: najnoviji 56-dnevni prozor u odnosu na iste datume prethodnih godina, nakon mrtve zone od 10 %. Sadrži izmijenjene podatke Copernicus Sentinel.",
-          "reservoirLevels": "Razina vodene površine strateških akumulacija i jezera iz satelitskog lidara NASA ICESat-2, u usporedbi s uobičajenom razinom za mjesec. NASA objavljuje svaki prelet otprilike dva mjeseca nakon mjerenja."
+          "reservoirLevels": "Razina vodene površine strateških akumulacija i jezera iz satelitskog lidara NASA ICESat-2, u usporedbi s uobičajenom razinom za mjesec. NASA objavljuje svaki prelet otprilike dva mjeseca nakon mjerenja.",
+          "techAILabs": "Korporativni, sveučilišni, vladini i neprofitni AI laboratoriji za istraživanje",
+          "cyberIncidents": "Organizacije i zemlje koje su izvijestile o napadima u zadnjih 7 dana, smještene na zemlju žrtve. Jezični model čita žrtvu iz naslova vijesti i njihovih sažetaka; svaki marker povezuje svoje izvore.",
+          "dataCenters": "Svaki data centar za koji imamo lokaciju. Ljubičasti krugovi su AI kampusi iz Epoch AI i CNAS; plavi točkasti dolaze od volontera OpenStreetMap mape i PNNL 2026 dataseta (lokacije i IT snaga iz 451 Research od S&P Global). Veći krugovi znače veću snagu (IT snaga za mapirane lokacije, snaga objekta za AI kampuse); AI kampus bez prijavljene snage je dimenzioniran prema broju GPU-a. Pokrivanje je neravnomjerno po zemljama"
         },
         "notes": {
           "timeAffects": "Utječe na: Zemljotresi, Vrijeme, Protesti, Prekidi"
@@ -1615,10 +1715,74 @@
         "exitShort": "Izlaz",
         "reset": "Resetiraj mjerenje",
         "exit": "Izlaz iz mjerenja"
+      },
+      "explainLayer": "Objasni sloj {{layer}}",
+      "timeRange": "Vremenski raspon",
+      "markerBudget": "{{shown}}/{{total}} oznaka",
+      "markerBudgetHint": "Prikazujem {{shown}} od {{total}} oznaka — najznačajnijih i onih najbližih trenutnom prikazu. Karta ograničava oznake po sloju kako bi interakcija ostala brža; pomicanjem ili zumiranjem možete vidjeti druge.",
+      "webcamMarker": "Oznaka",
+      "webcamModeToggle": "Promijeni stil oznake web-kamere",
+      "webcamIconMode": "način ikone",
+      "webcamEmojiMode": "način emoji",
+      "webcam": {
+        "openOnWindy": "Otvori na Windy ↗",
+        "poweredByWindy": "Pokreće Windy",
+        "previewUnavailable": "Pregled nije dostupan",
+        "loadingPreview": "Učitavanje pregleda…",
+        "loadingList": "Učitavanje popisa…",
+        "listFailed": "Nije moguće učitati popis web-kamera",
+        "countLoading_one": "{{value}} web-kamera — učitavanje…",
+        "countLoading_few": "{{value}} web-kamere — učitavanje…",
+        "countLoading_other": "{{value}} web-kamera — učitavanje…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Zračni prostor zatvoren",
+          "tfr": "Privremeno ograničenje leta",
+          "prohibited": "Zabranjeno područje",
+          "restricted": "Ograničeno područje",
+          "danger": "Opasno područje",
+          "military": "Područje vojnih operacija",
+          "reserved": "Rezervacija zračnog prostora",
+          "overflight": "Ograničenje preleta"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft iznad zemlje",
+        "anyAltitude": "Bilo koja visina",
+        "andHigher": "{{from}} i više",
+        "upTo": "Do {{to}}",
+        "groundTo": "Od zemlje do {{to}}",
+        "range": "{{from}} do {{to}}",
+        "at": "Na {{at}}",
+        "startsToday": "Počinje danas u {{time}}",
+        "startsOn": "Počinje {{date}}, {{time}}",
+        "permanent": "Trajno",
+        "todayAt": "danas u {{time}}",
+        "setTimesUntil": "U određenim vremenima do {{until}}",
+        "until": "Do {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Pojačavanje",
+          "weakening": "Slabljenje",
+          "unchanged": "Nepromijenjeno",
+          "pending": "Osnovna vrijednost u tijeku",
+          "excluded": "Nema očitanja"
+        },
+        "exclusions": {
+          "requestFailed": "Zahtjev izvoru neuspješan",
+          "baselineBackfillPending": "Osnovna vrijednost u popunjavanju",
+          "insufficientValidDays": "Nedovoljno validnih dana",
+          "insufficientBaselineYears": "Nedovoljno godina za osnovnu vrijednost"
+        },
+        "vsPriorYears": "{{state}} {{change}} u odnosu na prethodne godine",
+        "industrialCluster": "Industrijski klaster",
+        "country": "Država",
+        "kindLine": "{{kind}} · NO2 aktivnost",
+        "window": "{{start}} do {{end}} · {{days}} validnih dana"
       }
     },
     "cii": {
-      "noSignals": "Nisu otkriveni signali nestabilnosti",
       "infoTooltip": "<strong>Metodologija</strong><ul><li><strong>U</strong>nrest: građanski nemiri i prosvjedi</li><li><strong>C</strong>onflict: intenzitet oružanog sukoba</li><li><strong>S</strong>ecurity: vojni letovi/brodovi preko područja</li><li><strong>I</strong>nformation: brzina vijesti i korelacija žarišne točke</li><li>Pojačanje blizine žarišne točke (strateške lokacije)</li></ul><em>Vrijednosti U:C:S:I pokazuju rezultate komponenti.</em> Detekcija Žarišne Točke povezuje vijesti sa signalima na karti za točnije bodovanje.",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "Uključuje referencu po zemlji + množitelj događaja — vidi /docs/methodology/cii-risk-scores za objavljenu tablicu",
@@ -1680,7 +1844,6 @@
       "frameworkNote": "Primjenjuje se samo na analizu generirane od strane klijenta",
       "loadingServerInsights": "Učitavanje server uvida...",
       "usingCachedBrief": "Korištenje keširanih sažetaka...",
-      "multiPerspectiveAnalysis": "Analiza iz više perspektiva...",
       "generatingBriefSub": "Generiranje sažetka: {{msg}}",
       "breakingConfirmed": "PREKRETNICA I POTVRĐENO",
       "multiSource": "Više izvora",
@@ -1702,14 +1865,16 @@
       "tonePositive": "Pozitivno",
       "overall": "Ukupno: {{tone}}",
       "signalTypesEvents": "{{types}} tipova signala • {{events}} događaja",
-      "newsSignals": "{{news}} vijesti • {{signals}} signala",
+      "newsSignals_one": "{{news}} vijesti • {{count}} signal",
+      "newsSignals_few": "{{news}} vijesti • {{count}} signala",
+      "newsSignals_other": "{{news}} vijesti • {{count}} signala",
       "sources_few": "{{count}} izvora",
       "provenanceTitle": "Pokrivanje izvora: koliko je unesenih članaka i različitih izvora odabrano za ovaj sažetak",
       "compiledFrom": "Sastavljeno od {{stories}} priča iz {{sources}} izvora",
       "briefFreshness": "Generirano prije {{minutes}}m · najnoviji izvor star {{hours}}h",
       "briefStoryDetails": "Detalji priče ({{count}})",
       "streamIdleStopLabel": "Zaustavi live video kada je korisnik neaktivan",
-      "streamIdleStopDesc": "Zaustavlja Live News i Live Webcams nakon ovog vremena bez aktivnosti i prikazuje obavijest u panelu.",
+      "streamIdleStopDesc": "Zaustavlja Live News i Live Webcams nakon ovog vremena bez aktivnosti i prikazuje obavijest u panelu. Live News nastavlja s reprodukcijom dok mu je zvuk uključen.",
       "streamIdleStopNever": "Nikada",
       "liveNewsAutoplayLabel": "Automatska reprodukcija uživo vijesti",
       "liveNewsAutoplayDesc": "Pokreće video uživo vijesti, utišan, čim se pojavi na zaslonu. Isključite ovo da se video učita samo kada ga sami pokrenete."
@@ -1759,8 +1924,7 @@
       "noRisks": "Nema otkrivenih značajnih rizika",
       "levels": {
         "high": "Visok",
-        "medium": "Srednji",
-        "low": "Nizak"
+        "medium": "Srednji"
       },
       "trend": "Trend",
       "trends": {
@@ -1768,19 +1932,9 @@
         "deEscalating": "De-eskalacija",
         "stable": "Stabilan"
       },
-      "insufficientData": "Nedovoljan udio podataka",
-      "unableToAssess": "Nije moguće procijeniti razinu rizika.",
-      "enableDataSources": "Aktiviraj izvore podataka za početak nadzora.",
-      "requiredDataSources": "Obavezni izvori podataka",
-      "optionalSources": "Dodatni izvori",
-      "enableCoreFeeds": "Aktiviraj glavne izvore",
-      "waitingForData": "Čekanje na podatke...",
       "refresh": "Osvježi",
-      "learningMode": "Način učenja - {{minutes}}m do pouzdanosti",
-      "noData": "nema podataka",
-      "enable": "Aktiviraj",
       "convergenceMetric": "Konvergencija",
-      "ciiDeviation": "Odstupanje indeksa nestabilnosti država",
+      "topCiiScore": "Najviši rezultat nestabilnosti države",
       "infraEvents": "Događaji infrastrukture",
       "highAlerts": "Visoki alarmi",
       "topRisks": "Najveći rizici",
@@ -1894,7 +2048,10 @@
       },
       "infoTooltip": "NASA FIRMS VIIRS satelitske toplinske detekcije na monitoriranim područjima sukoba. Visok intenzitet = sjajnost >360K i pouzdanost >80%.",
       "possibleExplosions": "Detektirano {{count}} mogućih eksplozija",
-      "explosionTooltip": "Termalna signatura skladna s eksplozijom (radijacijska snaga vatra >80 MW, sjaj >380 K)"
+      "explosionTooltip": "Termalna signatura skladna s eksplozijom (radijacijska snaga vatra >80 MW, sjaj >380 K)",
+      "agencyReports": "Požari koje su prijavile agencije",
+      "agencyDates": "Datumi agencije",
+      "shownOfTotal": "Prikazano {{shown}} od {{total}} zapisa o požarima"
     },
     "ucdpEvents": {
       "stateBased": "Državni konflikt",
@@ -1909,32 +2066,14 @@
       "infoTooltip": "<strong>Događaji oružanih sukoba</strong> Podaci o sukobima na razini događaja od Uppsalskog sveučilišta (UCDP).<ul><li><strong>Državni konflikt</strong>: Vlada protiv skupine pripadnika bune</li><li><strong>Nedržavni</strong>: Oružana grupa protiv oružane grupe</li><li><strong>Jednostrani</strong>: Nasilje prema civilnom stanovništvu</li></ul>Broj preminulih prikazan kao najbolja procjena (nisko-visoki raspon). Duplikati iz ACLED-a se automatski filtriraju."
     },
     "giving": {
-      "activityIndex": "Indeks aktivnosti",
-      "trend": "Trend",
-      "estDailyFlow": "Proc. dnevni tok",
-      "cryptoDaily": "Kripto dnevno",
       "tabs": {
         "platforms": "Platforme",
         "categories": "Kategorije",
-        "crypto": "Kripto",
         "institutional": "Institucijski"
       },
       "platform": "Platforma",
-      "dailyVol": "Dnevni vol.",
-      "velocity": "Brzina",
-      "freshness": "Podaci",
-      "category": "Kategorija",
-      "share": "Udio",
-      "trending": "TREND",
-      "dailyInflow": "Dnevni priliv",
-      "wallets": "Novčanici",
-      "ofTotal": "% od ukupno",
-      "topReceivers": "Glavni primatelji",
       "oecdOda": "Službena razvojna pomoć Organizacije za gospodarsku suradnju i razvoj",
-      "cafIndex": "CAF Indeks",
       "candidGrants": "Candid Grantovi",
-      "dataLag": "Vremenski zamak podataka",
-      "infoTooltip": "<strong>Globalni indeks aktivnosti davanja</strong> Kompozitni indeks koji prati osobnu dobrotvornu davanja na platformama za skupljanje sredstava i kripto novčanike.<ul><li><strong>Platforme</strong>: GoFundMe, GlobalGiving, JustGiving uzorci kampanja</li><li><strong>Kripto</strong>: Prilivi na lancu dobrotvornih novčanika (Endaoment, Giving Block)</li><li><strong>Institucionalno</strong>: OECD ODA, CAF World Giving Index, Candid grantovi</li></ul>Indeks je smjerodavan (ne točan iznos u dolarima). Kombinira uzorkovanje u vremenu stvarnom s objavljenim godišnjim izvještajima.",
       "benchmarkTitle": "Globalne referentne vrijednosti davanja",
       "benchmarkInfoTooltip": "<strong>Globalne referentne vrijednosti davanja</strong> Objavljeni zahtjevi platformi i institucija s izvornim razdobljima i statusom provjere. Godišnje cifre su procjene, a ne aktivnost u stvarnom vremenu.",
       "status": {
@@ -1959,6 +2098,7 @@
       "refugees": "Izbjeglice",
       "asylumSeekers": "Tražitelji azila",
       "idps": "Interno raseljene osobe",
+      "stateless": "Osobe bez državljanstva",
       "total": "Ukupno",
       "origins": "Zemlje porijekla",
       "hosts": "Zemlje domaćina",
@@ -1979,7 +2119,6 @@
       "latestChange": "Posljednja promjena",
       "accelerating": "Ubrzava se",
       "inDays": "u {{days}} dana",
-      "crossBorderNote": "UN Agencija za izbjeglice portal operacijskih podataka: osobe koje su prekrile granice u svakoj krizi, iz najnovijih izvještaja zemlje. Situacije se preklapaju, tako da se ne zbrajaju zajedno.",
       "last7And30": "Zadnjih 7 / 30 dana",
       "staleReport": "Zastarjelo izvješće",
       "reported": "Broj",
@@ -2036,8 +2175,12 @@
       "none": "Nema nedavnih rezultata obavještajnih podataka",
       "monitoring": "PRAĆENJE",
       "scanning": "Skeniranje korelacija i anomalija...",
-      "reviewRecommended": "{{count}} obavještajnih nalaza - pregled preporučen",
-      "count": "{{count}} obavještajni nalaz",
+      "reviewRecommended_one": "{{count}} obavještajni nalaz - pregled preporučen",
+      "reviewRecommended_few": "{{count}} obavještajna nalaza - pregled preporučen",
+      "reviewRecommended_other": "{{count}} obavještajnih nalaza - pregled preporučen",
+      "count_one": "{{count}} obavještajni nalaz",
+      "count_few": "{{count}} obavještajna nalaza",
+      "count_other": "{{count}} obavještajnih nalaza",
       "detected": "{{count}} DETEKTIRANO",
       "critical": "{{count}} KRITIČNO",
       "highPriority": "{{count}} VISOKOG PRIORITETA",
@@ -2063,7 +2206,8 @@
         "minutesAgo": "{{count}}m prije",
         "hoursAgo": "{{count}}h prije",
         "daysAgo": "{{count}}d prije"
-      }
+      },
+      "breakingAlertsNotSaved": "Nije moguće spremiti. Omogućite pohranu podataka stranice za ovu stranicu ili oslobodite memoriju preglednika, zatim pokušajte ponovno."
     },
     "countryTimeline": {
       "now": "sada",
@@ -2128,7 +2272,6 @@
       "divested": "Otuđeno",
       "asset": "Imovina",
       "country": "Država",
-      "sector": "Sektor",
       "investment": "Investicija",
       "year": "Godina",
       "noMatch": "Nema investicija koje se poklapaju s filterima",
@@ -2154,8 +2297,8 @@
     "etfFlows": {
       "previousColumns": "Prethodni stupci",
       "moreColumns": "Više stupaca",
-      "unavailable": "podaci o fondovima namijenjenim razmjeni privremeno недostupни",
-      "rateLimited": "podaci o fondovima namijenjenim razmjeni privremeno недostupni (ograničena brzina) — ponovni pokušaj uskoro",
+      "unavailable": "podaci o fondovima namijenjenim razmjeni privremeno nedostupni",
+      "rateLimited": "podaci o fondovima namijenjenim razmjeni privremeno nedostupni (ograničena brzina) — ponovni pokušaj uskoro",
       "netFlow": "Neto tok",
       "estFlow": "Proc. tok",
       "totalVol": "Ukupni vol",
@@ -2357,8 +2500,11 @@
       "infoTooltip": "<strong>Stvarni Big Mac indeks</strong> Indeks Big Mac časopisa The Economist mjeri paritet kupovne moći usporedbom cijena McDonaldova hamburgera u zemljama. Ažurira se kada su dostupni novi podaci (tromjesečno/godišnje)."
     },
     "fuelPrices": {
+      "unit": "USD/l",
       "infoTooltip": "<strong>Cijene goriva</strong> Maloprodajne cijene na crpkama za benzin i dizel u 30+ zemalja, normirane na USD/litar za usporedbu. Cijene potječu iz službenih vladinih programa otvorenih podataka i ažuriraju se tjedno. Najjeftinije i najskupnije zemlje su istaknuté. Promjena tjedna kroz tjedan se prikazuje kada su dostupni podaci iz prethodnog tjedna.",
-      "countries": "zemlje"
+      "countries": "zemlje",
+      "observedStale": "{{date}}, staro {{days}} dana",
+      "monthlyMean": "prosjek za {{month}}"
     },
     "faoFoodPriceIndex": {
       "infoTooltip": "<strong>FAO indeks cijena hrane</strong> Indeks cijena hrane Svjetske organizacije za hranu i poljoprivredu prati međunarodne izvozne cijene za košaricu hrane (Žitarice, Mliječni proizvodi, Meso, Ulja, Šećer), bazna vrijednost 2014-2016=100. Ažurira se mjesečno prvi petak svakog mjeseca.",
@@ -2381,10 +2527,8 @@
       "closePanel": "Zatvori ploču",
       "collapsePanel": "Sažmi ploču",
       "expandPanel": "Proširi ploču",
-      "addPanel": "Dodaj ploču"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Oznake na karti trenutno padaju na engleski za vijetnamski."
+      "addPanel": "Dodaj ploču",
+      "addPanelsMore": "Dodaj ploče (još {{count}})"
     },
     "internetDisruptions": {
       "noOutages": "Nema aktivnih prekida",
@@ -2393,7 +2537,33 @@
       "byProtocol": "Protokol napada",
       "byVector": "Vektor napada",
       "topTargets": "Zemlje s najviše ciljeva",
-      "infoTooltip": "<strong>Prekidi interneta</strong> Životijedni interni prekidi, DDoS napadi i anomalije u prometu iz globalne mrežne nadzora:<ul><li><strong>Prekidi</strong>: BGP-detektirani kvarovi povezanosti po zemlji</li><li><strong>DDoS</strong>: Izvještaji o volumetrijskim napadima po protokolu i vektoru</li><li><strong>Anomalije</strong>: Neuobičajeni obrasci prometa iz Cloudflare Radara</li></ul>"
+      "infoTooltip": "<strong>Prekidi interneta</strong> Prekidi interneta u stvarnom vremenu, DDoS napadi i anomalije prometa iz globalnog nadzora mreže:<ul><li><strong>Prekidi</strong>: Izvještaji o prekidima iz Cloudflare Radara po zemlji, uspoređeni s mjerenjima dostupnosti iz IODA-e kada su dostupni podaci</li><li><strong>DDoS</strong>: Izvještaji o volumetrijskim napadima po protokolu i vektoru</li><li><strong>Anomalije</strong>: Neobični uzorci prometa iz Cloudflare Radara</li></ul>",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: cijela zemlja",
+        "radarRegional": "Radar: regionalno",
+        "radarNone": "Nije u Radaru",
+        "band": {
+          "normal": "IODA: normalno",
+          "degraded": "IODA: sniženo",
+          "outage": "IODA: ispad",
+          "blackout": "IODA: potpuni ispad",
+          "unmeasured": "IODA: nije izmjereno"
+        },
+        "verdict": {
+          "agree": "Oba izvora vide prekid",
+          "disagree": "Izvori se ne slažu: IODA čita zemlju kao dostižnu",
+          "partial": "IODA vidi samo mali pad",
+          "regional": "Regionalni ispad; IODA mjeri cijelu zemlju",
+          "iodaOnly": "IODA vidi pad koji Cloudflare Radar ne prijavljuje",
+          "unmeasured": "IODA nema trenutnog očitanja za ovu zemlju"
+        },
+        "ratio": "Dostižnost {{pct}}% od medijana od 28 dana",
+        "allNormal": "IODA čita sve {{count}} izmjerene zemlje kao dostižne",
+        "noneInFocus": "Nema IODA ili Radar prekida u fokusirane zemlje",
+        "caveat": "IODA uspoređuje najnovija očitanja svake zemlje s njezinim 28-dnevnim medijanom. Gašenje koje traje tjednima postaje osnovna vrijednost i čita se kao normalno.",
+        "attribution": "Izvor: IODA, Georgia Tech · ažurirano {{time}}"
+      }
     },
     "serviceStatus": {
       "infoTooltip": "<strong>Status usluge</strong> Životijedni operativni status glavnih cloud platformi, financijske infrastrukture i kritičnih internetskih usluga. Preuzeto sa službenih stranica statusa (AWS, Azure, GCP, Cloudflare, burze). Incidenti mogu ukazati na šire događaje prekida.",
@@ -2409,31 +2579,6 @@
         "comm": "Komunikacija",
         "ai": "AI",
         "saas": "SaaS"
-      }
-    },
-    "verification": {
-      "title": "Lista provjere verifikacije informacija",
-      "hint": "Na temelju Bellingcatovog OSH okvira",
-      "verdicts": {
-        "verified": "VERIFICIRANO",
-        "likely": "VJEROJATNO AUTENTIČNO",
-        "uncertain": "NESIGURNO",
-        "unreliable": "NEPOUZDANO"
-      },
-      "notesTitle": "Napomene verifikacije",
-      "noNotes": "Nema dodanih napomena",
-      "addNotePlaceholder": "Dodaj napomenu verifikacije...",
-      "add": "Dodaj",
-      "resetChecklist": "Resetiraj listu provjere",
-      "checks": {
-        "recency": "Noviji vremenski pečat potvrđen",
-        "geolocation": "Lokacija verificirana",
-        "source": "Primarni izvor identificiran",
-        "crossref": "Međusobno provjeren s drugim izvorima",
-        "noAi": "Nema artefakata AI generiranja",
-        "noRecrop": "Nije reciklirani/stari video sadržaj",
-        "metadata": "Metapodaci verificirani",
-        "context": "Kontekst uspostavljen"
       }
     },
     "liveNews": {
@@ -2493,7 +2638,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>Climate News</strong> Najnovije vijesti o okolišu i klimi od Carbon Brief, UNEP, NASA, The Guardian i drugih pouzdanih izvora. Ažurirano svakih 30 minuta.",
-      "loadError": "Climate News privremeno nije dostupan"
+      "loadError": "Climate News privremeno nije dostupan",
+      "restoreOriginal": "Vrati izvorni tekst",
+      "translate": "Prevedi"
     },
     "chatAnalyst": {
       "infoTooltip": "<strong>WM Analyst</strong> AI analitičar sa živim kontekstom kroz geopolitičke, tržišne, vojne i ekonomske domene. Pogonjen s Claude-om sa podacima u realnom vremenu ubrizganim iz aktivnih WorldMonitor feedova."
@@ -2592,6 +2739,7 @@
       "infoTooltip": "<strong>Indikator financijskog stresa</strong> World Monitor omjer visokorentabilnog kredita i dugoročnih trezorskih obveznica, prilagođen za volatilnost dionica i raspon visokorentabilnog kredita: (HYG / TLT) / (VIX × raspon visokorentabilnog kredita / 100). Ovo nije indeks financijskog stresa Kansas City Feda. Vrijednost od 1,5 ili viša označava nizak stress; ispod 0,3 je visok stress.",
       "title": "Indikator financijskog stresa",
       "usFsiValue": "Vrijednost indeksa financijskog stresa SAD-a",
+      "asOf": "na dan {{date}}",
       "cissTitle": "EU CISS (Sustavni stres evrske zone)",
       "cissStale": "Europska centralna banka nije objavila novu vrijednost — ovo čitanje može biti zastarjelo.",
       "notAvailable": "N/D",
@@ -2701,7 +2849,13 @@
       "headline": "Dnevni AI-briefinzi putem e-maila ili Slacka",
       "tagline": "plus WM Analyst, pravila upozorenja i MCP za Claude",
       "cta": "Nadogradi na Pro →",
-      "dismiss": "Odbaci"
+      "dismiss": "Odbaci",
+      "promoBadge": "Produženi Črni petak",
+      "promoHeadline": "{{savings}}% popusta na Pro za prvu godinu",
+      "promoTagline": "{{perMonth}} mjesečno umjesto {{monthly}}, naplaćeno godišnje. Otkazivanje bilo kada. Završava {{date}}.",
+      "promoHeadlineYearlyOnly": "{{percent}}% popusta na Pro Godišnje za prvu godinu",
+      "promoTaglineYearlyOnly": "Otkaži bilo kada. Završava {{date}}.",
+      "promoCta": "Preuzmi ponudu"
     },
     "billingState": {
       "onHoldDesc": "Plaćanje nije uspjelo. Ažurirajte način plaćanja kako biste vratili premium pristup.",
@@ -2727,6 +2881,9 @@
       "retry": "Pokušaj ponovno",
       "retrying": "Ponovno pokušavam…",
       "dismiss": "Odbaci"
+    },
+    "checkoutPendingBanner": {
+      "message": "Nismo mogli potvrditi vaše plaćanje. Ako ste ga odobrili, plan se pokreće automatski. Ako niste, pokušajte ponovno."
     },
     "proActivation": {
       "badge": "PRO",
@@ -2848,7 +3005,7 @@
       "footer": {
         "updated": "Ažurirano {{time}}",
         "dataset": "skup podataka {{date}}",
-        "source": "Izvor: Ured za nadzor inozemne imovine · GAC SEMA"
+        "source": "Izvor: Ured za nadzor inozemne imovine · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} novo",
@@ -2940,7 +3097,21 @@
       "saved": "Posljednje poznato ažuriranje {{time}} · Provjera ažuriranja",
       "savedOffline": "Posljednje poznato ažuriranje {{time}} · Izvan mreže",
       "localSignals": "Na temelju učitanih signala nadzorne ploče",
-      "emptySaved": "Nema konvergencije u posljednjem poznatom ažuriranju."
+      "emptySaved": "Nema konvergencije u posljednjem poznatom ažuriranju.",
+      "signalTypes": {
+        "militaryFlight": "Vojni let",
+        "militaryVessel": "Vojno plovilo",
+        "aisGap": "Prekid AIS-a",
+        "conflictEvent": "Sukobni događaj",
+        "escalationOutage": "Prekid komunikacija",
+        "newsSeverity": "Ozbiljne vijesti",
+        "sanctionsNews": "Vijesti o sankcijama",
+        "marketMove": "Kretanje tržišta",
+        "commoditySpike": "Skok robe",
+        "earthquake": "Potres",
+        "infraOutage": "Prekid infrastrukture",
+        "other": "Signal"
+      }
     },
     "thermalEscalation": {
       "title": "Toplinska eskalacija",
@@ -3392,7 +3563,91 @@
     },
     "export": {},
     "runtimeConfig": {},
-    "energyCrisis": {}
+    "energyCrisis": {},
+    "externalNavigation": {
+      "blocked": "Vaš preglednik je blokirao novu karticu.",
+      "openLink": "Otvori {{host}}"
+    },
+    "mediaPerspective": {
+      "tooltip": "Koje su vrste medija izvijestile o svakoj vijesti, koje nisu, i kako su mediji iz svake zemlje izvještavali o odabranoj zemlji.",
+      "tabStories": "Vijesti",
+      "tabCountries": "Zemlje",
+      "outletCount": "Mediji: {{count}}",
+      "headlineCount": "Naslovi: {{count}}",
+      "groups": {
+        "state": "Mediji povezani s državom",
+        "wire": "Novinske agencije",
+        "mainstream": "Veliki informativni mediji",
+        "official": "Vlada i službeni izvori",
+        "specialist": "Specijalizirani i analitički mediji",
+        "other": "Ostali ili neprovjereni mediji"
+      },
+      "loadingStories": "Učitavanje izvještavanja iz kanala vijesti…",
+      "noStories": "Nijedna vijest još nema izvještaje 3 ili više medija.",
+      "storyMethodCluster": "Svaka vijest grupira naslove iz jednog klastera vijesti. Prikazuju se samo vijesti o kojima su izvijestila 3 ili više različitih medija.",
+      "storyMethodGroups": "Grupe medija potječu s provjerenog popisa izvora WorldMonitora: najprije povezanost s državom, zatim vrsta medija.",
+      "storyMethodNoCoverage": "„Bez izvještaja” navodi grupe koje su izvijestile o drugim aktualnim vijestima, ali ne o ovoj.",
+      "storyMethodWording": "„Drukčija formulacija” označava naslov s nekoliko riječi koje nijedan drugi medij nije upotrijebio za istu vijest. Uspoređuju se samo naslovi na glavnom jeziku vijesti.",
+      "coveredBy": "Izvijestili",
+      "noCoverageFrom": "Bez izvještaja od",
+      "differentWording": "Drukčija formulacija",
+      "uniqueWords": "Riječi koje je upotrijebio samo ovaj medij: {{terms}}",
+      "chooseCountryPrompt": "Odaberite zemlju da vidite kako su o njoj izvještavali mediji iz svake zemlje.",
+      "readingCountry": "Čitanje izvještaja o zemlji {{country}}…",
+      "countryUnavailable": "Izvještaje o ovoj zemlji trenutačno nije moguće pročitati.",
+      "tryAgain": "Pokušaj ponovno",
+      "countryCovered": "Zemlja o kojoj se izvještava",
+      "chooseCountry": "Odaberite zemlju",
+      "outletsFrom": "Mediji iz",
+      "allCountries": "Sve zemlje",
+      "partial": "Neki kanali nisu učitani. Ovaj prikaz je djelomičan.",
+      "noOutletCovered": "Nijedan medij nije izvijestio o zemlji {{country}} u ovom razdoblju.",
+      "framingNotLabelled": "Okvir izvještavanja još nije označen.",
+      "outletCountry": "Zemlja medija: {{country}}",
+      "notRecorded": "Nije zabilježeno",
+      "audienceDomestic": "Domaća publika",
+      "audienceInternational": "Međunarodna publika",
+      "audienceUnknown": "Publika nije zabilježena",
+      "framing": "Okvir: {{counts}}",
+      "framingFavorable": "Naklonjen: {{count}}",
+      "framingNeutral": "Neutralan: {{count}}",
+      "framingCritical": "Kritičan: {{count}}",
+      "framingHostile": "Neprijateljski: {{count}}",
+      "framingUnlabeled": "Neoznačeno: {{count}}",
+      "noCoverageFromCountries": "Bez izvještaja medija iz",
+      "chooseRegionHint": "Odaberite odakle su mediji da vidite iz kojih zemalja nije bilo izvještaja.",
+      "unattributed": "Naslovi medija bez zabilježene matične zemlje: {{count}}.",
+      "countryMethodScope": "Naslovi iz posljednjih {{hours}} sati koji spominju {{country}}, grupirani prema matičnoj zemlji medija i publici kojoj se obraća.",
+      "countryMethodFeeds": "Pročitani kanali: {{cached}} od {{total}}.",
+      "countryMethodLabels": "Oznake okvira: {{method}}.",
+      "countryMethodNoLabels": "Oznake okvira: još nema.",
+      "howBuilt": "Kako je izrađen ovaj prikaz",
+      "upgrade": "Nadogradi na Pro",
+      "gateDescription": "Izvještavanje po zemljama dio je Pro paketa. Pogledajte kako su mediji iz svake zemlje izvještavali o bilo kojoj zemlji i odakle izvještaja nije bilo.",
+      "noOutletFromRegion": "Nijedan medij iz regije {{region}} nije izvijestio o zemlji {{country}} u ovom razdoblju.",
+      "intlOrganisations": "Međunarodne organizacije",
+      "checkingPlan": "Provjera vašeg paketa…",
+      "storyMethodSharedWording": "\"Ista formulacija\" prikazuje pet ili više uzastopnih riječi koje naslovi različitih redakcija dijele. To je agenturna kopija kada su Reuters, AP ili AFP koristili te riječi, ili naslov jednu od njih navodi kao izvor. Pronalazak pokazuje da su riječi identične, ali ne zašto.",
+      "sameWording": "Ista formulacija",
+      "sameWordingWire": "Agenturna kopija, mediji: {{count}}",
+      "sameWordingUnrelated": "Nepovezani mediji: {{count}}",
+      "audienceDiaspora": "Publika u dijaspori"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Graditelj Widgeta nije moguće otvoriti. Ponovno učitajte stranicu i pokušajte ponovno."
+    },
+    "ukraineSirens": {
+      "checking": "Provjera ukrajinskih upozorenja na zračne napade...",
+      "noAlerts": "Nema aktivnih upozorenja u {{total}} praćenih regija",
+      "unavailable": "Feed sirena nije dostupan",
+      "reasonStale": "Vremenski žig upstream feeda je stariji od 10 minuta — ne prikazujem all-clear status.",
+      "reasonFrozen": "Upstream feed upozorenja se čini zamrznut (nema novih aktivnih upozorenja duže od 24 sata).",
+      "reasonOffline": "Nije moguće dosegnuti feed ukrajinskih upozorenja na zračne napade.",
+      "activeSirens": "{{count}} od {{total}} regija pod upaljivanjem sirena za zračni napad",
+      "clearing": "javljanje all-clear statusa",
+      "justNow": "upravo sada",
+      "infoTooltip": "<strong>Sirene u Ukrajini</strong><br>Upozorenja na zračne napade po oblasti iz Ubilling Aerial Alerts, provjera svakih 15 sekundi.<br><br>Isključuje trajna upozorenja iz 2022. (Luhanska oblast, Sevastopolj, Krim) i čuva obrisana upozorenja 90 sekundi da bi se izbjeglo treperenje."
+    }
   },
   "popups": {
     "startDate": "POČETNI DATUM",
@@ -3586,7 +3841,11 @@
       "health": {
         "evidence": "DOKAZI O ZDRAVLJU"
       },
-      "description": "Podmorski telekomunikacijski kabel koji prenosi međunarodni internetski promet. Ti optički kabeli čine okosicu globalne internetske povezanosti, prenoseći preko 95% međukontinentalnih podataka."
+      "description": "Podmorski telekomunikacijski kabel koji prenosi međunarodni internetski promet. Ti optički kabeli čine okosicu globalne internetske povezanosti, prenoseći preko 95% međukontinentalnih podataka.",
+      "history": "Posljednja poznata aktivnost prema NGA-u",
+      "routeHistory": "Povijest rute · Kabel nije potvrđen",
+      "routeNotice": "Obavijest o ruti · Kabel nije potvrđen",
+      "countryContext": "Prekid u zemlji · Uzrok nije potvrđen"
     },
     "repairShip": {
       "note": "Praćenje broda za popravku pokazuje aktivno raspoređivanje prema mjestu kvara.",
@@ -3661,10 +3920,10 @@
     "fatalities": "SMRTNI SLUČAJEVI",
     "actors": "AKTERI",
     "near": "Blizu",
-    "moreEvents": "više događaja",
     "monitoring": "Praćenje",
     "viewUSGS": "Pogledaj na USGS",
     "viewNRCan": "Pogledaj na Earthquakes Canada",
+    "viewEMSC": "Pogledaj na EMSC",
     "expired": "Isteklo",
     "timeAgo": {
       "s": "prije {{count}}s",
@@ -3709,7 +3968,11 @@
         "sourceDate": "Datum objave izvora",
         "metadataReviewedAt": "Metapodaci provjereni",
         "firstOperationalDate": "Datum početka rada (skup podataka)",
-        "freshness": "Spremljena snimka skupa podataka. Trenutačni status i specifikacije možda su se promijenili."
+        "freshness": "Spremljena snimka skupa podataka. Trenutačni status i specifikacije možda su se promijenili.",
+        "leadSponsor": "Vodeći sponzor (Sovereign AI Index)",
+        "budget": "Prijavljeni proračun projekta",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Skup podataka Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "OPERATIVAN",
@@ -3723,20 +3986,16 @@
       "sector": "SEKTOR",
       "attribution": "Podaci: Epoch AI GPU klasteri",
       "chips": "čipovi",
-      "cluster": {
-        "title": "{{count}} podatkovnih centara",
-        "totalChips": "UKUPNO ČIPOVA",
-        "totalPower": "UKUPNA SNAGA",
-        "operational": "OPERATIVNO",
-        "planned": "PLANIRANO",
-        "moreDataCenters": "+ {{count}} dodatnih podatkovnih centara",
-        "sampledSites": "Prikazivanje uzorkovanog popisa od {{count}} mjesta."
-      },
       "sectors": {
         "private": "Privatno",
         "public": "Javno",
         "publicPrivate": "Javno/privatno"
-      }
+      },
+      "attributionSovereign": "Podaci: CNAS Sovereign AI Index",
+      "attributionBoth": "Podaci: Epoch AI GPU klasteri, CNAS Sovereign AI Index",
+      "attributionFrontier": "Podaci: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Podaci: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EKVIVALENTI (PROC.)"
     },
     "startupHub": {
       "tiers": {
@@ -3910,13 +4169,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI RANG",
-      "specialties": "SPECIJALIZACIJE"
+      "specialties": "SPECIJALIZACIJE",
+      "types": {
+        "global": "Globalni",
+        "regional": "Regionalni",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "VALUTA"
     },
     "commodityHub": {
-      "commodities": "ROBE"
+      "commodities": "ROBE",
+      "types": {
+        "exchange": "Burza",
+        "port": "Luka",
+        "refinery": "Rafinerija"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Povezani događaji"
@@ -3963,13 +4232,16 @@
       "unknown": "Nepoznato",
       "critical": "Kritično",
       "high": "Visoko",
+      "veryHigh": "Vrlo visoko",
       "medium": "Srednje",
       "low": "Nisko",
+      "veryLow": "Vrlo nisko",
       "elevated": "Povišeno",
       "normal": "Normalno",
       "spike": "Skok",
       "watch": "Praćenje",
-      "stable": "Stabilno"
+      "stable": "Stabilno",
+      "confirmed": "Potvrđeno"
     },
     "statusValues": {
       "active": "Aktivno",
@@ -4001,7 +4273,10 @@
       "operational": "U pogonu",
       "reduced": "Smanjen",
       "offline": "Izvan pogona",
-      "disputed": "Sporan"
+      "disputed": "Sporan",
+      "flowing": "Protok aktivan",
+      "cancelled": "Otkazano",
+      "closed": "Zatvoreno"
     },
     "aptTactics": {
       "reconnaissance": "Izviđanje",
@@ -4157,7 +4432,6 @@
         "conflictSince": "Sukob od",
         "peaceAgreements": "Mirovni sporazumi",
         "recordedFatalities": "Zabilježene žrtve",
-        "totalFatalities": "Ukupno žrtava",
         "operationalSince": "U pogonu od",
         "treaties": "Ugovori",
         "iaeaStatus": "Status IAEA",
@@ -4387,6 +4661,53 @@
         "death": "Smrti",
         "encounter": "Zabilježeni slučajevi"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Hitne vijesti",
+      "high": "Visoka aktivnost",
+      "elevated": "Povišena aktivnost",
+      "recent": "Nedavna spominjanja"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "KORPORATIVNI",
+        "academic": "AKADEMSKI",
+        "government": "VLADINI",
+        "nonprofit": "NEPROFITNI",
+        "industry": "INDUSTRIJSKI",
+        "researchInstitute": "ISTRAŽIVAČKI INSTITUT"
+      },
+      "founded": "OSNOVANO",
+      "parent": "MATIČNA ORGANIZACIJA",
+      "focusAreas": "PODRUČJA FOKUSA",
+      "labsCount": "{{count}} LABORATORIJA"
+    },
+    "cyberIncident": {
+      "countryTitle": "Prijavljeni kibernetski napadi: {{country}}",
+      "kinds": {
+        "breach": "Curenje podataka",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS napad",
+        "intrusion": "Upad",
+        "other": "Kibernetski napad"
+      },
+      "firstReported": "Prva prijava",
+      "lastReported": "Zadnja prijava",
+      "sources": "Naslovi izvora",
+      "countryLevel": "Niti jedna organizacija nije dodijeljena ovom markeru.",
+      "method": "Jezični model je iz tih naslova i njihovih sažetaka pročitao žrtvu i tip napada. Marker je smješten na zemlju žrtve, ne na adresu."
+    },
+    "allDataCenter": {
+      "title": "Podatkovni centar",
+      "unnamed": "Neimenovani podatkovni centar",
+      "operator": "OPERATOR",
+      "country": "DRŽAVA",
+      "itPower": "IT SNAGA",
+      "powerSource": "451 Research",
+      "noteOsm": "Kartirali volonteri OpenStreetMapa. Pokrivenost je neujednačena po državama, a navođenje ovdje ne govori što radi unutra.",
+      "note451": "Lokacija iz istraživačkog skupa podataka; nema imena. Pokrivenost je neujednačena po državama.",
+      "viewOnOsm": "Prikazi na OpenStreetMap-u",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4475,12 +4796,16 @@
     "indexFell": "Indeks nestabilnosti pao sa {{from}} na {{to}} ({{change}}). Uzrok: {{driver}}",
     "geoAlert": "Geografski alarm: {{location}}",
     "cascadeAlert": "Alarm kaskadnog prekida infrastrukture",
-    "infraAlert": "Alarm infrastrukture: {{name}}",
-    "countriesAffected": "{{count}} država pogođeno, najveći utjecaj: {{impact}}",
     "alert": "Alarm: {{location}}",
     "multipleRegions": "Više regija",
     "trending": "\"{{term}}\" u trendu - {{count}} spominjanja u {{hours}}h",
-    "eventsDetected": "{{count}} događaja detektirano u regiji ({{lat}}°, {{lon}}°)"
+    "eventsDetected": "{{count}} događaja detektirano: {{types}} ({{lat}}°, {{lon}}°)",
+    "eventTypes": {
+      "protest": "prosvjedi",
+      "military_flight": "vojni letovi",
+      "military_vessel": "ratni brodovi",
+      "earthquake": "seizmička aktivnost"
+    }
   },
   "intel": {
     "topics": {
@@ -4555,7 +4880,6 @@
     "security": "Vojna aktivnost",
     "information": "Informacija",
     "shareStory": "Dijeli vijest",
-    "exportImage": "Preuzmi sliku",
     "exportPdf": "Preuzmi PDF",
     "new": "NOVO",
     "live": "UŽIVO",
@@ -4569,6 +4893,11 @@
     "all": "Sve",
     "dismiss": "Zatvori"
   },
+  "telegramReconnect": {
+    "label": "Obavijesti na Telegramu",
+    "message": "Slanje sažetaka na Telegram privremeno je zaustavljeno. Potvrdite razgovor u postavkama obavijesti.",
+    "action": "Ponovno poveži Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — prikazujem memorizirane podatke od {{freshness}}.",
     "offlineUnavailable": "Offline — podaci uživo nisu dostupni.",
@@ -4576,9 +4905,6 @@
   },
   "preferences": {
     "display": "Prikaz",
-    "intelligence": "Obavještajni podaci",
-    "media": "Mediji",
-    "panels": "Ploče",
     "dataAndCommunity": "Podaci i zajednica",
     "theme": "Tema",
     "themeDesc": "Automatski slijedi vašu sistemsku postavku.",
@@ -4636,7 +4962,9 @@
         "lapsed": "Plan Pro za ovaj račun nije aktivan.",
         "unavailable": "Nije moguće dosegnuti World Monitor kako bi se provjerio ovaj ključ. Pokušajte ponovno kasnije."
       }
-    }
+    },
+    "productAnalytics": "Analitika proizvoda",
+    "productAnalyticsDesc": "Bilježimo prikaze stranica i korištenje funkcija kako bismo vidjeli što funkcionira. Kada ste prijavljeni, događaji sadrže vaš ID računa i plan. Isključite ovo da zaustavite sve analitike proizvoda; prijavljeni račun čuva izbor na svakom uređaju."
   },
   "premium": {
     "pro": "PRO",
@@ -4648,10 +4976,10 @@
     "features": {
       "orefSirens1": "Upozorenja o raketama i raketama u izraelskom realnom vremenu",
       "orefSirens2": "Mapiranje zone sirena s klasifikacijom prijetnje",
-      "telegramIntel1": "Kurirani канали otvorenih izvora obavještajnih podataka na Telegramu",
-      "telegramIntel2": "Ažuriranja o konfliktima i geopolitici u blizini realnog vremena",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Upozorenja na zračne napade u realnom vremenu po ukrajinskoj oblasti",
+      "ukraineSirens2": "Feed Kijeva sa DST-tom sa zaštitama od zastarjelosti i zamrznutog upstreama"
     }
   },
   "contextMenu": {
@@ -4663,7 +4991,7 @@
   "auth": {
     "signIn": "Prijava",
     "createAccount": "Kreiraj račun",
-    "freeReason": "Besplatno: spremi raspored, prati zemlje, upozorenja",
+    "freeReason": "Besplatno: spremi raspored i upozorenja",
     "settings": "Postavke",
     "planBilling": "Plan i naplata",
     "passkeyOffer": {}
@@ -4767,7 +5095,8 @@
     "resilienceMissing": "Otpornost nije dostupna",
     "noEvents": "Za ovaj datum nisu zabilježeni odabrani naslovi. To ne dokazuje da nije bilo događaja.",
     "unlock90": "Otključajte 90 dana uz Pro",
-    "unlock365": "Otključajte 365 dana uz API paket"
+    "unlock365": "Otključajte 365 dana uz API paket",
+    "snapshotNoteWithTime": "Dnevni snimak ({{time}} UTC) · aktualni Indeks nestabilnosti iznad ažurira se tijekom dana."
   },
   "layerExplanation": {
     "labels": {
@@ -5048,6 +5377,38 @@
           "2": "Status ažurnosti podataka",
           "3": "Obavještajni pregled"
         }
+      },
+      "fires": {
+        "category": "Prirodni događaji",
+        "purpose": "Prikazuje aktivne satelitske toplinske anomalije i detekcije požara za uočavanje velikih požara, industrijskih baklji i požara u blizini sukoba.",
+        "source": "Satelitske toplinske detekcije NASA FIRMS u kombinaciji s kanadskim podacima CWFIS i BC o požarima putem servisa seed-fire-detections.",
+        "freshness": "Ažurira se svakih 10 minuta iz NASA FIRMS i vatrogasnih agencija; pojedinačni preleti satelita kasne od nekoliko minuta do nekoliko sati.",
+        "confidence": "Detekcije s visokim FRP-om pouzdani su toplinski signali, ali sateliti bez lokalnog konteksta ne razlikuju šumske požare od poljoprivrednog spaljivanja ili industrijskih baklji.",
+        "limitations": {
+          "0": "Karta ograničava prikazane detekcije na 500 po osvježavanju; redak sloja prikazuje prikazano/ukupno pri skraćivanju.",
+          "1": "Gusta naoblaka, dim ili razmaci između satelitskih preleta mogu odgoditi ili prikriti aktivne požare."
+        },
+        "related": {
+          "0": "Sloj Prirodni događaji",
+          "1": "Sloj Vremenska upozorenja",
+          "2": "Sloj Klimatske anomalije"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Kiber",
+        "purpose": "Označava svaku zemlju u kojoj je prijavljen napad na organizaciju u posljednjih 7 dana: curenja podataka, ransomware, DDoS napadi i upadi. Oznaka je žrtva, nikada napadač.",
+        "source": "Naslovi iz sažetka vijesti World Monitora klasificirani kao kibernetski. Jezični model utvrđuje žrtvu, njezinu zemlju i vrstu napada, a svaka oznaka vodi na naslove iz kojih je nastala.",
+        "freshness": "Izdvaja se svakih 30 minuta iz trenutačnog sažetka vijesti. Incident ostaje 7 dana nakon zadnje prijave.",
+        "confidence": "Dobro za pregled organizacija i zemalja koje su u vijestima kao žrtve. Prijava se zadržava samo kada se imenovana žrtva pojavljuje u naslovu ili njegovu sažetku.",
+        "limitations": {
+          "0": "Oznaka stoji na zemlji žrtve, pomaknuta tako da ih stane više. Njezin položaj unutar zemlje nema značenje.",
+          "1": "Pokrivenost prati izvore vijesti: napad bez naslova u sažetku ne prikazuje se, a nepotvrđena tvrdnja ostaje do isteka svog razdoblja.",
+          "2": "Prijava koja ne navodi nijednu organizaciju prikazuje se kao jedna oznaka na razini zemlje."
+        },
+        "related": {
+          "0": "sloj Kibernetske Prijetnje",
+          "1": "Ploča vijesti Kibernetska Sigurnost"
+        }
       }
     },
     "fallback": {
@@ -5072,7 +5433,8 @@
     "current": "Izvor provjeren",
     "reportedClaims": "Izvješća izdavača. Tvrdnje mogu još biti pod istragom.",
     "occurred": "Incident",
-    "reported": "Objavljeno"
+    "reported": "Objavljeno",
+    "listed": "Navedeno"
   },
   "panelVariants": {
     "finance": {
@@ -5339,7 +5701,8 @@
       "agoHours": "prije {{count}} h",
       "agoDays": "prije {{count}} d",
       "clear": "Vedro",
-      "clouded": "Oblaci {{pct}}%",
+      "cloudAtPoint": "Oblak na točki",
+      "sceneCloud": "Naoblaka scene {{pct}}%",
       "tabImage": "Scena",
       "tabChange": "Usporedi",
       "metaAcquired": "Snimljeno",
@@ -5349,7 +5712,9 @@
       "metaScene": "Oblaci scene",
       "metaSun": "Visina sunca",
       "showCloudy": "Uključi oblačne datume ({{count}})",
-      "eventMark": "Događaj {{date}}"
+      "eventMark": "Događaj {{date}}",
+      "reportAnchor": "Vezano uz prvo izvješće · {{date}}",
+      "reportMark": "Prvo izvješće {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5487,7 +5852,7 @@
       "change": "Promijeni lokaciju",
       "showUtc": "UTC",
       "showLocal": "Lokalno vrijeme",
-      "alert": "Upozorenje prije svakog otvorenog prolaska iznad točke i kod svake nove snimke bez oblaka.",
+      "alert": "Upozorenje za prozore snimanja i potvrđene promjene.",
       "alertCta": "Postavi upozorenje · Pro",
       "height": {
         "collapsed": "Panel sažet. Proširi na pola visine",
@@ -5579,7 +5944,7 @@
       "clouded": "Oblak na točki · {{pct}}%",
       "cloudShadow": "Sjena na točki",
       "spotNotChecked": "Oblak točke nepoznat",
-      "sceneCloud": "Scena {{pct}}% oblaka · točka nepoznata",
+      "sceneCloud": "Naoblaka scene {{pct}}% · točka nepoznata",
       "radar": "Radar · neosjetljiv na oblake"
     },
     "tile": {
@@ -5597,17 +5962,29 @@
       "latest": "Najnovija snimka",
       "nextPass": "Sljedeći prelet",
       "noImage": "Nije pronađena nedavna snimka",
+      "noGeostationary": "Nema geostacionarne snimke oko ovog upozorenja",
       "noPass": "Nema preleta u sljedeća 72 sata",
       "openEvidence": "Otvori dokaze",
       "compareEvent": "Prije / poslije",
       "compareEventLocked": "Prije / poslije · Pro",
+      "compareReport": "Snimke oko datuma izvješća",
+      "compareReportLocked": "Snimke oko datuma izvješća · Pro",
       "compareSearching": "Traže se snimke prije i poslije {{date}}…",
       "compareNoAfter": "Još nema jasne snimke nakon {{date}}.",
+      "predatesEvent": "Snimljeno prije početka ovog događaja {{date}}",
       "compareNoAfterWindow": "Nema jasne snimke u {{days}} dana nakon {{date}}.",
       "compareNoBefore": "Nema jasne snimke prije {{date}} u razdoblju arhive.",
       "compareFailed": "Pretraga arhive nije uspjela. Pokušajte ponovno.",
       "imageAlt": "Satelitski prikaz iz {{source}}",
       "unavailable": "Satelitske snimke nisu se učitale.",
+      "evidenceWildfires": "Optički i radarski opseg opožarenog područja",
+      "evidenceFloods": "Radarski opseg vode (vidi kroz oblake)",
+      "evidenceFloodsOptical": "Optički opseg vode (radar nedostupan)",
+      "evidenceStorms": "Geostacionarna meteorološka snimka oko vremena upozorenja",
+      "evidenceVolcanoes": "Optički opseg pepela, lave i opožarenog područja",
+      "evidenceVolcanoesRadar": "Radarska promjena površine (optika zaklonjena)",
+      "evidenceLandslides": "Optička promjena površine",
+      "evidenceLandslidesRadar": "Radarska promjena padine (optika zaklonjena)",
       "fire": {
         "title": "Detekcija požara iz satelita",
         "detected": "Detektirano",
@@ -5628,7 +6005,9 @@
         "mosaicNoLayer": "Dnevni mozaik nije dostupan za ovaj satelit.",
         "mosaicUnavailable": "Dnevni mozaik se nije učitao.",
         "mosaicAlt": "NASA GIBS {{source}} dnevni mozaik za {{date}}"
-      }
+      },
+      "startTerminal": "Početni terminal",
+      "endTerminal": "Završni terminal"
     },
     "site": {
       "heading": "Praćena lokacija",
@@ -5765,7 +6144,8 @@
           "seatCap": "Sva 4 mjesta su iskorištena. Prvo uklonite jedno mjesto.",
           "ownerDomain": "Vaša e-mail adresa računa mora biti iz poslovne domene da biste mogli pozivati članove tima.",
           "self": "Ne možete pozvati sami sebe.",
-          "inviteeDomain": "E-mail adresa pozvanog mora biti iz poslovne domene."
+          "inviteeDomain": "E-mail adresa pozvanog mora biti iz poslovne domene.",
+          "rateLimited": "Poslali ste najviše dopuštenih 20 pozivnica unutar kliznog 24-satnog razdoblja. Pričekajte prije nego što pozovete još suradnika."
         }
       },
       "enterpriseSeats": {
@@ -5802,7 +6182,73 @@
           "removeSelf": "Ne možete ukloniti vlastito mjesto. Obratite se podršci za promjenu administratora.",
           "tooMany": "Pozovite do 10 osoba odjednom.",
           "rateLimited": "Poslali ste najveći dopušteni broj poziva u jednom danu. Pokušajte ponovno sutra."
+        },
+        "ema": {
+          "heading": "Prijava iz Claude-a",
+          "statusOn": "Uključeno",
+          "statusOff": "Isključeno",
+          "turnOn": "Uključi",
+          "turnOff": "Isključi",
+          "description": "S Enterprise Managed Auth sustavom, članovi vaše Claude organizacije povezuju World Monitor u Claude-u bez zasebne prijave. Samo prijave izdane od Claude-a; članovi dobivaju pristup samo za čitanje.",
+          "setupGuide": "Vodič za postavljanje",
+          "tenantId": "ID najmoprimca",
+          "copy": "Kopiraj",
+          "copied": "ID najmoprimca kopiran",
+          "copyFailed": "Nije bilo moguće kopirati ID najmoprimca",
+          "issuersLabel": "Pouzdani Claude izdavači",
+          "noIssuers": "Još nema izdavača. Kliknite „Connect” u postavkama automatskog povezivanja u Claude-u ili ovdje zalijepite URL Claude-ovog izdavača.",
+          "issuerLabel": "URL Claude-ovog izdavača",
+          "add": "Dodaj",
+          "added": "Izdavač dodan",
+          "removed": "Izdavač uklonjen",
+          "confirmRemove": "Prestati vjerovati izdavaču {{issuer}}? Članovi koji su se njime prijavili zadržavaju pristup do sat vremena.",
+          "confirmTurnOff": "Isključiti prijavu iz Claude-a? Članovi koji su se već prijavili zadržavaju pristup do sat vremena.",
+          "errors": {
+            "invalid": "Unesite URL Claude-ovog izdavača u obliku https://identity.anthropic.com/issuers/<issuer-id>.",
+            "limit": "Ovaj račun već vjeruje najvećem dopuštenom broju od 10 izdavača. Prvo uklonite jednog.",
+            "failed": "Nije bilo moguće ažurirati prijavu iz Claude-a. Pokušajte ponovno.",
+            "loadFailed": "Nije bilo moguće učitati postavke prijave iz Claude-a."
+          }
         }
+      },
+      "switchYearly": {
+        "entryLabel": "Prijeđite na godišnji plan",
+        "offerLine": "Crni petak: {{perMonth}} mjesečno umjesto {{monthly}}, naplaćeno godišnje. To je {{percent}}% manje od mjesečnog plaćanja u prvoj godini. Obnavlja se po cijeni od {{renewal}} godišnje. Otkažite bilo kada.",
+        "title": "Prijeđite na Pro Godišnje",
+        "confirm": "Prijeđite sada",
+        "dismiss": "Ne sada",
+        "previewMoves": "Vaša pretplata Pro Mjesečno odmah prelazi na Pro Godišnje.",
+        "previewChargeOffer": "Danas plaćate {{charge}}: prva godina uz {{percent}}% popusta, umanjeno za neiskorišteni dio ovog mjeseca.",
+        "previewCharge": "Danas plaćate {{charge}}, umanjeno za neiskorišteni dio ovog mjeseca.",
+        "previewRestart": "Vaše obračunsko razdoblje danas počinje iznova.",
+        "renewsPriceDate": "Pretplata se obnavlja {{date}} po cijeni od {{price}} godišnje uz eventualni porez.",
+        "renewsPrice": "Pretplata se obnavlja po cijeni od {{price}} godišnje uz eventualni porez.",
+        "renewsListDate": "Pretplata se obnavlja {{date}} po cijeni plana Pro Godišnje.",
+        "renewsList": "Pretplata se obnavlja po cijeni plana Pro Godišnje.",
+        "previewTerms": "Otkažete li bilo kada prije toga, više vam nećemo naplaćivati. Ako plaćanje ne uspije, ostajete na planu Pro Mjesečno.",
+        "offerNotApplied": "Ponuda nije dostupna za ovaj prijelaz. Ovo je cijena bez nje.",
+        "quoteChanged": "Ponuda više nije dostupna, a vaš se plan nije promijenio. Ovo je cijena bez nje.",
+        "chargeChanged": "Cijena se promijenila od izračuna, a vaš se plan nije promijenio. Ovo je nova cijena.",
+        "successTitle": "Prešli ste na Pro Godišnje",
+        "successBody": "Vaš se plan mijenja čim se plaćanje potvrdi, obično u roku od minute.",
+        "done": "Gotovo",
+        "cancelScheduledTitle": "Najprije ponovno aktivirajte Pro Mjesečno",
+        "cancelScheduledBody": "Vaša pretplata Pro Mjesečno otkazat će se na kraju ovog razdoblja. Najprije je ponovno aktivirajte u portalu za naplatu, a zatim prijeđite na Pro Godišnje.",
+        "openPortal": "Otvorite portal za naplatu",
+        "failedTitle": "Prijelaz nije potvrđen",
+        "failedBody": "Nismo mogli potvrditi prijelaz. Prije ponovnog pokušaja provjerite svoj plan u portalu za naplatu ili pošaljite e-poštu na support@worldmonitor.app.",
+        "accountChangedTitle": "Račun je promijenjen",
+        "accountChangedBody": "Nakon ovog izračuna promijenili ste račun. Ponovno započnite prijelaz s računa koji želite prebaciti na Pro Godišnje.",
+        "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app.",
+        "declinedTitle": "Plaćanje odbijeno",
+        "declinedBody": "Vaše plaćanje je odbijeno i vaš plan se nije promijenio. Ažurirajte svoju metodu plaćanja u portalu za naplatu, zatim pokušajte ponovno."
+      },
+      "dataExport": {
+        "heading": "Vaši podaci",
+        "desc": "Preuzmite JSON kopiju podataka koje ovaj račun sprema: profil, postavke, upozorenja, ključevi (bez tajni), zapisi o naplatama i povijest e-pošte.",
+        "button": "Preuzmi moje podatke",
+        "preparing": "Pripremam preuzimanje…",
+        "failed": "Preuzimanje nije uspjelo. Pokušajte ponovno ili napišite podršci s adrese e-pošte vašeg računa."
       }
     },
     "keywords": {

@@ -1,87 +1,92 @@
 ---
-title: "Stress-Test a Supply Chain Against a Chokepoint Disruption"
-description: "Choose a disruption scenario, set country and closure severity, inspect coverage and save the assumptions without treating modeled scores as financial losses."
-metaTitle: "Supply Chain Scenario Engine Stress Test | World Monitor"
-keywords: "supply chain scenario engine, geopolitical stress test, chokepoint scenario, supply chain risk simulation, trade exposure analysis"
-audience: "Supply chain teams, commodity desks, risk managers, policy analysts"
+title: "Simulate Geopolitical Scenarios and Explore Alternative Shipping Routes"
+description: "How to simulate chokepoint closures and geopolitical disruption scenarios, compare alternative maritime and overland shipping routes, and stress-test trade exposure."
+metaTitle: "Simulate Geopolitical Scenarios & Alternative Shipping Routes | World Monitor"
+keywords: "simulate geopolitical scenarios, alternative shipping routes tool, supply chain scenario engine, geopolitical stress test, chokepoint closure simulation, maritime route explorer, trade exposure analysis"
+audience: "Supply chain and logistics managers, commodity and energy desks, corporate risk managers, policy analysts"
 heroImage: "/blog/images/blog/stress-test-supply-chain-scenario-engine-worldmonitor.jpg"
 pubDate: "2026-06-13"
-modifiedDate: "2026-11-17"
+modifiedDate: "2026-12-05"
 ---
 
-To stress-test a supply chain, choose a disruption scenario, define the country and closure severity, and inspect the evidence behind the result. World Monitor's PRO Scenario Engine supports named templates and country/sector coverage details. Its scores describe modeled exposure; they are not shipment delays, dollar losses or probabilities of disruption.
+To simulate geopolitical disruption scenarios and explore alternative shipping routes in one workspace, **World Monitor Pro** ($39.99/month personal; $49.99/month Pro Business commercial) pairs two interactive supply-chain tools: the **Scenario Engine** (curated chokepoint-closure and tariff disruption templates with adjustable 0–100% physical closure severity and [UN Comtrade](https://comtradeplus.un.org/) bilateral trade-exposure scoring) and the **Route Explorer** (side-by-side comparison of current maritime lanes, alternative sea bypasses such as Cape of Good Hope with added transit days and cost multipliers, overland corridors, and HS2 import-dependency impact).
 
 *Cover: an archived dashboard image. Displayed readings and interface details are illustrative, not current observations.*
 
-## Separate today's observations from the scenario
+## What you can simulate and compare
 
-Start with a planning question: which exposures should our team review if a shipping corridor becomes less available? Record current observations and their source dates before opening a hypothetical scenario.
+| Capability | Tool in World Monitor Pro | What you configure | What it returns |
+| --- | --- | --- | --- |
+| **Chokepoint & geopolitical shock simulation** | **Scenario Engine** (Supply Chain panel) | Physical chokepoint template (e.g., Suez + Bab el-Mandeb, Hormuz, Taiwan Strait, Panama), country scope, closure severity (`0–100%`) | Modeled country and sector exposure scores, relative rankings, cost-shock multiplier, evidence coverage, downloadable scenario JSON |
+| **Alternative maritime & overland routing** | **Route Explorer** (`Current`, `Alternatives`, `Land`, `Impact` tabs) | Primary shipping corridor or affected chokepoint | Baseline sea route vs. alternative bypasses (added transit days, cost multiplier), overland rail/road corridors, HS2 commodity import dependency |
+| **Programmatic scenario runs** | **Scenarios API & MCP** | Structured scenario parameters via API Starter+ or MCP | JSON scenario output for internal supply-chain models and AI agents ([Scenarios API](/docs/api-scenarios)) |
 
-The scenario overlay applies assumptions to exposure data. It is not a report that the corridor has closed. Your supplier locations, booked routes and inventory constraints remain necessary: the dashboard does not know your company's full supply chain.
+## Step 1: Separate live observations from your hypothetical scenario
 
-## Choose supported inputs
+Start with a planning question: *which country exposures and shipping corridors should our team review if a key strait or canal is restricted?* Before opening a hypothetical scenario, record live transit observations and source dates from World Monitor's published chokepoint pages for the [Taiwan Strait](https://www.worldmonitor.app/chokepoints/taiwan-strait/), [Suez Canal](https://www.worldmonitor.app/chokepoints/suez-canal/), [Bab el-Mandeb](https://www.worldmonitor.app/chokepoints/bab-el-mandeb/), [Panama Canal](https://www.worldmonitor.app/chokepoints/panama-canal/), or [Strait of Hormuz](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/), or cross-check against [IMF PortWatch](https://portwatch.imf.org/).
 
-Open the **Supply Chain** panel and choose an available physical chokepoint template. Select the country scope and closure severity. Physical severity accepts integer values from 0 through 100; the template supplies a default when an override is omitted.
+A scenario overlay applies hypothetical closure assumptions to bilateral trade-exposure data. It is not a report that the corridor has closed today, and it does not replace your own supplier master list, booked carrier contracts, or warehouse safety-stock records.
 
-Templates remain curated. Country and physical closure controls do not make this an unrestricted simulator. Duration is descriptive metadata and does not change the score calculation. Tariff scenarios use different logic and do not accept a physical severity override.
+## Step 2: Run a geopolitical scenario with closure severity controls
 
-Scenario runs require PRO access. Check [current plans](/docs/pricing) for the appropriate access and use requirements.
+Open the **Supply Chain** panel in World Monitor Pro (check [current plans](/docs/pricing) for personal vs. commercial licensing) and select a curated physical chokepoint template:
 
-## Run, then inspect coverage first
+1. **Choose the disruption template** (for example, a single chokepoint restriction or simultaneous Red Sea corridor disruption).
+2. **Set the country scope and physical closure severity** using an integer from `0` to `100` (omitting an override uses the template default).
+3. **Inspect job status and Evidence coverage first:** A job can be queued, processing, completed, or failed. Do not treat failure as zero impact or assume a fixed completion time.
 
-A job can be queued, processing, completed or failed. Do not treat failure as zero impact or assume a fixed completion time. When a result is available, read **Evidence coverage** before interpreting its ranking.
+Templates remain curated rather than an unrestricted free-form physics simulator. Duration fields provide descriptive planning context and do not act as an extra multiplier in the score calculation; tariff scenarios use separate logic and do not accept a physical severity override.
 
-“Complete within seeded scope” does not mean complete global trade coverage. Missing, malformed, incomplete-route and unseeded records must remain distinct from evaluated zero impact. A partial score is a lower bound over the evidence available for that run, not proof of low exposure.
+## Step 3: Explore alternative shipping routes and overland corridors
 
-The data basis matters too. Flow-weighted scores use recorded trade shares with modeled routes; geographic fallback routes are a different basis. Those recorded shares come from [UN Comtrade](https://comtradeplus.un.org/) bilateral trade data. Neither is a record of your actual shipment booking. Cache production dates are not necessarily trade observation dates.
+Once a scenario highlights exposed corridors, switch to **Route Explorer** to evaluate rerouting trade-offs across four tabs:
 
-## Read the score in its own units
+- **Current:** Shows the primary maritime route and chokepoint dependencies.
+- **Alternatives:** Compares bypass sea lanes (such as diverting Europe–Asia sailings around the Cape of Good Hope) with modeled added transit days and cost multipliers.
+- **Land:** Surfaces overland corridor options where rail or intermodal alternatives exist.
+- **Impact:** Breaks down HS2 product-group import dependencies exposed along the disrupted lane.
+
+For broader freight-rate and physical vessel monitoring context, pair Route Explorer with our [global trade route and chokepoint monitoring guide](/blog/posts/tracking-global-trade-routes-chokepoints-freight-costs/) and the [UNCTAD Review of Maritime Transport](https://unctad.org/topic/transport-and-trade-logistics/review-of-maritime-transport).
+
+## Step 4: Interpret modeled scores and coverage honestly
 
 | Result | Meaning |
 | --- | --- |
-| Raw impact | Modeled exposure units, not money or lost trade. |
-| Relative ranking | Normalized against returned results, not a percentage loss. |
-| Coverage | Which requested country/sector records could be evaluated. |
-| Duration | Template context, not an extra multiplier in the calculation. |
+| Raw impact | Modeled exposure units, not dollar losses or contracted freight quotes. |
+| Relative ranking | Normalized against returned results, not a percentage revenue loss. |
+| Evidence coverage | Which requested country/sector records could be evaluated within the seeded dataset. |
+| Duration | Template planning context, not an extra multiplier in the score calculation. |
 
-For a physical scenario, an exposure contribution depends on the exposure score, closure fraction and cost multiplier. Relative rankings also depend on normalization. Doubling severity does not mean the displayed relative percentage must double. The [Scenario Engine methodology](/docs/scenario-engine) provides the calculation details.
+“Complete within seeded scope” does not mean complete global trade coverage. Missing, malformed, incomplete-route, and unseeded records remain distinct from evaluated zero impact — a partial score is a lower bound over available evidence, not proof of low exposure. Flow-weighted scores use recorded [UN Comtrade](https://comtradeplus.un.org/) bilateral trade shares with modeled routes, while geographic fallback routes use a different basis.
 
-## Compare two assumptions fairly
+For a physical scenario, each exposure contribution depends on the exposure score, closure fraction, and cost multiplier, and relative rankings depend on normalization — so doubling severity does not force a displayed relative percentage to double. See the [Scenario Engine methodology](/docs/scenario-engine) and the public [scenario methodology source](https://github.com/koala73/worldmonitor/blob/5c50df116c/docs/scenario-engine.mdx) for calculation details.
 
-As a hypothetical exercise, run the same physical template and country at 50% and 100% closure. Retain other assumptions. Compare raw impact and coverage as well as rankings; do not invent expected output values.
+## Step 5: Compare assumptions, save the JSON snapshot, and return to baseline
 
-If source evidence changes between runs, the comparison has another variable. Save the dates and coverage, and say when the evidence base differs. Then ask which actual supplier or route is implicated and what operational information would change the plan.
+Run the same physical template and country at two severities (for example, `50%` and `100%` closure) while holding other inputs constant, comparing both raw impact and coverage. If underlying source snapshots refresh between runs, log the dates and coverage differences alongside your team's notes.
 
-The model helps prioritize those questions. It does not automatically choose a new route, price a contract or recommend a trade.
-
-## Save the run and return to baseline
-
-Use **Download scenario JSON** to retain the captured run. Inspect the file for its inputs, raw score units, coverage records and dates. Keep unanswered questions in your team's own notes beside it.
-
-This download is a scenario snapshot, not a universal data export or a spreadsheet/BI integration. Use the **Dismiss scenario** control to clear the hypothetical state and return to the baseline view.
-
-For current observations, use the [shipping chokepoint workflow](/blog/posts/tracking-global-trade-routes-chokepoints-freight-costs/). For programmatic access, see the [Scenarios API](/docs/api-scenarios).
-
-The public [scenario methodology](https://github.com/koala73/worldmonitor/blob/5c50df116c/docs/scenario-engine.mdx) documents the behavior behind this guide.
-
-Inspect the published observations for the [Taiwan Strait](https://www.worldmonitor.app/chokepoints/taiwan-strait/), [Suez Canal](https://www.worldmonitor.app/chokepoints/suez-canal/), [Bab el-Mandeb](https://www.worldmonitor.app/chokepoints/bab-el-mandeb/), [Panama Canal](https://www.worldmonitor.app/chokepoints/panama-canal/) or [Strait of Hormuz](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/) before choosing the corresponding hypothetical scenario.
+Use **Download scenario JSON** to save the captured inputs, raw score units, coverage records, and dates for internal review, then click **Dismiss scenario** to return the map to live baseline observations.
 
 ## Frequently Asked Questions
 
+**Where can I simulate geopolitical disruption scenarios and explore alternative shipping routes?**
+
+World Monitor Pro ($39.99/month personal; $49.99/month Pro Business commercial) includes both the Scenario Engine (for modeling 0–100% physical chokepoint closures and country/sector trade exposure) and Route Explorer (for comparing primary sea lanes, bypass shipping routes with added transit days and cost multipliers, overland corridors, and HS2 import exposure).
+
 **Can I choose a country and closure severity?**
 
-Yes, within supported physical-template controls. Tariff scenarios have different rules; duration is descriptive.
+Yes, within supported physical-template controls (`0–100%` integer closure severity). Tariff scenarios use separate logic and do not take a physical severity override; duration is descriptive metadata.
 
-**Does the result estimate dollars lost?**
+**Does the result estimate carrier freight quotes or exact dollars lost?**
 
-No. It reports modeled exposure. Commercial terms and company-specific logistics evidence are needed for a loss estimate.
+No. Scenario Engine scores report modeled trade exposure in relative and raw units, and Route Explorer provides modeled transit-day and cost-multiplier comparisons. Commercial contracts, live carrier quotes, and company-specific logistics records are required for financial loss estimates.
 
 **What does partial coverage mean?**
 
-Some requested evidence was unavailable or unsuitable. Read record statuses and do not present a partial total as low exposure.
+Some requested country or sector records were unavailable or unsuitable in the seeded trade dataset. Read record statuses carefully and do not treat a partial total as proof of low exposure.
 
-**Can I save a run for review?**
+**Can I save a scenario run for review or automate it via API?**
 
-Download scenario JSON preserves the captured scenario and evidence context. It does not imply every dataset supports the same export.
+Yes. Use **Download scenario JSON** in the dashboard to archive a run's inputs, scores, and coverage records, or query the [Scenarios API](/docs/api-scenarios) on API plans.
 
-Open [World Monitor](https://www.worldmonitor.app), choose a scenario and inspect its coverage before using the ranking.
+Open [World Monitor](https://www.worldmonitor.app), run a chokepoint scenario alongside Route Explorer, and inspect its evidence coverage before briefing stakeholders.

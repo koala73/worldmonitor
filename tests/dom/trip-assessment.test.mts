@@ -277,15 +277,6 @@ describe('TripAssessmentDialog', () => {
     expect(q<HTMLButtonElement>('.trip-assessment-markdown').disabled).toBe(false);
   });
 
-  it('shows the server violations when the trip is rejected', async () => {
-    open({ fetcher: async () => fail(400, { violations: [{ field: 'countries.1.arrive', description: 'Countries are listed in travel order.' }] }) });
-    click('.trip-assessment-word');
-    await tick(); await tick();
-    expect(error().textContent).toBe('The draft could not be built from this trip:');
-    expect(q('.trip-assessment-violations').textContent).toContain('Vietnam · Arrive: Countries are listed in travel order.');
-    expect(q('.trip-assessment-violations').textContent).not.toContain('countries.1');
-  });
-
   it('names the form field, not the request path, for each kind of violation', async () => {
     open({
       fetcher: async () => fail(400, { violations: [

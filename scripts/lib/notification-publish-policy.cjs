@@ -36,7 +36,11 @@ const CRYPTO_MOVE_DEDUP_TTL_SECONDS = DAY_SECONDS;
 // re-sent at most once a day.
 const STATE_BAND_DEDUP_TTL_SECONDS = DAY_SECONDS;
 
-const VOLATILITY_SYMBOLS = new Set(['^VIX', 'VIX']);
+// Every volatility gauge in the catalogs (shared/commodities.json, shared/stocks.json).
+const VOLATILITY_SYMBOLS = new Set(['^VIX', 'VIX', '^VXN', 'VXN']);
+// Careted catalog symbols that are rates, not equity indexes: a 10% move in
+// the 10-year yield is 40 basis points, not a market crash.
+const CARETED_RATE_SYMBOLS = new Set(['^TNX']);
 // Catalog symbols (shared/stocks.json) that track a whole market but have no
 // caret: uncareted indexes, an index future, and index or country ETFs.
 const UNCARETED_EQUITY_INDEXES = new Set(['000001.SS', 'FTSEMIB.MI', 'DFMGI.AE', 'NQ=F', 'QQQ', 'QAT', 'UAE']);
@@ -54,7 +58,7 @@ function isVolatilitySymbol(symbol) {
 function isEquityIndexSymbol(symbol) {
   const s = normalizedSymbol(symbol);
   if (UNCARETED_EQUITY_INDEXES.has(s)) return true;
-  return s.startsWith('^') && !isVolatilitySymbol(s);
+  return s.startsWith('^') && !isVolatilitySymbol(s) && !CARETED_RATE_SYMBOLS.has(s);
 }
 
 /**
@@ -180,8 +184,15 @@ function weatherAlertNotifyTitle(alert, now = Date.now()) {
   if (alert?.source === 'nws' && alert?.headline) return clip(alert.headline, 200);
   const event = [alert?.event, alert?.headline].find((label) => !isGenericWeatherLabel(label)) || '';
   const severityWord = WEATHER_SEVERITY_WORD[alert?.severity] || '';
-  const hazard = event
-    ? (/\b(warning|watch|advisory|alert|statement)\b/i.test(event) ? event : `${event} warning`)
+  // WMO SWIC event names are title case ("Snow and Ice red", "Coastal Event").
+  // Mid-sentence, "Extreme snow and Ice" reads as a typo, so the capitalised
+  // words after the first are lowercased; acronyms such as "UV" are kept. A
+  // headline fallback ("event — area") keeps its casing: it names places.
+  const label = typeof event === 'string' && event === alert?.event
+    ? event.split(' ').map((word, i) => (i > 0 && /^[A-Z][a-z]+$/.test(word) ? word.toLowerCase() : word)).join(' ')
+    : event;
+  const hazard = label
+    ? (/\b(warning|watch|advisory|alert|statement)\b/i.test(label) ? label : `${label} warning`)
     : 'Weather warning';
   const what = severityWord && !hazard.toLowerCase().startsWith(severityWord.toLowerCase())
     ? `${severityWord} ${hazard.charAt(0).toLowerCase()}${hazard.slice(1)}`

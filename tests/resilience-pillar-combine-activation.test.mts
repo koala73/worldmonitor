@@ -322,7 +322,7 @@ describe('pillar-combined score activation', () => {
     );
 
     assert.notEqual(secondRead.overallScore, firstRead.overallScore, 'rollback must rebuild rather than serve the active education score cache');
-    const cached = JSON.parse(String(redis.get('resilience:score:v29:NO')));
+    const cached = JSON.parse(String(redis.get('resilience:score:v30:NO')));
     assert.equal(cached._educationState, 'education-off');
     const history = sortedSets.get('resilience:history:v23:NO') ?? [];
     assert.ok(history.some((entry) => entry.member.endsWith(':education-off')), 'rollback history must carry the inactive education state');

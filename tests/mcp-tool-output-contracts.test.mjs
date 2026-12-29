@@ -10,6 +10,9 @@ import { parseTravelRiskArgs } from '../api/mcp/registry/travel-risk-tool.ts';
 import { validate } from './helpers/json-schema-mini.mjs';
 import {
   HMAC_SECRET,
+  PRO_BEARER,
+  PRO_TOKEN_ID,
+  PRO_USER_ID,
   makeProDeps,
   proReq,
   callBody,
@@ -46,7 +49,6 @@ const REQUIRED_ARGS = {
   get_bilateral_tariff: { reporter: 'US', partner: 'CN', hs_code: '010121' },
   get_us_import_duty: { partner: 'CN', hs_code: '010121' },
   classify_event: { text: 'Iran closes Strait of Hormuz to tanker traffic' },
-  start_upgrade: { plan: 'pro_monthly' },
   report_issue: { kind: 'bug', summary: 'A controlled report.' },
   get_country_brief: { country_code: 'US' },
   open_country_brief: { country_code: 'US' },
@@ -69,6 +71,12 @@ const REQUIRED_ARGS = {
   get_stock_research: { operation: 'analysis', symbols: ['AAPL'] },
   get_supply_chain_cost_shock: { mode: 'energy', country: 'JP', chokepoint_id: 'suez' },
   compute_energy_shock: { country: 'JP', chokepoint_id: 'suez' },
+  get_investigation: { investigation_id: 'inv-suez-ais-2026' },
+  get_sensor_health: { sensor_id: 'suez-berth-queue' },
+  pin_investigation: { investigation_id: 'inv-suez-ais-2026', pinned: true },
+  subscribe_investigation_tripwire: { investigation_id: 'inv-suez-ais-2026' },
+  unsubscribe_investigation_tripwire: { investigation_id: 'inv-suez-ais-2026' },
+  vote_investigation: { investigation_id: 'inv-suez-ais-2026', verdict: 'signal' },
 };
 
 // Generate the smallest concrete value satisfying a JSON-Schema-subset
@@ -127,7 +135,8 @@ const STUB_FIXTURES = {
 };
 
 // What a strict MCP client does: validate `structuredContent` against the
-// schema `tools/list` ADVERTISED, with a full JSON Schema validator. The mini
+// schema `describe_tool` ADVERTISES (tools/list leaves outputSchema out), with
+// a full JSON Schema validator. The mini
 // validator above skips `oneOf`, `const`, `pattern` and numeric bounds, all of
 // which the registry uses, so equality with the text alone would let a response
 // violate its published schema and still pass. Same Ajv options as
@@ -210,13 +219,19 @@ describe('api/mcp.ts — per-tool output contract (envelope-shape, all registry 
       }
 
       let args = REQUIRED_ARGS[name] ?? {};
-      // A plan-feature tool is refused before dispatch unless the entitlement carries its flag.
-      const { deps, pipe } = makeProDeps(tool._planFeature ? {
-        getEntitlements: async () => ({ planKey: 'pro_business_monthly', features: { tier: 1, mcpAccess: true, [tool._planFeature]: true }, validUntil: Date.now() + 86_400_000 }),
-      } : {});
-      // start_upgrade creates its checkout session in dispatch, before the
-      // stubbed _execute; answer the relay so the call reaches the result path.
-      if (name === 'start_upgrade') deps.createCheckout = async () => ({ kind: 'created', checkoutUrl: 'https://checkout.example/session' });
+      // A plan-feature or write-scoped tool is refused before dispatch unless the caller carries its flag/scope.
+      const { deps, pipe } = makeProDeps({
+        ...(tool._planFeature ? {
+          getEntitlements: async () => ({ planKey: 'pro_business_monthly', features: { tier: 1, mcpAccess: true, [tool._planFeature]: true }, validUntil: Date.now() + 86_400_000 }),
+        } : {}),
+        ...(tool._requiresWriteScope ? {
+          resolveBearerToContext: async (token) => (
+            token === PRO_BEARER
+              ? { kind: 'pro', userId: PRO_USER_ID, mcpTokenId: PRO_TOKEN_ID, scope: 'mcp_pro mcp:write' }
+              : null
+          ),
+        } : {}),
+      });
       let originalForecast;
       if (name === 'get_forecast_case' || name === 'get_forecast_theaters') {
         const generatedAt = Date.now();
@@ -279,8 +294,7 @@ describe('api/mcp.ts — per-tool output contract (envelope-shape, all registry 
         `${name}: structuredContent must be the document content[0].text serializes`,
       );
 
-      const publicTool = mod.TOOL_LIST_RESPONSE.find((t) => t.name === name);
-      assert.ok(publicTool, `${name} missing from tools/list`);
+      const publicTool = mod.buildPublicTool(tool, { compressDescriptions: false });
       const validateAdvertised = advertisedValidator(publicTool);
       assert.ok(
         validateAdvertised(body.result.structuredContent),

@@ -9,7 +9,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/intelligence/v1/service_server';
 
 import { CROSS_BORDER_SOURCES, projectCrossBorderSnapshots } from '../../displacement/v1/cross-border-data';
-import iso3ToIso2Json from '../../../../shared/iso3-to-iso2.json';
+import iso3ToIso2Json from '../../../../scripts/shared/iso3-to-iso2.json';
 import { getCachedJson, readCachedJson, readCachedEnvelopeJson, setCachedJson, cachedFetchJsonWithMeta, runRedisPipeline } from '../../../_shared/redis';
 import { CLIMATE_ANOMALIES_KEY, CII_RISK_SCORE_CACHE_KEYS } from '../../../_shared/cache-keys';
 import { CII_DAY_MS, parseCiiDailyPoints } from '../../../../shared/cii-daily-history';
@@ -977,7 +977,7 @@ async function readRiskInputs(inputs: ReadonlyArray<RiskInput | null>): Promise<
 }
 
 async function fetchAuxiliarySources(): Promise<AuxiliarySources> {
-  const currentYear = new Date().getFullYear();
+  const currentYear = new Date().getUTCFullYear();
   const [ucdpRaw, outagesRaw, climateRaw, firesSummaryRaw, gpsRaw, iranRaw, orefRaw, advisoriesRaw, displacementCurrentRaw, insightsRaw, threatSummaryRaw, aviationRaw, earthquakesRaw, sanctionsRaw, sanctionsCountsRaw, temporalRaw, militaryCiiRaw, countryEventsRaw, strikePressureRaw] = await readRiskInputs([
     { key: 'conflict:ucdp-events:v1', raw: true },
     { key: 'infra:outages:v1', raw: true },
@@ -1370,10 +1370,11 @@ export interface CiiCountryTerms {
 
 export function computeCIIScores(
   acled: Array<{ country: string; event_type: string; fatalities: number; daysAgo?: number }>,
-  aux: AuxiliarySources,
+  auxInput: Partial<AuxiliarySources>,
   trendOptions: CiiTrendComparisonOptions = {},
   termsSink?: Record<string, CiiCountryTerms>,
 ): CiiScore[] {
+  const aux: AuxiliarySources = { ...emptyAuxiliarySources(), ...auxInput };
   const computedAt = Number.isFinite(trendOptions.nowMs) ? Number(trendOptions.nowMs) : Date.now();
   const priorByRegion = buildPriorCiiScoreMap(trendOptions.priorScores);
   const data: Record<string, CountrySignals> = {};

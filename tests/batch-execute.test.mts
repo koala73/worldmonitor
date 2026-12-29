@@ -38,6 +38,7 @@ import {
   TRUSTED_RATE_LIMIT_PRINCIPAL_HEADER,
 } from '../server/_shared/rate-limit.ts';
 import { installRedis } from './helpers/fake-upstash-redis.mts';
+import { isLimiterCommand, countLimiterCommands } from './helpers/upstash-limiter-wire.mjs';
 
 const ORIGIN = 'https://www.worldmonitor.app';
 const CALLER_IP = '203.0.113.9';
@@ -269,10 +270,10 @@ describe('executeBatch handler', () => {
     const keys: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const body = typeof init?.body === 'string' ? init.body : '';
-      admissions += [...body.matchAll(/evalsha/gi)].length;
+      admissions += countLimiterCommands(body);
       // Concurrent limiter calls are auto-pipelined into one HTTP request, and
       // the sliding window touches two window keys per admission — so count
-      // EVALSHA commands and assert separately on the key SHAPE.
+      // limiter commands and assert separately on the key SHAPE.
       for (const match of body.matchAll(/"(rl:[^"]+)"/g)) keys.push(match[1]!);
       return base(input, init);
     }) as typeof fetch;
@@ -340,7 +341,7 @@ describe('executeBatch handler', () => {
       const results = await response.json();
       for (let i = 0; i < commands.length; i += 1) {
         // The shared fake is always-allow; model an exhausted window instead.
-        if (String(commands[i][0]).toUpperCase() === 'EVALSHA') {
+        if (isLimiterCommand(commands[i])) {
           results[i] = { result: [-1, Date.now() + 60_000] };
         }
       }
@@ -610,6 +611,31 @@ describe('batch gateway access', () => {
       const rejected = await gatewayLimiterAdmissions(mode);
       assert.equal(rejected.status, 200);
       assert.ok(rejected.admissions > 0, `${mode} proof must not waive limits`);
+    }
+  });
+
+  it('charges each anonymous geocoding caller the same key through batch and direct requests', async () => {
+    installRedis({});
+    __resetRateLimitForTest();
+    const { createDomainGateway } = await import('../server/gateway.ts');
+    const { placeSearchCallerKey } = await import('../server/worldmonitor/infrastructure/v1/search-place.ts');
+    process.env.WORLDMONITOR_VALID_KEYS = 'operator-key';
+    const path = '/api/infrastructure/v1/search-place';
+    const gateway = createDomainGateway([{
+      method: 'GET', path,
+      handler: async (request) => Response.json({ key: placeSearchCallerKey(request) }),
+    }]);
+    const batch = createExecuteBatch(async (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('x-real-ip', '66.249.1.1');
+      return gateway(new Request(url, { ...init, headers }));
+    });
+    for (const [ip, expected] of [[CALLER_IP, CALLER_IP], ['2001:db8::1234', '2001:db8:0:0::/64']] as const) {
+      const ctx = makeCtx({ 'x-real-ip': ip, 'X-WorldMonitor-Key': 'operator-key' });
+      const result = await batch(ctx, { operations: [{ id: 'a', path }] });
+      assert.equal(result.results[0]?.status, 200);
+      assert.deepEqual(result.results[0]?.body, { key: `ip:${expected}` });
+      assert.equal(placeSearchCallerKey(ctx.request), `ip:${expected}`);
     }
   });
 

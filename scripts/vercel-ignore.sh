@@ -15,7 +15,7 @@ if [ "$VERCEL_GIT_COMMIT_REF" = "main" ] && [ -n "$VERCEL_GIT_PREVIOUS_SHA" ]; t
     WEB_CHANGES=$(git diff --name-only "$VERCEL_GIT_PREVIOUS_SHA" HEAD -- \
       'src/' 'api/' 'server/' 'shared/' 'public/' 'blog-site/' 'pro-test/' 'proto/' 'convex/' \
       'CHANGELOG.md' 'docs/docs.json' 'docs/snapshots/' \
-      'scripts/shared/prediction-country-language.json' \
+      'scripts/shared/' ':(exclude)scripts/shared/data-test-durations.json' \
       'scripts/build-crawlable-corpus.mjs' 'scripts/unranked-country-inventory.mjs' 'scripts/build-use-cases.mjs' 'scripts/data/use-case-workflows.mjs' 'scripts/build-accuracy-page.mjs' 'scripts/build-situation-page.mjs' 'scripts/situation-page/' 'scripts/slugify.mjs' 'scripts/build-research-reports.mjs' 'scripts/build-comparison-pages.mjs' 'scripts/comparison-page-narratives.mjs' 'scripts/comparison-shortlist.mjs' \
       'scripts/build-sitemap.mjs' 'scripts/discover-content-corpus-pages.mjs' \
       'scripts/crawlable-live-tools.mjs' 'scripts/crawlable-sources-page.mjs' \
@@ -90,7 +90,8 @@ git diff --name-only "$COMPARE_SHA" HEAD -- \
   'CHANGELOG.md' \
   'docs/docs.json' \
   'docs/snapshots/' \
-  'scripts/shared/prediction-country-language.json' \
+  'scripts/shared/' \
+  ':(exclude)scripts/shared/data-test-durations.json' \
   'scripts/build-crawlable-corpus.mjs' \
   'scripts/unranked-country-inventory.mjs' \
   'scripts/build-use-cases.mjs' 'scripts/data/use-case-workflows.mjs' \

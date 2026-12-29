@@ -22,9 +22,11 @@ const path = require('path');
 const { readFileSync } = require('fs');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
+const { isIP } = require('node:net');
+const { MIMEType } = require('node:util');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
-const { parseProxyConfig, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
+const { parseProxyConfig, proxyFetch, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
 const { parseWidgetAgentResponse } = require('./_widget-response-parser.cjs');
 const { WIDGET_DATA_CATALOG, buildWidgetDataUrl } = require('./_widget-data-policy.cjs');
 const {
@@ -45,13 +47,14 @@ const OPENSKY_ACCOUNT_FINGERPRINT = openSkyAccountFingerprint(process.env.OPENSK
 const OPENSKY_COOLDOWN_KEY = cooldownKeyForAccount(OPENSKY_ACCOUNT_FINGERPRINT);
 const {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } = require('./lib/llm-model-policy.cjs');
 const xNewsAccounts = require('./lib/x-news-accounts.cjs');
 const { SAUDI_CIVIL_DEFENSE, MAX_POST_CHARS, publishSaudiCivilDefenseAlerts } = require('./lib/saudi-civil-defense-alerts.cjs');
+const { reconcileUkraineAlertsState, MONITORED_OBLAST_COUNT } = require('./lib/ukraine-alerts.cjs');
 const { publishChokepointDisruptionAlerts } = require('./lib/chokepoint-disruption-alerts.cjs');
 const notifyPolicy = require('./lib/notification-publish-policy.cjs');
+const { SHIPPING_CARRIERS, buildShippingStress } = require('./lib/shipping-stress.cjs');
 // Loaded defensively: the gazetteer validates its data files at require time,
 // and a bad regenerated data file must disable only this feed, not the relay.
 let middleEastStrikes = null;
@@ -70,7 +73,7 @@ try {
 const { createPollGenerationGuard } = require('./lib/poll-generation-guard.cjs');
 const { createXPollCycle, xPollSlot } = require('./lib/x-poll-cycle.cjs');
 const { accumulateTickerMentions, rankTickers } = require('./lib/wsb-tickers.cjs');
-const { createGuardedLookup, SSRF_BLOCKED_ERROR_CODE } = require('./lib/notification-webhook-ssrf.cjs');
+const { createGuardedLookup, ipv6ToHextets, SSRF_BLOCKED_ERROR_CODE } = require('./lib/notification-webhook-ssrf.cjs');
 // API fan-out of rss_alert / market_alert queue messages to the Shipping v2
 // webhook worker (news.breaking, market.move in shared/event-triggers.json).
 const {
@@ -86,8 +89,16 @@ const {
   X_SHARED_COVERAGE_MODEL,
   xPostBudgetServiceStatus,
 } = require('./lib/x-post-budget.cjs');
-const { buildClassifyCandidateMap, isStaleDigestReplay } = require('./lib/digest-stale-gate.cjs');
-const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
+const {
+  buildClassifyCandidateMap,
+  isStaleDigestReplay,
+  POOL_CLASSIFIED_TTL_SECONDS,
+  poolClassifiedDayKey,
+  poolClassifiedField,
+} = require('./lib/digest-stale-gate.cjs');
+const labelPool = require('./lib/label-pool.cjs');
+const { createGoogleNewsTransport, googleNewsArticleId, googleNewsSiteHosts, payloadWithResolvedLink, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
+const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
   console.warn('[Notify] News story key unavailable, falling back to exact-title dedup:', newsStoryKeyLoadError().message);
@@ -108,16 +119,22 @@ const {
   buildPassEditions,
   alertLatency,
   formatAlertLatency,
+  resolveClassifyApiBase,
+  relayApiLoopSkipReason,
+  fetchWarmPing,
 } = require('./lib/classify-digest-request.cjs');
+// Base for the cache warm-pings below: API_BASE_URL on self-host (compose points
+// it at the app container), production otherwise. Same resolver as Classify (#7437).
+const RELAY_API_BASE = resolveClassifyApiBase();
+// Non-null when every call to RELAY_API_BASE would 401; the loops that call it stay off.
+const RELAY_API_LOOP_SKIP_REASON = relayApiLoopSkipReason();
 const {
   DIGEST_WARM_ACTIVATION_KEY,
   DIGEST_WARM_HEARTBEAT_KEY,
   DIGEST_WARM_HEARTBEAT_TTL_SECONDS,
-  DIGEST_WARM_INTERVAL_MS,
   fetchDigestWarmCell,
-  runDigestWarmCycle,
+  runDigestWarmLoop,
   shouldPublishDigestWarmHeartbeat,
-  summarizeDigestWarmCycle,
 } = require('./lib/news-digest-warm.cjs');
 const {
   YahooQuoteSummaryClient,
@@ -128,10 +145,13 @@ const {
 } = require('./_yahoo-sector-valuations.cjs');
 const { countryNameToIso2 } = require('./shared/country-name-to-iso2.cjs');
 const {
+  CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
   buildDedupMaterial,
   classifySetNxResult,
+  normalizeNotificationSeverity,
   recordDedupOutcome,
   releaseFailOpenFallback,
+  notificationQueueingEnabled,
 } = require('./shared/notification-dedup.cjs');
 const {
   AVIATION_MIN_SERVED_COVERAGE,
@@ -155,15 +175,28 @@ const {
 const { pizzintVenuePoint } = require('./shared/pizzint-location.cjs');
 const { getUsEquitySession, isMultiMarketEquityTradingDay } = require('./shared/market-hours.cjs');
 const { mergeLastGoodQuotes, planYahooRefresh, resolveMergedQuotesAsOf } = require('./shared/market-quote-refresh.cjs');
-const { PREVIOUS_SESSION_CHART_QUERY, awaitsSessionOpen, previousSessionClose } = require('./shared/yahoo-closed-session.cjs');
+const {
+  PREVIOUS_SESSION_CHART_QUERY, awaitsSessionOpen, previousSessionClose, isYahooEquityIndex, createYahooEquityIndexBasisResolver,
+} = require('./shared/yahoo-closed-session.cjs');
 const { SPARKLINE_HISTORY_QUERY, SPARKLINE_HISTORY_RETRY_SECONDS, buildQuoteSparkline, capQuoteSparklines } = require('./shared/quote-sparkline.cjs');
-const { crudeOilQuoteProvenance } = require('./shared/oil-quote-provenance.cjs');
+const { energyQuoteProvenance } = require('./shared/oil-quote-provenance.cjs');
 // ESM module loaded via require(esm) (Node >= 22.12; relay image is node:24).
 // Same implementation the RPC handler scores with — see the module header for
 // why it lives in shared/ rather than beside the other scoring helpers.
 const { detectTrafficAnomaly, summarizePortwatchHistory } = require('../shared/chokepoint-traffic-anomaly.js');
 const { CHOKEPOINT_THREAT_LEVELS } = require('../shared/chokepoint-threat-levels.js');
+const { isRunningTally } = require('../shared/running-tally.js');
+const { isLiveBlogTopicHeader } = require('../shared/live-blog-topic.js');
+const { isNonEventAlertHeadline } = require('../shared/non-event-alert.js');
 const { classifyVesselType } = require('../shared/ais-vessel-type.js');
+const {
+  POSTURE_THEATERS,
+  calculateTheaterPostures: scoreTheaterPostures,
+  countUsniVesselsInBounds,
+  appendVesselHistory,
+  VESSEL_HISTORY_KEY,
+  VESSEL_HISTORY_TTL_SECONDS,
+} = require('./shared/theater-posture.js');
 const { readTransitWindow } = require('../shared/chokepoint-transit-window.js');
 const { createDurableTransitTracker } = require('../shared/chokepoint-transit-store.js');
 const { CHOKEPOINT_TRANSIT_GATES } = require('../shared/chokepoint-transit-gates.js');
@@ -209,6 +242,9 @@ const RSS_ALLOWED_DOMAINS = new Set(requireShared('rss-allowed-domains.cjs'));
 const rssGuardedLookup = createGuardedLookup();
 const RSS_ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
+// Extra request headers for hosts whose edge refuses the default set. The
+// feed validator applies the same table (#12339).
+const { RSS_BROWSER_UA, rssHostExtraHeaders } = require('./shared/rss-host-headers.cjs');
 const { COMPARE_AND_DELETE_SCRIPT } = requireShared('compare-and-delete-script.cjs');
 
 // Log effective heap limit at startup (verifies NODE_OPTIONS=--max-old-space-size is active)
@@ -287,6 +323,7 @@ const MEMORY_CLEANUP_THRESHOLD_GB = (() => {
   const n = Number(process.env.RELAY_MEMORY_CLEANUP_GB);
   return Number.isFinite(n) && n > 0 ? n : 2.0;
 })();
+const RELAY_EDGE_PROOF_SECRET = process.env.RELAY_EDGE_PROOF_SECRET || '';
 const RELAY_SHARED_SECRET = process.env.RELAY_SHARED_SECRET || '';
 const RELAY_AUTH_HEADER = (process.env.RELAY_AUTH_HEADER || 'x-relay-key').toLowerCase();
 // Auth bypass: new canonical name + legacy alias. The new name's verbose
@@ -361,13 +398,41 @@ const OPENSKY_ROUTE = OPENSKY_PROXY_ENABLED ? 'proxy' : 'direct';
 
 const PROXY_URL = process.env.PROXY_URL || ''; // generic residential proxy (US exit) — http://user:pass@host:port or host:port:user:pass (Decodo)
 
+// #12377: an alert read through a Google News search links the publisher's
+// article, not a news.google.com redirect, when Google names one on a site the
+// catalog searches. publishNotificationEvent asks only for a message it sends
+// (a won claim, or a repeat teed to API subscribers). Any failure keeps the
+// Google link.
+const GOOGLE_NEWS_ALERT_SITE_HOSTS = googleNewsSiteHosts(require('./shared/news-catalog.json'));
+const googleNewsAlertLinks = new Map();
+const googleNewsAlertTransport = createGoogleNewsTransport({
+  fetchImpl: (...args) => globalThis.fetch(...args),
+  proxyFetchImpl: PROXY_URL ? proxyFetch : null,
+  proxy: PROXY_URL ? { ...parseProxyUrl(PROXY_URL), tls: true } : null,
+});
+async function alertArticleLink(link) {
+  const { link: resolved, outcome } = await resolveGoogleNewsArticleLink(link, {
+    transport: googleNewsAlertTransport,
+    allowedHosts: GOOGLE_NEWS_ALERT_SITE_HOSTS,
+    cache: googleNewsAlertLinks,
+  });
+  if (outcome !== 'not-google' && outcome !== 'cached') console.log(`[Notify] Google News alert link: ${outcome}`);
+  return resolved;
+}
+
 // Tzeva Adom (primary) + OREF (fallback) siren alerts
 const TZEVA_ADOM_URL = 'https://api.tzevaadom.co.il/notifications';
-const OREF_PROXY_AUTH = process.env.OREF_PROXY_AUTH || ''; // format: user:pass@host:port
-const OREF_ALERTS_URL = 'https://www.oref.org.il/WarningMessages/alert/alerts.json';
-const OREF_HISTORY_URL = 'https://www.oref.org.il/WarningMessages/alert/History/AlertsHistory.json';
+// user:pass@host:port, a proxy URL, or a Decodo login (host:port:user:pass),
+// which resolveOrefProxyUrl pins to an Israeli exit.
+const OREF_PROXY_AUTH = process.env.OREF_PROXY_AUTH || '';
+const OREF_PROXY_URL = resolveOrefProxyUrl(OREF_PROXY_AUTH);
+// OREF moved behind CloudFront in late 2026 and its paths became
+// case-sensitive: the old WarningMessages/alert/alerts.json answers a 302 and
+// the old history path a 404.
+const OREF_ALERTS_URL = 'https://www.oref.org.il/warningMessages/alert/Alerts.json';
+const OREF_HISTORY_URL = 'https://www.oref.org.il/warningMessages/alert/History/AlertsHistory.json';
 const OREF_POLL_INTERVAL_MS = Math.max(30_000, Number(process.env.OREF_POLL_INTERVAL_MS || 300_000));
-const OREF_PROXY_AVAILABLE = !!OREF_PROXY_AUTH;
+const OREF_PROXY_AVAILABLE = !!OREF_PROXY_URL;
 const SIREN_ALERTS_ENABLED = true; // Tzeva Adom is free, no proxy needed
 
 // Hebrew→English translation dictionaries for siren alerts
@@ -398,12 +463,32 @@ function translateCity(city) {
 const OREF_DATA_DIR = process.env.OREF_DATA_DIR || '';
 const OREF_LOCAL_FILE = (() => {
   if (!OREF_DATA_DIR) return '';
+  const fs = require('fs');
+  const historyPath = path.join(OREF_DATA_DIR, 'oref-history.json');
+  // A missing path or a non-directory only disables the optional history file,
+  // as before. Permission failures on a configured volume are fatal (below).
+  let stat;
+  try { stat = fs.statSync(OREF_DATA_DIR); } catch { console.warn(`[Relay] OREF_DATA_DIR does not exist: ${OREF_DATA_DIR}`); return ''; }
+  if (!stat.isDirectory()) { console.warn(`[Relay] OREF_DATA_DIR is not a directory: ${OREF_DATA_DIR}`); return ''; }
   try {
-    const stat = require('fs').statSync(OREF_DATA_DIR);
-    if (!stat.isDirectory()) { console.warn(`[Relay] OREF_DATA_DIR is not a directory: ${OREF_DATA_DIR}`); return ''; }
-  } catch { console.warn(`[Relay] OREF_DATA_DIR does not exist: ${OREF_DATA_DIR}`); return ''; }
+    fs.accessSync(OREF_DATA_DIR, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+    for (const [file, access] of [
+      [historyPath, fs.constants.R_OK],
+      [historyPath + '.tmp', fs.constants.W_OK],
+    ]) {
+      try {
+        fs.accessSync(file, access);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  } catch (error) {
+    console.error(`[Relay] FATAL: cannot use OREF_DATA_DIR ${OREF_DATA_DIR}: ${error.message}`);
+    console.error('[Relay] Give the relay runtime user access to the mounted directory and its OREF history files. The container runs as UID 1000 and GID 1000.');
+    process.exit(1);
+  }
   console.log(`[Relay] OREF local persistence: ${OREF_DATA_DIR}`);
-  return path.join(OREF_DATA_DIR, 'oref-history.json');
+  return historyPath;
 })();
 const RELAY_OREF_RATE_LIMIT_MAX = Number.isFinite(Number(process.env.RELAY_OREF_RATE_LIMIT_MAX))
   ? Number(process.env.RELAY_OREF_RATE_LIMIT_MAX) : 600;
@@ -475,7 +560,10 @@ const UPSTASH_ENABLED = !!(
 // Node's https module can't speak to a plain-http endpoint — resolve the
 // matching client once at startup instead of hardcoding https.request at
 // each upstash* call site below.
-const UPSTASH_HTTP_MODULE = UPSTASH_REDIS_REST_URL.startsWith('http://') ? http : https;
+// Metered so the relay's share of Upstash bandwidth can be attributed.
+const { flushPendingLlmEvents, startRedisByteReporting } = require('./lib/llm-telemetry.cjs');
+const redisByteReporting = startRedisByteReporting('ais-relay');
+const UPSTASH_HTTP_MODULE = redisByteReporting.wrapNodeHttp(UPSTASH_REDIS_REST_URL.startsWith('http://') ? http : https);
 const RELAY_ENV_PREFIX = process.env.RELAY_ENV ? `${process.env.RELAY_ENV}:` : '';
 const OREF_REDIS_KEY = `${RELAY_ENV_PREFIX}relay:oref:history:v1`;
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
@@ -485,6 +573,13 @@ if (UPSTASH_REDIS_REST_URL && !UPSTASH_REDIS_REST_URL.startsWith('https://') && 
 }
 if (UPSTASH_ENABLED) {
   console.log(`[Relay] Upstash Redis enabled (key: ${OREF_REDIS_KEY}${UPSTASH_REDIS_REST_URL.startsWith('http://') ? ', insecure-http opt-in' : ''})`);
+}
+// Opt-out for installs that run no notification-relay worker (such as the
+// self-hosted Docker Compose stack), so wm:events:queue does not grow
+// unboundedly or record undelivered alerts as sent (#12779).
+const RELAY_NOTIFICATIONS_ENABLED = notificationQueueingEnabled();
+if (!RELAY_NOTIFICATIONS_ENABLED) {
+  console.log('[Notify] Notification queueing disabled via RELAY_NOTIFICATIONS_ENABLED');
 }
 
 function upstashGet(key, onFailure, timeoutMs = 5000) {
@@ -542,11 +637,19 @@ function upstashGet(key, onFailure, timeoutMs = 5000) {
   });
 }
 
-function upstashSet(key, value, ttlSeconds) {
-  return new Promise((resolve) => {
+function upstashSet(key, value, ttlSeconds, { deadlineMs } = {}) {
+  return new Promise((settle) => {
+    let deadline;
+    const resolve = (result) => {
+      if (deadline) clearTimeout(deadline);
+      settle(result);
+    };
     if (!UPSTASH_ENABLED) return resolve(false);
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
-    const body = JSON.stringify(['SET', key, JSON.stringify(value), 'EX', String(ttlSeconds)]);
+    const cmd = ttlSeconds != null
+      ? ['SET', key, JSON.stringify(value), 'EX', String(ttlSeconds)]
+      : ['SET', key, JSON.stringify(value)];
+    const body = JSON.stringify(cmd);
     const req = UPSTASH_HTTP_MODULE.request(url, {
       method: 'POST',
       headers: {
@@ -568,6 +671,7 @@ function upstashSet(key, value, ttlSeconds) {
     });
     req.on('error', () => resolve(false));
     req.on('timeout', () => { req.destroy(); resolve(false); });
+    if (deadlineMs) deadline = setTimeout(() => { req.destroy(); resolve(false); }, deadlineMs);
     req.end(body);
   });
 }
@@ -575,6 +679,13 @@ function upstashSet(key, value, ttlSeconds) {
 function upstashExpire(key, ttlSeconds) {
   return new Promise((resolve) => {
     if (!UPSTASH_ENABLED) return resolve(false);
+    let settled = false;
+    const done = (value) => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
+      }
+    };
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
     const body = JSON.stringify(['EXPIRE', key, String(ttlSeconds)]);
     const req = UPSTASH_HTTP_MODULE.request(url, {
@@ -590,12 +701,15 @@ function upstashExpire(key, ttlSeconds) {
       resp.on('end', () => {
         try {
           const parsed = JSON.parse(data);
-          resolve(parsed?.result === 1);
-        } catch { resolve(false); }
+          done(parsed?.result === 1);
+        } catch { done(false); }
       });
+      resp.on('aborted', () => done(false));
+      resp.on('error', () => done(false));
+      resp.on('close', () => { if (!resp.complete) done(false); });
     });
-    req.on('error', () => resolve(false));
-    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => done(false));
+    req.on('timeout', () => { req.destroy(); done(false); });
     req.end(body);
   });
 }
@@ -819,11 +933,11 @@ function startBootSeedLoop(label, metaKey, intervalMs, seedFn, onInitialError, o
   });
 }
 
-function upstashDel(key) {
+function upstashKeyExists(key) {
   return new Promise((resolve) => {
     if (!UPSTASH_ENABLED) return resolve(false);
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
-    const body = JSON.stringify(['DEL', key]);
+    const body = JSON.stringify(['GET', key]);
     const req = UPSTASH_HTTP_MODULE.request(url, {
       method: 'POST',
       headers: {
@@ -835,7 +949,7 @@ function upstashDel(key) {
       let data = '';
       resp.on('data', (chunk) => { data += chunk; });
       resp.on('end', () => {
-        try { resolve(JSON.parse(data)?.result === 1); } catch { resolve(false); }
+        try { resolve(JSON.parse(data)?.result != null); } catch { resolve(false); }
       });
       // Settles a response cut off mid-body; a no-op after end.
       resp.on('close', () => resolve(false));
@@ -866,6 +980,8 @@ function upstashEval(script, keys, args) {
       resp.on('end', () => {
         try { resolve(JSON.parse(data)?.result); } catch { resolve(null); }
       });
+      // Settles a response cut off mid-body; a no-op after end.
+      resp.on('close', () => resolve(null));
     });
     req.on('error', () => resolve(null));
     req.on('timeout', () => { req.destroy(); resolve(null); });
@@ -1029,38 +1145,9 @@ function marketMoveFields(assetClass, q) {
   };
 }
 
-// Dedup claims this process took, whose queue write failed and whose rollback
-// DEL failed too (key -> expiry ms). Redis still holds the claim although
-// nothing was queued; without this, every later copy reads it as a duplicate
-// and the alert is lost for the claim's whole TTL.
-const unreleasedDedupClaims = new Map();
-const MAX_UNRELEASED_DEDUP_CLAIMS = 1_000;
-
-function holdsUnreleasedDedupClaim(key) {
-  const expiresAt = unreleasedDedupClaims.get(key);
-  if (expiresAt == null) return false;
-  if (expiresAt > Date.now()) return true;
-  unreleasedDedupClaims.delete(key);
-  return false;
-}
-
-function rememberUnreleasedDedupClaim(key, ttlSeconds) {
-  if (unreleasedDedupClaims.size >= MAX_UNRELEASED_DEDUP_CLAIMS) {
-    const now = Date.now();
-    for (const [k, expiresAt] of unreleasedDedupClaims) if (expiresAt <= now) unreleasedDedupClaims.delete(k);
-    if (unreleasedDedupClaims.size >= MAX_UNRELEASED_DEDUP_CLAIMS) {
-      unreleasedDedupClaims.delete(unreleasedDedupClaims.keys().next().value);
-    }
-  }
-  unreleasedDedupClaims.set(key, Date.now() + ttlSeconds * 1000);
-}
-
 // Publishes in flight per dedup key (key -> settled promise of the last one).
-// Callers publish without awaiting, so two same-key publishes race: the second
-// sees the first's claim and stops, and if the first's queue write then fails
-// and rolls the claim back, neither is queued. A claim kept in
-// unreleasedDedupClaims races the other way: both calls take it again and both
-// queue. Run in order, each sees the outcome of the one before it.
+// Serializes same-key publishes so concurrent copies during a fail-open outage
+// or link resolution run in order and each sees the prior outcome.
 const dedupKeyPublishes = new Map();
 
 function inDedupKeyOrder(key, publish) {
@@ -1078,7 +1165,8 @@ async function settleNotificationPublishes() {
   while (dedupKeyPublishes.size > 0) await Promise.all(dedupKeyPublishes.values());
 }
 
-async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false }) {
+async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false, resolveLink }) {
+  if (!RELAY_NOTIFICATIONS_ENABLED) return false;
   try {
     // Include variant in dedup key so each variant can independently publish the same title
     // (e.g. finance and world users both receive an alert for the same headline).
@@ -1099,20 +1187,11 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       : notifySimpleHash(dedupMaterial);
     const dedupKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${dedupHash}`;
     return await inDedupKeyOrder(dedupKey, async () => {
-      let dedupResult = await upstashSetNx(dedupKey, '1', dedupTtl);
-      // The existing claim is ours and was never queued: take it again.
-      if (dedupResult === 'duplicate' && holdsUnreleasedDedupClaim(dedupKey)) dedupResult = 'new';
-      const dedupDecision = recordDedupOutcome(dedupResult, {
-        surface: 'ais-relay',
-        eventType,
-        severity,
-        fallbackKey: dedupKey,
-        fallbackTtlSeconds: dedupTtl,
-        emitTelemetry: recordNotificationDedupSetNxError,
-      });
       // Returns true once the event is queued or was already queued; callers
       // that keep their own edge state retry on false.
       const publishedAt = Date.now();
+      const normalizedSeverity = normalizeNotificationSeverity(severity);
+      const ttlSeconds = Math.max(1, Math.round(Number(dedupTtl) || 1800));
       const fanout = API_FANOUT_EVENT_TYPES.has(eventType);
       // Stable per-story / per-move id for API subscribers (occurrence-events.cjs).
       // The relay ignores it; it rides along in the queue message unchanged.
@@ -1120,10 +1199,58 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         const eventId = occurrenceEventIdFor(eventType, payload, publishedAt);
         if (eventId) payload = { ...payload, eventId };
       }
-      const msg = JSON.stringify({ eventType, payload, severity: dedupDecision.severity, ...(variant ? { variant } : {}), publishedAt });
+      // resolveLink runs only for a message that is about to be sent, after the
+      // event id is fixed, so the id never depends on whether it resolved.
+      const message = async () => JSON.stringify({
+        eventType,
+        payload: resolveLink ? await payloadWithResolvedLink(payload, resolveLink) : payload,
+        severity: normalizedSeverity,
+        ...(variant ? { variant } : {}),
+        publishedAt,
+      });
+
+      let dedupResult;
+      let msg = null;
+      let queuedByEval = false;
+      if (!UPSTASH_ENABLED) {
+        dedupResult = 'disabled';
+      } else if (resolveLink && googleNewsArticleId(payload?.link) && await upstashKeyExists(dedupKey)) {
+        // Read-only pre-check avoids hitting Google News on an already-claimed
+        // story without writing a claim before the atomic EVAL below.
+        dedupResult = 'duplicate';
+      } else {
+        msg = await message();
+        const claimAndPush = () => upstashEval(
+          CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
+          [dedupKey, 'wm:events:queue'],
+          [msg, ttlSeconds, claimToken],
+        );
+        const claimToken = crypto.randomUUID();
+        let evalResult = await claimAndPush();
+        // No answer does not mean it did not run. The fail-open push below would
+        // queue a second copy, so ask again: the token makes the retry safe.
+        if (evalResult !== 'OK' && evalResult !== 'DUP') evalResult = await claimAndPush();
+        if (evalResult === 'OK') {
+          dedupResult = 'new';
+          queuedByEval = true;
+        } else if (evalResult === 'DUP') {
+          dedupResult = 'duplicate';
+        } else {
+          dedupResult = 'error';
+        }
+      }
+
+      const dedupDecision = recordDedupOutcome(dedupResult, {
+        surface: 'ais-relay',
+        eventType,
+        severity: normalizedSeverity,
+        fallbackKey: dedupKey,
+        fallbackTtlSeconds: ttlSeconds,
+        emitTelemetry: recordNotificationDedupSetNxError,
+      });
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
-        console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
+        notifyDedupHits++;
         // A repeat of an alerted story still goes to API webhook subscribers,
         // on the title identity they had before the story key. Each one filters
         // by its own importance floor, severity and keywords, so the sighting
@@ -1132,36 +1259,25 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         if (storyKey && fanout && !onlyIfUnclaimed) {
           const titleKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifySimpleHash(dedupMaterial)}`;
           const titleClaim = await upstashSetNx(titleKey, '1', 1800);
-          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, msg);
+          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, msg ?? await message());
         }
         return true;
       }
-      const ok = await upstashLpush('wm:events:queue', msg);
+
+      const ok = queuedByEval || await upstashLpush('wm:events:queue', msg);
       if (ok) {
-        unreleasedDedupClaims.delete(dedupKey);
         if (fanout) teeApiFanout(eventType, msg);
         console.log(`[Notify] Queued ${dedupDecision.severity} event: ${eventType} — ${String(payload.title ?? '').slice(0, 60)}`);
         // Only here is the event new in the queue: a dedup hit above also
-        // returns true, and a failed LPUSH returns false below.
+        // returns true, and a failed push returns false below.
         if (onQueued) {
           try { onQueued(Date.now()); } catch (e) { console.warn('[Notify] onQueued error:', e?.message || e); }
         }
         return true;
-      } else {
-        // Rollback the dedup key so the next poll cycle can retry — avoids silent
-        // suppression for the full dedupTtl when a transient LPUSH fails.
-        console.warn(`[Notify] LPUSH failed for ${eventType} — rolling back dedup key`);
-        // Awaited so a publish queued behind this one (inDedupKeyOrder)
-        // claims after the rollback, not before it.
-        const released = await upstashDel(dedupKey).catch(() => false);
-        // false also covers an absent key, which costs at most one re-claim.
-        if (released) unreleasedDedupClaims.delete(dedupKey);
-        else rememberUnreleasedDedupClaim(dedupKey, dedupTtl);
-        // During a SET NX outage the claim is an in-process reservation; drop
-        // it too, or it suppresses the story for the rest of its TTL.
-        if (dedupDecision.action === 'fail_open') releaseFailOpenFallback(dedupKey);
-        return false;
       }
+      console.warn(`[Notify] LPUSH failed for ${eventType}`);
+      if (dedupDecision.action === 'fail_open') releaseFailOpenFallback(dedupKey);
+      return false;
     });
   } catch (e) {
     console.warn(`[Notify] publishNotificationEvent error (${eventType}):`, e?.message || e);
@@ -1268,6 +1384,10 @@ let upstreamDrainScheduled = false;
 const clients = new Set();
 let messageCount = 0;
 let droppedMessages = 0;
+// Counts since the last monitor line. A miss can end in a 304 or an error.
+let notifyDedupHits = 0;
+let rssMisses = 0;
+let rss304s = 0;
 const requestRateBuckets = new Map(); // key: route:ip -> { count, resetAt }
 const logThrottleState = new Map(); // key: event key -> timestamp
 
@@ -1375,17 +1495,34 @@ function sendCompressed(req, res, statusCode, headers, body) {
   }
 }
 
-// Pre-compressed response: serve cached gzip/brotli buffer directly (zero CPU per request)
+// Pre-compressed response: serve cached gzip/brotli buffer directly (zero CPU per request).
+// While async pre-compression is still in flight, fall back to async sendCompressed()
+// so clients that require br/gzip (e.g. `Accept-Encoding: gzip, identity;q=0`) still
+// receive a negotiated encoding instead of raw identity JSON.
 function sendPreGzipped(req, res, statusCode, headers, rawBody, gzippedBody, brotliBody) {
   if (res.headersSent || res.writableEnded) return;
   const ae = req.headers['accept-encoding'] || '';
-  if (_acceptsEncoding(ae, 'br') && brotliBody) {
-    safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'br', 'Vary': _varyHeader(res) }, brotliBody);
-  } else if (_acceptsEncoding(ae, 'gzip') && gzippedBody) {
-    safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'gzip', 'Vary': _varyHeader(res) }, gzippedBody);
-  } else {
-    safeEnd(res, statusCode, headers, rawBody);
+  if (_acceptsEncoding(ae, 'br')) {
+    if (brotliBody) {
+      safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'br', 'Vary': _varyHeader(res) }, brotliBody);
+      return;
+    }
+    if (gzippedBody && _acceptsEncoding(ae, 'gzip')) {
+      safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'gzip', 'Vary': _varyHeader(res) }, gzippedBody);
+      return;
+    }
+    sendCompressed(req, res, statusCode, headers, rawBody);
+    return;
   }
+  if (_acceptsEncoding(ae, 'gzip')) {
+    if (gzippedBody) {
+      safeEnd(res, statusCode, { ...headers, 'Content-Encoding': 'gzip', 'Vary': _varyHeader(res) }, gzippedBody);
+      return;
+    }
+    sendCompressed(req, res, statusCode, headers, rawBody);
+    return;
+  }
+  safeEnd(res, statusCode, headers, rawBody);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2690,10 +2827,10 @@ function stripBom(text) {
   return text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
 }
 
-// The configured `user:pass` of the OREF proxy, so log lines can drop the
+// The `user:pass` the OREF curl call sends (percent-encoded as in its argv), so log lines can drop the
 // exact secret rather than guess its shape with a pattern.
 const OREF_PROXY_CREDENTIAL = (() => {
-  const raw = OREF_PROXY_AUTH.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  const raw = OREF_PROXY_URL.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
   const at = raw.lastIndexOf('@');
   return at > 0 ? raw.slice(0, at) : '';
 })();
@@ -2838,7 +2975,7 @@ async function orefFetchAlerts() {
   } else if (OREF_PROXY_AVAILABLE) {
     // Fallback: OREF direct (requires Israeli proxy)
     try {
-      const raw = orefCurlFetch(OREF_PROXY_AUTH, OREF_ALERTS_URL);
+      const raw = orefCurlFetch(OREF_PROXY_URL, OREF_ALERTS_URL);
       const cleaned = stripBom(raw).trim();
       if (cleaned && cleaned !== '[]' && cleaned !== 'null') {
         try {
@@ -2931,7 +3068,9 @@ function orefPreSerializeResponses() {
     timestamp: ts,
     ...(orefState.lastError ? { error: orefState.lastError } : {}),
   });
-  orefState._alertsCache = { json: alertsJson, gzip: gzipSyncBuffer(alertsJson), brotli: brotliSyncBuffer(alertsJson) };
+  const alertsEntry = { json: alertsJson, gzip: null, brotli: null };
+  orefState._alertsCache = alertsEntry;
+  precompressCacheEntryAsync(alertsEntry, alertsJson);
 
   const historyJson = JSON.stringify({
     configured: SIREN_ALERTS_ENABLED,
@@ -2940,14 +3079,16 @@ function orefPreSerializeResponses() {
     totalHistoryCount: orefState.totalHistoryCount,
     timestamp: ts,
   });
-  orefState._historyCache = { json: historyJson, gzip: gzipSyncBuffer(historyJson), brotli: brotliSyncBuffer(historyJson) };
+  const historyEntry = { json: historyJson, gzip: null, brotli: null };
+  orefState._historyCache = historyEntry;
+  precompressCacheEntryAsync(historyEntry, historyJson);
 }
 
 async function orefBootstrapHistoryFromUpstream() {
   const tmpFile = require('path').join(require('os').tmpdir(), `oref-history-${Date.now()}.json`);
   let raw;
   try {
-    raw = orefCurlFetch(OREF_PROXY_AUTH, OREF_HISTORY_URL, { toFile: tmpFile });
+    raw = orefCurlFetch(OREF_PROXY_URL, OREF_HISTORY_URL, { toFile: tmpFile });
   } finally {
     try { require('fs').unlinkSync(tmpFile); } catch {}
   }
@@ -3195,6 +3336,186 @@ async function startOrefPollLoop() {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Ukraine Air-Raid Alerts — Ubilling keyless JSON aggregator
+// ─────────────────────────────────────────────────────────────
+const UKRAINE_ALERTS_URL = 'https://ubilling.net.ua/aerialalerts/';
+const UKRAINE_ALERTS_REDIS_KEY = 'alerts:ukraine:v1';
+const UKRAINE_ALERTS_STATE_KEY = 'relay:ukraine-alerts:state:v1';
+const UKRAINE_ALERTS_META_KEY = 'seed-meta:alerts:ukraine';
+const UKRAINE_ALERTS_POLL_INTERVAL_MS = 15_000;
+const UKRAINE_ALERTS_HEARTBEAT_MS = 60_000;
+const UKRAINE_ALERTS_TTL_SECONDS = 600;
+const UKRAINE_ALERTS_STATE_TTL_SECONDS = 604800;
+
+const ukraineAlertsState = {
+  reconciled: null,
+  hydrated: false,
+  lastPollAt: 0,
+  lastPersistedAt: 0,
+  lastPersistedSig: '',
+  lastError: null,
+  inFlight: false,
+};
+
+function ukraineAlertsSignature(state) {
+  if (!state) return '';
+  return JSON.stringify({
+    available: state.available,
+    unavailableReason: state.unavailableReason,
+    source: state.source,
+    alerts: state.alerts.map((a) => [a.id, a.changedAtMs, a.held]),
+  });
+}
+
+async function pollUkraineAlerts() {
+  if (ukraineAlertsState.inFlight) return;
+  ukraineAlertsState.inFlight = true;
+  try {
+    if (UPSTASH_ENABLED && !ukraineAlertsState.hydrated) {
+      const hydrated = await bootstrapUkraineAlertsFromRedis();
+      if (!hydrated) {
+        ukraineAlertsState.lastPollAt = Date.now();
+        ukraineAlertsState.lastError = 'redis_state_hydration_failed';
+        return;
+      }
+    }
+    const resp = await fetch(UKRAINE_ALERTS_URL, {
+      headers: {
+        'User-Agent': 'WorldMonitor/1.0 (+https://www.worldmonitor.app)',
+        'Accept': 'application/json',
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const raw = await resp.json();
+    const nowMs = Date.now();
+    const next = reconcileUkraineAlertsState(ukraineAlertsState.reconciled, raw, nowMs);
+    ukraineAlertsState.reconciled = next;
+    ukraineAlertsState.lastPollAt = nowMs;
+    ukraineAlertsState.lastError = next.available ? null : next.unavailableReason;
+
+    if (!UPSTASH_ENABLED) return;
+
+    const sig = ukraineAlertsSignature(next);
+    const heartbeatDue = (nowMs - ukraineAlertsState.lastPersistedAt) >= UKRAINE_ALERTS_HEARTBEAT_MS;
+    if (sig === ukraineAlertsState.lastPersistedSig && !heartbeatDue) return;
+
+    const payload = {
+      available: next.available,
+      unavailableReason: next.unavailableReason,
+      alerts: next.alerts,
+      source: next.source,
+      feedTimestampMs: next.feedTimestampMs,
+      fetchedAtMs: next.fetchedAtMs,
+      totalMonitoredOblasts: next.totalMonitoredOblasts || MONITORED_OBLAST_COUNT,
+      lastActiveAlertMs: next.lastActiveAlertMs || 0,
+      quietSinceMs: next.quietSinceMs || 0,
+    };
+    // Persist 24h freeze clocks and 90s clearing holds in 7-day relay state
+    // alongside the 600s payload. Only mark persistence complete when BOTH
+    // writes succeed, and stamp persistedAtMs so bootstrap always picks the
+    // newer clocks if one write succeeded before a crash.
+    const stateOk = await upstashSet(UKRAINE_ALERTS_STATE_KEY, {
+      lastActiveAlertMs: next.lastActiveAlertMs || 0,
+      quietSinceMs: next.quietSinceMs || 0,
+      activeMap: next.activeMap || {},
+      persistedAtMs: nowMs,
+    }, UKRAINE_ALERTS_STATE_TTL_SECONDS);
+    const ok = await envelopeWrite(UKRAINE_ALERTS_REDIS_KEY, payload, UKRAINE_ALERTS_TTL_SECONDS, {
+      recordCount: next.alerts.length,
+      sourceVersion: 'ubilling',
+      zeroOk: true,
+    });
+    if (ok && stateOk) {
+      ukraineAlertsState.lastPersistedSig = sig;
+      ukraineAlertsState.lastPersistedAt = nowMs;
+    }
+    if (ok && next.available) {
+      // Only refresh seed-meta when the upstream feed itself is healthy and fresh;
+      // a stale or frozen upstream lets /api/health age out to STALE_SEED.
+      await upstashSet(UKRAINE_ALERTS_META_KEY, {
+        fetchedAt: nowMs,
+        recordCount: next.alerts.length,
+      }, 604800);
+      await upstashSet('seed-activated:alerts:ukraine', { activatedAt: nowMs }, 2592000);
+    }
+  } catch (err) {
+    ukraineAlertsState.lastPollAt = Date.now();
+    ukraineAlertsState.lastError = err?.message || String(err);
+  } finally {
+    ukraineAlertsState.inFlight = false;
+  }
+}
+
+async function bootstrapUkraineAlertsFromRedis() {
+  if (!UPSTASH_ENABLED) {
+    ukraineAlertsState.hydrated = true;
+    return true;
+  }
+  try {
+    let stateReadFailed = false;
+    const [persistedState, cached] = await Promise.all([
+      upstashGet(UKRAINE_ALERTS_STATE_KEY, (reason) => {
+        stateReadFailed = true;
+        console.warn(`[Relay] Ukraine alerts state read failed: ${reason}`);
+      }),
+      envelopeRead(UKRAINE_ALERTS_REDIS_KEY).catch(() => null),
+    ]);
+    if (stateReadFailed) {
+      ukraineAlertsState.hydrated = false;
+      return false;
+    }
+    const stateObj = persistedState && typeof persistedState === 'object' ? persistedState : null;
+    const cachedObj = cached && typeof cached === 'object' ? cached : null;
+    if (stateObj || cachedObj) {
+      const stateTs = Number(stateObj?.persistedAtMs) || 0;
+      const cachedTs = Number(cachedObj?.fetchedAtMs) || 0;
+      const preferCachedClocks = Boolean(cachedObj && cachedTs > stateTs);
+      const activeMap = stateObj?.activeMap && typeof stateObj.activeMap === 'object' && !Array.isArray(stateObj.activeMap)
+        ? stateObj.activeMap
+        : {};
+      ukraineAlertsState.reconciled = {
+        available: Boolean(cachedObj?.available),
+        unavailableReason: cachedObj?.unavailableReason || '',
+        alerts: Array.isArray(cachedObj?.alerts) ? cachedObj.alerts : [],
+        source: cachedObj?.source || '',
+        feedTimestampMs: Number(cachedObj?.feedTimestampMs) || 0,
+        fetchedAtMs: cachedTs,
+        totalMonitoredOblasts: Number(cachedObj?.totalMonitoredOblasts) || MONITORED_OBLAST_COUNT,
+        lastActiveAlertMs: Number(
+          preferCachedClocks
+            ? (cachedObj?.lastActiveAlertMs ?? stateObj?.lastActiveAlertMs)
+            : (stateObj?.lastActiveAlertMs ?? cachedObj?.lastActiveAlertMs),
+        ) || 0,
+        quietSinceMs: Number(
+          preferCachedClocks
+            ? (cachedObj?.quietSinceMs ?? stateObj?.quietSinceMs)
+            : (stateObj?.quietSinceMs ?? cachedObj?.quietSinceMs),
+        ) || 0,
+        activeMap,
+      };
+    }
+    ukraineAlertsState.hydrated = true;
+    return true;
+  } catch (err) {
+    ukraineAlertsState.hydrated = false;
+    console.warn('[Relay] Ukraine alerts Redis bootstrap failed:', err?.message || err);
+    return false;
+  }
+}
+
+async function startUkraineAlertsPollLoop() {
+  await bootstrapUkraineAlertsFromRedis();
+  pollUkraineAlerts().catch((e) => console.warn('[Relay] Ukraine alerts initial poll error:', e?.message || e));
+  setInterval(() => {
+    pollUkraineAlerts().catch((e) => console.warn('[Relay] Ukraine alerts poll error:', e?.message || e));
+  }, UKRAINE_ALERTS_POLL_INTERVAL_MS).unref?.();
+  console.log(`[Relay] Ukraine alerts poll loop started (interval ${UKRAINE_ALERTS_POLL_INTERVAL_MS}ms)`);
+}
+
+// ─────────────────────────────────────────────────────────────
 // UCDP GED Events — fetch paginated conflict data, write to Redis
 // ─────────────────────────────────────────────────────────────
 const UCDP_ACCESS_TOKEN = (process.env.UCDP_ACCESS_TOKEN || process.env.UC_DP_KEY || '').trim();
@@ -3315,6 +3636,18 @@ async function ucdpDiscoverVersion() {
 // backup cron stay byte-identical in behaviour; only the transport differs.
 
 async function seedUcdpEvents() {
+  let canonicalPublished = false;
+  const extendUcdpTtls = async () => {
+    // Extend all three UCDP data keys and their seed-metas without advancing
+    // fetchedAt, so an upstream outage keeps last-good data alive while
+    // /api/health still reflects actual data age.
+    try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('conflict:ucdp-events-bootstrap:v1', UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('conflict:ucdp-country-months:v1', UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-events', 604800); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-events-bootstrap', 604800); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-country-months', 604800); } catch {}
+  };
   try {
     const { version } = await ucdpDiscoverVersion();
     const nowMs = Date.now();
@@ -3342,7 +3675,7 @@ async function seedUcdpEvents() {
     // of overwriting with stale/empty data. This preserves the last known good payload.
     if (allEvents.length === 0 && failedPages > 0) {
       console.warn(`[UCDP] All ${failedPages} annual pages failed, extending existing key TTL (preserving last good data)`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       // Do NOT update seed-meta: health should reflect actual data freshness, not this failed attempt
       return;
     }
@@ -3431,7 +3764,7 @@ async function seedUcdpEvents() {
     // Partial success but 0 events after filtering: extend TTL, don't overwrite
     if (capped.length === 0) {
       console.warn(`[UCDP] 0 events after filtering (failed pages: ${failedPages}), extending existing key TTL`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       return;
     }
 
@@ -3465,12 +3798,18 @@ async function seedUcdpEvents() {
     }, window);
     if (keepCached) {
       console.warn(`[UCDP] Window refresh cannot replace the cached frontier, extending existing key TTL (preserving last good data)`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       return;
     }
 
     const payload = { events: capped, fetchedAt: Date.now(), version, candidateVersion, candidateComplete, annualFailedPages: failedPages, totalRaw: allEvents.length, filteredCount: capped.length, countryDays: summary.countryDays, partyMonths: summary.partyMonths, dailyTotals: summary.dailyTotals, window };
     const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, { recordCount: capped.length, sourceVersion: 'ucdp' });
+    if (!ok) {
+      console.warn('[UCDP] Canonical write failed, extending existing key TTLs (preserving last good data)');
+      await extendUcdpTtls();
+      return;
+    }
+    canonicalPublished = true;
     // Content-age trio: api/health.js treats the presence of maxContentAgeMin as
     // the opt-in signal and reports STALE_CONTENT once the newest event outruns
     // the budget. Without it a silently dead candidate merge is invisible —
@@ -3495,13 +3834,49 @@ async function seedUcdpEvents() {
     if (ok) {
       try {
         const { compactUcdpDashboardPayload, UCDP_BOOTSTRAP_KEY, UCDP_BOOTSTRAP_META_KEY } = await import('./_ucdp-dashboard.mjs');
-        const compact = compactUcdpDashboardPayload(payload);
+        const compact = compactUcdpDashboardPayload({ ...payload, classificationDays: summary.classificationDays });
         if (!await upstashSet(UCDP_BOOTSTRAP_KEY, compact, UCDP_TTL_SECONDS)) throw new Error('projection SET failed');
         if (!await upstashSet(UCDP_BOOTSTRAP_META_KEY, { fetchedAt: Date.now(), recordCount: compact.events.length }, 604800)) {
           throw new Error('projection seed-meta SET failed');
         }
       } catch (err) {
         console.warn(`[UCDP] Compact projection write failed: ${err?.message || err}`);
+      }
+      // Per-country monthly totals (#12132) derived from `classificationDays` so WM
+      // Analyst can answer country conflict totals without reading the ~1.5 MB
+      // canonical key. Best-effort and independent of the bootstrap projection.
+      try {
+        const {
+          buildUcdpCountryMonthsPayload,
+          UCDP_COUNTRY_MONTHS_ACTIVATION_KEY,
+          UCDP_COUNTRY_MONTHS_KEY,
+          UCDP_COUNTRY_MONTHS_META_KEY,
+        } = await import('./_ucdp-dashboard.mjs');
+        const countryMonths = buildUcdpCountryMonthsPayload({ ...payload, classificationDays: summary.classificationDays });
+        if (!await upstashSet(UCDP_COUNTRY_MONTHS_KEY, countryMonths, UCDP_TTL_SECONDS)) {
+          throw new Error('country-months SET failed');
+        }
+        if (!await upstashSet(UCDP_COUNTRY_MONTHS_META_KEY, {
+          fetchedAt: Date.now(),
+          recordCount: countryMonths.countryCount,
+          newestMonth: countryMonths.newestMonth,
+        }, 604800)) {
+          throw new Error('country-months seed-meta SET failed');
+        }
+        if (!await upstashSet(UCDP_COUNTRY_MONTHS_ACTIVATION_KEY, '1')) {
+          throw new Error('country-months activation marker SET failed');
+        }
+      } catch (err) {
+        console.warn(`[UCDP] Country-months projection write failed: ${err?.message || err}`);
+      }
+      // Intel-history (#11245): the same hook the seed-ucdp-events backup runs,
+      // so either writer appends identical rows under one ingest-health record.
+      // The hook is fail-open; the catch only covers a failed module load.
+      try {
+        const { ucdpHistoryAfterPublish } = await import('./_intel-history-collectors.mjs');
+        await ucdpHistoryAfterPublish(payload, { runId: `${Date.now()}-ucdp-relay` });
+      } catch (err) {
+        console.warn(`[UCDP] intel-history hook unavailable: ${err?.message || err}`);
       }
     }
     const newConflicts = capped.filter(e => e.deathsBest >= 10 && !ucdpPrevAlertedIds.has(e.id)).sort((a, b) => b.deathsBest - a.deathsBest);
@@ -3520,6 +3895,7 @@ async function seedUcdpEvents() {
     if (ucdpPrevAlertedIds.size > 500) ucdpPrevAlertedIds.clear();
   } catch (e) {
     console.warn('[UCDP] Seed error:', e?.message || e);
+    if (!canonicalPublished) await extendUcdpTtls();
   }
 }
 
@@ -3767,9 +4143,14 @@ function _fetchYahooChartNoProxy(symbol, query = '') {
   });
 }
 
-// A rolled chart's previous close stays the same until the next trade, so one
-// daily-chart request per symbol covers a whole weekend of 5-minute cycles.
+// Rolled non-index charts keep one lookup until the next trade.
 const _previousSessionCloses = new Map();
+const resolveYahooIndexClose = createYahooEquityIndexBasisResolver({
+  scope: 'relay',
+  read: (key) => upstashGet(key, undefined, 1500),
+  write: (key, entry, ttl) => upstashSet(key, entry, ttl),
+  writeIfAbsent: (key, entry, ttl) => upstashSetNx(key, entry, ttl),
+});
 
 async function _withPreviousSessionChange(symbol, quote) {
   let cached = _previousSessionCloses.get(symbol);
@@ -3812,8 +4193,20 @@ async function _commoditySparkline(symbol, quote) {
 }
 
 function fetchYahooChartDirect(symbol, query = '') {
-  return _fetchYahooChartOnce(symbol, query)
-    .then((quote) => (!query && quote?.awaitingSessionOpen ? _withPreviousSessionChange(symbol, quote) : quote));
+  return _fetchYahooChartOnce(symbol, query).then(async (quote) => {
+    if (query || !quote) return quote;
+    if (!isYahooEquityIndex(symbol)) {
+      return quote.awaitingSessionOpen ? _withPreviousSessionChange(symbol, quote) : quote;
+    }
+
+    const close = await resolveYahooIndexClose(symbol, quote.lastTradeAt, async () => {
+      await sleep(150);
+      return (await _fetchYahooChartOnce(symbol, PREVIOUS_SESSION_CHART_QUERY))?.chart;
+    });
+    // Only fresh quotes feed the alert emitter. On a missing basis the normal
+    // last-good logic can preserve the quote without sending a new alert.
+    return close == null ? null : { ...quote, change: ((quote.price - close) / close) * 100 };
+  });
 }
 
 function _fetchYahooChartOnce(symbol, query = '') {
@@ -3947,6 +4340,9 @@ async function writeChinaCountryStockIndex() {
 }
 
 async function seedMarketQuotes() {
+  // A row's provider trade time (unix seconds) as `priceAt` in ms (#12039). A
+  // row kept from last-good keeps its own, so a reader can tell it is old.
+  const observedAt = (seconds) => (Number.isFinite(seconds) && seconds > 0 ? { priceAt: seconds * 1000 } : {});
   const previousPayloadPromise = envelopeRead('market:stocks-bootstrap:v1');
   const freshQuotes = [];
   // Last trade (unix seconds) per fresh quote: a move's session key (#10873).
@@ -3961,7 +4357,7 @@ async function seedMarketQuotes() {
       const symbol = finnhubSymbols[i];
       const meta = MARKET_META.get(symbol);
       if (r) {
-        freshQuotes.push({ symbol, name: meta?.name || symbol, display: meta?.display || symbol, price: r.price, change: r.changePercent, sparkline: [] });
+        freshQuotes.push({ symbol, name: meta?.name || symbol, display: meta?.display || symbol, price: r.price, change: r.changePercent, sparkline: [], ...observedAt(r.lastTradeAt) });
         lastTradeAtBySymbol.set(symbol, r.lastTradeAt);
       }
     }
@@ -3987,10 +4383,19 @@ async function seedMarketQuotes() {
     const yahoo = await fetchYahooChartDirect(s);
     const meta = MARKET_META.get(s);
     if (yahoo) {
-      freshQuotes.push({ symbol: s, name: meta?.name || s, display: meta?.display || s, price: yahoo.price, change: yahoo.change, sparkline: yahoo.sparkline });
+      freshQuotes.push({ symbol: s, name: meta?.name || s, display: meta?.display || s, price: yahoo.price, change: yahoo.change, sparkline: yahoo.sparkline, ...observedAt(yahoo.lastTradeAt) });
       lastTradeAtBySymbol.set(s, yahoo.lastTradeAt);
     }
     await sleep(150);
+  }
+
+  // A missing prior close blocks the daily move but can leave enough monthly history for the weekly index.
+  if (allYahoo.includes(CHINA_COUNTRY_STOCK_SYMBOL)) {
+    try {
+      await writeChinaCountryStockIndex();
+    } catch (err) {
+      console.warn(`[Market] China country index refresh failed: ${err.message}`);
+    }
   }
 
   if (freshQuotes.length === 0) {
@@ -4021,13 +4426,6 @@ async function seedMarketQuotes() {
   // Bootstrap-friendly fixed key — frontend hydrates from /api/bootstrap without RPC
   const ok2 = await envelopeWrite('market:stocks-bootstrap:v1', payload, MARKET_SEED_TTL, { fetchedAt, recordCount: quotes.length, sourceVersion: 'market-stocks' });
   const ok3 = await upstashSet('seed-meta:market:stocks', { fetchedAt, recordCount: quotes.length }, 604800);
-  if (freshQuotes.some((quote) => quote.symbol === CHINA_COUNTRY_STOCK_SYMBOL)) {
-    try {
-      await writeChinaCountryStockIndex();
-    } catch (err) {
-      console.warn(`[Market] China country index refresh failed: ${err.message}`);
-    }
-  }
   _lastEquityQuoteCount = quotes.length;
   console.log(`[Market] Seeded ${quotes.length}/${MARKET_SYMBOLS.length} quotes (${freshQuotes.length} fresh, ${retainedCount} retained; Yahoo ${yahooSuccessCount}/${allYahoo.length}, cadence ${MARKET_YAHOO_REFRESH_INTERVAL_MS / 60000}min; redis: ${ok && ok2 && ok3 ? 'OK' : 'PARTIAL'})`);
   // Fresh quotes only (#10873): a retained quote is a move already published
@@ -4063,7 +4461,7 @@ async function seedCommodityQuotes() {
   const toQuote = async (symbol, meta, yahoo) => (lastTradeAtBySymbol.set(symbol, yahoo.lastTradeAt), {
     symbol, name: meta.name, display: meta.display, price: yahoo.price, change: yahoo.change,
     ...(await _commoditySparkline(symbol, yahoo)),
-    ...crudeOilQuoteProvenance(symbol, 'Yahoo Finance', 'futures', yahoo.lastTradeAt * 1000),
+    ...energyQuoteProvenance(symbol, 'Yahoo Finance', 'futures', yahoo.lastTradeAt * 1000),
   });
   for (const s of COMMODITY_SYMBOLS) {
     const meta = COMMODITY_META.get(s) || { name: s, display: s };
@@ -4233,19 +4631,29 @@ const GULF_SYMBOLS = [
 const GULF_SEED_TTL = 5400; // 90min — survives 1 missed cycle
 
 async function seedGulfQuotes() {
+  const previousPayload = await envelopeRead('market:gulf-quotes:v1');
+  const previousBySymbol = new Map((Array.isArray(previousPayload?.quotes) ? previousPayload.quotes : [])
+    .filter((quote) => quote && typeof quote.symbol === 'string')
+    .map((quote) => [quote.symbol, quote]));
   const quotes = [];
+  let freshCount = 0;
   for (const meta of GULF_SYMBOLS) {
     const yahoo = await fetchYahooChartDirect(meta.symbol);
     if (yahoo) {
+      freshCount += 1;
       quotes.push({
         symbol: meta.symbol, name: meta.name, country: meta.country,
         flag: meta.flag, type: meta.type,
         price: yahoo.price, change: +(yahoo.change).toFixed(2), sparkline: yahoo.sparkline,
+        ...(Number.isFinite(yahoo.lastTradeAt) && yahoo.lastTradeAt > 0 && { priceAt: yahoo.lastTradeAt * 1000 }),
       });
+    } else if (isYahooEquityIndex(meta.symbol) && previousBySymbol.has(meta.symbol)) {
+      // An index is withheld until its prior close is verified; keep its last row meanwhile.
+      quotes.push(previousBySymbol.get(meta.symbol));
     }
     await sleep(150);
   }
-  if (quotes.length === 0) { console.warn('[Gulf] No quotes fetched — skipping'); return 0; }
+  if (freshCount === 0) { console.warn('[Gulf] No quotes fetched — skipping'); return 0; }
   const payload = { quotes, rateLimited: false };
   const ok1 = await envelopeWrite('market:gulf-quotes:v1', payload, GULF_SEED_TTL, { recordCount: quotes.length, sourceVersion: 'market-gulf' });
   const ok2 = await upstashSet('seed-meta:market:gulf-quotes', { fetchedAt: Date.now(), recordCount: quotes.length }, 604800);
@@ -4300,6 +4708,7 @@ async function seedEtfFlows() {
     await sleep(150);
   }
   if (etfs.length === 0) { console.warn('[ETF] No data fetched — skipping'); return 0; }
+  etfs.sort((a, b) => b.volume - a.volume);
   const totalVolume = etfs.reduce((s, e) => s + e.volume, 0);
   const totalEstFlow = etfs.reduce((s, e) => s + e.estFlow, 0);
   const payload = {
@@ -5132,10 +5541,13 @@ const RELAY_RECENCY_MS = 15 * 60 * 1000; // 15 min — matches client-side recen
 // ── Importance score parity with digest ──────────────────────────────────────
 // Source-tier data loaded via requireShared('source-tiers.json'), which resolves
 // to either repo-root shared/ OR scripts/shared/ depending on packaging root.
+// The same tables, in the same order, as SOURCE_TIERS in
+// server/_shared/source-tiers.ts: the digest serves an originPublisher by its
+// tier there, and the relay must score it on that tier (#10977).
 const RELAY_SOURCE_TIERS = {
   ...requireShared('source-tiers.json'),
+  ...requireShared('telegram-source-tiers.json'),
   ...requireShared('x-account-source-tiers.json'),
-  [SAUDI_CIVIL_DEFENSE.name]: SAUDI_CIVIL_DEFENSE.tier,
 };
 const {
   createExplicitTierFourSourceSet,
@@ -5148,6 +5560,17 @@ function relayGetSourceTier(sourceName) {
 
 // Derived from the tier map so the tier-4 gate and the tier map stay in lockstep.
 const RELAY_TIER4_SOURCES = createExplicitTierFourSourceSet(RELAY_SOURCE_TIERS);
+const {
+  createLocalOptInSourceSet: relayCreateLocalOptInSourceSet,
+  effectiveImportanceTier: relayEffectiveImportanceTier,
+  capUncorroboratedLocalOptInScore: relayCapUncorroboratedLocalOptInScore,
+} = requireShared('country-opt-in-alert-cap.js');
+const { publisherFamilyFor: relayPublisherFamilyFor } = requireShared('publisher-families.js');
+const RELAY_LOCAL_OPT_IN_SOURCES = relayCreateLocalOptInSourceSet(
+  RELAY_SOURCE_TIERS,
+  requireShared('country-news-opt-ins.json'),
+  relayPublisherFamilyFor,
+);
 
 const RELAY_SCORE_WEIGHTS = { severity: 0.55, sourceTier: 0.2, corroboration: 0.15, recency: 0.1 };
 const RELAY_SEVERITY_SCORES = { critical: 100, high: 75, medium: 50, low: 25, info: 0 };
@@ -5240,28 +5663,43 @@ function relayEntityCorroborationScore(count) {
 // corroborationCount → 1 and publishedAt → Date.now() when upstream omits them.
 // Publisher families the digest saw carry each headline in the last day, over
 // every build and edition (#10977), in one short read. A title without a
-// history falls back to the build's own count.
+// history falls back to the build's own count. Families a wire-aware build
+// folded into a wire on that headline are dropped (#11434): an edition build
+// without the wire copy writes them back. The record lives while builds keep
+// carrying the wire, so it is read whole.
 async function readObservedPublishers(titles) {
   if (titles.length === 0) return new Map();
   const now = Date.now();
   const keyed = titles.map((title) => [title, newsPublisherCoverageKey(title)]).filter(([, key]) => key);
-  const rows = await upstashPipeline(
-    keyed.map(([, key]) => ['ZRANGEBYSCORE', key, `(${now - NEWS_STORY_DEDUP_TTL_SECONDS * 1000}`, now]),
-    { deadlineMs: 1500 },
-  );
+  const since = `(${now - NEWS_STORY_DEDUP_TTL_SECONDS * 1000}`;
+  const reprintKeys = keyed.map(([, key]) => newsPublisherReprintsKey(key));
+  const rows = await upstashPipeline([
+    ...keyed.map(([, key]) => ['ZRANGEBYSCORE', key, since, now]),
+    ...reprintKeys.filter(Boolean).map((key) => ['ZRANGEBYSCORE', key, '-inf', '+inf']),
+  ], { deadlineMs: 1500 });
   const observed = new Map();
+  let reprintRow = keyed.length;
   keyed.forEach(([title], i) => {
+    const reprints = reprintKeys[i] ? rows?.[reprintRow++]?.result : null;
+    const folded = new Set(Array.isArray(reprints) ? reprints : []);
     const families = rows?.[i]?.result;
-    if (Array.isArray(families)) observed.set(title, families.filter((family) => typeof family === 'string' && family));
+    if (Array.isArray(families)) {
+      observed.set(title, families.filter((family) => typeof family === 'string' && family && !folded.has(family)));
+    }
   });
   return observed;
 }
 
 function relayComputeImportanceScore(level, source, corroborationCount, publishedAt, context = {}) {
-  const tier = relayGetSourceTier(source);
+  const tier = relayEffectiveImportanceTier(
+    relayGetSourceTier(source),
+    source,
+    corroborationCount,
+    RELAY_LOCAL_OPT_IN_SOURCES,
+  );
   const tierScore = tier === 1 ? 100 : tier === 2 ? 75 : tier === 3 ? 50 : 25;
   const corroborationScore = Math.min(corroborationCount, 5) * 20;
-  const ageMs = Date.now() - publishedAt;
+  const ageMs = Math.max(0, Date.now() - publishedAt);
   const recencyScore = Math.max(0, 1 - ageMs / (24 * 60 * 60 * 1000)) * 100;
   const base = Math.round(
     (RELAY_SEVERITY_SCORES[level] ?? 0) * RELAY_SCORE_WEIGHTS.severity +
@@ -5269,11 +5707,12 @@ function relayComputeImportanceScore(level, source, corroborationCount, publishe
     corroborationScore * RELAY_SCORE_WEIGHTS.corroboration +
     recencyScore * RELAY_SCORE_WEIGHTS.recency,
   );
-  return Math.round(
+  const total = Math.round(
     base +
     relayDiplomacyFlashpointBoost(context.title) +
     relayEntityCorroborationScore(context.entityCorroborationCount),
   );
+  return relayCapUncorroboratedLocalOptInScore(total, source, corroborationCount, RELAY_LOCAL_OPT_IN_SOURCES);
 }
 
 const CLASSIFY_VALID_LEVELS = ['critical', 'high', 'medium', 'low', 'info'];
@@ -5290,17 +5729,26 @@ Levels: critical, high, medium, low, info
 Categories: conflict, protest, disaster, diplomatic, economic, terrorism, cyber, health, environmental, military, crime, infrastructure, tech, general
 
 Guidelines for LEVEL assignment (geopolitical scope required for critical):
-- critical: Active military strikes with international implications, geopolitical mass-casualty events (10+ killed in conflict/terrorism/state action), ceasefire agreements/collapses, nuclear incidents, pandemic declarations, coups, strait/waterway closures
+- critical: Active military strikes with international implications, geopolitical mass-casualty events (10+ killed in conflict/terrorism/state action), ceasefire agreements/collapses, nuclear incidents, pandemic declarations, coups, strait/waterway closures that have taken effect
 - high: Armed conflict updates, major diplomatic actions, sanctions packages, significant natural disasters, blockades, terrorist attacks, domestic mass-casualty events (mass shootings, industrial disasters)
 - medium: Ongoing conflict analysis, economic impact reports, protest movements, regional policy changes, military exercises
 - low: Diplomatic meetings, trade discussions, humanitarian aid, election updates, peacekeeping deployments
 - info: Opinion/editorial pieces, analysis/explainer articles, historical retrospectives, lifestyle, entertainment, routine local news, tutorials
 
 Key distinction: "critical" requires GEOPOLITICAL scope — events that destabilize international order, threaten cross-border security, or disrupt global systems. Domestic tragedies are "high" unless they trigger international diplomatic responses.
+"critical" also requires the event to have happened. A report that it happened is "critical" whoever reports it: the attacker, the target, a government or a monitoring agency. A warning, threat, vow, condition or prediction that it could happen is "high".
+"critical" also requires a specific, newly reported event — not a feature or trend overview of an ongoing campaign, a cumulative toll, a post-mortem or follow-up on an earlier strike, or a market/diplomatic reaction to earlier attacks (those are "high" or "medium").
 - "8 children killed in mass shooting in Louisiana" → domestic mass-casualty, not geopolitical → high
 - "23 killed in fireworks factory explosion in India" → industrial accident → high
 - "700 killed in Sudan drone strikes" → geopolitical mass-casualty in active civil war → critical
 - "Iran closes Strait of Hormuz" → global trade disruption → critical
+- "Iran sets its terms for reopening Hormuz" → terms or threats, not a closure or an attack → high
+- "Officials say the grain corridor could shut within days" → a prediction, not a closure → high
+- "Civil defence: a drone attack on an office tower in the capital injured 9" → an attack that happened, reported by the target → critical
+- "Russia says its missiles destroyed a Ukrainian grain port" → an attack, reported by the attacker → critical
+- "In a drawn-out civil war, rebel drones are steadily emptying border towns" → feature on an ongoing pattern, not a specific new strike → high
+- "Inquiry finds radar gap let last week's drone strike hit base" → follow-up on an earlier strike, not a new attack → high
+- "Oil jumps and embassies protest after tanker attacks in the Red Sea" → market or diplomatic reaction to earlier attacks, not a new strike → high
 - "Guardian view on ceasefire: need real peace" → editorial → info
 - "Trump's obsession with energy" → opinion/analysis → info
 - "Man killed his estranged wife" → domestic crime → info
@@ -5521,15 +5969,6 @@ const CLASSIFY_LLM_PROVIDERS = [
     timeout: 30000,
   },
   {
-    name: 'openrouter-free',
-    envKey: 'OPENROUTER_API_KEY',
-    apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    model: OPENROUTER_FREE_PRIMARY_MODEL,
-    headers: (key) => ({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://worldmonitor.app', 'X-Title': 'World Monitor', 'User-Agent': CHROME_UA }),
-    extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
-    timeout: 30000,
-  },
-  {
     name: 'openrouter-free-backup',
     envKey: 'OPENROUTER_API_KEY',
     apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
@@ -5608,11 +6047,11 @@ async function classifyFetchLlm(titles, maxTextChars = 200, options = {}) {
 
 // Jev shadow (scripts/lib/jev-classify-relay.cjs): observes the labels the LLM
 // chain already cached, and records disagreements. It decides nothing, and is
-// inert without TYPESAFE_API_KEY.
+// inert without a Jev route (TYPESAFE_API_KEY, or JEV_SHADOW_ROUTE=openrouter).
 const jevShadow = require('./lib/jev-classify-relay.cjs');
 const JEV_SHADOW_PUSH_SCRIPT = "redis.call('LPUSH', KEYS[1], ARGV[1]) redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[2]) - 1) redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3])) return 1";
 const observeJevShadow = jevShadow.createShadowObserver({
-  fetchJevLabel: (title, maxTextChars) => jevShadow.fetchJevLabel(title, maxTextChars, { apiKey: jevShadow.jevApiKey() }),
+  fetchJevLabel: (title, maxTextChars, opts) => jevShadow.fetchJevLabel(title, maxTextChars, { ...opts, ...jevShadow.jevRoute() }),
   record: (row) => upstashEval(JEV_SHADOW_PUSH_SCRIPT, [jevShadow.SHADOW_LOG_KEY], [JSON.stringify(row), jevShadow.SHADOW_LOG_MAX, jevShadow.SHADOW_LOG_TTL_S]),
 });
 
@@ -5661,10 +6100,43 @@ function recordAlertLatency(latency, { severity, importanceScore, variant, sourc
   ]).catch(() => {});
 }
 
+// #12282: an edition's local-language headlines, labelled for that edition
+// only. Off the exclusive queue: its keys never meet the alert pass's, so a
+// fresh English build is not kept waiting. Never alerts, and stays out of the
+// threat summary and seed-meta:classify.
+const labelPoolRecent = new Map();
+// The last edition has no wait after it; its pass gets this long to start calls.
+const LABEL_POOL_TAIL_BUDGET_MS = 60_000;
+async function runLabelEditionPools(variant, deadlineAt) {
+  try {
+    const stats = await labelPool.labelLanguagePools(variant, {
+      pipeline: (commands) => upstashPipeline(commands),
+      classify: (titles) => classifyFetchLlm(titles),
+      isValidLabel: (level, category) => CLASSIFY_VALID_LEVELS.includes(level) && CLASSIFY_VALID_CATEGORIES.includes(category),
+      classifyKey: classifyCacheKey,
+      batchSize: CLASSIFY_BATCH_SIZE,
+      cacheTtl: CLASSIFY_CACHE_TTL,
+      recent: labelPoolRecent,
+      deadlineAt,
+    });
+    if (stats.pooled > 0) {
+      console.log(`[Classify] ${variant} label pools: ${stats.pooled} pooled, ${stats.asked} asked, ${stats.labelled} labelled, ${stats.skipped} skipped, ${stats.deferred} deferred, ${stats.failed} failed calls`);
+    }
+  } catch (e) {
+    console.warn(`[Classify] ${variant} label pools error:`, e?.message || e);
+  }
+}
+
+const labelEditionPools = labelPool.createLabelPoolRunner(runLabelEditionPools);
+
 // Embedding and model checks per classify cycle, so a story that floods every
 // feed cannot add minutes. A copy left unchecked gets no boost.
 const CROSS_WORDING_MAX_CHECKS = 8;
 let crossWordingChecksLeft = CROSS_WORDING_MAX_CHECKS;
+// Check outcomes since the classify cycle last wrote the matcher's health (#11426).
+const crossWordingOutcomes = [];
+// While Redis refuses the health write, keep only the newest outcomes.
+const CROSS_WORDING_OUTCOMES_MAX = 64;
 
 // Publisher families of the other wordings of each critical copy under the
 // realtime bar (#10977). High copies only corroborate; they are never boosted.
@@ -5696,10 +6168,12 @@ async function crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPu
   if (checked.length < candidates.length) {
     console.log(`[news-corroboration] ${JSON.stringify({ unchecked: candidates.length - checked.length, reason: 'budget' })}`);
   }
-  return corroboration.crossWordingFamilies(checked);
+  return corroboration.crossWordingFamilies(checked, { outcomes: crossWordingOutcomes });
 }
 
 async function seedClassifyForVariant(variant, seenTitles) {
+  // Every digest read would 401; startClassifySeedLoop logs why once.
+  if (RELAY_API_LOOP_SKIP_REASON) return { total: 0, classified: 0, skipped: 0, fetchFailed: true };
   const digestUrl = buildClassifyDigestUrl(variant);
   const transport = classifyDigestTransport(digestUrl) === 'http' ? http : https;
   let digest;
@@ -5857,9 +6331,18 @@ async function seedClassifyForVariant(variant, seenTitles) {
 
   // One publish path for a fresh label and a cached one (#10976).
   // observed: the publisher families the coverage history holds for the title
-  // (#10977). crossWording: the families other wordings added, checked only
-  // when a label is fresh.
-  const publishAlert = (title, level, category, { cached = false, observed, crossWording } = {}) => {
+  // (#10977). crossWording: the families other wordings added, checked when a
+  // label is fresh and kept on the label for its cached republish.
+  const publishAlert = (title, label, category, { cached = false, observed, crossWording } = {}) => {
+    // A running total ("16 killed so far this month") and a live blog's standing
+    // header ("LIVE: Iran-US war") are not new events, so they never page
+    // realtime subscribers. The label keeps the classifier's call.
+    const known = allTitles.get(title);
+    const notNewEvent = isRunningTally(title)
+      || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
+      || isNonEventAlertHeadline(title, known?.link, [known?.sourceLabel, known?.source]);
+    const level = label === 'critical' && notNewEvent ? 'high' : label;
+    if (level !== label && !cached) console.log(`[Classify] not a new event, alerts as high: ${title.slice(0, 120)}`);
     const meta = allTitles.get(title) ?? {
       source: variant,
       publishedAt: Date.now(),
@@ -5946,7 +6429,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
       eventType: 'rss_alert',
       payload: {
         title,
-        source: meta.source,
+        // The publisher's name, not the tier key it was scored on.
+        source: meta.sourceLabel || meta.source,
         link: meta.link,
         publishedAt: meta.publishedAt,
         importanceScore,
@@ -5969,6 +6453,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
       variant,
       ...(storyKey ? { storyKey, dedupTtl: NEWS_STORY_DEDUP_TTL_SECONDS } : {}),
       ...(onlyIfUnclaimed ? { onlyIfUnclaimed } : {}),
+      // #12377: a Google News redirect becomes the publisher's article link.
+      resolveLink: alertArticleLink,
     }).catch(e => console.warn('[Notify] Classify publish error:', e?.message));
   };
 
@@ -5993,7 +6479,12 @@ async function seedClassifyForVariant(variant, seenTitles) {
     const level = parsed?.level;
     if (!CLASSIFY_VALID_LEVELS.includes(level)) { countUnlabelled(titleArr[i]); continue; }
     if (level === 'critical' || level === 'high') {
-      publishAlert(titleArr[i], level, parsed.category ?? null, { cached: true, observed: cachedObserved.get(titleArr[i]) });
+      const families = Array.isArray(parsed.corroboratedBy) ? parsed.corroboratedBy.filter((f) => typeof f === 'string' && f) : [];
+      publishAlert(titleArr[i], level, parsed.category ?? null, {
+        cached: true,
+        observed: cachedObserved.get(titleArr[i]),
+        crossWording: families.length ? { families } : undefined,
+      });
     }
     if (!inSummary(titleArr[i]) || seenTitles.has(titleArr[i])) continue;
     seenTitles.add(titleArr[i]);
@@ -6021,39 +6512,37 @@ async function seedClassifyForVariant(variant, seenTitles) {
     const chunk = askTitles.slice(b, b + CLASSIFY_BATCH_SIZE);
     const llmResult = await classifyFetchLlm(chunk);
 
-    if (!Array.isArray(llmResult)) {
-      for (const title of chunk) {
-        await upstashSetNx(classifyKeyFor(title), { level: '_skip', timestamp: Date.now() }, CLASSIFY_SKIP_TTL);
-        skipped++;
-        copiesOf(title).forEach(countUnlabelled);
-      }
-      continue;
-    }
-
-    // Only titles that can alert: labelled critical or high, from a digest feed.
+    // Keep the first valid answer per index, in the model's response order.
     const acceptedLevels = new Map();
-    for (const entry of llmResult) {
-      if (typeof entry?.i === 'number' && !acceptedLevels.has(entry.i)
-        && CLASSIFY_VALID_LEVELS.includes(entry.l) && CLASSIFY_VALID_CATEGORIES.includes(entry.c)) acceptedLevels.set(entry.i, entry.l);
+    const accepted = [];
+    for (const entry of Array.isArray(llmResult) ? llmResult : []) {
+      const idx = entry?.i;
+      if (!Number.isInteger(idx) || idx < 0 || idx >= chunk.length || acceptedLevels.has(idx)) continue;
+      if (!CLASSIFY_VALID_LEVELS.includes(entry.l) || !CLASSIFY_VALID_CATEGORIES.includes(entry.c)) continue;
+      acceptedLevels.set(idx, entry.l);
+      accepted.push({ title: chunk[idx], level: entry.l, category: entry.c });
     }
     // Every copy of an alertable story, each on its own coverage.
     const observedPublishers = await readObservedPublishers(chunk.flatMap((title, i) =>
       ['critical', 'high'].includes(acceptedLevels.get(i)) ? copiesOf(title).filter((t) => !allTitles.get(t)?.fromX) : []));
-    const crossWording = await crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPublishers);
-    const classifiedSet = new Set();
+    const crossWording = accepted.length ? await crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPublishers) : new Map();
+    const labelWrites = [];
     const labelled = [];
-    for (const entry of llmResult) {
-      const idx = entry?.i;
-      if (typeof idx !== 'number' || idx < 0 || idx >= chunk.length) continue;
-      if (classifiedSet.has(idx)) continue;
-      const level = CLASSIFY_VALID_LEVELS.includes(entry?.l) ? entry.l : null;
-      const category = CLASSIFY_VALID_CATEGORIES.includes(entry?.c) ? entry.c : null;
-      if (!level || !category) continue;
-      classifiedSet.add(idx);
-      await upstashSet(classifyKeyFor(chunk[idx]), { level, category, timestamp: Date.now() }, CLASSIFY_CACHE_TTL);
+    const poolClassifiedFields = [];
+    for (const { title: asked, level, category } of accepted) {
+      const corroboratedBy = level === 'critical' ? crossWording.get(asked)?.families : undefined;
+      const value = { level, category, timestamp: Date.now(), ...(corroboratedBy ? { corroboratedBy } : {}) };
+      const alertable = level === 'critical' || level === 'high';
+      // Keep each time-sensitive alert adjacent to its own cache attempt.
+      if (alertable) await upstashSet(classifyKeyFor(asked), value, CLASSIFY_CACHE_TTL, { deadlineMs: 5000 });
+      else labelWrites.push(['SET', classifyKeyFor(asked), JSON.stringify(value), 'EX', String(CLASSIFY_CACHE_TTL)]);
       classified++;
-      labelled.push({ title: chunk[idx], level });
-      for (const title of copiesOf(chunk[idx])) {
+      labelled.push({ title: asked, level });
+      for (const title of copiesOf(asked)) {
+        const copyMeta = allTitles.get(title);
+        if (copyMeta?.fromPool && !copyMeta.otherLanguage) {
+          poolClassifiedFields.push(poolClassifiedField(title), JSON.stringify({ t: title, l: level }));
+        }
         // Attribute newly classified title to country stats (global dedup via seenTitles)
         if (inSummary(title) && !seenTitles.has(title)) {
           seenTitles.add(title);
@@ -6065,22 +6554,45 @@ async function seedClassifyForVariant(variant, seenTitles) {
         // Notifications are outside seenTitles guard — each variant publishes
         // independently, protected by the variant-scoped Redis scan-dedup key.
         // The wordings matched for the asked copy are the story's.
-        if (level === 'critical' || level === 'high') {
-          publishAlert(title, level, category, { observed: observedPublishers.get(title), crossWording: crossWording.get(chunk[idx]) });
+        if (alertable) {
+          publishAlert(title, level, category, { observed: observedPublishers.get(title), crossWording: crossWording.get(asked) });
         }
       }
     }
 
-    for (let i = 0; i < chunk.length; i++) {
-      if (!classifiedSet.has(i)) {
-        // NX: a skip marker never replaces a real label another writer stored.
-        await upstashSetNx(classifyKeyFor(chunk[i]), { level: '_skip', timestamp: Date.now() }, CLASSIFY_SKIP_TTL);
-        skipped++;
-        copiesOf(chunk[i]).forEach(countUnlabelled);
+    const unanswered = chunk.filter((_, i) => !acceptedLevels.has(i));
+    for (const title of unanswered) {
+      // NX: a skip marker never replaces a real label another writer stored.
+      labelWrites.push(['SET', classifyKeyFor(title), JSON.stringify({ level: '_skip', timestamp: Date.now() }), 'NX', 'EX', String(CLASSIFY_SKIP_TTL)]);
+    }
+    // Audit records classification even when the cache write fails.
+    const pendingLabels = labelWrites.length
+      ? upstashPipeline(labelWrites, { timeoutMs: 5000, deadlineMs: 5000 }).catch(() => null)
+      : null;
+
+    if (poolClassifiedFields.length > 0) {
+      const dayKey = poolClassifiedDayKey(classifyNow);
+      try {
+        const rows = await upstashPipeline([
+          ['HSET', dayKey, ...poolClassifiedFields],
+          ['EXPIRE', dayKey, POOL_CLASSIFIED_TTL_SECONDS],
+        ]);
+        if (!Array.isArray(rows) || rows.length !== 2 || rows.some((r) => !r || r.error)) {
+          console.warn(`[Classify] pool audit ledger write unconfirmed for ${variant} (${dayKey})`);
+        }
+      } catch (e) {
+        console.warn('[Classify] pool audit ledger write error:', e?.message || e);
       }
     }
 
-    // Last, and read-only: every label above is already cached and published.
+    await pendingLabels;
+    for (const title of unanswered) {
+      skipped++;
+      copiesOf(title).forEach(countUnlabelled);
+    }
+
+    if (!Array.isArray(llmResult)) continue;
+    // Last, and read-only: the cache and alert attempts have already run.
     const observed = await observeJevShadow(variant, labelled).catch(() => null);
     if (observed) {
       for (const k of Object.keys(shadow)) shadow[k] += observed[k];
@@ -6096,6 +6608,34 @@ async function seedClassifyForVariant(variant, seenTitles) {
   return { total: titleArr.length, classified, skipped, byCountry, staleReplay, unlabelled, digestBuildAt };
 }
 
+// One classify cycle of matcher outcomes, build passes included, joined to the
+// last hour (#11426). A failed read skips the write rather than restart the
+// hour, and seed-meta advances only after the payload lands. Outcomes leave the
+// queue only once the payload holds them, so a failed write carries them to the
+// next cycle; a build pass that adds some meanwhile keeps its own.
+async function writeCrossWordingHealth() {
+  crossWordingOutcomes.splice(0, Math.max(0, crossWordingOutcomes.length - CROSS_WORDING_OUTCOMES_MAX));
+  const outcomes = crossWordingOutcomes.slice();
+  const corroboration = await newsCorroborationPromise;
+  if (!corroboration) return;
+  let readFailed = false;
+  const previous = await upstashGet(corroboration.MATCHER_HEALTH_KEY, () => { readFailed = true; });
+  if (readFailed) return;
+  const { payload, meta } = corroboration.matcherHealth(previous, outcomes, {
+    now: Date.now(), configured: !!process.env.OPENROUTER_API_KEY,
+  });
+  if (!(await upstashSet(corroboration.MATCHER_HEALTH_KEY, payload, corroboration.MATCHER_HEALTH_TTL_SECONDS))) {
+    console.warn('[news-corroboration] health write failed');
+    return;
+  }
+  crossWordingOutcomes.splice(0, outcomes.length);
+  await upstashSet(corroboration.MATCHER_HEALTH_META_KEY, meta, 604800);
+  await upstashPipeline([['SET', corroboration.MATCHER_ACTIVATION_KEY, '1']]).catch(() => {});
+  if (meta.sourceState === 'degraded') {
+    console.warn(`[news-corroboration] ${JSON.stringify({ degraded: true, checked: payload.checked, failed: payload.failed, errors: payload.errors })}`);
+  }
+}
+
 async function seedClassify() {
   if (classifyInFlight) return;
   classifyInFlight = true;
@@ -6105,28 +6645,31 @@ async function seedClassify() {
     const hasAnyProvider = CLASSIFY_LLM_PROVIDERS.some((p) => !!process.env[p.envKey]);
     if (!hasAnyProvider) {
       console.log('[Classify] Skipped — no LLM provider keys configured');
+      await writeCrossWordingHealth();
       return;
     }
 
-    try {
-      await publishSaudiCivilDefenseAlerts(telegramState.items, {
-        now: Date.now,
-        readCache: upstashGet,
-        writeCache: upstashSet,
-        classify: (posts) => classifyFetchLlm(posts, MAX_POST_CHARS),
-        publish: (event) => publishNotificationEvent({
-          ...event,
-          payload: {
-            ...event.payload,
-            importanceScore: relayComputeImportanceScore(
-              event.severity, event.payload.source, 1, event.payload.publishedAt,
-              { title: event.payload.title, classSource: 'llm', entityCorroborationCount: 0 },
-            ),
-          },
-        }),
-      });
-    } catch (e) {
-      console.warn('[Classify] Saudi Civil Defense alerts failed:', e?.message || e);
+    if (RELAY_NOTIFICATIONS_ENABLED) {
+      try {
+        await publishSaudiCivilDefenseAlerts(telegramState.items, {
+          now: Date.now,
+          readCache: upstashGet,
+          writeCache: upstashSet,
+          classify: (posts) => classifyFetchLlm(posts, MAX_POST_CHARS),
+          publish: (event) => publishNotificationEvent({
+            ...event,
+            payload: {
+              ...event.payload,
+              importanceScore: relayComputeImportanceScore(
+                event.severity, event.payload.source, 1, event.payload.publishedAt,
+                { title: event.payload.title, classSource: 'llm', entityCorroborationCount: 0 },
+              ),
+            },
+          }),
+        });
+      } catch (e) {
+        console.warn('[Classify] Saudi Civil Defense alerts failed:', e?.message || e);
+      }
     }
 
     let totalClassified = 0;
@@ -6139,7 +6682,11 @@ async function seedClassify() {
     const mergedByCountry = {};
     const seenTitles = new Set();
     for (let v = 0; v < CLASSIFY_VARIANTS.length; v++) {
-      if (v > 0) await new Promise((r) => setTimeout(r, CLASSIFY_VARIANT_STAGGER_MS));
+      // The previous edition's label pools use the wait before the next one.
+      if (v > 0) {
+        labelEditionPools(CLASSIFY_VARIANTS[v - 1], Date.now() + CLASSIFY_VARIANT_STAGGER_MS);
+        await new Promise((r) => setTimeout(r, CLASSIFY_VARIANT_STAGGER_MS));
+      }
       try {
         const stats = await runClassifyExclusive(() => seedClassifyForVariant(CLASSIFY_VARIANTS[v], seenTitles));
         noteClassifiedDigestBuild(CLASSIFY_VARIANTS[v], stats.digestBuildAt);
@@ -6163,6 +6710,9 @@ async function seedClassify() {
         console.warn(`[Classify] ${CLASSIFY_VARIANTS[v]} error:`, e?.message || e);
       }
     }
+
+    labelEditionPools(CLASSIFY_VARIANTS[CLASSIFY_VARIANTS.length - 1], Date.now() + LABEL_POOL_TAIL_BUDGET_MS);
+    await writeCrossWordingHealth();
 
     if (!shouldWriteClassifySeedMeta({ fetchOk, fetchFailed })) {
       console.warn('[Classify] Digest fetch failed for every variant — not writing seed-meta:classify');
@@ -6270,6 +6820,9 @@ async function startClassifySeedLoop() {
   }
   const activeProviders = CLASSIFY_LLM_PROVIDERS.filter((p) => !!process.env[p.envKey]).map((p) => p.name);
   console.log(`[Classify] Seed loop starting (interval ${CLASSIFY_SEED_INTERVAL_MS / 1000 / 60}min, providers:${activeProviders.length ? activeProviders.join(',') : 'none'})`);
+  // The cycle still runs its Redis-only work (Saudi Civil Defense alerts);
+  // seedClassifyForVariant skips the digest reads.
+  if (RELAY_API_LOOP_SKIP_REASON) console.warn(`[Classify] Digest classification disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
   startBootSeedLoop('Classify', 'seed-meta:classify', CLASSIFY_SEED_INTERVAL_MS, seedClassify, (e) => console.warn('[Classify] Initial seed error:', e?.message || e), (e) => console.warn('[Classify] Seed error:', e?.message || e));
 }
 
@@ -6278,6 +6831,11 @@ async function startClassifySeedLoop() {
 // so a restart has nothing to re-buy and no seed-meta to gate on.
 function startDigestBuildWatch() {
   if (!UPSTASH_ENABLED) return;
+  // A pass only classifies digests, which would 401 here.
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[Classify] Build watch disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   console.log(`[Classify] Build watch starting (every ${DIGEST_BUILD_WATCH_INTERVAL_MS / 1000}s)`);
   setInterval(() => {
     checkDigestBuilds().catch((e) => console.warn('[Classify] Build watch error:', e?.message || e));
@@ -6285,49 +6843,43 @@ function startDigestBuildWatch() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// News digest warm cycle — requests every (edition, language) digest the
+// News digest warm loop — requests every (edition, language) digest the
 // catalog places a feed in, so every catalog feed is fetched whether or not a
 // reader requests its language (scripts/lib/news-digest-warm.cjs).
 // ─────────────────────────────────────────────────────────────
 const DIGEST_WARM_CELLS = requireShared('news-digest-warm-cells.json');
-let digestWarmInFlight = false;
 
-async function seedDigestWarm() {
-  if (digestWarmInFlight) {
-    console.log('[DigestWarm] Previous cycle still running, skipping');
+async function publishDigestWarmHeartbeat(summary) {
+  console.log(
+    `[DigestWarm] ${summary.cells} cells: ${summary.fresh} fresh, ${summary.stale} stale, ${summary.failed} failed` +
+      `${summary.failures.length ? ` (${summary.failures.join(', ')})` : ''}`,
+  );
+  if (!shouldPublishDigestWarmHeartbeat(summary)) {
+    console.warn(`[DigestWarm] Fewer than half the cells served news${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set)'} — heartbeat not written`);
     return;
   }
-  digestWarmInFlight = true;
-  const startedAt = Date.now();
-  try {
-    const results = await runDigestWarmCycle(DIGEST_WARM_CELLS, {
-      fetchCell: (cell) => fetchDigestWarmCell(cell, { userAgent: CHROME_UA, relayKey: RELAY_API_KEY }),
-    });
-    const summary = summarizeDigestWarmCycle(results, { fetchedAt: Date.now(), durMs: Date.now() - startedAt });
-    console.log(
-      `[DigestWarm] ${summary.cells} cells: ${summary.fresh} fresh, ${summary.stale} stale, ${summary.failed} failed ` +
-        `in ${Math.round(summary.durMs / 1000)}s${summary.failures.length ? ` (${summary.failures.join(', ')})` : ''}`,
-    );
-    if (!shouldPublishDigestWarmHeartbeat(summary)) {
-      console.warn(`[DigestWarm] Fewer than half the cells served news${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set)'} — heartbeat not written`);
-      return;
-    }
-    if (!await upstashSet(DIGEST_WARM_HEARTBEAT_KEY, summary, DIGEST_WARM_HEARTBEAT_TTL_SECONDS)) return;
-    // Durable, no TTL: health reads the probe as pending until the first
-    // healthy cycle and strict afterwards (api/health.js ACTIVATION_MARKERS).
-    await upstashEval("return redis.call('SET', KEYS[1], ARGV[1])", [DIGEST_WARM_ACTIVATION_KEY], [String(summary.fetchedAt)]);
-  } finally {
-    digestWarmInFlight = false;
-  }
+  if (!await upstashSet(DIGEST_WARM_HEARTBEAT_KEY, summary, DIGEST_WARM_HEARTBEAT_TTL_SECONDS)) return;
+  // Durable, no TTL: health reads the probe as pending until the first
+  // healthy heartbeat and strict afterwards (api/health.js ACTIVATION_MARKERS).
+  await upstashEval("return redis.call('SET', KEYS[1], ARGV[1])", [DIGEST_WARM_ACTIVATION_KEY], [String(summary.fetchedAt)]);
 }
 
 function startDigestWarmLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[DigestWarm] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   if (!UPSTASH_ENABLED) {
     console.log('[DigestWarm] Disabled (no Upstash Redis)');
     return;
   }
-  console.log(`[DigestWarm] Warm loop starting (${DIGEST_WARM_CELLS.length} cells, interval ${DIGEST_WARM_INTERVAL_MS / 1000 / 60}min)`);
-  startBootSeedLoop('DigestWarm', DIGEST_WARM_HEARTBEAT_KEY, DIGEST_WARM_INTERVAL_MS, seedDigestWarm, (e) => console.warn('[DigestWarm] Initial cycle error:', e?.message || e), (e) => console.warn('[DigestWarm] Cycle error:', e?.message || e));
+  console.log(`[DigestWarm] Warm loop starting (${DIGEST_WARM_CELLS.length} cells)`);
+  // No boot-seed freshness guard: a cell whose body is still cached answers
+  // from cache, so a restart rebuilds only what has expired.
+  runDigestWarmLoop(DIGEST_WARM_CELLS, {
+    fetchCell: (cell) => fetchDigestWarmCell(cell, { userAgent: CHROME_UA, relayKey: RELAY_API_KEY }),
+    onHeartbeat: publishDigestWarmHeartbeat,
+  }).catch((e) => console.error('[DigestWarm] Warm loop stopped:', e?.message || e));
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -6652,16 +7204,17 @@ function startMiddleEastStrikesV2Loop() {
 // so service statuses are always cached (TTL is 30 min).
 // ─────────────────────────────────────────────────────────────
 const SERVICE_STATUSES_SEED_INTERVAL_MS = 15 * 60 * 1000; // 15 min (TTL/2)
-const SERVICE_STATUSES_RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1/list-service-statuses';
+const SERVICE_STATUSES_RPC_URL = `${RELAY_API_BASE}/api/infrastructure/v1/list-service-statuses`;
 
 async function seedServiceStatuses() {
   try {
-    const resp = await fetch(SERVICE_STATUSES_RPC_URL, {
+    const resp = await fetchWarmPing('ServiceStatuses', () => fetch(SERVICE_STATUSES_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[ServiceStatuses] Seed ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
@@ -6677,6 +7230,10 @@ async function seedServiceStatuses() {
 }
 
 function startServiceStatusesSeedLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[ServiceStatuses] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   console.log(`[ServiceStatuses] Seed loop starting (interval ${SERVICE_STATUSES_SEED_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('ServiceStatuses', 'seed-meta:infra:service-statuses', SERVICE_STATUSES_SEED_INTERVAL_MS, seedServiceStatuses, (e) => console.warn('[ServiceStatuses] Initial seed error:', e?.message || e), (e) => console.warn('[ServiceStatuses] Seed error:', e?.message || e));
 }
@@ -6715,11 +7272,6 @@ const THEATER_MIL_PREFIXES = [
   'CHN', 'PLAAF', 'PLA',
 ];
 const THEATER_MIL_SHORT_PREFIXES = ['AE', 'RF', 'TF', 'PAT', 'SAM', 'OPS', 'CTF', 'IRG', 'TAF'];
-const THEATER_AIRLINE_CODES = new Set([
-  'SVA', 'QTR', 'THY', 'UAE', 'ETD', 'GFA', 'MEA', 'RJA', 'KAC', 'ELY',
-  'IAW', 'IRA', 'MSR', 'SYR', 'PGT', 'AXB', 'FDB', 'KNE', 'FAD', 'ADY', 'OMA',
-  'ABQ', 'ABY', 'NIA', 'FJA', 'SWR', 'HZA', 'OMS', 'EGF', 'NOS', 'SXD',
-]);
 
 function theaterIsMilCallsign(callsign) {
   if (!callsign) return false;
@@ -6729,10 +7281,6 @@ function theaterIsMilCallsign(callsign) {
   }
   for (const prefix of THEATER_MIL_SHORT_PREFIXES) {
     if (cs.startsWith(prefix) && cs.length > prefix.length && /\d/.test(cs.charAt(prefix.length))) return true;
-  }
-  if (/^[A-Z]{3}\d{1,2}$/.test(cs)) {
-    const prefix = cs.slice(0, 3);
-    if (!THEATER_AIRLINE_CODES.has(prefix)) return true;
   }
   return false;
 }
@@ -6751,17 +7299,7 @@ function theaterDetectAircraftType(callsign) {
 }
 
 
-const POSTURE_THEATERS = [
-  { id: 'iran-theater', bounds: { north: 42, south: 20, east: 65, west: 30 }, thresholds: { elevated: 8, critical: 20 }, strikeIndicators: { minTankers: 2, minAwacs: 1, minFighters: 5 } },
-  { id: 'taiwan-theater', bounds: { north: 30, south: 18, east: 130, west: 115 }, thresholds: { elevated: 6, critical: 15 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 4 } },
-  { id: 'baltic-theater', bounds: { north: 65, south: 52, east: 32, west: 10 }, thresholds: { elevated: 5, critical: 12 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-  { id: 'blacksea-theater', bounds: { north: 48, south: 40, east: 42, west: 26 }, thresholds: { elevated: 4, critical: 10 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-  { id: 'korea-theater', bounds: { north: 43, south: 33, east: 132, west: 124 }, thresholds: { elevated: 5, critical: 12 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-  { id: 'south-china-sea', bounds: { north: 25, south: 5, east: 121, west: 105 }, thresholds: { elevated: 6, critical: 15 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 4 } },
-  { id: 'east-med-theater', bounds: { north: 37, south: 33, east: 37, west: 25 }, thresholds: { elevated: 4, critical: 10 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-  { id: 'israel-gaza-theater', bounds: { north: 33, south: 29, east: 36, west: 33 }, thresholds: { elevated: 3, critical: 8 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-  { id: 'yemen-redsea-theater', bounds: { north: 22, south: 11, east: 54, west: 32 }, thresholds: { elevated: 4, critical: 10 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-];
+// POSTURE_THEATERS and the posture rule live in scripts/shared/theater-posture.js.
 
 // In-memory index of recently-seen Wingbits positions, keyed by ICAO24.
 // Populated on every successful bbox response; served for callsign-only lookups.
@@ -7161,7 +7699,8 @@ function isStrictMilitaryVessel(v) {
   return false;
 }
 
-function countMilitaryVesselsInBounds(bounds) {
+/** Strict-military AIS contacts seen in the last 6 hours inside the bounds. */
+function militaryVesselsInBounds(bounds) {
   let count = 0;
   const cutoff = Date.now() - 6 * 60 * 60 * 1000;
   for (const v of candidateReports.values()) {
@@ -7171,39 +7710,40 @@ function countMilitaryVesselsInBounds(bounds) {
       count++;
     }
   }
-  return count;
+  return { count };
 }
 
-function calculateTheaterPostures(flights) {
-  return POSTURE_THEATERS.map((theater) => {
-    const tf = flights.filter(
-      (f) => f.lat >= theater.bounds.south && f.lat <= theater.bounds.north &&
-        f.lon >= theater.bounds.west && f.lon <= theater.bounds.east,
-    );
-    const total = tf.length;
-    const tankers = tf.filter((f) => f.aircraftType === 'tanker').length;
-    const awacs = tf.filter((f) => f.aircraftType === 'awacs').length;
-    const fighters = tf.filter((f) => f.aircraftType === 'fighter').length;
-    const vesselCount = countMilitaryVesselsInBounds(theater.bounds);
-    // Thresholds were calibrated for flight counts; cap vessel contribution at half the
-    // elevated threshold to avoid naval traffic dominating posture in maritime theaters.
-    const vesselContribution = Math.min(vesselCount, Math.floor(theater.thresholds.elevated / 2));
-    const combinedActivity = total + vesselContribution;
-    const postureLevel = combinedActivity >= theater.thresholds.critical ? 'critical'
-      : combinedActivity >= theater.thresholds.elevated ? 'elevated' : 'normal';
-    const strikeCapable = tankers >= theater.strikeIndicators.minTankers &&
-      awacs >= theater.strikeIndicators.minAwacs && fighters >= theater.strikeIndicators.minFighters;
-    const ops = [];
-    if (strikeCapable) ops.push('strike_capable');
-    if (tankers > 0) ops.push('aerial_refueling');
-    if (awacs > 0) ops.push('airborne_early_warning');
-    if (vesselCount > 0) ops.push('naval_presence');
-    return {
-      theater: theater.id, postureLevel, activeFlights: total,
-      trackedVessels: vesselCount, activeOperations: ops, assessedAt: Date.now(),
-    };
-  });
+/** Names of every strict-military AIS contact seen in the last 6 hours, wherever it is. */
+function recentMilitaryVesselNames() {
+  const names = [];
+  const cutoff = Date.now() - 6 * 60 * 60 * 1000;
+  for (const v of candidateReports.values()) {
+    if ((v.timestamp || 0) < cutoff) continue;
+    if (v.name && isStrictMilitaryVessel(v)) names.push(v.name);
+  }
+  return names;
 }
+
+/**
+ * Vessels per theater: strict-military AIS contacts plus deployed USNI-roster
+ * ships the AIS stream has not reported anywhere. A USNI position is weekly, so
+ * a ship AIS now places in another theater counts there, not at its stale USNI
+ * position. The level comes from the shared rule
+ * (scripts/shared/theater-posture.js), which caps the vessel contribution.
+ */
+function theaterVesselCounts(usniVessels) {
+  const byTheater = {};
+  const totals = new Map();
+  const aisNames = recentMilitaryVesselNames();
+  for (const theater of POSTURE_THEATERS) {
+    const ais = militaryVesselsInBounds(theater.bounds);
+    const usni = countUsniVesselsInBounds(usniVessels, theater.bounds, aisNames);
+    byTheater[theater.id] = { ais: ais.count, usni };
+    totals.set(theater.id, ais.count + usni);
+  }
+  return { byTheater, totals };
+}
+
 // Which upstream actually produced the published theater flights. OpenSky is
 // heavily 429-throttled in production (#5945): a healthy publication served by
 // adsb.lol/Wingbits must stay attributable so fallback operation is never
@@ -7217,6 +7757,34 @@ const THEATER_POSTURE_SOURCE_COUNT_KEYS = Object.freeze({
 const theaterPostureSourceCounts = { opensky: 0, adsbLol: 0, wingbits: 0, vesselOnly: 0 };
 let theaterPostureEmptyRejections = 0;
 let theaterPostureLastRun = null;
+
+/**
+ * One entry an hour of per-theater AIS and USNI counts, kept 31 days, so ship
+ * thresholds can be calibrated on real traffic (scripts/shared/theater-posture.js). A
+ * failed read or write only costs that hour's entry; it never fails the publish.
+ * A failed read skips the write, because writing then would replace the stored
+ * history with a single entry.
+ */
+async function recordTheaterVesselHistory(at, byTheater) {
+  try {
+    let readFailure = null;
+    const stored = await upstashGet(VESSEL_HISTORY_KEY, (reason) => { readFailure = reason; });
+    if (readFailure) {
+      console.warn('[TheaterPosture] Vessel history not recorded: redis read failed:', readFailure);
+      return;
+    }
+    const prior = Array.isArray(stored?.history) ? stored.history : [];
+    const history = appendVesselHistory(prior, { at, theaters: byTheater });
+    if (history[history.length - 1]?.at !== at) return; // under an hour since the last entry
+    // Logged either way: nothing else watches this series, and the ship-threshold
+    // calibration needs about 30 days of it.
+    const ok = await upstashSet(VESSEL_HISTORY_KEY, { history }, VESSEL_HISTORY_TTL_SECONDS);
+    if (ok) console.log(`[TheaterPosture] Vessel history: ${history.length} hourly entries`);
+    else console.warn('[TheaterPosture] Vessel history not recorded: redis write failed');
+  } catch (e) {
+    console.warn('[TheaterPosture] Vessel history not recorded:', e?.message || e);
+  }
+}
 
 async function seedTheaterPosture() {
   const t0 = Date.now();
@@ -7246,7 +7814,11 @@ async function seedTheaterPosture() {
   if (flights.length === 0) {
     console.warn('[TheaterPosture] No military flights from adsb.lol, OpenSky, or Wingbits — continuing with vessel-only posture');
   }
-  const theaters = calculateTheaterPostures(flights);
+  // The relay seeds the USNI roster itself (seedUsniFleet); a missing or stale
+  // roster only means the AIS count stands alone.
+  const usniReport = await envelopeRead(USNI_REDIS_KEY);
+  const vesselCounts = theaterVesselCounts(Array.isArray(usniReport?.vessels) ? usniReport.vessels : []);
+  const theaters = scoreTheaterPostures(flights, vesselCounts.totals);
   const totalVessels = theaters.reduce((sum, t) => sum + t.trackedVessels, 0);
   const inputRecordCount = flights.length + totalVessels;
   if (inputRecordCount === 0) {
@@ -7292,6 +7864,7 @@ async function seedTheaterPosture() {
     const seedMetaOk = ok1 && await upstashSet('seed-meta:theater-posture', { fetchedAt: publishedAt, recordCount: inputRecordCount, sourceVersion: flightSource, producer: 'ais-relay', publicationId }, 604800);
     const redisOk = ok1 && ok2 && ok3;
     const published = ok1 && seedMetaOk;
+    if (published) await recordTheaterVesselHistory(publishedAt, vesselCounts.byTheater);
     if (published) theaterPostureSourceCounts[THEATER_POSTURE_SOURCE_COUNT_KEYS[flightSource]] += 1;
     const completedAt = new Date().toISOString();
     theaterPostureLastRun = {
@@ -7435,16 +8008,17 @@ async function seedAirTrafficPoint() {
 }
 
 // ── National departure-collapse detector (scripts/shared/air-traffic-detector.cjs)
-// Baseline days are past and immutable, so each UTC day hash is read once and
-// kept, trimmed to the fields the detector reads. One key holds every market's
-// state, keyed by market code.
+// Baseline days are past and immutable, so each UTC day hash of both series is
+// read once and kept, trimmed to the fields the detector reads. One key holds
+// every market's state, keyed by market code.
 const AIR_TRAFFIC_DETECTOR_STATE_KEY = 'aviation:traffic:detector:v2';
 // The US-only state before markets. Read while v2 is absent, so a collapse
 // active across the upgrade keeps its onset and still gets its recovery.
 const AIR_TRAFFIC_DETECTOR_LEGACY_STATE_KEY = 'aviation:traffic:detector:v1';
 const AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS = 7 * 86400;
 const AIR_TRAFFIC_DETECTOR_MAX_WINDOW = Math.max(...airTrafficDetector.MARKETS.map((m) => m.window));
-const airTrafficDetectorDays = new Map();
+const DETECTOR_SERIES = ['opensky', 'wingbits'];
+const airTrafficDetectorDays = Object.fromEntries(DETECTOR_SERIES.map((series) => [series, new Map()]));
 const DETECTOR_FIELDS = ['usSeen', 'usAirborne', 'euAirborne', airTrafficDetector.SIGNAL];
 
 function trimDetectorPoint(raw) {
@@ -7470,30 +8044,57 @@ function detectorBaselineDays(t) {
 
 async function loadDetectorBaseline(t) {
   const wanted = detectorBaselineDays(t);
-  for (const day of airTrafficDetectorDays.keys()) if (!wanted.includes(day)) airTrafficDetectorDays.delete(day);
-  const missing = wanted.filter((day) => !airTrafficDetectorDays.has(day));
+  const missing = [];
+  for (const series of DETECTOR_SERIES) {
+    const days = airTrafficDetectorDays[series];
+    for (const day of days.keys()) if (!wanted.includes(day)) days.delete(day);
+    for (const day of wanted) if (!days.has(day)) missing.push({ series, day });
+  }
   if (missing.length === 0) return true;
-  const prefix = AIR_TRAFFIC_SERIES.opensky.prefix;
-  const results = await upstashPipeline(missing.map((day) => ['HGETALL', `${prefix}:${day}`]));
+  const results = await upstashPipeline(missing.map(({ series, day }) => ['HGETALL', `${AIR_TRAFFIC_SERIES[series].prefix}:${day}`]));
   // A failed command must not be cached as an empty day, or the detector stays
-  // at insufficient-baseline until the day leaves the window.
-  if (!Array.isArray(results) || results.length !== missing.length || !results.every((r) => Array.isArray(r?.result))) return false;
-  missing.forEach((day, i) => {
+  // at insufficient-baseline until the day leaves the window. A failed Wingbits
+  // day is retried next bin and does not stop the detector: coverage uses the
+  // Wingbits weeks still loaded, or OpenSky's own baseline under two of them.
+  const needsOpensky = missing.some(({ series }) => series === 'opensky');
+  if (!Array.isArray(results) || results.length !== missing.length) return !needsOpensky;
+  const answered = (i) => Array.isArray(results[i]?.result);
+  if (missing.some(({ series }, i) => series === 'opensky' && !answered(i))) return false;
+  missing.forEach(({ series, day }, i) => {
+    if (!answered(i)) return;
     const flat = results[i].result;
     const points = new Map();
     for (let j = 0; j + 1 < flat.length; j += 2) {
       const point = trimDetectorPoint(flat[j + 1]);
       if (point) points.set(Number(flat[j]), point);
     }
-    airTrafficDetectorDays.set(day, points);
+    airTrafficDetectorDays[series].set(day, points);
   });
   return true;
 }
 
-const detectorPoint = (bin) => airTrafficDetectorDays.get(new Date(bin).toISOString().slice(0, 10))?.get(bin);
+const storedDetectorPoint = (series) => (bin) => airTrafficDetectorDays[series].get(new Date(bin).toISOString().slice(0, 10))?.get(bin);
+const detectorPoint = storedDetectorPoint('opensky');
+const detectorWingbitsPoint = storedDetectorPoint('wingbits');
+
+// Both loops tick at the same offset into a bin, and the Wingbits request
+// usually finishes after the OpenSky one. Without its point the window has no
+// Wingbits count and coverage falls back to the looser baseline floor, so the
+// detector waits for the same bin's Wingbits tick, bounded by one attempt.
+const WINGBITS_DETECTOR_WAIT_MS = 30_000;
+const wingbitsTicks = new Map();
+
+function waitForWingbitsTick(t) {
+  const tick = wingbitsTicks.get(t);
+  if (!tick) return undefined;
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, WINGBITS_DETECTOR_WAIT_MS / AIR_TRAFFIC_CLOCK_RATE); });
+  return Promise.race([tick, timeout]).finally(() => clearTimeout(timer));
+}
 
 async function runAirTrafficDetector(t) {
   try {
+    await waitForWingbitsTick(t);
     // The bins before t that the widest market window reads.
     const recentBins = Array.from({ length: AIR_TRAFFIC_DETECTOR_MAX_WINDOW - 1 }, (_, i) => t - (i + 1) * 300_000);
     const [stateRes, legacyRes, pointRes, wingbitsRes, ...recentRes] = (await upstashPipeline([
@@ -7502,6 +8103,7 @@ async function runAirTrafficDetector(t) {
       ['HGET', airTrafficDayKey(t, AIR_TRAFFIC_SERIES.opensky), String(t)],
       ['HGET', airTrafficDayKey(t, AIR_TRAFFIC_SERIES.wingbits), String(t)],
       ...recentBins.map((bin) => ['HGET', airTrafficDayKey(bin, AIR_TRAFFIC_SERIES.opensky), String(bin)]),
+      ...recentBins.map((bin) => ['HGET', airTrafficDayKey(bin, AIR_TRAFFIC_SERIES.wingbits), String(bin)]),
     ])) || [];
     // A failed read must not stand in for no state: during a collapse, the
     // next bin would start from normal and the recovery would never be sent.
@@ -7541,13 +8143,16 @@ async function runAirTrafficDetector(t) {
     const parse = (raw) => { try { return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } };
     const point = parse(pointRes.result);
     const wingbits = parse(wingbitsRes?.result);
-    const recent = new Map(recentBins.map((bin, i) => [bin, trimDetectorPoint(recentRes[i]?.result)]));
+    const recentOf = (offset) => new Map(recentBins.map((bin, i) => [bin, trimDetectorPoint(recentRes[offset + i]?.result)]));
+    const recent = recentOf(0);
+    const recentWingbits = recentOf(recentBins.length);
     const getPoint = (bin) => recent.get(bin) ?? detectorPoint(bin);
+    const getWingbits = (bin) => recentWingbits.get(bin) ?? detectorWingbitsPoint(bin);
     const fmt = (v) => (Number.isFinite(v) ? v.toFixed(2) : '-');
     const next = { ...states };
     for (const market of airTrafficDetector.MARKETS) {
       const result = airTrafficDetector.evaluateCollapse(states[market.code] || null, {
-        t, point, wingbits, market, getPoint,
+        t, point, wingbits, market, getPoint, getWingbits,
         peakBaseline: airTrafficDetector.peakBaselineFor(t, detectorPoint, market),
       });
       const s = result.state;
@@ -7558,11 +8163,22 @@ async function runAirTrafficDetector(t) {
         console.log(`[AirTraffic] ${market.code} ${event.kind === 'collapse' ? 'collapse entered' : 'collapse ended'} ratio=${event.ratio.toFixed(2)} onset=${onset}Z`);
         // The market's state moves only once its event is queued, so a failed
         // publish is retried on the next bin, which still meets the condition.
-        if (!(await publishNotificationEvent(airTrafficDetector.buildCollapseNotification(event)))) continue;
+        if (RELAY_NOTIFICATIONS_ENABLED && !(await publishNotificationEvent(airTrafficDetector.buildCollapseNotification(event)))) continue;
       }
       next[market.code] = s;
     }
-    await upstashSet(AIR_TRAFFIC_DETECTOR_STATE_KEY, next, AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS);
+    if (!(await upstashSet(AIR_TRAFFIC_DETECTOR_STATE_KEY, next, AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS))) {
+      console.warn('[AirTrafficDetector] state write failed');
+      return;
+    }
+    // The heartbeat advances only after a run saved state, so a detector that
+    // stops running or saving goes stale in health.
+    const health = airTrafficDetector.detectorHealth(next);
+    await upstashPipeline([
+      ['SET', airTrafficDetector.HEALTH_KEY, JSON.stringify({ fetchedAt: Date.now(), recordCount: health.judging, markets: health.markets, blind: health.blind }), 'EX', String(AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS)],
+      ['SET', airTrafficDetector.HEALTH_ACTIVATION_KEY, '1'],
+    ]);
+    if (health.blind.length) console.warn(`[AirTrafficDetector] blind for ${airTrafficDetector.BLIND_ALERT_BINS}+ busy bins: ${health.blind.map((b) => `${b.market}(${b.bins})`).join(' ')}`);
   } catch (e) {
     console.warn('[AirTrafficDetector] error:', e?.message || e);
   }
@@ -7646,7 +8262,11 @@ async function attemptWingbitsTrafficPoint(fetchedAt) {
 }
 
 function seedWingbitsTrafficPoint() {
-  return seedTrafficSeries({ label: 'AirTrafficWingbits', series: AIR_TRAFFIC_SERIES.wingbits, attempt: attemptWingbitsTrafficPoint });
+  const t = airTrafficBinStart(Date.now());
+  const tick = seedTrafficSeries({ label: 'AirTrafficWingbits', series: AIR_TRAFFIC_SERIES.wingbits, attempt: attemptWingbitsTrafficPoint });
+  wingbitsTicks.set(t, tick.catch(() => {}));
+  for (const bin of wingbitsTicks.keys()) if (bin < t) wingbitsTicks.delete(bin);
+  return tick;
 }
 
 function startWingbitsTrafficLoop() {
@@ -7677,9 +8297,12 @@ function startTheaterPostureSeedLoop() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Warm-ping shared auth — relay → api.worldmonitor.app
+// Warm-ping shared auth — relay → RELAY_API_BASE
 //
-// All warm-pings call api.worldmonitor.app/api/* edge functions. These are
+// Every warm-ping sets redirect: 'manual'. fetch resends custom headers across
+// origins, so following a redirect could hand the relay key to another host.
+//
+// All warm-pings call ${RELAY_API_BASE}/api/* edge functions. These are
 // non-premium but NOT anonymous: in normal traffic they require a browser
 // session token or an API key. Origin-trust used to satisfy them, but the
 // gateway dropped all Origin/Referer trust in the #3541 hardening — Origin
@@ -7704,7 +8327,7 @@ const RELAY_API_KEY = process.env.WORLDMONITOR_RELAY_KEY || '';
 // typo'd name, missing on a fresh Railway deploy) is visible in the first
 // log lines instead of waiting for the first 401. PR #3565 review P2.
 if (!RELAY_API_KEY) {
-  console.warn('[Relay] WORLDMONITOR_RELAY_KEY not set — warm-pings will 401 (no Origin-trust fallback since #3541). Set the same value on the Railway relay and the Vercel api project.');
+  console.warn(`[Relay] WORLDMONITOR_RELAY_KEY not set — warm-pings will 401 (no Origin-trust fallback since #3541)${RELAY_API_LOOP_SKIP_REASON ? ', so the warm-ping, DigestWarm and digest classification loops stay off' : ''}. Set the same value on the Railway relay and the Vercel api project.`);
 } else {
   console.log('[Relay] WORLDMONITOR_RELAY_KEY configured — warm-pings will send X-WorldMonitor-Key');
 }
@@ -7727,7 +8350,7 @@ function warmPingHeaders(extra = {}) {
 // keeps CDN caching from hiding the handler from the warm-ping loop.
 // ─────────────────────────────────────────────────────────────
 const CII_WARM_PING_INTERVAL_MS = 8 * 60 * 1000; // 8 min (live cache TTL is 10 min)
-const CII_RPC_URL = 'https://api.worldmonitor.app/api/intelligence/v1/get-risk-scores';
+const CII_RPC_URL = `${RELAY_API_BASE}/api/intelligence/v1/get-risk-scores`;
 
 function ciiWarmPingUrl() {
   return `${CII_RPC_URL}?_wm_warm_ping=${Date.now()}`;
@@ -7735,10 +8358,11 @@ function ciiWarmPingUrl() {
 
 async function seedCiiWarmPing() {
   try {
-    const resp = await fetch(ciiWarmPingUrl(), {
+    const resp = await fetchWarmPing('CII', () => fetch(ciiWarmPingUrl(), {
       headers: warmPingHeaders(),
+      redirect: 'manual',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[CII] Warm-ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
@@ -7752,6 +8376,10 @@ async function seedCiiWarmPing() {
 }
 
 function startCiiWarmPingLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[CII] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   console.log(`[CII] Warm-ping loop starting (interval ${CII_WARM_PING_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('CII', 'seed-meta:intelligence:risk-scores', CII_WARM_PING_INTERVAL_MS, seedCiiWarmPing, (e) => console.warn('[CII] Initial warm-ping error:', e?.message || e), (e) => console.warn('[CII] Warm-ping error:', e?.message || e));
 }
@@ -7767,42 +8395,54 @@ function startCiiWarmPingLoop() {
 // seconds after the interval starts, so a 5-minute tick could land just before
 // expiry and re-read the cached reading on every other tick.
 const CHOKEPOINT_WARM_PING_INTERVAL_MS = 6 * 60 * 1000;
-const CHOKEPOINT_RPC_URL = 'https://api.worldmonitor.app/api/supply-chain/v1/get-chokepoint-status';
+const CHOKEPOINT_RPC_URL = `${RELAY_API_BASE}/api/supply-chain/v1/get-chokepoint-status`;
 
 async function seedChokepointWarmPing() {
   try {
-    const resp = await fetch(CHOKEPOINT_RPC_URL, {
+    const resp = await fetchWarmPing('Chokepoints', () => fetch(CHOKEPOINT_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[Chokepoints] Warm-ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
     }
     const data = await resp.json();
-    const count = data?.chokepoints?.length || 0;
-    console.log(`[Chokepoints] Warm-ping OK: ${count} chokepoints`);
+    const rows = Array.isArray(data?.chokepoints) ? data.chokepoints : [];
+    const nav = rows.filter(row => row?.navigationalWarningsAvailable === true).length;
+    if (!rows.length || nav < rows.length) {
+      console.warn(`[Chokepoints] [nga] Warm-ping degraded: navigation available on ${nav}/${rows.length} chokepoints`);
+    } else {
+      console.log(`[Chokepoints] Warm-ping OK: ${rows.length} chokepoints`);
+    }
     // seed-meta is written by the RPC handler when it fetches fresh data;
     // no direct write needed here.
     // The status key has a 5-min TTL, shorter than the tick, so the alert
     // check reads the response, not Redis.
-    const alerts = await publishChokepointDisruptionAlerts(data, {
-      now: Date.now,
-      readState: upstashGet,
-      writeState: upstashSet,
-      publish: publishNotificationEvent,
-      log: (message) => console.warn(message),
-    });
-    if (alerts === null) console.warn('[Chokepoints] Disruption alert state unreadable; skipped this tick');
-    else if (alerts.published || alerts.failed || !alerts.stateWritten) console.log(`[Chokepoints] Disruption alerts: published=${alerts.published} failed=${alerts.failed}${alerts.stateWritten ? '' : ' stateWritten=false'}`);
+    if (RELAY_NOTIFICATIONS_ENABLED) {
+      const alerts = await publishChokepointDisruptionAlerts(data, {
+        now: Date.now,
+        readState: upstashGet,
+        writeState: upstashSet,
+        publish: publishNotificationEvent,
+        log: (message) => console.warn(message),
+      });
+      if (alerts === null) console.warn('[Chokepoints] Disruption alert state unreadable; skipped this tick');
+      else if (alerts.published || alerts.failed || !alerts.stateWritten) console.log(`[Chokepoints] Disruption alerts: published=${alerts.published} failed=${alerts.failed}${alerts.stateWritten ? '' : ' stateWritten=false'}`);
+    }
   } catch (e) {
     console.warn('[Chokepoints] Warm-ping error:', e?.message || e);
   }
 }
 
 function startChokepointWarmPingLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[Chokepoints] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   console.log(`[Chokepoints] Warm-ping loop starting (interval ${CHOKEPOINT_WARM_PING_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('Chokepoints', 'seed-meta:supply_chain:chokepoints', CHOKEPOINT_WARM_PING_INTERVAL_MS, seedChokepointWarmPing, (e) => console.warn('[Chokepoints] Initial warm-ping error:', e?.message || e), (e) => console.warn('[Chokepoints] Warm-ping error:', e?.message || e));
 }
@@ -7813,31 +8453,47 @@ function startChokepointWarmPingLoop() {
 // seed-meta on every live fetch; we just need to call it regularly.
 // ─────────────────────────────────────────────────────────────
 const CABLE_HEALTH_WARM_PING_INTERVAL_MS = 30 * 60 * 1000; // 30 min
-const CABLE_HEALTH_RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1/get-cable-health';
+const CABLE_HEALTH_RPC_URL = `${RELAY_API_BASE}/api/infrastructure/v1/get-cable-health`;
 
 async function seedCableHealthWarmPing() {
   try {
-    const resp = await fetch(CABLE_HEALTH_RPC_URL, {
+    const startedAt = Date.now();
+    const resp = await fetchWarmPing('CableHealth', () => fetch(CABLE_HEALTH_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[CableHealth] Warm-ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
     }
     const data = await resp.json();
-    const count = data?.cables ? Object.keys(data.cables).length : 0;
-    console.log(`[CableHealth] Warm-ping OK: ${count} cables`);
-    // seed-meta is written by getCableHealth handler only when source === 'fresh';
-    // writing it here would mark stale/cached responses as fresh.
+    const generatedAt = data?.generatedAt;
+    const ageMs = Date.now() - generatedAt;
+    if (!Number.isFinite(generatedAt) || generatedAt <= 0 || ageMs < 0 || ageMs >= 90 * 60_000
+        || !data.cables || typeof data.cables !== 'object' || Array.isArray(data.cables)) {
+      console.warn('[CableHealth] [nga] Warm-ping unavailable: no usable snapshot');
+      return;
+    }
+    const count = Object.keys(data.cables).length;
+    const asOf = new Date(generatedAt).toISOString();
+    if (generatedAt < startedAt) {
+      console.warn(`[CableHealth] [nga] Warm-ping retained: ${count} cables as of ${asOf}`);
+      return;
+    }
+    console.log(`[CableHealth] Warm-ping OK: ${count ? count + ' cables' : 'confirmed empty'} as of ${asOf}`);
   } catch (e) {
     console.warn('[CableHealth] Warm-ping error:', e?.message || e);
   }
 }
 
 function startCableHealthWarmPingLoop() {
+  if (RELAY_API_LOOP_SKIP_REASON) {
+    console.warn(`[CableHealth] Disabled: ${RELAY_API_LOOP_SKIP_REASON}`);
+    return;
+  }
   console.log(`[CableHealth] Warm-ping loop starting (interval ${CABLE_HEALTH_WARM_PING_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('CableHealth', 'seed-meta:cable-health', CABLE_HEALTH_WARM_PING_INTERVAL_MS, seedCableHealthWarmPing, (e) => console.warn('[CableHealth] Initial warm-ping error:', e?.message || e), (e) => console.warn('[CableHealth] Warm-ping error:', e?.message || e));
 }
@@ -8109,12 +8765,6 @@ const SPENDING_REDIS_KEY = 'economic:spending:v1';
 const SPENDING_CACHE_TTL = 7200; // 2h — must outlive the 1h seed interval
 let spendingSeedInFlight = false;
 
-function getDateDaysAgo(days) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().split('T')[0];
-}
-
 const AWARD_TYPE_MAP = {
   A: 'contract', B: 'contract', C: 'contract', D: 'contract',
   '02': 'grant', '03': 'grant', '04': 'grant', '05': 'grant', '06': 'grant', '10': 'grant',
@@ -8126,8 +8776,10 @@ async function seedUsaSpending() {
   spendingSeedInFlight = true;
   const t0 = Date.now();
   try {
-    const periodStart = getDateDaysAgo(7);
-    const periodEnd = new Date().toISOString().split('T')[0];
+    const date = new Date(t0);
+    const periodEnd = date.toISOString().slice(0, 10);
+    date.setUTCDate(date.getUTCDate() - 7);
+    const periodStart = date.toISOString().slice(0, 10);
     const spendingUrl = 'https://api.usaspending.gov/api/v2/search/spending_by_award/';
     const spendingBody = JSON.stringify({
       filters: {
@@ -8207,6 +8859,7 @@ const GSCPI_SEED_TTL = 259200; // 72h — 3x 24h interval; survives 2 missed cyc
 const GSCPI_RETRY_MS = 20 * 60 * 1000; // 20min retry on failure
 const GSCPI_SEED_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24h
 const GSCPI_REDIS_KEY = 'economic:fred:v1:GSCPI:0'; // FRED-compatible key
+const GSCPI_MAX_MONTHS_BEHIND = 4; // NY Fed publishes month M early in M+1
 const GSCPI_CSV_URL = 'https://www.newyorkfed.org/medialibrary/research/interactives/data/gscpi/gscpi_interactive_data.csv';
 
 let gscpiSeedInFlight = false;
@@ -8223,26 +8876,34 @@ function parseGscpiCsv(text) {
     const cols = lines[i].split(',');
     const dateStr = cols[0]?.trim();
     if (!dateStr) continue;
-    // Find last non-empty, non-#N/A value (latest vintage estimate)
+    // Find the latest vintage with a complete, finite decimal value.
     let value = null;
     for (let j = cols.length - 1; j >= 1; j--) {
       const v = cols[j]?.trim();
-      if (v && v !== '#N/A' && v !== '') {
-        const num = parseFloat(v);
-        if (!Number.isNaN(num)) { value = num; break; }
+      if (v && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v)) {
+        const num = Number(v);
+        if (Number.isFinite(num)) { value = num; break; }
       }
     }
     if (value === null) continue;
-    // Parse "31-Jan-2026" → "2026-01-01"
+    // NY Fed writes "31-Jan-26"; older files wrote "31-Jan-2026". Both → "2026-01-01".
     const parts = dateStr.split('-');
     if (parts.length !== 3) continue;
     const mon = MONTH_MAP[parts[1]];
-    const year = parts[2];
-    if (!mon || !year) continue;
+    if (!mon || !/^(\d{2}|\d{4})$/.test(parts[2])) continue;
+    // The series starts in September 1997, so two-digit 90-99 are 19xx.
+    const yy = Number(parts[2]);
+    const year = parts[2].length === 4 ? yy : yy >= 90 ? 1900 + yy : 2000 + yy;
     observations.push({ date: `${year}-${mon}-01`, value });
   }
   // Return oldest-first (FRED convention)
   return observations.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function gscpiMonthsBehind(isoDate, nowMs) {
+  const [year, month] = isoDate.split('-').map(Number);
+  const now = new Date(nowMs);
+  return (now.getUTCFullYear() * 12 + now.getUTCMonth()) - (year * 12 + month - 1);
 }
 
 async function seedGscpi() {
@@ -8277,6 +8938,14 @@ async function seedGscpi() {
       return;
     }
     const latest = observations[observations.length - 1];
+    const now = Date.now();
+    const monthsBehind = gscpiMonthsBehind(latest.date, now);
+    if (monthsBehind < 0) {
+      throw new Error(`latest observation ${latest.date} is in the future`);
+    }
+    if (!(monthsBehind <= GSCPI_MAX_MONTHS_BEHIND)) {
+      throw new Error(`latest observation ${latest.date} is ${monthsBehind} months old`);
+    }
     const payload = {
       series: {
         series_id: 'GSCPI',
@@ -8286,8 +8955,13 @@ async function seedGscpi() {
         observations,
       },
     };
-    await envelopeWrite(GSCPI_REDIS_KEY, payload, GSCPI_SEED_TTL, { recordCount: observations.length, sourceVersion: 'nyfed-gscpi' });
-    await upstashSet('seed-meta:economic:gscpi', { fetchedAt: Date.now(), recordCount: observations.length }, 604800);
+    const accepted = await envelopeWrite(GSCPI_REDIS_KEY, payload, GSCPI_SEED_TTL, {
+      fetchedAt: now,
+      recordCount: observations.length,
+      sourceVersion: 'nyfed-gscpi',
+    });
+    if (!accepted) throw new Error('Redis rejected the GSCPI series write');
+    await upstashSet('seed-meta:economic:gscpi', { fetchedAt: now, recordCount: observations.length }, 604800);
     console.log(`[GSCPI] Seeded ${observations.length} months; latest ${latest.date} = ${latest.value.toFixed(2)}`);
   } catch (e) {
     console.warn('[GSCPI] Seed error:', e?.message, '— extending TTL, retrying in 20min');
@@ -8321,6 +8995,13 @@ const TECH_EVENTS_BOOTSTRAP_KEY = 'research:tech-events-bootstrap:v1';
 const TECH_EVENTS_ICS_URL = 'https://www.techmeme.com/newsy_events.ics';
 const TECH_EVENTS_RSS_URL = 'https://dev.events/rss.xml';
 
+// All-day DTEND is exclusive (RFC 5545), so the event's last day is the day before it.
+function inclusiveIcsEndDate(startDate, dtend) {
+  if (!dtend || dtend <= startDate) return startDate;
+  const lastDay = new Date(Date.UTC(Number(dtend.slice(0, 4)), Number(dtend.slice(4, 6)) - 1, Number(dtend.slice(6, 8)) - 1));
+  return lastDay.toISOString().slice(0, 10).replace(/-/g, '');
+}
+
 function techEventsParseICS(icsText) {
   const events = [];
   const blocks = icsText.split('BEGIN:VEVENT').slice(1);
@@ -8335,7 +9016,7 @@ function techEventsParseICS(icsText) {
     const summary = summaryMatch[1].trim();
     const location = locationMatch ? locationMatch[1].trim() : '';
     const startDate = dtstartMatch[1];
-    const endDate = dtendMatch ? dtendMatch[1] : startDate;
+    const endDate = inclusiveIcsEndDate(startDate, dtendMatch?.[1]);
     let type = 'other';
     if (summary.startsWith('Earnings:')) type = 'earnings';
     else if (summary.startsWith('IPO')) type = 'ipo';
@@ -8372,11 +9053,10 @@ function techEventsParseRSS(rssText) {
     const dateMatch = description.match(/on\s+(\w+\s+\d{1,2},?\s+\d{4})/i);
     let startDate = null;
     if (dateMatch) {
-      const parsed = new Date(dateMatch[1]);
+      const parsed = new Date(`${dateMatch[1]} GMT`);
       if (!Number.isNaN(parsed.getTime())) startDate = parsed.toISOString().split('T')[0];
     }
     if (!startDate) continue;
-    if (new Date(startDate) < new Date(new Date().toISOString().split('T')[0])) continue;
     let location = null;
     const locMatch = description.match(/(?:in|at)\s+([A-Za-z\s]+,\s*[A-Za-z\s]+)(?:\.|$)/i) ||
                      description.match(/Location:\s*([^<\n]+)/i);
@@ -8453,11 +9133,10 @@ async function seedTechEvents() {
       console.warn('[TechEvents] dev.events RSS fetch failed');
     }
 
-    // Deduplicate by normalized title + year
+    // Deduplicate by normalized title and start date
     const seen = new Set();
     events = events.filter((e) => {
-      const year = e.startDate.slice(0, 4);
-      const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + year;
+      const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + e.startDate;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -8466,8 +9145,11 @@ async function seedTechEvents() {
     // Sort by date
     events.sort((a, b) => a.startDate.localeCompare(b.startDate));
 
-    if (events.length === 0) {
-      console.warn('[TechEvents] No events from any source — preserving last good data');
+    const earliest = new Date();
+    earliest.setUTCDate(earliest.getUTCDate() - 1);
+    const earliestDay = earliest.toISOString().slice(0, 10);
+    if (!events.some(e => (e.endDate || e.startDate) >= earliestDay)) {
+      console.warn('[TechEvents] No potentially current events — preserving last good data');
       return;
     }
 
@@ -8902,14 +9584,6 @@ const SHIPPING_STRESS_REDIS_KEY = 'supply_chain:shipping_stress:v1';
 const SHIPPING_STRESS_TTL = 3600; // 1h — seed runs every 15min (4× safety margin)
 const SHIPPING_STRESS_INTERVAL_MS = 15 * 60 * 1000;
 
-const SHIPPING_CARRIERS = [
-  { symbol: 'BDRY', name: 'Breakwave Dry Bulk ETF',  carrierType: 'etf' },
-  { symbol: 'ZIM',  name: 'ZIM Integrated Shipping', carrierType: 'carrier' },
-  { symbol: 'MATX', name: 'Matson Inc',              carrierType: 'carrier' },
-  { symbol: 'SBLK', name: 'Star Bulk Carriers',      carrierType: 'carrier' },
-  { symbol: 'EGLE', name: 'Eagle Bulk Shipping',       carrierType: 'carrier' },
-];
-
 let shippingStressInFlight = false;
 let shippingStressRetryTimer = null;
 const SHIPPING_STRESS_RETRY_MS = 20 * 60 * 1000;
@@ -8921,34 +9595,24 @@ async function seedShippingStress() {
   console.log('[ShippingStress] Fetching...');
   const t0 = Date.now();
   try {
-    const results = [];
+    const quotes = [];
     for (const carrier of SHIPPING_CARRIERS) {
       await new Promise(r => setTimeout(r, 150));
       const quote = await fetchYahooChartDirect(carrier.symbol);
-      if (!quote) continue;
-      results.push({
-        symbol: carrier.symbol,
-        name: carrier.name,
-        carrierType: carrier.carrierType,
-        price: quote.price,
-        changePct: Number(quote.change.toFixed(2)),
-        sparkline: quote.sparkline,
-      });
+      if (quote) quotes.push({ carrier, quote });
     }
-    if (!results.length) {
+    const stress = buildShippingStress(quotes);
+    if (!stress) {
       console.warn('[ShippingStress] No carrier data — extending TTL, retrying in 20min');
       try { await upstashExpire(SHIPPING_STRESS_REDIS_KEY, SHIPPING_STRESS_TTL); } catch {}
       shippingStressRetryTimer = setTimeout(() => { seedShippingStress().catch(() => {}); }, SHIPPING_STRESS_RETRY_MS);
       return;
     }
-    const avgChange = results.reduce((a, b) => a + b.changePct, 0) / results.length;
-    // Neutral market (0% change) → score=40 (moderate). Positive change = lower stress.
-    const stressScore = Math.min(100, Math.max(0, Math.round(40 - avgChange * 3)));
-    const stressLevel = stressScore >= 75 ? 'critical' : stressScore >= 50 ? 'elevated' : stressScore >= 25 ? 'moderate' : 'low';
-    const payload = { carriers: results, stressScore, stressLevel, fetchedAt: Date.now() };
-    const ok = await envelopeWrite(SHIPPING_STRESS_REDIS_KEY, payload, SHIPPING_STRESS_TTL, { recordCount: results.length, sourceVersion: 'shipping-stress' });
-    await upstashSet('seed-meta:supply_chain:shipping_stress', { fetchedAt: Date.now(), recordCount: results.length }, 604800);
-    console.log(`[ShippingStress] Seeded ${results.length} carriers score=${stressScore}/${stressLevel} (redis: ${ok ? 'OK' : 'FAIL'}) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+    const { carriers, stressScore, stressLevel } = stress;
+    const payload = { carriers, stressScore, stressLevel, fetchedAt: Date.now() };
+    const ok = await envelopeWrite(SHIPPING_STRESS_REDIS_KEY, payload, SHIPPING_STRESS_TTL, { recordCount: carriers.length, sourceVersion: 'shipping-stress' });
+    await upstashSet('seed-meta:supply_chain:shipping_stress', { fetchedAt: Date.now(), recordCount: carriers.length }, 604800);
+    console.log(`[ShippingStress] Seeded ${carriers.length} carriers score=${stressScore}/${stressLevel} (redis: ${ok ? 'OK' : 'FAIL'}) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     // Keyed on the band for a day (#10873), not on the title's live score.
     const stressNotification = notifyPolicy.shippingStressNotification(stressScore, stressLevel);
     if (stressNotification) {
@@ -9924,9 +10588,12 @@ async function seedPizzint() {
     // A BestTime row the scorer would call no live signal must not displace them.
     const besttimeLive = besttime?.locations.some(l => !pizzintNoLiveSignal(l));
     const fallback = besttimeLive || !hasFreshClosed ? besttime : null;
-    // The heartbeat needs every polled provider to have answered cleanly; a BestTime
-    // that answered no venue at all returns null.
-    const answered = primaryAnswered && (!besttimeKey || besttime?.answered === true);
+    // The heartbeat needs the source the poll relied on to have answered cleanly:
+    // BestTime when it was asked (every venue answered; one that answered none
+    // returns null), else PizzINT. PizzINT's own failure does not withhold it,
+    // since pizzint.watch has answered 402 DEPLOYMENT_DISABLED since 2026-12-19
+    // (#12711) and BestTime alone covers the venues.
+    const answered = besttimeKey ? besttime?.answered === true : primaryAnswered;
 
     const locations = fallback?.locations || raw.data.map((d) => ({
       placeId: d.place_id || '',
@@ -10171,6 +10838,18 @@ function startDodoPriceSeedLoop() {
 }
 
 
+const BROTLI_CACHE_OPTIONS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } };
+
+function precompressCacheEntryAsync(entry, body) {
+  const buf = typeof body === 'string' ? Buffer.from(body) : body;
+  zlib.gzip(buf, (err, compressed) => {
+    if (!err) entry.gzip = compressed;
+  });
+  zlib.brotliCompress(buf, BROTLI_CACHE_OPTIONS, (err, compressed) => {
+    if (!err) entry.brotli = compressed;
+  });
+}
+
 function gzipSyncBuffer(body) {
   try {
     return zlib.gzipSync(typeof body === 'string' ? Buffer.from(body) : body);
@@ -10183,19 +10862,34 @@ function brotliSyncBuffer(body) {
   try {
     return zlib.brotliCompressSync(
       typeof body === 'string' ? Buffer.from(body) : body,
-      { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }
+      BROTLI_CACHE_OPTIONS
     );
   } catch {
     return null;
   }
 }
 
-function getClientIp(req, isPublic = false) {
-  if (isPublic) {
-    // Direct-origin callers can forge forwarding headers. None is authenticated
-    // here, so public callers must share their socket peer's bucket.
-    return req.socket?.remoteAddress || 'unknown';
+function publicRateLimitIdentity(req) {
+  const proof = req.headers['x-wm-relay-edge-proof'];
+  const ip = req.headers['cf-connecting-ip'];
+  if (RELAY_EDGE_PROOF_SECRET && typeof proof === 'string' && safeTokenEquals(proof, RELAY_EDGE_PROOF_SECRET)
+      && typeof ip === 'string' && !ip.includes('%')) {
+    const family = isIP(ip);
+    if (family === 4) return `edge:${ip}`;
+    if (family === 6) {
+      const groups = ipv6ToHextets(ip);
+      if (groups.slice(0, 5).every(n => n === 0) && groups[5] === 0xffff) {
+        const hi = groups[6];
+        const lo = groups[7];
+        return `edge:${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+      }
+      return `edge:${groups.slice(0, 4).map(n => n.toString(16)).join(':')}::/64`;
+    }
   }
+  return `peer:${req.socket?.remoteAddress || 'unknown'}`;
+}
+
+function getClientIp(req) {
   // Authenticated routes: x-real-ip is safe because auth token validates the caller
   const xRealIp = req.headers['x-real-ip'];
   if (typeof xRealIp === 'string' && xRealIp.trim()) {
@@ -10271,8 +10965,8 @@ function consumeRateLimit(req, pathname, isPublic = false) {
   if (!Number.isFinite(maxRequests) || maxRequests <= 0) return { limited: false, limit: 0, remaining: 0, resetInMs: 0 };
 
   const now = Date.now();
-  const ip = getClientIp(req, isPublic);
-  const key = `${getRouteGroup(pathname)}:${ip}`;
+  const identity = isPublic ? publicRateLimitIdentity(req) : `authenticated:${getClientIp(req)}`;
+  const key = `${getRouteGroup(pathname)}:${identity}`;
   const existing = requestRateBuckets.get(key);
   if (!existing || now >= existing.resetAt) {
     const next = { count: 1, resetAt: now + RELAY_RATE_LIMIT_WINDOW_MS };
@@ -12048,6 +12742,18 @@ const RSS_CACHE_MAX_ENTRIES = 200; // hard cap — ~20 allowed domains × ~5 pat
 const RSS_NEGATIVE_CACHE_MAX_ENTRIES = 64; // short-lived failures need less headroom than feed bodies
 const RSS_CACHE_CLEANUP_INTERVAL_MS = Math.max(1, Number(process.env.RELAY_TEST_RSS_CACHE_CLEANUP_INTERVAL_MS) || 60 * 1000);
 
+// Relay only the publisher's charset. Keep serving the original bytes as XML.
+function rssXmlContentType(header, fallback = 'application/xml') {
+  if (!header) return fallback;
+  try {
+    const charset = new MIMEType(header).params.get('charset');
+    if (charset && /^[\w.:-]+$/.test(charset)) return `application/xml; charset=${charset}`;
+  } catch {
+    // A malformed Content-Type should not discard an otherwise usable feed.
+  }
+  return fallback;
+}
+
 function rssRecordFailure(feedUrl) {
   const prev = rssFailureCount.get(feedUrl) || 0;
   const ttl = nextBackoffMs(prev, RSS_NEGATIVE_CACHE_TTL_MS, RSS_MAX_NEGATIVE_CACHE_TTL_MS);
@@ -12075,24 +12781,28 @@ function touchCacheEntry(cache, key, entry) {
 }
 
 function cacheOpenSkyPositive(cacheKey, data) {
-  setBoundedCacheEntry(openskyResponseCache, cacheKey, {
+  const entry = {
     data,
-    gzip: gzipSyncBuffer(data),
-    brotli: brotliSyncBuffer(data),
+    gzip: null,
+    brotli: null,
     timestamp: Date.now(),
-  }, OPENSKY_CACHE_MAX_ENTRIES);
+  };
+  setBoundedCacheEntry(openskyResponseCache, cacheKey, entry, OPENSKY_CACHE_MAX_ENTRIES);
+  precompressCacheEntryAsync(entry, data);
 }
 
 function cacheOpenSkyNegative(cacheKey, status) {
   const now = Date.now();
   const body = JSON.stringify({ states: [], time: now });
-  setBoundedCacheEntry(openskyNegativeCache, cacheKey, {
+  const entry = {
     status,
     timestamp: now,
     body,
-    gzip: gzipSyncBuffer(body),
-    brotli: brotliSyncBuffer(body),
-  }, OPENSKY_NEGATIVE_CACHE_MAX_ENTRIES);
+    gzip: null,
+    brotli: null,
+  };
+  setBoundedCacheEntry(openskyNegativeCache, cacheKey, entry, OPENSKY_NEGATIVE_CACHE_MAX_ENTRIES);
+  precompressCacheEntryAsync(entry, body);
 }
 
 function quantizeCoordinate(value) {
@@ -13512,6 +14222,15 @@ function handleCryptoQuotesRequest(req, res) {
 }
 
 
+// Routes that serve R4 post text, Pro-gated data, or per-call-billed upstream
+// data. Cloudflare caches proxy.worldmonitor.app by URL and answers a stored
+// copy before the relay checks its secret, so these responses must never be
+// storable by a shared cache. The relay's in-memory caches absorb repeats.
+const CREDENTIALED_NO_STORE_HEADERS = Object.freeze({
+  'Cache-Control': 'private, no-store',
+  'CDN-Cache-Control': 'no-store',
+});
+
 // ── AviationStack Proxy ─────────────────────────────────────────────
 // Vercel handlers proxy flight queries through Railway to keep the API key
 // off Vercel edge and consolidate external calls on one egress IP.
@@ -13533,7 +14252,7 @@ function handleAviationStackRequest(req, res) {
   if (cached && Date.now() - cached.ts < AVIATIONSTACK_CACHE_TTL_MS) {
     return sendCompressed(req, res, 200, {
       'Content-Type': 'application/json',
-      'Cache-Control': 'public, max-age=120, s-maxage=120',
+      ...CREDENTIALED_NO_STORE_HEADERS,
       'X-Aviation-Source': 'relay-cache',
     }, cached.json);
   }
@@ -13565,7 +14284,7 @@ function handleAviationStackRequest(req, res) {
       }
       sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=120, s-maxage=120',
+        ...CREDENTIALED_NO_STORE_HEADERS,
         'X-Aviation-Source': 'relay-upstream',
       }, body);
     });
@@ -13575,6 +14294,7 @@ function handleAviationStackRequest(req, res) {
     if (cached) {
       return sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
+        ...CREDENTIALED_NO_STORE_HEADERS,
         'X-Aviation-Source': 'relay-stale',
       }, cached.json);
     }
@@ -13586,6 +14306,7 @@ function handleAviationStackRequest(req, res) {
     if (cached) {
       return sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
+        ...CREDENTIALED_NO_STORE_HEADERS,
         'X-Aviation-Source': 'relay-stale',
       }, cached.json);
     }
@@ -13730,8 +14451,28 @@ function getCorsOrigin(req) {
 // handler) would otherwise be an unhandled rejection, which exits the relay on
 // Node 24 and takes every route and the AIS stream down with it. Route handlers
 // are dispatched with `return` so this one catch covers them.
-const server = http.createServer((req, res) => handleRelayRequest(req, res)
-  .catch((err) => handleRelayRequestFailure(res, err)));
+const server = http.createServer((req, res) => {
+  defaultErrorsToNoStore(res);
+  return handleRelayRequest(req, res).catch((err) => handleRelayRequestFailure(res, err));
+});
+
+// Cloudflare stamps its zone browser TTL on a response with no Cache-Control,
+// so a bare 401/403/429 sat in the caller's browser for 30 minutes. Error
+// responses are written from dozens of places, so the default lives here: an
+// error is uncacheable unless the route sets its own policy.
+function defaultErrorsToNoStore(res) {
+  const writeHead = res.writeHead;
+  res.writeHead = function writeHeadWithErrorDefault(statusCode, ...rest) {
+    const headers = rest[rest.length - 1];
+    const declared = this.hasHeader('cache-control')
+      || (Array.isArray(headers)
+        ? headers.some((entry, idx) => idx % 2 === 0 && String(entry).toLowerCase() === 'cache-control')
+        : Boolean(headers && typeof headers === 'object'
+          && Object.keys(headers).some((name) => name.toLowerCase() === 'cache-control')));
+    if (statusCode >= 400 && !declared) this.setHeader('Cache-Control', 'no-store');
+    return writeHead.call(this, statusCode, ...rest);
+  };
+}
 
 function handleRelayRequestFailure(res, err) {
   console.error('[Relay] request handler failed:', err?.name || 'Error', err?.message || '');
@@ -13769,10 +14510,12 @@ async function handleRelayRequest(req, res) {
     return res.end();
   }
 
-  // NOTE: With Cloudflare edge caching (CDN-Cache-Control), authenticated responses may be
-  // served to unauthenticated requests from edge cache. This is acceptable — all proxied data
-  // is public (RSS, WorldBank, UCDP, Polymarket, OpenSky, AIS). Auth exists for abuse
-  // prevention (rate limiting), not data protection. Cloudflare WAF provides edge-level protection.
+  // NOTE: Cloudflare edge-caches this host and keys entries on the URL alone, so a
+  // response marked `public` or `s-maxage` here is replayed to later callers WITHOUT
+  // checking the relay secret. That is acceptable only for data the dashboard already
+  // serves anonymously (RSS, WorldBank, UCDP, Polymarket, OpenSky, AIS), where auth is
+  // abuse prevention. Any route whose data is R4 (Telegram/X post text), Pro-gated or
+  // billed per call (AviationStack) must send CREDENTIALED_NO_STORE_HEADERS instead.
   const isPublicRoute = pathname === '/health' || pathname === '/' || isRssRoute || pathname.startsWith('/widget-agent');
   if (!isPublicRoute) {
     const authorized = pathname === '/status' || pathname === '/wits'
@@ -13789,9 +14532,16 @@ async function handleRelayRequest(req, res) {
         JSON.stringify({ error: 'Unauthorized', time: Date.now() }));
     }
   }
+  // Junk widget-agent paths must not spend the shared public bucket.
+  if (pathname.startsWith('/widget-agent') && pathname !== '/widget-agent' && pathname !== '/widget-agent/health') {
+    res.writeHead(404);
+    return res.end();
+  }
   // Rate limiting applies to all non-health routes (including public /rss)
   if (pathname !== '/health' && pathname !== '/') {
-    const rl = consumeRateLimit(req, pathname, isPublicRoute);
+    // Relay authentication takes precedence over Cloudflare visitor identity.
+    const anonymousPublic = isPublicRoute && !(RELAY_SHARED_SECRET && isAuthorizedRequest(req));
+    const rl = consumeRateLimit(req, pathname, anonymousPublic);
     if (rl.limited) {
       const routeGroup = getRouteGroup(pathname);
       if (routeGroup === 'opensky') {
@@ -13946,6 +14696,13 @@ async function handleRelayRequest(req, res) {
         hasError: !!orefState.lastError,
         redisEnabled: UPSTASH_ENABLED,
         bootstrapSource: orefState.bootstrapSource,
+      },
+      ukraineAlerts: {
+        available: !!ukraineAlertsState.reconciled?.available,
+        alertCount: ukraineAlertsState.reconciled?.alerts?.length || 0,
+        unavailableReason: ukraineAlertsState.reconciled?.unavailableReason || null,
+        lastPollAt: ukraineAlertsState.lastPollAt ? new Date(ukraineAlertsState.lastPollAt).toISOString() : null,
+        hasError: !!ukraineAlertsState.lastError,
       },
       memory: {
         rss: `${(mem.rss / 1024 / 1024).toFixed(0)}MB`,
@@ -14231,8 +14988,7 @@ async function handleRelayRequest(req, res) {
 
       sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=10',
-        'CDN-Cache-Control': 'public, max-age=10',
+        ...CREDENTIALED_NO_STORE_HEADERS,
       }, JSON.stringify({
         source: 'telegram',
         earlySignal: true,
@@ -14263,8 +15019,7 @@ async function handleRelayRequest(req, res) {
 
       sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=10',
-        'CDN-Cache-Control': 'public, max-age=10',
+        ...CREDENTIALED_NO_STORE_HEADERS,
       }, JSON.stringify({
         source: 'x',
         earlySignal: true,
@@ -14418,7 +15173,7 @@ async function handleRelayRequest(req, res) {
         }
       }
 
-      logThrottled('log', `rss-miss:${feedUrl}`, '[Relay] RSS request (MISS):', feedUrl);
+      rssMisses++;
 
       const fetchPromise = new Promise((resolveInFlight, rejectInFlight) => {
       let responseHandled = false;
@@ -14493,13 +15248,14 @@ async function handleRelayRequest(req, res) {
         const request = protocol.get(url, {
           headers: {
             'Accept': 'application/rss+xml, application/xml, text/xml, */*',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'User-Agent': RSS_BROWSER_UA,
             'Accept-Language': 'en-US,en;q=0.9',
             // Smartraveller's Akamai edge never answers a request without
             // Accept-Encoding (the relay logged `read ETIMEDOUT` on every miss).
             // gzip only: the body handler below decodes gzip and deflate, and
             // gzip is the one every server that compresses supports.
             'Accept-Encoding': 'gzip',
+            ...rssHostExtraHeaders(new URL(url).hostname),
             ...conditionalHeaders,
           },
           timeout: 15000,
@@ -14536,9 +15292,10 @@ async function handleRelayRequest(req, res) {
             const outcome = recordAttemptOutcome(200);
             incrementRelayMetric('rssServed');
             rssCached.timestamp = Date.now();
+            rssCached.contentType = rssXmlContentType(response.headers['content-type'], rssCached.contentType);
             rssResetFailure(feedUrl);
             resolveInFlight({ outcome });
-            logThrottled('log', `rss-revalidated:${feedUrl}`, '[Relay] RSS 304 revalidated:', feedUrl);
+            rss304s++;
             sendCompressed(req, res, 200, {
               'Content-Type': rssCached.contentType || 'application/xml',
               'Cache-Control': 'public, max-age=300',
@@ -14573,8 +15330,9 @@ async function handleRelayRequest(req, res) {
             responseHandled = true;
             const data = Buffer.concat(chunks);
             const isSuccess = response.statusCode >= 200 && response.statusCode < 300;
+            const contentType = rssXmlContentType(response.headers['content-type']);
             const cacheEntry = {
-              data, contentType: 'application/xml', statusCode: response.statusCode, timestamp: Date.now(),
+              data, contentType, statusCode: response.statusCode, timestamp: Date.now(),
             };
             if (isSuccess) {
               cacheEntry.etag = response.headers.etag || null;
@@ -14585,7 +15343,7 @@ async function handleRelayRequest(req, res) {
               setBoundedCacheEntry(rssNegativeCache, feedUrl, cacheEntry, RSS_NEGATIVE_CACHE_MAX_ENTRIES);
             }
             const responseHeaders = {
-              'Content-Type': 'application/xml',
+              'Content-Type': contentType,
               'Cache-Control': isSuccess ? 'public, max-age=300' : 'no-cache',
               'CDN-Cache-Control': isSuccess ? 'public, max-age=600, stale-while-revalidate=300' : 'no-store',
               'X-Cache': 'MISS',
@@ -15579,10 +16337,10 @@ async function performWidgetPageRead(url, { signal } = {}) {
 
   if (WIDGET_FIRECRAWL_KEY && !signal?.aborted) {
     try {
-      const res = await fetch('https://api.firecrawl.dev/v1/scrape', {
+      const res = await fetch('https://api.firecrawl.dev/v2/scrape', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'User-Agent': 'WorldMonitor-WidgetAgent/1.0', Authorization: `Bearer ${WIDGET_FIRECRAWL_KEY}` },
-        body: JSON.stringify({ url, formats: ['markdown'], onlyMainContent: true, timeout: 20_000 }),
+        body: JSON.stringify({ url, formats: ['markdown'], onlyMainContent: true, maxAge: 0, timeout: 20_000 }),
         signal: within(25_000),
       });
       if (res.ok) {
@@ -16739,6 +17497,7 @@ server.listen(PORT, RELAY_BIND_HOST, () => {
       console.warn('[Relay] X poll startup failed:', error?.message || error);
     });
   startOrefPollLoop();
+  startUkraineAlertsPollLoop();
   startUcdpSeedLoop();
   startMarketDataSeedLoop();
   // Aviation + NOTAM seeds — standalone Railway cron — scripts/seed-aviation.mjs
@@ -16814,7 +17573,11 @@ wss.on('connection', (ws, req) => {
 setInterval(() => {
   const mem = process.memoryUsage();
   const rssGB = mem.rss / 1024 / 1024 / 1024;
-  console.log(`[Monitor] rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB/${(mem.heapTotal / 1024 / 1024).toFixed(0)}MB external=${(mem.external / 1024 / 1024).toFixed(0)}MB vessels=${vessels.size} density=${densityGrid.size} candidates=${candidateReports.size} msgs=${messageCount} dropped=${droppedMessages}`);
+  console.log(`[Monitor] rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB/${(mem.heapTotal / 1024 / 1024).toFixed(0)}MB external=${(mem.external / 1024 / 1024).toFixed(0)}MB vessels=${vessels.size} density=${densityGrid.size} candidates=${candidateReports.size} msgs=${messageCount} dropped=${droppedMessages}`
+    + ` notifyDedupHits=${notifyDedupHits} rssMisses=${rssMisses} rss304s=${rss304s}`);
+  notifyDedupHits = 0;
+  rssMisses = 0;
+  rss304s = 0;
   if (rssGB > MEMORY_CLEANUP_THRESHOLD_GB) {
     console.warn(`[Monitor] High memory (${rssGB.toFixed(2)}GB > ${MEMORY_CLEANUP_THRESHOLD_GB}GB) — forcing aggressive cleanup`);
     cleanupAggregates();
@@ -16859,6 +17622,10 @@ async function gracefulShutdown(signal) {
     try { upstreamSocket.terminate(); } catch {}
   }
   await transitTracker.flush(Date.now()).catch(error => console.warn('[Transit] Shutdown gate flush failed:', error.message));
+  // process.exit skips beforeExit, so report the Redis bytes counted since the
+  // last five-minute report. The delivery is bounded by its own 1.5 s timeout.
+  redisByteReporting.flush();
+  await flushPendingLlmEvents().catch(() => {});
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 12_000);
 }

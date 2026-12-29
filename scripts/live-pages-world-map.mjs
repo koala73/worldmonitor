@@ -14,7 +14,7 @@ import { feature } from 'topojson-client';
 export const WORLD_MAP_INPUT_PATHS = Object.freeze([
   'scripts/live-pages-world-map.mjs',
   'public/data/countries-110m.json',
-  'shared/un-to-iso2.json',
+  'scripts/shared/un-to-iso2.json',
 ]);
 
 const WIDTH = 960;
@@ -28,7 +28,7 @@ let cached = null;
 
 function buildMap() {
   const topology = JSON.parse(readFileSync(new URL('../public/data/countries-110m.json', import.meta.url), 'utf8'));
-  const unToIso2 = JSON.parse(readFileSync(new URL('../shared/un-to-iso2.json', import.meta.url), 'utf8'));
+  const unToIso2 = JSON.parse(readFileSync(new URL('./shared/un-to-iso2.json', import.meta.url), 'utf8'));
   const land = feature(topology, topology.objects.countries);
   land.features = land.features.filter((country) => country.properties?.name !== 'Antarctica');
   const projection = geoNaturalEarth1().fitExtent([[4, 4], [WIDTH - 4, HEIGHT - 4]], land);

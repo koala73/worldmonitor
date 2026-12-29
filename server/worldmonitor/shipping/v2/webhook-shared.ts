@@ -1,7 +1,7 @@
 import { ApiError } from '../../../../src/generated/server/worldmonitor/shipping/v2/service_server';
 import { CHOKEPOINT_REGISTRY } from '../../../_shared/chokepoint-registry';
 import { isBlockedResolvedAddress } from '../../../_shared/ip-address-classification';
-import eventTriggers from '../../../../shared/event-triggers.json';
+import eventTriggers from '../../../../scripts/shared/event-triggers.json';
 import type { StoredWebhookScope } from './webhook-scope';
 
 export const WEBHOOK_TTL = 86400 * 30; // 30 days
@@ -199,6 +199,12 @@ export interface WebhookRecord {
   ownerTag: string;
   /** Server-derived account quota identity; legacy records use ownerTag. */
   quotaTag?: string;
+  /** Server-derived user ID for live entitlement checks; never returned by API reads. */
+  ownerUserId?: string;
+  /** Plan key at registration time; used as fallback if live entitlement lookup is unavailable. */
+  planKey?: string;
+  /** Per-account UTC-day delivery cap snapshot (`null` = unlimited). */
+  dailyDeliveryLimit?: number | null;
   callbackUrl: string;
   chokepointIds: string[];
   alertThreshold: number;

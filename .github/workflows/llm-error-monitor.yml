@@ -1,0 +1,60 @@
+name: LLM Error Monitor
+
+# Queries Axiom wm_api_usage for `event_type == 'llm_call'` telemetry every 4 hours
+# across OpenRouter and direct LLM providers, and fails loudly (`::error::` + exit 1)
+# whenever any (provider, model, stage) tuple or provider aggregate exceeds the
+# configured error-rate threshold (default 10%). Deliberately NOT gated on green main.
+
+on:
+  schedule:
+    - cron: '23 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      window_hours:
+        description: 'Lookback window in hours'
+        required: false
+        default: '4'
+      error_rate_threshold_pct:
+        description: 'Error rate percentage threshold to alert (e.g. 10 = 10%)'
+        required: false
+        default: '10'
+      min_calls:
+        description: 'Minimum calls before alerting on a (provider, model, stage) tuple'
+        required: false
+        default: '3'
+      min_errors:
+        description: 'Minimum failed calls before alerting'
+        required: false
+        default: '2'
+      test_telegram:
+        description: 'Send a Telegram confirmation even when rates are healthy (manual test)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Check LLM error rates in Axiom
+        env:
+          AXIOM_API_TOKEN: ${{ secrets.AXIOM_API_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WINDOW_HOURS: ${{ github.event.inputs.window_hours || '4' }}
+          LLM_ERROR_RATE_THRESHOLD_PCT: ${{ github.event.inputs.error_rate_threshold_pct || '10' }}
+          LLM_ERROR_MIN_CALLS: ${{ github.event.inputs.min_calls || '3' }}
+          LLM_ERROR_MIN_ERRORS: ${{ github.event.inputs.min_errors || '2' }}
+          SEND_TEST_TELEGRAM: ${{ github.event.inputs.test_telegram || 'false' }}
+        run: node scripts/llm-error-monitor.mjs

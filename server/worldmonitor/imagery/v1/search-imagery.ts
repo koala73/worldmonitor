@@ -131,7 +131,7 @@ export async function searchImagery(
 
   const limit = Math.max(1, Math.min(50, req.limit || 10));
   const nowHour = new Date();
-  nowHour.setMinutes(0, 0, 0);
+  nowHour.setUTCMinutes(0, 0, 0);
   const weekAgo = new Date(nowHour.getTime() - 7 * 24 * 60 * 60 * 1000);
   const defaultDatetime = `${weekAgo.toISOString().split('.')[0]}Z/${nowHour.toISOString().split('.')[0]}Z`;
   const datetime = normalizeDatetime(req.datetime || defaultDatetime);
@@ -167,7 +167,11 @@ export async function searchImagery(
 
         if (!resp.ok) {
           console.warn(`[Imagery] STAC search failed: ${resp.status}`);
-          return { scenes: [], totalResults: 0 };
+          // Null, not an empty result: a non-null payload is cached as a
+          // success for CACHE_TTL, so a transient 429/5xx would be served as
+          // "no scenes over this box" for the next hour and reported as an
+          // upstream 200. Null takes the negative-sentinel path instead.
+          return null;
         }
 
         const data = (await resp.json()) as StacSearchResponse;

@@ -126,7 +126,7 @@ export default async function ({ page, context, base, shot, log, expectVisible }
   }
   if (old.type !== 'News') throw new Error(`plain type label expected, got "${old.type}"`);
   const loadedRows = rows.filter((row) => row.title === LOADED_TITLE);
-  if (loadedRows.length !== 1 || loadedRows[0].subtitle !== 'BBC World') {
+  if (loadedRows.length !== 1 || !/^BBC World · 20 minutes ago$/.test(loadedRows[0].subtitle)) {
     throw new Error(`a headline both loaded and in the history must be listed once, as the loaded row: ${JSON.stringify(loadedRows)}`);
   }
   if (rows.some((row) => row.title === ARCHIVE_ONLY_TITLE)) {

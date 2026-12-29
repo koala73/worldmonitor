@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { tpsSeedDefinition } from '../scripts/lib/tps-seed-runner.mjs';
+import { TPS_SOURCE_FAILURE_CODE, tpsSeedDefinition, tpsSeedFreshnessPatch } from '../scripts/lib/tps-seed-runner.mjs';
 import { fetchTpsCallsAttended } from '../scripts/lib/tps-open-data.mjs';
 
 test('failed TPS fetches retain safe cause evidence without changing last-good handling', async (t) => {
@@ -59,4 +59,23 @@ test('a real package HTTP failure reaches the runner log without response conten
   assert.equal(failures[0].status, 503);
   assert.ok(failures[0].elapsedMs >= 0);
   assert.ok(!JSON.stringify(events).includes('private provider body'));
+});
+
+test('TPS failure counter increments on consecutive failures, fails closed on history read failure, and preserves unknown streaks', () => {
+  const first = tpsSeedFreshnessPatch({ sourceReason: 'timeout:mci' }, 'degraded', null);
+  assert.equal(first.freshnessMetaPatch.consecutiveSourceFailures, 1);
+  assert.equal(first.freshnessMetaPatch.errorCode, TPS_SOURCE_FAILURE_CODE);
+
+  const second = tpsSeedFreshnessPatch({ sourceReason: 'timeout:mci' }, 'degraded', first.freshnessMetaPatch);
+  assert.equal(second.freshnessMetaPatch.consecutiveSourceFailures, 2);
+
+  const readFailed = tpsSeedFreshnessPatch({ sourceReason: 'timeout:mci' }, 'degraded', null, { historyReadFailed: true });
+  assert.equal(readFailed.freshnessMetaPatch.consecutiveSourceFailures, null);
+
+  const afterUnknown = tpsSeedFreshnessPatch({ sourceReason: 'timeout:mci' }, 'degraded', readFailed.freshnessMetaPatch);
+  assert.equal(afterUnknown.freshnessMetaPatch.consecutiveSourceFailures, null);
+
+  const recovered = tpsSeedFreshnessPatch({ records: [] }, 'ok');
+  assert.equal(recovered.freshnessMetaPatch.consecutiveSourceFailures, 0);
+  assert.equal(recovered.freshnessMetaPatch.errorCode, null);
 });

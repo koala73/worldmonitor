@@ -7,10 +7,27 @@
 // Pure module: no Node or DOM APIs, so middleware.ts can bundle it.
 
 import {
+  CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE,
+  OBSERVED_EVIDENCE,
   chokepointCoverageMetrics,
   chokepointEvidenceNarrative,
+  chokepointLiveMonitorMetrics,
   chokepointOfficialMetrics,
+  formatScoreNumber,
+  hasObservedValue,
   portwatchLagNote,
+} from './crawlable-live-tools.mjs';
+
+// The browser refresh restates the answer head, so these live in the
+// import-free browser module; existing importers keep this path.
+export {
+  CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE,
+  OBSERVED_EVIDENCE,
+  chokepointAnswerHead,
+  chokepointAnswerReading,
+  chokepointScoreReading,
+  formatScoreNumber,
+  hasObservedValue,
 } from './crawlable-live-tools.mjs';
 
 export const CHOKEPOINT_LIVE_START = '<!--wm-live:chokepoint-->';
@@ -48,24 +65,6 @@ export function liveUpdatedMarkup({ asOf, fallbackLabel, prefix = 'Published pul
   return `<span data-live-updated>${escapeHtml(fallbackLabel)}</span>`;
 }
 
-export const OBSERVED_EVIDENCE = Object.freeze({ coverage: true });
-
-// A dimension carries an imputationClass ONLY when observedWeight === 0 -- see the
-// four-class taxonomy in proto/worldmonitor/resilience/v1/resilience.proto and
-// server/worldmonitor/resilience/v1/_shared.ts. So an empty class is the allow-list
-// for "observed", exactly as buildMicrostateEvidenceProfile already requires.
-// Enumerating the withheld classes instead would fail OPEN on any fifth class
-// (it already omitted 'stable-absence', whose imputed scores run 85-88).
-export function hasObservedValue(value, { coverage, evidenceState = '' } = {}) {
-  const numericValue = typeof value === 'string' ? value.replace(/,/g, '').trim() : value;
-  const numericCoverage = Number(coverage);
-  return numericValue !== ''
-    && numericValue != null
-    && Number.isFinite(Number(numericValue))
-    && Number.isFinite(numericCoverage)
-    && numericCoverage > 0
-    && String(evidenceState || '') === '';
-}
 
 export function formatObservedNumber(value, evidence, formatter, fallback = '—') {
   if (!hasObservedValue(value, evidence)) return fallback;
@@ -73,9 +72,6 @@ export function formatObservedNumber(value, evidence, formatter, fallback = '—
   return formatter(numeric);
 }
 
-export function formatScoreNumber(numeric) {
-  return numeric.toFixed(1).replace(/\.0$/, '');
-}
 
 export function formatScore(value, evidence) {
   return formatObservedNumber(value, evidence, formatScoreNumber);
@@ -138,6 +134,7 @@ export function chokepointPulseRecord(view) {
     weekMovement: view.weekMovement,
     partial: view.partial === true,
     asOf: new Date(view.fetchedAt).toISOString(),
+    ...(view.liveMonitor ? { liveMonitor: view.liveMonitor } : {}),
   };
 }
 
@@ -152,7 +149,7 @@ function officialMetricCells(official) {
  *   `live` marks a reading taken at request time; otherwise the pulse is the
  *   frozen weekly capture and is labelled as published.
  */
-export function renderChokepointLiveSection({ chokepoint, pulse, live = false }) {
+export function renderChokepointLiveSection({ chokepoint, pulse, live = false, answerHead = false }) {
   const hasPulse = hasObservedValue(pulse?.disruptionScore, { coverage: pulse != null });
   const coverageMetrics = chokepointCoverageMetrics({
     navigationalWarnings: pulse?.navigationalWarnings,
@@ -215,6 +212,13 @@ export function renderChokepointLiveSection({ chokepoint, pulse, live = false })
 ${narrative !== null
     ? `        <p data-chokepoint-score-driver>${escapeHtml(narrative.scoreDriver)}</p>`
     : '        <p data-chokepoint-score-driver hidden></p>'}`;
+  const liveMonitorMetrics = hasPulse
+    ? chokepointLiveMonitorMetrics(chokepoint.id, pulse?.liveMonitor)
+    : { crossings: null, oilFlow: null, note: null };
+  const liveMonitorNoteHtml = liveMonitorMetrics.note
+    ? `        <p class="tool-note" data-chokepoint-live-monitor-note>${escapeHtml(liveMonitorMetrics.note)}</p>`
+    : '        <p class="tool-note" data-chokepoint-live-monitor-note hidden></p>';
+
   const liveGrid = hasPulse
     ? `        <div class="grid" data-live-grid aria-label="Current chokepoint status" aria-busy="false">
           <div class="metric"><span>Disruption score</span><strong><span data-chokepoint-score>${escapeHtml(formatScore(pulse.disruptionScore, { coverage: hasPulse }))}</span><small data-chokepoint-band>${escapeHtml(pulse.status)}</small></strong></div>
@@ -223,7 +227,10 @@ ${optionalChokepointMetric('AIS disruptions', 'data-chokepoint-ais-disruptions',
 ${optionalChokepointMetric('AIS congestion', 'data-chokepoint-congestion', coverageMetrics.congestion, coverageMetrics.congestion !== null)}
 ${officialMetricCells(official)}
           <div class="metric"><span>Week-over-week movement</span><strong data-chokepoint-movement>${escapeHtml(coverageMetrics.weekMovement ?? (officialWithheld ? '—' : 'Unavailable'))}</strong></div>
+${optionalChokepointMetric('Live AIS crossings (24h)', 'data-chokepoint-live-crossings', liveMonitorMetrics.crossings, liveMonitorMetrics.crossings !== null)}
+${optionalChokepointMetric('Live AIS oil flow (7d avg)', 'data-chokepoint-live-oil', liveMonitorMetrics.oilFlow, liveMonitorMetrics.oilFlow !== null)}
         </div>
+${liveMonitorNoteHtml}
 ${chokepointDescriptionParagraph(pulse.description)}`
     : `        <p class="tool-note" data-live-fallback>Current disruption metrics load after page enhancement. The static waterway and route context below remains the dated crawlable reference.</p>
         <div class="grid" data-live-grid hidden aria-label="Current chokepoint status" aria-busy="true">
@@ -234,14 +241,17 @@ ${optionalChokepointMetric('AIS congestion', 'data-chokepoint-congestion', '', f
           <div class="metric"><span>Latest daily transits (IMF PortWatch)</span><strong><span data-chokepoint-official-transits></span><small data-chokepoint-official-date></small></strong></div>
           <div class="metric"><span>7-day average vs year-earlier</span><strong data-chokepoint-official-average></strong></div>
           <div class="metric"><span>Week-over-week movement</span><strong data-chokepoint-movement></strong></div>
+${optionalChokepointMetric('Live AIS crossings (24h)', 'data-chokepoint-live-crossings', '', false)}
+${optionalChokepointMetric('Live AIS oil flow (7d avg)', 'data-chokepoint-live-oil', '', false)}
         </div>
+        <p class="tool-note" data-chokepoint-live-monitor-note hidden></p>
         <p data-chokepoint-description hidden></p>`;
 
   const lagNote = portwatchLagNote(hasPulse ? pulse.officialLatestDate : null, hasPulse ? pulse.asOf : null);
 
   return `${CHOKEPOINT_LIVE_START}
 ${answerParagraph}
-      <section class="live-tool" data-live-chokepoint data-chokepoint-id="${escapeHtml(chokepoint.id)}" data-chokepoint-name="${escapeHtml(chokepoint.displayName)}" data-state="${liveState}"${hasPulse ? ' data-published-pulse' : ''}${live && hasPulse ? ' data-live-at-request' : ''}>
+      <section class="live-tool" data-live-chokepoint data-chokepoint-id="${escapeHtml(chokepoint.id)}" data-chokepoint-name="${escapeHtml(chokepoint.displayName)}" data-state="${liveState}"${hasPulse ? ' data-published-pulse' : ''}${live && hasPulse ? ' data-live-at-request' : ''}${answerHead ? ` ${CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE}="true"` : ''}>
 ${openStatusSection}
         <div class="tool-head">
           <div>
@@ -274,4 +284,54 @@ export function replaceChokepointLiveSection(html, section) {
   const end = html.indexOf(CHOKEPOINT_LIVE_END, start);
   if (end === -1) return null;
   return html.slice(0, start) + section + html.slice(end + CHOKEPOINT_LIVE_END.length);
+}
+
+
+const HEAD_META_TAGS = [
+  ['name', 'description', 'description'],
+  ['property', 'og:title', 'title'],
+  ['property', 'og:description', 'description'],
+  ['name', 'twitter:title', 'title'],
+  ['name', 'twitter:description', 'description'],
+];
+
+function replaceExactlyOnce(html, pattern, replacement) {
+  const matches = html.match(new RegExp(pattern.source, 'g'));
+  if (matches?.length !== 1) return null;
+  return html.replace(pattern, () => replacement);
+}
+
+/**
+ * Rewrites the head of a built chokepoint page to `head` and sets the WebPage
+ * JSON-LD dateModified to `dateModified` (YYYY-MM-DD). All or nothing: when
+ * any tag is missing or repeated, or the WebPage node cannot be found, returns
+ * null so the caller keeps the built head.
+ */
+export function replaceChokepointAnswerHead(html, { title, description, dateModified }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateModified ?? ''))) return null;
+  let next = replaceExactlyOnce(html, /<title>[^<]*<\/title>/, `<title>${escapeHtml(title)}</title>`);
+  for (const [attribute, key, field] of HEAD_META_TAGS) {
+    if (next === null) return null;
+    const value = field === 'title' ? title : description;
+    next = replaceExactlyOnce(
+      next,
+      new RegExp(`<meta ${attribute}="${key}" content="[^"]*">`),
+      `<meta ${attribute}="${key}" content="${escapeHtml(value)}">`,
+    );
+  }
+  if (next === null) return null;
+  let webPages = 0;
+  const withLd = next.replace(/<script type="application\/ld\+json">([^<]*)<\/script>/g, (whole, json) => {
+    let node;
+    try {
+      node = JSON.parse(json);
+    } catch {
+      return whole;
+    }
+    if (!String(node?.['@id'] ?? '').endsWith('#webpage') || !('dateModified' in node)) return whole;
+    webPages += 1;
+    const updated = { ...node, dateModified, ...('description' in node ? { description } : {}) };
+    return `<script type="application/ld+json">${JSON.stringify(updated).replace(/</g, '\\u003c')}</script>`;
+  });
+  return webPages === 1 ? withLd : null;
 }

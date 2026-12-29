@@ -7,6 +7,7 @@ import { initDebugBearRum } from './debugbear-rum';
 import { clearWelcomeRoot, prepareWelcomeRoot } from './welcome-root';
 import { registerWelcomeServiceWorker } from './welcome-pwa';
 import { captureFirstTouchAcquisitionFromPage } from '../../shared/acquisition-source';
+import { installWelcomeProIntent } from './welcome/pro-intent';
 import './index.css';
 
 const WELCOME_HYDRATION_IDLE_TIMEOUT_MS = 2500;
@@ -30,6 +31,7 @@ function scheduleWelcomeHydration(hydrate: () => void) {
 initSentry();
 initDebugBearRum();
 captureFirstTouchAcquisitionFromPage();
+installWelcomeProIntent();
 
 if (import.meta.env.PROD) {
   registerWelcomeServiceWorker();

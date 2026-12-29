@@ -80,7 +80,8 @@ describe('Vercel Analytics URL redaction', () => {
 
   it('beforeSend redacts before sampling, so no sampled event skips redaction', () => {
     const src = read('src/bootstrap/secondary-startup.ts');
-    assert.match(src, /beforeSend:\s*\(event\)\s*=>\s*\{\s*const redacted = redactAnalyticsUrl\(event\);/);
+    // The analytics opt-out (or a pending account restore) may drop the event first; nothing else may run before redaction.
+    assert.match(src, /beforeSend:\s*\(event\)\s*=>\s*\{\s*(?:if \(isAnalyticsOptedOut\(\)(?: \|\| isAnalyticsHeldForAccountRestore\(\))?\) return null;\s*)?const redacted = redactAnalyticsUrl\(event\);/);
   });
 });
 
@@ -130,7 +131,7 @@ describe('boot-time URL strip', () => {
     const main = read('src/main.ts');
     const strip = main.indexOf('stripSensitiveParamsFromUrl();');
     assert.ok(strip > 0, 'main.ts must call stripSensitiveParamsFromUrl()');
-    assert.ok(strip < main.indexOf('void initAnalytics();'));
+    assert.ok(strip < main.indexOf('void initAnalytics('));
     assert.ok(strip < main.indexOf('initVercelAnalytics();'));
     assert.ok(strip < main.indexOf('initDebugBearRum();'));
   });

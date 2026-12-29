@@ -5,7 +5,9 @@
  * Supports an optional 3D globe mode (globe.gl) selectable from Settings.
  */
 import { isMobileDevice } from '@/utils';
+import { capEarthquakesForMobile, capIranEventsForMobile } from '@/config/map-density-caps';
 import type { UkmtoMapIncident } from '../../shared/ukmto-incidents';
+import type { CyberIncident } from '../../shared/cyber-incidents';
 import type { ListUkmtoIncidentsResponse } from '@/generated/client/worldmonitor/maritime/v1/service_client';
 import './ukmto-incidents.css';
 import '../styles/reservoir-levels.css';
@@ -82,11 +84,12 @@ import type { ScenarioVisualState, ScenarioResult } from '@/config/scenario-temp
 import { getAuthState } from '@/services/auth-state';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { trackGateHit } from '@/services/analytics';
-import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 
 export type { ScenarioVisualState, ScenarioResult };
 
-export type TimeRange = '1h' | '6h' | '24h' | '48h' | '7d' | 'all';
+import type { TimeRange } from '@/utils/time-range';
+import type { LayerFeedCap } from '@/utils/layer-truncation-badge';
+export type { TimeRange } from '@/utils/time-range';
 export type MapView = 'global' | 'america' | 'mena' | 'eu' | 'asia' | 'latam' | 'africa' | 'oceania';
 
 type PendingCenter = { lat: number; lon: number; zoom?: number; actionToken?: number };
@@ -136,6 +139,10 @@ function loadMapLibreCss(): Promise<unknown> {
   return mapLibreCssPromise;
 }
 
+// Protects the dashboard's first paint. The map embed (`chrome: false`) shows
+// only the map, so it skips this delay. In a cross-site iframe Chrome also holds
+// an idle callback requested after load until its timeout, so waiting there costs
+// both.
 const DECK_RENDERER_VISIBLE_IDLE_DELAY_MS = 3_500;
 const DECK_RENDERER_IDLE_TIMEOUT_MS = 5_000;
 const DECK_RENDERER_NO_OBSERVER_DELAY_MS = 4_500;
@@ -230,8 +237,20 @@ export class MapContainer {
   private rendererInitToken = 0;
   private viewportActionToken = 0;
   private humanViewportInteractionToken = 0;
+  private mapSurfaceGestureToken = 0;
+  private surfacePointerStart: { x: number; y: number } | null = null;
   private readonly invalidateViewportAuthority = (): void => {
     this.markHumanViewportInteraction();
+  };
+  private readonly trackSurfacePointerDown = (event: PointerEvent): void => {
+    this.surfacePointerStart = (event.target as Element | null)?.tagName === 'CANVAS'
+      ? { x: event.clientX, y: event.clientY }
+      : null;
+  };
+  private readonly trackSurfacePointerUp = (event: PointerEvent): void => {
+    const start = this.surfacePointerStart;
+    this.surfacePointerStart = null;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) this.mapSurfaceGestureToken += 1;
   };
   private rendererReady = false;
   private rendererInitError: Error | null = null;
@@ -292,6 +311,7 @@ export class MapContainer {
   private cachedMilitaryVesselClusters: MilitaryVesselCluster[] | null = null;
   private cachedNaturalEvents: NaturalEvent[] | null = null;
   private cachedFires: FireMarker[] | null = null;
+  private cachedFiresFeed: { sent: number; total: number } | undefined;
   private cachedTechEvents: TechEventMarker[] | null = null;
   private cachedUcdpEvents: UcdpGeoEvent[] | null = null;
   private cachedDisplacementFlows: DisplacementFlow[] | null = null;
@@ -304,6 +324,7 @@ export class MapContainer {
   private cachedSatellites: SatellitePosition[] | null = null;
   private cachedDiseaseOutbreaks: DiseaseOutbreakItem[] | null = null;
   private cachedCyberThreats: CyberThreat[] | null = null;
+  private cachedCyberIncidents: CyberIncident[] | null = null;
   private cachedIranEvents: IranEvent[] | null = null;
   private cachedNewsLocations: NewsLocationMarker[] | null = null;
   private cachedPositiveEvents: PositiveGeoEvent[] | null = null;
@@ -323,6 +344,7 @@ export class MapContainer {
   private cachedWebcams: Array<WebcamEntry | WebcamCluster> | null = null;
   private cachedTrafficAnomalies: ProtoTrafficAnomaly[] | null = null;
   private cachedDdosLocations: DdosLocationHit[] | null = null;
+  private cachedDdosLayer7Locations: DdosLocationHit[] | null = null;
   private cachedChokepointData: GetChokepointStatusResponse | null | undefined;
   private cachedChinaCorridorSelection: ChinaCorridorControlTower | null = null;
   private emergencyLayer: AircraftEmergencyLayer;
@@ -362,6 +384,9 @@ export class MapContainer {
     this.container.addEventListener('wheel', this.invalidateViewportAuthority, { passive: true });
     this.container.addEventListener('touchstart', this.invalidateViewportAuthority, { passive: true });
     this.container.addEventListener('keydown', this.invalidateViewportAuthority);
+    this.container.addEventListener('pointerdown', this.trackSurfacePointerDown, { passive: true });
+    this.container.addEventListener('pointerup', this.trackSurfacePointerUp, { passive: true });
+    this.container.addEventListener('pointercancel', this.trackSurfacePointerUp, { passive: true });
 
     if (this.initialState.layers) {
       const layers = sanitizeResilienceScoreForRenderer(this.initialState.layers, this.useDeckGL);
@@ -461,6 +486,11 @@ export class MapContainer {
 
   private hasActiveRenderer(): boolean {
     return Boolean(this.globeMap || this.deckGLMap || this.svgMap);
+  }
+
+  /** True while the last renderer initialization ended without any loaded renderer. */
+  public hasRendererFailed(): boolean {
+    return this.rendererInitError !== null && !this.hasActiveRenderer();
   }
 
   private isChokepointRendererReady(): boolean {
@@ -638,7 +668,7 @@ export class MapContainer {
         visibleDelayId = window.setTimeout(() => {
           visibleDelayId = null;
           requestIdle();
-        }, DECK_RENDERER_VISIBLE_IDLE_DELAY_MS);
+        }, this.chrome ? DECK_RENDERER_VISIBLE_IDLE_DELAY_MS : 0);
       };
 
       cancelDemand = cancel;
@@ -727,7 +757,8 @@ export class MapContainer {
     this.useDeckGL = false;
     const fallbackToken = ++this.rendererInitToken;
     this.showRendererShell('svg');
-    void this.initSvgMap('[MapContainer] Initializing SVG map (globe fallback mode)', fallbackToken);
+    void this.initSvgMap('[MapContainer] Initializing SVG map (globe fallback mode)', fallbackToken)
+      .catch((error: unknown) => this.failSvgRendererInit(fallbackToken, error));
   }
 
   private handleDeckGLRuntimeFailure(token: number, error: unknown): void {
@@ -746,22 +777,30 @@ export class MapContainer {
     this.useDeckGL = false;
     const fallbackToken = ++this.rendererInitToken;
     this.showRendererShell('svg');
-    void this.initSvgMap('[MapContainer] Initializing SVG map (DeckGL runtime fallback)', fallbackToken).catch((error: unknown) => {
-      if (!this.isCurrentRendererInit(fallbackToken)) return;
-      this.rendererInitError = error instanceof Error ? error : new Error(String(error));
-      console.warn('[MapContainer] SVG fallback initialization failed', this.rendererInitError);
-      try {
-        this.svgMap?.destroy();
-      } catch (destroyError) {
-        console.warn('[MapContainer] Partial SVG teardown failed', destroyError);
-      }
-      this.svgMap = null;
-      this.prepareRendererDom('svg-mode');
-      this.container.textContent = t('common.unavailable');
-      const waiters = Array.from(this.rendererReadyWaiters);
-      this.rendererReadyWaiters.clear();
-      for (const waiter of waiters) waiter.reject(this.rendererInitError);
-    });
+    void this.initSvgMap('[MapContainer] Initializing SVG map (DeckGL runtime fallback)', fallbackToken)
+      .catch((error: unknown) => this.failSvgRendererInit(fallbackToken, error));
+  }
+
+  /**
+   * The SVG map is the last renderer: when it cannot load (its chunk fetch
+   * failed), show the unavailable state and settle readiness callers instead
+   * of leaving the shell up and the rejection unhandled.
+   */
+  private failSvgRendererInit(token: number, error: unknown): void {
+    if (!this.isCurrentRendererInit(token)) return;
+    this.rendererInitError = error instanceof Error ? error : new Error(String(error));
+    console.warn('[MapContainer] SVG map initialization failed', this.rendererInitError);
+    try {
+      this.svgMap?.destroy();
+    } catch (destroyError) {
+      console.warn('[MapContainer] Partial SVG teardown failed', destroyError);
+    }
+    this.svgMap = null;
+    this.prepareRendererDom('svg-mode');
+    this.container.textContent = t('common.unavailable');
+    const waiters = Array.from(this.rendererReadyWaiters);
+    this.rendererReadyWaiters.clear();
+    for (const waiter of waiters) waiter.reject(this.rendererInitError);
   }
 
   private async createDeckGLMap(token: number): Promise<void> {
@@ -808,6 +847,14 @@ export class MapContainer {
 
   private async init(): Promise<void> {
     const token = ++this.rendererInitToken;
+    try {
+      await this.initRenderer(token);
+    } catch (error) {
+      this.failSvgRendererInit(token, error);
+    }
+  }
+
+  private async initRenderer(token: number): Promise<void> {
     this.rendererInitError = null;
     this.rendererReady = false;
     this.showRendererShell(this.getPendingRendererKind());
@@ -868,7 +915,12 @@ export class MapContainer {
       this.useDeckGL = this.shouldUseDeckGL();
       const layers = sanitizeResilienceScoreForRenderer(snapshot.layers, this.useDeckGL);
       this.initialState = layers === snapshot.layers ? snapshot : { ...snapshot, layers };
-      this.pendingCenter = center ? { ...center, zoom: snapshot.zoom } : null;
+      this.pendingCenter = center
+        ? {
+            ...center,
+            zoom: snapshot.zoom <= 1.05 && snapshot.view === 'global' ? 1.5 : snapshot.zoom,
+          }
+        : null;
       // Cancel any pending deck demand gate from a prior flat init before
       // re-initializing, mirroring destroyFlatMap(), so a stale gate can't abort
       // the new init during the afterFirstPaint() window.
@@ -881,7 +933,10 @@ export class MapContainer {
 
   private rehydrateActiveMap(): void {
     // A renderer built while a lookup holds the zoom comes up held too; one built with no cap needs nothing.
-    if (this.useDeckGL && this.zoomCap != null) this.deckGLMap?.setZoomCap(this.zoomCap);
+    if (this.zoomCap != null) {
+      if (this.useDeckGL) this.deckGLMap?.setZoomCap(this.zoomCap);
+      if (this.useGlobe) this.globeMap?.setZoomCap(this.zoomCap);
+    }
     // 1. Re-wire callbacks (through own public methods for adapter safety)
     if (this.cachedOnStateChanged) this.onStateChanged(this.cachedOnStateChanged);
     if (this.cachedOnLayerChange) this.setOnLayerChange(this.cachedOnLayerChange);
@@ -915,7 +970,7 @@ export class MapContainer {
     if (this.useDeckGL && this.cachedNotamAirspace.length) this.deckGLMap?.setNotamAirspace(this.cachedNotamAirspace);
     if (this.cachedMilitaryVessels) this.setMilitaryVessels(this.cachedMilitaryVessels, this.cachedMilitaryVesselClusters ?? []);
     if (this.cachedNaturalEvents) this.setNaturalEvents(this.cachedNaturalEvents);
-    if (this.cachedFires) this.setFires(this.cachedFires);
+    if (this.cachedFires) this.setFires(this.cachedFires, this.cachedFiresFeed);
     if (this.cachedTechEvents) this.setTechEvents(this.cachedTechEvents);
     if (this.cachedUcdpEvents) this.setUcdpEvents(this.cachedUcdpEvents);
     if (this.cachedDisplacementFlows) this.setDisplacementFlows(this.cachedDisplacementFlows);
@@ -932,6 +987,7 @@ export class MapContainer {
     if (this.cachedSatellites) this.setSatellites(this.cachedSatellites);
     if (this.cachedDiseaseOutbreaks) this.setDiseaseOutbreaks(this.cachedDiseaseOutbreaks);
     if (this.cachedCyberThreats) this.setCyberThreats(this.cachedCyberThreats);
+    if (this.cachedCyberIncidents) this.setCyberIncidents(this.cachedCyberIncidents);
     if (this.cachedIranEvents) this.setIranEvents(this.cachedIranEvents);
     if (this.cachedNewsLocations) this.setNewsLocations(this.cachedNewsLocations);
     if (this.cachedPositiveEvents) this.setPositiveEvents(this.cachedPositiveEvents);
@@ -947,7 +1003,9 @@ export class MapContainer {
     if (this.cachedEscalationFlights && this.cachedEscalationVessels) this.updateMilitaryForEscalation(this.cachedEscalationFlights, this.cachedEscalationVessels);
     if (this.cachedImageryScenes) this.setImageryScenes(this.cachedImageryScenes);
     if (this.cachedTrafficAnomalies) this.setTrafficAnomalies(this.cachedTrafficAnomalies);
-    if (this.cachedDdosLocations) this.setDdosLocations(this.cachedDdosLocations);
+    if (this.cachedDdosLocations || this.cachedDdosLayer7Locations) {
+      this.setDdosLocations(this.cachedDdosLocations ?? [], this.cachedDdosLayer7Locations ?? []);
+    }
     if (this.cachedChokepointData !== undefined) this.setChokepointData(this.cachedChokepointData);
     if (this.cachedChinaCorridorSelection) {
       const supported = this.applyChinaCorridorSelection(this.cachedChinaCorridorSelection);
@@ -1006,8 +1064,18 @@ export class MapContainer {
     return this.humanViewportInteractionToken;
   }
 
+  /** Counts drags across the map surface; taps and in-map control clicks leave it unchanged. */
+  public getMapSurfaceGestureToken(): number {
+    return this.mapSurfaceGestureToken;
+  }
+
   private markHumanViewportInteraction(): void {
     this.humanViewportInteractionToken += 1;
+  }
+
+  /** The latest programmatic move's token. Renderer settling and auto-rotation do not change it. */
+  public getViewportActionToken(): number {
+    return this.viewportActionToken;
   }
 
   /** False once a later programmatic move (search, panel link, agent) has superseded the one that returned `viewportActionToken`. */
@@ -1159,12 +1227,13 @@ export class MapContainer {
   }
 
   /**
-   * Caps how far the flat map zooms in, or lifts the cap with null. Only the flat map fetches viewport-sized basemap tiles;
-   * the globe draws fixed textures and the SVG map one country topology, so neither needs a cap.
+   * Caps how far the map zooms in, or lifts the cap with null. The flat map fetches viewport-sized basemap tiles; the globe
+   * caps lower still, at the zoom its fixed textures hold. The SVG map draws one country topology, so it needs no cap.
    */
   public capZoom(max: number | null): void {
     this.zoomCap = max;
     this.deckGLMap?.setZoomCap(max);
+    this.globeMap?.setZoomCap(max);
   }
 
   /** Where (lat, lon) is drawn in client coordinates, or null when the renderer cannot say or it faces away. */
@@ -1237,7 +1306,14 @@ export class MapContainer {
 
   public setEarthquakes(earthquakes: Earthquake[], options: { replaceEmpty?: boolean } = {}): void {
     this.cachedEarthquakes = earthquakes;
-    if (this.useGlobe) { this.globeMap?.setEarthquakes(earthquakes); return; }
+    // The globe is reachable on a phone through a saved renderer preference,
+    // independently of isMobile, so it has to apply the same density cap the
+    // SVG renderer applies internally (#4545). The cache above keeps the full
+    // set, so switching to a desktop renderer restores every marker.
+    if (this.useGlobe) {
+      this.globeMap?.setEarthquakes(this.isMobile ? capEarthquakesForMobile(earthquakes) : earthquakes);
+      return;
+    }
     if (this.useDeckGL) { this.deckGLMap?.setEarthquakes(earthquakes); } else { this.svgMap?.setEarthquakes(earthquakes, options); }
   }
 
@@ -1288,10 +1364,11 @@ export class MapContainer {
     if (this.useDeckGL) { this.deckGLMap?.setTrafficAnomalies(anomalies); }
   }
 
-  public setDdosLocations(hits: DdosLocationHit[]): void {
+  public setDdosLocations(hits: DdosLocationHit[], layer7Hits: DdosLocationHit[] = []): void {
     this.cachedDdosLocations = hits;
-    if (this.useGlobe) { this.globeMap?.setDdosLocations(hits); return; }
-    if (this.useDeckGL) { this.deckGLMap?.setDdosLocations(hits); }
+    this.cachedDdosLayer7Locations = layer7Hits;
+    if (this.useGlobe) { this.globeMap?.setDdosLocations(hits, layer7Hits); return; }
+    if (this.useDeckGL) { this.deckGLMap?.setDdosLocations(hits, layer7Hits); }
   }
 
   public setAisData(disruptions: AisDisruptionEvent[], density: AisDensityZone[]): void {
@@ -1409,13 +1486,18 @@ export class MapContainer {
     if (this.useDeckGL) { this.deckGLMap?.setNaturalEvents(events); } else { this.svgMap?.setNaturalEvents(events); }
   }
 
-  public setFires(fires: FireMarker[]): void {
+  /** `feed` counts detections the feed sent against its pre-cap total; when it sent fewer, the layer row discloses the cap. */
+  public setFires(fires: FireMarker[], feed?: { sent: number; total: number }): void {
     this.cachedFires = fires;
-    if (this.useGlobe) { this.globeMap?.setFires(fires); return; }
+    this.cachedFiresFeed = feed;
+    const feedCap: LayerFeedCap | null = feed && feed.total > feed.sent
+      ? { sent: feed.sent, total: feed.total, items: 'fire detections', ranking: 'suspected explosions first, then by confidence, brightness and fire power, with places kept for Canadian agency fires' }
+      : null;
+    if (this.useGlobe) { this.globeMap?.setFires(fires, feedCap); return; }
     if (this.useDeckGL) {
-      this.deckGLMap?.setFires(fires);
+      this.deckGLMap?.setFires(fires, feedCap);
     } else {
-      this.svgMap?.setFires(fires);
+      this.svgMap?.setFires(fires, feedCap);
     }
   }
 
@@ -1516,6 +1598,13 @@ export class MapContainer {
     if (this.useDeckGL) this.deckGLMap?.setDiseaseOutbreaks(outbreaks);
   }
 
+  /** Drawn by DeckGL and the globe; the SVG fallback has no renderer for this layer. */
+  public setCyberIncidents(incidents: CyberIncident[]): void {
+    this.cachedCyberIncidents = incidents;
+    if (this.useGlobe) this.globeMap?.setCyberIncidents(incidents);
+    else if (this.useDeckGL) this.deckGLMap?.setCyberIncidents(incidents);
+  }
+
   public setCyberThreats(threats: CyberThreat[]): void {
     this.cachedCyberThreats = threats;
     if (this.useGlobe) { this.globeMap?.setCyberThreats(threats); return; }
@@ -1528,7 +1617,12 @@ export class MapContainer {
 
   public setIranEvents(events: IranEvent[]): void {
     this.cachedIranEvents = events;
-    if (this.useGlobe) { this.globeMap?.setIranEvents(events); return; }
+    // Same reason as setEarthquakes: the globe path is not covered by the SVG
+    // renderer's internal cap (#4545).
+    if (this.useGlobe) {
+      this.globeMap?.setIranEvents(this.isMobile ? capIranEventsForMobile(events) : events);
+      return;
+    }
     if (this.useDeckGL) {
       this.deckGLMap?.setIranEvents(events);
     } else {
@@ -1953,8 +2047,7 @@ export class MapContainer {
     this.cachedOnMapContextMenu = callback;
     if (this.useGlobe) { this.globeMap?.setOnMapContextMenu(callback); return; }
     if (this.useDeckGL) { this.deckGLMap?.setOnMapContextMenu(callback); return; }
-    // The flat SVG map gains its menu with the point lookup, so it stays unchanged while the lookup is dark.
-    if (ORBITAL_WATCH_ENABLED) this.svgMap?.setOnMapContextMenu(callback);
+    this.svgMap?.setOnMapContextMenu(callback);
   }
 
   /** Puts a control below the zoom buttons of whichever renderer is active, across renderer switches. */
@@ -1971,6 +2064,7 @@ export class MapContainer {
   }
 
   public fitCountry(code: string): void {
+    ++this.viewportActionToken;
     if (this.useGlobe) { this.globeMap?.fitCountry(code); return; }
     if (this.useDeckGL) {
       this.deckGLMap?.fitCountry(code);
@@ -2216,6 +2310,9 @@ export class MapContainer {
     this.container.removeEventListener('wheel', this.invalidateViewportAuthority);
     this.container.removeEventListener('touchstart', this.invalidateViewportAuthority);
     this.container.removeEventListener('keydown', this.invalidateViewportAuthority);
+    this.container.removeEventListener('pointerdown', this.trackSurfacePointerDown);
+    this.container.removeEventListener('pointerup', this.trackSurfacePointerUp);
+    this.container.removeEventListener('pointercancel', this.trackSurfacePointerUp);
     this.rendererReady = false;
     const rendererReadyWaiters = Array.from(this.rendererReadyWaiters);
     this.rendererReadyWaiters.clear();
@@ -2276,6 +2373,7 @@ export class MapContainer {
     this.cachedSatellites = null;
     this.cachedDiseaseOutbreaks = null;
     this.cachedCyberThreats = null;
+    this.cachedCyberIncidents = null;
     this.cachedIranEvents = null;
     this.cachedNewsLocations = null;
     this.cachedPositiveEvents = null;
@@ -2290,6 +2388,7 @@ export class MapContainer {
     this.cachedImageryScenes = null;
     this.cachedTrafficAnomalies = null;
     this.cachedDdosLocations = null;
+    this.cachedDdosLayer7Locations = null;
     this.cachedChokepointData = undefined;
     this.cachedChinaCorridorSelection = null;
     this.pendingCenter = null;

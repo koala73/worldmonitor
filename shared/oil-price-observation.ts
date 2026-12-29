@@ -59,6 +59,6 @@ export function oilTapeMaxAgeMs(priceBasis: string | undefined, now = Date.now()
   return now - cutoff + FUTURES_MAX_AGE_MS;
 }
 
-export function isCrudeOilTicker(symbol: string): boolean {
-  return symbol === 'BZ=F' || symbol === 'CL=F';
+export function isEnergyFuturesTicker(symbol: string): boolean {
+  return symbol === 'BZ=F' || symbol === 'CL=F' || symbol === 'NG=F';
 }

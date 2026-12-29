@@ -1,10 +1,13 @@
 # answerrank config for the weekly AI-answer snapshot (scripts/seo-answerrank-collect.mjs).
 #
 # The questions and the product profile are fixed (inputs/queries.json and
-# inputs/profile.json) so weekly runs stay comparable. The 13 questions are
-# third-party wording copied from HN, Reddit and Search Console on 2026-10-18,
-# not written by us. Changing this file, the questions or the profile changes the
-# inputs digest, and the next snapshot starts a new comparison series.
+# inputs/profile.json) so weekly runs stay comparable. The original 13 questions
+# (t01-t13) were copied from HN, Reddit and Search Console on 2026-10-18; t14-t18
+# were added on 2026-12-01 from validated buyer-word discovery prompts (MCP,
+# Telegram alerts, solo-investor multi-domain map, transparent-pricing API, and
+# country-risk/sanctions); t19-t24 track the #11509 answer-page prompts.
+# Changing this file, the questions or the profile changes the inputs digest,
+# and the next snapshot starts a new comparison series.
 #
 # Model names use LiteLLM's provider/model format. Keys come from the
 # environment: OPENROUTER_API_KEY, ANTHROPIC_API_KEY, EXA_API_KEY.
@@ -17,7 +20,7 @@ target:
   max_pages: 6
 
 queries:
-  count: 13
+  count: 24
   intents: [category, problem, alternatives, evaluation, how-to]
   language: English
   extra: []

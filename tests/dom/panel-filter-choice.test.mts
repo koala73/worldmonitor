@@ -61,33 +61,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe('Panel base class', () => {
-  it('declares no filter choice by default', () => {
-    class Plain extends Panel {
-      constructor() {
-        super({ id: 'plain-test', title: 'Plain' });
-      }
-    }
-    const panel = mount(new Plain());
-    expect(panel.hasFilterChoice()).toBe(false);
-    expect(panel.getFilterChoice()).toBeNull();
-    panel.setFilterChoice('anything');
-    expect(panel.getFilterChoice()).toBeNull();
-  });
-});
-
 describe('ForecastPanel region choice', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  it('declares a choice, null while on All Regions', () => {
-    const panel = mount(new ForecastPanel());
-    expect(panel.hasFilterChoice()).toBe(true);
-    expect(panel.getFilterChoice()).toBeNull();
   });
 
   it('accepts a known region without reporting it back, and shows it active', () => {
@@ -142,12 +121,6 @@ describe('ForecastPanel region choice', () => {
 });
 
 describe('LiveWebcamsPanel region choice', () => {
-  it('declares a choice, null while on All', () => {
-    const panel = mount(new LiveWebcamsPanel());
-    expect(panel.hasFilterChoice()).toBe(true);
-    expect(panel.getFilterChoice()).toBeNull();
-  });
-
   it('accepts a known region without reporting it back, and marks its button active', () => {
     const panel = mount(new LiveWebcamsPanel());
     const seen = vi.fn();

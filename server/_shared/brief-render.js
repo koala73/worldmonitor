@@ -143,6 +143,7 @@ const ALLOWED_DIGEST_KEYS = new Set([
 ]);
 const ALLOWED_NUMBERS_KEYS = new Set(['clusters', 'multiSource', 'surfaced']);
 const ALLOWED_THREAD_KEYS = new Set(['tag', 'teaser']);
+const ALLOWED_LOCALIZED_THREAD_KEYS = new Set([...ALLOWED_THREAD_KEYS, 'lang']);
 const ALLOWED_STORY_KEYS = new Set([
   'category',
   'country',
@@ -158,6 +159,9 @@ const ALLOWED_STORY_KEYS = new Set([
   'clusterId',
   'whyMatters',
 ]);
+// A v5 story that could not be translated stays in English and says so with
+// `lang: 'en'`, and so does a thread made from it.
+const ALLOWED_LOCALIZED_STORY_KEYS = new Set([...ALLOWED_STORY_KEYS, 'lang']);
 
 // Closed list of URL schemes we will interpolate into `href=`. A source
 // record with an unknown scheme is a composer bug, not something to
@@ -329,7 +333,8 @@ export function assertBriefEnvelope(envelope) {
   digest.threads.forEach((t, i) => {
     if (!isObject(t)) throw new Error(`envelope.data.digest.threads[${i}] must be an object`);
     const th = /** @type {Record<string, unknown>} */ (t);
-    assertNoExtraKeys(th, ALLOWED_THREAD_KEYS, `envelope.data.digest.threads[${i}]`);
+    assertNoExtraKeys(th, isLocalized ? ALLOWED_LOCALIZED_THREAD_KEYS : ALLOWED_THREAD_KEYS, `envelope.data.digest.threads[${i}]`);
+    if (th.lang !== undefined && th.lang !== 'en') throw new Error(`envelope.data.digest.threads[${i}].lang, when present, must be "en"`);
     if (!isNonEmptyString(th.tag)) throw new Error(`envelope.data.digest.threads[${i}].tag must be a non-empty string`);
     if (!isNonEmptyString(th.teaser)) throw new Error(`envelope.data.digest.threads[${i}].teaser must be a non-empty string`);
   });
@@ -347,7 +352,8 @@ export function assertBriefEnvelope(envelope) {
   data.stories.forEach((s, i) => {
     if (!isObject(s)) throw new Error(`envelope.data.stories[${i}] must be an object`);
     const st = /** @type {Record<string, unknown>} */ (s);
-    assertNoExtraKeys(st, ALLOWED_STORY_KEYS, `envelope.data.stories[${i}]`);
+    assertNoExtraKeys(st, isLocalized ? ALLOWED_LOCALIZED_STORY_KEYS : ALLOWED_STORY_KEYS, `envelope.data.stories[${i}]`);
+    if (st.lang !== undefined && st.lang !== 'en') throw new Error(`envelope.data.stories[${i}].lang, when present, must be "en"`);
     for (const field of /** @type {const} */ (['category', 'country', 'headline', 'description', 'source', 'whyMatters'])) {
       if (!isNonEmptyString(st[field])) {
         throw new Error(`envelope.data.stories[${i}].${field} must be a non-empty string`);
@@ -513,6 +519,17 @@ function bidiRun(html, lang) {
   return isRtlLanguage(lang) ? `<bdi>${html}</bdi>` : html;
 }
 
+/**
+ * Attributes for an element that holds English text inside a page in another
+ * language, or '' when `item` is in the page's own language.
+ * @param {{ lang?: 'en' }} item a story or thread
+ * @param {string} lang the page language
+ */
+function englishAttrs(item, lang) {
+  if (item.lang !== 'en' || lang === 'en') return '';
+  return ' lang="' + escapeHtml(htmlLangFor(item.lang)) + '"' + (isRtlLanguage(lang) ? ' dir="ltr"' : '');
+}
+
 /** Plain-text left-to-right isolate (U+2066 … U+2069) for interpolated values in RTL strings. */
 function ltrText(value, lang) {
   return isRtlLanguage(lang) ? `\u2066${value}\u2069` : value;
@@ -655,7 +672,7 @@ function renderDigestThreadsPage({
   const rows = threads
     .map(
       (t) =>
-        '<p class="thread">' +
+        `<p class="thread"${englishAttrs(t, lang)}>` +
         `<span class="tag">${escapeHtml(t.tag)} —</span>` +
         `${escapeHtml(t.teaser)}` +
         '</p>',
@@ -776,25 +793,26 @@ function renderStoryPage({ story, rank, palette, pageIndex, totalPages, issueDat
   const sourceBlock = story.sourceUrl
     ? `<a class="source-link" href="${escapeHtml(buildTrackedSourceUrl(story.sourceUrl, issueDate, rank))}" target="_blank" rel="noopener noreferrer"${dataAttrs}>${escapeHtml(story.source)}</a>`
     : escapeHtml(story.source);
+  const english = englishAttrs(story, lang);
   return (
     `<section class="page story ${palette}">` +
     '<div class="left">' +
     `<div class="rank-ghost">${pad2(rank)}</div>` +
     '<div class="left-content">' +
     '<div class="tag-row">' +
-    `<span class="tag">${escapeHtml(story.category)}</span>` +
+    `<span class="tag"${english}>${escapeHtml(story.category)}</span>` +
     `<span class="tag">${bidiRun(escapeHtml(story.country), lang)}</span>` +
     `<span class="tag${threatClass}">${escapeHtml(threatLabel)}</span>` +
     '</div>' +
-    `<h3>${escapeHtml(story.headline)}</h3>` +
-    `<p class="desc">${escapeHtml(story.description)}</p>` +
+    `<h3${english}>${escapeHtml(story.headline)}</h3>` +
+    `<p class="desc"${english}>${escapeHtml(story.description)}</p>` +
     `<div class="source">${escapeHtml(briefT(lang, 'mag.source'))} · ${bidiRun(sourceBlock, lang)}</div>` +
     '</div>' +
     '</div>' +
     '<div class="right">' +
     '<div class="callout">' +
     `<div class="label">${escapeHtml(briefT(lang, 'mag.whyImportant'))}</div>` +
-    `<p class="note">${escapeHtml(story.whyMatters)}</p>` +
+    `<p class="note"${english}>${escapeHtml(story.whyMatters)}</p>` +
     '</div>' +
     '</div>' +
     '<div class="logo-chrome">' +
@@ -882,6 +900,8 @@ const STYLE_BLOCK = `<style>
     --pager-pad-y: 0.9vh;
     --pager-dot: 9px;
     --pager-band: calc(var(--pager-bottom) + 2 * var(--pager-pad-y) + var(--pager-dot) + 2vh);
+    --share-top: max(10px, 1.5vh);
+    --share-band: calc(var(--share-top) + 40px);
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body {
@@ -1181,6 +1201,14 @@ const STYLE_BLOCK = `<style>
     font-size: max(11px, 0.85vw);
     letter-spacing: 0.2em; opacity: 0.55;
   }
+  body.has-share .page {
+    border-top: var(--share-band) solid transparent;
+    padding-top: max(8px, calc(6vh - var(--share-band)));
+  }
+  body.has-share .cover.back { padding-top: 0; padding-bottom: 6vh; }
+  body.has-share .cover.back .hero { margin: auto 0; }
+  body.has-share .cover.back .meta-bottom { position: static; margin-top: 2vh; padding: 0; }
+  body.has-share .page-number { top: max(4px, calc(5vh - var(--share-band))); }
   @media (max-width: 640px) {
     .page { padding: 5vh 6vw 8vh; }
     .digest { padding-bottom: max(0px, calc(8vh - var(--pager-band))); }
@@ -1195,6 +1223,9 @@ const STYLE_BLOCK = `<style>
       gap: 1vh; padding-inline-end: 22vw;
     }
     .page-number { top: 4vh; inset-inline-end: 5vw; opacity: 0.6; }
+    body.has-share .page { padding-top: max(8px, calc(5vh - var(--share-band))); }
+    body.has-share .cover.back { padding-top: 0; }
+    body.has-share .page-number { top: max(4px, calc(4vh - var(--share-band))); }
     .digest h2 { font-size: 10vw; max-width: 22ch; margin-bottom: 4vh; }
     .digest blockquote {
       font-size: max(17px, 4.6vw); line-height: 1.35;
@@ -1235,7 +1266,7 @@ const STYLE_BLOCK = `<style>
      authenticated /api/brief/share-url endpoint). */
   .wm-share {
     position: fixed;
-    top: 3vh; inset-inline-end: 3vw;
+    top: var(--share-top); inset-inline-end: 4vw;
     z-index: 30;
     display: inline-flex; align-items: center; gap: 0.5em;
     padding: 0.55em 1em;
@@ -1244,7 +1275,8 @@ const STYLE_BLOCK = `<style>
     border: 1px solid rgba(242, 237, 228, 0.25);
     border-radius: 999px;
     font-family: 'IBM Plex Mono', monospace;
-    font-size: max(11px, 0.8vw);
+    font-size: clamp(11px, 0.8vw, 14px);
+    line-height: 1.2;
     letter-spacing: 0.18em;
     text-transform: uppercase;
     cursor: pointer;
@@ -1256,6 +1288,9 @@ const STYLE_BLOCK = `<style>
   .wm-share[data-state="sharing"] { opacity: 0.6; cursor: progress; }
   .wm-share[data-state="copied"]::after { content: ' \u00b7 copied'; opacity: 0.75; }
   .wm-share[data-state="error"]::after { content: ' \u00b7 error'; opacity: 0.75; color: #ff9b9b; }
+  @media (max-width: 640px) {
+    .wm-share { inset-inline-end: 5vw; }
+  }
 
   /* ── Public view: Subscribe banner ─────────────────────────────── */
   .wm-public-strip {
@@ -1307,6 +1342,11 @@ const STYLE_BLOCK = `<style>
   /* Arabic script joins its letters; any tracking breaks the joins. */
   [dir="rtl"] .digest h2, [dir="rtl"] .story h3 {
     letter-spacing: normal;
+  }
+  /* A story left in English: its headline and text share one left edge. */
+  [dir="rtl"] .story h3[dir="ltr"], [dir="rtl"] .story .desc[dir="ltr"] {
+    margin-left: 0;
+    margin-right: auto;
   }
 </style>`;
 
@@ -1832,7 +1872,7 @@ export function renderBriefMagazine(envelope, options = {}) {
     STYLE_BLOCK +
     fonts.style +
     '</head>' +
-    '<body>' +
+    (shareUrl ? '<body class="has-share">' : '<body>') +
     LOGO_SYMBOL +
     publicStripHtml +
     shareButtonHtml +

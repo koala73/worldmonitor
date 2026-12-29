@@ -177,3 +177,118 @@ curl -s https://worldmonitor.app/mcp \
 ```
 
 </CodeGroup>
+
+### `list_investigations`
+
+列出公开的活跃调查，包含经验证的证据主张、双面论点与零假设摘要、预测概率及可证伪触发线截止时间。
+
+**参数（工具专用）：**
+
+| 名称 | 类型 | 说明 |
+|------|------|------|
+| `status` | string | 可选生命周期状态筛选：`active`、`tripwire_triggered`、`tripwire_expired`、`resolved_true`、`resolved_false`、`resolution_deferred`、`retracted`。 |
+| `country_code` | string | 可选 ISO 3166-1 alpha-2 国家代码（例如 `EG`、`US`）。 |
+| `limit` | integer | 最多返回的调查数（1–100，默认 25）。 |
+
+- **API 端点：** `GET /api/investigations/v1/list-investigations`
+- **访问权限：** `subscription` — 需要付费或 API 方案。
+
+### `get_investigation`
+
+按 `investigation_id` 获取单条活跃调查的公开档案，包括论点与零假设证据引用、触发线状态、关联的零日传感器摘要、Brier 校准基线以及人工/智能体投票统计。
+
+**参数（工具专用）：**
+
+| 名称 | 类型 | 说明 |
+|------|------|------|
+| `investigation_id` | string | 必填公开调查标识符（例如 `inv-suez-ais-2026`）。 |
+
+- **API 端点：** `GET /api/investigations/v1/get-investigation`
+- **访问权限：** `subscription` — 需要付费或 API 方案。
+
+### `list_zero_day_sensors`
+
+列出声明式零日传感器的脱敏运行健康摘要，展示来源主机域名、格式、轮询周期、生命周期状态与隔离错误码，不暴露原始路径或凭据。
+
+**参数（工具专用）：**
+
+| 名称 | 类型 | 说明 |
+|------|------|------|
+| `status` | string | 可选状态筛选：`discovered`、`dry_run_validating`、`shadow_running`、`active`、`quarantined`、`retired`。 |
+| `limit` | integer | 最多返回的传感器数（1–100，默认 25）。 |
+
+- **API 端点：** `GET /api/investigations/v1/list-zero-day-sensors`
+- **访问权限：** `subscription` — 需要付费或 API 方案。
+
+### `get_sensor_health`
+
+按 `sensor_id` 获取单个声明式零日传感器的脱敏运行健康遥测，包括主机域名、轮询间隔、失败次数和隔离原因。
+
+**参数（工具专用）：**
+
+| 名称 | 类型 | 说明 |
+|------|------|------|
+| `sensor_id` | string | 必填公开声明式传感器标识符。 |
+
+- **API 端点：** `GET /api/investigations/v1/get-sensor-health`
+- **访问权限：** `subscription` — 需要付费或 API 方案。
+
+### `pin_investigation`
+
+在已认证账户工作区中固定或取消固定公开的活跃调查。需要 OAuth 权限范围 `mcp:write` 或用户绑定密钥。
+
+**参数（工具专用）：**
+
+| 名称 | 类型 | 说明 |
+|------|------|------|
+| `investigation_id` | string | 必填公开调查标识符。 |
+| `pinned` | boolean | `true` 表示固定，`false` 表示取消固定。 |
+| `variant` | string | 可选仪表板变体（`full`、`tech`、`finance`、`commodity`、`energy`、`happy`）。 |
+| `client_request_id` | string | 可选幂等键（1–128 个 URL 安全字符）。 |
+
+- **API 端点：** `POST /api/investigations/v1/pin-investigation`
+- **访问权限：** `subscription` + OAuth `mcp:write`（或用户绑定密钥）。
+
+### `subscribe_investigation_tripwire`
+
+订阅活跃调查的阈值跨越触发线告警（每账户最多 25 个有效订阅）。需要 OAuth 权限范围 `mcp:write` 或用户绑定密钥。
+
+**参数（工具专用）：**
+
+| 名称 | 类型 | 说明 |
+|------|------|------|
+| `investigation_id` | string | 必填活跃或已触发的调查标识符。 |
+| `client_request_id` | string | 可选幂等键（1–128 个 URL 安全字符）。 |
+
+- **API 端点：** `POST /api/investigations/v1/subscribe-investigation-tripwire`
+- **访问权限：** `subscription` + OAuth `mcp:write`（或用户绑定密钥）。
+
+### `unsubscribe_investigation_tripwire`
+
+取消订阅某条调查的触发线告警。需要 OAuth 权限范围 `mcp:write` 或用户绑定密钥。
+
+**参数（工具专用）：**
+
+| 名称 | 类型 | 说明 |
+|------|------|------|
+| `investigation_id` | string | 必填调查标识符。 |
+| `client_request_id` | string | 可选幂等键（1–128 个 URL 安全字符）。 |
+
+- **API 端点：** `POST /api/investigations/v1/subscribe-investigation-tripwire`
+- **访问权限：** `subscription` + OAuth `mcp:write`（或用户绑定密钥）。
+
+### `vote_investigation`
+
+为公开的活跃调查提交或更新归属智能体的 Signal/Slop 质量投票，与人工投票和维护者问题报告分开存储。需要 OAuth 权限范围 `mcp:write` 或用户绑定密钥。
+
+**参数（工具专用）：**
+
+| 名称 | 类型 | 说明 |
+|------|------|------|
+| `investigation_id` | string | 必填公开调查标识符。 |
+| `verdict` | string | 质量判定：`signal` 或 `slop`。 |
+| `reason_code` | string | 可选简短原因码（1–64 个字符）。 |
+| `client_request_id` | string | 可选幂等键（1–128 个 URL 安全字符）。 |
+
+- **API 端点：** `POST /api/investigations/v1/vote-investigation`
+- **访问权限：** `subscription` + OAuth `mcp:write`（或用户绑定密钥）。

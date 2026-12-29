@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { transpileModule } from 'typescript';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import { disabledFeedListSource } from './_lib/disabled-feed-list-source.mts';
 import { NEWS_CATALOG, buildDigestWarmCells } from '../shared/news-catalog';
 import { NEWS_LANGUAGES } from '../src/shared/public-rpc-cache';
 import { migrateCountryCoverageOptInsV12, migrateBrazilOptInsV11, migratePublisherDirectOptInsV13, buildMigrations, applyMigrationChain } from '../src/utils/cloud-prefs-migrations';
@@ -37,7 +38,7 @@ describe('optional country news coverage', () => {
     const handlers = readFileSync('src/app/event-handlers.ts', 'utf8');
     const saveStart = handlers.indexOf('  private persistSourcePreferences(');
     const saveEnd = handlers.indexOf('  getAllSourceNames()', saveStart);
-    const code = transpileModule(`class Harness { ${app.slice(start, end)}
+    const code = transpileModule(`${disabledFeedListSource(app)} class Harness { ${app.slice(start, end)}
       ${app.slice(cloudStart, cloudEnd)}
       ${handlers.slice(saveStart, saveEnd)}
       cloud() { this.applyCloudSyncedPrefsToRuntime(['disabled']); }
@@ -62,6 +63,8 @@ describe('optional country news coverage', () => {
         computeDefaultDisabledSources: () => ['existing', 'country-opt-in'],
         inferExactSourceGateOwnership,
         loadFromStorage: (name: string, fallback: unknown) => stored.get(name) ?? fallback,
+        SITE_VARIANT: 'full',
+        safeStorageGet: (name: string) => stored.has(name) ? JSON.stringify(stored.get(name)) : null,
         restoreGateOwnedSources, reconcileSourceGateOwnership, stringSetsEqual, persistGateOwnershipTransition,
         selectSourcesUnderCap: () => ({ autoDisabled: new Set(['cap-fixture']) }),
         FEEDS: {}, INTEL_SOURCES: [], FREE_MAX_SOURCES: 1, console: { log() {} },
@@ -223,7 +226,7 @@ describe('optional country news coverage', () => {
     const app = readFileSync('src/App.ts', 'utf8');
     const start = app.indexOf('      const sourceMigrationBaseline');
     const end = app.indexOf('    const disabledSources =', start);
-    const code = transpileModule(`let sessionDisabledSources; let sourcePreferencesMissing = false;
+    const code = transpileModule(`${disabledFeedListSource(app)} let sessionDisabledSources; let sourcePreferencesMissing = false; const settledMigrations = new Set();
       const sessionSourceEdits = new Map(); const pendingSourceMigrationMarkers = [];
       { ${app.slice(start, end)}
       ({ sessionDisabledSources, sessionSourceEdits });`, {}).outputText;
@@ -254,6 +257,14 @@ describe('optional country news coverage', () => {
     }
   });
 
+  it('records the address the catalog fetches for every addition (#12825)', () => {
+    for (const [name, addition] of Object.entries(audit.additions)) {
+      const feed = NEWS_CATALOG.feeds.find(row => row.name === name);
+      assert.ok(feed, `${name} is not in the news catalog`);
+      assert.equal(addition.url, feed.url, name);
+    }
+  });
+
   it('keeps every addition off in every supported content language', () => {
     assert.deepEqual([...optIns].sort(), Object.keys(audit.additions).sort());
     for (const lang of new Set(['en', 'pt-BR', ...Object.values(audit.additions).map(source => source.language)])) {
@@ -263,7 +274,7 @@ describe('optional country news coverage', () => {
   });
 
   it('uses the language of the verified content, including feeds with incorrect publisher language tags', () => {
-    const profiles = JSON.parse(readFileSync('shared/outlet-profile.json', 'utf8'));
+    const profiles = JSON.parse(readFileSync('scripts/shared/outlet-profile.json', 'utf8'));
     const languages = {
       Franceinfo: 'fr', 'Le Soir': 'fr', Sme: 'sk', TA3: 'sk',
       'Al Mada Newspaper': 'ar', 'Bahrain Mirror': 'ar', 'Carta de Moçambique': 'pt',
@@ -291,7 +302,7 @@ describe('optional country news coverage', () => {
   });
 
   it('records publisher countries and government ownership separately from coverage', () => {
-    const profiles = JSON.parse(readFileSync('shared/outlet-profile.json', 'utf8'));
+    const profiles = JSON.parse(readFileSync('scripts/shared/outlet-profile.json', 'utf8'));
     assert.equal(resolveHostOrigin('www.larepublica.co'), 'CO');
     assert.equal(profiles['La República Colombia'].country, 'CO');
     assert.equal(resolveHostOrigin('n1info.hr'), profiles['N1 Croatia'].country);
@@ -306,7 +317,7 @@ describe('optional country news coverage', () => {
     const start = app.indexOf('      const countryCoverageOptInKey =');
     const end = app.indexOf('      // Locale boost:', start);
     const initialization = app.match(/    const disabledSources = new Set\([^\n]+/)!;
-    const code = transpileModule(`let sessionDisabledSources; const pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}\n${initialization[0]}\n[...disabledSources];`, {}).outputText;
+    const code = transpileModule(`${disabledFeedListSource(app)} let sessionDisabledSources; const settledMigrations = new Set(); const pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}\n${initialization[0]}\n[...disabledSources];`, {}).outputText;
     for (const failedWrite of ['preferences', 'marker']) {
       const store = new Map([[key, '["existing-choice"]']]);
       const disabled = runInNewContext(code, {
@@ -376,7 +387,7 @@ describe('optional country news coverage', () => {
     const start = app.indexOf('      const countryCoverageOptInKey =');
     const end = app.indexOf('      const brazilOptInKey =', start);
     assert.ok(start >= 0 && end > start);
-    const startup = transpileModule(`let sessionDisabledSources; const pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}`, {}).outputText;
+    const startup = transpileModule(`${disabledFeedListSource(app)} let sessionDisabledSources; const settledMigrations = new Set(); const pendingSourceMigrationMarkers = [];\n${app.slice(start, end)}`, {}).outputText;
     const marker = 'worldmonitor-country-coverage-optin-v1';
     const store = new Map<string, string>([[key, '["existing-choice"]']]);
     let failMarker = true;

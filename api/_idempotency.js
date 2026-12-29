@@ -1,3 +1,4 @@
+import { COMPARE_AND_DELETE_SCRIPT } from '../shared/compare-and-delete-script.cjs';
 import { redisPipeline } from './_upstash-json.js';
 
 export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
@@ -8,7 +9,17 @@ const KEY_PATTERN = /^[\x21-\x7e]{1,255}$/;
 const PROCESSING_TTL_SECONDS = 180;
 const DEFAULT_COMPLETED_TTL_SECONDS = 24 * 60 * 60;
 const MAX_STORED_BODY_BYTES = 256 * 1024;
-const PROCESSING_MARKER = JSON.stringify({ state: 'processing' });
+
+function processingMarker() {
+  return JSON.stringify({ state: 'processing', owner: crypto.randomUUID() });
+}
+
+async function readKey(redisKey) {
+  const pipeline = await redisPipeline([['GET', redisKey]]);
+  const entry = pipeline?.[0];
+  if (!entry || entry.error != null) return undefined;
+  return entry.result;
+}
 
 export function isValidIdempotencyKey(key) {
   return typeof key === 'string' && key.length <= KEY_MAX_LENGTH && KEY_PATTERN.test(key);
@@ -147,8 +158,11 @@ function outcomeFromStoredRecord(raw, reqHash, idempotencyKey, corsHeaders) {
   };
 }
 
-async function releaseProcessingLock(redisKey) {
-  await redisPipeline([['DEL', redisKey]]);
+// Deletes the key only while it still holds this request's marker, so a
+// release can't erase a completion that landed or a later request's lock.
+// The self-hosted Redis proxy allowlists this script by its exact bytes.
+async function releaseProcessingLock(redisKey, marker) {
+  await redisPipeline([['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', redisKey, marker]]);
 }
 
 export async function peekStandaloneIdempotency({
@@ -213,24 +227,31 @@ export async function beginStandaloneIdempotency({
   const resolved = await getRequestHashAndRedisKey(request, pathname, scope, idempotencyKey);
   if (!resolved) return { kind: 'disabled' };
 
+  const marker = processingMarker();
   const pipeline = await redisPipeline([
-    ['SET', resolved.redisKey, PROCESSING_MARKER, 'NX', 'EX', String(PROCESSING_TTL_SECONDS)],
+    ['SET', resolved.redisKey, marker, 'NX', 'EX', String(PROCESSING_TTL_SECONDS)],
     ['GET', resolved.redisKey],
   ]);
-  if (!pipeline || pipeline.length < 2) return { kind: 'disabled' };
+  const proceed = {
+    kind: 'proceed',
+    key: idempotencyKey,
+    store: (status, body, contentType) =>
+      storeStandaloneResult(resolved.redisKey, marker, status, body, contentType, resolved.reqHash, completedTtlSeconds),
+    release: () => releaseProcessingLock(resolved.redisKey, marker),
+  };
+
+  // No reply: the claim may still have landed. Our own marker means we hold the lock.
+  if (!pipeline || pipeline.length < 2) {
+    const raw = await readKey(resolved.redisKey);
+    if (raw === marker) return proceed;
+    const outcome = outcomeFromStoredRecord(raw, resolved.reqHash, idempotencyKey, corsHeaders);
+    return outcome.kind === 'miss' ? { kind: 'disabled' } : outcome;
+  }
 
   const claim = pipeline[0];
   if (claim?.error) return { kind: 'disabled' };
 
-  if (claim?.result === 'OK') {
-    return {
-      kind: 'proceed',
-      key: idempotencyKey,
-      store: (status, body, contentType) =>
-        storeStandaloneResult(resolved.redisKey, status, body, contentType, resolved.reqHash, completedTtlSeconds),
-      release: () => releaseProcessingLock(resolved.redisKey),
-    };
-  }
+  if (claim?.result === 'OK') return proceed;
 
   const outcome = outcomeFromStoredRecord(pipeline[1]?.result, resolved.reqHash, idempotencyKey, corsHeaders);
   return outcome.kind === 'miss' ? { kind: 'disabled' } : outcome;
@@ -271,14 +292,14 @@ export async function abandonStandaloneIdempotency(idempotency, response) {
   return response;
 }
 
-async function storeStandaloneResult(redisKey, status, body, contentType, reqHash, completedTtlSeconds) {
+async function storeStandaloneResult(redisKey, marker, status, body, contentType, reqHash, completedTtlSeconds) {
   try {
     if (
       isRetryableStatus(status) ||
       body.byteLength > MAX_STORED_BODY_BYTES ||
       !isReplayableTextBody(contentType)
     ) {
-      await releaseProcessingLock(redisKey);
+      await releaseProcessingLock(redisKey, marker);
       return;
     }
 
@@ -293,10 +314,10 @@ async function storeStandaloneResult(redisKey, status, body, contentType, reqHas
       ['SET', redisKey, JSON.stringify(record), 'EX', String(completedTtlSeconds)],
     ]);
     const setResult = pipeline?.[0];
-    if (setResult?.error || setResult?.result !== 'OK') await releaseProcessingLock(redisKey);
+    if (setResult?.error || setResult?.result !== 'OK') await releaseProcessingLock(redisKey, marker);
   } catch {
     try {
-      await releaseProcessingLock(redisKey);
+      await releaseProcessingLock(redisKey, marker);
     } catch {
       // Ignore release failures; the processing marker has a short TTL.
     }

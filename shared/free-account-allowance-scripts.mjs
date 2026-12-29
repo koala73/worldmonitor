@@ -19,7 +19,7 @@
 //   [3] calls/day limit
 //   [4] request windows/day limit
 //   [5] counter TTL seconds
-// Reserve results: {1} admitted, {0} exhausted, {-1} malformed (fail closed)
+// Reserve results: {1, calls, requests} admitted, {0, calls, requests} exhausted, {-1} malformed (fail closed)
 //
 // Read KEYS are the same three. Result: {calls, requests, activity PTTL}.
 
@@ -58,8 +58,8 @@ export const RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT = [
   'local activity_value = ARGV[1]',
   'if last ~= nil and last > now_ms then activity_value = last_raw end',
   '',
-  'if calls >= calls_limit then return {0} end',
-  'if opens_window and requests >= requests_limit then return {0} end',
+  'if calls >= calls_limit then return {0, calls, requests} end',
+  'if opens_window and requests >= requests_limit then return {0, calls, requests} end',
   '',
   'calls = calls + 1',
   'if opens_window then requests = requests + 1 end',
@@ -68,7 +68,7 @@ export const RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT = [
   "  redis.call('SET', KEYS[2], tostring(requests), 'EX', ARGV[5])",
   'end',
   "redis.call('SET', KEYS[3], activity_value, 'PX', ARGV[2])",
-  'return {1}',
+  'return {1, calls, requests}',
 ].join('\n');
 
 export const READ_FREE_ACCOUNT_ALLOWANCE_SCRIPT = [

@@ -1,4 +1,5 @@
 import type { AppContext } from './app-context';
+import type { MapRendererSwitchResult } from '@/components/MapContainer';
 import { STORAGE_KEYS, type MapModePreference } from '@/config/variants/base';
 import { isQuotaError, markStorageQuotaExceeded } from '@/utils/storage-quota';
 import { safeStorageHandle } from '@/utils/safe-storage';
@@ -18,6 +19,8 @@ export interface MapDimensionApplyResult {
   alreadyActive: boolean;
   adjustedLayers: MapDimensionLayerAdjustment[];
   fellBack: boolean;
+  /** The requested renderer and its SVG fallback both failed to load. */
+  rendererFailed: boolean;
   persisted: boolean;
 }
 
@@ -111,6 +114,7 @@ export async function applyVisibleMapDimension(
       alreadyActive: true,
       adjustedLayers: [],
       fellBack: false,
+      rendererFailed: ctx.map?.hasRendererFailed?.() ?? false,
       persisted: true,
     };
   }
@@ -129,6 +133,7 @@ export async function applyVisibleMapDimension(
       alreadyActive: false,
       adjustedLayers: [],
       fellBack: false,
+      rendererFailed: false,
       persisted: false,
     };
   }
@@ -137,12 +142,21 @@ export async function applyVisibleMapDimension(
   // actually settles on so a globe init fallback cannot leave storage/toggle
   // on 3d while SVG is visible.
   syncMapDimensionToggle(preference);
-  const switchResult = wantGlobe
-    ? await ctx.map?.switchToGlobe()
-    : await ctx.map?.switchToFlat();
+  let switchResult: MapRendererSwitchResult | undefined;
+  let rendererFailed = false;
+  try {
+    switchResult = wantGlobe
+      ? await ctx.map?.switchToGlobe()
+      : await ctx.map?.switchToFlat();
+  } catch (error) {
+    // No renderer could load (MapContainer shows its unavailable state).
+    // Reconcile the toggle with the mode the container actually settled on.
+    console.warn('[map-dimension] Map renderer switch failed', error);
+    rendererFailed = true;
+  }
   const effective = currentDashboardMapMode(ctx);
   const renderer = currentMapRenderer(ctx);
-  const fellBack = Boolean(switchResult?.fallback) || (wantGlobe && effective !== '3d');
+  const fellBack = !rendererFailed && (Boolean(switchResult?.fallback) || (wantGlobe && effective !== '3d'));
   const persistPreference = dashboardMapModeToPreference(effective);
   syncMapDimensionToggle(persistPreference);
   const modePersisted = persistJson(STORAGE_KEYS.mapMode, persistPreference);
@@ -155,6 +169,7 @@ export async function applyVisibleMapDimension(
     alreadyActive: false,
     adjustedLayers: layerAdjustment.adjustments,
     fellBack,
+    rendererFailed,
     persisted: modePersisted && layerAdjustment.persisted,
   };
 }

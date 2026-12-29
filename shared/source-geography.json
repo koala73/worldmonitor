@@ -221,6 +221,9 @@
   "BBC Russian": [
     "RU"
   ],
+  "BBC Ukrainian": [
+    "UA"
+  ],
   "Meduza": [
     "RU"
   ],
@@ -258,6 +261,9 @@
     "UA"
   ],
   "Ukrainska Pravda": [
+    "UA"
+  ],
+  "UNIAN": [
     "UA"
   ],
   "Hromadske": [
@@ -697,7 +703,6 @@
   "DHS": [],
   "FEMA": [],
   "FPRI": [],
-  "Jamestown": [],
   "RAND": [],
   "Responsible Statecraft": [],
   "India News Network": [],

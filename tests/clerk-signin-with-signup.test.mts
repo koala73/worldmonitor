@@ -21,7 +21,7 @@ describe('openSignIn sign-up path', () => {
     const src = readFileSync(CLERK_SRC, 'utf8');
     assert.match(
       src,
-      /clerkInstance\?\.openSignIn\(\{\s*appearance:\s*getAppearance\(\)\s*\}\)/,
+      /clerkInstance\?\.openSignIn\(\{\s*appearance:\s*getAppearance\(\),\s*\.\.\.signupIntentProps\(source\)\s*\}\)/,
       'openLoadedClerkSignIn must open the plain sign-in modal',
     );
     assert.doesNotMatch(

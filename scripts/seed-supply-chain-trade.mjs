@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, runSeed, writeExtraKey, writeExtraKeyWithMeta, writeSeedMeta, sleep, verifySeedKey, resolveProxyForConnect, fredFetchJson, getRedisCredentials, redisCommand } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, runSeed, writeExtraKey, extendExistingTtl, writeExtraKeyWithMeta, writeSeedMeta, sleep, verifySeedKey, readCanonicalValue, resolveProxyForConnect, fredFetchJson, getRedisCredentials, redisCommand, curlFetch, httpsProxyFetchRaw, resolveSeedMetaTtl } from './_seed-utils.mjs';
 import { tokensToContentMeta, DAY_MIN } from './_content-age-helpers.mjs';
+import { fetchWtoBulkFlowRows } from './_wto-bulk-flows.mjs';
 import { createRequire as _createRequire } from 'node:module';
 import {
   buildUsDutyIndex,
@@ -419,6 +420,16 @@ export function accumulateHistory(newIndices, previousPayload) {
 
 // ─── WTO helpers ───
 
+// WTO /data bodies are Latin-1 bytes without a charset (T\xFCrkiye), so
+// UTF-8 decoding turns every accented name into U+FFFD. /reporters is UTF-8.
+function decodeWtoBody(buffer) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    return new TextDecoder('windows-1252').decode(buffer);
+  }
+}
+
 // Returns parsed JSON on success, null on any failure (HTTP error, timeout,
 // network abort, JSON parse). The null contract lets every batch-loop caller
 // — `fetchTariffTrends`, `fetchTradeRestrictions`, `fetchTradeBarriers` —
@@ -449,7 +460,7 @@ export async function wtoFetch(path, params) {
       console.warn(`[WTO] HTTP ${resp.status} for ${path} i=${indicator} reporters=${reporterCount}`);
       return null;
     }
-    return await resp.json();
+    return JSON.parse(decodeWtoBody(await resp.arrayBuffer()));
   } catch (err) {
     const cause = err?.name === 'TimeoutError' || err?.name === 'AbortError'
       ? 'timeout'
@@ -657,24 +668,31 @@ export async function fetchFlowPair(reporter, partner, flows, stats, now = new D
     stats.upstreamFailures++;
     return;
   }
-  // Bound the payload by the window we asked for. WTO's `max` caps rows
-  // upstream, but a row outside `ps` would otherwise be stored and then served
-  // as if it were inside the advertised window.
   const rows = [
     ...parseFlowRows(exportsData, 'ITS_MTV_AX'),
     ...parseFlowRows(importsData, 'ITS_MTV_AM'),
-  ].filter((row) => row.year >= startYear && row.year <= currentYear);
-  const { records, incompleteYears } = buildFlowRecords(rows, reporter, partner);
-  stats.incompleteYearsDropped += incompleteYears;
-  if (records.length === 0) {
+  ];
+  if (!addFlowPair(reporter, partner, rows, flows, stats, now)) {
     // Both indicators answered and neither had anything for this pair. That is
     // a definitive upstream answer, not a failure, so the pair is dropped from
     // advertised coverage — leaving it in would report "the seed is broken" for
     // a combination WTO simply does not carry.
     stats.emptyPairs++;
     stats.emptyPairIds.push(tradeFlowCoverageId(reporter, partner));
-    return;
   }
+}
+
+/** Put one pair's payload in `flows`; false when no year has both sides. */
+function addFlowPair(reporter, partner, allRows, flows, stats, now) {
+  const currentYear = now.getFullYear();
+  const startYear = currentYear - TRADE_FLOW_SEED_YEARS;
+  // Bound the payload by the window we asked for. WTO's `max` caps rows
+  // upstream, but a row outside `ps` would otherwise be stored and then served
+  // as if it were inside the advertised window.
+  const rows = allRows.filter((row) => row.year >= startYear && row.year <= currentYear);
+  const { records, incompleteYears } = buildFlowRecords(rows, reporter, partner);
+  stats.incompleteYearsDropped += incompleteYears;
+  if (records.length === 0) return false;
   stats.pairsSeeded++;
   flows[tradeFlowSeedKey(reporter, partner)] = {
     flows: records,
@@ -687,6 +705,57 @@ export async function fetchFlowPair(reporter, partner, flows, stats, now = new D
     coverageStartYear: records[0].year,
     coverageEndYear: records[records.length - 1].year,
   };
+  return true;
+}
+
+// This many pairs failing in a row means the API is down, not one bad answer.
+const TRADE_FLOW_OUTAGE_FAILURES = 10;
+
+/** WTO's bulk rows per reporter, or null when the file cannot be used. */
+async function readBulkFlows(reason) {
+  try {
+    const bulk = await fetchWtoBulkFlowRows();
+    console.warn(`  Trade flows: ${reason}; using WTO's bulk file (${bulk.size} economies)`);
+    return bulk;
+  } catch (err) {
+    console.warn(`  Trade flows: ${reason}, and WTO's bulk file failed too: ${err?.message || err}`);
+    return null;
+  }
+}
+
+/**
+ * Seed every pair the API did not answer from the bulk file. A pair the file
+ * lacks counts as an upstream failure, never as empty: only the API's own empty
+ * answer may lead to `not_covered`. A stored series is kept when the file lacks
+ * one of its years inside the window, or when it cannot be read.
+ */
+async function seedFromBulk(bulk, pairs, flows, stats, now) {
+  const answeredEmpty = new Set(stats.emptyPairIds);
+  const open = pairs.filter(([reporter, partner]) =>
+    !flows[tradeFlowSeedKey(reporter, partner)] && !answeredEmpty.has(tradeFlowCoverageId(reporter, partner)));
+  stats.upstreamFailures = 0;
+  const startYear = now.getFullYear() - TRADE_FLOW_SEED_YEARS;
+  for (let i = 0; i < open.length; i += 20) {
+    await Promise.all(open.slice(i, i + 20).map(async ([reporter, partner]) => {
+      const key = tradeFlowSeedKey(reporter, partner);
+      const built = {};
+      const counts = { pairsSeeded: 0, incompleteYearsDropped: 0 };
+      addFlowPair(reporter, partner, bulk.get(reporter) ?? [], built, counts, now);
+      // Strict, so a failed read is not mistaken for a missing key.
+      const years = new Set(built[key]?.flows.map((flow) => flow.year));
+      const losesData = await readCanonicalValue(key, { strict: true }).then(
+        (stored) => (stored?.flows ?? []).some((flow) => flow.year >= startYear && !years.has(flow.year)),
+        () => true,
+      );
+      stats.incompleteYearsDropped += counts.incompleteYearsDropped;
+      if (built[key] && !losesData) {
+        flows[key] = built[key];
+        stats.pairsSeeded++;
+      } else {
+        stats.upstreamFailures++;
+      }
+    }));
+  }
 }
 
 // How many consecutive runs a pair must answer empty before it stops being
@@ -716,7 +785,11 @@ async function readEmptyPairStreaks() {
 export async function fetchTradeFlows() {
   const flows = {};
   const now = new Date();
-  const pairs = tradeFlowPairUniverse(ALL_REPORTERS);
+  // A failed reporter list already shows the API is down. Going to the bulk file
+  // first saves two requests per pair, which would outlast the run if they hang.
+  let bulk = REPORTER_LIST_IS_FALLBACK ? await readBulkFlows('the WTO reporter list failed') : null;
+  let bulkTried = REPORTER_LIST_IS_FALLBACK;
+  const pairs = tradeFlowPairUniverse(bulk ? bulk.keys() : ALL_REPORTERS);
   const stats = {
     pairsAttempted: pairs.length,
     pairsSeeded: 0,
@@ -726,10 +799,19 @@ export async function fetchTradeFlows() {
     incompleteYearsDropped: 0,
   };
 
+  let failuresInARow = 0;
   for (const [reporter, partner] of pairs) {
+    if (bulk) break;
+    const failuresBefore = stats.upstreamFailures;
     await fetchFlowPair(reporter, partner, flows, stats, now);
+    failuresInARow = stats.upstreamFailures > failuresBefore ? failuresInARow + 1 : 0;
+    if (failuresInARow >= TRADE_FLOW_OUTAGE_FAILURES && !bulkTried) {
+      bulkTried = true;
+      bulk = await readBulkFlows(`${failuresInARow} WTO requests failed in a row`);
+    }
     if (!process.env.NODE_TEST_CONTEXT) await sleep(500);
   }
+  if (bulk) await seedFromBulk(bulk, pairs, flows, stats, now);
 
   const coverage = {
     ...stats,
@@ -1353,19 +1435,90 @@ async function fetchCustomsRevenue() {
 // is rebuilt from the current HTS release every run (the notes are ~5 MB,
 // the heading rows ~3 MB) and published as one catalog plus one coverage
 // shard per HS chapter, versioned by release. See shared/us-hts-chapter99.mjs.
-// 24h, matching maxStaleMin 1440 on usHtsDuties in api/health.js. HTS
-// revisions land every two weeks or so; the 6h cron keeps the key alive.
-export const US_HTS_TTL = 86400;
+// 48h so the catalog outlives maxStaleMin 1440 on usHtsDuties. Equal 24h
+// TTLs made a missed day expire the payload at the same minute health aged
+// past the budget, so classifyKey reported EMPTY instead of STALE_SEED.
+// HTS revisions land every two weeks or so; the 6h cron keeps the key alive.
+export const US_HTS_TTL = 172800;
+// Chapter 99 notes are ~5 MB and heading rows ~3 MB. curlFetch uses
+// execFileSync, whose default maxBuffer is 1 MiB, so the 403 fallback
+// must raise the allowance or a successful download still fails.
+export const HTS_CURL_MAX_BUFFER = 20 * 2 ** 20;
+const US_HTS_META_KEY = 'seed-meta:trade:us-hts:catalog';
 const HTS_REST = 'https://hts.usitc.gov/reststop';
 const _require = _createRequire(import.meta.url);
 
-async function htsFetch(path, timeoutMs) {
-  const resp = await fetch(`${HTS_REST}/${path}`, {
+// Test seams for the curl and proxy fallbacks. Production leaves these unset
+// and uses curlFetch / httpsProxyFetchRaw / _proxyAuth.
+let htsCurlFetchForTesting = null;
+let htsProxyFetchForTesting = null;
+let htsProxyAuthForTesting;
+
+export function _setHtsTransportForTesting(overrides = null) {
+  htsCurlFetchForTesting = overrides?.curlFetch ?? null;
+  htsProxyFetchForTesting = overrides?.httpsProxyFetchRaw ?? null;
+  htsProxyAuthForTesting = overrides && 'proxyAuth' in overrides ? overrides.proxyAuth : undefined;
+}
+
+function htsHttpError(path, status) {
+  return new Error(`HTS ${path.split('?')[0]}: HTTP ${status}`);
+}
+
+function htsTextResponse(body) {
+  const text = String(body ?? '');
+  return {
+    status: 200,
+    json: async () => JSON.parse(text),
+    text: async () => text,
+  };
+}
+
+function isHttp403(err) {
+  return err?.status === 403 || /\bHTTP 403\b/.test(String(err?.message || ''));
+}
+
+function htsProxyAuth() {
+  return htsProxyAuthForTesting !== undefined ? htsProxyAuthForTesting : _proxyAuth;
+}
+
+export async function htsFetch(path, timeoutMs) {
+  const url = `${HTS_REST}/${path}`;
+  const resp = await fetch(url, {
     headers: { 'User-Agent': CHROME_UA, Accept: 'application/json, text/html' },
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!resp.ok) throw new Error(`HTS ${path.split('?')[0]}: HTTP ${resp.status}`);
-  return resp;
+  if (resp.ok) return resp;
+  if (resp.status !== 403) throw htsHttpError(path, resp.status);
+
+  const curlImpl = htsCurlFetchForTesting || curlFetch;
+  try {
+    // curlFetch always sends --compressed. Direct Node fetch is the first try;
+    // curl is the 403 fallback before the configured proxy.
+    const body = curlImpl(url, null, { 'User-Agent': CHROME_UA, 'Accept-Language': '*' }, {
+      timeoutMs,
+      maxBuffer: HTS_CURL_MAX_BUFFER,
+    });
+    console.log(`  US HTS fetched via curl (${path.split('?')[0]})`);
+    return htsTextResponse(body);
+  } catch (curlErr) {
+    const proxyAuth = htsProxyAuth();
+    if (!isHttp403(curlErr) || !proxyAuth) {
+      if (isHttp403(curlErr)) throw htsHttpError(path, 403);
+      throw curlErr;
+    }
+    const proxyImpl = htsProxyFetchForTesting || httpsProxyFetchRaw;
+    try {
+      const { buffer } = await proxyImpl(url, proxyAuth, {
+        accept: 'application/json, text/html',
+        timeoutMs,
+      });
+      console.log(`  US HTS fetched via proxy (${path.split('?')[0]})`);
+      return htsTextResponse(Buffer.isBuffer(buffer) ? buffer.toString('utf8') : String(buffer ?? ''));
+    } catch (proxyErr) {
+      if (proxyErr?.status) throw htsHttpError(path, proxyErr.status);
+      throw proxyErr;
+    }
+  }
 }
 
 /** Name and start date of the HTS release USITC marks current. */
@@ -1441,7 +1594,84 @@ function parseCustomsRows(rows) {
 
 // ─── Main ───
 
+/**
+ * Give every key the last good coverage manifests name, and the manifests
+ * themselves, one more TTL before any WTO call.
+ *
+ * WTO data is annual, so a day-old series is still the right answer. Without
+ * this, a WTO outage longer than one TTL expired the whole fleet: on
+ * 2026-12-17/18 WTO answered HTTP 500 to every request, nothing was rewritten,
+ * and all 428 keys came within 1.6h of expiring while seed-meta still reported
+ * full counts. Running first, from the previous manifest, also covers what a
+ * publish-time extension cannot: a run that ends at the fetch deadline, a
+ * fallback reporter list that omits a code (918, the EU tariff series), and an
+ * unset WTO_API_KEY. A good run then rewrites each key with a fresh TTL.
+ * Freshness is untouched: seed-meta still ages into STALE_SEED, the alarm.
+ */
+export async function retainLastGoodTradeKeys() {
+  const fleets = [
+    {
+      index: TRADE_FLOW_COVERAGE_KEY, ttl: TRADE_TTL, field: 'pairs',
+      key: (id) => (/^[0-9]{3}:[0-9]{3}$/.test(id) ? tradeFlowSeedKey(...id.split(':')) : null),
+    },
+    {
+      index: TARIFF_COVERAGE_KEY, ttl: TARIFF_TTL, field: 'reporters',
+      key: (id) => (/^[0-9]{3}$/.test(id) ? tariffTrendSeedKey(id) : null),
+    },
+  ];
+  for (const fleet of fleets) {
+    try {
+      const manifest = await verifySeedKey(fleet.index);
+      const ids = Array.isArray(manifest?.[fleet.field]) ? manifest[fleet.field] : null;
+      if (!ids) continue;
+      const keys = ids.map((id) => (typeof id === 'string' ? fleet.key(id) : null)).filter(Boolean);
+      await extendExistingTtl([fleet.index, ...keys], fleet.ttl, { allowMissingKeys: keys });
+    } catch (err) {
+      console.warn(`  Trade retention: could not extend ${fleet.index}: ${err?.message || err}`);
+    }
+  }
+}
+
+/**
+ * Keep the last published US HTS catalog, its coverage shards, and seed-meta
+ * alive across a USITC outage. Runs before the fetch so a deadline-killed run
+ * still extends TTLs, and again after a failed fetch or publish.
+ *
+ * seed-activated:trade:us-hts stays durable (no TTL). EXPIRE would attach one
+ * and a later miss would look like a first-run cutover instead of a failure.
+ * Freshness is untouched: seed-meta still ages into STALE_SEED.
+ */
+export async function retainLastGoodUsHtsKeys() {
+  try {
+    const catalog = await verifySeedKey(US_HTS_CATALOG_KEY);
+    if (!catalog || typeof catalog !== 'object') return;
+    const release = typeof catalog.release === 'string' ? catalog.release : '';
+    const chapters = Array.isArray(catalog.chapters) ? catalog.chapters : [];
+    const shardKeys = [];
+    if (/^[0-9]{4}HTS[A-Za-z0-9._-]+$/.test(release)) {
+      for (const ch of chapters) {
+        if (typeof ch === 'string' && /^[0-9]{2}$/.test(ch)) {
+          shardKeys.push(usHtsCoverageKey(release, ch));
+        }
+      }
+    }
+    await extendExistingTtl(
+      [US_HTS_CATALOG_KEY, ...shardKeys],
+      US_HTS_TTL,
+      { allowMissingKeys: shardKeys },
+    );
+    await extendExistingTtl(
+      [US_HTS_META_KEY],
+      resolveSeedMetaTtl(undefined, US_HTS_TTL),
+    );
+  } catch (err) {
+    console.warn(`  US HTS retention: could not extend last-good keys: ${err?.message || err}`);
+  }
+}
+
 async function fetchAll() {
+  await retainLastGoodTradeKeys();
+  await retainLastGoodUsHtsKeys();
   await fetchWtoReporters();
   const [shipping, scfi, ccfi, bdi, barriers, restrictions, flows, tariffs, customs, usHts] = await Promise.allSettled([
     fetchShippingRates(),
@@ -1476,7 +1706,10 @@ async function fetchAll() {
   if (flows.status === 'rejected') console.warn(`  Flows failed: ${flows.reason?.message || flows.reason}`);
   if (tariffs.status === 'rejected') console.warn(`  Tariffs failed: ${tariffs.reason?.message || tariffs.reason}`);
   if (customs.status === 'rejected') console.warn(`  Treasury customs failed: ${customs.reason?.message || customs.reason}`);
-  if (usHts.status === 'rejected') console.warn(`  US HTS duties failed: ${usHts.reason?.message || usHts.reason}`);
+  if (usHts.status === 'rejected') {
+    console.warn(`  US HTS duties failed: ${usHts.reason?.message || usHts.reason}`);
+    await retainLastGoodUsHtsKeys();
+  }
 
   const allIndices = [
     ...(sh?.indices || []),
@@ -1502,7 +1735,10 @@ async function fetchAll() {
   // Isolated like the others: a failed US HTS publish leaves the previous
   // release's catalog and shards to age out instead of failing the run.
   if (hts) {
-    try { await publishUsHtsIndex(hts); } catch (err) { console.warn(`  US HTS publish failed: ${err?.message || err}`); }
+    try { await publishUsHtsIndex(hts); } catch (err) {
+      console.warn(`  US HTS publish failed: ${err?.message || err}`);
+      await retainLastGoodUsHtsKeys();
+    }
   }
 
   return mergedIndices.length > 0

@@ -40,12 +40,14 @@ export const config = { runtime: 'edge' };
 // @ts-expect-error — JS module, no declaration file
 import { getCorsHeaders, isDisallowedOrigin } from '../../../../_cors.js';
 import { readRawJsonFromUpstash } from '../../../../_upstash-json.js';
+// @ts-expect-error — JS module, no declaration file
+import { checkRateLimit } from '../../../../_rate-limit.js';
 import { briefLocalizedKey } from '../../../../../shared/brief-envelope.js';
 import { assertBriefEnvelope, selectBriefEnvelope } from '../../../../../server/_shared/brief-render.js';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../_sentry-edge.js';
 import { verifyBriefToken, BriefUrlError } from '../../../../../server/_shared/brief-url';
-import { CarouselFontError, carouselKeepsEnglish, renderCarouselImageResponse, pageFromIndex } from '../../../../../server/_shared/brief-carousel-render';
+import { CarouselFontError, renderCarouselImageResponse, pageFromIndex } from '../../../../../server/_shared/brief-carousel-render';
 
 // Matches the signer's slot format (YYYY-MM-DD-HHMM).
 const ISSUE_DATE_RE = /^\d{4}-\d{2}-\d{2}-\d{4}$/;
@@ -144,6 +146,13 @@ async function respond(
     throw err;
   }
 
+  // One token is good for a week and extra query values miss the CDN, so bound
+  // the renders per issue. Legitimate unfurls are cached for 7 days.
+  const limited = await checkRateLimit(req, { ...cors, 'Cache-Control': 'no-store', 'CDN-Cache-Control': 'no-store', 'Vercel-CDN-Cache-Control': 'no-store' }, {
+    scope: 'brief-carousel', identifier: `${userId}:${issueDate}`, limit: 60, window: '10 m',
+  });
+  if (limited) return limited;
+
   // Optional localized sibling. A failed read, or a sibling that was read but
   // rejected (stale mid-regeneration, or invalid), falls back to canonical
   // without caching it, so the localized image is served once it is valid.
@@ -173,10 +182,7 @@ async function respond(
     captureSilentError(err, { tags: { route: 'api/brief/carousel', step: 'malformed-envelope' }, fingerprint: ['api/brief/carousel', 'malformed-envelope', err instanceof Error ? err.name : 'Error'], ctx });
     return jsonError('not_found', 404, cors);
   }
-  // A sibling in a language the image renderer cannot draw yet counts as
-  // absent: the English image is then the intended output and is cached.
-  const stored = await siblingPromise;
-  const sibling = carouselKeepsEnglish(stored) ? null : stored;
+  const sibling = await siblingPromise;
   const canonicalEnvelope = envelope;
   envelope = selectBriefEnvelope(canonicalEnvelope, sibling);
   const cacheable = !siblingReadFailed && (sibling == null || envelope !== canonicalEnvelope);

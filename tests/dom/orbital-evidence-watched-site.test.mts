@@ -67,6 +67,7 @@ const answered = (point = onSite): OrbitalWatchState => ({
 
 const sheet = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
 const siteSection = () => sheet().querySelector<HTMLElement>('[data-section="site"]');
+const alertSection = () => sheet().querySelector<HTMLElement>('[data-section="alert"]');
 const bodyOrder = () => [...sheet().querySelector('.ies-body')!.children].map(
   (el) => (el as HTMLElement).dataset.section ?? (el as HTMLElement).dataset.slot,
 );
@@ -160,10 +161,34 @@ describe('evidence sheet on a watched site', () => {
   it('drops the block when the sheet opens on another point', () => {
     const page = mounted();
     page.setWatchedSite({ kind: 'loaded', site, record: record() });
+    expect(alertSection()).not.toBeNull();
     page.open(offSite, null);
     page.render(answered(offSite));
     expect(siteSection()).toBeNull();
+    expect(alertSection()).toBeNull();
     expect(sheet().querySelector('.ies-coords')!.textContent).not.toContain('Monitored site');
+  });
+
+  it('shows the Pro alert row for imaging windows and confirmed changes only on watched sites', () => {
+    const page = mounted();
+    expect(alertSection()).toBeNull();
+
+    for (const state of [
+      { kind: 'loading', site } as const,
+      { kind: 'loaded', site, record: record() } as const,
+      { kind: 'failed', site } as const,
+    ]) {
+      page.setWatchedSite(state);
+      const alert = alertSection();
+      expect(alert).not.toBeNull();
+      expect(alert!.textContent).toContain('Alert on imaging windows and confirmed changes.');
+      expect(alert!.querySelector('a')?.getAttribute('href')).toBe('/pro#pricing');
+      const order = bodyOrder();
+      expect(order.indexOf('alert')).toBe(order.indexOf('satellites') + 1);
+    }
+
+    page.setWatchedSite({ kind: 'none' });
+    expect(alertSection()).toBeNull();
   });
 });
 
