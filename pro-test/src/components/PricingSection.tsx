@@ -448,6 +448,17 @@ function WeChatPassCta({ productId, loadingProductId, rateLimited, onCheckout }:
   );
 }
 
+function readPlanReview() {
+  const query = new URLSearchParams(window.location.search);
+  const [period, extra] = query.getAll('billing');
+  if (extra !== undefined || query.has('wm_reactivate_plan')) return;
+  if (period !== 'monthly' && period !== 'annual') return;
+  const tier = fallbackTiers.find(item => window.location.hash === `#plan-${item.localeKey}`);
+  if (tier && (period === 'annual' ? tier.annualProductId : tier.monthlyProductId)) {
+    return { key: tier.localeKey, period } as const;
+  }
+}
+
 export function PricingSection({
   refCode,
   attributionSource,
@@ -469,24 +480,19 @@ export function PricingSection({
     const query = new URLSearchParams(window.location.search);
     return query.has('discount') || query.has('wm_checkout_discount');
   });
-  const [selectedBilling, setBilling] = useState<'monthly' | 'annual'>();
-  const [reviewPlan] = useState(() => {
-    const query = new URLSearchParams(window.location.search);
-    const [period, extra] = query.getAll('billing');
-    if (resumeProduct || extra !== undefined || query.has('wm_reactivate_plan')) return;
-    if (period !== 'monthly' && period !== 'annual') return;
-    const tier = fallbackTiers.find(item => window.location.hash === `#plan-${item.localeKey}`);
-    if (tier && (period === 'annual' ? tier.annualProductId : tier.monthlyProductId)) {
-      return { key: tier.localeKey, period } as const;
-    }
-  });
-  const [reviewTarget, setReviewTarget] = useState(reviewPlan?.key);
+  const [reviewPlan, setReviewPlan] = useState(() => resumeProduct ? undefined : readPlanReview());
+  const [selectedBilling, setBilling] = useState<'monthly' | 'annual'>(reviewPlan?.period);
   useEffect(() => {
-    if (!reviewPlan) return;
-    const syncTarget = () => setReviewTarget(window.location.hash === `#plan-${reviewPlan.key}` ? reviewPlan.key : undefined);
-    window.addEventListener('hashchange', syncTarget);
-    return () => window.removeEventListener('hashchange', syncTarget);
-  }, [reviewPlan]);
+    // A second plan link with the same query only changes the fragment.
+    // Ordinary anchors clear the highlight without changing the billing toggle.
+    const syncReview = () => {
+      const next = readPlanReview();
+      setReviewPlan(next);
+      if (next) setBilling(next.period);
+    };
+    window.addEventListener('hashchange', syncReview);
+    return () => window.removeEventListener('hashchange', syncReview);
+  }, []);
   const [defaultBilling, setDefaultBilling] = useState<'monthly' | 'annual'>(() => {
     const planKey = new URLSearchParams(window.location.search).get('wm_reactivate_plan');
     return planKey?.endsWith('_annual') ? 'annual' : 'monthly';
@@ -502,7 +508,7 @@ export function PricingSection({
     ? phase.productId : null;
   const rateLimited = phase.kind === 'rate_limited';
   const TIERS = usePricingData();
-  const billing = selectedBilling ?? resumedBillingMode(TIERS, resumeProduct) ?? reviewPlan?.period ?? defaultBilling;
+  const billing = selectedBilling ?? resumedBillingMode(TIERS, resumeProduct) ?? defaultBilling;
   const promo = useActivePromo();
   // The offer is yearly only, so a monthly default would hide it. A
   // reactivation link naming a plan still decides the starting mode.
@@ -658,7 +664,7 @@ export function PricingSection({
               <div
                 key={tier.name}
                 id={`plan-${tierKey(tier)}`}
-                aria-current={reviewTarget === tierKey(tier) ? 'true' : undefined}
+                aria-current={reviewPlan?.key === tierKey(tier) ? 'true' : undefined}
                 className={`relative scroll-mt-20 overflow-hidden bg-wm-card rounded-xl p-6 row-span-3 grid grid-cols-1 grid-rows-subgrid gap-y-6 aria-[current=true]:ring-2 aria-[current=true]:ring-wm-green ${
                   tier.highlighted
                     ? 'border border-wm-green/40 order-first md:order-none'

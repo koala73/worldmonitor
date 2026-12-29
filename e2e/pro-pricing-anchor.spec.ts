@@ -81,7 +81,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await serveBuiltPro(page);
     await page.addInitScript(() => {
       Object.assign(window, {
-        Clerk: { user: null, load: async () => {}, addListener: () => () => {} },
+        Clerk: {
+          user: null, load: async () => {}, addListener: () => () => {},
+          openSignUp: ({ forceRedirectUrl }: { forceRedirectUrl: string }) => {
+            document.body.dataset.signupProduct = new URL(forceRedirectUrl).searchParams.get('wm_checkout_product') ?? '';
+          },
+        },
         __internal_ClerkUICtor: class {},
       });
     });
@@ -109,6 +114,22 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(review).toContainText('Pro · $359.99/yr USD');
     await review.getByRole('button', { name: 'Cancel' }).click();
     await expect(review).toHaveCount(0);
+
+    // Only the fragment changes. A manual choice on Pro must not override
+    // the annual API Starter link opened in the same document.
+    await page.locator('#pricing').getByRole('button', { name: 'Monthly' }).click();
+    const api = page.locator('#plan-api');
+    await expect(api.locator('[data-price-amount]')).toHaveText('$99.99');
+    await page.goto(`${ORIGIN}/pro?billing=annual#plan-api`);
+    await expect(api.locator('[data-price-amount]')).toHaveText('$899.99');
+    await expect(api).toHaveAttribute('aria-current', 'true');
+    await expect(card).not.toHaveAttribute('aria-current', 'true');
+    await api.getByRole('button', { name: 'Get Started' }).click();
+    await expect(review).toContainText('API Starter · $899.99/yr USD');
+    await review.getByRole('button', { name: /Create account/ }).click();
+    const tiers = JSON.parse(readFileSync(resolve(repoRoot, 'pro-test/src/generated/tiers.json'), 'utf8'));
+    const apiTier = tiers.find((tier: { localeKey: string }) => tier.localeKey === 'api');
+    await expect(page.locator('body')).toHaveAttribute('data-signup-product', apiTier.annualProductId);
     expect(checkoutRequests).toEqual([]);
   });
 }
