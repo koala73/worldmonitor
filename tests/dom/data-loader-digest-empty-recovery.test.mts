@@ -392,6 +392,59 @@ describe('empty news panels recover after two failed digest loads', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('honors Retry-After from the last degraded response on reconnect', async () => {
+    const { loader, renderNews } = await makeLoader();
+    const fetch = vi.mocked(globalThis.fetch);
+    const degraded = () => new Response(null, {
+      status: 503,
+      headers: { 'X-RateLimit-Mode': 'degraded', 'Retry-After': '5' },
+    });
+    fetch.mockResolvedValueOnce(degraded()).mockResolvedValueOnce(degraded())
+      .mockResolvedValueOnce(Response.json(digest(1)));
+
+    const initial = loader.loadNews();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await initial;
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(renderNews).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'item-0' })]);
+  });
+
+  it('keeps a queued probe available when the browser goes offline before the load finishes', async () => {
+    const { loader, internal, renderNews } = await makeLoader();
+    const fetch = vi.mocked(globalThis.fetch);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    let releaseClustering: (() => void) | undefined;
+    internal.clusterNewsForGeneration = () => new Promise((resolve) => {
+      releaseClustering = () => resolve({ clusters: [] });
+    });
+    failDigestTwice(fetch);
+    fetch.mockResolvedValueOnce(Response.json(digest(1)));
+
+    const load = loader.refreshNews();
+    await vi.waitFor(() => expect(releaseClustering).toBeTypeOf('function'));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event('online'));
+    online.mockReturnValue(false);
+    internal.clusterNewsForGeneration = async () => ({ clusters: [] });
+    releaseClustering!();
+    await load;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(internal.digestBreaker.state).toBe('open');
+
+    online.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(renderNews).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'item-0' })]);
+  });
+
   it('replays the recovery probe when a custom panel lands items before clustering finishes', async () => {
     const { loader, internal, ctx } = await makeLoader();
     (ctx.newsPanels as Record<string, unknown>).customTech = {

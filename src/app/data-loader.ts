@@ -102,7 +102,7 @@ import { filterFeedsByLanguage } from '@/services/feed-language';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { t, getCurrentLanguage } from '@/services/i18n';
 import { ensureHydrated, getHydratedData, readSavedEarthquakes } from '@/services/bootstrap';
-import { isDegradedRateLimit, retryDegradedDigest } from '@/services/digest-retry';
+import { digestRetryDelayMs, isDegradedRateLimit, retryDegradedDigest } from '@/services/digest-retry';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
 import { CANONICAL_API_BASE, resolveDashboardApiFallbackUrl } from '../../shared/checkout-api-origin';
@@ -510,6 +510,7 @@ export class DataLoaderManager implements AppModule {
   private drT: ReturnType<typeof setTimeout> | 0 = 0;
   private drO: (() => void) | 0 = 0;
   private drU = 0;
+  private digestRetryAt = 0;
   // Notification freshness belongs to the exact news generation committed to
   // ctx.allNews. Fetches carry their own selection state until that commit, so
   // a late stale or obsolete-language response cannot re-mute newer fresh data.
@@ -1002,7 +1003,12 @@ export class DataLoaderManager implements AppModule {
       }
       phase = 'response';
       cfRay = digestCfRay(resp);
-      if (!resp.ok) throw new DigestHttpError(resp);
+      if (!resp.ok) {
+        if (isDegradedRateLimit(resp) && this.isCurrentNewsLoad(generation)) {
+          this.digestRetryAt = Date.now() + digestRetryDelayMs(resp);
+        }
+        throw new DigestHttpError(resp);
+      }
       const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
       const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== requestLanguage);
       phase = 'download';
@@ -1037,6 +1043,7 @@ export class DataLoaderManager implements AppModule {
       }
       this.digestBreaker = { state: 'closed', failures: 0, cooldownUntil: 0 };
       this.drU = 0;
+      this.digestRetryAt = 0;
 
       const currentKey = this.digestCacheKey();
       if (currentKey !== requestKey) {
@@ -1133,25 +1140,30 @@ export class DataLoaderManager implements AppModule {
   }
 
   private aDr(generation: number, cacheKey: string): void {
-    if (this.drU || this.drT) return;
-    const fire = (): void => this.rDr(generation, cacheKey);
+    if (this.drU || this.drO || this.digestRetryAt - Date.now() >= this.digestBreakerCooldownMs) return;
+    const fire = async (): Promise<void> => {
+      // The active load may finish clustering after it arms recovery. Wait
+      // before spending the probe or changing the breaker for the next load.
+      if (this.activeNewsLoad) await this.activeNewsLoad;
+      if (this.drO !== fire) return;
+      clearTimeout(this.drT);
+      if (cacheKey !== this.digestCacheKey() || isPageUnloading() || !this.isCurrentNewsLoad(generation)) {
+        this.sDr();
+      } else if (navigator.onLine) {
+        const wait = this.digestRetryAt - Date.now();
+        if (wait > 0) {
+          this.drT = setTimeout(fire, wait);
+        } else {
+          this.sDr();
+          this.drU = 1;
+          this.digestBreaker.state = 'half-open';
+          void this.refreshNews();
+        }
+      }
+    };
     this.drO = fire;
     window.addEventListener('online', fire);
     this.drT = setTimeout(fire, 30_000 * (1 + Math.random()));
-  }
-
-  private rDr(generation: number, cacheKey: string): void {
-    if (!navigator.onLine) {
-      clearTimeout(this.drT);
-      this.drT = 0;
-      return;
-    }
-    this.sDr();
-    if (cacheKey === this.digestCacheKey() && !isPageUnloading() && this.isCurrentNewsLoad(generation)) {
-      this.drU = 1;
-      this.digestBreaker.state = 'half-open';
-      void this.refreshNews();
-    }
   }
 
   /**
@@ -2821,7 +2833,7 @@ export class DataLoaderManager implements AppModule {
    * with loadAllData, and skips the work-list gate, so it reloads every tick.
    */
   refreshNews(): Promise<void> {
-    return this.newsHydrationTask(true); // pragma: allowlist secret
+    return this.newsHydrationTask(false); // pragma: allowlist secret
   }
 
   /**
