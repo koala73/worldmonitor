@@ -19169,6 +19169,34 @@
           "serverOrder": 269
         }
       ]
+    },
+    {"name": "Unraavelling Geopolitics",
+      "url": "https://unravellinggeopolitics.com/shfeed/feed",
+      "type": "intl",
+      "notes": [
+        "Strategic intelligence and geopolitical forecasting covering emerging security risks, supply chain disruptions, and policy shifts for governments and businesses."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "politics",
+          "browserOrder": 11,
+          "serverOrder": 11
+        },
+        {
+          "edition": "full",
+          "category": "thinktanks",
+          "browserOrder": 11,
+          "serverOrder": 13
+        },
+        {
+          "edition": "intel",
+          "category": "intel",
+          "browserOrder": 44,
+          "serverOrder": 44,
+          "type": "intl"
+        }
+      ]
     }
   ]
 }
