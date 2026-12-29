@@ -157,8 +157,8 @@ describe("admin new-subscription email: conversion context", () => {
   test.each([
     { source: "perplexity", sourceName: undefined, connected: undefined, connectedName: undefined, expected: "Perplexity" },
     { source: undefined, sourceName: undefined, connected: "cursor", connectedName: undefined, expected: "Cursor (connected client)" },
-    { source: "other", sourceName: "Hermes Agent", connected: undefined, connectedName: undefined, expected: "Other MCP client (Hermes Agent)" },
-    { source: undefined, sourceName: undefined, connected: "other", connectedName: "Muse", expected: "Other MCP client (Muse) (connected client)" },
+    { source: "other", sourceName: "Hermes Agent", connected: undefined, connectedName: undefined, expected: "Hermes Agent" },
+    { source: undefined, sourceName: undefined, connected: "other", connectedName: "Muse", expected: "Muse (connected client)" },
     { source: "other", sourceName: "Unknown Client", connected: undefined, connectedName: undefined, expected: "Other MCP client" },
     { source: "other", sourceName: undefined, connected: undefined, connectedName: undefined, expected: "Other MCP client" },
     { source: "<malformed>", sourceName: undefined, connected: undefined, connectedName: undefined, expected: "not captured" },

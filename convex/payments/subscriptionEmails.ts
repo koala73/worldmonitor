@@ -621,8 +621,7 @@ const MCP_CLIENT_LABELS: Record<AgentClientSource, string> = {
 
 function formatMcpClientLabel(source: AgentClientSource, rawName?: string): string {
   if (source !== "other") return MCP_CLIENT_LABELS[source];
-  const name = normalizeMcpClientName(rawName);
-  return name ? `${MCP_CLIENT_LABELS.other} (${name})` : MCP_CLIENT_LABELS.other;
+  return normalizeMcpClientName(rawName) ?? MCP_CLIENT_LABELS.other;
 }
 
 function conversionRowsHtml(conversion: ConversionContext): string {
