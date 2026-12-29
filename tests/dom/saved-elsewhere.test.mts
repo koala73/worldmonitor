@@ -174,4 +174,28 @@ describe('two windows', () => {
     // The unsaved local edit stays visible in this window rather than being silently overwritten
     expect(document.querySelector('[data-channel-id="custom-hls-1"] .live-news-manage-row-name')?.textContent).toBe('Unsaved TV');
   });
+
+  it('removes Channel Management document drag listeners when aborted mid-drag', async () => {
+    const channelsPayload = JSON.stringify({
+      order: ['custom-hls-1', 'bloomberg'],
+      custom: [{ id: 'custom-hls-1', name: 'Local TV', hlsUrl: 'https://tv.example/live.m3u8' }],
+      displayNameOverrides: {},
+    });
+    storage.setItem(STORAGE_KEYS.liveChannels, channelsPayload);
+    const container = document.createElement('div');
+    document.body.append(container);
+    const controller = new AbortController();
+    await initLiveChannelsWindow(container, controller.signal);
+
+    const row = container.querySelector<HTMLElement>('[data-channel-id="custom-hls-1"]')!;
+    row.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientY: 10, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientY: 40, bubbles: true }));
+
+    const setSpy = vi.spyOn(storage, 'setItem');
+    controller.abort();
+    container.remove();
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+
+    expect(setSpy).not.toHaveBeenCalled();
+  });
 });

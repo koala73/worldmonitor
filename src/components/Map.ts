@@ -4788,10 +4788,15 @@ export class MapComponent {
   }
 
   private async loadAptGroups(): Promise<void> {
-    const { APT_GROUPS } = await import('@/config/apt-groups');
-    this.aptGroups = APT_GROUPS;
-    this.aptGroupsLoaded = true;
-    this.render();
+    try {
+      const { APT_GROUPS } = await import('@/config/apt-groups');
+      if (this.destroyed) return;
+      this.aptGroups = APT_GROUPS;
+      this.aptGroupsLoaded = true;
+      this.render();
+    } catch (err) {
+      console.warn('[Map] Failed to load APT groups', err);
+    }
   }
 
   private renderAPTMarkers(projection: GeoProjection): void {
