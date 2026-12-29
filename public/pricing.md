@@ -158,6 +158,7 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
   "plans": [
     {
       "name": "Free",
+      "api_key_included": false,
       "price_usd_monthly": 0,
       "signup_required": false,
       "features": [
@@ -174,6 +175,7 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     },
     {
       "name": "Pro",
+      "api_key_included": false,
       "price_usd_monthly": 39.99,
       "price_usd_yearly": 359.99,
       "features": [
@@ -191,6 +193,7 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     },
     {
       "name": "Pro Business",
+      "api_key_included": false,
       "price_usd_monthly": 49.99,
       "price_usd_yearly": 449.99,
       "features": [
@@ -207,6 +210,7 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     },
     {
       "name": "API",
+      "api_key_included": true,
       "price_usd_monthly": 99.99,
       "price_usd_yearly": 899.99,
       "features": [
@@ -224,6 +228,7 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     },
     {
       "name": "API Business",
+      "api_key_included": true,
       "price_usd_monthly": 299.99,
       "price_usd_yearly": 2699.99,
       "features": [
@@ -241,8 +246,28 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     },
     {
       "name": "Enterprise",
+      "api_key_included": true,
       "price": "Custom",
       "contact": "enterprise@worldmonitor.app",
+      "enquiry": {
+        "form_url": "https://www.worldmonitor.app/pro#enterprise-contact",
+        "required_fields": [
+          "name",
+          "email",
+          "organization"
+        ],
+        "email_type": "work",
+        "optional_fields": [
+          "phone",
+          "message"
+        ],
+        "agent_action": "draft_only",
+        "human_actions": [
+          "review",
+          "verify",
+          "submit"
+        ]
+      },
       "features": [
         "team dashboards (up to 25 per variant)",
         "team workspaces",

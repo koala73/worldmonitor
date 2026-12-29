@@ -173,6 +173,8 @@ test('sections state a price or percentage the audit credits', { skip }, () => {
   };
   assert.match(passageAfter('What is World Monitor?'), /^World Monitor is a free \(\$0\), open-source/);
   const build = passageAfter('How do I build on World Monitor from my own stack?');
+  assert.match(build, /Pro Business/);
+  assert.match(build, /API keys for REST and SDK calls start with API Starter/);
   assert.ok(build.includes(`A free account gets up to 5 cached MCP calls a day. Pro raises the limit and unlocks live-data tools, from $${copy.proMonthlyPrice}/mo.`), build);
   const gps = passageAfter('GPS jamming zones');
   assert.match(gps, /at least 2% of aircraft/);
@@ -432,6 +434,7 @@ test('built welcome root hides no SSR content and links every primary reference 
     '/docs/documentation',
     '/docs/mcp-tools-reference',
     '/pro#pricing',
+    '/pro#enterprise-contact',
     'https://github.com/koala73/worldmonitor',
   ]) {
     assert.ok(anchorHrefs.has(href), `visible welcome content should contain an <a href="${href}">`);

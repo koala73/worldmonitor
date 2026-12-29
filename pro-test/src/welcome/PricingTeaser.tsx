@@ -57,9 +57,20 @@ export const PricingTeaser = () => (
           </a>
         </div>
       </div>
+      <p className="mt-6 text-center text-sm text-wm-muted">
+        {t('nav.enterprise')} ·{' '}
+        <a
+          href="/pro#enterprise-contact"
+          data-umami-event="welcome-cta"
+          data-umami-event-target="welcome-pricing-enterprise"
+          className="inline-flex min-h-10 items-center gap-1 font-medium text-wm-green hover:underline"
+        >
+          {t('enterpriseShowcase.talkToSales')} <ArrowRight className="w-3 h-3" aria-hidden="true" />
+        </a>
+      </p>
       {/* geo.new reads roughly the first 2,500 words of the page, so the
           YMYL disclaimer (EAT-18) sits here rather than under the FAQ. */}
-      <p className="mt-8 text-center text-xs text-wm-muted">{t('welcome.pricing.disclaimer')}</p>
+      <p className="mt-4 text-center text-xs text-wm-muted">{t('welcome.pricing.disclaimer')}</p>
     </div>
   </section>
 );
