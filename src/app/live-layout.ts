@@ -72,11 +72,12 @@ export class LiveLayout {
   }
 
   /**
-   * A storage event: another window wrote `key`. An event for the value a
-   * refused save left in place is a late one, from before that save.
+   * A storage event: another window wrote `key`. The first write after a
+   * refused save replaces the value that save left in place; an event for any
+   * other replaced value can be a late one, from before it.
    */
-  noteOtherWindowWrote(key: string, value: string): void {
-    if (this.refused && this.refused.held.get(key) !== value) this.refused.held.delete(key);
+  noteOtherWindowWrote(key: string, replaced: string | null): void {
+    if (this.refused?.held.get(key) === replaced) this.refused.held.delete(key);
   }
 
   /**

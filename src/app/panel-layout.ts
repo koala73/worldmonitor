@@ -2262,7 +2262,7 @@ export class PanelLayoutManager implements AppModule {
   }
 
   /** Another window wrote a key this one also keeps in memory. */
-  private handleTabsStorage(event: Pick<StorageEvent, 'key' | 'newValue'>): void {
+  private handleTabsStorage(event: Pick<StorageEvent, 'key' | 'newValue' | 'oldValue'>): void {
     if (this.ctx.isDestroyed || !this.tabsState || !event.newValue) return;
     if (event.key === TABS_STORAGE_KEY) {
       this.adoptStoredTabs();
@@ -2270,7 +2270,7 @@ export class PanelLayoutManager implements AppModule {
     }
     const isPanels = event.key === STORAGE_KEYS.panels;
     if (!isPanels && event.key !== this.ctx.PANEL_ORDER_KEY && event.key !== `${this.ctx.PANEL_ORDER_KEY}-bottom-set`) return;
-    this.ctx.liveLayout?.noteOtherWindowWrote(event.key, event.newValue);
+    this.ctx.liveLayout?.noteOtherWindowWrote(event.key, event.oldValue);
     if (this.ctx.liveLayout?.isForeign()) {
       this.adoptStoredTabs();
       // Account sync carries the layouts; a copy from here could be the older one.

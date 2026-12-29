@@ -39,7 +39,7 @@ interface TestWindow {
   createAndActivateTab(name: string): void;
   savePanelOrder(): void;
   toggle(key: string, enabled: boolean): void;
-  handleTabsStorage?(event: { key: string; newValue: string | null }): void;
+  handleTabsStorage?(event: { key: string; newValue: string | null; oldValue: string | null }): void;
 }
 
 const windows: TestWindow[] = [];
@@ -52,7 +52,7 @@ function inWindow(self: TestWindow, act: () => void): void {
   const changed = Object.keys(after).filter((key) => after[key] !== before[key]);
   for (const other of windows) {
     if (other === self) continue;
-    for (const key of changed) other.handleTabsStorage?.({ key, newValue: localStorage.getItem(key) });
+    for (const key of changed) other.handleTabsStorage?.({ key, newValue: localStorage.getItem(key), oldValue: before[key] ?? null });
   }
 }
 
@@ -199,7 +199,7 @@ describe('dashboard tabs in two windows', () => {
     a.savePanelOrder();
     a.switchToTab('tab-a2-energy');
     for (const key of [PANELS_KEY, 'panel-order', TABS_KEY, PANELS_KEY]) {
-      b.handleTabsStorage?.({ key, newValue: localStorage.getItem(key) });
+      b.handleTabsStorage?.({ key, newValue: localStorage.getItem(key), oldValue: null });
     }
     expect(shown(storedTab('Main')!.panelSettings)).toEqual(['markets', 'politics']);
     expect(shown(b.ctx.panelSettings)).toEqual(['markets', 'politics']);
@@ -336,17 +336,21 @@ describe('dashboard tabs in two windows', () => {
       accept();
       const original = localStorage.getItem('panel-order')!;
       for (const order of ['["insights","markets","politics"]', original]) {
+        const oldValue = localStorage.getItem('panel-order');
         localStorage.setItem('panel-order', order);
-        w.handleTabsStorage?.({ key: 'panel-order', newValue: order });
+        w.handleTabsStorage?.({ key: 'panel-order', newValue: order, oldValue });
       }
       w.switchToTab('tab-a1-main');
       expect(w.order).toEqual(JSON.parse(original));
     });
 
-    it('is not confused by a late event for the value it could not replace', async () => {
+    it('is not confused by late events from before its refused save', async () => {
       const { w, accept } = await changeTabWhileRefusing('order');
       accept();
-      w.handleTabsStorage?.({ key: 'panel-order', newValue: localStorage.getItem('panel-order') });
+      const held = localStorage.getItem('panel-order');
+      const [first, second] = ['["politics","insights","markets"]', '["insights","markets","politics"]'];
+      w.handleTabsStorage?.({ key: 'panel-order', newValue: second, oldValue: first });
+      w.handleTabsStorage?.({ key: 'panel-order', newValue: held, oldValue: second });
       w.switchToTab('tab-a1-main');
       expect(w.order).toEqual(['politics', 'markets', 'insights']);
     });
