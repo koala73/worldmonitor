@@ -581,26 +581,41 @@
       if(!('serviceWorker' in navigator))return;
       var key='wm-sw-nuke';
       var attempted=false;
-      try{if(sessionStorage.getItem(key))return}catch(e){}
+      var waiting=false;
+      var pageLinks=document.querySelectorAll('link');
+      function reload(){location.reload()}
+      function reset(){
+        if(attempted)return;
+        attempted=true;
+        try{sessionStorage.setItem(key,'1')}catch(e){}
+        navigator.serviceWorker.getRegistrations().then(function(regs){
+          var p=regs.map(function(r){return r.unregister()});
+          Promise.all(p).then(function(){
+            if(caches&&caches.keys){
+              caches.keys().then(function(ks){
+                return Promise.all(ks.map(function(k){return caches.delete(k)}));
+              }).then(function(){location.reload()});
+            }else{location.reload()}
+          });
+        });
+      }
+      // One reset per tab. A tab that used it can still reload on reconnect.
+      try{attempted=!!sessionStorage.getItem(key)}catch(e){}
       window.addEventListener('error',function(e){
         var t=e.target;
-        // Vite adds modulepreload links for lazy chunks. Their failures also
-        // reach vite:preloadError, where chunk-reload.ts bounds the reload; a
-        // stale entry graph fails the module script itself.
-        if(t&&t.tagName==="LINK"&&t.rel==="modulepreload")return;
+        // Vite adds modulepreload and stylesheet links for lazy chunks. Their
+        // failures also reach vite:preloadError, where chunk-reload.ts decides
+        // on the reload; a stale entry graph fails the module script itself.
+        if(t&&t.tagName==="LINK"&&(t.rel==="modulepreload"||[].indexOf.call(pageLinks,t)<0))return;
         var u=t&&(t.tagName==="SCRIPT"||t.tagName==="LINK")&&(t.src||t.href)||'';
         if(u&&/\/assets\//.test(u)){
-          try{sessionStorage.setItem(key,'1')}catch(err){if(attempted)return;attempted=true}
-          navigator.serviceWorker.getRegistrations().then(function(regs){
-            var p=regs.map(function(r){return r.unregister()});
-            Promise.all(p).then(function(){
-              if(caches&&caches.keys){
-                caches.keys().then(function(ks){
-                  return Promise.all(ks.map(function(k){return caches.delete(k)}));
-                }).then(function(){location.reload()});
-              }else{location.reload()}
-            });
-          });
+          if(navigator.onLine!==false){reset();return}
+          if(waiting)return;
+          waiting=true;
+          // Offline, keep the caches and wait: nothing else would fetch this file again.
+          // The browser can report offline by mistake, so a server that answers overrules it.
+          window.addEventListener('online',reload);
+          fetch('/build-hash.txt',{method:'HEAD',cache:'no-store'}).then(function(r){if(r.status<500)reset()}).catch(function(){});
         }
       },true);
     })()

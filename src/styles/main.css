@@ -9607,6 +9607,12 @@ a.prediction-link:hover {
   opacity: 0.7;
 }
 
+/* A one-row shell is too short for the radar's full box, so drop the space its scale leaves. */
+.panel-deferred-shell .panel-error-radar {
+  flex-shrink: 0;
+  margin-block: -11px;
+}
+
 .panel-error-radar .panel-radar-dot.error {
   background: var(--semantic-warning, #ff8844);
   box-shadow: 0 0 6px var(--semantic-warning, #ff8844);
@@ -9617,6 +9623,22 @@ a.prediction-link:hover {
   color: var(--text-dim);
   opacity: 0.7;
   margin-top: 2px;
+}
+
+.panel-error-reload {
+  /* The shell of a panel whose code never arrived ignores the pointer. */
+  pointer-events: auto;
+  padding: 6px 12px;
+  background: var(--overlay-medium);
+  border: 1px solid var(--overlay-heavy);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  cursor: pointer;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
+.panel-error-reload:hover {
+  background: var(--overlay-heavy);
 }
 
 .panel-error-icon {
